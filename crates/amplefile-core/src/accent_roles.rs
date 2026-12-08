@@ -28,26 +28,6 @@ pub fn connected_folder_accent_meets_contrast_targets(color: u32) -> bool {
         })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn raw_folder_accent_is_distinguishable_on_both_appearance_grounds() {
-        for color in [0xffffff, 0xf5f6f8, 0x000000, 0x171a21] {
-            assert!(
-                !connected_folder_accent_meets_contrast_targets(color),
-                "#{color:06x}"
-            );
-        }
-        for color in [0x0a64d6, 0x9754b2, 0xf43f5e] {
-            assert!(
-                connected_folder_accent_meets_contrast_targets(color),
-                "#{color:06x}"
-            );
-        }
-    }
-}
 fn channels(c: u32) -> [f64; 3] {
     [16, 8, 0].map(|s| f64::from((c >> s) & 255) / 255.)
 }
@@ -226,5 +206,26 @@ pub fn resolve_accent_roles(chosen: u32, surface: u32, light: bool) -> AccentRol
         } else {
             0x1d1d1f
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_folder_accent_is_distinguishable_on_both_appearance_grounds() {
+        for color in [0xffffff, 0xf5f6f8, 0x000000, 0x171a21] {
+            assert!(
+                !connected_folder_accent_meets_contrast_targets(color),
+                "#{color:06x}"
+            );
+        }
+        for color in [0x0a64d6, 0x9754b2, 0xf43f5e] {
+            assert!(
+                connected_folder_accent_meets_contrast_targets(color),
+                "#{color:06x}"
+            );
+        }
     }
 }

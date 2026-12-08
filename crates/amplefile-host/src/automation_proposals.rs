@@ -119,10 +119,7 @@ pub(super) fn scan(state: &Path, registered: &[Value]) -> io::Result<Value> {
             Ok(v)
                 if registered.iter().any(|r| {
                     r["automationId"] == v["declaration"]["id"] && r["digest"] == v["digest"]
-                }) =>
-            {
-                ()
-            }
+                }) => {}
             Ok(v) => match Automations::review_declaration(state, &v["declaration"]) {
                 Ok(()) => rows.push(
                     json!({"fileName":name,"title":v["declaration"]["title"],"digest":v["digest"]}),

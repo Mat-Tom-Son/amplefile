@@ -354,7 +354,7 @@ pub(crate) fn remove(target: Option<&str>) -> io::Result<Value> {
 }
 
 fn remove_owned(path: &Path, owned: impl Fn(&Path) -> io::Result<bool>) -> io::Result<()> {
-    if !path.try_exists()? && fs::symlink_metadata(&path).is_err() {
+    if !path.try_exists()? && fs::symlink_metadata(path).is_err() {
         return Ok(());
     }
     let entry = amplefile_platform::Entry::open(path)?;

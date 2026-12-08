@@ -254,9 +254,8 @@ fn ordered(archive: &mut Archive<'_>, sheet: bool) -> Result<Vec<(String, String
     for p in paths {
         if seen.insert(p.clone()) {
             let name = p
-                .rsplit('/')
-                .next()
-                .unwrap()
+                .rsplit_once('/')
+                .map_or(p.as_str(), |(_, name)| name)
                 .trim_end_matches(".xml")
                 .to_owned();
             ordered.push((p, name));

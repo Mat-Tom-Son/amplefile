@@ -48,7 +48,7 @@ fn file_kind(scope: &Scope, path: &Path) -> io::Result<Option<DiskType>> {
 }
 fn current_stamp(scope: &Scope, path: &str) -> io::Result<Vec<u8>> {
     let (dir, name) = scope.parent(Path::new(path))?;
-    fingerprint(&dir, &CString::new(name).unwrap())
+    fingerprint(&dir, &CString::new(name)?)
 }
 fn check_ownership(scope: &Scope, path: &str, whole: bool) -> io::Result<()> {
     let path = Path::new(path);
@@ -237,7 +237,13 @@ fn safety(scope: &Scope, history: &OwnedFd, cp: &Checkpoint) -> io::Result<Affec
         let mut walker = Walker {
             scope,
             history,
-            configured: configured_rules(scope.folder_state.as_ref().unwrap(), &scope.path)?,
+            configured: configured_rules(
+                scope
+                    .folder_state
+                    .as_ref()
+                    .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))?,
+                &scope.path,
+            )?,
             git: vec![],
             capture,
             cache: None,
@@ -401,7 +407,7 @@ impl Changes<'_> {
             stamp: stamp.to_vec(),
         });
         self.stage.preserve = true;
-        if fingerprint(&self.stage.dir, &CString::new(slot).unwrap())? != stamp {
+        if fingerprint(&self.stage.dir, &CString::new(slot)?)? != stamp {
             return Err(invalid("An item changed during restore."));
         }
         fs::fsync(&dir)?;
@@ -424,7 +430,11 @@ impl Changes<'_> {
         if current_stamp(self.scope, from)? != stamp {
             return Err(invalid("An item changed before its move."));
         }
-        self.mkdirs(Path::new(to).parent().unwrap())?;
+        self.mkdirs(
+            Path::new(to)
+                .parent()
+                .ok_or_else(|| invalid("Invalid restore destination."))?,
+        )?;
         let expected = scoped_move(self.scope, from, to)?.unwrap_or_else(|| stamp.to_vec());
         self.effects.push(Effect::Moved {
             from: from.into(),
@@ -919,8 +929,12 @@ fn apply_checkpoint(
     };
     let apply = (|| -> io::Result<()> {
         for m in &cp.moves_on_restore {
-            let from = m["fromPath"].as_str().unwrap();
-            let to = m["toPath"].as_str().unwrap();
+            let from = m["fromPath"]
+                .as_str()
+                .ok_or_else(|| invalid("Invalid restore move source."))?;
+            let to = m["toPath"]
+                .as_str()
+                .ok_or_else(|| invalid("Invalid restore move destination."))?;
             changes.moved(from, to, &stamps[from])?;
             result.moved_entries.push(m.clone());
         }
@@ -936,7 +950,11 @@ fn apply_checkpoint(
             changes.mkdirs(Path::new(directory))?;
         }
         for (path, slot) in &writes {
-            changes.mkdirs(Path::new(path).parent().unwrap())?;
+            changes.mkdirs(
+                Path::new(path)
+                    .parent()
+                    .ok_or_else(|| invalid("Invalid restore path."))?,
+            )?;
             if !deletes.iter().any(|p| covers(p, path))
                 && let Some(stamp) = stamps.get(*path)
             {
@@ -947,8 +965,7 @@ fn apply_checkpoint(
         }
         for e in &changes.effects {
             if let Effect::Withdrawn { path, slot, stamp } = e {
-                if fingerprint(&changes.stage.dir, &CString::new(slot.as_str()).unwrap())? != *stamp
-                {
+                if fingerprint(&changes.stage.dir, &CString::new(slot.as_str())?)? != *stamp {
                     return Err(invalid("An original changed while restore was publishing."));
                 }
                 if let Some(expected) = current.get(path)

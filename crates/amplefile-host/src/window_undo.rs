@@ -164,7 +164,10 @@ impl MoveTarget {
         r: &Registry,
         made: &std::collections::HashMap<PathBuf, (u64, u64)>,
     ) -> io::Result<core::MoveParents> {
-        let parent = self.path.parent().unwrap();
+        let parent = self
+            .path
+            .parent()
+            .ok_or_else(|| changed("Missing File Undo folder."))?;
         for dir in parent.ancestors().take(17) {
             let m = match fs::symlink_metadata(dir) {
                 Ok(m) => m,
@@ -633,7 +636,10 @@ impl Server {
                     }
                     Err(e) => return Err(e),
                 };
-                let step = plan.steps.pop_front().unwrap();
+                let step = plan
+                    .steps
+                    .pop_front()
+                    .expect("The current step was borrowed from the front of this plan");
                 if let (Step::History(folder, before), Step::History(_, after)) = (&step, &next) {
                     withdrawn_entries.extend(carry.into_iter().filter(|pin| {
                         pin.path

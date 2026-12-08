@@ -150,7 +150,7 @@ mod tests {
         )?;
         fs::set_permissions(&program, fs::Permissions::from_mode(0o700))?;
         let engine = Engine::open_with_programs(
-            &home.path().join("state"),
+            home.path().join("state"),
             HashMap::from([(Harness::Copilot, program)]),
         )?;
         let invocation = engine.terminal_setup_command(Harness::Copilot, SetupAction::SignIn)?;

@@ -97,7 +97,7 @@ pub(crate) fn snapshot(
         .folders()
         .iter()
         .filter(|f| f.id != folder.id && f.root.starts_with(&folder.root))
-        .map(|f| f.root.strip_prefix(&folder.root).unwrap().to_owned())
+        .filter_map(|f| f.root.strip_prefix(&folder.root).ok().map(Path::to_owned))
         .collect::<Vec<_>>();
     if nested.iter().any(|p| offset.starts_with(p)) {
         return Err(invalid("A selector cannot enter another Connected Folder."));
@@ -211,6 +211,27 @@ pub(crate) fn changes(
         .collect()
 }
 
+pub(crate) fn source_paths(
+    state: &Path,
+    folder: &ConnectedFolder,
+    source: &Value,
+) -> io::Result<Vec<PathBuf>> {
+    match field(source, "kind")? {
+        "tree" => Ok(snapshot(state, folder, source)?
+            .into_keys()
+            .map(Into::into)
+            .collect()),
+        "paths" => Ok(source["paths"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(Into::into)
+            .collect()),
+        _ => Err(invalid("Unsupported file selector.")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,25 +289,5 @@ mod tests {
                 "{case}"
             );
         }
-    }
-}
-pub(crate) fn source_paths(
-    state: &Path,
-    folder: &ConnectedFolder,
-    source: &Value,
-) -> io::Result<Vec<PathBuf>> {
-    match field(source, "kind")? {
-        "tree" => Ok(snapshot(state, folder, source)?
-            .into_keys()
-            .map(Into::into)
-            .collect()),
-        "paths" => Ok(source["paths"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(Into::into)
-            .collect()),
-        _ => Err(invalid("Unsupported file selector.")),
     }
 }

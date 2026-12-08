@@ -25,8 +25,10 @@ pub struct Files {
     pub token: Option<String>,
 }
 
+type EncodedFormat = (&'static str, Arc<[u8]>);
+
 impl Files {
-    fn formats(&self) -> io::Result<Vec<(&'static str, Arc<[u8]>)>> {
+    fn formats(&self) -> io::Result<Vec<EncodedFormat>> {
         if self.paths.is_empty() || self.paths.len() > MAX_PATHS {
             return Err(io::Error::other(
                 "Choose between one and 5,000 files or folders.",

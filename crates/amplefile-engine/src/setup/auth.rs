@@ -219,7 +219,10 @@ pub(super) fn antigravity(engine: &Engine, op: &Operation) -> io::Result<()> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    let stdout = child.stdout.take().unwrap();
+    let stdout = child
+        .stdout
+        .take()
+        .expect("The sign-in command is spawned with piped stdout");
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
@@ -284,7 +287,7 @@ pub(super) fn antigravity(engine: &Engine, op: &Operation) -> io::Result<()> {
     }
     res?;
     let mut wire = Wire::launch_command(
-        antigravity_command(&program,&engine.inner.store.base)?,
+        antigravity_command(&program, &engine.inner.store.base)?,
         &[
             "acp".into(),
             "--gemini-dir".into(),

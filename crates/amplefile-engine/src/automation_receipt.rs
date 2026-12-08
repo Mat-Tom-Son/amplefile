@@ -143,7 +143,9 @@ impl Journal {
     }
 }
 
-static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}]").unwrap());
+static CONTROL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\p{Cc}\p{Cf}]").expect("The receipt pattern uses valid Unicode category literals")
+});
 pub(super) fn scrub_detail(value: &str) -> String {
     let mut units = 0;
     CONTROL
@@ -192,7 +194,12 @@ fn cause(v: &Value) -> Option<Value> {
             let total = v["changedCount"]
                 .as_u64()
                 .filter(|n| (1..=100_000).contains(n))?;
-            let mut out = json!({"kind":kind,"connectedFolderId":text(&v["connectedFolderId"])?,"snapshotDigest":digest,"changedCount":total});
+            let mut out = json!({
+                "kind": kind,
+                "connectedFolderId": text(&v["connectedFolderId"])?,
+                "snapshotDigest": digest,
+                "changedCount": total
+            });
             if let Some(paths) = list(&v["changedPaths"]).filter(|p| !p.is_empty()) {
                 out["changedPaths"] = json!(paths);
             }
@@ -226,7 +233,12 @@ fn placeholders(v: &Value) -> Option<Vec<Value>> {
     }).collect()
 }
 pub(super) fn project(row: &Value) -> Value {
-    let mut out = json!({"automationId":row["automationId"],"at":stamp(millis(&row["at"]).expect("validated receipt timestamp")),"scope":row["scope"],"outcome":row["outcome"]});
+    let mut out = json!({
+        "automationId": row["automationId"],
+        "at": stamp(millis(&row["at"]).expect("Receipt validation requires a timestamp before projection")),
+        "scope": row["scope"],
+        "outcome": row["outcome"]
+    });
     for key in [
         "runId",
         "hopId",
@@ -340,10 +352,30 @@ mod tests {
     }
     #[test]
     fn projection_bounds_nested_fields_and_normalizes_timestamp() {
-        let row = json!({"scope":"run","at":"2026-12-01T14:00:00+02:00","outcome":"succeeded","automationId":"id","title":"日本語".repeat(1000),
-            "cause":{"kind":"run-now","requestId":"id","private":"details","surface":"unknown"},
-            "placeholders":[{"name":"files","text":"one\ntwo","bytes":7,"truncated":false,"private":"extra"}],
-            "copiedPaths":vec!["path";129],"detail":"unsafe\u{200e}text"});
+        let row = json!({
+            "scope": "run",
+            "at": "2026-12-01T14:00:00+02:00",
+            "outcome": "succeeded",
+            "automationId": "id",
+            "title": "日本語".repeat(1000),
+            "cause": {
+                "kind": "run-now",
+                "requestId": "id",
+                "private": "details",
+                "surface": "unknown"
+            },
+            "placeholders": [
+                {
+                    "name": "files",
+                    "text": "one\ntwo",
+                    "bytes": 7,
+                    "truncated": false,
+                    "private": "extra"
+                }
+            ],
+            "copiedPaths": vec!["path";129],
+            "detail": "unsafe\u{200e}text"
+        });
         let v = project(&row);
         assert_eq!(v["at"], "2026-12-01T12:00:00.000Z");
         assert_eq!(v["cause"], json!({"kind":"run-now","requestId":"id"}));

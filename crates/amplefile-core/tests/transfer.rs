@@ -171,7 +171,7 @@ fn window_copy_keeps_project_configuration_without_copying_portable_identity() -
         fs::create_dir_all(file.parent().unwrap())?;
         fs::write(file, bytes)?;
     }
-    let review = review_transfer(&state, &[project.clone()], &destination, false)?;
+    let review = review_transfer(&state, std::slice::from_ref(&project), &destination, false)?;
     let result = execute_transfer(
         &state,
         &review,

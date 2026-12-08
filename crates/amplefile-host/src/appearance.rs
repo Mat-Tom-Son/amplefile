@@ -265,7 +265,12 @@ impl Server {
                         };
                         (normalize_appearance(&Value::Object(next), false), label)
                     };
-                    let result = json!({"applied":true,"proposalName":label,"appearanceRef":appearance_ref(&next),"priorAppearanceRef":appearance_ref(current)});
+                    let result = json!({
+                        "applied": true,
+                        "proposalName": label,
+                        "appearanceRef": appearance_ref(&next),
+                        "priorAppearanceRef": appearance_ref(current)
+                    });
                     (next, result)
                 }
                 AppearanceAct::Reset if current.is_null() => {
@@ -292,7 +297,11 @@ impl Server {
                         ));
                     }
                     let next = slot.displaced.clone();
-                    let result = json!({"restored":true,"restoredAppearanceRef":appearance_ref(&next),"displacedAppearanceRef":appearance_ref(current)});
+                    let result = json!({
+                        "restored": true,
+                        "restoredAppearanceRef": appearance_ref(&next),
+                        "displacedAppearanceRef": appearance_ref(current)
+                    });
                     (next, result)
                 }
             };

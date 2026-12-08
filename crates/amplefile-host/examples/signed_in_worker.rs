@@ -47,8 +47,14 @@ fn main() -> io::Result<()> {
     let target = catalog
         .into_iter()
         .find(|v| v.status.harness == harness)
-        .unwrap();
-    let mut result = json!({"discoveryMs":catalog_ms,"mode":mode,"harness":target.status.harness,"readiness":target.status.readiness,"models":target.models.iter().map(|m|json!({"id":m.id,"name":m.name})).collect::<Vec<_>>()});
+        .ok_or_else(|| io::Error::other("Missing harness catalog entry."))?;
+    let mut result = json!({
+        "discoveryMs": catalog_ms,
+        "mode": mode,
+        "harness": target.status.harness,
+        "readiness": target.status.readiness,
+        "models": target.models.iter().map(|m|json!({"id":m.id,"name":m.name})).collect::<Vec<_>>()
+    });
     if mode == "timeout" {
         assert_eq!(
             target.status.readiness,
@@ -126,7 +132,15 @@ fn main() -> io::Result<()> {
                 let portable = messages
                     .iter()
                     .any(|m| m.role == "assistant" && m.content.trim() == marker);
-                result["turn"] = json!({"status":turn.status,"selectedModel":model.id,"exactReply":turn.reply.trim()==marker,"portableReply":portable,"externalSession":turn.session_id.is_some(),"durationMs":at.elapsed().as_millis(),"reportedUsage":turn.usage});
+                result["turn"] = json!({
+                    "status": turn.status,
+                    "selectedModel": model.id,
+                    "exactReply": turn.reply.trim()==marker,
+                    "portableReply": portable,
+                    "externalSession": turn.session_id.is_some(),
+                    "durationMs": at.elapsed().as_millis(),
+                    "reportedUsage": turn.usage
+                });
                 let persisted = fs::read(
                     amplefile_engine::turn_updates_dir(&state).join(format!("{id}.json")),
                 )?;
@@ -155,21 +169,38 @@ fn main() -> io::Result<()> {
             }
             sleep(Duration::from_millis(100));
         }
-        if mode=="metadata" {
-            let deadline=Instant::now()+Duration::from_secs(52);
+        if mode == "metadata" {
+            let deadline = Instant::now() + Duration::from_secs(52);
             loop {
-                let transcript=amplefile_core::read_chat(folder,&chat)?;
-                if let Some(title)=transcript.iter().find(|m|m.details.get("titleSource").is_some_and(|v|v=="generated")){
-                    result["chatTitle"]=json!(title.content);
-                    break
+                let transcript = amplefile_core::read_chat(folder, &chat)?;
+                if let Some(title) = transcript.iter().find(|m| {
+                    m.details
+                        .get("titleSource")
+                        .is_some_and(|v| v == "generated")
+                }) {
+                    result["chatTitle"] = json!(title.content);
+                    break;
                 }
-                if Instant::now()>=deadline {return Err(io::Error::other("No generated conversation title arrived."));}
+                if Instant::now() >= deadline {
+                    return Err(io::Error::other("No generated conversation title arrived."));
+                }
                 sleep(Duration::from_millis(100));
             }
-            fs::write(folder.join("orchid-care.txt"),"The purple orchid needs watering on Wednesdays.")?;
-            let suggestions=engine.folder_suggestions(owner.clone(),std::path::PathBuf::new(),&std::sync::atomic::AtomicBool::new(false))?;
-            if suggestions.suggestions.is_empty() {return Err(io::Error::other("The provider returned no suggested requests."));}
-            result["folderRecommendations"]=json!(suggestions);
+            fs::write(
+                folder.join("orchid-care.txt"),
+                "The purple orchid needs watering on Wednesdays.",
+            )?;
+            let suggestions = engine.folder_suggestions(
+                owner.clone(),
+                std::path::PathBuf::new(),
+                &std::sync::atomic::AtomicBool::new(false),
+            )?;
+            if suggestions.suggestions.is_empty() {
+                return Err(io::Error::other(
+                    "The provider returned no suggested requests.",
+                ));
+            }
+            result["folderRecommendations"] = json!(suggestions);
         }
     }
     engine.shutdown()?;

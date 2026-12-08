@@ -31,7 +31,8 @@ pub fn catalog() -> &'static [Value] {
     #[cfg(target_os = "linux")]
     {
         static WAYLAND: LazyLock<Vec<Value>> = LazyLock::new(|| {
-            serde_json::from_str(include_str!("catalog.json")).expect("compiled Linux tool schemas")
+            serde_json::from_str(include_str!("catalog.json"))
+                .expect("The checked-in Linux catalog contains valid tool schema JSON")
         });
         static WITHOUT_SHARING: LazyLock<Vec<Value>> = LazyLock::new(|| {
             let mut tools = WAYLAND.clone();
@@ -54,7 +55,7 @@ pub fn catalog() -> &'static [Value] {
     {
         static MAC: LazyLock<Vec<Value>> = LazyLock::new(|| {
             serde_json::from_str(include_str!("catalog-mac.json"))
-                .expect("compiled Mac tool schemas")
+                .expect("The checked-in Mac catalog contains valid tool schema JSON")
         });
         &MAC
     }
@@ -167,7 +168,19 @@ impl ComputerControl {
             let value = match diagnostics {
                 Ok(facts) => {
                     let ready = facts["accessibility"] == true;
-                    json!({"state":if ready{"ready"}else{"setup_required"},"detail":if ready{"Linux accessibility is ready."}else{"Enable accessibility in your desktop session and check again."},"checkedAt":checked,"facts":{"supportedOS":true,"platform":"linux","accessibility":ready,"screenRecording":facts["screenRecording"],"sessionType":facts["sessionType"],"waylandPortal":facts["waylandPortal"]}})
+                    json!({
+                        "state": if ready{"ready"}else{"setup_required"},
+                        "detail": if ready{"Linux accessibility is ready."}else{"Enable accessibility in your desktop session and check again."},
+                        "checkedAt": checked,
+                        "facts": {
+                            "supportedOS": true,
+                            "platform": "linux",
+                            "accessibility": ready,
+                            "screenRecording": facts["screenRecording"],
+                            "sessionType": facts["sessionType"],
+                            "waylandPortal": facts["waylandPortal"]
+                        }
+                    })
                 }
                 Err(e) => json!({"state":"unavailable","detail":e.to_string(),"checkedAt":checked}),
             };
@@ -258,7 +271,7 @@ impl ComputerControl {
         self.revoke(session)();
     }
     /// Revoke immediately. Invoke the returned shutdown after releasing host locks.
-    #[must_use]
+    #[must_use = "Run the returned shutdown after releasing host locks."]
     pub fn revoke(&self, session: &str) -> impl FnOnce() + 'static {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         return self.service.revoke(session);
@@ -283,10 +296,16 @@ mod session_tests {
         let c = ComputerControl::new();
         let now = chrono::Utc::now();
         for (age, state) in [(10, "ready"), (301, "last_check_passed")] {
-            *c.last_check.lock().unwrap() = json!({"state":"ready","checkedAt":(now - chrono::TimeDelta::seconds(age)).to_rfc3339()});
+            *c.last_check.lock().unwrap() = json!({
+                "state": "ready",
+                "checkedAt": (now - chrono::TimeDelta::seconds(age)).to_rfc3339()
+            });
             assert_eq!(c.status()["state"], state);
         }
-        *c.last_check.lock().unwrap() = json!({"state":"setup_required","checkedAt":(now - chrono::TimeDelta::minutes(6)).to_rfc3339()});
+        *c.last_check.lock().unwrap() = json!({
+            "state": "setup_required",
+            "checkedAt": (now - chrono::TimeDelta::minutes(6)).to_rfc3339()
+        });
         assert_eq!(c.status()["state"], "setup_required");
     }
     #[test]

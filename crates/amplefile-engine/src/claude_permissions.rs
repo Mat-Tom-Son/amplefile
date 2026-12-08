@@ -99,7 +99,14 @@ impl Restrictions {
 
 fn select_if_available(wire: &mut Wire, mode: &str) -> io::Result<bool> {
     let id = format!("amplefile-permission-{mode}");
-    wire.send(json!({"type":"control_request","request_id":id,"request":{"subtype":"set_permission_mode","mode":mode}}))?;
+    wire.send(json!({
+        "type": "control_request",
+        "request_id": id,
+        "request": {
+            "subtype": "set_permission_mode",
+            "mode": mode
+        }
+    }))?;
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let event = wire.next(Some(deadline))?;

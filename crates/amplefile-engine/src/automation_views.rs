@@ -126,11 +126,6 @@ impl Automations {
             .find(|(_, a)| a.automation == id)
             .map(|(k, _)| k.clone())
     }
-    pub fn next_scheduled_run(&self, id: &str) -> Option<String> {
-        let state = crate::lock(&self.inner.state);
-        let row = super::record(&state.file, id).ok()?;
-        next_run(row)
-    }
     /// Ephemeral status for the desktop inspector. Reading it performs no scan.
     pub fn file_watch_status(&self, id: &str) -> Option<Value> {
         let state = crate::lock(&self.inner.state);

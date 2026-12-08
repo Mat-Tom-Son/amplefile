@@ -99,7 +99,11 @@ impl ImagePublication {
         requested: &Path,
         replace_named_image: bool,
     ) -> io::Result<Self> {
-        Self::prepare_in(&Scope::new(state, folder, false)?, requested, replace_named_image)
+        Self::prepare_in(
+            &Scope::new(state, folder, false)?,
+            requested,
+            replace_named_image,
+        )
     }
 
     /// The AmpleFile Agent saves only in its own profile's management folder.

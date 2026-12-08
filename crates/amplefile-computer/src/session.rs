@@ -160,12 +160,12 @@ impl Service {
         if sessions.live.len() >= 128 && !sessions.live.contains_key(key) {
             return Err(bad("Too many active Computer Control sessions."));
         }
-        let _ = sessions.live.entry(key.into()).or_insert_with(|| {
-            Arc::new(Session {
+        if let std::collections::hash_map::Entry::Vacant(entry) = sessions.live.entry(key.into()) {
+            entry.insert(Arc::new(Session {
                 used: Default::default(),
                 outputs: Default::default(),
                 #[cfg(target_os = "linux")]
-                native: Arc::new(Mutex::new(HelperState::default())),
+                native: Arc::new(Mutex::new(HelperState::new()?)),
                 #[cfg(target_os = "macos")]
                 native: Arc::new(Mutex::new(HelperState {
                     bridge: self.mac.clone(),
@@ -173,8 +173,8 @@ impl Service {
                 })),
                 data: AsyncMutex::default(),
                 stop: watch::channel(false).0,
-            })
-        });
+            }));
+        }
         #[cfg(target_os = "macos")]
         self.mac.begin(key);
         Ok(())
@@ -559,7 +559,7 @@ impl Service {
                 }
                 next["content"]
                     .as_array_mut()
-                    .unwrap()
+                    .ok_or_else(|| bad("Invalid Computer Control result content."))?
                     .insert(0, json!({"type":"text","text":headline}));
                 next["structuredContent"]["steps"] = json!(results);
                 next["structuredContent"]["postcondition"] = json!(verification);

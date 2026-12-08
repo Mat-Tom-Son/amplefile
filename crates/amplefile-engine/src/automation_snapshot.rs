@@ -144,7 +144,17 @@ impl<'a> Saved<'a> {
             .map(|(p, v)| (p, v.encoded()))
             .collect::<BTreeMap<_, _>>();
         let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&entries)?));
-        let mut r = json!({"kind":KIND,"v":1,"automationId":self.id,"watchKey":self.key,"savedAt":stamp(ms),"snapshot":{"digest":digest,"entries":entries}});
+        let mut r = json!({
+            "kind": KIND,
+            "v": 1,
+            "automationId": self.id,
+            "watchKey": self.key,
+            "savedAt": stamp(ms),
+            "snapshot": {
+                "digest": digest,
+                "entries": entries
+            }
+        });
         if w.last_run > 0 {
             r["lastTriggeredAt"] = stamp(w.last_run).into();
         }
@@ -152,12 +162,21 @@ impl<'a> Saved<'a> {
             if w.owed_followup {
                 r["arrived"] = json!(w.pending);
             } else {
-                r["owed"] = json!({"reason":w.owed_catchup.as_deref().unwrap_or("closed"),"paths":w.pending,"foundAt":stamp(ms)});
+                r["owed"] = json!({
+                    "reason": w.owed_catchup.as_deref().unwrap_or("closed"),
+                    "paths": w.pending,
+                    "foundAt": stamp(ms)
+                });
             }
         }
         store::atomic(&self.record, &serde_json::to_vec(&r)?)?;
         match fs::remove_file(&self.marker) {
-            Ok(()) => File::open(self.marker.parent().unwrap())?.sync_all(),
+            Ok(()) => File::open(
+                self.marker
+                    .parent()
+                    .ok_or_else(|| invalid("Missing Automation snapshot folder."))?,
+            )?
+            .sync_all(),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),
         }

@@ -16,9 +16,6 @@ use std::{
 };
 
 impl Engine {
-    pub fn require_agent_parent(&self, id: Uuid) -> io::Result<()> {
-        self.authorize_copy("", "", None, Some(id))
-    }
     pub fn authorize_copy(
         &self,
         folder: &str,
@@ -123,9 +120,19 @@ impl Engine {
                 &serde_json::to_vec(&json!({"claim":claim,"count":count}))?,
             )?;
             publish(&source.root, folder, &destination, &rows)?;
-            (count, original, rows.last().unwrap().id.clone())
+            (
+                count,
+                original,
+                rows.last()
+                    .expect("The copy always includes the destination Chat record")
+                    .id
+                    .clone(),
+            )
         };
-        let mut result = json!({"conversation":amplefile_core::chat_summary(&source.root,&destination)?,"copiedMessages":copied});
+        let mut result = json!({
+            "conversation": amplefile_core::chat_summary(&source.root,&destination)?,
+            "copiedMessages": copied
+        });
         if let Some(point) = original
             && let Some(parent) = self.list(Some(chat))?.into_iter().find(|r| {
                 r.assistant_message_id() == point

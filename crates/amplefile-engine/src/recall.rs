@@ -23,7 +23,12 @@ struct Input {
 }
 fn pointer(h: RecallHit, prefix: &Path) -> Value {
     let excerpt = h.excerpt.chars().take(240).collect::<String>();
-    let mut v = json!({"excerpt":excerpt,"at":h.location,"fresh":h.fresh,"matched":match (h.reasons.contains(&"semantic"),h.reasons.len(),h.strength) {(true,1,"weak")=>"meaning, possibly related",(true,1,_)=>"meaning",(true,_,_)=>"words and meaning",(_,_, "weak")=>"words, possibly related",_=>"words"}});
+    let mut v = json!({
+        "excerpt": excerpt,
+        "at": h.location,
+        "fresh": h.fresh,
+        "matched": match (h.reasons.contains(&"semantic"),h.reasons.len(),h.strength) {(true,1,"weak")=>"meaning, possibly related",(true,1,_)=>"meaning",(true,_,_)=>"words and meaning",(_,_, "weak")=>"words, possibly related",_=>"words"}
+    });
     if let Some(path) = h.path {
         v["path"] = json!(prefix.join(path));
         if !h.duplicates.is_empty() {
@@ -149,10 +154,29 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
     }
     if scope == "everywhere" {
         let res = amplefile_core::smart_search_everywhere(base, q, &opts)?;
-        let groups=res.groups.into_iter().map(|g|{let f=g.connected_folder;json!({"connectedFolder":f["id"],"name":f["name"],"root":f["connectedFolderRoot"],"role":f["rolePurpose"],"hits":g.hits.into_iter().map(|h|pointer(h,Path::new(""))).collect::<Vec<_>>()})}).collect::<Vec<_>>();
-        return Ok(
-            json!({"query":q,"scope":scope,"folders":groups,"notIndexed":res.not_indexed.iter().take(20).collect::<Vec<_>>(),"disabledFolders":res.disabled_folders.iter().take(20).collect::<Vec<_>>(),"coverage":format!("Asked {} Connected Folders. {} have no index, {} are disabled and {} could not be searched.",res.searched,res.not_indexed.len(),res.disabled_folders.len(),res.failed.len()),"leftOut":res.left_out}),
-        );
+        let groups = res
+            .groups
+            .into_iter()
+            .map(|g| {
+                let f = g.connected_folder;
+                json!({
+                    "connectedFolder": f["id"],
+                    "name": f["name"],
+                    "root": f["connectedFolderRoot"],
+                    "role": f["rolePurpose"],
+                    "hits": g.hits.into_iter().map(|h|pointer(h,Path::new(""))).collect::<Vec<_>>()
+                })
+            })
+            .collect::<Vec<_>>();
+        return Ok(json!({
+            "query": q,
+            "scope": scope,
+            "folders": groups,
+            "notIndexed": res.not_indexed.iter().take(20).collect::<Vec<_>>(),
+            "disabledFolders": res.disabled_folders.iter().take(20).collect::<Vec<_>>(),
+            "coverage": format!("Asked {} Connected Folders. {} have no index, {} are disabled and {} could not be searched.",res.searched,res.not_indexed.len(),res.disabled_folders.len(),res.failed.len()),
+            "leftOut": res.left_out
+        }));
     }
     let reg = Registry::load(base)?;
     let root = reg.select(
@@ -168,9 +192,11 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
     }
     if scope == "folder" {
         let result = amplefile_core::smart_search_scoped(base, root, q, &opts)?;
-        return Ok(
-            json!({"query":q,"hits":result.hits.into_iter().map(|h|pointer(h,Path::new(""))).collect::<Vec<_>>(),"coverage":coverage(&result.coverage)}),
-        );
+        return Ok(json!({
+            "query": q,
+            "hits": result.hits.into_iter().map(|h|pointer(h,Path::new(""))).collect::<Vec<_>>(),
+            "coverage": coverage(&result.coverage)
+        }));
     }
     let mut refs = std::collections::BTreeMap::new();
     let mut hits = vec![];
@@ -248,9 +274,14 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
             f
         })
         .collect::<Vec<_>>();
-    Ok(
-        json!({"query":q,"scope":scope,"folders":groups,"notIndexed":not_indexed.iter().take(20).collect::<Vec<_>>(),"disabledFolders":disabled.iter().take(20).collect::<Vec<_>>(),"coverage":format!("Asked {searched} Connected Folders. {} have no index, {} are disabled and {failed} could not be searched.",not_indexed.len(),disabled.len())}),
-    )
+    Ok(json!({
+        "query": q,
+        "scope": scope,
+        "folders": groups,
+        "notIndexed": not_indexed.iter().take(20).collect::<Vec<_>>(),
+        "disabledFolders": disabled.iter().take(20).collect::<Vec<_>>(),
+        "coverage": format!("Asked {searched} Connected Folders. {} have no index, {} are disabled and {failed} could not be searched.",not_indexed.len(),disabled.len())
+    }))
 }
 fn is_copy(base: &Path, folder: &Path) -> bool {
     let mut path = base.as_os_str().to_owned();
@@ -288,12 +319,28 @@ fn agent_chats(
             let text = m.content.to_lowercase();
             let score = terms.iter().filter(|t| text.contains(*t)).count();
             if score > 0 {
-                hits.push((score,m.created_at.clone(),json!({"chat":chat.title,"conversationId":chat.id,"messageId":m.id,"role":m.role,"written":m.created_at,"fresh":true,"matched":"words","excerpt":m.content.chars().take(240).collect::<String>()})))
+                hits.push((
+                    score,
+                    m.created_at.clone(),
+                    json!({
+                        "chat": chat.title,
+                        "conversationId": chat.id,
+                        "messageId": m.id,
+                        "role": m.role,
+                        "written": m.created_at,
+                        "fresh": true,
+                        "matched": "words",
+                        "excerpt": m.content.chars().take(240).collect::<String>()
+                    }),
+                ))
             }
         }
     }
     hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    Ok(
-        json!({"query":query,"scope":"my-chats","hits":hits.into_iter().take(limit).map(|v|v.2).collect::<Vec<_>>(),"coverage":format!("Lexical search of {count} available messages from up to 100 Agent Chats and 1,000 recent messages per Chat. The current request was excluded.")}),
-    )
+    Ok(json!({
+        "query": query,
+        "scope": "my-chats",
+        "hits": hits.into_iter().take(limit).map(|v|v.2).collect::<Vec<_>>(),
+        "coverage": format!("Lexical search of {count} available messages from up to 100 Agent Chats and 1,000 recent messages per Chat. The current request was excluded.")
+    }))
 }

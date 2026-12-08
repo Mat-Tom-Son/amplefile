@@ -6,7 +6,9 @@ mod appearance;
 mod chat_edit;
 mod chat_queue;
 mod cli_input;
+mod client;
 pub use chat_queue::{ChatQueue, QueueEdit, QueueVersion, QueuedMessage, queue_event};
+pub use client::{CliTransportTimeout, HostClient};
 mod desktop_lifetime;
 pub use desktop_lifetime::own_desktop_session;
 mod conversation;
@@ -53,22 +55,19 @@ pub use wire::{ReceiptError, Surface};
 
 use amplefile_engine::{Engine, TurnRecord, TurnRequest};
 use endpoint::{Endpoint, private_directory, state_directory};
-use serde::de::DeserializeOwned;
 use std::{
     fs, io,
     os::unix::{
         fs::{DirBuilderExt, OpenOptionsExt},
         net::UnixStream,
-        process::CommandExt,
     },
     path::{Path, PathBuf},
-    process::{Command as Process, Stdio},
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use uuid::Uuid;
 use wire::{Command, Request, Response};
@@ -104,111 +103,6 @@ pub fn normalize_receipt_target(value: &str) -> Result<String, &'static str> {
     Err("Provide a UUID or a Settings or Work UI receipt id of up to 256 bytes.")
 }
 
-fn spawn_engine(mut command: Process, binary: &Path) -> io::Result<()> {
-    let mut child = command.spawn().map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!("Could not start {}: {error}", binary.display()),
-        )
-    })?;
-    thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
-}
-
-type EngineStartResult = Result<HostClient, (io::ErrorKind, String)>;
-
-#[derive(Default)]
-struct EngineStart {
-    result: Mutex<Option<EngineStartResult>>,
-    finished: Condvar,
-}
-
-impl EngineStart {
-    fn wait(&self, root: &Path) -> io::Result<HostClient> {
-        let failure = {
-            let result = self
-                .result
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let completed = self
-                .finished
-                .wait_while(result, |result| result.is_none())
-                .unwrap_or_else(|error| error.into_inner());
-            match completed.as_ref() {
-                Some(Ok(client)) => return Ok(client.clone()),
-                Some(Err((kind, message))) => io::Error::new(*kind, message.clone()),
-                None => io::Error::other("AmpleFile Engine startup did not report a result."),
-            }
-        };
-        // The Engine may have become ready as the shared attempt timed out.
-        HostClient::connect(root).or(Err(failure))
-    }
-}
-
-struct EngineStartGuard<'a> {
-    starting: &'a Mutex<Option<Arc<EngineStart>>>,
-    start: &'a EngineStart,
-    result: Option<EngineStartResult>,
-}
-
-impl Drop for EngineStartGuard<'_> {
-    fn drop(&mut self) {
-        let result = self.result.take().unwrap_or_else(|| {
-            Err((
-                io::ErrorKind::Other,
-                "AmpleFile Engine startup was interrupted.".into(),
-            ))
-        });
-        *self
-            .start
-            .result
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = Some(result);
-        *self
-            .starting
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = None;
-        self.start.finished.notify_all();
-    }
-}
-
-fn start_desktop_engine(
-    mut command: Process,
-    binary: &Path,
-    root: &Path,
-) -> io::Result<HostClient> {
-    // One desktop process owns one interactive profile. Concurrent calls
-    // keep the same attempt alive until each has received its result.
-    static STARTING: Mutex<Option<Arc<EngineStart>>> = Mutex::new(None);
-    let mut current = STARTING.lock().unwrap_or_else(|error| error.into_inner());
-    if let Some(start) = current.as_ref().cloned() {
-        drop(current);
-        return start.wait(root);
-    }
-    let start = Arc::new(EngineStart::default());
-    let mut guard = EngineStartGuard {
-        starting: &STARTING,
-        start: &start,
-        result: None,
-    };
-    *current = Some(start.clone());
-    drop(current);
-    let result = HostClient::connect(root).or_else(|_| {
-        login_environment::apply(&mut command);
-        spawn_engine(command, binary)?;
-        HostClient::wait_for_engine(root)
-    });
-    guard.result = Some(
-        result
-            .as_ref()
-            .cloned()
-            .map_err(|error| (error.kind(), error.to_string())),
-    );
-    result
-}
-
 /// Resolve the same trimmed scope for local CLI reads and admitted CLI acts.
 pub fn select_cli_folder<'a>(
     registry: &'a amplefile_core::Registry,
@@ -237,604 +131,18 @@ pub fn select_cli_folder<'a>(
 
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
 
-#[derive(Debug)]
-pub struct CliTransportTimeout(String);
-
-impl std::fmt::Display for CliTransportTimeout {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for CliTransportTimeout {}
-
-fn cli_transport_error(
-    error: io::Error,
-    timeout: Duration,
-    request_id: Uuid,
-    receipt: Option<Uuid>,
-) -> io::Error {
-    let timeout_ms = timeout.as_millis();
-    let hint = |id| format!("'amplefile-native receipts show --id {id}' tells whether it ran.");
-    match (error.kind(), receipt) {
-        (io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut, Some(id)) => io::Error::new(
-            io::ErrorKind::TimedOut,
-            CliTransportTimeout(format!(
-                "AmpleFile did not answer act {id} within {timeout_ms} ms. {}",
-                hint(id)
-            )),
-        ),
-        (io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset, Some(id)) => {
-            io::Error::new(
-                io::ErrorKind::NotConnected,
-                format!(
-                    "AmpleFile disconnected before answering act {id}. {}",
-                    hint(id)
-                ),
-            )
-        }
-        (io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut, None) => io::Error::new(
-            io::ErrorKind::TimedOut,
-            CliTransportTimeout(format!(
-                "AmpleFile did not answer CLI request {request_id} within {timeout_ms} ms. Open AmpleFile and check for a dialog, then try again."
-            )),
-        ),
-        _ => error,
-    }
-}
-
-#[derive(Clone)]
-pub struct HostClient {
-    parent: Option<String>,
-    receipt_warning: Option<fn()>,
-    cli_timeout: Option<Duration>,
-    socket: Endpoint,
-    token: String,
-}
-impl HostClient {
-    /// Attribute subsequent CLI acts to the explicitly named turn.
-    pub fn with_parent(mut self, parent: Option<String>) -> Self {
-        self.parent = parent;
-        self
-    }
-    pub fn with_receipt_warning(mut self, handler: fn()) -> Self {
-        self.receipt_warning = Some(handler);
-        self
-    }
-    /// Attach to a running interactive session. Read-only CLI commands need no session.
-    pub fn connect(root: &Path) -> io::Result<Self> {
-        Self::attach(root, "session")
-    }
-    pub fn connect_cli(root: &Path) -> io::Result<Self> {
-        Self::connect_cli_with_timeout(root, Duration::from_secs(1800))
-    }
-    pub fn connect_cli_with_timeout(root: &Path, timeout: Duration) -> io::Result<Self> {
-        let mut client = Self::client_for(root, "cli-session")?;
-        client.cli_timeout = Some(timeout);
-        client.call::<()>(Command::Ping)?;
-        Ok(client)
-    }
-    /// A vendor's MCP process may call tools for its one live turn.
-    pub fn for_harness(root: &Path, token: &str) -> io::Result<Self> {
-        if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "Invalid harness session",
-            ));
-        }
-        Ok(Self {
-            socket: Endpoint::locate(&state_directory(root)?)?,
-            token: token.to_owned(),
-            parent: None,
-            receipt_warning: None,
-            cli_timeout: None,
-        })
-    }
-    fn attach(root: &Path, name: &str) -> io::Result<Self> {
-        let client = Self::client_for(root, name)?;
-        client.call::<()>(Command::Ping)?;
-        Ok(client)
-    }
-    fn client_for(root: &Path, name: &str) -> io::Result<Self> {
-        let state = state_directory(root)?;
-        let endpoint = Endpoint::locate(&state)?;
-        let token = fs::read_to_string(state.join(name))?;
-        if token.len() != 64 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Invalid Engine session",
-            ));
-        }
-        Ok(Self {
-            socket: endpoint,
-            token,
-            parent: None,
-            receipt_warning: None,
-            cli_timeout: None,
-        })
-    }
-    /// File windows are disposable on Linux. The Engine keeps an explicitly
-    /// closed desktop session alive until Quit or until a new desktop takes over.
-    pub fn desktop_backgrounded(root: &Path, backgrounded: bool) -> io::Result<()> {
-        Self::client_for(root, "session")?.call(Command::DesktopBackgrounded { backgrounded })
-    }
-    /// Called by a desktop session; command-line writes only use connect.
-    pub fn launch(root: &Path) -> io::Result<Self> {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(root)?;
-        let binary = std::env::current_exe()?.with_file_name("amplefile-engine");
-        let profile = root.canonicalize()?;
-        let mut command = Process::new(&binary);
-        let interactive = desktop_lifetime::owns(&profile);
-        if !interactive && let Ok(client) = Self::connect(&profile) {
-            return Ok(client);
-        }
-        command
-            .arg(if interactive {
-                "--desktop-state-root"
-            } else {
-                "--state-root"
-            })
-            .arg(&profile)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0);
-        if interactive {
-            return start_desktop_engine(command, &binary, &profile);
-        }
-        spawn_engine(command, &binary)?;
-        Self::wait_for_engine(root)
-    }
-    fn wait_for_engine(root: &Path) -> io::Result<Self> {
-        let deadline = Instant::now() + Duration::from_secs(8);
-        loop {
-            match Self::connect(root) {
-                Ok(client) => return Ok(client),
-                Err(e) if Instant::now() >= deadline => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        format!("AmpleFile Engine did not become ready: {e}"),
-                    ));
-                }
-                Err(_) => thread::sleep(Duration::from_millis(25)),
-            }
-        }
-    }
-    fn call<T: DeserializeOwned>(&self, command: Command) -> io::Result<T> {
-        let mut stream = self.socket.connect()?;
-        if !matches!(
-            &command,
-            Command::WindowAction {
-                action: WindowAction::Compress { .. } | WindowAction::Extract { .. },
-                ..
-            }
-        ) {
-            let timeout = if matches!(&command, Command::DesktopBackgrounded { .. }) {
-                Duration::from_millis(600)
-            } else {
-                self.cli_timeout.unwrap_or(Duration::from_secs(120))
-            };
-            stream.set_read_timeout(Some(timeout))?;
-        }
-        stream.set_write_timeout(Some(IO_TIMEOUT))?;
-        let receipt = command.cli_receipt_id();
-        let request_id = self
-            .cli_timeout
-            .map(|_| receipt.unwrap_or_else(Uuid::new_v4));
-        wire::write_request(
-            &mut stream,
-            &Request {
-                version: wire::VERSION,
-                token: self.token.clone(),
-                request_id,
-                command,
-            },
-        )?;
-        let response = wire::read_response(&stream).map_err(|error| {
-            match self.cli_timeout.zip(request_id) {
-                Some((timeout, request_id)) => {
-                    cli_transport_error(error, timeout, request_id, receipt)
-                }
-                None => error,
-            }
-        })?;
-        if matches!(response, Response::ValueWithReceiptWarning(_))
-            && let Some(handler) = self.receipt_warning
-        {
-            handler();
-        }
-        response.into_result()
-    }
-    pub fn harness_updates(
-        &self,
-        refresh: bool,
-    ) -> io::Result<Vec<amplefile_engine::HarnessUpdate>> {
-        self.call(Command::HarnessUpdates { refresh })
-    }
-    pub fn terminal_setup_command(
-        &self,
-        harness: amplefile_engine::Harness,
-        action: amplefile_engine::SetupAction,
-    ) -> io::Result<String> {
-        self.call(Command::TerminalSetupCommand { harness, action })
-    }
-    pub fn harness_setup_states(
-        &self,
-    ) -> io::Result<Vec<(amplefile_engine::Harness, amplefile_engine::SetupState)>> {
-        self.call(Command::HarnessSetupStates)
-    }
-    pub fn harness_setup(
-        &self,
-        harness: amplefile_engine::Harness,
-        request: amplefile_engine::SetupRequest,
-    ) -> io::Result<Option<amplefile_engine::SetupState>> {
-        self.call(Command::HarnessSetup { harness, request })
-    }
-    pub fn continuation_settings(&self) -> io::Result<serde_json::Value> {
-        self.call(Command::ContinuationSettings)
-    }
-    pub fn model_catalog(&self, refresh: bool) -> io::Result<Vec<amplefile_engine::HarnessModels>> {
-        self.call(Command::Catalog { refresh })
-    }
-    pub fn model_preferences(&self) -> io::Result<amplefile_engine::ModelChoices> {
-        self.call(Command::ModelPreferences)
-    }
-    pub fn saved_model(
-        &self,
-        scope: Option<&str>,
-        chat: Option<&str>,
-    ) -> io::Result<Option<amplefile_engine::ModelChoice>> {
-        self.call(Command::SavedModel {
-            scope: scope.map(str::to_owned),
-            chat: chat.map(str::to_owned),
-        })
-    }
-    pub fn resolve_model(
-        &self,
-        scope: Option<&str>,
-        chat: Option<&str>,
-    ) -> io::Result<amplefile_engine::ModelChoice> {
-        self.call(Command::ResolveModel {
-            scope: scope.map(str::to_owned),
-            chat: chat.map(str::to_owned),
-        })
-    }
-    pub fn choose_model(
-        &self,
-        scope: Option<&str>,
-        chat: Option<&str>,
-        choice: Option<amplefile_engine::ModelChoice>,
-    ) -> io::Result<()> {
-        self.call(Command::ChooseModel {
-            id: Uuid::new_v4(),
-            surface: Surface::MainWindow,
-            scope: scope.map(str::to_owned),
-            chat: chat.map(str::to_owned),
-            choice,
-        })
-    }
-    pub fn compact_chat(
-        &self,
-        scope: Option<String>,
-        chat: String,
-        instructions: Option<String>,
-    ) -> io::Result<TurnRecord> {
-        self.call(Command::CompactChat {
-            id: Uuid::new_v4(),
-            scope,
-            chat,
-            instructions,
-        })
-    }
-
-    pub fn set_model_reasoning(
-        &self,
-        scope: String,
-        chat: Option<String>,
-        expected: amplefile_engine::ModelChoice,
-        level: String,
-    ) -> io::Result<()> {
-        self.call(Command::SetModelReasoning {
-            id: Uuid::new_v4(),
-            scope,
-            chat,
-            expected,
-            level,
-        })
-    }
-    pub fn window_action(&self, action: WindowAction) -> io::Result<serde_json::Value> {
-        self.window_action_with_id(Uuid::new_v4(), action)
-    }
-    pub fn window_action_with_id(
-        &self,
-        id: Uuid,
-        action: WindowAction,
-    ) -> io::Result<serde_json::Value> {
-        self.call(Command::WindowAction { id, action })
-    }
-    pub fn file_operation_status(
-        &self,
-        operation: Uuid,
-    ) -> io::Result<Option<amplefile_core::FileOperationStatus>> {
-        self.call(Command::FileOperationStatus { operation })
-    }
-    pub fn answer_interaction(
-        &self,
-        turn: Uuid,
-        interaction: &str,
-        answers: &serde_json::Value,
-    ) -> io::Result<()> {
-        self.call(Command::AnswerInteraction {
-            turn,
-            interaction: interaction.to_owned(),
-            answers: answers.clone(),
-        })
-    }
-    pub fn start_agent(&self, request: TurnRequest) -> io::Result<TurnRecord> {
-        self.start_agent_attached(request, vec![])
-    }
-    pub fn start_agent_attached(
-        &self,
-        request: TurnRequest,
-        attachments: Vec<String>,
-    ) -> io::Result<TurnRecord> {
-        self.start_agent_message(request, attachments, vec![])
-    }
-    pub fn start_agent_message(
-        &self,
-        request: TurnRequest,
-        attachments: Vec<String>,
-        addressed_connected_folder_ids: Vec<String>,
-    ) -> io::Result<TurnRecord> {
-        self.call(Command::StartAgent {
-            attachments,
-            request,
-            surface: Surface::Popover,
-            addressed_connected_folder_ids,
-        })
-    }
-    pub fn child_chats(
-        &self,
-        folders: Vec<String>,
-    ) -> io::Result<Vec<amplefile_engine::ChildChat>> {
-        self.call(Command::ChildChats { folders })
-    }
-    pub fn list_agent(&self) -> io::Result<Vec<TurnRecord>> {
-        self.call(Command::ListAgent)
-    }
-    pub fn conversation(
-        &self,
-        id: Uuid,
-        folder: Option<&str>,
-        act: ConversationAct,
-        surface: Surface,
-    ) -> io::Result<serde_json::Value> {
-        self.conversation_for(id, folder, act, surface, None)
-    }
-    pub fn conversation_for(
-        &self,
-        id: Uuid,
-        folder: Option<&str>,
-        act: ConversationAct,
-        surface: Surface,
-        reader: Option<&str>,
-    ) -> io::Result<serde_json::Value> {
-        self.call(Command::Conversation {
-            parent: self.parent.clone(),
-            reader: reader.map(str::to_owned),
-            id,
-            selector: folder.map(str::to_owned),
-            act,
-            surface,
-        })
-    }
-    pub fn engine_operation(
-        &self,
-        id: Uuid,
-        selector: Option<&str>,
-        op: amplefile_engine::EngineOperation,
-    ) -> io::Result<serde_json::Value> {
-        self.call(Command::EngineOperation {
-            parent: self.parent.clone(),
-            id,
-            selector: selector.map(str::to_owned),
-            op,
-        })
-    }
-    pub fn harness_tool(
-        &self,
-        task: Uuid,
-        id: Uuid,
-        name: String,
-        arguments: serde_json::Value,
-    ) -> io::Result<serde_json::Value> {
-        self.call(Command::HarnessTool {
-            task,
-            id,
-            name,
-            arguments,
-        })
-    }
-    pub fn management(
-        &self,
-        id: Uuid,
-        act: ManagementAct,
-        surface: Surface,
-    ) -> io::Result<serde_json::Value> {
-        self.call(Command::Management {
-            id,
-            act,
-            surface,
-            parent: self.parent.clone(),
-        })
-    }
-    pub fn worker_chat_activity(&self) -> io::Result<Vec<amplefile_engine::WorkerChatActivity>> {
-        self.call(Command::WorkerChatActivity)
-    }
-
-    pub fn chat_work(
-        &self,
-        folder: String,
-        chat: String,
-    ) -> io::Result<Option<amplefile_engine::ChatWork>> {
-        self.call(Command::ChatWork { folder, chat })
-    }
-
-    pub fn continue_chat_work(
-        &self,
-        folder: String,
-        chat: String,
-        request: String,
-    ) -> io::Result<TurnRecord> {
-        self.call(Command::ContinueChatWork {
-            id: Uuid::new_v4(),
-            folder,
-            chat,
-            request,
-        })
-    }
-
-    pub fn request_read(
-        &self,
-        receipt: Uuid,
-        cwd: &Path,
-        id: Option<&str>,
-    ) -> io::Result<serde_json::Value> {
-        self.call(Command::Requests {
-            id: receipt,
-            cwd: cwd.to_owned(),
-            target: id.map(str::to_owned),
-        })
-    }
-    pub fn active_tasks(&self, id: &str) -> io::Result<Vec<serde_json::Value>> {
-        self.call(Command::ActiveTasks {
-            folder_id: id.into(),
-        })
-    }
-    pub fn probe(
-        &self,
-        harness: amplefile_engine::Harness,
-    ) -> io::Result<amplefile_engine::HarnessStatus> {
-        self.call(Command::Probe { harness })
-    }
-    pub fn act(
-        &self,
-        id: Uuid,
-        selector: &str,
-        act: FolderAct,
-        surface: Surface,
-    ) -> io::Result<serde_json::Value> {
-        self.call_folder_act(id, selector, act, surface, self.parent.clone())
-    }
-    pub fn act_for(
-        &self,
-        id: Uuid,
-        selector: &str,
-        act: FolderAct,
-        surface: Surface,
-        parent: Option<Uuid>,
-    ) -> io::Result<serde_json::Value> {
-        self.call_folder_act(id, selector, act, surface, parent.map(|id| id.to_string()))
-    }
-    fn call_folder_act(
-        &self,
-        id: Uuid,
-        selector: &str,
-        act: FolderAct,
-        surface: Surface,
-        parent: Option<String>,
-    ) -> io::Result<serde_json::Value> {
-        self.call(Command::FolderAct {
-            parent,
-            id,
-            selector: selector.to_owned(),
-            act,
-            surface,
-        })
-    }
-    pub fn start(&self, request: TurnRequest) -> io::Result<TurnRecord> {
-        self.start_from(request, Surface::MainWindow)
-    }
-    pub fn start_worker(&self, request: TurnRequest, expected_id: &str) -> io::Result<TurnRecord> {
-        self.start_worker_message(request, expected_id, vec![], vec![])
-    }
-    pub fn start_worker_message(
-        &self,
-        request: TurnRequest,
-        expected_id: &str,
-        attachments: Vec<String>,
-        addressed_connected_folder_ids: Vec<String>,
-    ) -> io::Result<TurnRecord> {
-        self.call(Command::Start {
-            attachments,
-            addressed_connected_folder_ids,
-            request,
-            surface: Surface::MainWindow,
-            expected: Some(expected_id.into()),
-        })
-    }
-    pub fn start_from(&self, request: TurnRequest, surface: Surface) -> io::Result<TurnRecord> {
-        self.call(Command::Start {
-            attachments: vec![],
-            addressed_connected_folder_ids: vec![],
-            request,
-            surface,
-            expected: None,
-        })
-    }
-    pub fn register(
-        &self,
-        id: Uuid,
-        folder: &Path,
-        surface: Surface,
-    ) -> io::Result<serde_json::Value> {
-        self.call(Command::Register {
-            parent: self.parent.clone(),
-            id,
-            folder: folder.to_owned(),
-            surface,
-        })
-    }
-    pub fn receipt(&self, id: Uuid, target: impl ToString) -> io::Result<serde_json::Value> {
-        self.call(Command::Receipt {
-            id,
-            target: target.to_string(),
-        })
-    }
-    pub fn stop_from(
-        &self,
-        id: Uuid,
-        receipt_id: Uuid,
-        surface: Surface,
-    ) -> io::Result<TurnRecord> {
-        self.call(Command::Stop {
-            id,
-            receipt_id,
-            surface,
-        })
-    }
-    pub fn get(&self, id: Uuid) -> io::Result<TurnRecord> {
-        self.call(Command::Get { id })
-    }
-    pub fn stop(&self, id: Uuid) -> io::Result<TurnRecord> {
-        self.stop_from(id, Uuid::new_v4(), Surface::MainWindow)
-    }
-    pub fn list(&self, chat_id: Option<&str>) -> io::Result<Vec<TurnRecord>> {
-        self.call(Command::List {
-            chat_id: chat_id.map(String::from),
-        })
-    }
-    pub fn shutdown(&self) -> io::Result<()> {
-        self.call(Command::Shutdown)
-    }
-}
-
 enum ChatAdmission {
     Send,
     FollowUp,
+}
+
+struct ChatStart<'a> {
+    expected_folder: Option<&'a str>,
+    surface: Surface,
+    parent: Option<Uuid>,
+    attachments: &'a [String],
+    addressed_connected_folder_ids: &'a [String],
+    admission: ChatAdmission,
 }
 
 struct Server {
@@ -1026,7 +334,14 @@ impl Server {
             Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
             Command::Start { request, surface, expected, attachments, addressed_connected_folder_ids } => {
                 self.perform(request.id, "chat.send", surface, || {
-                    self.start(request, expected.as_deref(), surface, None, &attachments, &addressed_connected_folder_ids, ChatAdmission::Send)
+                    self.start(request, ChatStart {
+                        expected_folder: expected.as_deref(),
+                        surface,
+                        parent: None,
+                        attachments: &attachments,
+                        addressed_connected_folder_ids: &addressed_connected_folder_ids,
+                        admission: ChatAdmission::Send,
+                    })
                 })
             },
             Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",surface,parent.as_deref(),|_|{
@@ -1054,8 +369,13 @@ impl Server {
         let mut tasks = Vec::new();
         for task in self.engine.list(None)? {
             if task.connected_folder_id.as_ref() == Some(&folder.id) && !task.status.is_terminal() {
-                tasks.push(serde_json::json!({"id":task.request.id,"label":if task.compaction {"Chat compaction"} else {"Worker turn"},
-                    "status":"running","connectedFolderId":folder.id,"updatedAt":conversation::timestamp(task.started_at_ms)}));
+                tasks.push(serde_json::json!({
+                    "id": task.request.id,
+                    "label": if task.compaction {"Chat compaction"} else {"Worker turn"},
+                    "status": "running",
+                    "connectedFolderId": folder.id,
+                    "updatedAt": conversation::timestamp(task.started_at_ms)
+                }));
             }
         }
         Ok(tasks)
@@ -1106,16 +426,15 @@ impl Server {
             |_| effect(),
         )
     }
-    fn start(
-        &self,
-        mut request: TurnRequest,
-        expected: Option<&str>,
-        surface: Surface,
-        parent: Option<Uuid>,
-        attachments: &[String],
-        addressed_connected_folder_ids: &[String],
-        admission: ChatAdmission,
-    ) -> io::Result<TurnRecord> {
+    fn start(&self, mut request: TurnRequest, start: ChatStart<'_>) -> io::Result<TurnRecord> {
+        let ChatStart {
+            expected_folder,
+            surface,
+            parent,
+            attachments,
+            addressed_connected_folder_ids,
+            admission,
+        } = start;
         let _admission = self
             .work_fence
             .read()
@@ -1132,7 +451,7 @@ impl Server {
                     "Connect this folder before starting a Worker Chat",
                 )
             })?;
-        if expected.is_some_and(|id| id != folder.id) {
+        if expected_folder.is_some_and(|id| id != folder.id) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "The selected Connected Folder has changed.",
@@ -1189,10 +508,6 @@ fn publish_token(directory: &Path, name: &str) -> io::Result<String> {
 }
 pub fn serve(root: &Path) -> io::Result<()> {
     serve_with_owner(root, None, false)
-}
-
-pub fn serve_desktop(root: &Path) -> io::Result<()> {
-    serve_with_owner(root, Some(desktop_lifetime::monitor_lock(root)?), false)
 }
 
 /// Entry point for the separate Engine process. Library-owned test hosts
@@ -1376,109 +691,4 @@ fn serve_with_owner(
     drop(lock);
     drop(desktop_lease);
     accepted
-}
-
-#[cfg(test)]
-mod transport_tests {
-    use super::*;
-
-    #[test]
-    fn startup_panic_releases_waiters_and_clears_the_attempt() -> io::Result<()> {
-        let root = tempfile::tempdir()?;
-        let start = Arc::new(EngineStart::default());
-        let starting = Mutex::new(Some(start.clone()));
-        let panic = std::panic::catch_unwind(|| {
-            let _guard = EngineStartGuard {
-                starting: &starting,
-                start: &start,
-                result: None,
-            };
-            panic!("interrupted Engine startup fixture");
-        });
-        assert!(panic.is_err());
-        assert!(starting.lock().unwrap().is_none());
-        assert!(start.result.lock().unwrap().is_some());
-        let error = start
-            .wait(root.path())
-            .err()
-            .expect("the Engine never started");
-        assert_eq!(
-            error.to_string(),
-            "AmpleFile Engine startup was interrupted."
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn startup_waiter_connects_to_an_engine_that_became_ready_after_failure() -> io::Result<()> {
-        let root = tempfile::tempdir()?;
-        let state = state_directory(root.path())?;
-        private_directory(&state)?;
-        let (endpoint, listener) = Endpoint::listen(&state)?;
-        endpoint.publish(&state)?;
-        publish_token(&state, "session")?;
-        let start = EngineStart {
-            result: Mutex::new(Some(Err((io::ErrorKind::TimedOut, "not ready".into())))),
-            ..EngineStart::default()
-        };
-        let profile = root.path().to_owned();
-        let waiter = thread::spawn(move || start.wait(&profile));
-        listener.set_nonblocking(true)?;
-        let deadline = Instant::now() + Duration::from_secs(3);
-        let (mut stream, _) = loop {
-            match listener.accept() {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
-                    thread::sleep(Duration::from_millis(10));
-                }
-                result => break result?,
-            }
-        };
-        stream.set_read_timeout(Some(Duration::from_secs(3)))?;
-        let budget = wire::RequestBudget::default();
-        let (request, _reservation) = wire::read_request(&stream, &budget)?;
-        assert!(matches!(request.command, Command::Ping));
-        wire::write_response(&mut stream, &Response::from_result(Ok(())))?;
-        waiter.join().expect("the startup waiter panicked")?;
-        assert_eq!(
-            listener.accept().err().unwrap().kind(),
-            io::ErrorKind::WouldBlock
-        );
-        endpoint.remove(&state);
-        Ok(())
-    }
-
-    #[test]
-    fn non_act_timeout_reports_the_id_sent_to_the_engine() -> io::Result<()> {
-        let root = tempfile::tempdir()?;
-        let state = state_directory(root.path())?;
-        private_directory(&state)?;
-        let (endpoint, listener) = Endpoint::listen(&state)?;
-        endpoint.publish(&state)?;
-        publish_token(&state, "cli-session")?;
-        let (release, hold) = std::sync::mpsc::channel::<()>();
-        let request = thread::spawn(move || -> io::Result<Uuid> {
-            let (stream, _) = listener.accept()?;
-            let budget = wire::RequestBudget::default();
-            let (request, _reservation) = wire::read_request(&stream, &budget)?;
-            assert!(matches!(request.command, Command::Ping));
-            let _ = hold.recv();
-            request
-                .request_id
-                .ok_or_else(|| io::Error::other("Missing request id."))
-        });
-        let error = HostClient::connect_cli_with_timeout(root.path(), Duration::from_millis(100))
-            .err()
-            .expect("The server did not respond.");
-        drop(release);
-        let id = request.join().expect("The test server panicked.")?;
-        endpoint.remove(&state);
-        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-        assert_eq!(
-            error.to_string(),
-            format!(
-                "AmpleFile did not answer CLI request {id} within 100 ms. Open AmpleFile and check for a dialog, then try again."
-            )
-        );
-        Ok(())
-    }
 }

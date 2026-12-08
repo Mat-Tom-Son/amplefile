@@ -6,7 +6,20 @@ use rustix::fs::{Mode, RenameFlags};
 use serde_json::{Value, json};
 use std::ffi::CString;
 
-const AGENT_SCOPE: &str = "amplefile-agent";
+#[path = "recovery/chats.rs"]
+mod chats;
+#[path = "recovery/purge.rs"]
+mod purge;
+use chats::{
+    AGENT_SCOPE, agent_chat_directory, agent_chat_entry, chat_directory, deleted_chat_id,
+    restore_chat_payload,
+};
+pub use chats::{delete_agent_chat, delete_chat};
+pub use purge::{
+    RetentionPurge, delete_recently_deleted, purge_expired_recently_deleted,
+    set_recently_deleted_retention,
+};
+
 const RECOVERY_WALK_LIMIT: usize = 64 * 1024;
 
 #[derive(Debug, Serialize)]
@@ -131,7 +144,9 @@ fn read_entry_payload(dir: &OwnedFd, mut m: Value, repair: bool) -> io::Result<V
 }
 fn view(manifest: &Value, registry: &Registry) -> Value {
     let mut data = manifest.clone();
-    let row = data.as_object_mut().unwrap();
+    let row = data
+        .as_object_mut()
+        .expect("The manifest reader validates the object before building its view");
     for key in ["version", "payload", "complete", "stateDir", "displayName"] {
         row.remove(key);
     }
@@ -291,7 +306,11 @@ fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
         count: 0,
         partial: false,
     };
-    if walk(&mut measure, dir, &std::ffi::CString::new(name).unwrap()).is_err() {
+    if std::ffi::CString::new(name)
+        .map_err(io::Error::from)
+        .and_then(|name| walk(&mut measure, dir, &name))
+        .is_err()
+    {
         measure.partial = true
     }
     (measure.bytes, measure.partial)
@@ -361,7 +380,24 @@ fn keep_in_recently_deleted(
     let payload = ensure_dir_at(&dir, "payload")?;
     let restore_by =
         (now + chrono::Duration::days(days as i64)).to_rfc3339_opts(SecondsFormat::Millis, true);
-    let mut manifest = json!({"version":1,"id":id,"kind":src.kind,"reason":"files.delete","connectedFolderId":owner.id,"connectedFolderName":owner.name,"originalPath":src.path,"sizeBytes":0,"deletedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true),"restoreBy":restore_by,"receiptId":receipt,"payload":{"kind":"tree","name":src.name},"complete":false});
+    let mut manifest = json!({
+        "version": 1,
+        "id": id,
+        "kind": src.kind,
+        "reason": "files.delete",
+        "connectedFolderId": owner.id,
+        "connectedFolderName": owner.name,
+        "originalPath": src.path,
+        "sizeBytes": 0,
+        "deletedAt": now.to_rfc3339_opts(SecondsFormat::Millis,true),
+        "restoreBy": restore_by,
+        "receiptId": receipt,
+        "payload": {
+            "kind": "tree",
+            "name": src.name
+        },
+        "complete": false
+    });
     if let Some(title) = src.chat_title {
         manifest["reason"] = json!(if owner.id == AGENT_SCOPE {
             "agent.chat.delete"
@@ -421,108 +457,17 @@ fn keep_in_recently_deleted(
             recovery["retainedOriginal"] = json!(
                 owner
                     .root
-                    .join(src.path.parent().unwrap())
+                    .join(
+                        src.path
+                            .parent()
+                            .ok_or_else(|| invalid("Invalid Recently Deleted source parent."))?
+                    )
                     .join(r)
                     .join(src.name)
             );
         }
     }
     Ok(recovery)
-}
-
-fn chat_directory(scope: &Scope) -> io::Result<OwnedFd> {
-    let metadata = crate::chats::pinned_metadata(&scope.path, &scope.id)?;
-    child_dir(&metadata, "conversations")
-}
-
-fn agent_chat_directory(state: &Path, create: bool) -> io::Result<OwnedFd> {
-    let open = if create { ensure_dir_at } else { child_dir };
-    let management = open(&crate::portable::root_dir_no_link(state)?, "management")?;
-    open(&open(&management, ".amplefile")?, "conversations")
-}
-
-fn verify_chat_directory(parent: &OwnedFd, live: OwnedFd) -> io::Result<()> {
-    let a = fs::fstat(&live)?;
-    let b = fs::fstat(parent)?;
-    if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino) {
-        return Err(invalid("The Chat directory changed."));
-    }
-    Ok(())
-}
-
-fn agent_chat_entry(m: &Value) -> bool {
-    m["reason"] == "agent.chat.delete" && m["connectedFolderId"] == AGENT_SCOPE
-}
-
-fn deleted_chat_id(m: &Value) -> Option<&str> {
-    let name = m["payload"]["name"].as_str()?;
-    let chat = name.strip_suffix(".jsonl")?;
-    let reason = if m["connectedFolderId"] == AGENT_SCOPE {
-        "agent.chat.delete"
-    } else {
-        "chats.delete"
-    };
-    (m["reason"] == reason
-        && m["kind"] == "file"
-        && crate::valid_chat_id(chat)
-        && m["originalPath"] == format!(".amplefile/conversations/{name}"))
-    .then_some(chat)
-}
-pub fn delete_chat(
-    state: &Path,
-    folder: &ConnectedFolder,
-    chat: &str,
-    receipt: &str,
-) -> io::Result<Value> {
-    let scope = Scope::new(state, folder, true)?;
-    delete_chat_at(state, folder.into(), chat, receipt, || {
-        chat_directory(&scope)
-    })
-}
-
-pub fn delete_agent_chat(state: &Path, chat: &str, receipt: &str) -> io::Result<Value> {
-    let root = state.join("management");
-    delete_chat_at(
-        state,
-        RecoveryOwner {
-            id: AGENT_SCOPE,
-            name: "AmpleFile Agent",
-            root: &root,
-        },
-        chat,
-        receipt,
-        || agent_chat_directory(state, false),
-    )
-}
-
-fn delete_chat_at(
-    state: &Path,
-    owner: RecoveryOwner<'_>,
-    chat: &str,
-    receipt: &str,
-    open_parent: impl Fn() -> io::Result<OwnedFd>,
-) -> io::Result<Value> {
-    let parent = open_parent()?;
-    let summary = crate::chats::chat_summary_at(&parent, chat)?;
-    let name = format!("{chat}.jsonl");
-    let path = Path::new(".amplefile/conversations").join(&name);
-    let file = crate::portable::file_at(&parent, &name)?;
-    fs::flock(&file, FlockOperation::LockExclusive)?;
-    let original = fs::fstat(&file)?;
-    if original.st_nlink != 1 {
-        return Err(invalid("Expected a Chat transcript with one file link."));
-    }
-    let source = DeleteSource {
-        check_parent: &|| verify_chat_directory(&parent, open_parent()?),
-        chat_title: Some(&summary.title),
-        parent: &parent,
-        path: &path,
-        name: &name,
-        kind: "file",
-        original,
-    };
-    let recovery = keep_in_recently_deleted(state, owner, &source, receipt, &[])?;
-    Ok(json!({"conversationId":chat,"recentlyDeleted":recovery}))
 }
 
 pub fn delete_entry(
@@ -546,7 +491,7 @@ pub(super) fn delete_pinned(
     if scope.nested.iter().any(|nested| nested.starts_with(path)) {
         return Err(invalid("This item contains a Connected Folder."));
     }
-    let history = scope.history(true)?.unwrap();
+    let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let stat = fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
     if expected.is_some_and(|p| {
@@ -729,7 +674,11 @@ pub fn restore_deleted_file_checkpoint(
                 "This checkpoint needs a different recovery operation.",
             ));
         }
-        let record = cp.files.into_iter().next().unwrap();
+        let record = cp
+            .files
+            .into_iter()
+            .next()
+            .ok_or_else(|| invalid("The checkpoint has no file to recover."))?;
         (record.path, record.hash_sha256)
     };
     restore_file_version(state, folder, Path::new(&path), &hash)
@@ -762,7 +711,11 @@ impl RestoredParents {
         scope.contains(path)?;
         let mut parent = rustix::io::dup(&scope.root)?;
         let mut rel = PathBuf::new();
-        for segment in path.parent().unwrap().components() {
+        for segment in path
+            .parent()
+            .ok_or_else(|| invalid("Invalid recovery parent."))?
+            .components()
+        {
             let Component::Normal(part) = segment else {
                 return Err(invalid("Invalid recovery parent."));
             };
@@ -807,51 +760,12 @@ impl RestoredParents {
         }
         Ok((
             parent,
-            path.file_name().unwrap().to_str().unwrap().to_owned(),
+            path.file_name()
+                .and_then(OsStr::to_str)
+                .ok_or_else(|| invalid("Invalid recovery filename."))?
+                .to_owned(),
         ))
     }
-}
-
-fn restore_chat_payload(
-    entries: &OwnedFd,
-    id: &str,
-    initial: &Value,
-    open_parent: impl Fn() -> io::Result<OwnedFd>,
-) -> io::Result<bool> {
-    let dir = child_dir(entries, id)?;
-    if entry_manifest(&dir, id)? != *initial {
-        return Err(invalid("The recovery record changed."));
-    }
-    let manifest = read_entry(&dir, id, true)?;
-    if !manifest["held"].is_null() {
-        return Err(invalid("The deleted Chat is held for recovery."));
-    }
-    let payload = child_dir(&dir, "payload")?;
-    let leaf = value_text(&manifest["payload"], "name")?;
-    let pinned = fs::statat(&payload, leaf, AtFlags::SYMLINK_NOFOLLOW)?;
-    let parent = open_parent()?;
-    let name = CString::new(leaf).map_err(io::Error::other)?;
-    let verify = || {
-        verify_chat_directory(&parent, open_parent()?)?;
-        let item = fs::statat(&payload, leaf, AtFlags::SYMLINK_NOFOLLOW)?;
-        if (item.st_dev, item.st_ino) != (pinned.st_dev, pinned.st_ino)
-            || DiskType::from_raw_mode(item.st_mode) != DiskType::RegularFile
-            || item.st_nlink != 1
-        {
-            return Err(invalid("The deleted Chat changed."));
-        }
-        Ok(())
-    };
-    verify()?;
-    let transfer = move_checked(&payload, &name, &parent, &name, verify, || Ok(()))?;
-    if transfer.original_removed {
-        fs::fsync(&parent)?;
-        fs::unlinkat(&dir, "payload", AtFlags::REMOVEDIR)?;
-        fs::unlinkat(&dir, "manifest.json", AtFlags::empty())?;
-        fs::unlinkat(entries, id, AtFlags::REMOVEDIR)?;
-        fs::fsync(entries)?;
-    }
-    Ok(!transfer.original_removed)
 }
 
 pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEntry> {
@@ -882,14 +796,22 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     }
     let folder = registry.select(value_text(&initial, "connectedFolderId")?)?;
     let scope = Scope::new(state, folder, true)?;
-    let history = scope.history(true)?.unwrap();
+    let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     fs::flock(&store, FlockOperation::LockExclusive)?;
     if restoring_chat {
         let retained = restore_chat_payload(&entries, id, &initial, || chat_directory(&scope))?;
         return Ok(RestoredEntry {
             entry: view(&initial, &registry),
-            restored: json!({"kind":"chat","conversationId":deleted_chat_id(&initial),"connectedFolder":{"id":folder.id,"name":folder.name},"recoveryRetained":retained}),
+            restored: json!({
+                "kind": "chat",
+                "conversationId": deleted_chat_id(&initial),
+                "connectedFolder": {
+                    "id": folder.id,
+                    "name": folder.name
+                },
+                "recoveryRetained": retained
+            }),
         });
     }
     let dir = child_dir(&entries, id)?;
@@ -923,7 +845,10 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         };
         n += 1;
     }
-    let final_path = path.parent().unwrap().join(&chosen);
+    let final_path = path
+        .parent()
+        .ok_or_else(|| invalid("Invalid recovery parent."))?
+        .join(&chosen);
     scope.contains(&final_path)?;
     let cp = persist(
         &scope,
@@ -984,7 +909,18 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     if !transfer.original_removed {
         return Ok(RestoredEntry {
             entry: view(&m, &registry),
-            restored: json!({"kind":m["kind"],"connectedFolder":{"id":folder.id,"name":folder.name},"path":final_path,"safetyCheckpointId":id_cp,"recoveryRetained":true,"partlyRemoved":transfer.partly_removed,"note":transfer.note}),
+            restored: json!({
+                "kind": m["kind"],
+                "connectedFolder": {
+                    "id": folder.id,
+                    "name": folder.name
+                },
+                "path": final_path,
+                "safetyCheckpointId": id_cp,
+                "recoveryRetained": true,
+                "partlyRemoved": transfer.partly_removed,
+                "note": transfer.note
+            }),
         });
     }
     fs::fsync(&parent)?;
@@ -995,192 +931,20 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     fs::fsync(&entries)?;
     Ok(RestoredEntry {
         entry: view(&m, &registry),
-        restored: json!({"kind":m["kind"],"connectedFolder":{"id":folder.id,"name":folder.name},"path":final_path,"renamed":chosen!=name,"safetyCheckpointId":id_cp}),
+        restored: json!({
+            "kind": m["kind"],
+            "connectedFolder": {
+                "id": folder.id,
+                "name": folder.name
+            },
+            "path": final_path,
+            "renamed": chosen!=name,
+            "safetyCheckpointId": id_cp
+        }),
     })
 }
 
 /// Changing retention updates existing deadlines from the original deletion date.
-pub fn set_recently_deleted_retention(state: &Path, days: u64) -> io::Result<()> {
-    if !(1..=365).contains(&days) {
-        return Err(invalid("Choose between 1 and 365 days."));
-    }
-    let root = root_dir(state)?;
-    let store = ensure_dir_at(&root, "recently-deleted")?;
-    fs::flock(&store, FlockOperation::LockExclusive)?;
-    let mut settings: Value = optional(json_at(&store, "settings.json", 1024 * 1024))?
-        .unwrap_or_else(|| json!({"version":1,"retentionDays":30,"lastPurgeAt":null}));
-    if settings["version"] != 1 {
-        return Err(invalid("Invalid retention settings."));
-    }
-    settings["retentionDays"] = json!(days);
-    atomic_json(&store, "settings.json", &settings, true)?;
-    if let Some(entries) = optional(child_dir(&store, "entries"))? {
-        for id in filenames(&entries)?.into_iter().filter(|v| valid_id(v)) {
-            let Ok(dir) = child_dir(&entries, &id) else {
-                continue;
-            };
-            let Ok(mut m) = read_entry(&dir, &id, false) else {
-                continue;
-            };
-            let Ok(start) = DateTime::parse_from_rfc3339(value_text(&m, "deletedAt")?) else {
-                continue;
-            };
-            let end = start
-                .checked_add_signed(chrono::Duration::days(days as i64))
-                .ok_or_else(|| invalid("Invalid recovery timestamp."))?;
-            m["restoreBy"] = json!(end.to_utc().to_rfc3339_opts(SecondsFormat::Millis, true));
-            atomic_json(&dir, "manifest.json", &m, true)?;
-        }
-    }
-    Ok(())
-}
-#[derive(Debug, Default, Serialize)]
-pub struct RetentionPurge {
-    pub purged: Vec<String>,
-    pub held: Vec<String>,
-    pub failed: Vec<Value>,
-}
-// Permanent removal and retention both verify the exact, staged entry before erasure.
-fn purge_record(
-    entries: &OwnedFd,
-    id: &str,
-    now: DateTime<Utc>,
-    expired_only: bool,
-) -> io::Result<Option<bool>> {
-    let dir = child_dir(entries, id)?;
-    let selected = fs::fstat(&dir)?;
-    if !crate::portable::same_mount(entries, &dir)? {
-        return Ok(Some(false));
-    }
-    let mut m = read_entry(&dir, id, true)?;
-    if !m["held"].is_null() {
-        return Ok(Some(false));
-    }
-    let deleted =
-        DateTime::parse_from_rfc3339(value_text(&m, "deletedAt")?).map_err(io::Error::other)?;
-    let until =
-        DateTime::parse_from_rfc3339(value_text(&m, "restoreBy")?).map_err(io::Error::other)?;
-    if until <= deleted {
-        return Err(invalid("Invalid recovery deadline."));
-    }
-    if expired_only && until > now {
-        return Ok(None);
-    }
-    let names = filenames(&dir)?;
-    if names.iter().any(|n| {
-        !matches!(
-            n.as_str(),
-            "." | ".." | "manifest.json" | "payload" | "state"
-        )
-    }) {
-        return Err(invalid("This entry contains unrecognized records."));
-    }
-    let name = CString::new(id).unwrap();
-    // The release counts the entries under this recovery record, excluding
-    // the record folder itself. Keep the root in the fingerprint.
-    let pin = match entries::bounded_fingerprint(entries, &name, RECOVERY_WALK_LIMIT + 1) {
-        Ok(v) => v,
-        Err(_) => {
-            m["held"] = json!({"reason":"unreadable","noticedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true)});
-            atomic_json(&dir, "manifest.json", &m, true)?;
-            return Ok(Some(false));
-        }
-    };
-    let stage = Stage::new(entries)?;
-    fs::renameat_with(entries, id, &stage.dir, id, RenameFlags::NOREPLACE)?;
-    // On a failed recheck restore the intact record, never erase it.
-    let mut stage = stage;
-    stage.preserve = true;
-    let stage_matches = fs::statat(&stage.dir, id, AtFlags::SYMLINK_NOFOLLOW)
-        .is_ok_and(|st| (st.st_dev, st.st_ino) == (selected.st_dev, selected.st_ino));
-    if !stage_matches
-        || !matches!(entries::bounded_fingerprint(&stage.dir, &name, RECOVERY_WALK_LIMIT + 1), Ok(actual) if actual == pin)
-    {
-        fs::renameat_with(&stage.dir, id, entries, id, RenameFlags::NOREPLACE)?;
-        stage.preserve = false;
-        return Err(invalid(
-            "The recovery entry changed during retention cleanup.",
-        ));
-    }
-    // Removal returns its error; Stage's best-effort cleanup is never the outcome.
-    if let Err(e) = entries::clear_stage(&dir) {
-        let _ = fs::renameat_with(&stage.dir, id, entries, id, RenameFlags::NOREPLACE);
-        return Err(e);
-    }
-    fs::unlinkat(&stage.dir, id, AtFlags::REMOVEDIR)?;
-    stage.preserve = false;
-    fs::fsync(entries)?;
-    Ok(Some(true))
-}
-
-/// Permanently remove one confirmed item, using the same pinned erasure as retention.
-pub fn delete_recently_deleted(state: &Path, id: &str) -> io::Result<Value> {
-    if !valid_id(id) {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            "That item is no longer in Recently deleted.",
-        ));
-    }
-    let Some(store) =
-        optional(root_dir(state).and_then(|root| child_dir(&root, "recently-deleted")))?
-    else {
-        return Ok(json!({"removed":false}));
-    };
-    fs::flock(&store, FlockOperation::LockExclusive)?;
-    let Some(entries) = optional(child_dir(&store, "entries"))? else {
-        return Ok(json!({"removed":false}));
-    };
-    if !crate::portable::same_mount(&store, &entries)? {
-        return Err(invalid("The recovery item changed mounts."));
-    }
-    match purge_record(&entries, id, Utc::now(), false) {
-        Ok(Some(true)) => Ok(json!({"removed":true})),
-        Ok(_) => Err(io::Error::new(
-            io::ErrorKind::WouldBlock,
-            format!(
-                "AmpleFile could not look through everything in this item, so it will not erase it. Open its folder to handle it yourself: {}",
-                state.join("recently-deleted/entries").join(id).display()
-            ),
-        )),
-        Err(error)
-            if error.kind() == io::ErrorKind::NotFound
-                && optional(child_dir(&entries, id))?.is_none() =>
-        {
-            Ok(json!({"removed":false}))
-        }
-        Err(error) => Err(error),
-    }
-}
-/// Only recognized, complete entries with an expired deadline can be erased.
-/// Unreadable, mounted, unknown or already held records remain available.
-pub fn purge_expired_recently_deleted(state: &Path, now: SystemTime) -> io::Result<RetentionPurge> {
-    let mut out = RetentionPurge::default();
-    let Some(store) = optional(root_dir(state).and_then(|r| child_dir(&r, "recently-deleted")))?
-    else {
-        return Ok(out);
-    };
-    fs::flock(&store, FlockOperation::LockExclusive)?;
-    let now = DateTime::<Utc>::from(now);
-    if let Some(entries) = optional(child_dir(&store, "entries"))? {
-        if !crate::portable::same_mount(&store, &entries)? {
-            return Err(invalid("The retention store changed mounts."));
-        }
-        for id in filenames(&entries)?.into_iter().filter(|v| valid_id(v)) {
-            match purge_record(&entries, &id, now, true) {
-                Ok(Some(true)) => out.purged.push(id),
-                Ok(Some(false)) => out.held.push(id),
-                Ok(None) => {}
-                Err(e) => out.failed.push(json!({"id":id,"error":e.to_string()})),
-            }
-        }
-    }
-    let mut settings: Value = optional(json_at(&store, "settings.json", 1024 * 1024))?
-        .unwrap_or_else(|| json!({"version":1,"retentionDays":30}));
-    settings["lastPurgeAt"] = json!(now.to_rfc3339_opts(SecondsFormat::Millis, true));
-    atomic_json(&store, "settings.json", &settings, true)?;
-    Ok(out)
-}
-
 /// Journal the inverse before an interactive Put Back into a Connected Folder.
 /// A newly restored ancestor (when present) owns the inverse for its whole tree.
 pub fn with_put_back_checkpoint<T>(
@@ -1191,7 +955,7 @@ pub fn with_put_back_checkpoint<T>(
     effect: impl FnOnce() -> io::Result<T>,
 ) -> io::Result<(T, String)> {
     let scope = Scope::new(state, folder, true)?;
-    let history = scope.history(true)?.unwrap();
+    let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let first = first_written
         .strip_prefix(&scope.path)
@@ -1216,7 +980,10 @@ pub fn with_put_back_checkpoint<T>(
     }
     let label = format!(
         "Before putting back {}",
-        destination.file_name().unwrap().to_string_lossy()
+        destination
+            .file_name()
+            .ok_or_else(|| invalid("Invalid recovery filename."))?
+            .to_string_lossy()
     );
     let cp = persist(
         &scope,

@@ -1,6 +1,6 @@
 //! One revisioned, session-local follow-up for a running Worker Chat.
 use crate::{
-    ChatAdmission, HostClient, Server, Surface,
+    ChatAdmission, ChatStart, HostClient, Server, Surface,
     wire::{Command, Response},
 };
 use amplefile_engine::{ChatBusy, TurnRequest, TurnStatus};
@@ -319,12 +319,14 @@ impl Server {
             };
             let admission = self.start(
                 request,
-                Some(folder),
-                Surface::MainWindow,
-                None,
-                &draft.attachments,
-                &draft.addressed_connected_folder_ids,
-                ChatAdmission::FollowUp,
+                ChatStart {
+                    expected_folder: Some(folder),
+                    surface: Surface::MainWindow,
+                    parent: None,
+                    attachments: &draft.attachments,
+                    addressed_connected_folder_ids: &draft.addressed_connected_folder_ids,
+                    admission: ChatAdmission::FollowUp,
+                },
             );
             match &admission {
                 Ok(_) => accepted = true,

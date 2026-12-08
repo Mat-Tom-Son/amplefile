@@ -507,38 +507,50 @@ fn permanent_deletion_erases_only_the_selected_entry_and_refuses_a_held_record()
 
 #[test]
 fn generated_title_yields_to_manual_rename_and_cannot_resurrect_deleted_chat() -> io::Result<()> {
-    use amplefile_core::{ChatMessage, append_automatic_title, append_chat_message_pinned, chat_summary, delete_chat, read_chat};
+    use amplefile_core::{
+        ChatMessage, append_automatic_title, append_chat_message_pinned, chat_summary, delete_chat,
+        read_chat,
+    };
     use serde_json::json;
-    let tmp=tempdir()?;
-    let state=tmp.path().join("state");
-    let root=tmp.path().join("files");
+    let tmp = tempdir()?;
+    let state = tmp.path().join("state");
+    let root = tmp.path().join("files");
     fs::create_dir(&root)?;
-    let folder=Registry::connect(&state,&root)?;
-    let chat="chat-metadata";
-    let user=ChatMessage::turn("first-user".into(),"user","Orchid care".into(),1);
-    append_chat_message_pinned(&root,&folder.id,chat,&user)?;
-    let title=|source:&str,content:&str| {
-        let mut m=ChatMessage::turn(source.to_owned(),"system",content.into(),2);
-        m.kind=Some("conversation_title".into());
-        m.details.insert("titleSource".into(),json!(source));
+    let folder = Registry::connect(&state, &root)?;
+    let chat = "chat-metadata";
+    let user = ChatMessage::turn("first-user".into(), "user", "Orchid care".into(), 1);
+    append_chat_message_pinned(&root, &folder.id, chat, &user)?;
+    let title = |source: &str, content: &str| {
+        let mut m = ChatMessage::turn(source.to_owned(), "system", content.into(), 2);
+        m.kind = Some("conversation_title".into());
+        m.details.insert("titleSource".into(), json!(source));
         m
     };
-    let attempt=title("attempted","New Chat");
-    let generated=title("generated","Orchid Care");
-    assert!(append_automatic_title(&root,&folder.id,chat,&user.id,&attempt)?);
-    assert!(!append_automatic_title(&root,&folder.id,chat,&user.id,&attempt)?);
-    append_chat_message_pinned(&root,&folder.id,chat,&title("manual","New Chat"))?;
-    assert!(!append_automatic_title(&root,&folder.id,chat,&user.id,&generated)?);
-    assert_eq!(chat_summary(&root,chat)?.title,"New Chat");
-    let before=read_chat(&root,chat)?;
-    let result=delete_chat(&state,&folder,chat,&uuid::Uuid::new_v4().to_string())?;
-    let id=result["recentlyDeleted"]["entryId"].as_str().unwrap();
-    assert!(read_chat(&root,chat).is_err());
-    assert!(append_automatic_title(&root,&folder.id,chat,&user.id,&generated).is_err());
-    let listing=list_recently_deleted(&state)?;
-    assert_eq!(listing.entries[0]["name"],"New Chat");
-    assert_eq!(listing.entries[0]["restorable"],"in-place");
-    assert_eq!(restore_recently_deleted(&state,id)?.restored["conversationId"],chat);
-    assert_eq!(json!(read_chat(&root,chat)?),json!(before));
+    let attempt = title("attempted", "New Chat");
+    let generated = title("generated", "Orchid Care");
+    assert!(append_automatic_title(
+        &root, &folder.id, chat, &user.id, &attempt
+    )?);
+    assert!(!append_automatic_title(
+        &root, &folder.id, chat, &user.id, &attempt
+    )?);
+    append_chat_message_pinned(&root, &folder.id, chat, &title("manual", "New Chat"))?;
+    assert!(!append_automatic_title(
+        &root, &folder.id, chat, &user.id, &generated
+    )?);
+    assert_eq!(chat_summary(&root, chat)?.title, "New Chat");
+    let before = read_chat(&root, chat)?;
+    let result = delete_chat(&state, &folder, chat, &uuid::Uuid::new_v4().to_string())?;
+    let id = result["recentlyDeleted"]["entryId"].as_str().unwrap();
+    assert!(read_chat(&root, chat).is_err());
+    assert!(append_automatic_title(&root, &folder.id, chat, &user.id, &generated).is_err());
+    let listing = list_recently_deleted(&state)?;
+    assert_eq!(listing.entries[0]["name"], "New Chat");
+    assert_eq!(listing.entries[0]["restorable"], "in-place");
+    assert_eq!(
+        restore_recently_deleted(&state, id)?.restored["conversationId"],
+        chat
+    );
+    assert_eq!(json!(read_chat(&root, chat)?), json!(before));
     Ok(())
 }

@@ -187,10 +187,10 @@ impl Engine {
     }
     fn write_models(&self, file: &ModelChoices) -> io::Result<()> {
         let path = self.choices_path();
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(path.parent().expect("choices have a parent"))?;
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(
+            path.parent()
+                .ok_or_else(|| invalid("Missing model choices folder."))?,
+        )?;
         let mut data = serde_json::to_vec_pretty(file)?;
         data.push(b'\n');
         store::atomic(&path, &data)
