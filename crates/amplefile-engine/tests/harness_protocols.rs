@@ -2668,8 +2668,11 @@ fn automation_suite() {
     let saved: Value = serde_json::from_slice(&fs::read(&snapshot).unwrap()).unwrap();
     assert!(saved["owed"].is_null());
     assert!(saved["snapshot"]["entries"]["interrupted-output.md"].is_string());
-    svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
-        .unwrap();
+    svc.disable(Uuid::new_v4(), "cli", "automation-watch123").unwrap();
+    assert!(snapshot.is_file());
+    svc.delete(Uuid::new_v4(), "cli", "automation-watch123").unwrap();
+    assert!(!snapshot.exists());
+    assert!(!snapshot.with_extension("running").exists());
     println!(
         "PASS released folder-snapshot format, catch-up after turn-off, idle ticks without a disk write, and suppression of interrupted run output."
     );

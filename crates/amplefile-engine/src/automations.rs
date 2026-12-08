@@ -448,6 +448,9 @@ impl Automations {
         self.append(json!({"scope":"automation","outcome":"enabled","automationId":id,"digest":sum,"requestId":receipt,"surface":surface,"title":v["title"]}))?;
         self.save(&next)?;
         state.file = next;
+        if v["trigger"]["ifMissed"] != "run" {
+            saved_snapshot::Saved::new(&self.inner.root, id, &v["trigger"])?.remove()?;
+        }
         if !retain_watch {
             state.watch.remove(id);
             if was_off && v["trigger"]["ifMissed"] == "run" {
@@ -1127,6 +1130,11 @@ impl Automations {
                     self.save(&next)?;
                     st.file = next;
                     st.watch.remove(id);
+                    if trigger["kind"] == "files-changed"
+                        && trigger["connectedFolder"].as_str().is_some_and(|id| missing.contains(&id))
+                    {
+                        saved_snapshot::Saved::new(&self.inner.root, id, trigger)?.remove()?;
+                    }
                 }
             }
             return Ok(());
@@ -1342,6 +1350,10 @@ impl Automations {
             st.file = next;
             for k in missing {
                 st.watch.remove(&k);
+                let trigger = &record(&st.file, &k)?["declaration"]["trigger"];
+                if trigger["kind"] == "files-changed" && trigger["connectedFolder"] == id {
+                    saved_snapshot::Saved::new(&self.inner.root, &k, trigger)?.remove()?;
+                }
             }
         }
         drop(self.inner.drained.wait_while(st, |state| {

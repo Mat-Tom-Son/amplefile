@@ -81,6 +81,8 @@ impl Automations {
             state.file = next;
             state.watch.remove(id);
         }
+        let trigger = &claim["record"]["declaration"]["trigger"];
+        super::saved_snapshot::Saved::new(&self.inner.root, id, trigger)?.remove()?;
         claim["deleted"] = true.into();
         save(&path, &claim)?;
         Ok(claim["result"].clone())
