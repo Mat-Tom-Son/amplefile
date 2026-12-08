@@ -183,7 +183,7 @@ fn interval_run_takes_an_owed_folder_baseline_before_copying() -> io::Result<()>
         json!({"kind":"resume","slotAt":stamp(missed_slot)})
     );
     wait_for_run(&service, field(run, "runId")?)?;
-    service.tick_one(&watch, ms + 1000)?;
+    service.tick_one(&watch, now() + 5000)?;
     let runs = service.receipts(Some("automation-owedwatch"))?;
     let run = runs.iter().find(|r| r["outcome"] == "accepted").unwrap();
     assert_eq!(
