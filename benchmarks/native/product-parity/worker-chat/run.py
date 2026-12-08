@@ -311,6 +311,26 @@ def main():
                 except FileNotFoundError:
                     return ""
 
+            def queue_follow_up(text):
+                native_button("Stop Worker")
+                def message_box():
+                    return native_control("Message Worker", Atspi.Role.ENTRY)
+
+                composer = until(message_box, "the active Worker Message Box")
+                assert composer.get_component_iface().grab_focus()
+
+                def focused_message_box():
+                    if node := message_box():
+                        node.clear_cache_single()
+                        return node.get_state_set().contains(Atspi.StateType.FOCUSED)
+
+                until(focused_message_box, "keyboard focus in the active Worker Message Box")
+                display.type(text)
+                until(lambda: saved_draft() == text, f"the exact draft {text!r} in the Message Box")
+                display.key("Control_L+Return")
+                until(lambda: (draft := queue()["draft"]) and draft["content"] == text,
+                      f"the follow-up queued as {text!r}")
+
             def stored(content):
                 return next((row for row in lines(log) if row["content"] == content), None)
 
@@ -507,11 +527,7 @@ def main():
             time.sleep(.4)
 
             act("chat", "send", *chat, "--message", "fixture waiting")
-            time.sleep(.5)
-            display.type("return to composer")
-            display.key("Control_L+Return")
-            until(lambda: (draft := queue()["draft"]) and draft["content"] == "return to composer",
-                  "the follow-up queued before Stop")
+            queue_follow_up("return to composer")
             native_button("Return to Message Box")
             display.key("Control_L+period")
             try:
@@ -526,10 +542,7 @@ def main():
             time.sleep(.4)
 
             act("chat", "send", *chat, "--message", "fixture waiting")
-            time.sleep(.55)
-            display.type("hold this draft")
-            display.key("Control_L+Return")
-            time.sleep(.4)
+            queue_follow_up("hold this draft")
             act("chat", "abort", *chat)
             time.sleep(.8)
             assert not stored("hold this draft")
@@ -686,13 +699,8 @@ def main():
             assert version["revision"] == 0
             # File watchers must discover the new turn without switching Chats.
             restarted_turn = act("chat", "send", *chat, "--message", "fixture waiting")
-            time.sleep(.6)
-            display.click(1060, 730)
             restarted_draft = "queue after host restart"
-            display.type(restarted_draft)
-            display.key("Control_L+Return")
-            until(lambda: (draft := queue()["draft"]) and draft["content"] == restarted_draft,
-                  "the window's queue edit reaching the restarted host")
+            queue_follow_up(restarted_draft)
 
             def restore_restart_draft():
                 if queue()["draft"] is not None:
