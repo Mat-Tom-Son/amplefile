@@ -1190,7 +1190,8 @@ fn collaboration_suite() {
     let result = engine
         .request(child.request_id.as_deref().unwrap())
         .unwrap();
-    assert_eq!(result["record"]["state"], "partial");
+    assert_eq!(result["record"]["state"], "done");
+    assert_eq!(result["results"][0]["outcome"], "partial");
     assert_eq!(result["record"]["continuationCount"], 1);
     assert_eq!(
         result["questions"][0]["continuationTaskId"],
