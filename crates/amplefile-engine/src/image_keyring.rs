@@ -533,16 +533,18 @@ pub(super) fn with_released_password<T>(
     if !matches!(libsecret_or_keychain, Ok(Some(_))) {
         match kwallet::with_passwords(&mut decode) {
             Ok(Some(result)) => return Ok(ReleasedPassword::Decoded(result)),
-            Ok(None) => {}
-            Err(error) if libsecret_or_keychain.is_ok() => return Err(error),
-            Err(_) => {}
+            Err(error) if !attempted && libsecret_or_keychain.is_ok() => return Err(error),
+            _ => {}
         }
     }
-    libsecret_or_keychain.map(|result| match result {
-        Some(value) => ReleasedPassword::Decoded(value),
-        None if attempted => ReleasedPassword::Invalid,
-        None => ReleasedPassword::Missing,
-    })
+    match libsecret_or_keychain {
+        Ok(Some(value)) => Ok(ReleasedPassword::Decoded(value)),
+        // The wallet may have supplied a password even when the primary
+        // keyring was unavailable. Report its completed decryption attempt.
+        _ if attempted => Ok(ReleasedPassword::Invalid),
+        Ok(None) => Ok(ReleasedPassword::Missing),
+        Err(error) => Err(error),
+    }
 }
 
 pub(super) enum ReleasedPassword<T> {

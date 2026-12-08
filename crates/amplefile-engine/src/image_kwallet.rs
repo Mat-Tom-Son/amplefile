@@ -462,6 +462,14 @@ mod tests {
             crate::Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
         let recovered = engine.key_for_picture("google").unwrap().unwrap();
         assert_eq!(recovered.as_str(), "af-synthetic-release-key", "{name}");
+        let mut corrupt = b"v11".to_vec();
+        corrupt.extend_from_slice(&[0; 16]);
+        let corrupted_record = secure.join("openai.bin");
+        fs::write(&corrupted_record, corrupt).unwrap();
+        let settings = engine.image_settings().unwrap();
+        assert_eq!(settings["providers"][1]["id"], "openai");
+        assert_eq!(settings["providers"][1]["requiresReentry"], true, "{name}");
+        assert!(!corrupted_record.exists(), "{name}");
         assert_eq!(
             super::super::native::read("missing-library-fixture")
                 .unwrap_err()
