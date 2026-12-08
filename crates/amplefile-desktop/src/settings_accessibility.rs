@@ -276,6 +276,7 @@ impl Control {
 pub(super) struct SettingsTree {
     actions: RefCell<HashMap<NodeId, Control>>,
     input_bounds: std::rc::Rc<RefCell<HashMap<gpui::EntityId, accesskit::Rect>>>,
+    navigation_bounds: std::rc::Rc<RefCell<HashMap<Page, (accesskit::Rect, accesskit::Rect)>>>,
 }
 
 impl Settings {
@@ -299,6 +300,37 @@ impl Settings {
 }
 
 impl SettingsTree {
+    pub(super) fn navigation_bounds(
+        &self,
+        page: Page,
+        rail: gpui::ScrollHandle,
+        cx: &Context<Settings>,
+    ) -> gpui::AnyElement {
+        let geometry = self.navigation_bounds.clone();
+        let view = cx.entity_id();
+        gpui::canvas(
+            move |bounds, w, _| {
+                let pixels = |b: gpui::Bounds<gpui::Pixels>| {
+                    let scale = f64::from(w.scale_factor());
+                    accesskit::Rect::new(
+                        f64::from(f32::from(b.left())) * scale,
+                        f64::from(f32::from(b.top())) * scale,
+                        f64::from(f32::from(b.right())) * scale,
+                        f64::from(f32::from(b.bottom())) * scale,
+                    )
+                };
+                let measured = (pixels(bounds), pixels(rail.bounds()));
+                if geometry.borrow_mut().insert(page, measured) != Some(measured) {
+                    w.on_next_frame(move |_, cx| cx.notify(view));
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+        .into_any_element()
+    }
+
     pub(super) fn input_bounds(
         &self,
         input: &Entity<InputState>,
@@ -338,6 +370,7 @@ impl SettingsTree {
                 window.set_label("AmpleFile Settings");
                 let mut nodes = vec![];
                 let mut focus = root;
+                let navigation_bounds = self.navigation_bounds.borrow();
                 let mut add = |label: String, role: Role, act: Control, selected: Option<bool>| {
                     let key = platform::id(&act);
                     let mut node = Node::new(role);
@@ -345,6 +378,11 @@ impl SettingsTree {
                         node.set_value(label.clone());
                     }
                     node.set_label(label);
+                    if let Control::Page(page) = &act
+                        && let Some((bounds, _)) = navigation_bounds.get(page)
+                    {
+                        node.set_bounds(*bounds);
+                    }
                     #[cfg(target_os = "linux")]
                     if let Control::FileManagerSetting(i, _) = &act
                         && let Some(detail) = crate::linux_integration::ROWS
@@ -1197,6 +1235,9 @@ impl SettingsTree {
                 }
                 let mut tabs = Node::new(Role::TabList);
                 tabs.set_label("Settings Pages");
+                if let Some((_, rail)) = navigation_bounds.get(&s.page) {
+                    tabs.set_bounds(*rail);
+                }
                 let mut panel = Node::new(Role::TabPanel);
                 panel.set_label(s.page.label());
                 let close = platform::id(&Control::Close);

@@ -1,5 +1,4 @@
 import tempfile
-from collections import Counter
 import json, os, pathlib, subprocess, sys, time, uuid
 from gi.repository import Gio
 import gi
@@ -44,16 +43,6 @@ def wait_closed(label):
 def capture(win,name):
     time.sleep(.3)
     call("/usr/bin/import","-window",win,out/(name+".png"))
-def navigation_colors(path, x0, y0, width, height):
-    gi.require_version("GdkPixbuf", "2.0")
-    from gi.repository import GdkPixbuf
-    image=GdkPixbuf.Pixbuf.new_from_file(str(path))
-    pixels=memoryview(image.get_pixels())
-    stride,channels=image.get_rowstride(),image.get_n_channels()
-    return Counter(bytes(pixels[start:start+3])
-                   for y in range(y0,y0+height) for x in range(x0,x0+width)
-                   for start in [y*stride+x*channels])
-
 def xwin(pattern):
     return eventually(lambda:call(xd,"search","--onlyvisible","--name",pattern).splitlines()[-1],pattern)
 private=tempfile.TemporaryDirectory(prefix="amplefile-settings-")
@@ -144,19 +133,33 @@ try:
     capture(customize,"customize-search")
     call(xd,"key","ctrl+w");wait_closed("Smart Search for This Folder")
     press("Settings");on("Close Settings");tab("Search")
-    press("Details, Sketchbook");on("Update Index, Sketchbook")
+    press("Details, Sketchbook");on("Hide Details, Sketchbook")
+    on("Technical Details, Sketchbook")
+    eventually(lambda:node("Stop, Sketchbook") or node("Turn Off, Sketchbook"),
+               "the released index stop or turn-off action")
     capture(dialog,"indexed-folder")
     call(xd,"windowsize","--sync",dialog,"530","700");capture(dialog,"indexed-folder-narrow")
-    # The selected tab supplies the only large colored fill in the sidebar.
-    # A resize used to drop that tab completely from the horizontal viewport.
-    sidebar=navigation_colors(out/"indexed-folder.png",10,10,184,608)
-    selection=sidebar.most_common(2)[1][0]
-    strip=navigation_colors(out/"indexed-folder-narrow.png",5,4,484,44)
-    assert strip[selection]>1000,"Selected Search tab scrolled out of the narrow navigation strip"
+    # The selected Search tab must remain in the viewport of the narrow modal.
+    def selected_search_visible():
+        search=node("Search", Atspi.Role.PAGE_TAB)
+        rail=node("Settings Pages", Atspi.Role.PAGE_TAB_LIST)
+        if not search or not rail or not search.get_state_set().contains(Atspi.StateType.SELECTED):
+            return False
+        bounds=lambda item:item.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+        tab_bounds, viewport=bounds(search), bounds(rail)
+        return (tab_bounds.width > 0 and tab_bounds.height > 0
+                and viewport.x <= tab_bounds.x < tab_bounds.x+tab_bounds.width <= viewport.x+viewport.width
+                and viewport.y <= tab_bounds.y < tab_bounds.y+tab_bounds.height <= viewport.y+viewport.height)
+    eventually(selected_search_visible,"Selected Search tab in the narrow Settings viewport")
     call(xd,"windowsize","--sync",dialog,"880","640")
     press("Turn Off Smart Search");on("Turn On Smart Search")
-    wait_closed("Smart Search Settings");assert not node("Turn On Smart Search for This Folder")
-    press("Turn On Smart Search");on("Smart Search Settings")
+    wait_closed("Hide Details, Sketchbook")
+    press("Close Settings");wait_closed("AmpleFile Settings")
+    assert not index_tile() and not node("Turn On Smart Search")
+    press("Settings");on("Close Settings");tab("Search")
+    press("Turn On Smart Search");on("Turn Off Smart Search")
+    eventually(lambda:node("Details, Sketchbook") or node("Hide Details, Sketchbook"),
+               "Sketchbook index available again")
     # A read error offers a safe retry after the disposable profile is repaired.
     registry_file=base/"state/connected-folder-registry.json"
     original=registry_file.read_bytes()

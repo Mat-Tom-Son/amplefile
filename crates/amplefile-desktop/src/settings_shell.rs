@@ -118,6 +118,7 @@ impl Settings {
             rail = rail.child(
                 row()
                     .id(("settings-page", i))
+                    .relative()
                     .flex_shrink_0()
                     .track_focus(&self.navigation.tabs[i].clone().tab_stop(selected))
                     .when(!narrow, |d| d.w_full())
@@ -143,6 +144,10 @@ impl Settings {
                             .text_color(crate::appearance::rgb(Color::AccentText)),
                     )
                     .child(div().whitespace_nowrap().child(page.label()))
+                    .child(
+                        self.access
+                            .navigation_bounds(page, self.navigation.scroll.clone(), cx),
+                    )
                     .on_click(cx.listener(move |s, _, w, cx| s.select_page(page, w, cx))),
             );
         }
