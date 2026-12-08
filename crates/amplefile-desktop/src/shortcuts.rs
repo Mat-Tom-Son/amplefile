@@ -90,7 +90,7 @@ pub(super) fn bindings(cx: &App) -> Vec<(&'static str, &'static str, String)> {
     let keys = keymap.borrow();
     catalog
         .iter()
-        .filter_map(|&(section, label, action)| {
+        .flat_map(|&(section, label, action)| {
             let mut alternatives = Vec::new();
             for binding in keys.bindings_for_action(action) {
                 let combination = binding
@@ -114,7 +114,10 @@ pub(super) fn bindings(cx: &App) -> Vec<(&'static str, &'static str, String)> {
                     alternatives.push(combination);
                 }
             }
-            (!alternatives.is_empty()).then(|| (section, label, alternatives.join("  /  ")))
+            if section != "Tabs" && !alternatives.is_empty() {
+                alternatives = vec![alternatives.join("  /  ")];
+            }
+            alternatives.into_iter().map(move |keys| (section, label, keys))
         })
         .collect()
 }
