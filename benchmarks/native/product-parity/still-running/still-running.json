@@ -1,0 +1,11 @@
+{
+  "privateNotificationService": true,
+  "trayWatcherPresent": false,
+  "firstOfTwoWindowsSilent": true,
+  "lastWindowNotifiedDuringWorkerTurn": true,
+  "title": "AmpleFile is still running",
+  "onceAcrossDesktopProcesses": true,
+  "explicitQuitSilent": true,
+  "workerCompletedWithoutWindow": true,
+  "engineStayedAvailableAfterWorkerSettled": true
+}

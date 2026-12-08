@@ -51,6 +51,9 @@ mod setup;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/tray.rs"]
 mod tray;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/still_running.rs"]
+mod still_running;
 #[cfg(target_os="linux")]
 #[path = "window-smoke/tour.rs"]
 mod tour;
@@ -1239,6 +1242,10 @@ fn main() -> Result<()> {
     if mode.as_deref()==Some(OsStr::new("--child-chats-display")){return child_chats::scenario(&PathBuf::from(args.next().ok_or("Missing child Chat evidence")?));}
     #[cfg(target_os="linux")]
     if mode.as_deref()==Some(OsStr::new("--chat-focus-display")){return chat_focus::scenario(&PathBuf::from(args.next().ok_or("Missing shortcut evidence")?));}
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--still-running-display")) {
+        return still_running::scenario(&PathBuf::from(args.next().ok_or("Missing notice evidence directory")?));
+    }
     #[cfg(target_os="linux")]
     if mode.as_deref() == Some(OsStr::new("--tray-display")) {
         return tray::scenario(&PathBuf::from(

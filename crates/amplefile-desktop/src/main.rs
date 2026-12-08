@@ -11,6 +11,8 @@ mod dialog;
 mod chat_pictures;
 mod chat_updates;
 mod commands;
+#[cfg(target_os = "linux")]
+mod still_running_notice;
 mod background_menu;
 #[cfg(target_os = "linux")]
 mod open_with;
@@ -707,6 +709,8 @@ fn main() {
         eprintln!("Could not own the AmpleFile desktop session: {error}");
         std::process::exit(1)
     });
+    #[cfg(target_os = "linux")]
+    let _ = amplefile_host::HostClient::desktop_backgrounded(&state, false);
     let home = env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| "/".into());

@@ -215,4 +215,6 @@ fn remove_selected_tree(entry: &Entry) -> io::Result<()> {
 mod appearance_device;
 #[cfg(target_os = "linux")]
 pub mod linux_file_manager;
+#[cfg(target_os = "linux")]
+pub mod linux_notifications;
 pub use appearance_device::{DeviceAppearance, device_appearance};

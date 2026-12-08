@@ -53,6 +53,8 @@ pub struct Book {
     active: HashMap<String, Active>,
     restoring: bool,
     pub quitting: bool,
+    #[cfg(target_os = "linux")]
+    backgrounded: bool,
 }
 impl Global for Book {}
 impl Book {
@@ -91,6 +93,8 @@ pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, show_files: boo
         active: HashMap::new(),
         restoring: true,
         quitting: false,
+        #[cfg(target_os = "linux")]
+        backgrounded: false,
     });
     if !show_files {
         cx.global_mut::<Book>().restoring = false;
@@ -186,7 +190,15 @@ fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mu
         cx.new(|cx| Root::new(view, w, cx))
     });
     match result {
-        Ok(_) => cx.global::<Book>().save(),
+        Ok(_) => {
+            let book = cx.global_mut::<Book>();
+            #[cfg(target_os = "linux")]
+            if book.backgrounded {
+                let _ = amplefile_host::HostClient::desktop_backgrounded(&book.state, false);
+                book.backgrounded = false;
+            }
+            book.save();
+        },
         Err(e) => eprintln!("Could not restore AmpleFile window {options_id}: {e}"),
     }
 }
@@ -235,6 +247,13 @@ pub fn closed(cx: &mut App) {
         }
     }
     book.save();
+    #[cfg(target_os = "linux")]
+    if had_file_windows && book.active.is_empty()
+        && amplefile_host::HostClient::desktop_backgrounded(&book.state, true).is_ok()
+    {
+        book.backgrounded = true;
+        crate::still_running_notice::show_once(&book.state);
+    }
     #[cfg(target_os = "macos")]
     let keep = crate::status_item::active(cx);
     #[cfg(not(target_os = "macos"))]
