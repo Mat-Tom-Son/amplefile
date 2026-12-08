@@ -638,16 +638,16 @@ impl Walker<'_> {
         }
         for entry in fs::Dir::read_from(dir)? {
             let entry = entry?;
-            let name = entry.file_name().to_str().map_err(|_| {
-                invalid("History cannot represent this folder's non-UTF-8 filename.")
-            })?;
+            let raw = entry.file_name();
+            let Some(name) = raw.to_str().ok().filter(|name| !name.contains('\\')) else {
+                let display = path.join(raw.to_string_lossy().as_ref());
+                let size = fs::statat(dir, raw, AtFlags::SYMLINK_NOFOLLOW)
+                    .map_or(0, |info| info.st_size.max(0) as u64);
+                self.capture.skip(&display.to_string_lossy(), size, "unreadable");
+                continue;
+            };
             if matches!(name, "." | "..") {
                 continue;
-            }
-            if name.contains('\\') {
-                return Err(invalid(
-                    "History cannot safely represent a filename containing a backslash.",
-                ));
             }
             let relative = path.join(name);
             let text = path_text(&relative)?;

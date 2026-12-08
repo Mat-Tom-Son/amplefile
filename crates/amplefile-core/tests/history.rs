@@ -11,6 +11,46 @@ use std::{
 use tempfile::tempdir;
 
 #[test]
+fn turn_checkpoints_keep_ordinary_versions_when_names_cannot_be_restored() -> io::Result<()> {
+    use amplefile_core::{finish_turn_checkpoint, restore_checkpoint, start_turn_checkpoint};
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let tmp = tempdir()?;
+    let root = tmp.path().join("Contents");
+    let state = tmp.path().join("state");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let invalid = [OsStr::from_bytes(b"broken-\xff.txt"), OsStr::new("with\\backslash.txt")];
+    for name in invalid {
+        fs::write(root.join(name), b"keep these bytes")?;
+    }
+    fs::write(root.join("notes.txt"), b"before")?;
+    let before = start_turn_checkpoint(&state, &folder)?;
+    fs::write(root.join("notes.txt"), b"after")?;
+    let changes = finish_turn_checkpoint(&state, &folder, &before)?;
+    assert_eq!(changes.files.len(), 1);
+    assert_eq!(changes.files[0].path, "notes.txt");
+    let dir = fs::read_dir(state.join("state/connected-folders"))?.next().unwrap()?.path();
+    for (id, reason) in [(&before, "pre_turn"), (&changes.after_checkpoint_id, "post_turn")] {
+        let manifest: serde_json::Value = serde_json::from_reader(fs::File::open(
+            dir.join("history/checkpoints").join(format!("{id}.json")),
+        )?)?;
+        assert_eq!(manifest["reason"], reason);
+        let skipped = manifest["skippedFiles"].as_array().unwrap();
+        for name in invalid {
+            assert!(skipped.iter().any(|entry| entry["path"] == name.to_string_lossy().as_ref()
+                && entry["reason"] == "unreadable"));
+        }
+    }
+    restore_checkpoint(&state, &folder, &before)?;
+    assert_eq!(fs::read(root.join("notes.txt"))?, b"before");
+    for name in invalid {
+        assert_eq!(fs::read(root.join(name))?, b"keep these bytes");
+    }
+    Ok(())
+}
+
+#[test]
 fn save_and_restore_writes_release_objects_and_keeps_the_displaced_version() -> io::Result<()> {
     let tmp = tempdir()?;
     let root = tmp.path().join("Contents");
