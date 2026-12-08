@@ -63,10 +63,10 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     let rename = watch(backdrop, || d.click(id, x, y))?;
     expect_entrance(&rename, "Rename Chat", mode, reduced)?;
     control("--focused", "entry", "Chat Title")?;
-    xd(&["key", "BackSpace"])?;
+    xd(&["key", "--clearmodifiers", "ctrl+a", "BackSpace"])?;
     wait(
         || Ok(control("--text", "entry", "Chat Title")?.is_empty()),
-        "the cleared initial title selection",
+        "the empty Chat Title after Select All and Backspace",
     )?;
     xd(&["key", "Return"])?;
     control("--focused", "entry", "Chat Title")?;
