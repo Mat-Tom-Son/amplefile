@@ -198,7 +198,7 @@ impl FileManager {
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window);
-        let agent_history = agent.then(|| agent::History::new(&state, window, cx));
+        let agent_history = agent.then(|| agent::History::new(window, cx));
         let mut view = Self {
             tour: tour::Guide::new(cx),
             accessibility: accessibility::Accessibility::new(window, cx),

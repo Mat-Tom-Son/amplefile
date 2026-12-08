@@ -33,13 +33,8 @@ impl FileManager {
         let id = chat.id.clone();
         let status = self.agent_chat_status(&id);
         let label = chat.title.clone();
-        let lifecycle = match chat.lifecycle(chrono::Utc::now()) {
-            amplefile_core::ChatLifecycle::Archived => Some("Archived"),
-            amplefile_core::ChatLifecycle::Snoozed => Some("Snoozed"),
-            amplefile_core::ChatLifecycle::Active => None,
-        };
         let date = chat_date_label(&chat.updated_at, today);
-        let detail = status.or(lifecycle).map_or(date.clone(), |status| {
+        let detail = status.map_or(date.clone(), |status| {
             if date.is_empty() {
                 status.into()
             } else {
@@ -115,7 +110,7 @@ impl FileManager {
                                 Button::new("agent-delete")
                                     .compact()
                                     .label("Delete Chat")
-                                    .disabled(history.busy || status == Some("Question"))
+                                    .disabled(history.busy || matches!(status, Some("Question" | "Needs Your Answer")))
                                     .on_click(cx.listener(move |this, _, w, cx| {
                                         this.delete_agent_chat(delete.clone(), w, cx);
                                     })),
@@ -298,15 +293,14 @@ impl FileManager {
 
 fn attention_dot(status: Option<&str>) -> AnyElement {
     let color = match status {
-        Some("Question") => 0x69ce90,
-        Some("New Reply") => 0x82b8ff,
+        Some("Question" | "Needs Your Answer") => 0x69ce90,
         _ => BLUE,
     };
     let dot = div()
         .size(px(6.))
         .rounded_full()
         .flex_shrink_0()
-        .when(status.is_some(), |dot| dot.bg(rgb(color)));
+        .when(matches!(status, Some("Working" | "Question" | "Needs Your Answer")), |dot| dot.bg(rgb(color)));
     if status == Some("Working") && !crate::appearance::reduce_motion() {
         dot.with_animation(
             "agent-working-dot",

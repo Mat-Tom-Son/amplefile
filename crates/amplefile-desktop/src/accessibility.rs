@@ -800,7 +800,7 @@ fn build(
             match &history.editing {
                 Some(agent::HistoryEdit::Menu(id)) if !history.busy => {
                     t.button(&mut root, "Rename", Target::AgentChatRename(id.clone()));
-                    if v.agent_chat_status(id) != Some("Question") {
+                    if !matches!(v.agent_chat_status(id), Some("Question" | "Needs Your Answer")) {
                         t.button(
                             &mut root,
                             "Delete Chat",

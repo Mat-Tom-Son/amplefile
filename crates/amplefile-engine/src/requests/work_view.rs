@@ -58,6 +58,10 @@ pub struct WorkerChatActivity {
     pub chat: String,
     pub working: bool,
     pub question: bool,
+    #[serde(default)]
+    pub running: bool,
+    #[serde(default)]
+    pub live_question: bool,
     pub replied_at: Option<String>,
 }
 
@@ -68,6 +72,8 @@ impl WorkerChatActivity {
             chat: chat.into(),
             working: false,
             question: false,
+            running: false,
+            live_question: false,
             replied_at: None,
         }
     }
@@ -105,10 +111,11 @@ impl Graph {
                 .entry((folder.into(), chat.into()))
                 .or_insert_with(|| WorkerChatActivity::new(folder, chat));
             current.working |= waiting;
-            current.question |= waiting
-                && self
-                    .waiting_questions(record)
-                    .any(|q| q["respondent"] == "person");
+            let needs_person = waiting && self.waiting_questions(record)
+                .any(|question| question["respondent"] == "person");
+            current.question |= needs_person;
+            current.running |= matches!(record["state"].as_str(), Some("working" | "handed_off"));
+            current.live_question |= needs_person && record["state"] == "working";
             if reply > current.replied_at.as_deref() {
                 current.replied_at = reply.map(str::to_owned);
             }
@@ -292,7 +299,11 @@ impl Engine {
                     .entry((folder.to_owned(), chat.clone()))
                     .or_insert_with(|| WorkerChatActivity::new(folder, chat));
                 status.working = true;
-                status.question |= active.record.interaction.is_some();
+                status.running = true;
+                let live_question = active.record.interaction.is_some()
+                    || active.record.native_question.is_some();
+                status.question |= live_question;
+                status.live_question |= live_question;
             }
         }
         activity.into_values().collect()

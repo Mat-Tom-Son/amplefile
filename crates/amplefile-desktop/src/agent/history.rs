@@ -5,8 +5,6 @@ use amplefile_host::{ManagementAct, Surface};
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate};
 use gpui_component::input::{InputEvent, InputState};
 
-const SEEN: &str = "native-window/agent-replies-seen.json";
-
 pub(crate) struct History {
     pub(crate) query: Entity<InputState>,
     pub(super) last_query: String,
@@ -17,7 +15,6 @@ pub(crate) struct History {
     list_epoch: u64,
     pub(crate) error: Option<String>,
     pub(super) activity: HashMap<String, WorkerChatActivity>,
-    seen: SeenReplies,
     observation: Option<gpui::Task<()>>,
 }
 
@@ -27,22 +24,8 @@ pub(crate) enum Edit {
     Rename(String),
 }
 
-#[derive(Default, serde::Serialize, serde::Deserialize)]
-struct SeenReplies {
-    baseline: String,
-    chats: HashMap<String, String>,
-}
-
 impl History {
-    pub(crate) fn new(state: &Path, w: &mut Window, cx: &mut Context<FileManager>) -> Self {
-        let mut seen: SeenReplies = preferences::read(&state.join(SEEN))
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-        if seen.baseline.is_empty() {
-            seen.baseline = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-            let _ = preferences::write(&state.join(SEEN), &seen);
-        }
+    pub(crate) fn new(w: &mut Window, cx: &mut Context<FileManager>) -> Self {
         let query = cx.new(|cx| InputState::new(w, cx).placeholder("Search Chats"));
         let rename = cx.new(|cx| InputState::new(w, cx).placeholder("Chat Title"));
         cx.subscribe_in(&query, w, |this, input, event, _, cx| {
@@ -76,7 +59,6 @@ impl History {
             list_epoch: 0,
             error: None,
             activity: HashMap::new(),
-            seen,
             observation: None,
         }
     }
@@ -176,7 +158,6 @@ impl FileManager {
             self.refresh_chat_list(cx);
         } else {
             self.chat.input.update(cx, |input, cx| input.focus(w, cx));
-            self.mark_agent_reply_seen();
         }
         cx.notify();
     }
@@ -193,7 +174,6 @@ impl FileManager {
             history.editing = None;
         }
         self.open_chat(id, w, cx);
-        self.mark_agent_reply_seen();
     }
 
     pub(crate) fn read_agent_chat_list(&mut self, cx: &mut Context<Self>) {
@@ -273,7 +253,6 @@ impl FileManager {
                                         .get(id)
                                         .is_some_and(|activity| activity.working)
                             });
-                            view.mark_agent_reply_seen();
                             if missing {
                                 view.read_agent_chat_list(cx);
                             }
@@ -291,44 +270,32 @@ impl FileManager {
         }));
     }
 
-    fn mark_agent_reply_seen(&mut self) {
-        let Some(history) = &mut self.agent_history else {
-            return;
-        };
-        if history.open || self.chat.child.is_some() {
-            return;
-        }
-        if let Some(at) = history
-            .activity
-            .get(&self.chat.id)
-            .and_then(|activity| activity.replied_at.as_ref())
-        {
-            let seen = history.seen.chats.entry(self.chat.id.clone()).or_default();
-            if at > seen {
-                seen.clone_from(at);
-                let _ = preferences::write(&self.state.join(SEEN), &history.seen);
-            }
-        }
-    }
-
     pub(crate) fn agent_chat_status(&self, id: &str) -> Option<&'static str> {
         let history = self.agent_history.as_ref()?;
-        let activity = history.activity.get(id);
-        let branch = self.extras.branches.attention(SCOPE, id);
-        if activity.is_some_and(|row| row.question) || branch == Some("Question · ") {
+        let chat = self.chat.chats.iter().find(|chat| chat.id == id)?;
+        self.calculate_agent_chat_status(chat, history)
+    }
+
+    fn calculate_agent_chat_status(&self, chat: &ChatSummary, history: &History) -> Option<&'static str> {
+        let activity = history.activity.get(&chat.id);
+        let branch = self.extras.branches.attention(SCOPE, &chat.id);
+        let lifecycle = chat.lifecycle(chrono::Utc::now());
+        if activity.is_some_and(|row| row.live_question) || branch == Some("Question · ") {
             Some("Question")
-        } else if activity.is_some_and(|row| row.working)
+        } else if activity.is_some_and(|row| row.question) {
+            Some("Needs Your Answer")
+        } else if activity.is_some_and(|row| row.running)
             || branch.is_some()
-            || self.chat.id == id && self.chat.running().is_some()
+            || self.chat.id == chat.id && self.chat.running().is_some()
         {
             Some("Working")
-        } else if activity
-            .and_then(|row| row.replied_at.as_ref())
-            .is_some_and(|at| at > history.seen.chats.get(id).unwrap_or(&history.seen.baseline))
-        {
-            Some("New Reply")
         } else {
-            None
+            match lifecycle {
+                amplefile_core::ChatLifecycle::Archived => Some("Archived"),
+                amplefile_core::ChatLifecycle::Snoozed => Some("Snoozed"),
+                amplefile_core::ChatLifecycle::Active if self.agent_state.drafts_present.contains(&chat.id) => Some("Draft"),
+                amplefile_core::ChatLifecycle::Active => None,
+            }
         }
     }
 
