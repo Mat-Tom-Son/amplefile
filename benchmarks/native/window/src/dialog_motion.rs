@@ -63,12 +63,22 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     let rename = watch(backdrop, || d.click(id, x, y))?;
     expect_entrance(&rename, "Rename Chat", mode, reduced)?;
     control("--focused", "entry", "Chat Title")?;
-    xd(&["key", "BackSpace", "Return"])?;
+    xd(&["key", "BackSpace"])?;
+    wait(
+        || Ok(control("--text", "entry", "Chat Title")?.is_empty()),
+        "the cleared initial title selection",
+    )?;
+    xd(&["key", "Return"])?;
+    control("--focused", "entry", "Chat Title")?;
     sleep(Duration::from_millis(100));
     if backdrop()? != rename.last().unwrap().1 {
         return Err("empty rename dismissed the dialog".into());
     }
-    xd(&["type", "New title"])?;
+    xd(&["type", "--clearmodifiers", "New title"])?;
+    wait(
+        || Ok(control("--text", "entry", "Chat Title")? == "New title"),
+        "the exact replacement title before Save",
+    )?;
     xd(&["key", "Return"])?;
     wait(
         || {

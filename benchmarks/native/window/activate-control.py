@@ -57,6 +57,11 @@ def control(operation, role, label):
                         return
                     if operation == "--focused" and node.get_state_set().contains(Atspi.StateType.FOCUSED):
                         return
+                    if operation == "--text":
+                        text = node.get_text_iface()
+                        if text is not None:
+                            print(text.get_text(0, text.get_character_count()))
+                            return
                     if operation == "--bounds":
                         bounds = node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
                         if bounds.width > 0 and bounds.height > 0:
