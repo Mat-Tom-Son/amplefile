@@ -416,9 +416,51 @@ fn peer(mode: &str) {
                         );
                         assert!(!input.contains(expected["unrelated"].as_str().unwrap()));
                         if prompt == "inspect Worker context" {
-                            assert!(input.contains(expected["nested"].as_str().unwrap()));
-                            assert!(input.contains("Nested control fixture"));
-                            assert!(input.contains("The person addressed these Workers with @"));
+                            let fixture: Value = serde_json::from_str(include_str!(
+                                "fixtures/linux-0.4.1-turn-context.json"
+                            ))
+                            .unwrap();
+                            let golden = fixture["outputs"]["worker"].as_str().unwrap();
+                            let seed = &fixture["seed"];
+                            let current = input.strip_suffix("\n\ninspect Worker context").unwrap();
+                            let (_, body) = current.split_once('\n').unwrap();
+                            let (_, fields) = body
+                                .split_once("identity (host-owned; use these exact ids):\n")
+                                .unwrap();
+                            let (fields, _) =
+                                fields.split_once("\nPass --connected-folder").unwrap();
+                            let actual: Value = serde_json::from_str(fields).unwrap();
+                            assert_eq!(actual["connectedFolderId"], expected["owner"]);
+                            assert_eq!(actual["taskId"], expected["parent"]);
+                            let expected_checkpoint = golden
+                                .split_once("History capture before this turn (host-owned):\n")
+                                .unwrap()
+                                .1
+                                .lines()
+                                .next()
+                                .unwrap();
+                            let golden_environment = golden.lines().next().unwrap();
+                            let normalized = format!("{golden_environment}\n{body}")
+                                .replace(
+                                    actual["connectedFolderId"].as_str().unwrap(),
+                                    seed["identity"]["connectedFolderId"].as_str().unwrap(),
+                                )
+                                .replace(
+                                    actual["taskId"].as_str().unwrap(),
+                                    seed["identity"]["taskId"].as_str().unwrap(),
+                                )
+                                .replace(
+                                    actual["requestId"].as_str().unwrap(),
+                                    seed["identity"]["requestId"].as_str().unwrap(),
+                                )
+                                .replace(
+                                    expected["nested"].as_str().unwrap(),
+                                    seed["nestedFolders"][0]["connectedFolderId"]
+                                        .as_str()
+                                        .unwrap(),
+                                )
+                                .replace(checkpoint.to_string().as_str(), expected_checkpoint);
+                            assert_eq!(normalized, golden);
                         }
                         if prompt == "inspect delegated context" {
                             assert!(input.contains(
@@ -1194,19 +1236,18 @@ fn turn_context_suite() {
     let temp = tempfile::tempdir().unwrap();
     let state = temp.path().join("state");
     let work = temp.path().join("parent");
-    let nested_path = work.join("nested");
+    let nested_path = work.join("Figures");
     let unrelated_path = temp.path().join("unrelated");
     fs::create_dir_all(&nested_path).unwrap();
     fs::create_dir(&unrelated_path).unwrap();
     let owner = amplefile_core::Registry::connect(&state, &work).unwrap();
     let nested = amplefile_core::Registry::connect(&state, &nested_path).unwrap();
     let unrelated = amplefile_core::Registry::connect(&state, &unrelated_path).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/linux-0.4.1-turn-context.json")).unwrap();
     amplefile_core::change_role(
         &nested,
-        Some(amplefile_core::RoleFields {
-            purpose: Some("Nested control fixture".into()),
-            ..Default::default()
-        }),
+        Some(serde_json::from_value(fixture["seed"]["role"].clone()).unwrap()),
     )
     .unwrap();
     let engine = Engine::open_with_programs(
@@ -1216,8 +1257,7 @@ fn turn_context_suite() {
     .unwrap();
     let worker = request(&work, Harness::Codex, "inspect Worker context");
     let worker_id = worker.id;
-    let fixture =
-        json!({"state":state,"nested":nested.id,"unrelated":unrelated.id,"parent":worker_id});
+    let fixture = json!({"state":state,"owner":owner.id,"nested":nested.id,"unrelated":unrelated.id,"parent":worker_id});
     let write = |cwd: &Path, data: &Value| {
         fs::write(cwd.join("context-fixture.json"), data.to_string()).unwrap()
     };
