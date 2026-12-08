@@ -740,6 +740,7 @@ fn main() {
     application.run(move |cx| {
         gpui_component::init(cx);
         dialog::bind_keys(cx);
+        transfers::bind(cx);
         path_sheet::bind_keys(cx);
         tabs::bind(cx);
         transcript::bind(cx);
