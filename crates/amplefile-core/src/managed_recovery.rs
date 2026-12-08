@@ -1030,16 +1030,19 @@ fn deletable(state: &Path, f: &ConnectedFolder) -> io::Result<OwnedFd> {
             .pending_removals
             .iter()
             .any(|r| r.connected_folder_id == f.id)
-        || data
-            .connected_folders
-            .iter()
-            .any(|r| r.id != f.id && (
-                r.root.starts_with(&f.root)
-                    || r.root.canonicalize().is_ok_and(|path| path.starts_with(&physical))
-            ))
     {
         return Err(invalid(
             "Choose a managed Connected Folder with no nested registrations or pending removals.",
+        ));
+    }
+    if data.connected_folders.iter().any(|r| {
+        r.id != f.id
+            && (r.root.starts_with(&f.root)
+                || r.root.canonicalize().is_ok_and(|path| path.starts_with(&physical)))
+    }) {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "Remove the nested Connected Folder registrations before deleting this Connected Folder.",
         ));
     }
     let root = child_dir(&root_dir_no_link(&parent)?, leaf(&f.root)?)?;

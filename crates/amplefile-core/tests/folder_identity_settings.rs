@@ -198,7 +198,9 @@ fn managed_removal_and_restore_keep_identity_chat_history_and_new_occupants() ->
     let child = Registry::connect(state, &child_path)?;
     apply_appearance(state, &f.id)?;
     apply_appearance(state, &child.id)?;
-    assert!(delete_managed_folder(state, &f, "test").is_err());
+    let refusal = delete_managed_folder(state, &f, "test").unwrap_err();
+    assert_eq!(refusal.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(refusal.to_string(), "Remove the nested Connected Folder registrations before deleting this Connected Folder.");
     unregister_folder(state, &child)?;
     assert_appearance_retired(state, &child.id)?;
     assert!(apply_appearance(state, &child.id).is_err());
