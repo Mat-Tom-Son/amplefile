@@ -64,8 +64,9 @@ The front modal exposes its own controls and focus. File-window menus and
 the chooser publish command rows, disabled states, checkboxes for toggles,
 radio items for choices, and the focused item. The arrow keys, Home and End
 move between enabled commands.
-Escape returns focus to the trigger. AccessKit carries popup and expansion
-properties that its pinned Linux adapter does not currently send to AT-SPI.
+Escape returns focus to the trigger. The Linux AccessKit bridge publishes
+popup, expansion and autocomplete states through AT-SPI. Go to Folder
+also emits an active-descendant event when its highlighted suggestion changes.
 
 The file window compares its collected tree with the previous frame and
 sends AccessKit the nodes whose semantics changed. AT-SPI scrolling moves

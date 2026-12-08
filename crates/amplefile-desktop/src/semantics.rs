@@ -233,16 +233,34 @@ impl Frame {
         let available: Option<HashSet<_>> = self
             .nodes
             .iter()
-            .any(|(_, node)| node.active_descendant().is_some())
-            .then(|| self.nodes.iter().map(|(key, _)| *key).collect());
+            .any(|(_, node)| node.active_descendant().is_some() || !node.controls().is_empty())
+            .then(|| {
+                self.nodes
+                    .iter()
+                    .chain(&update.nodes)
+                    .map(|(key, _)| *key)
+                    .collect()
+            });
         for (key, node) in &mut self.nodes {
             if let Some(children) = self.children.remove(key) {
                 node.set_children(children);
             }
-            if let Some(active) = node.active_descendant()
-                && !available.as_ref().is_some_and(|ids| ids.contains(&active))
-            {
-                node.clear_active_descendant();
+            if let Some(available) = &available {
+                if node
+                    .active_descendant()
+                    .is_some_and(|active| !available.contains(&active))
+                {
+                    node.clear_active_descendant();
+                }
+                if node.controls().iter().any(|id| !available.contains(id)) {
+                    let controls: Vec<_> = node
+                        .controls()
+                        .iter()
+                        .copied()
+                        .filter(|id| available.contains(id))
+                        .collect();
+                    node.set_controls(controls);
+                }
             }
         }
         for (key, node) in &mut update.nodes {
