@@ -252,11 +252,14 @@ impl FileManager {
     }
     pub(super) fn sidebar(&mut self, window: &Window, cx: &Context<Self>) -> Div {
         let frame_time = self.extras.branches.motion.update(window);
-        for item in self.sidebar_tree.parent_indices() {
-            let id = &self.folders[item].id;
-            if !self.sidebar_focus.contains_key(id) {
-                self.sidebar_focus.insert(id.clone(), cx.focus_handle());
-            }
+        for folder in self
+            .sidebar_tree
+            .parent_indices()
+            .filter_map(|index| self.folders.get(index))
+        {
+            self.sidebar_focus
+                .entry(folder.id.clone())
+                .or_insert_with(|| cx.focus_handle());
         }
         let mut body = column()
             .id("sidebar-places")
@@ -388,11 +391,13 @@ impl FileManager {
         for item in self.sidebar_folders(cx) {
             let f = item.folder;
             let mut row = row().pl(px(3. + 12. * item.row.depth as f32));
-            let gutter = if item.parent {
+            let gutter = if item.parent
+                && let Some(focus) = self.sidebar_focus.get(&f.id)
+            {
                 let id = f.id.clone();
                 let key_id = id.clone();
                 let open = item.open;
-                let focus = self.sidebar_focus[&id].clone();
+                let focus = focus.clone();
                 let label = if open {
                     "Hide Connected Folders inside"
                 } else {

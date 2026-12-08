@@ -321,6 +321,11 @@ impl FileManager {
     fn replace_folders(&mut self, folders: Vec<ConnectedFolder>) {
         self.entry_icons.set_membership(&folders);
         self.sidebar_tree = sidebar::FolderTree::new(&folders);
+        let parents: BTreeSet<_> = self.sidebar_tree.parent_indices()
+            .filter_map(|index| folders.get(index))
+            .map(|folder| &folder.id)
+            .collect();
+        self.sidebar_focus.retain(|id, _| parents.contains(id));
         self.folders = folders;
     }
 
