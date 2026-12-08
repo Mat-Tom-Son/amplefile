@@ -89,9 +89,11 @@ pub(super) fn applications(path: &Path) -> Arc<[Application]> {
     if cache.watcher.is_none() {
         return open_with::applications_for_mime(&mime).into();
     }
-    cache
-        .by_mime
-        .entry(mime.clone())
-        .or_insert_with(|| open_with::applications_for_mime(&mime).into())
-        .clone()
+    if let Some(apps) = cache.by_mime.get_mut(&mime) {
+        open_with::resume_icon_resolution(apps);
+        return apps.clone();
+    }
+    let apps: Arc<[Application]> = open_with::applications_for_mime(&mime).into();
+    cache.by_mime.insert(mime, apps.clone());
+    apps
 }

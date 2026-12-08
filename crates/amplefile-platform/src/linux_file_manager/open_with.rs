@@ -22,6 +22,7 @@ pub struct Application {
     pub label: String,
     pub icon: Option<PathBuf>,
     entry: PathBuf,
+    pending_icon: Option<String>,
 }
 
 struct Handler {
@@ -437,9 +438,8 @@ pub fn discovery_locations() -> Vec<(PathBuf, bool)> {
 pub fn applications_for_mime(mime: &str) -> Vec<Application> {
     let desktop = Desktop::current();
     let (default, apps) = associated(&desktop, mime.to_owned());
-    let started = Instant::now();
-    let theme = (!apps.is_empty()).then(|| icons::Theme::current(&desktop));
-    apps.iter()
+    let mut apps: Vec<_> = apps
+        .iter()
         .map(|app| {
             let mut label = app.name.clone();
             if apps.iter().filter(|other| other.name == app.name).count() > 1 {
@@ -459,17 +459,82 @@ pub fn applications_for_mime(mime: &str) -> Vec<Application> {
             if default.as_ref() == Some(&app.id) {
                 label.push_str(" (Default)");
             }
-            let icon = theme
-                .as_ref()
-                .filter(|_| started.elapsed() < Duration::from_millis(400))
-                .and_then(|theme| theme.icon(setting(&app.text, ENTRY, "Icon")?));
             Application {
                 label,
-                icon,
+                icon: None,
+                pending_icon: setting(&app.text, ENTRY, "Icon").map(str::to_owned),
                 entry: app.path.clone(),
             }
         })
-        .collect()
+        .collect();
+    resolve_icons(&desktop, &mut apps);
+    apps
+}
+
+pub fn resume_icon_resolution(apps: &mut std::sync::Arc<[Application]>) {
+    if apps.iter().any(|app| app.pending_icon.is_some()) {
+        resolve_icons(&Desktop::current(), std::sync::Arc::make_mut(apps));
+    }
+}
+
+fn resolve_icons(desktop: &Desktop, apps: &mut [Application]) {
+    if !apps.iter().any(|app| app.pending_icon.is_some()) {
+        return;
+    }
+    let theme = icons::Theme::current(desktop);
+    let started = Instant::now();
+    fill_icons(
+        apps,
+        || started.elapsed() < Duration::from_millis(400),
+        |icon| theme.icon(icon),
+    );
+}
+
+fn fill_icons(
+    apps: &mut [Application],
+    mut within_budget: impl FnMut() -> bool,
+    lookup: impl Fn(&str) -> Option<PathBuf>,
+) {
+    for app in apps.iter_mut().filter(|app| app.pending_icon.is_some()) {
+        if !within_budget() {
+            break;
+        }
+        app.icon = app.pending_icon.take().as_deref().and_then(&lookup);
+    }
+}
+
+#[cfg(test)]
+mod icon_budget_tests {
+    use super::*;
+
+    #[test]
+    fn a_later_discovery_pass_resolves_icons_skipped_by_the_first() {
+        let mut apps = ["absent", "vector"].map(|name| Application {
+            label: name.into(),
+            icon: None,
+            entry: PathBuf::default(),
+            pending_icon: Some(name.into()),
+        });
+        let mut budget = [true, false].into_iter();
+        fill_icons(
+            &mut apps,
+            || budget.next().unwrap(),
+            |name| {
+                assert_eq!(name, "absent");
+                None
+            },
+        );
+        assert!(apps.iter().all(|app| app.icon.is_none()));
+        fill_icons(
+            &mut apps,
+            || true,
+            |name| {
+                assert_eq!(name, "vector");
+                Some(PathBuf::from("vector.svg"))
+            },
+        );
+        assert_eq!(apps[1].icon.as_deref(), Some(Path::new("vector.svg")));
+    }
 }
 
 pub fn launch(app: &Application, file: &Path) -> io::Result<()> {
