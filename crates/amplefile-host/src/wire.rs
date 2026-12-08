@@ -1,12 +1,18 @@
 // The same bounded protocol is used by the desktop window and CLI.
 use amplefile_engine::TurnRequest;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::io::{self, Read, Write};
-use std::path::PathBuf;
+use std::{
+    io::{self, Read, Write},
+    os::unix::net::UnixStream,
+    path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
 
 const MAX_REQUEST: usize = 128 * 1024 * 1024;
 const MAX_RESPONSE: usize = 256 * 1024 * 1024;
+const REQUEST_BUDGET: usize = 256 * 1024 * 1024;
 pub const VERSION: u8 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -368,16 +374,93 @@ pub fn write_request(to: impl Write, request: &Request) -> io::Result<()> {
     write(to, request, MAX_REQUEST)
 }
 
-pub fn read_request(from: impl Read) -> io::Result<Request> {
-    read(from, MAX_REQUEST)
+pub fn read_request<'a>(
+    from: &UnixStream,
+    budget: &'a RequestBudget,
+) -> io::Result<(Request, RequestReservation<'a>)> {
+    let mut reader = FrameReader::new(from)?;
+    let length = read_header(&mut reader, MAX_REQUEST)?;
+    let reservation = budget.reserve(length)?;
+    Ok((read_body(&mut reader, length)?, reservation))
 }
 
 pub fn write_response(to: impl Write, response: &Response) -> io::Result<()> {
     write(to, response, MAX_RESPONSE)
 }
 
-pub fn read_response(from: impl Read) -> io::Result<Response> {
-    read(from, MAX_RESPONSE)
+pub fn read_response(from: &UnixStream) -> io::Result<Response> {
+    let mut reader = FrameReader::new(from)?;
+    let length = read_header(&mut reader, MAX_RESPONSE)?;
+    read_body(&mut reader, length)
+}
+
+pub struct RequestBudget(AtomicUsize);
+
+impl Default for RequestBudget {
+    fn default() -> Self {
+        Self(AtomicUsize::new(REQUEST_BUDGET))
+    }
+}
+
+impl RequestBudget {
+    fn reserve(&self, length: usize) -> io::Result<RequestReservation<'_>> {
+        self.0
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |available| {
+                available.checked_sub(length)
+            })
+            .map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "AmpleFile is busy receiving requests. Try again.",
+                )
+            })?;
+        Ok(RequestReservation {
+            budget: self,
+            length,
+        })
+    }
+}
+
+pub struct RequestReservation<'a> {
+    budget: &'a RequestBudget,
+    length: usize,
+}
+
+impl Drop for RequestReservation<'_> {
+    fn drop(&mut self) {
+        self.budget.0.fetch_add(self.length, Ordering::Relaxed);
+    }
+}
+
+struct FrameReader<'a> {
+    stream: &'a UnixStream,
+    timeout: Option<Duration>,
+    started: Instant,
+}
+
+impl<'a> FrameReader<'a> {
+    fn new(stream: &'a UnixStream) -> io::Result<Self> {
+        Ok(Self {
+            stream,
+            timeout: stream.read_timeout()?,
+            started: Instant::now(),
+        })
+    }
+}
+
+impl Read for FrameReader<'_> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        if let Some(timeout) = self.timeout {
+            let remaining = timeout
+                .checked_sub(self.started.elapsed())
+                .filter(|remaining| !remaining.is_zero())
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::TimedOut, "Engine frame read timed out")
+                })?;
+            self.stream.set_read_timeout(Some(remaining))?;
+        }
+        self.stream.read(bytes)
+    }
 }
 
 fn write<T: Serialize>(mut to: impl Write, value: &T, limit: usize) -> io::Result<()> {
@@ -392,27 +475,23 @@ fn write<T: Serialize>(mut to: impl Write, value: &T, limit: usize) -> io::Resul
     to.write_all(&bytes)
 }
 
-fn read<T: DeserializeOwned>(mut from: impl Read, limit: usize) -> io::Result<T> {
+fn read_header(mut from: impl Read, limit: usize) -> io::Result<usize> {
     let mut header = [0; 4];
     from.read_exact(&mut header)?;
-    let len = u32::from_be_bytes(header) as usize;
-    if len > limit {
+    let length = u32::from_be_bytes(header) as usize;
+    if length > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "Engine message is too large",
         ));
     }
-    // Allocate as bytes arrive. Unfinished requests may advertise the full limit
-    // without making every peer reserve it before sending any data.
-    let mut bytes = Vec::new();
-    from.take(len as u64).read_to_end(&mut bytes)?;
-    if bytes.len() != len {
-        return Err(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "Engine closed an incomplete message",
-        ));
-    }
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok(length)
+}
+
+fn read_body<T: DeserializeOwned>(mut from: impl Read, length: usize) -> io::Result<T> {
+    let mut body = vec![0; length];
+    from.read_exact(&mut body)?;
+    Ok(serde_json::from_slice(&body)?)
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -439,18 +518,86 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rejects_an_oversized_frame_before_reading_any_body() {
-        // Supplying only the header distinguishes the frame limit from an EOF
-        // encountered while trying to allocate and read the advertised body.
-        let request = ((MAX_REQUEST + 1) as u32).to_be_bytes();
-        let response = ((MAX_RESPONSE + 1) as u32).to_be_bytes();
-        for error in [
-            read_request(request.as_slice()).err(),
-            read_response(response.as_slice()).err(),
-        ] {
-            let error = error.expect("Oversized frame accepted");
+    fn rejects_an_oversized_frame_before_reading_any_body() -> io::Result<()> {
+        let (mut sender, receiver) = UnixStream::pair()?;
+        sender.write_all(&((MAX_REQUEST + 1) as u32).to_be_bytes())?;
+        let budget = RequestBudget::default();
+        let request = read_request(&receiver, &budget)
+            .err()
+            .expect("Oversized request accepted");
+        sender.write_all(&((MAX_RESPONSE + 1) as u32).to_be_bytes())?;
+        let response = read_response(&receiver)
+            .err()
+            .expect("Oversized response accepted");
+        for error in [request, response] {
             assert_eq!(error.kind(), io::ErrorKind::InvalidData);
             assert_eq!(error.to_string(), "Engine message is too large");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn concurrent_requests_share_the_budget_until_dispatch_releases_it() -> io::Result<()> {
+        let request = Request {
+            version: VERSION,
+            token: "test".to_owned(),
+            request_id: None,
+            command: Command::Ping,
+        };
+        let mut frame = Vec::new();
+        write_request(&mut frame, &request)?;
+        let budget = RequestBudget(AtomicUsize::new(frame.len() - 4));
+
+        let (mut first_sender, first_receiver) = UnixStream::pair()?;
+        first_sender.write_all(&frame)?;
+        let (_, in_flight) = read_request(&first_receiver, &budget)?;
+
+        let (mut second_sender, second_receiver) = UnixStream::pair()?;
+        second_receiver.set_read_timeout(Some(Duration::from_secs(1)))?;
+        second_sender.write_all(&frame[..4])?;
+        let error = read_request(&second_receiver, &budget)
+            .err()
+            .expect("Concurrent budget exceeded");
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(
+            error.to_string(),
+            "AmpleFile is busy receiving requests. Try again."
+        );
+
+        drop(in_flight);
+        second_sender.write_all(&frame)?;
+        let (recovered, _) = read_request(&second_receiver, &budget)?;
+        assert!(matches!(recovered.command, Command::Ping));
+        Ok(())
+    }
+
+    #[test]
+    fn progress_does_not_extend_the_frame_deadline() -> io::Result<()> {
+        let (mut sender, receiver) = UnixStream::pair()?;
+        receiver.set_read_timeout(Some(Duration::from_millis(350)))?;
+        let data = Response::Value(serde_json::json!("dripped response"));
+        let mut frame = Vec::new();
+        write_response(&mut frame, &data)?;
+        std::thread::scope(|scope| -> io::Result<()> {
+            let writer = scope.spawn(move || {
+                // Deliver the full header promptly and each body chunk
+                // within the original per-read timeout.
+                sender.write_all(&frame[..4])?;
+                for chunk in frame[4..].chunks(4) {
+                    std::thread::sleep(Duration::from_millis(70));
+                    sender.write_all(chunk)?;
+                }
+                Ok::<_, io::Error>(())
+            });
+            let error = read_response(&receiver)
+                .err()
+                .expect("Slow frame extended the deadline");
+            assert!(matches!(
+                error.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+            ));
+            writer.join().expect("Frame sender panicked")?;
+            Ok(())
+        })
     }
 }

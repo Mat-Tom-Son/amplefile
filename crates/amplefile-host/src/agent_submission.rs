@@ -45,8 +45,8 @@ impl AgentSubmission {
 pub struct AgentSendReply(UnixStream);
 
 impl AgentSendReply {
-    pub fn wait(mut self) -> io::Result<TurnRecord> {
-        wire::read_response(&mut self.0)?.into_result()
+    pub fn wait(self) -> io::Result<TurnRecord> {
+        wire::read_response(&self.0)?.into_result()
     }
 }
 

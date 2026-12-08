@@ -433,7 +433,7 @@ impl HostClient {
                 command,
             },
         )?;
-        let response = wire::read_response(&mut stream).map_err(|error| {
+        let response = wire::read_response(&stream).map_err(|error| {
             match self.cli_timeout.zip(request_id) {
                 Some((timeout, request_id)) => {
                     cli_transport_error(error, timeout, request_id, receipt)
@@ -856,6 +856,7 @@ struct Server {
     desktop_detached: AtomicBool,
     desktop_background: Arc<desktop_lifetime::Background>,
     peers: AtomicUsize,
+    request_budget: wire::RequestBudget,
 }
 impl Server {
     fn dispatch(self: &Arc<Self>, request: Request) -> Response {
@@ -1145,11 +1146,11 @@ impl Server {
             addressed_connected_folder_ids,
         )
     }
-    fn handle(self: &Arc<Self>, mut stream: UnixStream) -> io::Result<()> {
+    fn handle(self: &Arc<Self>, stream: UnixStream) -> io::Result<()> {
         stream.set_read_timeout(Some(IO_TIMEOUT))?;
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
-        let reply = match wire::read_request(&mut stream) {
-            Ok(request) => self.dispatch(request),
+        let reply = match wire::read_request(&stream, &self.request_budget) {
+            Ok((request, _reservation)) => self.dispatch(request),
             Err(e) => Response::from_result::<()>(Err(e)),
         };
         wire::write_response(stream, &reply)
@@ -1262,6 +1263,7 @@ fn serve_with_owner(
         desktop_detached: AtomicBool::new(false),
         desktop_background: Default::default(),
         peers: AtomicUsize::new(0),
+        request_budget: wire::RequestBudget::default(),
     });
     server.queue_changed();
     #[cfg(target_os = "linux")]
@@ -1411,7 +1413,8 @@ mod transport_tests {
             }
         };
         stream.set_read_timeout(Some(Duration::from_secs(3)))?;
-        let request: Request = wire::read_request(&mut stream)?;
+        let budget = wire::RequestBudget::default();
+        let (request, _reservation) = wire::read_request(&stream, &budget)?;
         assert!(matches!(request.command, Command::Ping));
         wire::write_response(&mut stream, &Response::from_result(Ok(())))?;
         waiter.join().expect("the startup waiter panicked")?;
@@ -1433,8 +1436,9 @@ mod transport_tests {
         publish_token(&state, "cli-session")?;
         let (release, hold) = std::sync::mpsc::channel::<()>();
         let request = thread::spawn(move || -> io::Result<Uuid> {
-            let (mut stream, _) = listener.accept()?;
-            let request: Request = wire::read_request(&mut stream)?;
+            let (stream, _) = listener.accept()?;
+            let budget = wire::RequestBudget::default();
+            let (request, _reservation) = wire::read_request(&stream, &budget)?;
             assert!(matches!(request.command, Command::Ping));
             let _ = hold.recv();
             request
