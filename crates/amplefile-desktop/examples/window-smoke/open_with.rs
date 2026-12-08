@@ -80,8 +80,12 @@ exec /usr/bin/gio "$@"
     fs::write(
         bin.join("gsettings"),
         r#"#!/bin/sh
-printf 'theme\n' >> "$FIXTURE_TRACE"
-printf 'Fixture\n'
+if [ "$*" = "get org.gnome.desktop.interface icon-theme" ]; then
+    printf 'theme\n' >> "$FIXTURE_TRACE"
+    printf 'Fixture\n'
+else
+    exec /usr/bin/gsettings "$@"
+fi
 "#,
     )?;
     for helper in ["gio", "gsettings"] {
@@ -166,9 +170,19 @@ printf 'Fixture\n'
         "PDF fixture window",
     )?;
     xd(&["windowfocus", &id])?;
-    click_label_in(&id, evidence, &["Estimate.pdf"], None, None, "3")?;
-    let menu = Some((260, 120, 650, 420));
-    let (_, open) = label_position(&id, evidence, &["Open"], menu)?;
+    let (x, y) = label_position(&id, evidence, &["Estimate.pdf"], None)?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &id,
+        &x.to_string(),
+        &y.to_string(),
+        "click",
+        "3",
+    ])?;
+    let menu = Some((x + 7, y + 7, x + 172, y + 284));
+    let (_, open) =
+        label_position_excluding_suffix(&id, evidence, &["Open"], menu, Some("With"))?;
     let (_, with) = label_position(&id, evidence, &["Open", "With"], menu)?;
     let (_, path) = label_position(&id, evidence, &["Copy", "File", "Path"], menu)?;
     let (_, info) = label_position(&id, evidence, &["Get", "Info"], menu)?;

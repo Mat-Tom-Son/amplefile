@@ -341,6 +341,16 @@ fn label_position(
     label: &[&str],
     region: Option<(u32, u32, u32, u32)>,
 ) -> Result<(u32, u32)> {
+    label_position_excluding_suffix(window, evidence, label, region, None)
+}
+
+fn label_position_excluding_suffix(
+    window: &str,
+    evidence: &Path,
+    label: &[&str],
+    region: Option<(u32, u32, u32, u32)>,
+    excluded_suffix: Option<&str>,
+) -> Result<(u32, u32)> {
     let image = evidence.join("locate-control.png");
     let until = Instant::now() + Duration::from_secs(12);
     loop {
@@ -395,7 +405,15 @@ fn label_position(
                 ))
             })
             .collect();
-        for matched in words.windows(label.len()) {
+        for (start, matched) in words.windows(label.len()).enumerate() {
+            if let Some(suffix) = excluded_suffix
+                && let Some(next) = words.get(start + label.len())
+                && next.2.abs_diff(matched[0].2) < 10
+                && next.1 > matched[0].1
+                && next.0.eq_ignore_ascii_case(suffix)
+            {
+                continue;
+            }
             if region.is_none_or(|(l, t, r, b)| {
                 (l..r).contains(&matched[0].1) && (t..b).contains(&matched[0].2)
             }) && matched
