@@ -141,6 +141,25 @@ pub fn place_menu(
     menu
 }
 
+pub(super) fn folder_navigation_menu(
+    menu: PopupMenu,
+    view: &WeakEntity<FileManager>,
+    path: &Path,
+) -> PopupMenu {
+    menu.item(place_item(
+        "Open in New Tab",
+        view.clone(),
+        path.to_owned(),
+        PlaceAction::NewTab,
+    ))
+    .item(place_item(
+        "Open in New Window",
+        view.clone(),
+        path.to_owned(),
+        PlaceAction::NewWindow,
+    ))
+}
+
 fn place_item(
     label: &'static str,
     view: WeakEntity<FileManager>,

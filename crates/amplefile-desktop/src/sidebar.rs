@@ -5,8 +5,12 @@ use crate::controls::ControlFeedback;
 use crate::views::{
     BLUE, MUTED, column, icon, row, selection_marker, styled_glyph, with_separator,
 };
-use gpui::{Div, FontWeight, div};
-use gpui_component::{Placement, menu::ContextMenuExt, tooltip::Tooltip};
+use gpui::{Div, FontWeight, WeakEntity, div};
+use gpui_component::{
+    Placement,
+    menu::{ContextMenuExt, PopupMenu, PopupMenuItem},
+    tooltip::Tooltip,
+};
 use std::io;
 
 pub(super) const ADD_STANDARD_FOLDER: &str = "Add a Folder to the Sidebar";
@@ -161,6 +165,9 @@ impl FileManager {
             .find(|f| connected && f.root == target)
             .cloned();
         crate::transfers::destination(place, drop_target, cx).context_menu(move |menu, _, _| {
+            if !connected {
+                return standard_folder_menu(menu, &view, &target);
+            }
             crate::folder_actions::menu(
                 crate::commands::place_menu(menu, view.clone(), target.clone(), true),
                 view.clone(),
@@ -231,19 +238,11 @@ impl FileManager {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child({
-                        div()
-                            .id("add-sidebar-folder")
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(18.))
-                            .rounded(px(4.))
-                            .control_feedback()
-                            .child(icon("plus", 12., MUTED))
-                            .tooltip(|w, cx| Tooltip::new(ADD_STANDARD_FOLDER).build(w, cx))
-                            .on_click(cx.listener(|this, _, w, cx| this.pick_sidebar_folder(w, cx)))
-                    }),
+                    .child(
+                        heading_add("add-sidebar-folder", ADD_STANDARD_FOLDER).on_click(
+                            cx.listener(|this, _, w, cx| this.pick_sidebar_folder(w, cx)),
+                        ),
+                    ),
             );
         for (index, (path, label, icon)) in self.standard.iter().enumerate() {
             if self.folders.iter().any(|f| f.root == *path) {
@@ -370,6 +369,55 @@ impl FileManager {
                     })),
             )
     }
+}
+
+fn standard_folder_menu(menu: PopupMenu, view: &WeakEntity<FileManager>, path: &Path) -> PopupMenu {
+    let menu = crate::commands::folder_navigation_menu(menu, view, path).item(folder_item(
+        "Open Terminal Here",
+        view,
+        path,
+        |this, path, w, cx| this.terminal_here(path, w, cx),
+    ));
+    #[cfg(target_os = "macos")]
+    let menu = {
+        let path = path.to_owned();
+        menu.item(
+            PopupMenuItem::new("Show in Finder").on_click(move |_, _, cx| cx.reveal_path(&path)),
+        )
+    };
+    menu.item(folder_item(
+        "Connect This Folder",
+        view,
+        path,
+        |this, path, w, cx| {
+            this.connect_at(path, w, cx);
+        },
+    ))
+}
+
+fn folder_item(
+    label: &'static str,
+    view: &WeakEntity<FileManager>,
+    path: &Path,
+    run: impl Fn(&mut FileManager, PathBuf, &mut Window, &mut Context<FileManager>) + 'static,
+) -> PopupMenuItem {
+    let (view, path) = (view.clone(), path.to_owned());
+    PopupMenuItem::new(label).on_click(move |_, w, cx| {
+        let _ = view.update(cx, |this, cx| run(this, path.clone(), w, cx));
+    })
+}
+
+fn heading_add(id: &'static str, label: &'static str) -> gpui::Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(18.))
+        .rounded(px(4.))
+        .control_feedback()
+        .child(icon("plus", 12., MUTED))
+        .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
 }
 
 #[cfg(test)]
