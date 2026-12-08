@@ -597,6 +597,7 @@ pub fn acp(
     };
     sink.session(&session)?;
     wire.session(&session);
+    wire.record_acp_compaction()?;
     if let Some(model) = &record.request.model {
         select_acp_model(wire, &session, &settings, model)?;
     }

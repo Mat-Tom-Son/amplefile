@@ -165,6 +165,8 @@ pub struct TurnRecord {
     pub can_steer: bool,
     #[serde(default)]
     pub compaction: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advertised_compaction: Option<bool>,
     #[serde(default)]
     pub(crate) picture_child: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -580,6 +582,7 @@ impl Engine {
             usage: None,
             context_usage: None,
             compaction,
+            advertised_compaction: None,
             tools: vec![],
             native_children: vec![],
             native_question: None,

@@ -55,7 +55,8 @@ class PaintedText:
     def lines(self, image, left, top, width, height, *, high_contrast=False):
         crop = image.crop((left, top, left + width, top + height)).convert("L")
         if high_contrast:
-            crop = crop.point(lambda value: 0 if value > 126 else 255)
+            threshold = 90 if height < 40 else 126
+            crop = crop.point(lambda value: 0 if value > threshold else 255)
         crop = crop.resize((width * 2, height * 2))
         data = crop.tobytes()
         self.page_mode(self.api, 7 if height < 40 else 11)
@@ -98,6 +99,7 @@ def main():
     modes.add_argument("--single-choice", action="store_true", help="submit a native question by clicking a choice")
     modes.add_argument("--panel-history", action="store_true", help="remember History across folder changes and relaunch")
     modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
+    modes.add_argument("--acp-peer", type=Path, help="check Context with the harness_protocols fixture")
     modes.add_argument("--interrupted-reply", action="store_true", help="continue an interrupted reply")
     options = parser.parse_args()
     output, build = options.output.resolve(), options.build.resolve()
@@ -113,7 +115,9 @@ def main():
     (state / "native-window").mkdir()
     (state / "native-window/tour-done.json").write_text("true\n")
     fixture = Path(__file__).resolve().parents[1] / "worker-chat/pi-fixture.py"
-    if options.question_card or options.single_choice:
+    if options.acp_peer:
+        (bin_dir / "copilot").symlink_to(options.acp_peer.resolve())
+    elif options.question_card or options.single_choice:
         shutil.copy(Path(__file__).with_name("claude-fixture.py"), bin_dir / "claude")
         (bin_dir / "claude").chmod(0o700)
     elif not options.no_ai:
@@ -154,11 +158,11 @@ def main():
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.panel_history or "Continue with Saved Results" in labels or rectangle[3] < 40:
+            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.acp_peer or options.panel_history or "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
-                pattern = re.compile(r"\b" + re.escape(label).replace(r"\.", r"\.\s*") + r"\b", re.IGNORECASE)
+                pattern = re.compile(r"\b" + re.escape(label).replace(r"\.", r"\.\s*").replace("'", "['’]") + r"\b", re.IGNORECASE)
                 for content, words in sorted(lines, key=lambda row: len(row[0])):
                     match = pattern.search(content)
                     if match:
@@ -276,6 +280,43 @@ def main():
                 visible("restored-info", ["Customize"])
                 (output / "receipt.json").write_text(json.dumps({
                     "finding": "FE-PANEL-095", "window": [1280, 800], "states": observed,
+                }, indent=2) + "\n")
+                return
+            if options.acp_peer:
+                act("connected-folders", "worker", "model", *scope(parent),
+                    "--provider", "copilot", "--model", "small")
+
+                def send_and_wait(prompt, task_count):
+                    act("chat", "send", *scope(parent), "--conversation", root_chat, "--message", prompt)
+                    until(lambda: transcript.read_text().count('"content":"Hello"') >= task_count,
+                          f"{prompt} settled")
+
+                send_and_wait("Start a Copilot Chat", 1)
+                unsupported = parent / "no-acp-compaction"
+                unsupported.touch()
+                send_and_wait("Check available commands", 2)
+                display.key("Control_L+r", "Control_L+r")
+                select_folder_chat(parent, "Brief Review")
+                display.click(1220, 777)
+                display.move(978, 660)
+                context_rect = (930, 506, 350, 280)
+                button = visible("compact-unavailable", ["Compact Chat"], (1060, 735, 160, 25))["Compact Chat"]
+                display.move(*button)
+                visible("compact-unavailable-reason", ["This harness does not offer compaction"],
+                        (800, 505, 480, 292))
+                display.click(*button)
+                assert "context_compaction" not in transcript.read_text()
+                display.click(930, 645)
+                unsupported.unlink()
+                send_and_wait("Refresh available commands", 3)
+                display.click(1220, 777)
+                display.move(978, 660)
+                click("Compact Chat", context_rect)
+                until(lambda: "context_compaction" in transcript.read_text(), "saved compaction note")
+                visible("compacted", ["Earlier messages were summarized"])
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-053", "FE-PANEL-054"],
+                    "window": [1280, 800], "states": observed,
                 }, indent=2) + "\n")
                 return
             if options.steps or options.interrupted_reply:

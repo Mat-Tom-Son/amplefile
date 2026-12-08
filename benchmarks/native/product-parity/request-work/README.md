@@ -35,3 +35,5 @@ The running continuation paints a quiet note in the transcript. The driver check
 Pass `--single-choice` to exercise a one-field single-choice harness question. Clicking the option delivers that answer immediately. [Single-choice receipt](single-choice.json)
 
 Pass `--panel-history` to choose History, switch Connected Folders, quit and reopen the file window, then return to Info. [Panel history receipt](panel-history.json)
+
+Pass `--acp-peer PATH` with the Engine’s `harness_protocols` test executable to check Compact Chat against a local Copilot session. The peer withdraws and then advertises the command. The window refuses the first click and the second creates a saved compaction note. [Compaction receipt](compaction.json)

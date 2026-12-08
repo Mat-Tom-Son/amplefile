@@ -712,6 +712,7 @@ impl FileManager {
                                     || current.status != turn.status
                                     || current.error != turn.error
                                     || current.can_steer != turn.can_steer
+                                    || current.advertised_compaction != turn.advertised_compaction
                                     || current
                                         .file_changes
                                         .as_ref()
