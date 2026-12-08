@@ -26,6 +26,7 @@ mod progress;
 pub use progress::{IndexPhase, IndexProgress};
 const SCHEMA: &str = include_str!("index_schema.sql");
 const SCAN_DB: &str = "scan.sqlite";
+const REFRESH_LOCK: &str = "index-refresh.lock";
 const INDEX_FILES: [&str; 4] = [
     "index.sqlite",
     "index.sqlite-shm",
@@ -311,7 +312,7 @@ fn refresh_in_progress(scope: &Scope) -> io::Result<bool> {
     let Some(lock) = optional(
         fs::openat(
             directory,
-            "index-refresh.lock",
+            REFRESH_LOCK,
             fs::OFlags::RDONLY | fs::OFlags::CLOEXEC | fs::OFlags::NOFOLLOW | fs::OFlags::NONBLOCK,
             fs::Mode::empty(),
         )
@@ -321,7 +322,10 @@ fn refresh_in_progress(scope: &Scope) -> io::Result<bool> {
         return Ok(false);
     };
     match fs::flock(&lock, FlockOperation::NonBlockingLockShared) {
-        Ok(()) => Ok(false),
+        Ok(()) => {
+            rustix::io::retry_on_intr(|| fs::flock(&lock, FlockOperation::Unlock))?;
+            Ok(false)
+        }
         Err(rustix::io::Errno::WOULDBLOCK) => Ok(true),
         Err(error) => Err(error.into()),
     }

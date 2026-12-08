@@ -1004,20 +1004,7 @@ fn refresh_scope(
     let root = scope.state_lease()?;
     let is_stopped = || cancelled() || !settings::enabled_at(root).unwrap_or(false);
     let cancelled: &dyn Fn() -> bool = &is_stopped;
-    let lock = settings::lock(record, "index-refresh.lock")?;
-    loop {
-        if cancelled() {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "Indexing stopped.",
-            ));
-        }
-        match fs::flock(&lock, FlockOperation::NonBlockingLockExclusive) {
-            Ok(()) => break,
-            Err(rustix::io::Errno::WOULDBLOCK) => std::thread::sleep(Duration::from_millis(50)),
-            Err(e) => return Err(e.into()),
-        }
-    }
+    let lease = settings::RefreshLease::acquire(record, cancelled)?;
     if mode(scope)? != "on" {
         return Err(invalid("Smart Search is paused."));
     }
@@ -1032,7 +1019,7 @@ fn refresh_scope(
         progress.fail();
     }
     drop(progress);
-    drop(lock);
+    drop(lease);
     let more = result?;
     Ok((status(scope, state)?, more))
 }
@@ -1351,6 +1338,75 @@ mod tests {
         assert!(!finished.indexing_now);
         assert!(finished.progress.is_none());
         Ok(())
+    }
+
+    #[test]
+    fn a_child_waiting_to_exec_does_not_keep_the_finished_refresh_active() -> io::Result<()> {
+        use std::{
+            net::Shutdown,
+            os::unix::{net::UnixStream, process::CommandExt},
+            process::Command,
+        };
+
+        struct ReleaseChild(UnixStream);
+        impl Drop for ReleaseChild {
+            fn drop(&mut self) {
+                let _ = self.0.shutdown(Shutdown::Both);
+            }
+        }
+
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        std::fs::write(root.join("notes.txt"), "A searchable fixture.")?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+
+        let (observer, child) = UnixStream::pair()?;
+        observer.set_read_timeout(Some(Duration::from_secs(60)))?;
+        std::thread::scope(|threads| -> io::Result<()> {
+            let mut release = ReleaseChild(observer);
+            let mut child = Some(child);
+            let mut process = None;
+            let mut monitor = |_: &Path| {
+                if let Some(child) = child.take() {
+                    process = Some(threads.spawn(move || {
+                        let mut command = Command::new("/bin/sh");
+                        command.args(["-c", ":"]);
+                        // Only async-signal-safe I/O between fork and exec.
+                        unsafe {
+                            command.pre_exec(move || {
+                                rustix::io::retry_on_intr(|| rustix::io::write(&child, &[1]))?;
+                                rustix::io::retry_on_intr(|| rustix::io::read(&child, &mut [0]))?;
+                                Ok(())
+                            });
+                        }
+                        command.status()
+                    }));
+                    release
+                        .0
+                        .read_exact(&mut [0])
+                        .expect("child reached pre-exec");
+                }
+            };
+            let (finished, _) = refresh_watching(&state, &folder, &mut monitor, &|| false)?;
+            let independently_observed = smart_search_status(&state, &folder)?;
+            drop(release);
+            assert!(
+                process
+                    .expect("child started")
+                    .join()
+                    .expect("child joined")?
+                    .success()
+            );
+            assert!(
+                !finished.indexing_now,
+                "the returned refresh status is still active"
+            );
+            assert!(!independently_observed.indexing_now);
+            Ok(())
+        })
     }
 
     #[test]

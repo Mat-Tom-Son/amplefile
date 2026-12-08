@@ -192,6 +192,8 @@ The index migration test opens an existing rollback-journal index, checks the
 WAL settings, reads its previous snapshot while a refresh commits, and
 verifies that reset and Disconnect remove the database and sidecars. The
 scratch test verifies the attachment pragmas and cleanup on cancellation.
+The refresh lease test pauses a forked child before exec and verifies that
+both the completed pass and a fresh status lookup report idle.
 The large archive test verifies both Compress and Extract at 200,101
 entries. In the isolated 1280 × 800 native window, Compress and Extract
 restored the original bytes through the file menu. Smart Search reported

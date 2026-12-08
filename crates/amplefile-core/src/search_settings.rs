@@ -28,9 +28,38 @@ pub(super) fn lock(parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
     }
     Ok(fd)
 }
+pub(super) struct RefreshLease(OwnedFd);
+
+impl RefreshLease {
+    pub(super) fn acquire(record: &OwnedFd, cancelled: &dyn Fn() -> bool) -> io::Result<Self> {
+        let fd = lock(record, REFRESH_LOCK)?;
+        loop {
+            if cancelled() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "Indexing stopped.",
+                ));
+            }
+            match fs::flock(&fd, FlockOperation::NonBlockingLockExclusive) {
+                Ok(()) => return Ok(Self(fd)),
+                Err(rustix::io::Errno::WOULDBLOCK) => std::thread::sleep(Duration::from_millis(50)),
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+}
+
+impl Drop for RefreshLease {
+    fn drop(&mut self) {
+        // A child between fork and exec still shares this open file description.
+        let _ = rustix::io::retry_on_intr(|| fs::flock(&self.0, FlockOperation::Unlock));
+    }
+}
+
 fn erase(record: &OwnedFd) -> io::Result<()> {
-    let lease = lock(record, "index-refresh.lock")?;
-    fs::flock(&lease, FlockOperation::LockExclusive)?;
+    let fd = lock(record, REFRESH_LOCK)?;
+    fs::flock(&fd, FlockOperation::LockExclusive)?;
+    let _lease = RefreshLease(fd);
     let Some(named) =
         optional(fs::statat(record, "index", AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
     else {
