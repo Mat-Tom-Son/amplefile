@@ -15,7 +15,8 @@ if [[ ${4:-} != private ]]; then
     export PYTHONDONTWRITEBYTECODE=1
     unset WAYLAND_DISPLAY WAYLAND_SOCKET
     exec dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24' \
-        bash "$here/run-window.sh" "$work" "$bins" "$action" private
+        bash -c 'dbus-update-activation-environment DISPLAY XAUTHORITY && exec bash "$@"' bash \
+        "$here/run-window.sh" "$work" "$bins" "$action" private
 fi
 ulimit -c 0
 /usr/bin/python3 "$here/window.py" "$work" "$bins" "$action"

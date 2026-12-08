@@ -14,4 +14,5 @@ env -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
   XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory PYTHONDONTWRITEBYTECODE=1 \
   VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
   dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1280x800x24' \
-  python3 "$repo/benchmarks/native/product-parity/settings/window.py" "$profile" "$mode" "$repo"
+  bash -c 'dbus-update-activation-environment DISPLAY XAUTHORITY && exec python3 "$@"' bash \
+  "$repo/benchmarks/native/product-parity/settings/window.py" "$profile" "$mode" "$repo"
