@@ -29,8 +29,7 @@ The lane began with 46 open BE-PLAT entries. The Rust preview keeps the
 - The [portal driver](appimage-activation.py) passed using a disposable
   launcher that created a different AppDir per invocation. With the main app
   closed, the system XDG frontend activated the backend and returned the
-  selected fixture URI. Preview File Reveal also opened a fresh desktop by
-  D-Bus activation. An actual rebuilt type 2 AppImage remains unverified
+  selected fixture URI. An actual rebuilt type 2 AppImage remains unverified
   after the memory-cap interruption.
 
 The [fresh RPM receipt](../packages/linux-cli2-rpm.json) records a verified
@@ -72,12 +71,12 @@ All IDs below have the `BE-PLAT-` prefix.
 | Closed | 176, 177, 178 | `ddb80818`. The real File menu and the platform suite verify the terminal command, arguments, folder policy and failure text. |
 | Closed | 096, 190, 191, 194, 195 | `e59289c6`. The fresh Fedora RPM verified the required Mesa Vulkan driver and portal, recommended OCR, preview package metadata and full hicolor icons. OCR is optional in the package definitions. |
 | Partial | 080, 134 | `e433fca6`, `30212b3e`. SIGTERM saved and stopped a busy preview. The stopped turn and its receipt survive restart and reject replay. A second SIGTERM terminates a stalled process. Reopening the retained Engine passed. The desktop subscribes to logind shutdown. A real logout or shutdown and complete Cargo coverage of desktop lease transitions remain open. The Engine's Automation path listens for sleep and wake. A hardware suspend/resume cycle is unverified. |
-| Partial | 089, 090 | `7ff5d770`, `02676178`. The two cold activations passed with a stable launcher and disposable AppDirs. A packaged type 2 mount and its runtime cleanup still need qualification. |
+| Partial | 090 | `7ff5d770`, `02676178`. Chooser cold activation passed with a stable launcher and disposable AppDirs. A packaged type 2 mount and its runtime cleanup still need qualification. |
 | Partial | 099, 135, 189 | `e59289c6`. The DEB definition includes libsecret and recommends GNOME Keyring. It supplies `amplefile-native` as required by the side-by-side decision. The new verifier passed an RPM. A built DEB and a type 2 AppImage still need artifact verification. |
 | Partial | 146, 153 | `8f766d9f`, `f521aaa3`. Selected parser errors now use matching messages. Full option-bound coverage and exact wording for all rejected argument combinations remain open. |
 | Blocked for this pass | 073, 159 | The host needs pre-admission freshness and a saturation response that preserves the at-most-once contract. [Socket accept loop](../../../crates/amplefile-host/src/lib.rs#L1329) |
 | Blocked for this pass | 097, 098 | A source-bound build record and archive, plus notices for the Rust and upstream native libraries shipped in each binary, still need a complete artifact workflow. [Bundle assembly](../../../crates/amplefile-host/examples/local_candidate.rs) |
-| Blocked for this pass | 101, 173, 174 | Update restart needs the released confirmation and running-work inventory. Preview File Reveal uses a private name. Reporting the system owner and using the desktop's MIME change tools still need work. [Settings shell](../../../crates/amplefile-desktop/src/settings_shell.rs) · [Integration configuration](../../../crates/amplefile-platform/src/linux_file_manager/config.rs#L267) |
+| Blocked for this pass | 101, 173, 174 | Update restart needs the released confirmation and running-work inventory. Using the desktop's MIME change tools still needs work. [Settings shell](../../../crates/amplefile-desktop/src/settings_shell.rs) · [Integration configuration](../../../crates/amplefile-platform/src/linux_file_manager/config.rs#L267) |
 | Blocked for this pass | 136, 180, 181 | A private locked keyring test, a portable keyring identity, and recovery from unreadable imported credentials remain open. [Keyring](../../../crates/amplefile-engine/src/image_keyring.rs) · [Import](../../../crates/amplefile-engine/src/image_key_migration.rs#L72) |
 | Blocked for this pass | 140, 165, 192 | The socket still compares the token with ordinary equality. The secondary desktop still has a three-second forwarding bound. Preview identity is still expressed in multiple crates and in packaging. [Host](../../../crates/amplefile-host/src/lib.rs#L863) · [Forwarding](../../../crates/amplefile-desktop/src/instance.rs#L150) · [Command Line identity](../../../crates/amplefile-host/src/command_line.rs) |
 | Blocked for this pass | 218, 220 | Appearance-source and clipboard expansion need their own platform fixtures. [Appearance](../../../crates/amplefile-platform/src/appearance_device.rs) · [Clipboard](../../../crates/amplefile-clipboard/src) |

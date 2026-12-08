@@ -5,30 +5,16 @@ use gpui::Global;
 pub struct Service(pub Result<LinuxFileManager, String>);
 impl Global for Service {}
 pub fn start(state: PathBuf, cx: &mut App) {
-    let (tx, rx) = async_channel::unbounded();
     let init = cx.background_executor().spawn(async move {
         let launcher = match amplefile_platform::appimage::image_for_current_binary() {
             Some(image) => image,
             None => std::env::current_exe()?,
         };
-        LinuxFileManager::open(&launcher, &state, move |targets| {
-            let _ = tx.try_send(targets);
-        })
+        LinuxFileManager::open(&launcher, &state)
     });
     cx.spawn(async move |cx| {
         let service = init.await.map_err(|e| e.to_string());
         let _ = cx.update(|cx| cx.set_global(Service(service)));
-    })
-    .detach();
-    cx.spawn(async move |cx| {
-        while let Ok(targets) = rx.recv().await {
-            if cx
-                .update(|cx| crate::window_book::receive_targets(targets, cx))
-                .is_err()
-            {
-                break;
-            }
-        }
     })
     .detach();
 }
@@ -46,13 +32,7 @@ pub(super) struct Row {
     description: &'static str,
 }
 
-pub(super) const ROWS: [Row; 3] = [
-    Row {
-        setting: Setting::ShowFiles,
-        label: "Preview File Reveal",
-        key: "showFiles",
-        description: "Apps that address this preview can ask it to show a file in its folder.",
-    },
+pub(super) const ROWS: [Row; 2] = [
     Row {
         setting: Setting::OpenFolders,
         label: "Open Folders with This Preview",
@@ -70,41 +50,13 @@ pub(super) const ROWS: [Row; 3] = [
 impl Row {
     pub fn disabled(&self, data: &serde_json::Value) -> bool {
         match self.setting {
-            Setting::ShowFiles => data["showFilesState"].as_str().is_some_and(|state| {
-                state == "Elsewhere"
-                    || (!data["showFiles"].as_bool().unwrap_or(false)
-                        && state.starts_with("Unavailable"))
-            }),
             Setting::OpenFolders => data["openFoldersAvailable"] == false,
             Setting::FilePicker => data["filePickerAvailable"] == false,
         }
     }
 
-    fn warning(&self, data: &serde_json::Value) -> bool {
-        self.disabled(data)
-            || (matches!(self.setting, Setting::ShowFiles)
-                && data["showFilesState"]
-                    .as_str()
-                    .is_some_and(|state| state == "Elsewhere" || state.starts_with("Unavailable")))
-    }
-
     pub fn detail(&self, data: &serde_json::Value) -> Option<String> {
         match self.setting {
-            Setting::ShowFiles => {
-                let state = data["showFilesState"].as_str()?;
-                Some(
-                    match state {
-                        "Ready" => "The preview service is answering.",
-                        "Waiting for the current file manager to close" => {
-                            "The preview service is waiting for its bus name."
-                        }
-                        "Elsewhere" => "The preview service belongs to another installation.",
-                        "Off" => "Off.",
-                        _ => "The preview service can’t answer right now.",
-                    }
-                    .into(),
-                )
-            }
             Setting::OpenFolders if self.disabled(data) => {
                 Some(data["folderHandlerName"].as_str().map_or_else(
                     || "The preview’s folder-handler setting is unavailable.".into(),
@@ -229,7 +181,7 @@ pub fn render(
             .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(label))
             .child(crate::settings::note(description));
         if let Some(d) = detail {
-            let warning = row.warning(&settings.data);
+            let warning = row.disabled(&settings.data);
             text = text.child(crate::settings::note(d).when(warning, |line| {
                 line.text_color(crate::appearance::rgb(Color::DangerText))
             }));

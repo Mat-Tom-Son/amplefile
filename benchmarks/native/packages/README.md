@@ -44,9 +44,8 @@ Build with `local_linux_package appimage BUNDLE OUTPUT_DIRECTORY PINNED_RUNTIME`
 
 
 The [activation driver](../product-parity/appimage-activation.py) enables the
-picker and Preview File Reveal in Settings, quits the application, then
-runs a portal Open request and a preview `ShowItems` request in a private
-session. The driver passed on Fedora with a disposable launcher that started
+picker in Settings, quits the application, then runs a portal Open request
+in a private session. The driver passed on Fedora with a disposable launcher that started
 the preview in a fresh AppDir for each invocation. The real XDG frontend
 returned the selected fixture URI. Activation from a rebuilt type 2
 AppImage remains unverified.

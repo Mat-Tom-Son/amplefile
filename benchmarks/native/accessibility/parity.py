@@ -1226,23 +1226,10 @@ def settings_controls(exe, folder, scratch):
             named("Saved", "status bar")
 
             activate(named("File Manager", "page tab", tabs))
-            reveal = named("Preview File Reveal settings", "panel")
-            switch = named("Preview File Reveal", "toggle button", reveal)
-            assert not switch.getState().contains(at.STATE_PRESSED)
-            service_directory = scratch / "data" / "dbus-1" / "services"
-            service_directory.mkdir(parents=True, exist_ok=True)
-            service_directory.chmod(0o500)
-            try:
-                activate(switch)
-                eventually("File Reveal setter error is an alert on its own row", lambda: any(
-                    n.getRoleName() == "notification" and "Permission denied" in n.name for n in tree(reveal)))
-                assert not switch.getState().contains(at.STATE_PRESSED)
-            finally:
-                service_directory.chmod(0o700)
-            activate(switch)
-            named("Preview File Reveal: on", "status bar")
-            assert switch.getState().contains(at.STATE_PRESSED)
-            assert not any(n.getRoleName() == "notification" for n in tree(reveal))
+            page = named("File Manager", "scroll pane")
+            named("Open Folders with This Preview", "toggle button", page)
+            named("Choose Files in Other Apps", "toggle button", page)
+            assert not any(n.name == "Preview File Reveal" for n in tree(page))
 
             activate(named("Automations", "page tab", tabs))
             named("Ready to Turn On", "heading")

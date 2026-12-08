@@ -17,7 +17,6 @@ named, activate, tree = AT["named"], AT["activate"], AT["tree"]
 PORTAL = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
 PICKER = "org.freedesktop.impl.portal.desktop.amplefile_native"
-REVEAL = "com.amplefile.desktop.rust-development.FileManager1"
 DBUS = "org.freedesktop.DBus"
 DBUS_PATH = "/org/freedesktop/DBus"
 
@@ -46,12 +45,6 @@ def configure(image, scratch, folder):
                 (node for node in tree(page) if node.name == label), None,
             ))
 
-        activate(setting("Preview File Reveal"))
-        reveal = eventually("file reveal registration", lambda: registered(scratch, REVEAL))
-        assert str(image) in reveal, reveal
-        eventually("file reveal switch is ready",
-                   lambda: setting("Preview File Reveal").description ==
-                   "The preview service is answering.")
         activate(setting("Choose Files in Other Apps"))
         picker = eventually("picker registration", lambda: registered(scratch, PICKER))
         assert str(image) in picker and picker.endswith(" --file-picker-portal"), picker
@@ -59,7 +52,7 @@ def configure(image, scratch, folder):
                    "amplefile-native" in (scratch / "config/xdg-desktop-portal/portals.conf").read_text())
         subprocess.run([image, "--quit"], check=True, timeout=20)
         assert app.wait(timeout=25) == 0
-    print("The chooser and File Reveal registered the stable launcher, and the app quit.")
+    print("The chooser registered the stable launcher, and the app quit.")
 
 
 def request_picker(bus, folder):
@@ -114,29 +107,16 @@ def verify(image, scratch):
                 None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
             ).unpack()[0])
             configure(image, scratch, folder)
-            verify_activation(image, folder, bus)
+            verify_activation(folder, bus)
 
 
-def verify_activation(image, folder, bus):
+def verify_activation(folder, bus):
     assert not command_bus(bus, "NameHasOwner", "(s)", (PICKER,))
     previous = command_bus(bus, "GetNameOwner", "(s)", (PORTAL,))
     with process("/usr/libexec/xdg-desktop-portal", "--replace", "--verbose"):
         eventually("the restarted portal frontend",
                    lambda: command_bus(bus, "GetNameOwner", "(s)", (PORTAL,)) != previous)
         request_picker(bus, folder)
-        assert not command_bus(bus, "NameHasOwner", "(s)", (REVEAL,))
-        bus.call_sync(
-            REVEAL, "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1",
-            "ShowItems", GLib.Variant("(ass)", ([(folder / "Selected.txt").as_uri()], "")),
-            None, Gio.DBusCallFlags.NONE, 20000, None,
-        )
-        try:
-            AT["focus_window"]("Fixture Folder")
-        finally:
-            subprocess.run([image, "--quit"], check=True, timeout=20)
-        eventually("the File Reveal desktop quit",
-                   lambda: not command_bus(bus, "NameHasOwner", "(s)", (REVEAL,)))
-    print("Preview File Reveal cold-started the desktop and received ShowItems.")
 
 
 def main():

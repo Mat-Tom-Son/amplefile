@@ -274,12 +274,13 @@
   ],
   "fileManager": [
     {
-      "reason": "Side-by-side decision. The native pane presents the preview's integration and uses a private File Reveal service.",
+      "reason": "Side-by-side decision. The native pane presents the preview's folder handler and file picker. The 2026-12-08 owner decision removes the preview's File Reveal switch.",
       "strings": [
         "AmpleFile is answering.{}",
         "Checking",
         "Folders you open from the desktop and other apps open in AmpleFile.",
         "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+        "Off.",
         "Off: {} shows them.",
         "Open Folders with AmpleFile",
         "Show Files from Other Apps",
