@@ -20,6 +20,17 @@ pub enum Command {
     Ping,
     FolderSuggestions { folder: String, path: PathBuf },
     PollFolderSuggestions { reader: Uuid, leave: bool },
+    WorkerChatActivity,
+    ChatWork {
+        folder: String,
+        chat: String,
+    },
+    ContinueChatWork {
+        id: Uuid,
+        folder: String,
+        chat: String,
+        request: String,
+    },
     ReadChatQueue {
         folder: String,
         chat: String,

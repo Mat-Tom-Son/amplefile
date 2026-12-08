@@ -399,6 +399,32 @@ impl HostClient {
     ) -> io::Result<serde_json::Value> {
         self.call(Command::Management { id, act, surface, parent: self.parent })
     }
+    pub fn worker_chat_activity(&self) -> io::Result<Vec<amplefile_engine::WorkerChatActivity>> {
+        self.call(Command::WorkerChatActivity)
+    }
+
+    pub fn chat_work(
+        &self,
+        folder: String,
+        chat: String,
+    ) -> io::Result<Option<amplefile_engine::ChatWork>> {
+        self.call(Command::ChatWork { folder, chat })
+    }
+
+    pub fn continue_chat_work(
+        &self,
+        folder: String,
+        chat: String,
+        request: String,
+    ) -> io::Result<TurnRecord> {
+        self.call(Command::ContinueChatWork {
+            id: Uuid::new_v4(),
+            folder,
+            chat,
+            request,
+        })
+    }
+
     pub fn request_read(
         &self,
         receipt: Uuid,
@@ -629,6 +655,15 @@ impl Server {
                 let registry=amplefile_core::Registry::load(&self.root)?;
                 amplefile_engine::generated_image_placement(&self.root,registry.select(&folder)?,&picture)
             })()),
+            Command::WorkerChatActivity => Response::from_result(Ok(self.engine.worker_chat_activity())),
+            Command::ChatWork { folder, chat } => Response::from_result(self.engine.chat_work(&folder, &chat)),
+            Command::ContinueChatWork { id, folder, chat, request } => {
+                self.perform(id, "chat.continue", Surface::MainWindow, || {
+                    let _reservation = self.work_fence.read()
+                        .map_err(|_| io::Error::other("Active work reservation unavailable."))?;
+                    self.engine.continue_chat_work(id, &folder, &chat, &request)
+                })
+            }
             Command::ReadChatQueue { folder, chat } => self.read_queue(folder, chat),
             Command::EditChatQueue { folder, chat, expected_revision, draft } => {
                 Response::from_result(self.edit_queue(folder, chat, expected_revision, draft))

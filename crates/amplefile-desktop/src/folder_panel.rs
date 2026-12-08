@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 pub struct SidebarChat {
     pub folder: ConnectedFolder,
     pub chat: ChatSummary,
+    pub working: bool,
+    pub question: bool,
+    pub replied_at: Option<String>,
 }
 #[derive(Clone)]
 pub struct FolderStyle {
@@ -50,6 +53,7 @@ pub struct FolderPanel {
     pub setup_offer: bool,
     pub prompt_busy: bool,
     pub chats: Vec<SidebarChat>,
+    pub sidebar_chats: crate::views::sidebar_chats::ChatList,
     pub branches: crate::child_chats::Branches,
     pub styles: std::collections::HashMap<String, FolderStyle>,
     roots: Vec<(String, PathBuf)>,
@@ -68,6 +72,7 @@ const AUTOMATIONS_COLLAPSED: &str = "native-window/automations-collapsed.json";
 impl FolderPanel {
     pub fn new(state: &Path) -> Self {
         Self {
+            sidebar_chats: crate::views::sidebar_chats::ChatList::load(state),
             templates_collapsed: preferences::read(&state.join(AUTOMATIONS_COLLAPSED))
                 .ok().flatten().unwrap_or_default(),
             ..Self::default()
@@ -114,10 +119,31 @@ impl FileManager {
         let agent=self.agent;
         let need_watch=self.extras.branches.watcher.is_none();
         let read = cx.background_executor().spawn(async move {
-            let scopes=if agent{vec![crate::agent::SCOPE.into()]}else{folders.iter().map(|f|f.id.clone()).collect()};
-            let host=(!scopes.is_empty()).then(||HostClient::launch(&state)).transpose();
-            let watch=need_watch.then(||crate::folder_watch::Subscription::open(state.join("requests"),false).ok()).flatten();
-            let branches=host.and_then(|h|h.map(|h|h.child_chats(scopes)).transpose()).map(Option::unwrap_or_default);
+            let scopes = if agent {
+                vec![crate::agent::SCOPE.into()]
+            } else {
+                folders.iter().map(|f| f.id.clone()).collect()
+            };
+            let host = (!scopes.is_empty())
+                .then(|| HostClient::launch(&state))
+                .transpose();
+            let watch = need_watch
+                .then(|| {
+                    crate::folder_watch::Subscription::open(state.join("requests"), false).ok()
+                })
+                .flatten();
+            let activity: HashMap<_, _> = host
+                .as_ref()
+                .ok()
+                .and_then(|host| host.as_ref())
+                .and_then(|host| host.worker_chat_activity().ok())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| ((r.folder.clone(), r.chat.clone()), r))
+                .collect();
+            let branches = host
+                .and_then(|h| h.map(|h| h.child_chats(scopes)).transpose())
+                .map(Option::unwrap_or_default);
             let mut chats = Vec::new();
             let customizations = amplefile_core::read_appearances(&state).unwrap_or_default();
             let styles = folders
@@ -142,9 +168,15 @@ impl FileManager {
                 if !agent && current_folder.as_ref()==Some(&folder.id) {
                     current_chats=Some((folder.id.clone(),rows.clone()));
                 }
-                chats.extend(rows.into_iter().map(|chat| SidebarChat {
-                    folder: folder.clone(),
-                    chat,
+                chats.extend(rows.into_iter().map(|chat| {
+                    let status = activity.get(&(folder.id.clone(), chat.id.clone()));
+                    SidebarChat {
+                        folder: folder.clone(),
+                        chat,
+                        working: status.is_some_and(|status| status.working),
+                        question: status.is_some_and(|status| status.question),
+                        replied_at: status.and_then(|status| status.replied_at.clone()),
+                    }
                 }));
             }
             chats.sort_by(|a, b| b.chat.updated_at.cmp(&a.chat.updated_at));

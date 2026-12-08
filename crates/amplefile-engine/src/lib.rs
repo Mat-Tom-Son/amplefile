@@ -63,6 +63,7 @@ mod recorded_turn;
 mod retention;
 pub use interactions::{Interaction, InteractionOption, InteractionQuestion, ToolActivity};
 mod requests;
+pub use requests::{ChatWork, WorkFile, WorkerChatActivity};
 mod store;
 mod tool_catalog;
 mod tool_server;
@@ -517,7 +518,6 @@ impl Engine {
         };
         let mut record = TurnRecord {
             addressed_connected_folder_ids,
-
             picture_child: matches!(admission, Admission::Root { picture: true, .. }),
             actor_kind: Some(actor.into()),
             parent_agent_task,
@@ -797,29 +797,38 @@ impl Engine {
             }
         }
     }
+    fn launch_delivery(
+        &self,
+        id: Uuid,
+        template: TurnRecord,
+        batch: &requests::Delivery,
+    ) -> io::Result<TurnRecord> {
+        let request = TurnRequest {
+            id,
+            prompt: batch.text.clone(),
+            ..template.request
+        };
+        let wake = self.start_with_identity(
+            request,
+            template.connected_folder_id.as_deref(),
+            template.is_agent,
+            Admission::Delivery(batch),
+        )?;
+        for job in &batch.jobs {
+            let _ = self.inner.jobs.delivered(job, wake.request.id, "follow_up");
+        }
+        Ok(wake)
+    }
+
     fn follow(&self, id: Uuid) {
         if !lock(&self.inner.state).shutting_down {
             let targets = lock(&self.inner.graph).delivery_targets(id);
             for target in targets {
-                let delivery = lock(&self.inner.graph).delivery(&target);
+                let delivery = lock(&self.inner.graph).delivery(&target, false);
                 if let Ok(Some(batch)) = delivery
                     && let Ok(template) = self.get(batch.template)
                 {
-                    let request = TurnRequest {
-                        id: Uuid::new_v4(),
-                        prompt: batch.text.clone(),
-                        ..template.request
-                    };
-                    if let Ok(wake) = self.start_with_identity(
-                        request,
-                        template.connected_folder_id.as_deref(),
-                        template.is_agent,
-                        Admission::Delivery(&batch),
-                    ) {
-                        for job in &batch.jobs {
-                            let _ = self.inner.jobs.delivered(job, wake.request.id, "follow_up");
-                        }
-                    }
+                    let _ = self.launch_delivery(Uuid::new_v4(), template, &batch);
                 }
             }
         }

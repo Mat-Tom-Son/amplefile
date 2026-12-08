@@ -1,7 +1,7 @@
 #[path = "chat_views.rs"]
 mod chat_views;
 #[path = "sidebar_chats.rs"]
-mod sidebar_chats;
+pub(crate) mod sidebar_chats;
 #[path = "inspector.rs"]
 mod inspector;
 #[path = "trash_contents.rs"]
@@ -359,6 +359,7 @@ impl FileManager {
             }
             body = body.child(entry);
         }
+        self.mark_current_reply_seen(window);
         let chats = self.sidebar_chats(frame_time, cx);
         column()
             .flex_shrink_0()
@@ -366,7 +367,11 @@ impl FileManager {
             .h_full()
             .bg(crate::appearance::sidebar_color())
             .map(|pane| with_separator(pane, Placement::Right))
-            .child(body.child(chats.children(self.tour.mark(tour::Step::Chats, cx))))
+            .child(
+                body.children(
+                    chats.map(|chats| chats.children(self.tour.mark(tour::Step::Chats, cx))),
+                ),
+            )
             .child(
                 row()
                     .id("settings-sidebar")
