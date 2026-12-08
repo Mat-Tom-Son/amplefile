@@ -45,3 +45,5 @@ Pass `--folder-size` to drive the Info panel with ordinary folders. The driver s
 The partial measurement checks **More than 2 items** and the tooltip after an unreadable child is skipped. [Partial size receipt](partial-size.json)
 
 An unreadable folder shows **Couldn’t measure** and **Try Again**. Restoring access and clicking Try Again shows the measured item count. [Retry receipt](retry-size.json) · [Size row](retry-size.png)
+
+After measuring two folders, the driver changes the first folder’s contents while the second is selected. Returning to the first shows its cached size. [Session cache receipt](cached-size.json)
