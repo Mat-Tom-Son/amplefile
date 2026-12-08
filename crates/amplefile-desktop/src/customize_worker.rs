@@ -223,7 +223,9 @@ impl Customize {
                     .child(super::role::info_note(
                         "instructions-note", "About Instructions",
                         "These instructions stay on this computer and apply to every message the Worker receives.",
-                    )),
+                    ))
+                    .child(div().flex_1())
+                    .children(self.instructions_save.status("customize-instructions-save")),
             )
             .child(
                 div()
@@ -243,11 +245,6 @@ impl Customize {
                             .w_full()),
                     ),
             )
-            .children(match self.instructions_save {
-                FieldSave::Saving => Some(caption("Saving…")),
-                FieldSave::Saved => Some(caption("Saved")),
-                FieldSave::Pristine => None,
-            })
             .children(self.instructions_error.as_ref().map(|error| {
                 v_flex().child(caption(error.clone())).child(
                     Button::new("retry-instructions")

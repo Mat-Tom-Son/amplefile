@@ -151,7 +151,10 @@ impl Transcript {
                 self.tail
                     .extend((0..t.history_notices.len()).map(|j| Line::HistoryNotice(i, j)));
             }
-            if !t.status.is_terminal() && t.reply.is_empty() && !t.compaction && t.tools.is_empty()
+            if !t.status.is_terminal()
+                && t.reply.is_empty()
+                && !t.compaction
+                && t.tools.iter().all(|tool| tool.image.is_some())
             {
                 self.tail.push(Line::Working(i));
             }
