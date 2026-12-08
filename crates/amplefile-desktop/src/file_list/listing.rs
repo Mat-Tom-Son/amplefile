@@ -13,6 +13,7 @@ pub(crate) struct Listing {
     pub truncated: bool,
     rows: Vec<FileEntry>,
     by_path: HashMap<PathBuf, usize>,
+    links: HashMap<PathBuf, String>,
 }
 
 impl Listing {
@@ -20,9 +21,18 @@ impl Listing {
         let mut listing = Self {
             rows,
             by_path: HashMap::new(),
+            links: HashMap::new(),
             truncated: false,
         };
         listing.index_rows();
+        listing.links = listing
+            .rows
+            .iter()
+            .filter_map(|entry| {
+                let label = link_kind(entry)?;
+                Some((entry.path.clone(), label))
+            })
+            .collect();
         listing
     }
 
@@ -44,6 +54,10 @@ impl Listing {
 
     pub(crate) fn index(&self, path: &Path) -> Option<usize> {
         self.by_path.get(path).copied()
+    }
+
+    pub(crate) fn link_label(&self, path: &Path) -> Option<&str> {
+        self.links.get(path).map(String::as_str)
     }
 
     pub(crate) fn clear(&mut self) {
@@ -70,25 +84,32 @@ impl Listing {
 
     pub(crate) fn patch(
         &mut self,
-        mut updates: HashMap<PathBuf, Option<FileEntry>>,
+        mut updates: HashMap<PathBuf, (Option<FileEntry>, Option<String>)>,
         sort: Sort,
         descending: bool,
     ) {
         let before = self.rows.len();
         let mut insert = Vec::new();
+        for (path, (_, link)) in &mut updates {
+            if let Some(label) = link.take() {
+                self.links.insert(path.clone(), label);
+            } else {
+                self.links.remove(path);
+            }
+        }
         self.rows.retain_mut(|row| match updates.remove(&row.path) {
-            Some(Some(next)) if sort.same_position(row, &next) => {
+            Some((Some(next), _)) if sort.same_position(row, &next) => {
                 *row = next;
                 true
             }
-            Some(Some(next)) => {
+            Some((Some(next), _)) => {
                 insert.push(next);
                 false
             }
-            Some(None) => false,
+            Some((None, _)) => false,
             None => true,
         });
-        insert.extend(updates.into_values().flatten());
+        insert.extend(updates.into_values().filter_map(|(entry, _)| entry));
         if insert.is_empty() && self.rows.len() == before {
             return;
         }
@@ -102,7 +123,31 @@ impl Listing {
         self.truncated = self.rows.len() > FOLDER_LIMIT;
         self.rows.truncate(FOLDER_LIMIT);
         self.index_rows();
+        if self.truncated {
+            self.links.retain(|path, _| self.by_path.contains_key(path));
+        }
     }
+}
+
+pub(crate) fn link_kind(entry: &FileEntry) -> Option<String> {
+    use amplefile_core::EntryKind;
+
+    if entry.kind != EntryKind::Symlink {
+        return None;
+    }
+    let link = std::fs::read_link(&entry.path).ok()?;
+    let destination = entry.path.parent()?.join(link);
+    let Ok(target) = std::fs::metadata(&destination) else {
+        return Some("Broken Link".into());
+    };
+    let mut original = entry.clone();
+    original.path = destination;
+    original.kind = if target.is_dir() {
+        EntryKind::Folder
+    } else {
+        EntryKind::File
+    };
+    Some(format!("Link to {}", crate::places::kind_label(&original)))
 }
 
 #[cfg(test)]
@@ -174,9 +219,9 @@ mod tests {
 
         listing.patch(
             HashMap::from([
-                (alpha.path.clone(), Some(entry("alpha", 50))),
-                (beta.path.clone(), None),
-                (gamma.path.clone(), Some(entry("gamma", 30))),
+                (alpha.path.clone(), (Some(entry("alpha", 50)), None)),
+                (beta.path.clone(), (None, None)),
+                (gamma.path.clone(), (Some(entry("gamma", 30)), None)),
             ]),
             Sort::Size,
             true,

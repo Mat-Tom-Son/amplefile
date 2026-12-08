@@ -268,7 +268,7 @@ impl Drop for Subscription {
 
 enum Rows {
     Replace(file_list::Listing),
-    Patch(HashMap<PathBuf, Option<FileEntry>>),
+    Patch(HashMap<PathBuf, (Option<FileEntry>, Option<String>)>),
 }
 pub struct FileWatch {
     path: PathBuf,
@@ -374,7 +374,8 @@ impl FileManager {
                             let mut updates = HashMap::new();
                             for path in changes.paths {
                                 let entry = read_folder_entry(&path, hidden)?;
-                                updates.insert(path, entry);
+                                let link = entry.as_ref().and_then(file_list::link_kind);
+                                updates.insert(path, (entry, link));
                             }
                             Rows::Patch(updates)
                         };

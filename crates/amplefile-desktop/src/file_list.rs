@@ -1,6 +1,6 @@
 mod listing;
 mod selection_rectangle;
-pub(crate) use listing::Listing;
+pub(crate) use listing::{Listing, link_kind};
 pub(crate) use selection_rectangle::SelectionRectangle;
 
 use super::*;
@@ -43,6 +43,25 @@ fn worker_change_dot(index: usize, selected: bool) -> Stateful<Div> {
         })
         .tooltip(|w, cx| Tooltip::new("Changed by the Worker").build(w, cx))
 }
+fn link_badge(grid: bool) -> Div {
+    let width = if grid { 18. } else { 11. };
+    div()
+        .absolute()
+        .left(px(if grid { 2. } else { -2. }))
+        .bottom(px(-1.))
+        .size(px(width))
+        .rounded(px(3.))
+        .border_1()
+        .bg(rgb(Color::Window))
+        .border_color(rgb(Color::Text))
+        .text_color(rgb(Color::Text))
+        .text_size(px(width - 3.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child("↗")
+}
+
 impl FileManager {
     fn first_row_frame(&mut self, window: &Window) {
         let Some(marker) = self.ready_marker.take() else {
@@ -314,6 +333,7 @@ impl FileManager {
                 None
             }
         });
+        let link = self.entries.link_label(&file.path).map(str::to_owned);
         let mut out = div()
             .id(("entry", i))
             .when(selected && self.tour.is_expected_folder(&file.path), |d| {
@@ -395,7 +415,8 @@ impl FileManager {
                         .h(px(55.))
                         .mt(px(4.))
                         .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
-                        .child(glyph),
+                        .child(glyph)
+                        .when(link.is_some(), |icon| icon.child(link_badge(true))),
                 )
                 .child(
                     div()
@@ -455,6 +476,9 @@ impl FileManager {
                 )
                 .child(
                     self.list_entry_glyph(&file, 19.)
+                        .when(link.is_some(), |icon| {
+                            icon.relative().child(link_badge(false))
+                        })
                         .when_some(name_opacity, |icon, opacity| icon.opacity(opacity)),
                 )
                 .child(
@@ -502,7 +526,7 @@ impl FileManager {
             );
             if !self.compact(window) {
                 out = out.child(
-                    caption(kind_label(&file))
+                    caption(link.clone().unwrap_or_else(|| kind_label(&file)))
                         .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
@@ -546,7 +570,7 @@ impl FileManager {
             return out.into_any_element();
         }
         let key = row_id(&file.path);
-        let kind_label_for_row = kind_label(&file);
+        let kind_label_for_row = link.unwrap_or_else(|| kind_label(&file));
         let columns = self.columns(window);
         let position = file.path;
         Description::new(
