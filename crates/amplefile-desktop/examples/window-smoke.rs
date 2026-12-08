@@ -1268,9 +1268,33 @@ fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["windowfocus", &agent])?;
     xd(&["mousemove", "--window", &agent, "180", "400"])?;
-    thread::sleep(Duration::from_millis(220));
-    xd(&["type", "Reply in the Agent conversation"])?;
-    xd(&["key", "Return"])?;
+    let submit_agent_message = |message: &str| -> Result<()> {
+        #[cfg(target_os = "linux")]
+        let composer = focused(atspi::Role::Entry, "Message the AmpleFile Agent")?;
+        #[cfg(not(target_os = "linux"))]
+        thread::sleep(Duration::from_millis(220));
+        xd(&["type", "--", message])?;
+        #[cfg(target_os = "linux")]
+        {
+            wait_until(
+                || {
+                    composer
+                        .text(&accessibility.bus)
+                        .is_ok_and(|text| text == message)
+                },
+                "the exact Agent draft",
+            )?;
+            accessibility.find_when(atspi::Role::Button, "Send Message", |button| {
+                const ENABLED: u32 = 1 << 8;
+                let state: Vec<u32> = button.call("GetState", &())?;
+                Ok(state.first().is_some_and(|bits| bits & ENABLED != 0)
+                    && atspi::in_active_window(button)?)
+            })?;
+        }
+        xd(&["key", "Return"])?;
+        Ok(())
+    };
+    submit_agent_message("Reply in the Agent conversation")?;
     let reply = wait_until(
         || {
             fs::read_dir(profile.join("management/.amplefile/conversations"))
@@ -1306,8 +1330,7 @@ fn scenario(evidence: &Path) -> Result<()> {
             "1",
         ])?;
     }
-    xd(&["type", "Wait across closed windows"])?;
-    xd(&["key", "Return"])?;
+    submit_agent_message("Wait across closed windows")?;
     let host = amplefile_host::HostClient::connect(&profile)?;
     let mut held = None;
     wait_until(
