@@ -198,8 +198,8 @@ def run(desktop, root):
         targets = text("TARGETS")
         assert gnome in targets and "text/uri-list" in targets
         results["nativeOfferedFormats"] = [gnome, "text/uri-list", style]
-        w = files(peer)
-        paste(w)
+        peer_window = files(peer)
+        paste(peer_window)
         wait(
             lambda: paths_with_contents(peer, {a: b"first", b: b"second"}),
             "two exact bytes in Nautilus",
@@ -287,11 +287,17 @@ def run(desktop, root):
         one.mkdir()
         (one / c).write_bytes(b"move me")
         n = native(one)
-        xd("key", "ctrl+x")
-        wait(lambda: text(gnome).startswith("cut\n"), "AmpleFile Cut")
+
+        def cut_from_amplefile(path):
+            text("TARGETS")
+            before = selection_time
+            xd("key", "ctrl+x")
+            wait(lambda: text(gnome).strip("\x00\r\n").splitlines() == ["cut", path.as_uri()]
+                 and selection_time != before, f"AmpleFile Cut for {path.name}")
+
+        cut_from_amplefile(one / c)
         assert text(style) == "1"
-        w = files(peer)
-        paste(w)
+        paste(peer_window)
         wait(
             lambda: paths_with_contents(peer, {c: b"move me"}) and not (one / c).exists(),
             "native cut moved in Files",
@@ -299,8 +305,7 @@ def run(desktop, root):
         results["nativeToNautilusCut"] = True
         (one / c).write_bytes(b"renewed")
         n = native(one)
-        xd("key", "ctrl+x")
-        wait(lambda: text(gnome).startswith("cut\n"), "second native Cut")
+        cut_from_amplefile(one / c)
         held = one / "held-original"
         (one / c).rename(held)
         (one / c).write_bytes(b"replacement")
@@ -355,7 +360,7 @@ def main():
         "DBUS_SESSION_BUS_ADDRESS",
     ):
         env.pop(k, None)
-    runtime = Path(tempfile.mkdtemp(prefix="rt."))
+    runtime = Path(tempfile.mkdtemp(prefix="amplefile-clipboard-", dir="/tmp"))
     env.update(
         HOME=str(root / "home"),
         XDG_DATA_HOME=str(root / "home/.local/share"),
@@ -363,6 +368,7 @@ def main():
         XDG_CACHE_HOME=str(root / "home/.cache"),
         XDG_STATE_HOME=str(root / "home/.local/state"),
         XDG_RUNTIME_DIR=str(runtime),
+        TMPDIR=str(runtime),
         XDG_SESSION_TYPE="x11",
         GDK_BACKEND="x11",
         GSETTINGS_BACKEND="memory",
