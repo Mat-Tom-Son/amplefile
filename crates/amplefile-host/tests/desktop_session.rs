@@ -296,7 +296,9 @@ fn window_delete_records_one_recoverable_receipt_per_selected_row() -> io::Resul
     let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
 
     let batch = Uuid::new_v4();
-    let action = WindowAction::Trash { paths: vec![ordinary.clone(), link.clone()] };
+    let action = WindowAction::Trash {
+        paths: vec![ordinary.clone(), link.clone()],
+    };
     let result = window.window_action_with_id(batch, action.clone())?;
     assert_eq!(result["partial"], false);
     let rows = result["recoveries"].as_array().unwrap();
@@ -309,15 +311,35 @@ fn window_delete_records_one_recoverable_receipt_per_selected_row() -> io::Resul
         assert_eq!(read["receipt"]["surface"], "main-window");
         assert_eq!(read["receipt"]["connectedFolderId"], folder.id);
         assert_eq!(read["receipt"]["checkpointId"], row["safetyCheckpointId"]);
+        let undo = &read["receipt"]["undoRef"];
+        let kind = if undo["kind"] == "recently-deleted-entry" {
+            "trash"
+        } else {
+            "checkpoint"
+        };
+        assert_eq!(
+            read["receipt"]["detail"],
+            format!(
+                "Connected Folder {}; {kind} {}",
+                folder.id,
+                undo["value"].as_str().unwrap()
+            )
+        );
         Ok(read["receipt"]["undoRef"].clone())
     };
     assert_ne!(rows[0]["receiptId"], rows[1]["receiptId"]);
-    assert_eq!(report(&rows[0])?, serde_json::json!({
-        "kind":"safety-checkpoint","value":rows[0]["safetyCheckpointId"]
-    }));
-    assert_eq!(report(&rows[1])?, serde_json::json!({
-        "kind":"recently-deleted-entry","value":rows[1]["recovery"]["entryId"]
-    }));
+    assert_eq!(
+        report(&rows[0])?,
+        serde_json::json!({
+            "kind":"safety-checkpoint","value":rows[0]["safetyCheckpointId"]
+        })
+    );
+    assert_eq!(
+        report(&rows[1])?,
+        serde_json::json!({
+            "kind":"recently-deleted-entry","value":rows[1]["recovery"]["entryId"]
+        })
+    );
     let records = amplefile_core::list_recently_deleted(&state)?;
     assert_eq!(records.entries.len(), 1);
     assert_eq!(records.entries[0]["receiptId"], rows[1]["receiptId"]);
@@ -327,6 +349,21 @@ fn window_delete_records_one_recoverable_receipt_per_selected_row() -> io::Resul
     fs::write(&ordinary, "a new occupant")?;
     assert!(window.window_action_with_id(batch, action).is_err());
     assert_eq!(fs::read_to_string(&ordinary)?, "a new occupant");
+    let duplicate = Uuid::new_v4();
+    let error = cli
+        .act(
+            duplicate,
+            &folder.id,
+            FolderAct::Create {
+                path: "notes.txt".into(),
+                directory: false,
+            },
+            Surface::Cli,
+        )
+        .unwrap_err();
+    let failed = cli.receipt(Uuid::new_v4(), duplicate)?;
+    assert_eq!(failed["state"], "error");
+    assert_eq!(failed["receipt"]["detail"], error.to_string());
     Ok(())
 }
 
