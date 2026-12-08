@@ -45,7 +45,7 @@ Numeric IDs have the `FE-SET-` prefix.
 | 131 | Closed | The dialog walk checks the current sidebar place and verifies that Trash becomes the sole selected place when opened. |
 | 133 | Closed | The dialog walk reaches the fixture’s sidebar controls with Tab and Shift+Tab from the file list, observes a painted focus ring, and opens Recents and Trash with Return and Space. |
 | 142 | Closed | The window walk reads the progress text and numeric range, invokes Stop on a staged directory copy, and verifies the source and destination. |
-| 143 | Closed | The dialog walk receives the polite Emptying the Trash announcement and verifies that the status clears after success. |
+| 143 | Closed | The dialog walk receives the polite Emptying the Trash announcement and verifies that the status clears after success. An item arriving after the confirmation opened is included in the Engine's execution-time snapshot. |
 | 144 | Closed | The dialog walk opens Preview with Space and closes its named dialog using the AT-SPI action. |
 | 145 | Closed | The window walk opens a saved Chat in each surface and invokes the Worker and Agent New Chat buttons through AT-SPI. |
 | 146 | Closed | The request-work walk finds the running Chat by title, Connected Folder and Working, checks its selected state, and finds its Actions button. The window walk invokes the menu. |

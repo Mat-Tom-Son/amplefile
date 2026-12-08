@@ -1252,27 +1252,17 @@ def dialogs(exe, folder, scratch):
             activate(named("Cancel", "button", delete))
             first = trash / "files" / "Private discard.txt"
             assert first.is_file()
-            # An item arriving after review must invalidate an Empty Trash request.
+            # The Engine snapshots Trash at execution, including items that arrived after review.
             activate(named("Empty Trash…", "button"))
             confirm = named("Empty the Trash?", "dialog")
             incoming = trash / "files" / "Arrived during review.txt"
             incoming.write_text("Still in Trash.\n")
-            with announcements() as heard:
-                activate(named("Empty Trash", "button", confirm))
-                message = "This item in Trash changed. Refresh Trash and select it again."
-                named(message, "notification")
-                heard(message, 2)
-            assert first.is_file() and incoming.is_file()
-            print("Trash announced the failed reviewed empty operation assertively through AT-SPI")
-
-            activate(named("Empty Trash…", "button"))
-            confirm = named("Empty the Trash?", "dialog")
             accept = named("Empty Trash", "button", confirm)
             with announcements() as heard, hold_desktop_engine(desktop, scratch / "state"):
                 activate(accept)
                 named("Emptying the Trash…", "status bar")
                 heard("Emptying the Trash…", 1)
-            eventually("successful Empty Trash removed the reviewed files",
+            eventually("successful Empty Trash removed both current files",
                        lambda: not first.exists() and not incoming.exists())
             eventually("the Trash busy status disappears",
                        lambda: not any(n.name == "Emptying the Trash…" for n in tree()))

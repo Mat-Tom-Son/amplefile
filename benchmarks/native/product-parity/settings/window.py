@@ -9,7 +9,7 @@ import sys
 import time
 import uuid
 
-from x11 import attributes, capture, click, focused_window, front, keys, title, wait_window, windows
+from x11 import attributes, capture, click, focused_window, front, keys, move, title, wait_window, windows
 
 WORK = Path(sys.argv[1])
 STATE = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
@@ -118,6 +118,12 @@ def launch(path, wait_for_engine=False):
             endpoints = WORK / "runtime" / "amplefile-native"
             settle(lambda: any(path.is_socket() for path in endpoints.glob("*.window.sock")),
                    "The disposable Engine did not publish its interactive socket", timeout=15)
+            # An X11 window can be mapped before GPUI submits its first frame.
+            # Move the pointer over empty title-bar space to give it input after mapping.
+            move(500, 19)
+            settle(lambda: any(subprocess.check_output([
+                "magick", "import", "-window", str(win), "-crop", "220x38+0+0", "-depth", "8", "rgb:-",
+            ])), "The file window never painted", timeout=15)
         time.sleep(1.2)
         return app, win
     except BaseException:
@@ -483,7 +489,7 @@ def exercise_index():
     folder.mkdir()
     for i in range(12):
         (folder / f"{i:02}.docx").write_text(f"Searchable fixture {i}")
-    app, win = launch(folder)
+    app, win = launch(folder, wait_for_engine=True)
     try:
         folder_id = command("connected-folders", "register", "--path", str(folder),
                             "--request-id", str(uuid.uuid4()))["data"]["connectedFolder"]["id"]
@@ -547,7 +553,7 @@ for line in sys.stdin:
 
 
 def exercise_device():
-    from x11 import drag, move, unfocus
+    from x11 import drag, unfocus
 
     sys.path.insert(0, str(REPO / "benchmarks/native/accessibility"))
     from portal_settings import PortalSettings, GLib
