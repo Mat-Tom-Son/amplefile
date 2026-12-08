@@ -21472,8 +21472,12 @@
       },
       "closeWhen": "Documented as intentional, or matched in the reference lane.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "4a5030b5",
+        "note": "Intentional cross-filesystem Cut journal documented"
+      }
     },
     {
       "id": "BE-DOM-063",

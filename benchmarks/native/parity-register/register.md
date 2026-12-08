@@ -12,13 +12,13 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 | FE-PANEL | 0 | 2 | 7 | 39 | 48 |
 | FE-SET | 0 | 12 | 37 | 49 | 98 |
 | BE-ENG | 0 | 3 | 20 | 14 | 37 |
-| BE-DOM | 0 | 3 | 38 | 55 | 96 |
+| BE-DOM | 0 | 3 | 38 | 54 | 95 |
 | BE-PLAT | 0 | 3 | 18 | 25 | 46 |
-| **All** | **0** | **24** | **144** | **227** | **395** |
+| **All** | **0** | **24** | **144** | **226** | **394** |
 
-Kinds: different 198, missing 130, rust-only 36, partial 29, doc 2.
+Kinds: different 198, missing 130, rust-only 35, partial 29, doc 2.
 
-**Progress:** 439 closed, 22 blocked and 2 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 440 closed, 22 blocked and 2 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -383,7 +383,6 @@ Kinds: different 198, missing 130, rust-only 36, partial 29, doc 2.
 | BE-DOM-059 | System Trash | rust-only | Move to Trash refuses when the Trash folder is not private | The desktop trashes through the operating system's own Trash (Electron shell.trashItem); the host's own fallback creates Trash folders with mode 0700 and does not refuse an existing one for its permissions. | put_with_id requires $trash, files/ and info/ to be owned by the user with no group/other bits and otherwise refuses 'The system Trash directory is not private.' | Move to Trash succeeds into an existing ~/.local/share/Trash created with mode 0755. |
 | BE-DOM-060 | File operations | different | A cross-disk move keeps the original when owner, group or link count differ | Before erasing a cross-disk original, sourceUnchanged compares inode, size, mtime, ctime and links as written, and extrasCopyLacks compares extended attributes and flags; owner, group and hard-link count are not conditions. | Pair::verify requires equal uid, gid and mode and nlink == 1 on both sides, so a hard-linked file or one owned by another user stays in both places after a cross-disk move. | Moving a file with two hard links to another disk removes the original as 0.4.1 does (or the difference is documented). |
 | BE-DOM-061 | Extended attributes | different | Copies carry extended attributes that 0.4.1 copies leave behind | A copy made by the app carries bytes, mode, mtime and links only, never extended attributes, ACLs or flags; a cross-disk move therefore keeps an original whose copy lacks an attribute (the item stays in both places). | copy_metadata copies every non-security/trusted extended attribute on plain copies, and on cross-disk moves also security.selinux, then verifies attributes and flags, so such items move instead of staying in both places. | The chosen behavior for extended attributes on copy and cross-disk move is the same in both lanes and documented. |
-| BE-DOM-062 | File operations | rust-only | Cross-disk transfers keep a persisted recovery note and hold interrupted transfers at startup | Moves between places keep their copy state in memory; a crash mid-move leaves the item in one or both places with no journal beyond receipts. | Cross-disk cuts write a transfer note before staging; recover_pending_transfers runs at host start and reports 'Transfer <id> needs recovery' for held transfers. | Documented as intentional, or matched in the reference lane. |
 | BE-DOM-063 | Archives | rust-only | Compress refuses selections over 200,000 items | Compress has no item limit; it writes ZIP64 records as needed and only the disk-space guard (256 MB reserve, checked every 64 MB) stops it. | Compress walks at most 200,000 items ('Archive selection exceeds the folder walk limit.'). | Both lanes accept the same selection sizes for Compress. |
 | BE-DOM-084 | History restore | missing | Restore preview is missing | previewConnectedFolderCheckpointRestore (GET .../history/checkpoints/<id>/preview) returns restoreFiles, removePaths, moves, excludedPaths, uncoveredPaths and conflicts without changing anything. | No preview function; grepped crates/ for preview, removePaths, restoreFiles, uncoveredPaths in History code: none. | A domain call returns the would-restore/would-remove sets for a restore point without touching files. |
 | BE-DOM-085 | History restore | different | Restore refusal messages differ from 0.4.1 | Refusals name the paths and say nothing changed: 'Restore refused: current content cannot be recovered: <paths (reason)>. No files were changed.', 'Cannot restore file over folder: <path>', 'Restore refused: <path> belongs to or contains another registered Connected Folder. No files were changed.', 'This version is unavailable for the selected file. Refresh Version History and choose a listed version.' | Generic messages without paths: 'Current content cannot be recovered. Restore was refused.', 'A restore would replace a non-regular file.', 'The affected item contains another Connected Folder.', 'No such version recorded for this file.' | Each refusal names the affected paths and states that nothing was changed, as 0.4.1 does. |
@@ -816,6 +815,7 @@ Kinds: different 198, missing 130, rust-only 36, partial 29, doc 2.
 | BE-ENG-128 | P3 | Strict schemas reject extra properties | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-129 | P3 | Rust-only Take Over control in Settings | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-DOM-018 | P3 | Disconnecting or deleting a Connected Folder leaves its appearance entry in appearance.json | closed | 00aeb483 | Managed Connected Folder delete and restore across disks, with fault-injected recovery |
+| BE-DOM-062 | P3 | Cross-disk transfers keep a persisted recovery note and hold interrupted transfers at startup | closed | 4a5030b5 | Intentional cross-filesystem Cut journal documented |
 | BE-DOM-129 | P3 | Replacement file at a vacated name and renamed-and-edited files are not counted as new | closed | 53bed2e7 | Domain parity: Automations, requests, History and folder removal |
 | BE-DOM-130 | P3 | {{trigger.changedFiles}} is accepted with a non-folder trigger | closed | 53bed2e7 | Domain parity: Automations, requests, History and folder removal |
 | BE-DOM-131 | P3 | Stop does not record which hop tasks it aborted | closed | 53bed2e7 | Domain parity: Automations, requests, History and folder removal |

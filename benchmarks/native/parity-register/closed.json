@@ -1878,5 +1878,9 @@
   "FE-PANEL-137": {
     "merge": "9585a53c",
     "note": "Panel and Worker Chat parity, second pass"
+  },
+  "BE-DOM-062": {
+    "merge": "4a5030b5",
+    "note": "Intentional cross-filesystem Cut journal documented"
   }
 }
