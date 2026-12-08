@@ -212,6 +212,9 @@ impl Store {
             if role == "assistant" && !record.tools.is_empty() {
                 let trail=record.tools.iter().enumerate().map(|(index,tool)| {
                     let mut row=serde_json::json!({"kind":"tool","text":tool.name,"toolName":tool.name,"phase":match tool.status.as_str(){"succeeded"=>"complete","failed"=>"error",other=>other},"order":index});
+                    if let Some(detail) = &tool.detail {
+                        row["detail"] = detail.clone().into();
+                    }
                     if let Some(image)=&tool.image {row["image"]=serde_json::json!(image);}
                     row
                 }).collect::<Vec<_>>();
@@ -251,7 +254,7 @@ impl Store {
             &request.prompt,
             record.started_at_ms,
         )?;
-        if settled && (!record.reply.is_empty() || record.tools.iter().any(|t| t.image.is_some())) {
+        if settled && (!record.reply.is_empty() || !record.tools.is_empty()) {
             append(
                 record.assistant_message_id(),
                 "assistant",
@@ -298,9 +301,16 @@ impl Store {
         // The terminal receipt must survive an exit between the two portable appends.
         self.save(record)?;
         if let Err(error) = self.deliver(record, true) {
-            if matches!(error.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
-                | io::ErrorKind::ReadOnlyFilesystem | io::ErrorKind::Interrupted
-                | io::ErrorKind::WouldBlock | io::ErrorKind::ResourceBusy | io::ErrorKind::TimedOut) {
+            if matches!(
+                error.kind(),
+                io::ErrorKind::StorageFull
+                    | io::ErrorKind::QuotaExceeded
+                    | io::ErrorKind::ReadOnlyFilesystem
+                    | io::ErrorKind::Interrupted
+                    | io::ErrorKind::WouldBlock
+                    | io::ErrorKind::ResourceBusy
+                    | io::ErrorKind::TimedOut
+            ) {
                 return Err(error);
             }
             if record.status == TurnStatus::Succeeded {

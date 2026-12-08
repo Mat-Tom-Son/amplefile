@@ -235,7 +235,19 @@ pub fn codex(
                                 .filter_map(|c| c["path"].as_str()),
                         );
                     }
-                    sink.tool(id, label, status)?;
+                    let diff = item["changes"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|change| change["diff"].as_str())
+                        .map(|diff| diff.chars().take(8192).collect::<String>())
+                        .take(8)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let detail = item["command"]
+                        .as_str()
+                        .or_else(|| (!diff.is_empty()).then_some(diff.as_str()));
+                    sink.tool_detail(id, label, status, detail)?;
                     if kind == "imageGeneration"
                         && status == "succeeded"
                         && let Err(e) = sink.codex_image(id, item)
@@ -410,7 +422,8 @@ pub fn claude(
                                     .into_iter(),
                             );
                         }
-                        sink.tool(id, name, "running")?;
+                        let command = part["input"]["command"].as_str().filter(|_| name == "Bash");
+                        sink.tool_detail(id, name, "running", command)?;
                     }
                     Some("tool_result") => sink.tool(
                         part["tool_use_id"].as_str().unwrap_or(""),
@@ -830,7 +843,14 @@ pub fn pi(
                     sink.files
                         .add(id, event["args"]["path"].as_str().into_iter());
                 }
-                sink.tool(
+                let detail = if name == "bash" {
+                    event["args"]["command"].as_str()
+                } else if name == "edit" {
+                    event["result"]["details"]["diff"].as_str()
+                } else {
+                    None
+                };
+                sink.tool_detail(
                     id,
                     name,
                     if starting {
@@ -840,6 +860,7 @@ pub fn pi(
                     } else {
                         "succeeded"
                     },
+                    detail,
                 )?;
             }
             Some("extension_ui_request") if wire.interaction(&event)? => {}
