@@ -60,10 +60,20 @@ env -i "HOME=$work/home" "XDG_RUNTIME_DIR=$work/run" "XDG_CONFIG_HOME=$work/conf
       printf "[KSecretD]\nEnabled=false\n" > "$XDG_CONFIG_HOME/kwalletrc"
       kwalletd6 > "$2/kwallet.log" 2>&1 &
       wallet=$!
+      ready=false
       for try in $(seq 1 100); do
-        if gdbus call --session --dest org.kde.kwalletd6 --object-path /modules/kwalletd6 --method org.kde.KWallet.isEnabled >/dev/null 2>&1; then break; fi
+        if gdbus call --session --dest org.kde.kwalletd6 --object-path /modules/kwalletd6 --method org.kde.KWallet.isEnabled >/dev/null 2>&1; then
+          ready=true
+          break
+        fi
+        if ! kill -0 "$wallet" 2>/dev/null; then break; fi
         sleep 0.05
       done
+      if [[ "$ready" != true ]]; then
+        cat "$2/kwallet.log" >&2
+        echo "The private KWallet daemon did not start." >&2
+        exit 1
+      fi
       export KDE_SESSION_VERSION=6 AMPLEFILE_TEST_RELEASED_KWALLET=kwallet6
     else
       printf %s "$pass" | secret-tool store --label="AmpleFile Safe Storage" application AmpleFile xdg:schema chrome_libsecret_os_crypt_password_v2

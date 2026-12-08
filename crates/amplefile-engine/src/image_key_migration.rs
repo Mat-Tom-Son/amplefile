@@ -9,14 +9,14 @@ use std::{
     path::Path,
 };
 use zeroize::Zeroizing;
-fn format() -> (&'static [u8], u32) {
+fn format() -> (&'static [u8], NonZeroU32) {
     #[cfg(target_os = "macos")]
     {
-        (b"v10", 1003)
+        (b"v10", NonZeroU32::MIN.saturating_add(1002))
     }
     #[cfg(target_os = "linux")]
     {
-        (b"v11", 1)
+        (b"v11", NonZeroU32::MIN)
     }
 }
 fn ensure_provider(provider: &str) -> io::Result<()> {
@@ -107,7 +107,7 @@ fn decode(pass: &str, ciphertexts: &[&[u8]]) -> Option<Zeroizing<String>> {
     let mut key = Zeroizing::new([0u8; 16]);
     ring::pbkdf2::derive(
         ring::pbkdf2::PBKDF2_HMAC_SHA1,
-        NonZeroU32::new(iterations).unwrap(),
+        iterations,
         b"saltysalt",
         pass.as_bytes(),
         key.as_mut(),
