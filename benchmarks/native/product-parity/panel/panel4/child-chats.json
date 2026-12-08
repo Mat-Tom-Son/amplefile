@@ -1,0 +1,45 @@
+{
+  "finding": [
+    "FE-PANEL-080",
+    "FE-PANEL-081"
+  ],
+  "states": {
+    "parent-turn": {
+      "visible": [
+        "inspect child protocol",
+        "reader",
+        "Working"
+      ],
+      "sha256": "6ade6ee0a4fce0d1bc4de862317fc7d0e41c05ee787bf756a1462aec5035ccd2"
+    },
+    "native-child": {
+      "visible": [
+        "Check tax",
+        "Ran printf",
+        "Edited a file",
+        "Which format"
+      ],
+      "sha256": "c8a8ccfb6029f1e73570983ad97c8976958e13578279a7ab38c9c8ad7a96746e"
+    },
+    "child-command": {
+      "visible": [
+        "Recorded Command",
+        "Check the figures"
+      ],
+      "sha256": "1e32456652b6aa79eeb71b4003f1469b2a391c3409d9179a6cf7b0d59cfae9e5"
+    },
+    "child-edit": {
+      "visible": [
+        "Captured when this edit completed",
+        "verified figures"
+      ],
+      "sha256": "36d71fb3c136b09be8242340466d9e320e673a9a0c192e3972886cc0e5db79ae"
+    },
+    "child-reply": {
+      "visible": [
+        "Child-only result"
+      ],
+      "sha256": "0334d86efe25e76854d90289437e148864c6d13cce003b8dea131903b29a30f8"
+    }
+  }
+}
