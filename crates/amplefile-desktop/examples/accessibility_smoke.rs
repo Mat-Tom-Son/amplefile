@@ -318,7 +318,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Search typing failed".into());
     }
     assert_input_value("Other note")?;
-    focus_input(&bus, "Work in Accessibility folder")?;
+    focus_input(&bus, "Work on this file")?;
     if !Command::new("xdotool")
         .args(["type", "--clearmodifiers", "A draft from the screen reader"])
         .status()?
@@ -329,7 +329,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_input_value("A draft from the screen reader")?;
     focus_input(&bus, "Search Accessibility folder")?;
     assert_input_value("Other note")?;
-    focus_input(&bus, "Work in Accessibility folder")?;
+    focus_input(&bus, "Work on this file")?;
     assert_input_value("A draft from the screen reader")?;
     wait_for(&bus, "Send Message")?;
     activate(&bus, "Search")?;

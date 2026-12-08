@@ -100,7 +100,7 @@ try:
     retention=base/"state/recently-deleted/settings.json"
     eventually(lambda:json.loads(retention.read_text())["retentionDays"]==17,"17-day retention")
     passed("17-day retention saved through Settings")
-    fill("Keep Deleted Items","400");press("Save Retention");on("Enter a whole number from 1 to 365.")
+    fill("Keep Deleted Items","400");press("Save Retention");on("Choose between 1 and 365 days.")
     assert json.loads(retention.read_text())["retentionDays"]==17
     passed("Out-of-range retention refused with the previous value intact")
     capture(dialog,"recently-deleted")

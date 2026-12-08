@@ -168,7 +168,7 @@ def main():
                 try:
                     while todo:
                         node = todo.pop()
-                        if node.get_role() == Atspi.Role.ENTRY and node.get_name() == f"Work in {workshop.name}":
+                        if node.get_role() == Atspi.Role.ENTRY and node.get_name() == "Message Worker":
                             return node.get_component_iface().get_extents(Atspi.CoordType.SCREEN).height
                         todo.extend(child for i in range(node.get_child_count())
                                     if (child := node.get_child_at_index(i)) is not None)
