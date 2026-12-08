@@ -11,7 +11,7 @@ use amplefile_core::{ConnectedFolder, Registry};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     fs::{self, File},
     io::{self, BufRead, BufReader, Write},
     os::unix::fs::DirBuilderExt,
@@ -30,6 +30,9 @@ mod schedule;
 
 #[path = "automation_receipt.rs"]
 mod receipt;
+
+#[path = "automation_queue.rs"]
+mod queue;
 
 #[path = "automation_views.rs"]
 mod views;
@@ -150,6 +153,7 @@ impl Watch {
 struct State {
     file: Value,
     active: HashMap<String, Active>,
+    queued: VecDeque<queue::Admission>,
     removing: HashSet<String>,
     watch: HashMap<String, Watch>,
     watch_epoch: u64,
@@ -161,6 +165,7 @@ struct State {
 #[path = "automation_history.rs"]
 mod history;
 struct Inner {
+    capacity: usize,
     history: Mutex<history::Cache>,
     journal: RwLock<receipt::Journal>,
     root: PathBuf,
@@ -176,16 +181,26 @@ pub struct Automations {
 }
 impl Automations {
     pub fn open(root: impl AsRef<Path>, engine: Engine) -> io::Result<Self> {
+        Self::open_with_capacity(root, engine, crate::limits::RUNNING_AUTOMATIONS)
+    }
+
+    fn open_with_capacity(
+        root: impl AsRef<Path>,
+        engine: Engine,
+        capacity: usize,
+    ) -> io::Result<Self> {
         let root = root.as_ref().canonicalize()?;
         let (file, damage_reason) = authority::load(&root.join("automations/automations.json"));
         let svc = Self {
             inner: Arc::new(Inner {
+                capacity,
                 root,
                 damage_reason,
                 engine,
                 state: Mutex::new(State {
                     file,
                     active: HashMap::new(),
+                    queued: VecDeque::new(),
                     removing: HashSet::new(),
                     watch: HashMap::new(),
                     watch_epoch: 0,
@@ -208,25 +223,44 @@ impl Automations {
             .recursive(true)
             .create(svc.inner.root.join("automations/folder-snapshots"))?;
         let mut unfinished = BTreeMap::new();
+        let mut missed_once = BTreeMap::new();
         for r in svc.receipts(None)? {
+            if r["scope"] == "automation"
+                && r["outcome"] == "completed"
+                && let Some(id) = r["runId"].as_str()
+            {
+                missed_once.remove(id);
+            }
             if r["scope"] == "run"
                 && let Some(id) = r["runId"].as_str()
             {
                 lock(&svc.inner.runs).insert(id.into(), r.clone());
-                if r["outcome"] == "accepted" {
+                if matches!(r["outcome"].as_str(), Some("accepted" | "queued")) {
                     unfinished.insert(id.to_owned(), r);
                 } else {
                     unfinished.remove(id);
+                    if r["outcome"] == "skipped" && r["occurrenceId"].is_string() {
+                        missed_once.insert(id.to_owned(), r);
+                    }
                 }
             }
         }
         svc.recover_interrupted_runs(unfinished)?;
+        for run in missed_once.into_values() {
+            svc.finish_skipped_once(&mut lock(&svc.inner.state), &run)?;
+        }
         svc.attach_observer();
         Ok(svc)
     }
     fn recover_interrupted_runs(&self, unfinished: BTreeMap<String, Value>) -> io::Result<()> {
         let mut state = lock(&self.inner.state);
         for mut run in unfinished.into_values() {
+            if run["outcome"] == "queued" {
+                run["outcome"] = "skipped".into();
+                run["detail"] = "AmpleFile exited before this queued run could start.".into();
+                self.append(run)?;
+                continue;
+            }
             // The accepted receipt is durable before the schedule claim. Consume
             // that slot before recording interruption so it can never be replayed.
             if let Some(id) = run["automationId"].as_str()
@@ -525,6 +559,8 @@ impl Automations {
         self.append(json!({"scope":"automation","outcome":"enabled","automationId":id,"digest":sum,"requestId":receipt,"surface":surface,"title":v["title"]}))?;
         self.save(&next)?;
         state.file = next;
+        self.cancel_queued(&mut state, |admission| admission.automation == id,
+            "This automation's declaration changed before the run could start; an edited automation never coasts on a stale enablement.");
         if v["trigger"]["ifMissed"] != "run" {
             saved_snapshot::Saved::new(&self.inner.root, id, &v["trigger"])?.remove()?;
         }
@@ -564,6 +600,11 @@ impl Automations {
         self.append(json!({"scope":"automation","outcome":"disabled","automationId":id,"digest":row["digest"],"requestId":receipt,"surface":surface}))?;
         self.save(&next)?;
         state.file = next;
+        self.cancel_queued(
+            &mut state,
+            |admission| admission.automation == id,
+            "Automation was disabled before this run could start.",
+        );
         state.watch_epoch = state.watch_epoch.wrapping_add(1);
         state.watch.remove(id);
         for active in state.active.values_mut().filter(|a| a.automation == id) {
@@ -652,6 +693,48 @@ impl Automations {
         state.file = next;
         Ok(())
     }
+    fn skip_one_time(&self, state: &mut State, mut run: Value) -> io::Result<()> {
+        if let Ok(existing) = self.run_status(field(&run, "runId")?)
+            && existing["outcome"] == "skipped"
+            && existing["occurrenceId"].is_string()
+        {
+            return self.finish_skipped_once(state, &existing);
+        }
+        let occurrence = at_occurrence(
+            field(&run, "automationId")?,
+            field(&run, "digest")?,
+            field(&run["cause"], "slotAt")?,
+            field(&run, "runId")?,
+            now(),
+        );
+        run["occurrenceId"] = occurrence["occurrenceId"].clone();
+        let run = self.append(run)?;
+        self.finish_skipped_once(state, &run)
+    }
+    fn finish_skipped_once(&self, state: &mut State, run: &Value) -> io::Result<()> {
+        let id = field(run, "automationId")?;
+        let Ok(row) = record(&state.file, id) else {
+            return Ok(());
+        };
+        let trigger = &row["declaration"]["trigger"];
+        if row["digest"] != run["digest"]
+            || trigger["kind"] != "at"
+            || trigger["ifMissed"] != "skip"
+            || trigger["at"] != run["cause"]["slotAt"]
+        {
+            return Ok(());
+        }
+        if row["health"] == "enabled" {
+            self.claim_slot(state, id, run)?;
+        } else if row["atOccurrence"]["runId"] != run["runId"] {
+            return Ok(());
+        }
+        self.append(json!({
+            "scope":"automation","outcome":"completed","automationId":id,
+            "digest":run["digest"],"runId":run["runId"],
+        }))?;
+        Ok(())
+    }
     fn admit_locked<'a>(
         &'a self,
         key: Uuid,
@@ -660,14 +743,18 @@ impl Automations {
         mut state: std::sync::MutexGuard<'a, State>,
     ) -> io::Result<Value> {
         let run_id = format!("run-{key}");
-        if record(&state.file, id).is_ok_and(|row| row["health"] == "enabled")
+        if state.queued.is_empty()
+            && state.active.len() < self.inner.capacity
+            && record(&state.file, id).is_ok_and(|row| row["health"] == "enabled")
             && self.run_status(&run_id).is_err()
         {
             state = self.take_first_looks(state);
         }
         if let Ok(result) = self.run_status(&run_id) {
             if result["automationId"] == id {
-                self.claim_slot(&mut state, id, &result)?;
+                if result["outcome"] != "queued" {
+                    self.claim_slot(&mut state, id, &result)?;
+                }
                 return Ok(result);
             }
             return Err(invalid("This run id belongs to another Automation."));
@@ -675,27 +762,51 @@ impl Automations {
         let row = record(&state.file, id)?.clone();
         Self::check_removing(&state, &row["declaration"])?;
         self.exact(&row)?;
-        if state.suspended {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "Automation scheduling is suspended.",
-            ));
-        }
         self.preflight_models(&row["declaration"])?;
-        let overlaps = state.active.values().any(|a| a.automation == id);
-        if overlaps && cause["kind"] == "run-now" && !state.quitting {
+        let overlaps = Self::pending_or_active(&state, id);
+        let suspended = "Automation scheduling is suspended.";
+        let refusal = if state.suspended {
+            Some(suspended)
+        } else if overlaps && !state.quitting {
+            Some("Another run of this automation is already pending or active.")
+        } else {
+            None
+        };
+        if cause["kind"] == "run-now"
+            && let Some(detail) = refusal
+        {
             return self.append(json!({
                 "scope":"run","outcome":"skipped","automationId":id,"runId":run_id,
                 "digest":row["digest"],"cause":cause,"title":row["declaration"]["title"],
-                "detail":"Another run of this automation is already pending or active."
+                "detail":detail
             }));
         }
-        if state.quitting || state.active.len() >= crate::limits::RUNNING_AUTOMATIONS || overlaps {
+        if state.suspended {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, suspended));
+        }
+        if state.quitting || overlaps {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "This Automation is busy.",
             ));
         }
+        if state.active.len() >= self.inner.capacity || !state.queued.is_empty() {
+            let admission = queue::Admission::new(run_id, id, cause, &row);
+            let result = self.append(admission.receipt("queued"))?;
+            state.queued.push_back(admission);
+            return Ok(result);
+        }
+        self.launch_locked(state, run_id, id, cause, row)
+    }
+
+    fn launch_locked(
+        &self,
+        mut state: std::sync::MutexGuard<'_, State>,
+        run_id: String,
+        id: &str,
+        cause: Value,
+        row: Value,
+    ) -> io::Result<Value> {
         for watcher in state.file["automations"]
             .as_array()
             .into_iter()
@@ -767,6 +878,7 @@ impl Automations {
                     Err(io::Error::other("Automation executor exited unexpectedly."))
                 });
                 service.finish(&run, ctx, success);
+                service.drain_queue();
             })
         {
             self.finish(&run_id, accepted.clone(), Err(e));
@@ -1194,6 +1306,11 @@ impl Automations {
     pub fn shutdown(&self) {
         let mut state = lock(&self.inner.state);
         state.quitting = true;
+        self.cancel_queued(
+            &mut state,
+            |_| true,
+            "Automation service closed before this run could start.",
+        );
         for active in state.active.values_mut() {
             active.cancel.store(true, Ordering::Release);
         }
@@ -1226,6 +1343,11 @@ impl Automations {
         }
         st.suspended = true;
         st.watch_epoch = st.watch_epoch.wrapping_add(1);
+        self.cancel_queued(
+            st,
+            |_| true,
+            "Automation scheduling was suspended before this run could start.",
+        );
         let State {
             file,
             watch,
@@ -1285,6 +1407,7 @@ impl Automations {
     }
 
     fn tick_at(&self, ms: u64) -> io::Result<()> {
+        self.drain_queue();
         let mut rows = self.list()?;
         let missed_through = lock(&self.inner.state).missed_through;
         rows.sort_by_cached_key(|row| {
@@ -1348,14 +1471,10 @@ impl Automations {
             "manual" => {}
             "interval" | "at" => {
                 let mut state = lock(&self.inner.state);
-                if state.quitting
-                    || state.suspended
-                    || state.active.values().any(|a| a.automation == id)
-                {
+                if state.quitting || state.suspended {
                     return Ok(());
                 }
-                let mut next = state.file.clone();
-                let current = record_mut(&mut next, id)?;
+                let current = record(&state.file, id)?;
                 if current["health"] != "enabled" || current["digest"] != row["digest"] {
                     return Ok(());
                 }
@@ -1367,29 +1486,41 @@ impl Automations {
                 }
                 let slot = stamp(due.at);
                 if due.skip {
-                    current["health"] = "completed".into();
                     let missed = format!("missed-{id}-{}", due.at);
-                    current["atOccurrence"] =
-                        at_occurrence(id, field(row, "digest")?, &slot, &missed, ms);
-                    current["atOccurrence"]["finishedAt"] = stamp(ms).into();
-                    self.append(json!({"scope":"run","outcome":"skipped","automationId":id,"runId":missed,"digest":row["digest"],"cause":{"kind":"resume","slotAt":slot}}))?;
-                    self.save(&next)?;
-                    state.file = next;
-                    self.append(json!({"scope":"automation","outcome":"completed","automationId":id,"digest":row["digest"],"runId":missed}))?;
-                    return Ok(());
-                }
-                if state.active.len() >= crate::limits::RUNNING_AUTOMATIONS {
-                    return Ok(());
+                    return self.skip_one_time(
+                        &mut state,
+                        json!({
+                            "scope":"run","outcome":"skipped","automationId":id,"runId":missed,
+                            "digest":row["digest"],"cause":{"kind":"resume","slotAt":slot}
+                        }),
+                    );
                 }
                 let kind = if due.resume { "resume" } else { "scheduled" };
-                return self
-                    .admit_locked(
-                        occurrence(&slot),
-                        id,
-                        json!({"kind":kind,"slotAt":slot}),
-                        state,
-                    )
-                    .map(|_| ());
+                let key = if due.resume {
+                    occurrence(&format!("{slot}:{}", state.missed_through))
+                } else {
+                    occurrence(&slot)
+                };
+                let cause = json!({"kind":kind,"slotAt":slot});
+                if Self::pending_or_active(&state, id) {
+                    // Rechecking an occurrence that already has a place in the
+                    // FIFO must leave its admission intact.
+                    if self.run_status(&format!("run-{key}")).is_ok_and(|result| {
+                        result["outcome"] == "queued" && result["automationId"] == id
+                    }) {
+                        return Ok(());
+                    }
+                    let one_time = trigger["kind"] == "at";
+                    let overlap = if one_time {
+                        occurrence(&format!("{slot}:overlap"))
+                    } else {
+                        key
+                    };
+                    let current = current.clone();
+                    self.record_scheduled_overlap(&mut state, &current, overlap, cause, one_time)?;
+                    return Ok(());
+                }
+                return self.admit_locked(key, id, cause, state).map(|_| ());
             }
             "files-changed" => {
                 let folder = self.folder(field(trigger, "connectedFolder")?)?;
@@ -1525,10 +1656,7 @@ impl Automations {
                     "This Connected Folder is already being removed.",
                 ));
             }
-            _reservation = FolderRemoval {
-                state: &self.inner.state,
-                id,
-            };
+            _reservation = FolderRemoval { service: self, id };
             state.watch_epoch = state.watch_epoch.wrapping_add(1);
             for run in state.active.values().filter(|run| run.folders.contains(id)) {
                 // The hop executor owns its turn and drains it after seeing Stop.
@@ -1548,6 +1676,11 @@ impl Automations {
             .and_then(|registry| registry.select(id).ok().map(|folder| folder.name.clone()));
         let outcome = effect()?;
         let mut st = lock(&self.inner.state);
+        self.cancel_queued(
+            &mut st,
+            |run| run.folders.iter().any(|folder| folder == id),
+            "Automation registration changed before this run could start.",
+        );
         let mut next = st.file.clone();
         let mut missing = vec![];
         for r in next["automations"]
@@ -1626,11 +1759,12 @@ impl Automations {
 }
 
 struct FolderRemoval<'a> {
-    state: &'a Mutex<State>,
+    service: &'a Automations,
     id: &'a str,
 }
 impl Drop for FolderRemoval<'_> {
     fn drop(&mut self) {
-        lock(self.state).removing.remove(self.id);
+        lock(&self.service.inner.state).removing.remove(self.id);
+        self.service.drain_queue();
     }
 }

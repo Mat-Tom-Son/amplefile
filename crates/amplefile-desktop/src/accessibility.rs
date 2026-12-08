@@ -193,6 +193,15 @@ impl Accessibility {
                     let mut state = shared.borrow_mut();
                     state.updates.reset();
                     state.frame = Default::default();
+                    state.listening = matches!(event, Event::Activate);
+                    state.components.clear();
+                }
+                if let Event::Act(req) = &event {
+                    let action = super::semantics::dispatch(&shared.borrow().components, req);
+                    if let Some(action) = action {
+                        let _ = cx.update(action);
+                        continue;
+                    }
                 }
                 let settings = shared.borrow().settings.clone();
                 if let Some(settings) = settings {
@@ -209,16 +218,6 @@ impl Accessibility {
                     state.pending = None;
                     state.legacy_inputs.clear();
                     continue;
-                }
-                if let Event::Act(req) = &event {
-                    let action = super::semantics::dispatch(&shared.borrow().components, req);
-                    if let Some(action) = action {
-                        let _ = cx.update(action);
-                        continue;
-                    }
-                }
-                if matches!(event, Event::Activate) {
-                    shared.borrow_mut().listening = true;
                 }
                 let (target, command) = {
                     let state = shared.borrow();
@@ -302,12 +301,24 @@ impl Accessibility {
 }
 
 pub(super) fn file_window(body: impl IntoElement) -> impl IntoElement {
-    super::semantics::WindowElement::new(body, |body, w, cx| {
+    accessible_window(body, false)
+}
+
+pub(super) fn settings_window(body: impl IntoElement) -> impl IntoElement {
+    accessible_window(body, true)
+}
+
+fn accessible_window(body: impl IntoElement, settings: bool) -> impl IntoElement {
+    super::semantics::WindowElement::new(body, move |body, w, cx| {
         let Some(shared) = window_accessibility(w) else {
             body.paint(w, cx);
             return;
         };
-        if shared.borrow().pending.is_none() || shared.borrow().settings.is_some() {
+        let capture = {
+            let state = shared.borrow();
+            state.pending.is_some() && state.settings.is_some() == settings
+        };
+        if !capture {
             body.paint(w, cx);
             return;
         }
@@ -360,6 +371,8 @@ pub(super) fn set_settings(
     }
     shared.settings = settings;
     shared.frame = Default::default();
+    shared.pending = None;
+    shared.components.clear();
     if let Some(target) = shared.target.as_ref().and_then(WeakEntity::upgrade) {
         cx.notify(target.entity_id());
     }
@@ -372,13 +385,14 @@ pub(super) fn settings_publisher(w: &Window) -> Option<Accessibility> {
 }
 
 impl Accessibility {
-    pub(super) fn publish_settings(&self, w: &Window, update: impl FnOnce() -> TreeUpdate) {
+    pub(super) fn prepare_settings(&self, update: impl FnOnce() -> TreeUpdate) {
         let mut shared = self.0.borrow_mut();
-        let WindowAccessibility {
-            adapter, updates, ..
-        } = &mut *shared;
-        if let Some(adapter) = adapter {
-            updates.publish(adapter, w, update());
+        if shared.listening {
+            let tree = update();
+            if shared.pending.as_ref() != Some(&tree) {
+                shared.revision = shared.revision.wrapping_add(1);
+                shared.pending = Some(tree);
+            }
         }
     }
 }

@@ -66,7 +66,7 @@ impl Segment {
             return;
         };
         match receipt["outcome"].as_str() {
-            Some("accepted") => {
+            Some("accepted" | "queued") => {
                 self.unsettled.insert(id.to_owned());
             }
             Some("succeeded" | "failed" | "skipped" | "stopped" | "interrupted") => {

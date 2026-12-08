@@ -7,6 +7,7 @@ use std::{
     ffi::CString,
     io::Write,
 };
+use xattr::FileExt;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,18 +72,72 @@ pub(super) fn targeted(
     path: &str,
     capture: &mut Capture,
 ) -> io::Result<()> {
+    capture_target(scope, history, path, capture, false)
+}
+
+pub(super) fn capture_deletion(
+    scope: &Scope,
+    history: &OwnedFd,
+    path: &str,
+    capture: &mut Capture,
+) -> io::Result<()> {
+    capture_target(scope, history, path, capture, true)
+}
+
+/// A byte-only checkpoint cannot replace a file's access policy or its links.
+pub(super) fn deletion_metadata_is_plain(
+    scope: &Scope,
+    item: &File,
+    mode: u32,
+) -> io::Result<bool> {
+    let info = item.metadata()?;
+    if info.mode() & 0o7777 != mode
+        || info.uid() != rustix::process::geteuid().as_raw()
+        || info.gid() != rustix::process::getegid().as_raw()
+        || info.is_file() && info.nlink() != 1
+    {
+        return Ok(false);
+    }
+    let attributes = match item.list_xattr() {
+        Ok(attributes) => attributes,
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => return Ok(true),
+        Err(error) => return Err(error),
+    };
+    for name in attributes {
+        // The ordinary inherited label is recreated by the filesystem.
+        if name != "security.selinux" {
+            return Ok(false);
+        }
+        let root = File::from(rustix::io::dup(&scope.root)?);
+        if item.get_xattr(&name)? != root.get_xattr(&name)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn capture_target(
+    scope: &Scope,
+    history: &OwnedFd,
+    path: &str,
+    capture: &mut Capture,
+    deleting: bool,
+) -> io::Result<()> {
     let absolute = Path::new(path);
-    let (dir, name) = scope.parent(absolute)?;
-    let info = fs::statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
     if absolute
         .components()
         .any(|c| c.as_os_str().to_str().is_some_and(excluded))
         || scope.contains(absolute).is_err()
-        || office_lock(&name)
+        || absolute
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(office_lock)
     {
         capture.skip(path, 0, "excluded");
         return Ok(());
     }
+    let (dir, name) = scope.parent(absolute)?;
+    let info = fs::statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
     match DiskType::from_raw_mode(info.st_mode) {
         DiskType::Symlink => capture.skip(path, 0, "symbolic_link"),
         DiskType::RegularFile => {
@@ -90,34 +145,77 @@ pub(super) fn targeted(
                 capture.skip(path, info.st_size as u64, "too_large");
                 return Ok(());
             }
+            #[cfg(target_os = "macos")]
+            if info.st_flags & 0x40000000 != 0 {
+                capture.skip(path, info.st_size as u64, "not_downloaded");
+                return Ok(());
+            }
+            if deleting {
+                match file_at(&dir, &name)
+                    .and_then(|file| deletion_metadata_is_plain(scope, &file, 0o644))
+                {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        capture.skip(path, info.st_size as u64, "excluded");
+                        return Ok(());
+                    }
+                    Err(_) => {
+                        capture.skip(path, info.st_size as u64, "unreadable");
+                        return Ok(());
+                    }
+                }
+            }
             match capture_file(history, &dir, &name, path) {
                 Ok((f, _)) => capture.files.push(f),
                 Err(_) => capture.skip(path, info.st_size as u64, "unreadable"),
             }
         }
         DiskType::Directory => {
-            let child = child_dir(&dir, &name)?;
+            let child = match child_dir(&dir, &name) {
+                Ok(child) => child,
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                    capture.skip_unreadable_subtree(path);
+                    return Ok(());
+                }
+                Err(e) => return Err(e),
+            };
             if !crate::portable::same_mount(&scope.root, &child)? {
                 return Err(invalid(
                     "A mounted folder cannot be withdrawn by a restore.",
                 ));
             }
             scope.assert_own_dir(&child)?;
+            if deleting {
+                let item = File::from(rustix::io::dup(&child)?);
+                match deletion_metadata_is_plain(scope, &item, 0o755) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        capture.skip(path, 0, "excluded");
+                        return Ok(());
+                    }
+                    Err(_) => {
+                        capture.skip_unreadable_subtree(path);
+                        return Ok(());
+                    }
+                }
+            }
             capture.dirs.push(path.into());
             if absolute.components().count() > 256 {
                 return Err(invalid("A directory is too deep to restore safely."));
             }
             for e in fs::Dir::read_from(&child)? {
                 let e = e?;
-                let n = e
-                    .file_name()
-                    .to_str()
-                    .map_err(|_| invalid("Cannot capture non-UTF-8 content for a restore."))?;
+                let raw_name = e.file_name();
+                let Some(n) = raw_name.to_str().ok().filter(|name| !name.contains('\\')) else {
+                    let display = absolute.join(raw_name.to_string_lossy().as_ref());
+                    capture.skip_unreadable_subtree(&display.to_string_lossy());
+                    continue;
+                };
                 if matches!(n, "." | "..") {
                     continue;
                 }
                 let sub = absolute.join(n);
-                targeted(scope, history, path_text(&sub)?, capture)?;
+                capture_target(scope, history, path_text(&sub)?, capture, deleting)?;
             }
         }
         _ => capture.skip(path, 0, "excluded"),
@@ -231,6 +329,7 @@ struct Changes<'a> {
     scope: &'a Scope,
     stage: Stage,
     effects: Vec<Effect>,
+    new_directory_mode: Mode,
 }
 impl Changes<'_> {
     fn mkdirs(&mut self, path: &Path) -> io::Result<()> {
@@ -245,7 +344,7 @@ impl Changes<'_> {
                 None => {
                     let (dir, name) = self.scope.parent(&accumulated)?;
                     check_parent(self.scope, &dir, &accumulated, &self.scope.id)?;
-                    fs::mkdirat(&dir, name.as_str(), Mode::from_raw_mode(0o777))?;
+                    fs::mkdirat(&dir, name.as_str(), self.new_directory_mode)?;
                     self.record_created(text, &dir, &name, true)?;
                 }
                 _ => {
@@ -762,6 +861,11 @@ fn apply_checkpoint(
         scope,
         stage,
         effects: vec![],
+        new_directory_mode: Mode::from_raw_mode(if cp.summary.reason == "pre_delete" {
+            0o700
+        } else {
+            0o777
+        }),
     };
     let mut writes = Vec::new();
     let mut unchanged = 0;
@@ -775,7 +879,11 @@ fn apply_checkpoint(
         if !will_remove && kind.is_some_and(|k| k != DiskType::RegularFile) {
             return Err(invalid("A restore would replace a non-regular file."));
         }
-        let mode = if kind == Some(DiskType::RegularFile) {
+        let mode = if cp.summary.reason == "pre_delete" {
+            // A previous preview may have deleted a private file with only
+            // its bytes recorded. Its original permissions are unknowable.
+            0o600
+        } else if kind == Some(DiskType::RegularFile) {
             let (p, name) = scope.parent(Path::new(&f.path))?;
             file_at(&p, &name)?.metadata()?.mode()
         } else {

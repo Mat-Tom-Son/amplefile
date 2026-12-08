@@ -54,6 +54,10 @@ pub enum FolderAct {
     },
     RoleShow,
     RoleSet(amplefile_core::RoleFields),
+    RoleEdit {
+        original: amplefile_core::RoleFields,
+        fields: amplefile_core::RoleFields,
+    },
     RoleClear,
     WorkerInstructions {
         text: String,
@@ -87,7 +91,7 @@ impl FolderAct {
             Self::RankedSearch { .. } => "search",
             Self::ChatEdit(edit) => edit.name(),
             Self::RoleShow => "connected-folders.role.show",
-            Self::RoleSet(_) => "connected-folders.role.set",
+            Self::RoleSet(_) | Self::RoleEdit { .. } => "connected-folders.role.set",
             Self::RoleClear => "connected-folders.role.clear",
             Self::WorkerInstructions { .. } => "connected-folders.worker.instructions",
             Self::WorkerShow => "connected-folders.worker.show",
@@ -112,7 +116,9 @@ impl Server {
     ) -> io::Result<Value> {
         let registry = Registry::load(&self.root)?;
         let f = registry.select(&selector)?;
-        let _ = Registry::repair_identity(&self.root, f);
+        if !(matches!(act, FolderAct::UnregisterFolder) && f.location.storage == "linked") {
+            let _ = Registry::repair_identity(&self.root, f);
+        }
         let root = &f.root;
         let name = act.name();
         let mut data = match act {
@@ -171,6 +177,9 @@ impl Server {
             FolderAct::ChatEdit(edit) => self.edit_chat(id, f, edit)?,
             FolderAct::RoleShow => json!({"role":amplefile_core::read_role(root)}),
             FolderAct::RoleSet(fields) => amplefile_core::change_role(f, Some(fields))?,
+            FolderAct::RoleEdit { original, fields } => {
+                amplefile_core::edit_role(f, original, fields)?
+            }
             FolderAct::RoleClear => amplefile_core::change_role(f, None)?,
             FolderAct::WorkerInstructions { text, append } => {
                 amplefile_core::set_worker_instructions(&self.root, &f.id, &text, append)?

@@ -3,6 +3,51 @@ use std::{fs, io, os::unix::fs::symlink, path::PathBuf};
 use tempfile::tempdir;
 
 #[test]
+fn standard_search_skips_large_and_known_binary_contents_but_finds_their_names() -> io::Result<()> {
+    use amplefile_core::search_standard_folder;
+    use std::io::Write;
+
+    let scratch = tempdir()?;
+    let state = scratch.path().join("state");
+    let root = scratch.path().join("folder");
+    fs::create_dir(&root)?;
+    fs::write(root.join("quasar.PDF"), b"quasar in fake PDF bytes")?;
+    let mut large = fs::File::create(root.join("quasar.log"))?;
+    large.write_all(b"quasar in the large log")?;
+    large.set_len(8 * 1024 * 1024 + 1)?;
+    let result = search_standard_folder(&state, &root, "quasar", &SearchOptions::default())?;
+    assert_eq!(result.names.len(), 2);
+    assert!(result.files.is_empty());
+    assert_eq!(result.scanned_files, 0);
+    let coverage = serde_json::to_value(result.coverage)?;
+    assert_eq!(coverage["binary"], 1);
+    assert_eq!(coverage["oversized"], 1);
+    assert_eq!(coverage["scannedBytes"], 0);
+    Ok(())
+}
+
+#[test]
+fn standard_search_returns_the_first_matching_line_with_file_metadata() -> io::Result<()> {
+    use amplefile_core::search_standard_folder;
+
+    let scratch = tempdir()?;
+    let state = scratch.path().join("state");
+    let root = scratch.path().join("folder");
+    fs::create_dir(&root)?;
+    let content = "heading\nquasar first\nquasar second\nquasar third\n";
+    fs::write(root.join("journal.txt"), content)?;
+    let result = search_standard_folder(&state, &root, "quasar", &SearchOptions::default())?;
+    assert!(result.next_cursor.is_none());
+    assert_eq!(result.files.len(), 1);
+    let hit = &result.files[0];
+    assert_eq!(hit.line, 2);
+    assert_eq!(hit.preview, "quasar first");
+    assert_eq!(hit.size_bytes, Some(content.len() as u64));
+    assert!(chrono::DateTime::parse_from_rfc3339(hit.updated_at.as_deref().unwrap()).is_ok());
+    Ok(())
+}
+
+#[test]
 fn bounded_pages_find_names_and_split_content_without_crossing_private_boundaries() -> io::Result<()>
 {
     let tmp = tempdir()?;
@@ -85,7 +130,7 @@ fn plain_folder_search_skips_registered_children_state_and_generated_folders() -
     let child = root.join("child");
     let state = root.join("profile");
     fs::create_dir(&child)?;
-    Registry::connect(&state, &child)?;
+    let connected = Registry::connect(&state, &child)?;
     fs::write(root.join("needle.txt"), "needle")?;
     fs::write(root.join(".hidden"), "needle")?;
     fs::write(child.join("private"), "needle")?;
@@ -97,6 +142,10 @@ fn plain_folder_search_skips_registered_children_state_and_generated_folders() -
     assert_eq!(page.names.len(), 1);
     assert_eq!(page.files.len(), 1);
     assert_eq!(page.files[0].path, "needle.txt");
+    assert_eq!(
+        serde_json::to_value(&page)?["connectedFolders"],
+        serde_json::json!([{"connectedFolderId":connected.id,"path":"child"}])
+    );
     let page = search_standard_folder(
         &state,
         root,

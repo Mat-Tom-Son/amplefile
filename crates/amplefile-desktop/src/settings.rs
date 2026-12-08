@@ -514,7 +514,7 @@ impl Render for Settings {
                 .into_any_element()
         };
         let content = self.content(narrow, inner, cx);
-        div()
+        let body = div()
             .size_full()
             .flex()
             .when(narrow, |d| d.flex_col())
@@ -537,7 +537,8 @@ impl Render for Settings {
             }))
             .on_action(|_: &crate::tabs::CloseTab, w, cx| crate::dialog::close(w, cx))
             .child(nav)
-            .child(content)
+            .child(content);
+        crate::accessibility::settings_window(body)
     }
 }
 pub fn open(state: PathBuf, folder: Option<ConnectedFolder>, page: Page, cx: &mut App) {

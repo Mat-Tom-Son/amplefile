@@ -182,17 +182,22 @@ impl Registry {
         }
         let dir = crate::portable::root_dir_no_link(&root)?;
         let metadata = ensure_dir_at(&dir, ".amplefile")?;
-        let portable = manifest_document(&metadata)?.and_then(|value| identity_from(value).ok());
+        let manifest = manifest_document(&metadata)?;
         if let Some(existing) = existing {
-            if let Some(identity) = portable {
-                if identity.id != existing.id {
-                    return Err(invalid("The portable and registered identities differ."));
-                }
-            } else {
-                publish_identity(&metadata, existing)?;
+            if let Some(id) = manifest
+                .as_ref()
+                .and_then(|document| document["id"].as_str())
+                && id != existing.id
+                && data.connected_folders.iter().any(|folder| folder.id == id)
+            {
+                return Err(invalid(
+                    "This Connected Folder identity is already registered to another folder.",
+                ));
             }
+            write_registered_identity(&metadata, existing, manifest)?;
             return Ok((existing.clone(), false));
         }
+        let portable = manifest.clone().and_then(|value| identity_from(value).ok());
         let now =
             DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Millis, true);
         let id = portable.as_ref().map(|f| f.id.clone()).unwrap_or_else(|| {
@@ -242,7 +247,9 @@ impl Registry {
                 .unwrap_or_else(|| now.clone()),
             updated_at: now,
         };
-        if portable.is_none() {
+        if portable.is_some() {
+            write_registered_identity(&metadata, &folder, manifest)?;
+        } else {
             publish_identity(&metadata, &folder)?;
         }
         let record = serde_json::to_value(&folder)?;
@@ -279,13 +286,7 @@ fn manifest_document(dir: &OwnedFd) -> io::Result<Option<Value>> {
 }
 
 pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
-    let identity = FolderIdentity {
-        version: 1,
-        id: folder.id.clone(),
-        name: folder.name.clone(),
-        created_at: folder.created_at.clone(),
-        updated_at: folder.updated_at.clone(),
-    };
+    let identity = registered_identity(folder);
     match atomic_json(dir, MANIFEST, &identity, false) {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
             let raw = manifest_document(dir)?;
@@ -296,20 +297,48 @@ pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::R
                     Err(invalid("The folder identity changed during registration."))
                 };
             }
-            let mut fields = match raw {
-                Some(Value::Object(fields)) => fields,
-                _ => Default::default(),
-            };
-            fields.extend(
-                serde_json::to_value(&identity)?
-                    .as_object()
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-            atomic_json(dir, MANIFEST, &fields, true)
+            write_registered_identity(dir, folder, raw)
         }
         result => result,
     }
+}
+
+fn registered_identity(folder: &ConnectedFolder) -> FolderIdentity {
+    FolderIdentity {
+        version: 1,
+        id: folder.id.clone(),
+        name: folder.name.clone(),
+        created_at: folder.created_at.clone(),
+        updated_at: folder.updated_at.clone(),
+    }
+}
+
+pub(crate) fn write_registered_identity(
+    dir: &OwnedFd,
+    folder: &ConnectedFolder,
+    existing: Option<Value>,
+) -> io::Result<()> {
+    let updated = serde_json::to_value(registered_identity(folder))?;
+    let mut fields = existing
+        .as_ref()
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    if let Value::Object(mut identity) = updated {
+        if fields
+            .get("version")
+            .and_then(Value::as_u64)
+            .is_some_and(|v| v > 1)
+        {
+            identity.remove("version");
+        }
+        fields.extend(identity);
+    }
+    let merged = Value::Object(fields);
+    if existing.as_ref() == Some(&merged) {
+        return Ok(());
+    }
+    atomic_json(dir, MANIFEST, &merged, true)
 }
 
 /// A registered folder can recover missing metadata. A valid identity for

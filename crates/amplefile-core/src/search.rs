@@ -1,9 +1,11 @@
 use super::*;
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::{
-    collections::{BinaryHeap, VecDeque},
+    collections::{BinaryHeap, HashMap, VecDeque},
     os::unix::fs::FileExt,
 };
+
+#[path = "search_cursor.rs"]
+mod search_cursor;
 
 #[derive(Clone, Debug)]
 pub struct SearchOptions {
@@ -45,6 +47,10 @@ pub struct TextMatch {
     pub path: String,
     pub line: u64,
     pub preview: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
 }
 #[derive(Default, Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +76,7 @@ pub struct SearchCoverage {
     hidden: u64,
     generated: u64,
     other_filesystem: u64,
+    oversized: u64,
     stopped_by: Option<&'static str>,
 }
 impl Serialize for SearchCoverage {
@@ -95,7 +102,7 @@ impl Serialize for SearchCoverage {
             keys.serialize_entry("hidden", &self.hidden)?;
             keys.serialize_entry("generated", &self.generated)?;
             keys.serialize_entry("otherFilesystem", &self.other_filesystem)?;
-            keys.serialize_entry("oversized", &0)?;
+            keys.serialize_entry("oversized", &self.oversized)?;
         } else {
             keys.serialize_entry("ignored", &self.ignored)?;
             keys.serialize_entry("names", &self.names)?;
@@ -111,10 +118,19 @@ pub struct SearchPage {
     pub names: Vec<NameMatch>,
     pub files: Vec<TextMatch>,
     pub chats: Vec<ChatMatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connected_folders: Option<Vec<EncounteredFolder>>,
     pub scanned_files: usize,
     pub truncated: bool,
     pub next_cursor: Option<String>,
     pub coverage: SearchCoverage,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EncounteredFolder {
+    pub connected_folder_id: String,
+    pub path: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -569,7 +585,16 @@ fn scan(
                     path: pos.path.clone(),
                     line: pos.line,
                     preview,
+                    size_bytes: page.coverage.standard.then_some(full_size),
+                    updated_at: if page.coverage.standard {
+                        Some(date(file.metadata()?.modified()?))
+                    } else {
+                        None
+                    },
                 });
+                if page.coverage.standard {
+                    return Ok(true);
+                }
                 pos.matched = true;
             }
             if line.ends_with('\n') {
@@ -597,6 +622,105 @@ fn scan(
     Ok(pos.offset >= full_size)
 }
 
+fn scan_candidate(page: &mut SearchPage, path: &str, meta: &Metadata) -> Option<Position> {
+    if page.coverage.standard {
+        let extension = Path::new(path)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if matches!(
+            extension.as_str(),
+            "png"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "webp"
+                | "heic"
+                | "heif"
+                | "tif"
+                | "tiff"
+                | "bmp"
+                | "ico"
+                | "icns"
+                | "raw"
+                | "cr2"
+                | "nef"
+                | "dng"
+                | "psd"
+                | "mp3"
+                | "m4a"
+                | "aac"
+                | "wav"
+                | "flac"
+                | "ogg"
+                | "opus"
+                | "aiff"
+                | "mp4"
+                | "m4v"
+                | "mov"
+                | "avi"
+                | "mkv"
+                | "webm"
+                | "wmv"
+                | "zip"
+                | "gz"
+                | "tgz"
+                | "bz2"
+                | "xz"
+                | "zst"
+                | "7z"
+                | "rar"
+                | "tar"
+                | "dmg"
+                | "iso"
+                | "pkg"
+                | "deb"
+                | "rpm"
+                | "appimage"
+                | "pdf"
+                | "docx"
+                | "xlsx"
+                | "pptx"
+                | "doc"
+                | "xls"
+                | "ppt"
+                | "odt"
+                | "ods"
+                | "odp"
+                | "pages"
+                | "numbers"
+                | "key"
+                | "epub"
+                | "exe"
+                | "dll"
+                | "so"
+                | "dylib"
+                | "o"
+                | "a"
+                | "class"
+                | "jar"
+                | "wasm"
+                | "pyc"
+                | "node"
+                | "sqlite"
+                | "db"
+                | "woff"
+                | "woff2"
+                | "ttf"
+                | "otf"
+        ) {
+            page.coverage.binary += 1;
+            return None;
+        }
+        if meta.len() > 8 * 1024 * 1024 {
+            page.coverage.oversized += 1;
+            return None;
+        }
+    }
+    Some(file_start(path, meta))
+}
+
 pub fn search_files(
     state: &Path,
     folder: &ConnectedFolder,
@@ -620,7 +744,7 @@ pub fn search_connected_folder(
         Scope::new(state, folder, false)?,
         query,
         options,
-        false,
+        None,
         include_files,
         include_chats,
     )
@@ -639,6 +763,20 @@ pub fn search_standard_folder(
     crate::assert_plain_path(state, root, false)?;
     let root = std::fs::canonicalize(root)?;
     let data = registry_data(state)?.1;
+    let owners = data
+        .connected_folders
+        .iter()
+        .filter(|folder| {
+            !data
+                .pending_removals
+                .iter()
+                .any(|removal| removal.connected_folder_id == folder.id)
+        })
+        .filter_map(|folder| {
+            let metadata = std::fs::metadata(&folder.root).ok()?;
+            Some(((metadata.dev(), metadata.ino()), folder.id.clone()))
+        })
+        .collect();
     let private = crate::connect::projected_path(state)?;
     let protected = std::iter::once(private)
         .chain(data.connected_folders.into_iter().map(|f| f.root))
@@ -666,16 +804,17 @@ pub fn search_standard_folder(
         folder_state: None,
         id: "standard-folder".into(),
     };
-    run_search(scope, query, options, true, true, false)
+    run_search(scope, query, options, Some(&owners), true, false)
 }
 fn run_search(
     scope: Scope,
     query: &str,
     options: &SearchOptions,
-    plain: bool,
+    standard_owners: Option<&HashMap<(u64, u64), String>>,
     include_files: bool,
     include_chats: bool,
 ) -> io::Result<SearchPage> {
+    let plain = standard_owners.is_some();
     let volume = fs::fstat(&scope.root)?.st_dev;
     let skip_plain = |path: &Path| {
         plain
@@ -733,18 +872,13 @@ fn run_search(
     ))?);
     let mut page = SearchPage {
         query: query.into(),
+        connected_folders: plain.then(Vec::new),
         ..Default::default()
     };
     page.coverage.standard = plain;
     let mut first_visited = 0;
     let mut cursor = if let Some(encoded) = options.cursor.as_deref() {
-        if encoded.len() > 1024 * 1024 {
-            return Err(invalid("Invalid search cursor."));
-        }
-        let bytes = URL_SAFE_NO_PAD
-            .decode(encoded)
-            .map_err(|_| invalid("Invalid search cursor."))?;
-        let cursor: Cursor = serde_json::from_slice(&bytes)?;
+        let cursor = search_cursor::decode(encoded)?;
         let permitted = |path: &str| {
             let path = Path::new(path);
             (path.as_os_str().is_empty() || relative(path).is_ok())
@@ -763,7 +897,10 @@ fn run_search(
                 .as_ref()
                 .is_some_and(|p| p.path.is_empty() || !permitted(&p.path) || p.undecoded.len() > 3)
         {
-            return Err(invalid("The search scope changed. Start the search again."));
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "This cursor belongs to a different search. Start the search again.",
+            ));
         }
         cursor
     } else {
@@ -794,7 +931,7 @@ fn run_search(
                     if name.to_lowercase().contains(&needle) {
                         page.names.push(row(path_text(selected)?, &name, &m)?);
                     }
-                    cursor.current = Some(file_start(path_text(selected)?, &m));
+                    cursor.current = scan_candidate(&mut page, path_text(selected)?, &m);
                 }
                 DiskType::Symlink if !plain => {
                     first_visited = 1;
@@ -906,11 +1043,11 @@ fn run_search(
             page.coverage.internal += 1;
             continue;
         }
-        if scope.contains(&path).is_err() {
+        if !plain && scope.contains(&path).is_err() {
             page.coverage.internal += 1;
             continue;
         }
-        if skip_plain(&path) || ignored(&scope, &path, &rules) {
+        if skip_plain(&path) || !plain && ignored(&scope, &path, &rules) {
             if plain {
                 if !options.show_hidden
                     && path
@@ -940,8 +1077,31 @@ fn run_search(
             page.coverage.ignored += 1;
             continue;
         }
-        match DiskType::from_raw_mode(info.st_mode) {
+        let kind = DiskType::from_raw_mode(info.st_mode);
+        if plain && kind != DiskType::Directory && scope.contains(&path).is_err() {
+            page.coverage.internal += 1;
+            continue;
+        }
+        match kind {
             DiskType::Directory => {
+                if let Some((owners, seen)) = standard_owners.zip(page.connected_folders.as_mut())
+                    && let Some(id) = owners.get(&(crate::portable::device(&info), info.st_ino))
+                {
+                    if name.to_lowercase().contains(&needle) {
+                        let child = child_dir(&dir, &name)?;
+                        page.names
+                            .push(row(text, &name, &File::from(child).metadata()?)?);
+                    }
+                    seen.push(EncounteredFolder {
+                        connected_folder_id: id.clone(),
+                        path: text.into(),
+                    });
+                    continue;
+                }
+                if scope.contains(&path).is_err() {
+                    page.coverage.internal += 1;
+                    continue;
+                }
                 let Ok(child) = child_dir(&dir, &name) else {
                     page.coverage.unreadable += 1;
                     continue;
@@ -977,7 +1137,7 @@ fn run_search(
                 if plain && name.to_lowercase().contains(&needle) {
                     page.names.push(row(text, &name, &m)?)
                 }
-                cursor.current = Some(file_start(text, &m));
+                cursor.current = scan_candidate(&mut page, text, &m);
             }
             DiskType::Symlink => page.coverage.symbolic_link += 1,
             _ => page.coverage.non_regular += 1,
@@ -1020,7 +1180,7 @@ fn run_search(
     }
     page.truncated = more;
     if more {
-        page.next_cursor = Some(URL_SAFE_NO_PAD.encode(serde_json::to_vec(&cursor)?));
+        page.next_cursor = Some(search_cursor::encode(&cursor)?);
     }
     page.coverage.complete =
         page.coverage.text_complete && page.coverage.names.as_ref().is_none_or(|n| n.complete);

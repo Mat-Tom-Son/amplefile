@@ -552,6 +552,44 @@ def file_window(exe, folder, scratch):
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
 
+def domain_controls(exe, folder, scratch):
+    note = folder / "Private recovery.txt"
+    note.write_text("Disposable inaccessible-to-others content.\n")
+    note.chmod(0o600)
+    scope = "space-0000000000000001"
+    cli = str(Path(exe).with_name("amplefile"))
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1280, 800))
+            named("Settings", "button", named("Sidebar", "landmark"))
+            activate(named("Customize", "button"))
+            focus_window("Customize Connected Folder")
+            purpose = named("Role Purpose", "entry")
+            assert purpose.queryEditableText().setTextContents("Review new notes")
+            eventually("Role carries the edited value", lambda: value(purpose) == "Review new notes")
+            activate(named("Save Role", "button"))
+            role = folder / ".amplefile" / "role.json"
+            eventually("Role saved via AT-SPI", lambda: role.exists()
+                       and json.loads(role.read_text()).get("purpose") == "Review new notes")
+            activate(named("Close Customize Connected Folder", "button"))
+            focus_window("AmpleFile")
+            subprocess.run([cli, "files", "delete", "--connected-folder", scope,
+                            "--path", note.name, "--json"], cwd=folder, check=True,
+                           capture_output=True, timeout=12)
+            activate(named("Settings", "button", named("Sidebar", "landmark")))
+            activate(named("Recently Deleted", "page tab"))
+            activate(named(f"Delete {note.name} Now", "button"))
+            confirmation = named(f"Delete “{note.name}” for Good?", "dialog")
+            assert all(n.name != f"Restore {note.name}" for n in tree())
+            activate(named("Cancel", "button", confirmation))
+            activate(named(f"Restore {note.name}", "button"))
+            eventually("Recently Deleted restored via AT-SPI", note.exists)
+            assert note.stat().st_mode & 0o777 == 0o600
+            print("Role editing, Recently Deleted modal actions, and private recovery passed")
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+
+
 def dialogs(exe, folder, scratch):
     trash = scratch / "data" / "Trash"
     (trash / "files").mkdir(parents=True)
@@ -1185,6 +1223,8 @@ def isolated(mode, exe):
                         chooser(exe, folder, scratch)
                     elif mode == "dialogs":
                         dialogs(exe, folder, scratch)
+                    elif mode == "domain-controls":
+                        domain_controls(exe, folder, scratch)
                     elif mode == "chooser-keys":
                         chooser_keys(exe, folder, scratch)
                     elif mode == "request-work":

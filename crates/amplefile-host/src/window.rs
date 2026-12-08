@@ -163,6 +163,31 @@ fn selection(paths: &[PathBuf]) -> io::Result<Vec<Entry>> {
     Ok(entries)
 }
 impl Server {
+    fn delete_connected_folder_row(
+        &self,
+        folder: &ConnectedFolder,
+        entry: &Entry,
+    ) -> io::Result<Value> {
+        let receipt = uuid::Uuid::new_v4();
+        self.perform(receipt, "files.delete", crate::Surface::MainWindow, || {
+            entry.check()?;
+            let result = amplefile_core::delete_entry(
+                &self.root,
+                folder,
+                relative(folder, &entry.path)?,
+                &receipt.to_string(),
+            )?;
+            Ok(json!({
+                "connectedFolderId": folder.id,
+                "recovery": result.recovery,
+                "safetyCheckpointId": result.safety_checkpoint_id,
+                "path": result.path,
+                "receiptId": receipt,
+            }))
+        })
+        .into_result()
+    }
+
     pub(super) fn window_scope<'a>(
         &self,
         reg: &'a Registry,
@@ -463,7 +488,7 @@ impl Server {
                     let mut trashed=Vec::new();let mut recovery=Vec::new();
                     for entry in entries{
                         let effect=if let Some(f)=self.window_scope(&reg,&entry.path,true)?{
-                            amplefile_core::delete_entry(&self.root,f,relative(f,&entry.path)?,&receipt.to_string()).map(|r|Some(json!({"connectedFolderId":f.id,"recovery":r.recovery,"safetyCheckpointId":r.safety_checkpoint_id,"path":r.path})))
+                            self.delete_connected_folder_row(f, &entry).map(Some)
                         }else{
                             #[cfg(target_os="linux")]
                             {system_trash::put_with_id(&entry).map(|id|Some(json!({"trashId":id,"path":entry.path})))}

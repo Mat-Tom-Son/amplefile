@@ -24,6 +24,16 @@ impl FileManager {
         })
     }
 
+    pub(super) fn blocks_new_message(&self) -> bool {
+        self.chat.running().is_some()
+            || self
+                .chat
+                .questions
+                .work
+                .as_ref()
+                .is_some_and(|work| work.can_stop && !work.can_reply)
+    }
+
     pub(super) fn has_request_progress(&self) -> bool {
         let questions = &self.chat.questions;
         questions.work.is_some() || !questions.rows.is_empty() || questions.notice.is_some()
