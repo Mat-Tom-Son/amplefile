@@ -41,14 +41,15 @@ Numeric IDs have the `FE-SET-` prefix.
 | 086, 087 | Closed | The backend and chooser checks cover an unlisted current filter and Plain Text matching Markdown and Python. |
 | 117, 127 | Closed | The dialog walk toggles Icons and List through AT-SPI and sorts by an accessible column header. |
 | 120, 123 | Closed | The window walk opens a file-list context menu with Shift+F10, verifies focus restoration after Escape, and uses Escape and Return in the conflict dialog. |
-| 126 | Partial | Search exposes its live count and Stop, Keep Searching, and Close Search controls. Exercise a search long enough to stop and resume. |
+| 126 | Closed | The window walk receives a polite AT-SPI announcement during a real search and uses Stop and Keep Searching. |
 | 131 | Closed | The dialog walk checks the current sidebar place and verifies that Trash becomes the sole selected place when opened. |
-| 133 | Partial | Place rows are keyboard stops. Verify travel through the whole sidebar in both Tab directions, including the visual focus indicators. |
-| 142, 143 | Partial | Jobs publish progress and Stop, and Trash publishes busy status. Verify both through running operations and count their events. |
+| 133 | Closed | The dialog walk reaches the fixture’s sidebar controls with Tab and Shift+Tab from the file list, observes a painted focus ring, and opens Recents and Trash with Return and Space. |
+| 142 | Closed | The window walk reads the progress text and numeric range, invokes Stop on a staged directory copy, and verifies the source and destination. |
+| 143 | Closed | The dialog walk receives the polite Emptying the Trash announcement and verifies that the status clears after success. |
 | 144 | Closed | The dialog walk opens Preview with Space and closes its named dialog using the AT-SPI action. |
 | 145 | Closed | The window walk opens a saved Chat in each surface and invokes the Worker and Agent New Chat buttons through AT-SPI. |
 | 146 | Closed | The request-work walk finds the running Chat by title, Connected Folder and Working, checks its selected state, and finds its Actions button. The window walk invokes the menu. |
-| 147 | Partial | Attached reference chips expose Remove. The composer still needs the full Attach menu. |
+| 147 | Partial | Draft reference chips appear in a named list with one Remove action per item. The composer still needs the full Attach menu. |
 | 148 | Partial | Rendered steps expose their descriptions and expansion controls. The request-work walk reads live progress and uses its controls. Verify the full sequence of live tool steps and their expansion. |
 | 149 | Closed | The window walk finds the saved reply's file list, opens one file through its named button, and checks the exact path delivered to the desktop opener. |
 | 159 | Blocked | GPUI supplies a platform scale factor and rem sizing. The native layout combines rems and explicit pixel dimensions. Whole-interface zoom needs a per-window layout and input coordinate scale, or shared scalable UI metrics across the fixed-size controls. |
@@ -141,9 +142,10 @@ The window now collects the guided tour, Version History, Info details and
 setup, History rows, Chat headings and child navigation, pictures,
 references, model choices, Context details, Agent Chat history, and
 notifications from the components that paint them. The former file-window
-builder and its Version History action dispatcher were removed. Settings
-still publishes part of its page from settings_accessibility.rs.
-Customize is collected inside its file-window dialog.
+builder and its Version History action dispatcher were removed. Settings and
+Customize are collected inside their file-window dialogs. Settings model
+popovers paint separately and explicitly attach their detailed descriptions
+to the originating tab panel.
 
 Context menus, the Action menu, Settings dropdowns, Open With, the chooser
 dropdowns, and Chat submenus use the same popup component. Its real focus
@@ -196,3 +198,31 @@ permission-denied recovery. This workstation lacks the Openbox,
 xdotool and Tesseract command-line executables. The journey ran in an
 isolated Xvfb session using local adapters for the installed XTest and
 Tesseract libraries.
+
+## Settings4 checks
+
+The window walk runs a long Search, receives its polite AT-SPI announcement,
+uses **Stop** and **Keep Searching**, then verifies the resumed search
+settles. It also starts a 12,000-file copy, reads the progress description
+and numeric range from **File operations**, invokes **Stop: Copying**, and
+checks the source and destination. The dialogs walk observes the polite
+**Emptying the Trash…** announcement while the disposable Engine is held,
+then checks that the reviewed items are removed and the busy status clears.
+
+Settings participates in the same window tree and modal focus as other
+dialogs. Its private walk checks retained Search data and Automation
+pending labels. The chooser receives its live Light-to-Dark change from a
+private portal `SettingChanged` signal. The pinned Unix adapter still lacks
+the mapping for popup, expanded and combobox active-descendant state.
+
+The Settings4 qualification build is
+`814092e2fccc45b6e072ef0d394c0a9662dce2d24a89e99f97021c75ac8cce41`
+(SHA-256). The workspace all-target check and the complete Core, Desktop,
+and Platform suites passed. The desktop suite ran 82 tests.
+
+The private runner passed the drive, window, dialog, chooser, chooser-key,
+Settings, request-work, domain-control, and both caret journeys. The focus
+traversal check first exposed that assigning Tab-stop behavior to the
+element did not change the already tracked GPUI focus handle. The final
+walk uses the fixed handles and tests keyboard activation in both the
+Recents and Trash destinations.
