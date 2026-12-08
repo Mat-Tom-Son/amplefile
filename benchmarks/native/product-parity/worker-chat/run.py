@@ -205,7 +205,9 @@ def main():
             def send_draft():
                 def action():
                     node = native_control("Send Message", Atspi.Role.PUSH_BUTTON)
-                    return node and node.get_action_iface()
+                    if node:
+                        node.clear_cache_single()
+                        return node.get_action_iface()
                 assert until(action, "the enabled Send Message button").do_action(0)
 
             def open_workshop_chat():

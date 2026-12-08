@@ -36,12 +36,15 @@ def node(label, role=None):
 def on(label):
     print("Checking",label.splitlines()[0][:100],flush=True)
     return eventually(lambda:node(label),label)
+def atspi_call(n,method,*args):
+    return call("gdbus","call","--address",busaddr,"--dest",n.app.bus_name,
+                "--object-path",n.path,"--method",method,*args)
 def press(label):
     print("Activating",label,flush=True)
-    def action():
+    def activate():
         n=node(label)
-        return n and n.get_action_iface()
-    assert eventually(action,"enabled action "+label).do_action(0),label
+        return n and "true" in atspi_call(n,"org.a11y.atspi.Action.DoAction","0")
+    eventually(activate,"enabled action "+label)
 def wait_closed(label):
     eventually(lambda:not node(label),"waiting for "+label+" to close")
 def capture(win,name):
@@ -86,10 +89,9 @@ try:
     def gone(p):return eventually(lambda:not p.exists(),str(p))
     def fill(label,text):
         n=eventually(lambda:node(label, Atspi.Role.ENTRY),label)
-        address=("gdbus","call","--address",busaddr,"--dest",n.app.bus_name,"--object-path",n.path)
-        assert "true" in call(*address,"--method","org.a11y.atspi.EditableText.SetTextContents",text)
+        assert "true" in atspi_call(n,"org.a11y.atspi.EditableText.SetTextContents",text)
         def entered():
-            value,=literal_eval(call(*address,"--method","org.a11y.atspi.Text.GetText","0","--","-1"))
+            value,=literal_eval(atspi_call(n,"org.a11y.atspi.Text.GetText","0","--","-1"))
             assert value==text,(label,value,text)
             return True
         eventually(entered,"entered value in "+label)
