@@ -125,8 +125,9 @@ def run(desktop, root):
 
     def clipboard_acquired(_clipboard, event):
         nonlocal selection_time
-        if event.reason == Gdk.OwnerChange.NEW_OWNER:
-            selection_time = event.selection_time
+        change = getattr(event, "owner_change", event)
+        if change.reason == Gdk.OwnerChange.NEW_OWNER:
+            selection_time = change.selection_time
 
     clipboard.connect("owner-change", clipboard_acquired)
 
