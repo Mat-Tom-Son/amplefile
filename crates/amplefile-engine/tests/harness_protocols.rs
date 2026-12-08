@@ -2563,7 +2563,8 @@ fn automation_suite() {
         assert_eq!(entries[0]["detail"], "The run was stopped before this hop.");
     }
     svc.disable(Uuid::new_v4(), "cli", id).unwrap();
-    assert!(svc.run(Uuid::new_v4(), "cli", id).is_err());
+    assert_eq!(svc.run(Uuid::new_v4(), "cli", id).unwrap_err().to_string(),
+        "This automation is off; enable it again to run it.");
     let deleted = Uuid::new_v4();
     let d = svc.delete(deleted, "cli", id).unwrap();
     assert_eq!(d["deleted"], true);
@@ -2741,6 +2742,8 @@ fn automation_suite() {
         .unwrap()
         .to_owned();
     assert_eq!(settled(&svc, &claim)["outcome"], "succeeded");
+    assert_eq!(svc.run(Uuid::new_v4(), "cli", "automation-onetime1").unwrap_err().to_string(),
+        "This one-time automation is completed; its scheduled occurrence has already been consumed.");
     svc.tick().unwrap();
     assert_eq!(
         svc.receipts(Some("automation-onetime1"))
@@ -2818,6 +2821,8 @@ fn automation_suite() {
     assert_eq!(s.run_status(run_id).unwrap()["outcome"], "stopped");
     let suspended = s.show(removal).unwrap();
     assert_eq!(suspended["health"], "suspended");
+    assert_eq!(s.run(Uuid::new_v4(), "cli", removal).unwrap_err().to_string(),
+        "This automation is suspended because a referenced Connected Folder was removed; enable it again to resume.");
     assert_eq!(suspended["suspension"]["missingConnectedFolderIds"], json!([b.id]));
     assert!(amplefile_core::Registry::load(&state).unwrap().select(&b.id).is_err());
     assert!(two.join("Inbox/meeting.txt").is_file());

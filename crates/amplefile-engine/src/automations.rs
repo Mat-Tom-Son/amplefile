@@ -501,8 +501,11 @@ impl Automations {
         Ok(result)
     }
     fn exact(&self, row: &Value) -> io::Result<()> {
-        if row["health"] != "enabled" {
-            return Err(invalid("Enable this Automation before running it."));
+        match row["health"].as_str() {
+            Some("enabled") => {}
+            Some("suspended") => return Err(invalid("This automation is suspended because a referenced Connected Folder was removed; enable it again to resume.")),
+            Some("completed") => return Err(invalid("This one-time automation is completed; its scheduled occurrence has already been consumed.")),
+            _ => return Err(invalid("This automation is off; enable it again to run it.")),
         }
         let d = normalize(row["declaration"].clone())?;
         let sum = digest(&d)?;
