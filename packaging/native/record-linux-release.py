@@ -47,6 +47,7 @@ def publish(bundle, artifacts, out):
             build = work / "linux-build.json"
             write_json(build, {
                 "distribution": "rust-preview-local-candidate",
+                "version": manifest["productVersion"],
                 "platform": "linux", "arch": "x64", "automaticUpdates": False,
                 "sourceCommit": commit, "sourceDirty": False,
                 "createdAt": datetime.now(timezone.utc).isoformat(),

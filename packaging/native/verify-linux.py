@@ -147,8 +147,9 @@ def verify(artifact, bundle, work):
         node_bin = prefix / "node-runtime/bin"
         for command in ("node", "npm"):
             ensure(os.access(node_bin / command, os.X_OK), f"The bundled {command} is not executable.")
-        version = subprocess.check_output([node_bin / "node", "--version"], env={"PATH": ""}, text=True)
-        npm = subprocess.check_output([node_bin / "npm", "--version"], env={"PATH": ""}, text=True)
+        runtime_env = {"PATH": "", "HOME": str(work), "npm_config_userconfig": "/dev/null"}
+        version = subprocess.check_output([node_bin / "node", "--version"], env=runtime_env, text=True)
+        npm = subprocess.check_output([node_bin / "npm", "--version"], env=runtime_env, text=True)
         ensure(version.strip() == "v26.13.1" and npm.strip() == "11.20.0",
                "The bundled runtime differs from Linux 0.4.1.")
         ensure(not os.path.lexists(root / "usr/bin/amplefile"), "The package claims the release command.")
