@@ -2,6 +2,7 @@
 """Exercise the installed-reference or native Worker Chat on private Xvfb."""
 import argparse
 import ast
+import ctypes
 import hashlib
 import json
 import os
@@ -15,7 +16,7 @@ import time
 import uuid
 
 from PIL import Image
-from x11 import Display
+from x11 import Display, WindowAttributes
 
 HERE = Path(__file__).resolve().parent
 CHAT = "conversation-workshop"
@@ -550,17 +551,44 @@ def main():
 
             material = workshop / "Material"
             material.mkdir()
-            (material / "notes.txt").write_text("Workshop notes for the reply.")
-            act("chat", "send", *chat, "--message", "with an attachment", "--attach", "Material/notes.txt")
+            notes = material / "notes.txt"
+            notes.write_text("Workshop notes for the reply.")
+            # Worker attachments enter through the Message Box in 0.4.1.
+            composer = until(lambda: native_control("Message Worker", Atspi.Role.ENTRY), "Message Worker")
+            target = native_bounds(composer)
+            display.click(target.x + target.width // 2, target.y + target.height // 2)
+            display.type("with an attachment")
+            drag_fixture = HERE.parent / "agent" / "drag-source.py"
+            with subprocess.Popen([sys.executable, drag_fixture, notes], env=env) as source:
+                try:
+                    window = until(lambda: display.client("Agent Drop Fixture", (100, 40)), "URI-list drag source")
+                    bounds = WindowAttributes()
+                    assert display.attributes(display.display, window, ctypes.byref(bounds))
+                    display.move(bounds.x + 70, bounds.y + 32)
+                    display.mouse(display.display, 1, 1, 0)
+                    display.sync(display.display, 0)
+                    display.move(bounds.x + 90, bounds.y + 34)
+                    time.sleep(.2)
+                    display.move(target.x + target.width // 2, target.y + target.height // 2)
+                    time.sleep(.4)
+                    display.move(target.x + target.width // 2 + 6, target.y + target.height // 2)
+                    time.sleep(.3)
+                    display.mouse(display.display, 1, 0, 0)
+                    display.sync(display.display, 0)
+                    native_button("Remove notes.txt")
+                finally:
+                    source.terminate()
+            display.focus(display.client("Workshop"))
+            display.key("Control_L+l", "Return")
             attachment = until(lambda: stored("with an attachment"), "an attached message")
             assert attachment["attachments"][0]["sourcePath"] == "Material/notes.txt"
-            time.sleep(.6)
+            attachment_chip = native_button("notes.txt")
             capture("sent-attachment")
-            display.click(1222, 542)
+            assert attachment_chip.get_action_iface().do_action(0)
             until(lambda: display.client("Material"), "the sent attachment opening its containing folder")
+            assert notes.read_text() == "Workshop notes for the reply."
             checks["sentAttachmentChipOpens"] = True
-            display.click(75, 295)
-            until(lambda: display.client("Workshop"), "returning to Workshop")
+            open_workshop_chat()
             failed = act("chat", "send", *chat, "--message", "fixture failure")
             record = state / "native-engine-v1/turns" / f"{failed['taskId']}.json"
             def failed_turn():
