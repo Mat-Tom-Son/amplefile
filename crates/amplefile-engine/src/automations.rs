@@ -380,14 +380,17 @@ impl Automations {
         {
             return Ok(existing.clone());
         }
-        let retain_watch = record(&state.file, id).is_ok_and(|old| {
+        let same_watch = |old: &Value| {
             let prev = &old["declaration"]["trigger"];
-            old["health"] == "enabled"
-                && prev["kind"] == "files-changed"
+            prev["kind"] == "files-changed"
                 && v["trigger"]["kind"] == "files-changed"
                 && prev["connectedFolder"] == v["trigger"]["connectedFolder"]
                 && prev["watch"] == v["trigger"]["watch"]
-        });
+        };
+        let retain_watch = record(&state.file, id)
+            .is_ok_and(|old| old["health"] == "enabled" && same_watch(old));
+        let was_off = record(&state.file, id)
+            .is_ok_and(|old| old["health"] == "disabled" && same_watch(old));
         let prior = state
             .active
             .iter()
@@ -414,6 +417,9 @@ impl Automations {
         state.file = next;
         if !retain_watch {
             state.watch.remove(id);
+            if was_off && v["trigger"]["ifMissed"] == "run" {
+                state.watch.entry(id.to_owned()).or_default().gap = Some("off");
+            }
         }
         // The new durable grant revokes the old one. The run keeps its original
         // folder leases until its children and any in-progress hop have drained.

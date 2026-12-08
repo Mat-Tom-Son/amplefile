@@ -64,6 +64,24 @@ fn skip_watch_rebaselines_after_sleep_and_a_failed_scan() -> io::Result<()> {
     }
     assert_eq!(service.run_status(run)?["outcome"], "succeeded");
     assert_eq!(fs::read(destination.join("Inbox/live.txt"))?, b"arrived while watching");
+    service.disable(Uuid::new_v4(), "cli", id)?;
+
+    let catch_id = "automation-catchgap01";
+    let mut doc = row["declaration"].clone();
+    doc["id"] = catch_id.into();
+    doc["trigger"]["ifMissed"] = "run".into();
+    let pinned = Automations::declaration(doc.clone())?;
+    let catch_row = service.enable(Uuid::new_v4(), "cli", doc, field(&pinned, "digest")?)?;
+    fs::write(source.join("Incoming/catch-up.txt"), b"arrived during a second sleep")?;
+    let mark = lock(&service.inner.state).suspended_ms.unwrap_or(0);
+    service.observe_resume(Some(mark + 3_600_000));
+    service.tick_one(&catch_row, ms + 12000)?;
+    service.tick_one(&catch_row, ms + 14000)?;
+    let receipts = service.receipts(Some(catch_id))?;
+    let accepted = receipts.iter().find(|r| r["scope"] == "run" && r["outcome"] == "accepted")
+        .expect("the opted-in watch catches up after sleep");
+    assert_eq!(accepted["cause"]["changedPaths"], json!(["Incoming/catch-up.txt"]));
+    assert_eq!(accepted["cause"]["catchUp"], json!({"reason":"asleep","count":1}));
     service.shutdown();
     engine.shutdown();
     Ok(())

@@ -2622,6 +2622,7 @@ fn automation_suite() {
         })
         .unwrap();
     assert_eq!(catch_up["cause"]["changedPaths"], json!(["while-away.md"]));
+    assert_eq!(catch_up["cause"]["catchUp"]["reason"], "off");
     assert_eq!(
         settled(&svc, catch_up["runId"].as_str().unwrap())["outcome"],
         "succeeded"
