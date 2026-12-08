@@ -294,11 +294,17 @@ def main():
                     blocked.chmod(0o700)
                     click("Try Again")
                     visible("retried-size", ["Size", "Contains", "0 items"])
+                    display.key("Control_L+f")
+                    display.type("sample")
+                    click("sample.txt", (240, 90, 685, 560))
+                    visible("search-result-info", ["sample.txt", "5.0 KB"])
+                    click("History", (950, 40, 320, 90))
+                    visible("search-result-history", ["Versions"])
                 finally:
                     hidden_contents.chmod(0o700)
                     blocked.chmod(0o700)
                 (output / "receipt.json").write_text(json.dumps({
-                    "finding": ["FE-PANEL-099", "FE-PANEL-100", "FE-PANEL-101", "FE-PANEL-102"],
+                    "finding": ["FE-PANEL-099", "FE-PANEL-100", "FE-PANEL-101", "FE-PANEL-102", "FE-PANEL-104"],
                     "window": [1280, 800], "states": observed,
                 }, indent=2) + "\n")
                 return

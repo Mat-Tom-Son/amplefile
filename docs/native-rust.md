@@ -71,7 +71,7 @@ Info measures a selected folder automatically. Sizes are remembered for the curr
 
 The **Standard Folders** heading opens the folder picker from its **+**. Added folders are saved in the preview profile. **Remove from Sidebar** returns tabs showing that folder to Home and leaves the folder and its files in place. The **Connected Folders** heading offers **New Connected Folder…** and **Connect Folder…**. A parent Connected Folder has a caret for its nested rows. Opening a nested Connected Folder reveals its parents.
 
-Search starts in the folder shown and remembers the scope in each tab. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. **Best Matches** appears above ordinary results when Smart Search has ranked hits.
+Search starts in the folder shown and remembers the scope in each tab. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. **Best Matches** appears above ordinary results when Smart Search has ranked hits. Select a file result to see it in Info. History shows versions for a file in the current Connected Folder. Double-click or press Return to open a result.
 
 In the bottom path bar, click a segment to copy its absolute path. Double-click a folder to open it, or use its context menu to open it in a new tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) accepts folder and file paths. Tab completes a suggested path. Enter opens a folder or reveals a file.
 

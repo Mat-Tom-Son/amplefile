@@ -47,3 +47,5 @@ The partial measurement checks **More than 2 items** and the tooltip after an un
 An unreadable folder shows **Couldn’t measure** and **Try Again**. Restoring access and clicking Try Again shows the measured item count. [Retry receipt](retry-size.json) · [Size row](retry-size.png)
 
 After measuring two folders, the driver changes the first folder’s contents while the second is selected. Returning to the first shows its cached size. [Session cache receipt](cached-size.json)
+
+The Info journey also selects a search result and checks its size and the same-folder Versions view. [Search result receipt](search-result-info.json)

@@ -206,6 +206,19 @@ impl FileManager {
         if self.special.is_some() {
             return self.recents_info();
         }
+        if let Some((path, kind)) = self.search.inspected_path() {
+            return self.entry_info(
+                &FileEntry {
+                    name: places::folder_name(path),
+                    path: path.to_owned(),
+                    kind,
+                    size_bytes: None,
+                    modified: None,
+                },
+                width,
+                cx,
+            );
+        }
         if self.selected.len() > 1 {
             return self.selection_info();
         }
