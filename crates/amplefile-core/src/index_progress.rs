@@ -67,7 +67,7 @@ impl<'a> Pass<'a> {
             initial: 0,
             published: now,
         };
-        pass.publish();
+        pass.publish(now);
         pass
     }
 
@@ -80,30 +80,34 @@ impl<'a> Pass<'a> {
         self.snapshot.done = done;
         self.initial = done;
         self.started = Instant::now();
-        self.publish();
+        self.publish(self.started);
     }
 
     pub(super) fn advance(&mut self, done: usize) {
-        if self.published.elapsed() < INTERVAL {
+        self.advance_at(done, Instant::now());
+    }
+
+    fn advance_at(&mut self, done: usize, now: Instant) {
+        if now.duration_since(self.published) < INTERVAL {
             return;
         }
         self.snapshot.done = done;
         self.snapshot.seconds_left = self.snapshot.total.and_then(|total| {
-            let elapsed = self.started.elapsed().as_secs_f64();
+            let elapsed = now.duration_since(self.started).as_secs_f64();
             let processed = done.saturating_sub(self.initial);
             (processed > 0 && done < total && elapsed >= 2.0)
                 .then(|| (elapsed * (total - done) as f64 / processed as f64).ceil() as u64)
         });
-        self.publish();
+        self.publish(now);
     }
 
     pub(super) fn fail(&mut self) {
         self.phase(IndexPhase::Failed, None);
     }
 
-    fn publish(&mut self) {
+    fn publish(&mut self, now: Instant) {
         let _ = atomic_json(self.record, SNAPSHOT, &self.snapshot, true);
-        self.published = Instant::now();
+        self.published = now;
     }
 }
 
@@ -112,5 +116,51 @@ impl Drop for Pass<'_> {
         if self.snapshot.phase != IndexPhase::Failed {
             let _ = fs::unlinkat(self.record, SNAPSHOT, AtFlags::empty());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn advance_publishes_completed_work_and_estimates_only_remaining_work() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let record = root_dir(folder.path())?;
+        let mut pass = Pass::start(&record);
+        pass.phase_at(IndexPhase::ReadingFiles, Some(100), 80);
+        let started = pass.started;
+        let read = || json_at::<IndexProgress>(&record, SNAPSHOT, 1024);
+
+        pass.advance_at(82, started + Duration::from_millis(500));
+        assert_eq!(read()?.done, 80);
+        pass.advance_at(84, started + Duration::from_millis(1500));
+        assert_eq!((read()?.done, read()?.seconds_left), (84, None));
+
+        pass.advance_at(85, started + Duration::from_secs(3));
+        let reading = read()?;
+        assert_eq!(
+            (
+                reading.phase,
+                reading.done,
+                reading.total,
+                reading.seconds_left
+            ),
+            (IndexPhase::ReadingFiles, 85, Some(100), Some(9))
+        );
+
+        pass.advance_at(100, started + Duration::from_secs(5));
+        assert_eq!((read()?.done, read()?.seconds_left), (100, None));
+
+        pass.phase(IndexPhase::ReadingChats, None);
+        pass.advance_at(25, pass.started + Duration::from_secs(5));
+        let chats = read()?;
+        assert_eq!(
+            (chats.phase, chats.done, chats.total, chats.seconds_left),
+            (IndexPhase::ReadingChats, 25, None, None)
+        );
+        drop(pass);
+        assert!(!folder.path().join(SNAPSHOT).exists());
+        Ok(())
     }
 }
