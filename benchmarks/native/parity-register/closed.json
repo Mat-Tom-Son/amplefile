@@ -1575,6 +1575,10 @@
   "merge": "dfaec2d7",
   "note": "CLI, launch and Linux integration parity"
  },
+ "BE-PLAT-173": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
  "BE-PLAT-175": {
   "merge": "00aeb483",
   "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
@@ -2287,6 +2291,10 @@
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
  },
+ "FE-SET-014": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
  "FE-SET-015": {
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
@@ -2348,9 +2356,17 @@
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
  },
+ "FE-SET-033": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
  "FE-SET-034": {
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
+ },
+ "FE-SET-038": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
  },
  "FE-SET-039": {
   "merge": "b76328ce",
@@ -2568,6 +2584,14 @@
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
  },
+ "FE-SET-097": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
+ "FE-SET-098": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
  "FE-SET-099": {
   "merge": "bab6f4bb",
   "note": "Settings and visuals parity, second pass"
@@ -2669,6 +2693,10 @@
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
  },
+ "FE-SET-126": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
  "FE-SET-127": {
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
@@ -2692,6 +2720,10 @@
  "FE-SET-132": {
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-133": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
  },
  "FE-SET-134": {
   "merge": "f331f470",
@@ -2724,6 +2756,14 @@
  "FE-SET-141": {
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-142": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
+ "FE-SET-143": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
  },
  "FE-SET-144": {
   "merge": "a1b95bb4",

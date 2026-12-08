@@ -7763,8 +7763,12 @@
       },
       "closeWhen": "During a long search Orca announces the search status, the Stop button is reachable through AT-SPI, and after stopping a Keep Searching button appears in the tree.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-127",
@@ -7851,8 +7855,12 @@
       },
       "closeWhen": "From the file list, Tab/Shift+Tab reaches each sidebar item with a visible focus ring, and Return or Space opens it.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-134",
@@ -7911,8 +7919,12 @@
       },
       "closeWhen": "During a long copy, the tree shows a progress node with its value text and a 'Stop' button naming the job, and Stop works through AT-SPI.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-143",
@@ -7936,8 +7948,12 @@
       },
       "closeWhen": "Emptying the Trash publishes a polite live status that Orca reads, and it clears when done.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-144",
@@ -17951,8 +17967,12 @@
       },
       "closeWhen": "An offered app update can be hidden, and the waiting state names the app.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-015",
@@ -18217,8 +18237,12 @@
       },
       "closeWhen": "Each Automation action shows its in-progress label.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-034",
@@ -18317,8 +18341,12 @@
       },
       "closeWhen": "The description matches.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-039",
@@ -19235,8 +19263,12 @@
       },
       "closeWhen": "With default Appearance a selected row is solid #0a64d6 with white text while the list is focused and grey after clicking elsewhere.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-098",
@@ -19260,8 +19292,12 @@
       },
       "closeWhen": "Original palette surfaces sample to the released token values in both modes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-099",
@@ -24534,8 +24570,12 @@
       },
       "closeWhen": "Settings → File Manager can name the file manager AmpleFile replaces or waits on.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "BE-PLAT-174",
