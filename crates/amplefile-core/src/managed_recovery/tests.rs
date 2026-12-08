@@ -113,18 +113,15 @@ fn scenario(name: &str, fault_at: Step, restore: bool) {
     if matches!(fault_at, Step::BeforeClaim | Step::Discarded) {
         let receipt = result.unwrap();
         assert_eq!(receipt["retainedOriginal"], json!(&original));
-        assert!(
-            receipt["note"]
-                .as_str()
-                .unwrap()
-                .contains("Original material remains")
-        );
-        assert!(
-            rows[0]["note"]
-                .as_str()
-                .unwrap()
-                .contains("Original material remains")
-        );
+        let partial = fault_at == Step::Discarded;
+        let status = if partial {
+            "The original was partly removed."
+        } else {
+            "Original material remains"
+        };
+        assert_eq!(receipt["partlyRemoved"], json!(partial));
+        assert!(receipt["note"].as_str().unwrap().contains(status));
+        assert!(rows[0]["note"].as_str().unwrap().contains(status));
         assert!(
             !original
                 .parent()

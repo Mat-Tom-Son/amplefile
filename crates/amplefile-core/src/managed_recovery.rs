@@ -121,6 +121,8 @@ fn transfer(
 struct Retained {
     path: PathBuf,
     note: String,
+    #[serde(default)]
+    partly_removed: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -205,6 +207,7 @@ fn transfer_folder(
         }
         Ok(())
     };
+    let removed = std::cell::Cell::new(false);
     let release = || {
         if checked_at(from, source)?.as_ref() == Some(&change.root) {
             check_copy()?;
@@ -216,6 +219,7 @@ fn transfer_folder(
             check_original(&held, &held_c)?;
             check_copy()?;
             discard_duplicate(from, &held_c, to, &dest_c, check_copy, |_| {
+                removed.set(true);
                 step(Step::Discarded)
             })?;
         }
@@ -227,8 +231,18 @@ fn transfer_folder(
     } else if let Err(error) = release() {
         let name = reveal_original(from, source, &held, change)?;
         let path = source_parent.join(name);
-        let note = format!("Original material remains at {}. {error}", path.display());
-        Some(Retained { path, note })
+        let partly_removed = removed.get();
+        let status = if partly_removed {
+            "The original was partly removed. Remaining material is at"
+        } else {
+            "Original material remains at"
+        };
+        let note = format!("{status} {}. {error}", path.display());
+        Some(Retained {
+            path,
+            note,
+            partly_removed,
+        })
     } else {
         // A replay may find the remainder exposed under its reserved name
         // after an interruption between renaming it and saving the decision.
@@ -236,7 +250,11 @@ fn transfer_folder(
         (checked_at(from, &remainder)?.as_ref() == Some(&change.root)).then(|| {
             let path = source_parent.join(remainder);
             let note = format!("Original material remains at {}.", path.display());
-            Retained { path, note }
+            Retained {
+                path,
+                note,
+                partly_removed: false,
+            }
         })
     };
     if let Err(error) = clean_copy_stage(workspace, copy) {
@@ -700,6 +718,7 @@ fn delete_result(change: &Change, restore_by: &str) -> Value {
         "removed": true,
         "cleanupPending": false,
         "recentlyDeleted": { "entryId": change.entry, "restoreBy": restore_by },
+        "partlyRemoved": change.retained.as_ref().is_some_and(|r| r.partly_removed),
         "retainedOriginal": change.retained.as_ref().map(|r| &r.path),
         "note": change.retained.as_ref().map(|r| &r.note),
     })
@@ -827,7 +846,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         change
     };
     Ok(
-        json!({"kind":"connected-folder","entryId":id,"connectedFolder":{"id":f.id,"name":f.name,"connectedFolderRoot":path},"connectedFolderRoot":path,"renamed":path!=original,"retainedOriginal":restored.retained.as_ref().map(|r| &r.path),"note":restored.retained.as_ref().map(|r| &r.note)}),
+        json!({"kind":"connected-folder","entryId":id,"connectedFolder":{"id":f.id,"name":f.name,"connectedFolderRoot":path},"connectedFolderRoot":path,"renamed":path!=original,"partlyRemoved":restored.retained.as_ref().is_some_and(|r| r.partly_removed),"retainedOriginal":restored.retained.as_ref().map(|r| &r.path),"note":restored.retained.as_ref().map(|r| &r.note)}),
     )
 }
 
