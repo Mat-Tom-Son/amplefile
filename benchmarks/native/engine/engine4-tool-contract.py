@@ -71,7 +71,9 @@ def worker_reply(prompt):
         invoke(["amplefile-native", "connected-folders", "worker", "instructions",
                 "--connected-folder", folder, "--append", "Use metric units.", "--json"])
         return "Saved metric units."
-    return "A later Worker turn."
+    guide = Path(sys.argv[sys.argv.index("--append-system-prompt") + 1]).read_text()
+    assert "## Worker instructions" in guide and "Use metric units." in guide
+    return "A later Worker turn reads metric units."
 
 
 def pi():
@@ -135,6 +137,7 @@ def run(binary, scratch):
             for message, expected in (
                 ("From now on use metric units.", "Saved metric units."),
                 ("Check job start.", "Job start contract checked."),
+                ("Which units do I prefer?", "A later Worker turn reads metric units."),
             ):
                 turn = cli("chat", "send", *scope, "--new", "--message", message, "--request-id", str(uuid.uuid4()))
                 done = cli("chat", "wait", *scope, "--task", turn["taskId"], "--timeout", "20")
