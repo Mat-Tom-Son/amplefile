@@ -65,7 +65,10 @@ fn turn_checkpoints_keep_ordinary_versions_when_names_cannot_be_restored() -> io
 
 #[test]
 fn filtered_handoff_refuses_an_unreadable_subtree_that_might_match() -> io::Result<()> {
-    use amplefile_core::{checkpoint_handoff, finish_turn_checkpoint, start_turn_checkpoint};
+    use amplefile_core::{
+        checkpoint_handoff, copy_from_connected_folder, finish_turn_checkpoint,
+        start_turn_checkpoint,
+    };
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
     let tmp = tempdir()?;
@@ -121,6 +124,20 @@ fn filtered_handoff_refuses_an_unreadable_subtree_that_might_match() -> io::Resu
         fs::read(skipped.join("inside.txt"))?,
         b"also matches the handoff"
     );
+
+    // A path selector outside the omitted subtree does not need History's
+    // folder-wide diff to prove that its own source is complete.
+    let dest = tmp.path().join("Destination");
+    fs::create_dir(&dest)?;
+    let destination = Registry::connect(&state, &dest)?;
+    copy_from_connected_folder(
+        &state,
+        &folder,
+        &[Path::new("notes.txt").to_owned()],
+        &destination,
+        Path::new(""),
+    )?;
+    assert_eq!(fs::read(dest.join("notes.txt"))?, b"selected notes");
     Ok(())
 }
 
