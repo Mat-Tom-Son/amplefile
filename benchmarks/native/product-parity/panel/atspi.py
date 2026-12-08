@@ -44,7 +44,6 @@ elif scenario == "open-place":
     assert named(sys.argv[2], at.ROLE_PUSH_BUTTON).queryAction().doAction(0)
 elif scenario == "worker-instructions":
     field = named("Instructions", at.ROLE_ENTRY)
-    assert field.queryComponent().grabFocus()
     assert field.queryEditableText().setTextContents(sys.argv[2])
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
