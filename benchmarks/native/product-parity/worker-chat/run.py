@@ -148,9 +148,34 @@ def main():
         display.focus(until(lambda: display.client(displayed), "1280×800 client window"))
         time.sleep(.4)
 
-    child = launch()
+    launcher = None
+    child = None
     restarted_host = None
     try:
+        if not release:
+            launcher = subprocess.Popen(
+                ["/usr/libexec/at-spi-bus-launcher", "--launch-immediately", "--a11y=1"],
+                env=env,
+            )
+            subprocess.run(["gdbus", "wait", "--session", "--timeout", "5", "org.a11y.Bus"],
+                           check=True, env=env)
+            import gi
+            gi.require_version("Atspi", "2.0")
+            from gi.repository import Atspi, GLib
+
+            def composer_height():
+                todo = [Atspi.get_desktop(0)]
+                try:
+                    while todo:
+                        node = todo.pop()
+                        if node.get_role() == Atspi.Role.ENTRY and node.get_name() == f"Work in {workshop.name}":
+                            return node.get_component_iface().get_extents(Atspi.CoordType.SCREEN).height
+                        todo.extend(child for i in range(node.get_child_count())
+                                    if (child := node.get_child_at_index(i)) is not None)
+                except GLib.Error:
+                    return None
+
+        child = launch()
         token = state / ("cli/act-token.json" if release else "native-host/cli-session")
         until(token.exists, "the interactive host")
         focus()
@@ -274,12 +299,12 @@ def main():
             display.type("@")
             time.sleep(.25)
             display.key("Down", "Tab")
+            one_line = until(composer_height, "the one-line composer bounds")
             capture("one-line-composer")
             display.key("Shift_L+Return")
             display.type("gather")
+            until(lambda: (composer_height() or 0) > one_line, "the composer grows for a second line")
             capture("two-line-composer")
-            box = (996, 675, 1005, 750)
-            assert ink("two-line-composer", box, menu_color) > ink("one-line-composer", box, menu_color) + 30
             checks["composerGrowsForTwoLines"] = True
             display.key("Return")
             sent = until(lambda: stored("@Research \ngather"), "the multiline mentioned send")
@@ -649,13 +674,17 @@ def main():
             checks["sidebarRenameAndDeleteDraft"] = True
 
     finally:
-        close(child)
+        if child is not None:
+            close(child)
         if restarted_host is not None:
             try:
                 restarted_host.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 restarted_host.terminate()
                 restarted_host.wait(timeout=5)
+        if launcher is not None:
+            launcher.terminate()
+            launcher.wait(timeout=5)
     receipt = {"side": options.side, "window": [1280, 800], "checks": checks,
                "binarySha256": hashlib.sha256(desktop.read_bytes()).hexdigest(), "screenshots": snapshots}
     (output / f"{options.side}.json").write_text(json.dumps(receipt, indent=2) + "\n")

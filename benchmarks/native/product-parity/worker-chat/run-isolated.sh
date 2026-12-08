@@ -4,8 +4,8 @@ if [[ $# -lt 2 ]]; then
   echo "Usage: $0 release|native OUTPUT [--build BUILD_DIRECTORY]" >&2
   exit 2
 fi
-mkdir -p target/worker-chat-isolation
-session=$(mktemp -d "$PWD/target/worker-chat-isolation/session.XXXXXX")
+mkdir -p target
+session=$(mktemp -d "$PWD/target/wc.XXXXXX")
 mkdir -m 700 "$session/home" "$session/config" "$session/data" "$session/cache" "$session/state" "$session/runtime"
 export HOME="$session/home" XDG_CONFIG_HOME="$session/config" XDG_DATA_HOME="$session/data"
 export XDG_CACHE_HOME="$session/cache" XDG_RUNTIME_DIR="$session/runtime"
