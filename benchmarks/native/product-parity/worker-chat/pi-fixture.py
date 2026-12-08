@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import threading
+import time
 
 state = Path(os.environ["HOME"]) / "peer"
 state.mkdir(exist_ok=True)
@@ -45,6 +46,12 @@ for line in sys.stdin:
     if method == "get_state":
         data = {"model": model}
     elif method == "get_available_models":
+        # The host test starts a competing turn while this admission resolves its model.
+        barrier = state / "pause-catalog"
+        if barrier.exists():
+            (state / "catalog-entered").touch()
+            while barrier.exists():
+                time.sleep(.01)
         data = {"models": [model]}
     else:
         data = {}
