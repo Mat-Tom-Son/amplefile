@@ -2,7 +2,11 @@
 //! The same comparison establishes the baseline before the first run step.
 use super::{Automations, Snapshot, State, Watch, automation_watch, now, saved_snapshot};
 use serde_json::Value;
-use std::{io, path::Path, sync::MutexGuard};
+use std::{
+    io,
+    path::Path,
+    sync::{Arc, MutexGuard},
+};
 
 impl Watch {
     pub(super) fn refresh(
@@ -13,7 +17,6 @@ impl Watch {
         scan: io::Result<Snapshot>,
         ms: u64,
     ) -> io::Result<()> {
-        self.observation_revision = self.observation_revision.wrapping_add(1);
         let saved = saved_snapshot::Saved::new(root, id, trigger)?;
         let keep = trigger["ifMissed"] == "run";
         let current = match scan {
@@ -24,6 +27,7 @@ impl Watch {
                 return Err(error);
             }
         };
+        self.observation_revision = Arc::default();
         let gap = self.gap.take();
         let first = self.baseline.is_none();
         let restored = keep && first && saved.load(self);
@@ -102,7 +106,7 @@ impl Automations {
                         id.to_owned(),
                         folder.to_owned(),
                         trigger.clone(),
-                        watch.map_or(0, |w| w.observation_revision),
+                        watch.map(|w| w.observation_revision.clone()),
                     ))
                 })
                 .collect();
@@ -125,10 +129,19 @@ impl Automations {
                 continue;
             }
             for (id, trigger, scan, revision) in scans {
-                let watch = state.watch.entry(id.clone()).or_default();
-                if watch.observation_revision != revision {
+                let current = state
+                    .watch
+                    .get(&id)
+                    .map(|watch| &watch.observation_revision);
+                let same_revision = match (current, revision.as_ref()) {
+                    (Some(current), Some(planned)) => Arc::ptr_eq(current, planned),
+                    (None, None) => true,
+                    _ => false,
+                };
+                if !same_revision {
                     continue; // A concurrent observation already updated this watch.
                 }
+                let watch = state.watch.entry(id.clone()).or_default();
                 if let Err(error) = watch.refresh(&self.inner.root, &id, &trigger, scan, now()) {
                     eprintln!(
                         "AmpleFile could not observe the Automation folder before a run: {error}"

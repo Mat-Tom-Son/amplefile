@@ -1,6 +1,6 @@
 use super::*;
 
-fn wait_for_run(service: &Automations, run: &str) -> io::Result<()> {
+pub(super) fn wait_for_run(service: &Automations, run: &str) -> io::Result<()> {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while service.run_status(run)?["outcome"] == "accepted" {
         assert!(std::time::Instant::now() < deadline);

@@ -1,23 +1,56 @@
 //! Record the identities of files actually placed by a step's request lineage.
 //! Renaming a produced file preserves its identity. An unrelated file that
 //! later takes its old name can still trigger a run.
-use super::{Automations, Inner, State};
+use super::{Automations, Inner, State, Watch};
 use crate::{Engine, Uuid, lock};
 use std::{
     collections::{HashMap, HashSet},
     fs,
     os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
-    sync::Weak,
+    sync::{Arc, Weak},
 };
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub(crate) struct FileId(pub u64, pub u64);
 pub(crate) struct Observer(pub(super) Weak<Inner>);
 
+struct Attribution(HashMap<String, Arc<()>>);
+
+impl Attribution {
+    fn capture(state: &State) -> Self {
+        Self(
+            state
+                .watch
+                .iter()
+                .filter(|(_, watch)| watch.working)
+                .map(|(id, watch)| (id.clone(), watch.observation_revision.clone()))
+                .collect(),
+        )
+    }
+
+    fn watches(self, state: &mut State) -> impl Iterator<Item = &mut Watch> {
+        state.watch.iter_mut().filter_map(move |(id, watch)| {
+            self.0
+                .get(id)
+                .is_some_and(|revision| Arc::ptr_eq(revision, &watch.observation_revision))
+                .then_some(watch)
+        })
+    }
+
+    fn record_placement(self, state: &mut State, ids: Option<HashSet<FileId>>, moved: bool) {
+        for watch in self.watches(state) {
+            if moved && let Some(ids) = &ids {
+                watch.vacate(ids);
+            }
+            watch.suppress(ids.as_ref());
+        }
+    }
+}
+
 /// File identities sampled before a lineage-authorized deletion.
 pub struct RemovedFiles {
-    epoch: u64,
+    attribution: Attribution,
     identities: HashSet<FileId>,
 }
 
@@ -56,28 +89,38 @@ fn files(paths: &[PathBuf]) -> Option<HashSet<FileId>> {
     }
     Some(ids)
 }
-impl Automations {
-    pub(super) fn placed(st: &mut State, ids: Option<HashSet<FileId>>) {
-        for w in st.watch.values_mut() {
-            if let Some(ids) = &ids
-                && ids.len().saturating_add(w.suppressed.len()) <= 50_000
-            {
-                w.suppressed.extend(ids);
-            } else {
-                w.followup = true;
-                w.suppressed.clear();
-            }
+impl Watch {
+    fn suppress(&mut self, ids: Option<&HashSet<FileId>>) {
+        if let Some(ids) = ids
+            && ids.len().saturating_add(self.suppressed.len()) <= 50_000
+        {
+            self.suppressed.extend(ids);
+        } else {
+            self.followup = true;
+            self.suppressed.clear();
         }
     }
-    pub(super) fn placed_direct(st: &mut State, root: &Path, paths: &[String]) {
-        Self::placed(
-            st,
-            files(&paths.iter().map(|p| root.join(p)).collect::<Vec<_>>()),
-        );
+
+    fn vacate(&mut self, identities: &HashSet<FileId>) {
+        for id in identities {
+            if self.vacated.len() >= 50_000 {
+                break;
+            }
+            self.vacated.insert(*id);
+        }
     }
-    fn attribution_epoch(&self, folder: Option<&str>, task: Option<Uuid>) -> Option<u64> {
+}
+
+impl Automations {
+    pub(super) fn placed_direct(st: &mut State, root: &Path, paths: &[String]) {
+        let ids = files(&paths.iter().map(|p| root.join(p)).collect::<Vec<_>>());
+        for watch in st.watch.values_mut() {
+            watch.suppress(ids.as_ref());
+        }
+    }
+    fn attribution(&self, folder: Option<&str>, task: Option<Uuid>) -> Option<Attribution> {
         let state = lock(&self.inner.state);
-        if state.active.is_empty() {
+        if state.active.is_empty() || state.watch.is_empty() {
             return None;
         }
         let graph = lock(&self.inner.engine.inner.graph);
@@ -86,7 +129,7 @@ impl Automations {
             .values()
             .filter_map(|a| a.turn)
             .any(|origin| graph.in_lineage(origin, folder, task))
-            .then_some(state.watch_epoch)
+            .then(|| Attribution::capture(&state))
     }
 
     /// Immediately after the host places files. Paths are absolute.
@@ -106,18 +149,11 @@ impl Automations {
         paths: &[PathBuf],
         moved: bool,
     ) {
-        let Some(epoch) = self.attribution_epoch(folder, task) else {
+        let Some(attribution) = self.attribution(folder, task) else {
             return;
         };
         let ids = files(paths);
-        let mut state = lock(&self.inner.state);
-        if state.watch_epoch != epoch {
-            return;
-        }
-        if moved && let Some(ids) = &ids {
-            Self::vacated(&mut state, ids);
-        }
-        Self::placed(&mut state, ids);
+        attribution.record_placement(&mut lock(&self.inner.state), ids, moved);
     }
 
     pub fn capture_removal(
@@ -126,7 +162,7 @@ impl Automations {
         task: Option<Uuid>,
         path: &Path,
     ) -> Option<RemovedFiles> {
-        let epoch = self.attribution_epoch(Some(&folder.id), task)?;
+        let attribution = self.attribution(Some(&folder.id), task)?;
         if !path
             .components()
             .all(|segment| matches!(segment, Component::Normal(_)))
@@ -139,26 +175,15 @@ impl Automations {
             return None;
         }
         Some(RemovedFiles {
-            epoch,
+            attribution,
             identities: files(&[path])?,
         })
     }
 
     pub fn note_removed_files(&self, removed: RemovedFiles) {
         let mut state = lock(&self.inner.state);
-        if state.watch_epoch == removed.epoch {
-            Self::vacated(&mut state, &removed.identities);
-        }
-    }
-
-    fn vacated(state: &mut State, identities: &HashSet<FileId>) {
-        for watch in state.watch.values_mut().filter(|watch| watch.working) {
-            for id in identities {
-                if watch.vacated.len() >= 50_000 {
-                    break;
-                }
-                watch.vacated.insert(*id);
-            }
+        for watch in removed.attribution.watches(&mut state) {
+            watch.vacate(&removed.identities);
         }
     }
     pub(super) fn attach_observer(&self) {
@@ -197,5 +222,109 @@ impl ToolFiles {
     }
     pub fn settle(&mut self, id: &str) -> Option<Vec<PathBuf>> {
         self.0.remove(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::automations::{field, now, watch_contract::wait_for_run};
+    use amplefile_core::{Registry, save_checkpoint};
+    use serde_json::{Value, json};
+    use std::io;
+
+    #[test]
+    fn admitting_another_run_does_not_forget_a_placement() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let profile = temp.path().join("profile");
+        let connect = |name: &str| {
+            let path = temp.path().join(name);
+            fs::create_dir(&path)?;
+            Registry::connect(&profile, &path)
+        };
+        let watched = connect("watched")?;
+        let blocked = connect("blocked")?;
+        let unrelated = connect("unrelated")?;
+        let target = connect("target")?;
+        fs::write(watched.root.join("input.txt"), b"first hop")?;
+        fs::write(unrelated.root.join("input.txt"), b"other hop")?;
+        let engine = Engine::open_with_programs(&profile, HashMap::new())?;
+        let service = Automations::open(&profile, engine.clone())?;
+        let enable = |id: &str, from: &str, to: &str, path: &str, trigger: Value| {
+            let doc = json!({
+                "kind":"amplefile.automation","version":6,"id":id,"createdBy":"human",
+                "createdAt":"2025-01-01T00:00:00.000Z","title":id,"trigger":trigger,
+                "steps":[{"kind":"files","id":"copy","fromConnectedFolder":from,
+                    "from":{"kind":"paths","paths":[path]},"toConnectedFolder":to,"to":"Inbox"}]
+            });
+            let pinned = Automations::declaration(doc.clone())?;
+            service.enable(Uuid::new_v4(), "cli", doc, field(&pinned, "digest")?)
+        };
+        let watch_id = "automation-observe-placement";
+        let watch = enable(
+            watch_id,
+            &watched.id,
+            &target.id,
+            "arrival.txt",
+            json!({
+                "kind":"files-changed","connectedFolder":watched.id,
+                "watch":{"kind":"tree","path":"","recursive":false,"extensions":[".txt"]},
+                "ifMissed":"skip","debounceSeconds":1,"cooldownMinutes":0
+            }),
+        )?;
+        let first = "automation-first-placement";
+        let second = "automation-unrelated-placement";
+        enable(
+            first,
+            &watched.id,
+            &blocked.id,
+            "input.txt",
+            json!({"kind":"manual"}),
+        )?;
+        enable(
+            second,
+            &unrelated.id,
+            &target.id,
+            "input.txt",
+            json!({"kind":"manual"}),
+        )?;
+        save_checkpoint(&profile, &blocked, None)?;
+        let folder_state = fs::read_dir(profile.join("state/connected-folders"))?
+            .filter_map(Result::ok)
+            .find(|item| item.file_name().to_string_lossy().starts_with("blocked-"))
+            .expect("the blocked destination has History");
+        let history = fs::File::open(folder_state.path().join("history"))?;
+        history.lock()?;
+        let first_run = service.run(Uuid::new_v4(), "cli", first)?;
+        let placed = watched.root.join("placed.txt");
+        fs::write(&placed, b"attributed to the first run")?;
+        // Pause the placement between lineage attribution and the filesystem
+        // sample. An unrelated admission must preserve the watch's baseline.
+        let attribution = Attribution::capture(&lock(&service.inner.state));
+        let other_run = service.run(Uuid::new_v4(), "cli", second)?;
+        assert_eq!(other_run["outcome"], "accepted");
+        attribution.record_placement(&mut lock(&service.inner.state), files(&[placed]), false);
+        history.unlock()?;
+        wait_for_run(&service, field(&first_run, "runId")?)?;
+        wait_for_run(&service, field(&other_run, "runId")?)?;
+
+        fs::write(watched.root.join("arrival.txt"), b"outside both runs")?;
+        let ms = now();
+        service.tick_one(&watch, ms)?;
+        service.tick_one(&watch, ms + 1000)?;
+        let receipts = service.receipts(Some(watch_id))?;
+        let run = receipts
+            .iter()
+            .find(|row| row["outcome"] == "accepted" && row["scope"] == "run")
+            .expect("the external arrival starts a follow-up");
+        assert_eq!(run["cause"]["changedPaths"], json!(["arrival.txt"]));
+        wait_for_run(&service, field(run, "runId")?)?;
+        assert_eq!(
+            fs::read(target.root.join("Inbox/arrival.txt"))?,
+            b"outside both runs"
+        );
+        service.shutdown();
+        engine.shutdown();
+        Ok(())
     }
 }

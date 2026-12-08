@@ -112,7 +112,9 @@ struct ChatCheckpoints {
 #[derive(Default)]
 struct Watch {
     baseline: Option<Snapshot>,
-    observation_revision: u64,
+    // An in-flight sample keeps this identity even if a watch with the same
+    // id is removed and recreated. Admissions leave the baseline intact.
+    observation_revision: Arc<()>,
     pending: BTreeSet<String>,
     due: u64,
     last_run: u64,
@@ -129,6 +131,7 @@ struct Watch {
 }
 impl Watch {
     fn begin_gap(&mut self, reason: &'static str, catch_up: bool) {
+        self.observation_revision = Arc::default();
         self.gap = Some(reason);
         if !catch_up || self.working {
             self.baseline = None;
@@ -261,7 +264,9 @@ impl Automations {
         if let Some(reason) = &self.inner.damage_reason {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
-                format!("AmpleFile disabled automations: {reason} Nothing is guessed from damaged authority state."),
+                format!(
+                    "AmpleFile disabled automations: {reason} Nothing is guessed from damaged authority state."
+                ),
             ));
         }
         Ok(())
