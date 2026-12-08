@@ -71,15 +71,20 @@ struct Signals {
     revision: AtomicU64,
 }
 impl Signals {
+    fn pending(&self) -> std::sync::MutexGuard<'_, Pending> {
+        self.changes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
     fn control(&self) {
-        let mut p = self.changes.lock().unwrap();
+        let mut p = self.pending();
         p.reconcile = true;
         p.started.get_or_insert_with(Instant::now);
         self.revision.fetch_add(1, Ordering::AcqRel);
         self.wake.notify_one()
     }
     fn dirty(&self, id: String) {
-        let mut p = self.changes.lock().unwrap();
+        let mut p = self.pending();
         p.dirty.insert(id);
         p.started.get_or_insert_with(Instant::now);
         self.wake.notify_one()
@@ -97,7 +102,7 @@ impl Signals {
         if matches!(event.kind, EventKind::Access(_)) {
             return;
         }
-        let mut pending = self.changes.lock().unwrap();
+        let mut pending = self.pending();
         let mut changed = false;
         for path in event.paths {
             let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
@@ -133,7 +138,7 @@ impl Signals {
         }
     }
     fn begin_scan(&self, id: &str) -> Option<Scan<'_>> {
-        let mut pending = self.changes.lock().unwrap();
+        let mut pending = self.pending();
         if pending.paused.contains_key(id) {
             return None;
         }
@@ -146,7 +151,7 @@ impl Signals {
     }
 
     fn take(&self, poll: bool, power_check: Option<Instant>) -> Option<(bool, BTreeSet<String>)> {
-        let mut p = self.changes.lock().unwrap();
+        let mut p = self.pending();
         let rescan = poll.then(|| Instant::now() + Duration::from_secs(60));
         while !self.stopping.load(Ordering::Acquire) {
             if p.reconcile || !p.dirty.is_empty() {
@@ -155,7 +160,7 @@ impl Signals {
                     p = self
                         .wake
                         .wait_timeout(p, Duration::from_millis(300) - elapsed)
-                        .unwrap()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .0;
                     continue;
                 }
@@ -169,7 +174,7 @@ impl Signals {
                 let (next, status) = self
                     .wake
                     .wait_timeout(p, deadline.saturating_duration_since(Instant::now()))
-                    .unwrap();
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 p = next;
                 if status.timed_out() {
                     return Some((
@@ -178,7 +183,10 @@ impl Signals {
                     ));
                 }
             } else {
-                p = self.wake.wait(p).unwrap();
+                p = self
+                    .wake
+                    .wait(p)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
         }
         None
@@ -191,7 +199,7 @@ struct Scan<'a> {
 
 impl Drop for Scan<'_> {
     fn drop(&mut self) {
-        let mut pending = self.signals.changes.lock().unwrap();
+        let mut pending = self.signals.pending();
         pending.scan = None;
         self.signals.wake.notify_all();
     }
@@ -205,7 +213,7 @@ pub struct SmartSearchPause<'a> {
 
 impl Drop for SmartSearchPause<'_> {
     fn drop(&mut self) {
-        let mut pending = self.signals.changes.lock().unwrap();
+        let mut pending = self.signals.pending();
         for id in self.folders {
             if let Some(count) = pending.paused.get_mut(id) {
                 *count -= 1;
@@ -252,7 +260,7 @@ impl DirectoryWatches {
             return;
         };
         let allowance = self.allowances.get(kind.id()).copied().unwrap_or(0);
-        let mut pending = self.signals.changes.lock().unwrap();
+        let mut pending = self.signals.pending();
         if pending.watches.get(path) == Some(&kind) {
             seen.insert(path.into());
             return;
@@ -276,7 +284,7 @@ impl DirectoryWatches {
                 *count -= 1;
                 drop(pending);
                 let _ = backend.unwatch(&stale);
-                pending = self.signals.changes.lock().unwrap();
+                pending = self.signals.pending();
             } else {
                 self.degraded = true;
                 return;
@@ -292,12 +300,12 @@ impl DirectoryWatches {
             *count += 1;
             seen.insert(path.into());
         } else {
-            self.signals.changes.lock().unwrap().watches.remove(path);
+            self.signals.pending().watches.remove(path);
             self.degraded = true;
         }
     }
     fn retain(&mut self, mut keep: impl FnMut(&Path, &Watch) -> bool) {
-        let mut p = self.signals.changes.lock().unwrap();
+        let mut p = self.signals.pending();
         let removed: Vec<_> = p
             .watches
             .iter()
@@ -521,7 +529,7 @@ impl SmartSearchService {
             signals: &self.signals,
             folders,
         };
-        let mut pending = self.signals.changes.lock().unwrap();
+        let mut pending = self.signals.pending();
         for id in folders {
             *pending.paused.entry(id.clone()).or_default() += 1;
         }
@@ -544,7 +552,7 @@ impl SmartSearchService {
                 .signals
                 .wake
                 .wait_timeout(pending, remaining)
-                .unwrap()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
     }
@@ -553,11 +561,16 @@ impl SmartSearchService {
         self.stop()
     }
     fn stop(&self) {
-        let pending = self.signals.changes.lock().unwrap();
+        let pending = self.signals.pending();
         self.signals.stopping.store(true, Ordering::Release);
         self.signals.wake.notify_one();
         drop(pending);
-        if let Some(worker) = self.worker.lock().unwrap().take() {
+        if let Some(worker) = self
+            .worker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
             let _ = worker.join();
         }
     }

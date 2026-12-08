@@ -263,18 +263,11 @@
     {
       "reason": "Side-by-side decision or open feedback parity. The preview command and Skill have separate paths and their setup feedback differs.",
       "strings": [
-        "{} can use {} now.",
-        "{} is in Terminal. Open a new window to use it.",
-        "{} was removed from Terminal.",
         "AmpleFile Skill",
         "Changing this is disabled in the preview",
-        "Copy the skill into the agent’s skills folder or instructions.",
         "macOS asks for your password once.",
-        "Open a new Terminal window to use it.",
         "Open Settings → Command Line in {} on your {} to add the command to Terminal.",
         "Points to Another Copy",
-        "The {} skill was removed from {}.",
-        "The skill file",
         "Use This Copy"
       ]
     }
@@ -354,8 +347,9 @@
   ],
   "versionHistory": [
     {
-      "reason": "The native History panel and comparison surface organize these version controls differently.",
+      "reason": "The shared dialog composes the two accessible names from its title and prompt.",
       "strings": [
+        "Close Version History",
         "Restore \"{}\" to the version from {}? AmpleFile saves a restore point first, so you can undo this."
       ]
     }

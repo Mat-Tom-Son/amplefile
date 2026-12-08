@@ -1310,7 +1310,7 @@ fn agent_defaults_follow_the_current_conversation() -> io::Result<()> {
     profile.pi()?;
     let host = profile.start()?;
     host.choose_model(
-        Some("amplefile-agent".into()),
+        Some("amplefile-agent"),
         None,
         Some(amplefile_engine::ModelChoice {
             id: amplefile_engine::Harness::Pi,
@@ -1900,7 +1900,7 @@ fn chat_result_returns_more_than_sixteen_mib_through_the_host_socket() -> io::Re
     ])?;
     let messages = result["messages"].as_array().expect("Chat result messages");
     assert_eq!(messages.len(), 3);
-    for (message, marker) in messages.iter().zip([b'a', b'b', b'c']) {
+    for (message, marker) in messages.iter().zip(b"abc".iter().copied()) {
         let content = field(message, "content");
         assert_eq!(content.len(), MESSAGE_LEN);
         assert!(content.bytes().all(|byte| byte == marker));
@@ -2116,20 +2116,25 @@ fn host_death_after_act_admission_names_the_receipt_to_recover() -> io::Result<(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let admitted = loop {
-        if profile.receipt(&receipt)?["state"] == "accepted" {
-            break true;
-        }
-        if Instant::now() >= deadline {
-            break false;
-        }
-        thread::sleep(Duration::from_millis(25));
+    let mut kill_after_admission = || -> io::Result<bool> {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let admitted = loop {
+            if profile.receipt(&receipt)?["state"] == "accepted" {
+                break true;
+            }
+            if Instant::now() >= deadline {
+                break false;
+            }
+            thread::sleep(Duration::from_millis(25));
+        };
+        let mut engine = profile.process.take().expect("Started test host");
+        engine.kill().and(engine.wait().map(|_| ()))?;
+        Ok(admitted)
     };
-    let mut engine = profile.process.take().expect("Started test host");
-    engine.kill()?;
-    engine.wait()?;
-    let output = cli.wait_with_output()?;
+    let admitted = kill_after_admission();
+    let output = cli.wait_with_output();
+    let admitted = admitted?;
+    let output = output?;
     assert!(admitted, "The jobs output act was never admitted.");
     let error = cli_error(output, 6, "unavailable");
     assert_eq!(

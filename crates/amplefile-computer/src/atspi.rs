@@ -441,7 +441,12 @@ pub fn outline_json(root: &RootSnapshot, nodes: &[NodeSnapshot], _max_nodes: usi
             .map(|r| {
                 let origin_x = root.frame.as_ref().map(|f| f.x).unwrap_or(0);
                 let origin_y = root.frame.as_ref().map(|f| f.y).unwrap_or(0);
-                json!({"x":relative_coordinate(r.x, origin_x),"y":relative_coordinate(r.y, origin_y),"w":r.width,"h":r.height})
+                json!({
+                    "x": relative_coordinate(r.x, origin_x),
+                    "y": relative_coordinate(r.y, origin_y),
+                    "w": r.width,
+                    "h": r.height
+                })
             })
             .unwrap_or_else(|| json!({"x":0,"y":0,"w":0,"h":0}));
         let can_press = node.interfaces.contains(ACTION);
@@ -496,7 +501,7 @@ pub fn outline_json(root: &RootSnapshot, nodes: &[NodeSnapshot], _max_nodes: usi
         if !roots.is_empty() {
             root["children"]
                 .as_array_mut()
-                .expect("children array")
+                .expect("Outline nodes are built with a children array above")
                 .extend(roots);
         }
         root

@@ -1,11 +1,10 @@
-use super::FileManager;
-use crate::menus::{self, MenuItems};
+use super::{FileManager, OperationNotice};
+use crate::menus::{PopupMenu, PopupMenuItem};
 use amplefile_platform::linux_file_manager::open_with::{self, Application};
 use gpui::{
     App, Context, Image, ImageFormat, PathPromptOptions, Render, WeakEntity, Window, div, img,
     prelude::*, px,
 };
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use std::{
     fs::OpenOptions,
     io,
@@ -29,7 +28,9 @@ pub(super) fn item(view: WeakEntity<FileManager>, target: PathBuf) -> PopupMenuI
             let _ = view.update(cx, |this, cx| {
                 let focus = this.focus.clone();
                 let loading = PopupMenu::build(w, cx, |menu, _, _| {
-                    menu.action_context(focus).label("Loading…")
+                    menu.named("Open With")
+                        .returning_to(focus)
+                        .label("Loading…")
                 });
                 let loading_view = loading.downgrade();
                 this.item_menu
@@ -45,17 +46,13 @@ pub(super) fn item(view: WeakEntity<FileManager>, target: PathBuf) -> PopupMenuI
                             return;
                         }
                         let focus = this.focus.clone();
-                        let menu = PopupMenu::build(w, cx, |menu, w, cx| {
-                            menus::describe(
-                                menu.action_context(focus.clone()),
-                                "Open With",
-                                Some(focus.clone()),
-                                Some(focus),
-                                w,
+                        let menu = PopupMenu::build(w, cx, |menu, _, cx| {
+                            choices(
+                                menu.named("Open With").returning_to(focus),
+                                view.clone(),
+                                target.clone(),
+                                &apps,
                                 cx,
-                                |menu, _, cx| {
-                                    choices(menu, view.clone(), target.clone(), &apps, cx)
-                                },
                             )
                         });
                         this.item_menu
@@ -79,20 +76,27 @@ fn choices(
     }
     let start = Instant::now();
     for app in apps {
+        let label = app.label.clone();
         let icon = app
             .icon
             .clone()
             .map(|path| cx.new(|cx| MenuIcon::new(path, start, cx)));
-        let item = PopupMenuItem::new(app.label.clone());
+        let item = PopupMenuItem::new(label.clone()).when_some(icon, |item, icon| {
+            item.content(move |_, _| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(icon.clone())
+                    .child(label.clone())
+            })
+        });
         let app = app.clone();
         let target = target.clone();
         let view = view.clone();
-        menu = menu.entry_with_prefix(
-            item.on_click(move |_, _, cx| {
-                launch(&view, Choice::Associated(app.clone()), target.clone(), cx);
-            }),
-            icon,
-        );
+        menu = menu.entry(item.on_click(move |_, _, cx| {
+            launch(&view, Choice::Associated(app.clone()), target.clone(), cx);
+        }));
     }
     menu.separator().entry(
         PopupMenuItem::new("Other Application…").on_click(move |_, w, cx| {
@@ -145,7 +149,7 @@ fn launch(view: &WeakEntity<FileManager>, choice: Choice, file: PathBuf, cx: &mu
 
 fn show_error(view: &WeakEntity<FileManager>, error: String, cx: &mut App) {
     let _ = view.update(cx, |this, cx| {
-        this.operation_notice = Some(error);
+        this.operation_notice = Some(OperationNotice::Error(error));
         cx.notify();
     });
 }

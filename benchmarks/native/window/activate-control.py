@@ -59,6 +59,10 @@ def control(operation, role, label):
                         if bounds.width > 0 and bounds.height > 0:
                             print(bounds.x, bounds.y, bounds.width, bounds.height)
                             return
+                    if operation == "--focus":
+                        component = node.get_component_iface()
+                        if component and component.grab_focus():
+                            return
                     if operation == "--activate":
                         action = node.get_action_iface()
                         if action and action.do_action(0):

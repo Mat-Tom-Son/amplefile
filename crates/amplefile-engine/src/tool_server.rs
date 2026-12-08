@@ -66,9 +66,17 @@ impl ToolServer {
         Ok(json!({"command":self.host,"args":["--harness-tools"],"env":{ENV:self.context()?}}))
     }
     pub fn acp(&self) -> io::Result<Value> {
-        Ok(
-            json!({"name":"amplefile","command":self.host,"args":["--harness-tools"],"env":[{"name":ENV,"value":self.context()?}]}),
-        )
+        Ok(json!({
+            "name": "amplefile",
+            "command": self.host,
+            "args": ["--harness-tools"],
+            "env": [
+                {
+                    "name": ENV,
+                    "value": self.context()?
+                }
+            ]
+        }))
     }
     pub fn catalog(&self) -> Vec<Value> {
         let mut list = Self::catalog_for(self.folder.is_some());
@@ -93,12 +101,44 @@ impl ToolServer {
     fn catalog_for(worker: bool) -> Vec<Value> {
         let text = json!({"type":"string","minLength":1});
         let strings = json!({"type":"array","items":text});
-        let tool = |name: &str, description: &str, properties: Value, required: &[&str]| json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"additionalProperties":false,"required":required}});
+        let tool = |name: &str, description: &str, properties: Value, required: &[&str]| {
+            json!({
+                "name": name,
+                "description": description,
+                "inputSchema": {
+                    "type": "object",
+                    "properties": properties,
+                    "additionalProperties": false,
+                    "required": required
+                }
+            })
+        };
         let mut list = vec![
             tool(
                 "checklist",
                 "Keep a short checklist for this request that the person can see while you work. Send the whole list every time, in order; mark the item you are on as doing and finished ones as done. AmpleFile keeps it with the request and gives it back at the start of every later turn of this work, so a long task keeps its shape. An empty list clears it.",
-                json!({"items":{"type":"array","description":"The whole checklist, in order.","items":{"type":"object","properties":{"text":{"type":"string","minLength":1,"description":"One step, in a few plain words."},"status":{"type":"string","enum":["todo","doing","done"]}},"required":["text","status"],"additionalProperties":false}}}),
+                json!({
+                    "items": {
+                        "type": "array",
+                        "description": "The whole checklist, in order.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "text": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "description": "One step, in a few plain words."
+                                },
+                                "status": {
+                                    "type": "string",
+                                    "enum": ["todo","doing","done"]
+                                }
+                            },
+                            "required": ["text","status"],
+                            "additionalProperties": false
+                        }
+                    }
+                }),
                 &["items"],
             ),
             tool(
@@ -119,13 +159,42 @@ impl ToolServer {
             tool(
                 "job_output",
                 "Read a background job's state and output. Without job, lists this Chat's jobs and any running elsewhere in this folder. By default returns the end of the output (at most 2000 lines or 50 KB); offset and limit page through it from a line, and nextOffset reads only what is new. wait returns early when the job ends; until returns as soon as a line matches.",
-                json!({"job":text,"offset":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":2000},"wait":{"type":"integer","minimum":0,"maximum":600},"until":text}),
+                json!({
+                    "job": text,
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2000
+                    },
+                    "wait": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 600
+                    },
+                    "until": text
+                }),
                 &[],
             ),
             tool(
                 "job_input",
                 "Send text or control characters to a running interactive terminal job. Include a newline to submit a line; \u{0003} sends Ctrl-C. Input may have effects: inspect output before retrying an uncertain call.",
-                json!({"job":{"type":"string"},"text":{"type":"string","description":"Exact characters to send, at most 64 KiB."},"eof":{"type":"boolean","description":"Close the input stream after this text."}}),
+                json!({
+                    "job": {
+                        "type": "string"
+                    },
+                    "text": {
+                        "type": "string",
+                        "description": "Exact characters to send, at most 64 KiB."
+                    },
+                    "eof": {
+                        "type": "boolean",
+                        "description": "Close the input stream after this text."
+                    }
+                }),
                 &["job", "text"],
             ),
             tool(
@@ -143,7 +212,15 @@ impl ToolServer {
             tool(
                 "chat_report",
                 "Submit your delegated result with summary, optional structured data and deliverable paths. The host supplies this turn's exact identity.",
-                json!({"summary":text,"outcome":{"type":"string","enum":["succeeded","partial","failed"]},"data":{},"files":strings}),
+                json!({
+                    "summary": text,
+                    "outcome": {
+                        "type": "string",
+                        "enum": ["succeeded","partial","failed"]
+                    },
+                    "data": {},
+                    "files": strings
+                }),
                 &["summary", "outcome"],
             ),
         ];
@@ -166,7 +243,16 @@ impl ToolServer {
                     &["action"],
                 ),
                 tool("folder_context","Read the identity and context of this Connected Folder.",json!({}),&[]),
-                tool("folder_search","Search names and file contents in this Connected Folder.",json!({"query":text,"path":text,"cursor":text,"limit":{"type":"integer","minimum":1,"maximum":250}}),&["query"]),
+                tool("folder_search","Search names and file contents in this Connected Folder.",json!({
+                    "query": text,
+                    "path": text,
+                    "cursor": text,
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 250
+                    }
+                }),&["query"]),
             ]);
         } else {
             list.push(tool(
@@ -411,8 +497,14 @@ impl ToolServer {
             .stderr(Stdio::piped())
             .spawn()?;
         // Both pipes must be drained even after retaining the maximum visible result.
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take().unwrap();
+        let stdout = child
+            .stdout
+            .take()
+            .expect("The tool relay is spawned with piped stdout");
+        let stderr = child
+            .stderr
+            .take()
+            .expect("The tool relay is spawned with piped stderr");
         let (stdout, stderr) = std::thread::scope(|scope| {
             let err = scope.spawn(move || bounded_output(stderr));
             let out = bounded_output(stdout);
@@ -430,7 +522,10 @@ impl ToolServer {
             let job = data["data"]["job"]["jobId"]
                 .as_str()
                 .ok_or_else(|| invalid("The CLI did not return a job id."))?;
-            let mut follow = json!({"job":job,"wait":if name == "job_start" { args["wait"].as_u64().unwrap_or(3) } else { 0 }});
+            let mut follow = json!({
+                "job": job,
+                "wait": if name == "job_start" { args["wait"].as_u64().unwrap_or(3) } else { 0 }
+            });
             if pattern.is_some() {
                 follow["until"] = args["until"].clone();
             }
@@ -496,9 +591,16 @@ pub fn serve_harness_tools_with(
                             "2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25" => requested,
                             _ => "2025-11-25",
                         };
-                        Ok(
-                            json!({"protocolVersion":version,"serverInfo":{"name":"amplefile","version":env!("CARGO_PKG_VERSION")},"capabilities":{"tools":{}}}),
-                        )
+                        Ok(json!({
+                            "protocolVersion": version,
+                            "serverInfo": {
+                                "name": "amplefile",
+                                "version": env!("CARGO_PKG_VERSION")
+                            },
+                            "capabilities": {
+                                "tools": {}
+                            }
+                        }))
                     }
                     Some("tools/list") => Ok(json!({"tools":ctx.catalog()})),
                     Some("tools/call") => {

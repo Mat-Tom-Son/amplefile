@@ -598,14 +598,17 @@ impl FileManager {
                                         );
                                         match menu_target {
                                             Some(path) => row
-                                                .context_menu(move |m, _, _| {
-                                                    super::commands::place_menu(
-                                                        m,
-                                                        view.clone(),
-                                                        path.clone(),
-                                                        dir,
-                                                    )
-                                                })
+                                                .context_menu(
+                                                    ("search-context-menu", hit_id),
+                                                    move |m, _, _| {
+                                                        super::commands::place_menu(
+                                                            m,
+                                                            view.clone(),
+                                                            path.clone(),
+                                                            dir,
+                                                        )
+                                                    },
+                                                )
                                                 .into_any_element(),
                                             None => row.into_any_element(),
                                         }

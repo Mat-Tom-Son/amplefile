@@ -27,7 +27,7 @@ pub fn list_recents(state: &Path, standard_top: &[PathBuf]) -> io::Result<Vec<Fi
     let mut best = RecentList {
         next: 0,
         collator: Collator::try_new(prefs, CollatorOptions::default())
-            .expect("compiled Unicode collation data"),
+            .map_err(|error| io::Error::other(error.to_string()))?,
         cutoff,
         rank: BinaryHeap::new(),
         items: HashMap::new(),
@@ -117,11 +117,13 @@ impl RecentList {
         if time < self.cutoff || self.items.contains_key(&path) {
             return;
         }
-        if self.rank.len() == 200 {
-            if self.rank.peek().is_some_and(|v| v.0.0 >= time) {
+        if self.rank.len() == 200
+            && let Some(oldest) = self.rank.peek_mut()
+        {
+            if oldest.0.0 >= time {
                 return;
             }
-            let Reverse((_, _, old)) = self.rank.pop().unwrap();
+            let Reverse((_, _, old)) = std::collections::binary_heap::PeekMut::pop(oldest);
             self.items.remove(&old);
         }
         let order = self.next;

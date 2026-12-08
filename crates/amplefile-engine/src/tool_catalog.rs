@@ -5,7 +5,18 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
     let strings = json!({"type":"array","items":text});
     let number = |max: u64| json!({"type":"integer","minimum":0,"maximum":max});
     let flag = json!({"type":"boolean"});
-    let tool = |name: &str, description: &str, properties: Value, required: &[&str]| json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}});
+    let tool = |name: &str, description: &str, properties: Value, required: &[&str]| {
+        json!({
+            "name": name,
+            "description": description,
+            "inputSchema": {
+                "type": "object",
+                "properties": properties,
+                "required": required,
+                "additionalProperties": false
+            }
+        })
+    };
     let mut recall = json!({
         "query":{"type":"string","minLength":1,"maxLength":1000,"description":"What to look for, in words or as a description of the meaning."},
         "kinds":{"type":"array","items":{"type":"string","enum":["files","chats"]},"uniqueItems":true},
@@ -14,17 +25,37 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
     let description;
     if worker {
         description = include_str!("../resources/instructions/recall-worker.md").trim_end();
-        recall["scope"] = json!({"type":"string","enum":["folder","tree"],"description":"folder (default): this Connected Folder. tree: also the Connected Folders nested inside it, grouped by owner."});
-        recall["exact"] = json!({"type":"boolean","description":"Find this literal word or phrase in the source text. Use for questions about files that mention particular words."});
-        recall["path"] = json!({"type":"string","description":"Only files at or under this path, relative to this Connected Folder."});
+        recall["scope"] = json!({
+            "type": "string",
+            "enum": ["folder","tree"],
+            "description": "folder (default): this Connected Folder. tree: also the Connected Folders nested inside it, grouped by owner."
+        });
+        recall["exact"] = json!({
+            "type": "boolean",
+            "description": "Find this literal word or phrase in the source text. Use for questions about files that mention particular words."
+        });
+        recall["path"] = json!({
+            "type": "string",
+            "description": "Only files at or under this path, relative to this Connected Folder."
+        });
         recall["kinds"]["description"] = json!(
             "Use [\"files\"] for questions about files. Include \"chats\" only when the person asks about conversations or both sources. The default includes both."
         );
     } else {
         description = include_str!("../resources/instructions/recall-agent.md").trim_end();
-        recall["scope"] = json!({"type":"string","enum":["everywhere","connected-folder","my-chats"],"description":"everywhere (default): every Connected Folder, grouped by folder. connected-folder: one folder, named by connectedFolder. my-chats: your own earlier Chats."});
-        recall["connectedFolder"] = json!({"type":"string","description":"A Connected Folder's id or name, for scope connected-folder."});
-        recall["includeThisChat"] = json!({"type":"boolean","description":"For my-chats: also search this Chat (not the request in progress); default false."});
+        recall["scope"] = json!({
+            "type": "string",
+            "enum": ["everywhere","connected-folder","my-chats"],
+            "description": "everywhere (default): every Connected Folder, grouped by folder. connected-folder: one folder, named by connectedFolder. my-chats: your own earlier Chats."
+        });
+        recall["connectedFolder"] = json!({
+            "type": "string",
+            "description": "A Connected Folder's id or name, for scope connected-folder."
+        });
+        recall["includeThisChat"] = json!({
+            "type": "boolean",
+            "description": "For my-chats: also search this Chat (not the request in progress); default false."
+        });
         recall["kinds"]["description"] = json!(
             "For everywhere and connected-folder: search files, a folder's Chats, or both (default). Not used with my-chats."
         );
@@ -34,7 +65,15 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
         tool(
             "chat_ask",
             "Ask the person or parent a durable question. Set asynchronous to keep doing independent work; the answer is delivered once, including when it arrives before this turn ends. Otherwise end your turn after asking.",
-            json!({"question":text,"options":strings,"to":{"type":"string","enum":["person","parent"]},"asynchronous":flag}),
+            json!({
+                "question": text,
+                "options": strings,
+                "to": {
+                    "type": "string",
+                    "enum": ["person","parent"]
+                },
+                "asynchronous": flag
+            }),
             &["question"],
         ),
         tool(
@@ -82,7 +121,40 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
         tool(
             "delegate_task",
             "Start a child Chat in this folder with an independent assignment. The child receives only the assignment. Keep the task ID for status or cancellation.",
-            json!({"task":text,"target":{"type":"object","properties":{"providerInstanceId":text,"driverKind":text,"model":text},"additionalProperties":false},"title":text,"role":{"enum":["implementation","research","review","design","test","general"]},"mode":{"enum":["async","wait"]},"timeoutMs":number(45000),"clientRequestId":text,"runtimeMode":{"enum":["inherit","full-access"]},"interactionMode":{"enum":["inherit","default"]}}),
+            json!({
+                "task": text,
+                "target": {
+                    "type": "object",
+                    "properties": {
+                        "providerInstanceId": text,
+                        "driverKind": text,
+                        "model": text
+                    },
+                    "additionalProperties": false
+                },
+                "title": text,
+                "role": {
+                    "enum": [
+                        "implementation",
+                        "research",
+                        "review",
+                        "design",
+                        "test",
+                        "general"
+                    ]
+                },
+                "mode": {
+                    "enum": ["async","wait"]
+                },
+                "timeoutMs": number(45000),
+                "clientRequestId": text,
+                "runtimeMode": {
+                    "enum": ["inherit","full-access"]
+                },
+                "interactionMode": {
+                    "enum": ["inherit","default"]
+                }
+            }),
             &["task"],
         ),
         tool(
@@ -100,7 +172,22 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
         tool(
             "amplefile_engine_thread_read",
             "Read this Chat or a directly delegated local Chat, with bounded pages of messages or tool activity.",
-            json!({"threadId":text,"view":{"enum":["messages","activity"]},"itemId":text,"textOffset":number(u32::MAX as u64),"afterPosition":{"type":"integer","minimum":-1},"beforePosition":number(u32::MAX as u64),"limit":number(100),"runLimit":number(50),"maxCharsPerItem":number(20000)}),
+            json!({
+                "threadId": text,
+                "view": {
+                    "enum": ["messages","activity"]
+                },
+                "itemId": text,
+                "textOffset": number(u32::MAX as u64),
+                "afterPosition": {
+                    "type": "integer",
+                    "minimum": -1
+                },
+                "beforePosition": number(u32::MAX as u64),
+                "limit": number(100),
+                "runLimit": number(50),
+                "maxCharsPerItem": number(20000)
+            }),
             &["threadId"],
         ),
         tool(
@@ -124,7 +211,16 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
         tool(
             "amplefile_engine_pending_request",
             "List or read eligible live questions. Answer only a directly delegated child's question.",
-            json!({"action":{"enum":["list","read","respond"]},"threadId":text,"requestId":text,"answers":{"type":"object"}}),
+            json!({
+                "action": {
+                    "enum": ["list","read","respond"]
+                },
+                "threadId": text,
+                "requestId": text,
+                "answers": {
+                    "type": "object"
+                }
+            }),
             &["action"],
         ),
         tool(

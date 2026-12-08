@@ -207,7 +207,20 @@ fn main() -> io::Result<()> {
                 .lines()
                 .map(str::to_owned)
                 .collect::<Vec<_>>();
-            let result = json!({"scenario":"native-harness-protocols","platform":env::consts::OS,"architecture":env::consts::ARCH,"measuredAt":chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).to_rfc3339(),"passed":true,"source":"crates/amplefile-engine/examples/vendor_loopback.rs","sourceSha256":format!("{:x}",Sha256::digest(include_bytes!("vendor_loopback.rs"))),"binarySha256":hashes,"realCloudModel":false,"isolation":"empty home, cleared credential environment, separate PID, mount and network namespaces, loopback-only scripted HTTP provider","observations":results,"reproduce":"cargo run --offline -p amplefile-engine --example vendor_loopback -- --product-bin <native-cli-and-host-directory> --copilot <copilot-executable> --antigravity <agy-executable> --receipt <output.json>"});
+            let result = json!({
+                "scenario": "native-harness-protocols",
+                "platform": env::consts::OS,
+                "architecture": env::consts::ARCH,
+                "measuredAt": chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).to_rfc3339(),
+                "passed": true,
+                "source": "crates/amplefile-engine/examples/vendor_loopback.rs",
+                "sourceSha256": format!("{:x}",Sha256::digest(include_bytes!("vendor_loopback.rs"))),
+                "binarySha256": hashes,
+                "realCloudModel": false,
+                "isolation": "empty home, cleared credential environment, separate PID, mount and network namespaces, loopback-only scripted HTTP provider",
+                "observations": results,
+                "reproduce": "cargo run --offline -p amplefile-engine --example vendor_loopback -- --product-bin <native-cli-and-host-directory> --copilot <copilot-executable> --antigravity <agy-executable> --receipt <output.json>"
+            });
             let mut f = tempfile::NamedTempFile::new_in(
                 path.parent()
                     .filter(|p| !p.as_os_str().is_empty())
@@ -334,7 +347,19 @@ fn serve(mut stream: TcpStream, count: &AtomicUsize) -> io::Result<()> {
         ("application/json", json!({"input_tokens":16}).to_string())
     } else if path.starts_with("/v1/messages") {
         count.fetch_add(1, Ordering::Relaxed);
-        let message = json!({"id":"msg_fixture","type":"message","role":"assistant","model":model,"content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":16,"output_tokens":0}});
+        let message = json!({
+            "id": "msg_fixture",
+            "type": "message",
+            "role": "assistant",
+            "model": model,
+            "content": [],
+            "stop_reason": null,
+            "stop_sequence": null,
+            "usage": {
+                "input_tokens": 16,
+                "output_tokens": 0
+            }
+        });
         if asks_for_tool
             && tool_result.is_none()
             && let Some(name) = mcp_tool
@@ -348,9 +373,25 @@ fn serve(mut stream: TcpStream, count: &AtomicUsize) -> io::Result<()> {
                         vec![
                             json!({"type":"message_start","message":message}),
                             json!({"type":"content_block_start","index":0,"content_block":tool}),
-                            json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}),
+                            json!({
+                                "type": "content_block_delta",
+                                "index": 0,
+                                "delta": {
+                                    "type": "input_json_delta",
+                                    "partial_json": "{}"
+                                }
+                            }),
                             json!({"type":"content_block_stop","index":0}),
-                            json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":4}}),
+                            json!({
+                                "type": "message_delta",
+                                "delta": {
+                                    "stop_reason": "tool_use",
+                                    "stop_sequence": null
+                                },
+                                "usage": {
+                                    "output_tokens": 4
+                                }
+                            }),
                             json!({"type":"message_stop"}),
                         ],
                         "type",
@@ -371,7 +412,16 @@ fn serve(mut stream: TcpStream, count: &AtomicUsize) -> io::Result<()> {
                         json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
                         json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":answer}}),
                         json!({"type":"content_block_stop","index":0}),
-                        json!({"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}),
+                        json!({
+                            "type": "message_delta",
+                            "delta": {
+                                "stop_reason": "end_turn",
+                                "stop_sequence": null
+                            },
+                            "usage": {
+                                "output_tokens": 4
+                            }
+                        }),
                         json!({"type":"message_stop"}),
                     ],
                     "type",
@@ -385,15 +435,62 @@ fn serve(mut stream: TcpStream, count: &AtomicUsize) -> io::Result<()> {
         }
     } else if path.starts_with("/v1/responses") {
         count.fetch_add(1, Ordering::Relaxed);
-        let item = json!({"id":"msg_fixture","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":answer,"annotations":[]}]});
-        let resp = json!({"id":"resp_fixture","object":"response","created_at":1000000,"model":model,"status":"completed","output":[item],"usage":{"input_tokens":16,"output_tokens":4,"total_tokens":20}});
+        let item = json!({
+            "id": "msg_fixture",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+                {
+                    "type": "output_text",
+                    "text": answer,
+                    "annotations": []
+                }
+            ]
+        });
+        let resp = json!({
+            "id": "resp_fixture",
+            "object": "response",
+            "created_at": 1000000,
+            "model": model,
+            "status": "completed",
+            "output": [item],
+            "usage": {
+                "input_tokens": 16,
+                "output_tokens": 4,
+                "total_tokens": 20
+            }
+        });
         (
             "text/event-stream",
             sse(
                 vec![
-                    json!({"type":"response.created","response":{"id":"resp_fixture","object":"response","status":"in_progress","output":[]}}),
-                    json!({"type":"response.output_item.added","output_index":0,"item":{"id":"msg_fixture","type":"message","role":"assistant","content":[]}}),
-                    json!({"type":"response.output_text.delta","item_id":"msg_fixture","output_index":0,"content_index":0,"delta":answer}),
+                    json!({
+                        "type": "response.created",
+                        "response": {
+                            "id": "resp_fixture",
+                            "object": "response",
+                            "status": "in_progress",
+                            "output": []
+                        }
+                    }),
+                    json!({
+                        "type": "response.output_item.added",
+                        "output_index": 0,
+                        "item": {
+                            "id": "msg_fixture",
+                            "type": "message",
+                            "role": "assistant",
+                            "content": []
+                        }
+                    }),
+                    json!({
+                        "type": "response.output_text.delta",
+                        "item_id": "msg_fixture",
+                        "output_index": 0,
+                        "content_index": 0,
+                        "delta": answer
+                    }),
                     json!({"type":"response.output_item.done","output_index":0,"item":item}),
                     json!({"type":"response.completed","response":resp}),
                 ],
@@ -673,7 +770,10 @@ fn run() -> io::Result<()> {
                             }
                             first_cost = Some(cost);
                         }
-                        let record = engine.request(r.request_id.as_deref().unwrap())?;
+                        let record =
+                            engine.request(r.request_id.as_deref().ok_or_else(|| {
+                                io::Error::other("Missing request id for the settled turn.")
+                            })?)?;
                         if record["record"]["usage"]["inputTokens"] != usage.input_tokens {
                             return Err(io::Error::other("Request and turn usage disagree."));
                         }

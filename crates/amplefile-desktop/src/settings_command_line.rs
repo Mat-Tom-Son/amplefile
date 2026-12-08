@@ -51,6 +51,8 @@ impl Settings {
                 .child(terminal)
                 .child(note(if packaged.is_some() {
                     format!("Linux packages add {command} to Terminal automatically. AppImage users can use the bundled command; Worker shells already have it on PATH.")
+                } else if installed {
+                    "Open a new Terminal window to use it.".into()
                 } else {
                     path.to_owned()
                 })),
@@ -143,11 +145,19 @@ impl Settings {
                     ),
             )
             .child(note(
-                "Copy the Skill into the agent’s skills folder or instructions.",
+                "Copy the skill into the agent’s skills folder or instructions.",
             ));
         panel = panel.child(agents);
         if self.show_outside_skill {
-            panel = panel.child(div().p_2().child(skill_text.to_owned()));
+            panel = panel.child(
+                crate::semantics::Description::new(
+                    "outside-skill-text",
+                    accesskit::Role::Document,
+                    "The skill file",
+                )
+                .properties(|node| node.set_description(skill_text.to_owned()))
+                .wrap(div().p_2().child(skill_text.to_owned())),
+            );
         }
         panel
     }

@@ -3,7 +3,9 @@
 use super::{ENTRY, Handler, setting};
 use std::{ffi::OsString, io, path::Path};
 
-fn words(value: &str) -> io::Result<Vec<(Vec<(char, bool)>, bool)>> {
+type ExecWord = (Vec<(char, bool)>, bool);
+
+fn words(value: &str) -> io::Result<Vec<ExecWord>> {
     let mut unescaped = String::new();
     let mut raw = value.chars().peekable();
     while let Some(ch) = raw.next() {

@@ -167,6 +167,11 @@ pub(crate) fn device(st: &rustix::fs::Stat) -> u64 {
         st.st_dev
     }
 }
+pub(crate) fn directory_identity(dir: &OwnedFd) -> io::Result<(u64, u64)> {
+    let stat = fs::fstat(dir)?;
+    Ok((device(&stat), stat.st_ino))
+}
+
 pub(crate) fn same_mount(parent: impl AsFd, child: impl AsFd) -> io::Result<bool> {
     #[cfg(target_os = "linux")]
     {

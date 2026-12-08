@@ -194,10 +194,7 @@ impl Engine {
             let active = state
                 .active
                 .get_mut(&task)
-                .filter(|turn| {
-                    !turn.asking
-                        && !turn.cancelled.load(Ordering::Acquire)
-                })
+                .filter(|turn| !turn.asking && !turn.cancelled.load(Ordering::Acquire))
                 .ok_or_else(wrong_turn)?;
             match active.tool_calls.0.entry(id) {
                 Entry::Occupied(existing) => {

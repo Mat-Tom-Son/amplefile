@@ -23,13 +23,23 @@ session and ImageMagick's `import` command for the caret check. Give it a
 GPUI build and the Engine next to that build. It creates
 its Home, XDG directories, Connected Folder, and portal frontend under
 `target/`. X11 supplies initial window focus. The checks discover controls
-by AT-SPI role and name and invoke their AT-SPI actions. The chooser walk
+by AT-SPI role and name and invoke their AT-SPI actions. The drive walk
+uses bubblewrap to supply a private removable-volume fixture. The chooser walk
 sends requests to the actual XDG backend and checks the returned URIs and
-choices. The dialog walk uses a disposable Trash and cancels both
-permanent-deletion confirmations.
+choices. The window walk opens a file from a saved Worker's reply through
+AT-SPI and checks the path passed to the desktop opener. The dialog walk
+uses a disposable Trash and cancels both permanent-deletion confirmations.
+It also compares, restores and undoes a saved file version through the
+Version History dialog.
+
+The drive walk also starts a held Worker turn on the mounted volume. The
+Engine refuses Eject while the Worker runs, and Eject succeeds after the
+turn ends. The window walk checks the polite announcement from removing
+a sidebar entry during Search. The dialog walk checks the assertive
+announcement when the Trash changes after Empty Trash is reviewed.
 
 ```sh
-cargo build -p amplefile-desktop -p amplefile-host --bin amplefile-desktop --bin amplefile-engine --locked --offline -j 3
+cargo build --locked --offline -j 3 --bins -p amplefile-desktop -p amplefile-cli -p amplefile-host
 export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
 benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop
 ```
@@ -37,17 +47,22 @@ benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop
 The runner opens a separate D-Bus and Xvfb session for each journey. It
 retries up to twice in fresh sessions if the initial AT-SPI window tree fails to
 arrive. An optional second argument selects one journey from `window`,
-`dialogs`, `chooser`, or `chooser-keys`. The chooser walk checks that Escape in
-either dropdown, an invalid Save name, and Cancel in Replace all leave the
-portal request pending. It also checks that an obsolete row action cannot
-select a different file. The keyboard walk waits for a visible caret blink,
-then clicks at the accessible row bounds to verify that the painted file
-grid still responds.
+`dialogs`, `chooser`, `chooser-keys`, `drives`, or `settings-controls`.
+The Settings walk opens the calling Worker’s AI Models row, then exercises
+Command Line, Recently Deleted, File Manager and Automations. The chooser
+walk checks that Escape in either dropdown, an invalid Save name, and
+Cancel in Replace all leave the portal request pending. It also checks
+that an obsolete row action cannot select a different file. A private
+activation bus verifies a new chooser process starts on the next request
+after idle exit. The keyboard walk waits for a visible caret blink, then
+clicks at the accessible row bounds to verify that the painted file grid
+still responds.
 
 The optional `request-work` journey uses the panel parity fixture at
-1280 × 800. It finds the Work Progress section, reads its checklist and
-result file, and uses AT-SPI to expand delegated work, choose the answer, and
-continue with saved results. Build the CLI alongside the desktop and Engine.
+1280 × 800. It checks the running Chat row and its Actions button,
+reads the Work Progress checklist and result file, and uses AT-SPI
+to expand delegated work, choose the answer, and continue with saved
+results. Build the CLI alongside the desktop and Engine.
 
 ```sh
 benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop request-work

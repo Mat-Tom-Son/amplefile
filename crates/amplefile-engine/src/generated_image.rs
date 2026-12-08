@@ -424,8 +424,14 @@ pub(super) fn describe_result(result: &serde_json::Value) -> String {
     let where_ = if let Some(path) = result["path"].as_str() {
         format!("Saved it to {path} in this folder.")
     } else {
-        let add = if shown { "; the person can add it from the Chat" } else { "" };
-        format!("It is not in this folder{add}. Its file is {file} (use that path with appearance apply --banner-image).")
+        let add = if shown {
+            "; the person can add it from the Chat"
+        } else {
+            ""
+        };
+        format!(
+            "It is not in this folder{add}. Its file is {file} (use that path with appearance apply --banner-image)."
+        )
     };
     let unused = if result["referencesUnused"] == true {
         format!(" {model} takes no reference pictures, so it worked from the description alone.")
@@ -474,7 +480,10 @@ impl crate::Engine {
         if prompt.is_empty() {
             return Err(invalid("Describe the image to make."));
         }
-        let requested = args["path"].as_str().map(str::trim).filter(|path| !path.is_empty())
+        let requested = args["path"]
+            .as_str()
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
             .map(|path| path.replace('\\', "/"));
         let requested = requested.as_deref();
         if let Some(path) = requested {
@@ -509,7 +518,12 @@ impl crate::Engine {
                 let path = Path::new(path);
                 let replace_named_image = image_extension(path).is_some();
                 if let Some(folder) = folder {
-                    amplefile_core::ImagePublication::prepare(base, folder, path, replace_named_image)
+                    amplefile_core::ImagePublication::prepare(
+                        base,
+                        folder,
+                        path,
+                        replace_named_image,
+                    )
                 } else {
                     amplefile_core::ImagePublication::prepare_agent(base, path, replace_named_image)
                 }
@@ -727,7 +741,16 @@ impl crate::Engine {
                 duration_ms: None,
             })
         })?;
-        let mut result = json!({"imageId":image.id,"file":file,"name":image.name,"path":image.path,"mimeType":image.mime_type,"width":image.width,"height":image.height,"model":model_info});
+        let mut result = json!({
+            "imageId": image.id,
+            "file": file,
+            "name": image.name,
+            "path": image.path,
+            "mimeType": image.mime_type,
+            "width": image.width,
+            "height": image.height,
+            "model": model_info
+        });
         if direct && !references.is_empty() {
             result["referencesUnused"] = json!(true);
         }
@@ -735,9 +758,15 @@ impl crate::Engine {
     }
 
     #[cfg(target_os = "linux")]
-    fn picture_cancellation(&self, task: Uuid) -> io::Result<std::sync::Arc<std::sync::atomic::AtomicBool>> {
-        crate::lock(&self.inner.state).active.get(&task)
-            .map(|turn| turn.cancelled.clone()).ok_or_else(crate::requests::missing)
+    fn picture_cancellation(
+        &self,
+        task: Uuid,
+    ) -> io::Result<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        crate::lock(&self.inner.state)
+            .active
+            .get(&task)
+            .map(|turn| turn.cancelled.clone())
+            .ok_or_else(crate::requests::missing)
     }
 }
 
@@ -748,7 +777,10 @@ pub(super) fn activity_id(id: Uuid) -> String {
 #[cfg(target_os = "linux")]
 fn picture_ready(cancelled: &std::sync::atomic::AtomicBool) -> io::Result<()> {
     if cancelled.load(std::sync::atomic::Ordering::Acquire) {
-        return Err(io::Error::new(io::ErrorKind::Interrupted, "The turn was stopped."));
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "The turn was stopped.",
+        ));
     }
     Ok(())
 }

@@ -161,6 +161,7 @@ impl FileManager {
                                 .compact()
                                 .label("×")
                                 .tooltip(format!("Remove {name}"))
+                                .accessible_as(accesskit::Role::Button, format!("Remove {name}"))
                                 .on_click(cx.listener(move |v, _, _, cx| {
                                     v.remove_info_reference(&target, cx)
                                 })),
@@ -174,9 +175,11 @@ impl FileManager {
                         .gap(px(5.))
                         .child(chip)
                         .when(count > 1, |v| {
-                            v.child(
+                            v.child(crate::semantics::text(
+                                "additional-references",
+                                format!("+{}", count - 1),
                                 crate::views::caption(format!("+{}", count - 1)).flex_shrink_0(),
-                            )
+                            ))
                         }),
                 );
             }

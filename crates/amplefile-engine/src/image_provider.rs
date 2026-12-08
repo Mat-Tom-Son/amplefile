@@ -80,7 +80,12 @@ impl Engine {
         let mut providers = Vec::new();
         let mut models = Vec::new();
         if codex {
-            models.push(json!({"provider":"codex","providerName":"Codex","id":"codex","name":"Codex · ChatGPT sign-in"}));
+            models.push(json!({
+                "provider": "codex",
+                "providerName": "Codex",
+                "id": "codex",
+                "name": "Codex · ChatGPT sign-in"
+            }));
         }
         for provider in ["google", "openai"] {
             let revision = image_keyring::revision(state, provider)?;
@@ -115,9 +120,13 @@ impl Engine {
         ]
         .iter()
         .find_map(|id| models.iter().find(|m| m["id"] == *id));
-        Ok(
-            json!({"providers":providers,"models":models,"selected":preference,"selectedAvailable":available,"automatic":auto}),
-        )
+        Ok(json!({
+            "providers": providers,
+            "models": models,
+            "selected": preference,
+            "selectedAvailable": available,
+            "automatic": auto
+        }))
     }
     pub fn set_image_model(&self, model: Option<ImageModelChoice>) -> io::Result<()> {
         if let Some(choice) = model.as_ref()
@@ -343,7 +352,20 @@ async fn generate_http(
         };
         (
             req.header("x-goog-api-key", key),
-            json!({"model":model,"input":[{"type":"text","text":prompt}],"response_format":{"type":"image","mime_type":"image/png","aspect_ratio":ratio}}),
+            json!({
+                "model": model,
+                "input": [
+                    {
+                        "type": "text",
+                        "text": prompt
+                    }
+                ],
+                "response_format": {
+                    "type": "image",
+                    "mime_type": "image/png",
+                    "aspect_ratio": ratio
+                }
+            }),
         )
     };
     let mut response = request

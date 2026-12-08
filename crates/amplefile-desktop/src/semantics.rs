@@ -199,10 +199,6 @@ impl Frame {
         FRAMES.with(|state| state.borrow_mut().remove(&w.window_handle().window_id()))
     }
 
-    pub(crate) fn has_modal(&self) -> bool {
-        self.modal.is_some()
-    }
-
     pub(crate) fn merge(
         mut self,
         mut update: TreeUpdate,
@@ -231,16 +227,8 @@ impl Frame {
             if let Some((_, root)) = update.nodes.first_mut() {
                 root.set_children(Vec::new());
             }
-        } else {
-            // Legacy modal projections provide the entire window tree. Component
-            // descriptions from the occluded window have no place in that tree.
-            if update.nodes.iter().any(|(_, node)| node.is_modal()) {
-                actions.clear();
-                return update;
-            }
-            if let Some(focus) = self.focus {
-                update.focus = focus;
-            }
+        } else if let Some(focus) = self.focus {
+            update.focus = focus;
         }
         let available: Option<HashSet<_>> = self
             .nodes
@@ -332,30 +320,29 @@ mod tests {
     #[test]
     fn merge_keeps_only_the_front_modal_tree_and_actions() {
         const BACKGROUND: NodeId = NodeId(20);
-        const LEGACY: NodeId = NodeId(21);
+        const BASE_CONTROL: NodeId = NodeId(21);
         const MODAL: NodeId = NodeId(22);
         const INNER: NodeId = NodeId(23);
         const CONFIRM: NodeId = NodeId(24);
 
-        for (legacy, top, focused, expected) in [
+        for (base_control, top, focused, expected) in [
             (false, None, BACKGROUND, vec![BACKGROUND]),
-            (true, None, LEGACY, vec![LEGACY]),
+            (true, None, BACKGROUND, vec![BASE_CONTROL, BACKGROUND]),
             (false, Some(MODAL), MODAL, vec![MODAL, BACKGROUND]),
             (true, Some(INNER), CONFIRM, vec![INNER, CONFIRM]),
             (false, Some(INNER), CONFIRM, vec![INNER, CONFIRM]),
         ] {
             let mut root = Node::new(Role::Window);
             let mut projected = vec![];
-            if legacy {
-                let mut dialog = Node::new(Role::Dialog);
-                dialog.set_modal();
-                root.push_child(LEGACY);
-                projected.push((LEGACY, dialog));
+            if base_control {
+                let control = Node::new(Role::Button);
+                root.push_child(BASE_CONTROL);
+                projected.push((BASE_CONTROL, control));
             }
             projected.push((ROOT, root));
             let update = TreeUpdate {
                 nodes: projected,
-                focus: if legacy { LEGACY } else { ROOT },
+                focus: if base_control { BASE_CONTROL } else { ROOT },
                 tree: Some(TreeInfo::new(ROOT)),
                 tree_id: TreeId::ROOT,
             };
@@ -391,8 +378,13 @@ mod tests {
             let mut actions = frame.actions.clone();
             let merged = frame.merge(update, &mut actions);
             let root = merged.nodes.iter().find(|(id, _)| *id == ROOT).unwrap();
-            assert_eq!(root.1.children(), &expected[..1], "{legacy} {top:?}");
-            assert_eq!(merged.focus, focused, "{legacy} {top:?}");
+            let direct = if top.is_some() {
+                &expected[..1]
+            } else {
+                &expected
+            };
+            assert_eq!(root.1.children(), direct, "{base_control} {top:?}");
+            assert_eq!(merged.focus, focused, "{base_control} {top:?}");
             assert_eq!(merged.nodes.len(), 1 + expected.len());
             for id in [BACKGROUND, CONFIRM] {
                 assert_eq!(actions.contains_key(&id), expected.contains(&id));
@@ -566,15 +558,6 @@ impl Surface {
     }
 }
 
-type IsFocused = dyn Fn(&Window, &App) -> bool;
-
-#[derive(Clone)]
-pub(crate) struct MenuGroup {
-    pub id: NodeId,
-    pub label: String,
-    pub focused: Rc<IsFocused>,
-}
-
 pub(crate) struct Description {
     id: ElementId,
     node_id: Option<NodeId>,
@@ -583,7 +566,7 @@ pub(crate) struct Description {
     callback: Option<Callback>,
     modal: bool,
     parent: Option<NodeId>,
-    menu: Option<(MenuGroup, bool)>,
+    overlay: bool,
     geometry: Option<Rc<dyn Fn() -> Option<Bounds<Pixels>>>>,
 }
 
@@ -599,7 +582,7 @@ impl Description {
             callback: None,
             modal: false,
             parent: None,
-            menu: None,
+            overlay: false,
             geometry: None,
         }
     }
@@ -653,9 +636,13 @@ impl Description {
         self
     }
 
-    pub(crate) fn in_menu(mut self, group: MenuGroup, first: bool) -> Self {
-        self.parent = Some(group.id);
-        self.menu = Some((group, first));
+    pub(crate) fn with_parent(mut self, parent: NodeId) -> Self {
+        self.parent = Some(parent);
+        self
+    }
+
+    pub(crate) fn overlay(mut self) -> Self {
+        self.overlay = true;
         self
     }
 
@@ -832,24 +819,14 @@ impl Element for SemanticElement {
                 .node_id
                 .unwrap_or_else(|| accessibility::id(("component", id)));
             let parent = frame.parent.replace(key);
-            if let Some((group, first)) = &desc.menu {
-                if !frame.children.contains_key(&group.id) {
-                    let mut menu = Node::new(Role::Menu);
-                    menu.set_label(group.label.clone());
-                    frame.nodes.push((group.id, menu));
-                    frame
-                        .children
-                        .entry(frame.modal.unwrap_or(ROOT))
-                        .or_default()
-                        .push(group.id);
-                }
-                if *first && (group.focused)(w, cx) {
-                    frame.focus = Some(key);
-                }
-            }
+            let owner = if desc.overlay {
+                frame.modal
+            } else {
+                desc.parent.or(parent)
+            };
             frame
                 .children
-                .entry(desc.parent.or(parent).unwrap_or(ROOT))
+                .entry(owner.unwrap_or(ROOT))
                 .or_default()
                 .push(key);
             if desc.modal {
@@ -922,6 +899,27 @@ impl Element for SemanticElement {
             });
         }
     }
+}
+
+/// Attach painted children to an existing surface node.
+pub(crate) fn children_of(parent: NodeId, element: impl IntoElement) -> WindowElement {
+    WindowElement::new(element, move |element, w, cx| {
+        let window = w.window_handle().window_id();
+        let previous = FRAMES.with(|frames| {
+            frames
+                .borrow_mut()
+                .get_mut(&window)
+                .map(|frame| frame.parent.replace(parent))
+        });
+        element.paint(w, cx);
+        if let Some(previous) = previous {
+            FRAMES.with(|frames| {
+                if let Some(frame) = frames.borrow_mut().get_mut(&window) {
+                    frame.parent = previous;
+                }
+            });
+        }
+    })
 }
 
 type Paint = dyn Fn(&mut AnyElement, &mut Window, &mut App);

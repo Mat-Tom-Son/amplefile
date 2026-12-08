@@ -1,13 +1,13 @@
 //! On-demand deterministic overview. Headlines contain product labels and
 //! public Chat titles. Prompt text, job output and question bodies stay in the
 //! records named by the item's references.
-use crate::{Engine, TurnStatus, invalid, jobs::stamp, lock, now, store};
+use crate::{Engine, TurnStatus, invalid, lock, now, stamp, store};
 use amplefile_core::Registry;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     fs::File,
-    io::{self, BufRead, BufReader},
+    io,
     path::Path,
 };
 
@@ -18,15 +18,8 @@ fn field<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 fn journal(path: &Path, mut f: impl FnMut(Value)) -> io::Result<()> {
-    let file = match File::open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    for row in BufReader::new(file).lines() {
-        if let Ok(v) = serde_json::from_str(&row?) {
-            f(v);
-        }
+    for row in crate::journal::open_rows(path)? {
+        f(row?);
     }
     Ok(())
 }
@@ -437,11 +430,41 @@ impl Engine {
         }
         for base in ["cli/receipts", "native-host"] {
             for file in ["act.1.jsonl", "act.jsonl"] {
-                if journal(&root.join(base).join(file),|v|{
-                if !matches!(v["outcome"].as_str(),Some("ok"|"error")){return;}
-                let command=field(&v,"command");let msg=if v["outcome"]=="ok"{format!("Performed {command}{}",if v["checkpointId"].is_string(){" — restore point saved"}else{""})}else{format!("{command} failed")};
-                changes.push(make(format!("act-receipts:{}",field(&v,"requestId")),field(&v,"at"),"act-performed",&msg,v["connectedFolderId"].as_str(),json!({"requestId":v["requestId"],"taskId":v["taskId"],"checkpointId":v["checkpointId"],"conversationId":v["conversationId"]})));
-            }).is_err(){unavailable.insert("act-receipts");}
+                if journal(&root.join(base).join(file), |v| {
+                    if !matches!(v["outcome"].as_str(), Some("ok" | "error")) {
+                        return;
+                    }
+                    let command = field(&v, "command");
+                    let msg = if v["outcome"] == "ok" {
+                        format!(
+                            "Performed {command}{}",
+                            if v["checkpointId"].is_string() {
+                                " — restore point saved"
+                            } else {
+                                ""
+                            }
+                        )
+                    } else {
+                        format!("{command} failed")
+                    };
+                    changes.push(make(
+                        format!("act-receipts:{}", field(&v, "requestId")),
+                        field(&v, "at"),
+                        "act-performed",
+                        &msg,
+                        v["connectedFolderId"].as_str(),
+                        json!({
+                            "requestId": v["requestId"],
+                            "taskId": v["taskId"],
+                            "checkpointId": v["checkpointId"],
+                            "conversationId": v["conversationId"]
+                        }),
+                    ));
+                })
+                .is_err()
+                {
+                    unavailable.insert("act-receipts");
+                }
             }
         }
         let mut runs = BTreeMap::new();
@@ -523,8 +546,21 @@ impl Engine {
                 seen[s] = json!(c);
             }
         }
-        Ok(
-            json!({"kind":"amplefile.overview.experimental","version":0,"composedAt":at,"cursor":cursor,"running":running,"needsYou":needs,"changes":changes,"seen":seen,"truncated":{"running":rt,"needsYou":nt,"changes":ct||overflow},"unavailable":unavailable}),
-        )
+        Ok(json!({
+            "kind": "amplefile.overview.experimental",
+            "version": 0,
+            "composedAt": at,
+            "cursor": cursor,
+            "running": running,
+            "needsYou": needs,
+            "changes": changes,
+            "seen": seen,
+            "truncated": {
+                "running": rt,
+                "needsYou": nt,
+                "changes": ct||overflow
+            },
+            "unavailable": unavailable
+        }))
     }
 }

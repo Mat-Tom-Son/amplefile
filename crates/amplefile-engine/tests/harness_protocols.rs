@@ -12,880 +12,24 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "fixtures/protocol_peer.rs"]
+mod protocol_peer;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[path = "fixtures/slow_share.rs"]
 mod slow_share;
+use protocol_peer::{emit, peer};
+#[path = "fixtures/product_tools.rs"]
+mod product_tools;
+use product_tools::product_tools;
+#[path = "fixtures/automation_suite.rs"]
+mod automation_suite;
+use automation_suite::automation_suite;
 
-fn emit(value: Value) {
-    println!("{value}");
-    io::stdout().flush().unwrap();
-}
-fn response(id: &Value, v: Value) {
-    emit(json!({"jsonrpc":"2.0","id":id,"result":v}));
-}
-fn note(method: &str, params: Value) {
-    emit(json!({"method":method,"params":params}));
-}
-fn human(event: Value) -> Value {
-    emit(event);
-    let mut line = String::new();
-    io::stdin().read_line(&mut line).unwrap();
-    serde_json::from_str(&line).unwrap()
-}
 fn background_fixture_gate(name: &str) {
     let deadline = Instant::now() + Duration::from_secs(6);
     while !Path::new(name).is_file() {
         assert!(Instant::now() < deadline, "Missing fixture signal {name}");
         std::thread::sleep(Duration::from_millis(10));
-    }
-}
-fn peer(mode: &str) {
-    let mut session = String::new();
-    let mut held_turn = String::new();
-    let mut experimental = false;
-    let mut claude_mode = String::from("default");
-    let mut standing = String::new();
-    loop {
-        let mut line = String::new();
-        if io::stdin().read_line(&mut line).unwrap() == 0 {
-            break;
-        }
-        let mut v: Value = serde_json::from_str(&line).unwrap();
-        let p = match mode {
-            "claude" => &v["message"]["content"],
-            "pi" => &v["message"],
-            "codex" => &v["params"]["input"],
-            _ => &v["params"]["prompt"],
-        };
-        let text = p
-            .as_str()
-            .or_else(|| p.get(0)?.get("text")?.as_str())
-            .unwrap_or("")
-            .to_owned();
-        if text.ends_with("verify attachment") {
-            assert!(text.contains("explicit-picture.png"));
-            assert!(text.contains("an explicit note about saffron"));
-            assert!(!text.contains("a private unselected note"));
-            let (data, prefix) = match mode {
-                "claude" => (p[1]["source"]["data"].as_str().unwrap(), "iVBOR"),
-                "codex" => (p[1]["url"].as_str().unwrap(), "data:image/png;base64,iVBOR"),
-                "pi" => (v["images"][0]["data"].as_str().unwrap(), "iVBOR"),
-                _ => (p[1]["data"].as_str().unwrap(), "iVBOR"),
-            };
-            assert!(data.starts_with(prefix));
-            if mode == "claude" {
-                v["message"]["content"] = json!(text.to_owned());
-            }
-        }
-        if text.ends_with("verify Agent references") {
-            assert!(
-                text.contains("explicit-agent-attachment-body")
-                    && text.contains("https://example.test/fixture")
-            );
-        }
-
-        let id = &v["id"];
-        let params = &v["params"];
-        if mode == "claude" && v["request"]["subtype"] == "set_permission_mode" {
-            let mode = &v["request"]["mode"];
-            let args: Vec<_> = env::args().collect();
-            assert!(args.windows(2).any(|w| w == ["--permission-mode", "default"]));
-            if mode == "bypassPermissions" {
-                assert!(args.iter().any(|s| s == "--allow-dangerously-skip-permissions"));
-            }
-            let denied = fs::read_to_string("disabled-claude-modes").unwrap_or_default();
-            let success = !denied.lines().any(|s| Some(s) == mode.as_str());
-            emit(json!({"type":"control_response","response":{"request_id":v["request_id"],"subtype":if success {"success"} else {"error"},"response":{"mode":mode}}}));
-            if success { claude_mode = mode.as_str().unwrap().to_owned(); }
-            continue;
-        }
-        if mode == "claude" && v["type"] == "control_request" {
-            emit(
-                json!({"type":"control_response","response":{"request_id":"models","subtype":"success","response":{"models":[{"resolvedModel":"claude-test","value":"sonnet","displayName":"Claude test","supportedEffortLevels":["low","high"]}]}}}),
-            );
-            continue;
-        }
-        if mode == "pi" && v["type"] == "get_state" {
-            emit(json!({"type":"response","id":"probe","success":true,"data":{"model":{"provider":"fixture","id":"small"},"thinkingLevel":"medium"}}));
-            continue;
-        }
-        if mode == "pi" && v["type"] == "get_available_models" {
-            emit(
-                json!({"type":"response","id":"models","success":true,"data":{"models":[{"provider":"fixture","id":"small","name":"Small","reasoning":true,"thinkingLevelMap":{"minimal":null,"xhigh":"high"}}]}}),
-            );
-            continue;
-        }
-        if mode == "claude"
-            && v["type"] == "user"
-            && v["message"]["content"]
-                .as_str()
-                .is_some_and(|s| s.starts_with("/compact"))
-        {
-            emit(json!({"type":"system","subtype":"compact_boundary"}));
-            emit(json!({"type":"result","subtype":"success","is_error":false}));
-            continue;
-        }
-        if mode == "pi" && v["type"] == "compact" {
-            emit(
-                json!({"type":"response","id":id,"command":"compact","success":true,"data":{"summary":"shorter context"}}),
-            );
-            continue;
-        }
-        if mode == "claude" && v["type"] == "user" {
-            let prompt = v["message"]["content"].as_str().unwrap_or_default();
-            if prompt.ends_with("record work activity") {
-                emit(
-                    json!({"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"thinking","thinking":""}}}),
-                );
-                emit(
-                    json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Check the source."}}}),
-                );
-                emit(json!({"type":"stream_event","event":{"type":"content_block_stop"}}));
-                emit(json!({"type":"assistant","message":{"content":[
-                    {"type":"tool_use","id":"read","name":"Read","input":{"file_path":"notes.md"}},
-                    {"type":"tool_use","id":"write","name":"Write","input":{"file_path":"report.md"}}
-                ]}}));
-                emit(json!({"type":"user","message":{"content":[
-                    {"type":"tool_result","tool_use_id":"read","content":"notes"},
-                    {"type":"tool_result","tool_use_id":"write","content":"report"}
-                ]}}));
-            }
-            if prompt.ends_with("verify native background wait") {
-                emit(json!({"type":"system","subtype":"init","session_id":"background-claude"}));
-                emit(
-                    json!({"type":"system","subtype":"task_started","session_id":"background-claude",
-                    "task_id":"fixture-child","task_type":"local_agent"}),
-                );
-                emit(
-                    json!({"type":"system","subtype":"task_started","session_id":"background-claude",
-                    "task_id":"fixture-shell","task_type":"local_bash","is_backgrounded":true}),
-                );
-                emit(
-                    json!({"type":"stream_event","event":{"type":"content_block_delta",
-                    "delta":{"type":"text_delta","text":"Background work started"}}}),
-                );
-                background_fixture_gate("return-from-prompt");
-                emit(json!({"type":"result","subtype":"success","is_error":false,
-                    "result":"The prompt returned","session_id":"background-claude"}));
-                background_fixture_gate("finish-background");
-                emit(json!({"type":"system","subtype":"task_notification","session_id":"background-claude",
-                    "task_id":"fixture-shell","status":"completed"}));
-                return;
-            }
-            if let Some(expected) = prompt.rsplit("\n\n").next().unwrap_or(prompt).strip_prefix("expect-mode ") {
-                assert_eq!(claude_mode, expected);
-            }
-            if prompt.contains("expect-mode ") {
-                fs::write("runtime-negotiated", []).unwrap();
-                background_fixture_gate("runtime-inspected");
-                let reply = human(
-                    json!({"type":"control_request","request_id":"claude-permission",
-                    "request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"notes.txt"}}}),
-                );
-                assert_eq!(
-                    reply["response"]["response"],
-                    json!({
-                        "behavior":"deny","message":"Ask the person through AmpleFile’s chat ask verb."
-                    })
-                );
-            }
-            if prompt.ends_with("vendor-expired-grant") || prompt.ends_with("vendor-unavailable") {
-                let result = if prompt.ends_with("vendor-expired-grant") {
-                    "Failed to authenticate: OAuth session expired and could not be refreshed"
-                } else {
-                    "The harness did not finish connecting."
-                };
-                emit(
-                    json!({"type":"result","subtype":"error_during_execution","is_error":true,"result":result}),
-                );
-                return;
-            }
-
-            if v["message"]["content"]
-                .as_str()
-                .is_some_and(|s| s.ends_with("second"))
-            {
-                assert!(
-                    env::args()
-                        .collect::<Vec<_>>()
-                        .windows(2)
-                        .any(|p| p[0] == "--resume" && p[1] == "claude-session")
-                );
-            }
-            if v["message"]["content"]
-                .as_str()
-                .unwrap()
-                .ends_with("interactive")
-            {
-                let answer = human(
-                    json!({"type":"control_request","request_id":"claude-q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which format?","options":[{"label":"Text"}]}]}}}),
-                );
-                assert_eq!(answer["response"]["response"]["behavior"], "allow");
-                assert_eq!(
-                    answer["response"]["response"]["updatedInput"]["answers"]["Which format?"],
-                    "Text"
-                );
-                emit(
-                    json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"action","name":"Read"}]}}),
-                );
-                emit(
-                    json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"action","content":"sample"}]}}),
-                );
-            }
-            emit(json!({"type":"system","subtype":"init","session_id":"claude-session"}));
-            emit(
-                json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hel"}}}),
-            );
-            emit(
-                json!({"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"claude-session","usage":{"input_tokens":3,"cache_read_input_tokens":2,"cache_creation_input_tokens":4,"output_tokens":6},"modelUsage":{"fixture":{"costUSD":0.25,"inputTokens":9,"outputTokens":6}}}),
-            );
-            return;
-        }
-        if mode == "pi" && v["type"] == "steer" {
-            assert_eq!(v["message"], "Use the new instructions");
-            emit(
-                json!({"type":"response","id":id,"command":"steer","success":true,"data":{"disposition":"queued"}}),
-            );
-            emit(
-                json!({"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"followed the steer"}]}]}),
-            );
-            emit(json!({"type":"agent_settled"}));
-            return;
-        }
-        if mode == "pi" && v["type"] == "prompt" {
-            let prompt = v["message"].as_str().unwrap_or_default();
-            if let Some(call) = prompt
-                .rsplit("\n\n")
-                .next()
-                .unwrap_or(prompt)
-                .strip_prefix("picture step fixture ")
-                .and_then(|prompt| prompt.strip_suffix(" wait to steer"))
-            {
-                emit(
-                    json!({"type":"tool_execution_start","toolCallId":"fixture-picture-event",
-                    "toolName":"generate_image","args":{"amplefileCall":call}}),
-                );
-            }
-            if v["message"]
-                .as_str()
-                .is_some_and(|s| s.ends_with("record work activity"))
-            {
-                for (event, delta) in [
-                    ("thinking_start", ""),
-                    ("thinking_delta", "Check the source."),
-                    ("thinking_end", ""),
-                ] {
-                    emit(
-                        json!({"type":"message_update","assistantMessageEvent":{"type":event,"delta":delta}}),
-                    );
-                }
-                for (tool, path) in [("read", "notes.md"), ("write", "report.md")] {
-                    emit(
-                        json!({"type":"tool_execution_start","toolCallId":tool,"toolName":tool,"args":{"path":path}}),
-                    );
-                    emit(
-                        json!({"type":"tool_execution_end","toolCallId":tool,"toolName":tool,"isError":false}),
-                    );
-                }
-            }
-            if v["message"]
-                .as_str()
-                .is_some_and(|s| s.ends_with("wait to steer"))
-            {
-                emit(
-                    json!({"type":"response","command":"prompt","id":"start","success":true,"data":{"disposition":"started"}}),
-                );
-                continue;
-            }
-
-            if v["message"].as_str().unwrap().ends_with("interactive") {
-                let a = human(
-                    json!({"id":"pi-q","type":"extension_ui_request","method":"confirm","title":"Continue?"}),
-                );
-                assert_eq!(a["confirmed"], true);
-                emit(
-                    json!({"type":"tool_execution_start","toolCallId":"action","toolName":"read"}),
-                );
-                emit(
-                    json!({"type":"tool_execution_end","toolCallId":"action","toolName":"read","isError":false}),
-                );
-            }
-            emit(json!({"type":"response","id":"start","success":true}));
-            for _ in 0..2 {
-                emit(
-                    json!({"type":"message_end","message":{"role":"assistant","model":"small","provider":"fixture","usage":{"input":3,"cacheRead":2,"cacheWrite":4,"output":6,"cost":{"total":0.125}}}}),
-                );
-            }
-            emit(
-                json!({"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Hel"}}),
-            );
-            emit(
-                json!({"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"Hello"}]}]}),
-            );
-            emit(json!({"type":"agent_settled"}));
-            return;
-        }
-        if v["method"] == "initialize" && mode == "codex" {
-            experimental = v["params"]["capabilities"]["experimentalApi"] == true;
-        }
-        match v["method"].as_str() {
-            Some("initialize") => response(
-                id,
-                if mode == "codex" {
-                    json!({"userAgent":"test"})
-                } else {
-                    json!({"protocolVersion":1,"agentInfo":{"name":"fixture","version":"1.5.25"},"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true}}})
-                },
-            ),
-            Some("initialized") => {}
-            Some("account/read") => response(
-                id,
-                fs::read("codex-discovery-account.json")
-                    .ok()
-                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                    .unwrap_or_else(|| json!({"account":{"type":"fixture"}})),
-            ),
-            Some("model/list") => response(
-                id,
-                json!({"data":[{"id":"fast","displayName":"Fast","isDefault":true},{"id":"deep","displayName":"Deep","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}],"defaultReasoningEffort":"low"}]}),
-            ),
-            Some("thread/start" | "thread/fork") => {
-                standing = params["developerInstructions"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .into();
-                session = Uuid::new_v4().to_string();
-                response(id, json!({"thread":{"id":session},"model":"fixture"}));
-            }
-            Some("thread/resume") => {
-                standing = params["developerInstructions"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .into();
-                session = params["threadId"].as_str().unwrap().into();
-                response(id, json!({"thread":{"id":session},"model":"fixture"}));
-            }
-            Some("thread/compact/start") => {
-                note(
-                    "item/completed",
-                    json!({"threadId":session,"turnId":"compact","item":{"type":"contextCompaction","id":"boundary"}}),
-                );
-                response(id, json!({}));
-            }
-            Some("turn/steer") => {
-                assert_eq!(held_turn, params["expectedTurnId"].as_str().unwrap());
-                assert_eq!(params["input"][0]["text"], "Use the new instructions");
-                response(id, json!({"turnId":held_turn}));
-                note(
-                    "item/completed",
-                    json!({"threadId":session,"turnId":held_turn,"item":{"type":"agentMessage","id":"a","text":"followed the steer"}}),
-                );
-                note(
-                    "turn/completed",
-                    json!({"threadId":session,"turn":{"id":held_turn,"status":"completed"}}),
-                );
-            }
-            Some("turn/start") => {
-                assert!(experimental, "granular policy requires a negotiated capability");
-                assert_eq!(params["approvalPolicy"], json!({"granular":{
-                    "mcp_elicitations":true,"request_permissions":false,"rules":false,
-                    "sandbox_approval":false,"skill_approval":false
-                }}));
-                assert_eq!(params["sandboxPolicy"], json!({"type":"dangerFullAccess"}));
-                assert_eq!(params["approvalsReviewer"], "user");
-                let turn = Uuid::new_v4().to_string();
-                let input = params["input"][0]["text"].as_str().unwrap();
-                let prompt = input.rsplit("\n\n").next().unwrap();
-                if matches!(
-                    prompt,
-                    "inspect Worker context"
-                        | "inspect Agent context"
-                        | "inspect delegated context"
-                        | "metric continuation"
-                ) {
-                    assert!(
-                        input.starts_with(
-                            "Host environment at the start of this turn (host-owned): local time "
-                        ),
-                        "{input}"
-                    );
-                    let expected: Value =
-                        serde_json::from_slice(&fs::read("context-fixture.json").unwrap()).unwrap();
-                    assert!(standing.contains("## Observing the result of your work"));
-                    assert!(!standing.contains("browser_read"));
-                    assert!(!standing.contains("`amplefile "));
-                    if prompt == "inspect Agent context" {
-                        assert!(standing.starts_with("You are the AmpleFile Agent in AmpleFile"));
-                        for section in [
-                            "See",
-                            "Receipts, not gates",
-                            "Act",
-                            "Long commands",
-                            "Automations",
-                            "Delegate and follow up",
-                            "Attached material",
-                            "Report",
-                            "Inventory",
-                            "Place and organize material",
-                        ] {
-                            assert!(standing.contains(&format!("## {section}")), "{section}");
-                        }
-                        assert!(standing.contains("Settings → Computer Control"));
-                        assert!(input.contains("Current AmpleFile profile snapshot"));
-                        assert!(input.contains(expected["unrelated"].as_str().unwrap()));
-                        assert!(input.contains("rolePurpose"));
-                        assert!(input.contains("parentConnectedFolderId"));
-                    } else {
-                        assert!(
-                            standing
-                                .starts_with("You are this Connected Folder's Worker in AmpleFile")
-                        );
-                        for snippet in [
-                            "## Working with AmpleFile",
-                            "### This turn",
-                            "### Report, ask, answer, hand off",
-                            "### Long commands",
-                            "### Stay inside this Connected Folder",
-                            "### Work in this Connected Folder",
-                            "### Finish",
-                            "new task subfolder named with this turn's task id",
-                            "--append",
-                            "Route by Role",
-                            "Keep your own Role true",
-                            "set-up-connected-folder.md",
-                        ] {
-                            assert!(standing.contains(snippet), "{snippet}");
-                        }
-                        let wire_checkpoint = input
-                            .split_once("History capture before this turn (host-owned):\n")
-                            .unwrap()
-                            .1
-                            .lines()
-                            .next()
-                            .unwrap();
-                        let checkpoint: Value = serde_json::from_str(wire_checkpoint).unwrap();
-                        let summaries = amplefile_core::list_checkpoints(
-                            Path::new(expected["state"].as_str().unwrap()),
-                            &env::current_dir().unwrap(),
-                        )
-                        .unwrap();
-                        let persisted = summaries
-                            .iter()
-                            .find(|row| checkpoint["checkpointId"] == row.checkpoint_id)
-                            .expect("History context references a persisted checkpoint");
-                        assert_eq!(checkpoint["fileCount"], persisted.file_count);
-                        assert_eq!(checkpoint["skippedFileCount"], persisted.skipped_file_count);
-                        assert!(!input.contains(expected["unrelated"].as_str().unwrap()));
-                        if prompt == "inspect Worker context" {
-                            let fixture: Value = serde_json::from_str(include_str!(
-                                "fixtures/linux-0.4.1-turn-context.json"
-                            ))
-                            .unwrap();
-                            let golden = fixture["outputs"]["worker"].as_str().unwrap();
-                            let seed = &fixture["seed"];
-                            let current = input.strip_suffix("\n\ninspect Worker context").unwrap();
-                            let (environment, body) = current.split_once('\n').unwrap();
-                            assert!(environment.starts_with(
-                                "Host environment at the start of this turn (host-owned): local time "
-                            ));
-                            let (_, fields) = body
-                                .split_once("identity (host-owned; use these exact ids):\n")
-                                .unwrap();
-                            let (fields, _) =
-                                fields.split_once("\nPass --connected-folder").unwrap();
-                            let actual: Value = serde_json::from_str(fields).unwrap();
-                            assert_eq!(actual["connectedFolderId"], expected["owner"]);
-                            assert_eq!(actual["taskId"], expected["parent"]);
-                            let expected_checkpoint = golden
-                                .split_once("History capture before this turn (host-owned):\n")
-                                .unwrap()
-                                .1
-                                .lines()
-                                .next()
-                                .unwrap();
-                            let golden_environment = golden.lines().next().unwrap();
-                            let normalized = format!("{golden_environment}\n{body}")
-                                .replace(
-                                    actual["connectedFolderId"].as_str().unwrap(),
-                                    seed["identity"]["connectedFolderId"].as_str().unwrap(),
-                                )
-                                .replace(
-                                    actual["taskId"].as_str().unwrap(),
-                                    seed["identity"]["taskId"].as_str().unwrap(),
-                                )
-                                .replace(
-                                    actual["requestId"].as_str().unwrap(),
-                                    seed["identity"]["requestId"].as_str().unwrap(),
-                                )
-                                .replace(
-                                    expected["nested"].as_str().unwrap(),
-                                    seed["nestedFolders"][0]["connectedFolderId"]
-                                        .as_str()
-                                        .unwrap(),
-                                )
-                                .replace(wire_checkpoint, expected_checkpoint);
-                            if normalized != golden {
-                                fs::write(
-                                    "context-mismatch.txt",
-                                    format!("actual:\n{normalized}\n\nexpected:\n{golden}"),
-                                )
-                                .unwrap();
-                                panic!("Worker context differs from linux-0.4.1.");
-                            }
-                        }
-                        if prompt == "inspect delegated context" {
-                            assert!(input.contains(
-                                "Another request delegated this work. Refer to it as parent-"
-                            ));
-                            assert!(input.contains("Your assignment is the message in this turn."));
-                            assert!(input.contains("report back with chat report"));
-                            assert!(input.contains("chat ask --to parent"));
-                            assert!(!input.contains(expected["parent"].as_str().unwrap()));
-                        }
-                        if prompt == "metric continuation" {
-                            assert!(input.contains(&format!(
-                                "This turn continues question {}",
-                                expected["question"].as_str().unwrap()
-                            )));
-                        }
-                    }
-                }
-                if prompt == "provider refuses credentials" {
-                    response(id, json!({"turn":{"id":turn}}));
-                    note(
-                        "turn/completed",
-                        json!({"threadId":session,"turn":{
-                            "id":turn,"status":"failed","error":{"message":"HTTP 401: private account details",
-                            "codexErrorInfo":"unauthorized"}
-                        }}),
-                    );
-                    continue;
-                }
-                if prompt == "harness session refusal" {
-                    emit(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,
-                        "message":"Session restore failed: 503 database unavailable"}}));
-                    return;
-                }
-                if prompt == "carry history" {
-                    assert!(input.contains("Earlier messages from this Chat"));
-                    assert!(input.contains(r#""role":"assistant""#));
-                    assert!(input.contains("Hello"));
-                }
-                if matches!(prompt, "verify effort" | "verify chat effort") {
-                    assert_eq!(params["effort"], if prompt == "verify chat effort" { "low" } else { "high" });
-                    assert!(env::var_os("AMPLEFILE_CLI_STATE_DIR").is_some());
-                }
-                fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open("harness-calls")
-                    .unwrap()
-                    .write_all(b"call\n")
-                    .unwrap();
-                note(
-                    "item/agentMessage/delta",
-                    json!({"threadId":"foreign","turnId":turn,"itemId":"a","delta":"NEVER"}),
-                );
-                note(
-                    "item/agentMessage/delta",
-                    json!({"threadId":session,"turnId":turn,"itemId":"a","delta":"Hel"}),
-                );
-                response(id, json!({"turn":{"id":turn}}));
-                if prompt == "consent form" {
-                    let payload = json!({"threadId":session,"turnId":turn,"mode":"form","serverName":"Fixture service",
-                        "message":"Allow this action?","requestedSchema":{"type":"object","properties":{
-                           "choice":{"type":"string","enum":["always", "allow_once"]},"persist":{"type":"boolean"}
-                        },"required":["choice","persist"]}});
-                    let answer=human(json!({"id":3001,"method":"mcpServer/elicitation/request","params":payload}));
-                    assert_eq!(answer["result"], json!({"action":"decline"}));
-                    let answer=human(json!({"id":3002,"method":"mcpServer/elicitation/request","params":{
-                        "mode":"url","threadId":session,"turnId":turn,"serverName":"Fixture service","message":"sign in",
-                        "url":"https://example.invalid","elicitationId":"sign-in"
-                    }}));
-                    assert_eq!(answer["result"], json!({"action":"decline"}));
-                    for method in [
-                        "item/commandExecution/requestApproval",
-                        "item/fileChange/requestApproval",
-                    ] {
-                        let answer = human(
-                            json!({"id":3003,"method":method,"params":{"threadId":session,"turnId":turn}}),
-                        );
-                        assert_eq!(answer["result"], json!({"decision":"decline"}));
-                    }
-                }
-                if prompt == "inspect child protocol" {
-                    for (parent, child) in [("foreign", "unrelated"), (session.as_str(), "reader"), ("reader", "reviewer")] {
-                        note("thread/started", json!({"thread":{"id":child,"source":{"subAgent":{"thread_spawn":{"parent_thread_id":parent,"agent_nickname":child}}}}}));
-                        note("item/completed", json!({"threadId":parent,"turnId":turn,"item":{"type":"collabAgentToolCall","id":format!("spawn-{child}"),"tool":"spawnAgent","senderThreadId":parent,"receiverThreadIds":[child],"prompt":"Check tax","model":"fixture","agentsStates":{child:{"status":"running"}}}}));
-                    }
-                    note("turn/started", json!({"threadId":"reviewer","turn":{"id":"child-turn"}}));
-                    let answer = human(json!({"jsonrpc":"2.0","id":701,"method":"item/tool/requestUserInput","params":{"threadId":"reviewer","turnId":"child-turn","itemId":"child-question","questions":[{"id":"format","question":"Which format?","options":[{"label":"Text"}],"isOther":false}],"isBlocking":true}}));
-                    assert_eq!(answer["result"]["answers"]["format"]["answers"], json!(["Text"]));
-                    note("item/completed", json!({"threadId":"reviewer","turnId":"child-turn","item":{"type":"agentMessage","id":"child-reply","text":"Child-only result"}}));
-                    note("turn/completed", json!({"threadId":"reviewer","turn":{"id":"child-turn","status":"completed"}}));
-                    note("item/completed", json!({"threadId":session,"turnId":turn,"item":{"type":"collabAgentToolCall","tool":"wait","senderThreadId":session,"agentsStates":{"reader":{"status":"completed","message":"Reader done"}}}}));
-                }
-                if input.contains("generate-fixture-picture-error") {
-                    note(
-                        "turn/completed",
-                        json!({"threadId":session,"turn":{"id":turn,"status":"failed","error":{"message":"Synthetic image service failure."}}}),
-                    );
-                    continue;
-                }
-                if input.contains("generate-fixture-picture")
-                    || input.ends_with("A calm teal banner, no text\n</description>")
-                {
-                    assert!(input.starts_with("# Make one picture"), "{input}");
-                    assert!(input.contains("Shape: wide, about 21:9 (a banner)."));
-                    assert!(input.contains("Do not draw it with code or commands."));
-                    assert!(input.contains("Do not create, edit, move, or delete any file."));
-                    assert!(input.contains("reply with one sentence saying what it shows."));
-                    use base64::{Engine as _, engine::general_purpose::STANDARD};
-                    let mut bytes = std::io::Cursor::new(Vec::new());
-                    image::RgbImage::from_pixel(2, 3, image::Rgb([5, 14, 29]))
-                        .write_to(
-                            &mut bytes,
-                            if input.contains("fixture-jpeg") {
-                                image::ImageFormat::Jpeg
-                            } else {
-                                image::ImageFormat::Png
-                            },
-                        )
-                        .unwrap();
-                    note(
-                        "item/completed",
-                        json!({"threadId":session,"turnId":turn,"item":{"id":"fixture-picture","type":"imageGeneration","status":"completed","result":STANDARD.encode(bytes.get_ref())}}),
-                    );
-                }
-                if prompt == "interactive" {
-                    let a = human(
-                        json!({"jsonrpc":"2.0","id":999,"method":"item/tool/requestUserInput","params":{"threadId":session,"turnId":turn,"itemId":"q","questions":[{"id":"format","question":"Which format?","options":[{"label":"Text"}],"isOther":false}],"isBlocking":true}}),
-                    );
-                    assert_eq!(a["result"]["answers"]["format"]["answers"], json!(["Text"]));
-                    note(
-                        "item/started",
-                        json!({"threadId":session,"turnId":turn,"item":{"type":"commandExecution","id":"action"}}),
-                    );
-                    note(
-                        "item/completed",
-                        json!({"threadId":session,"turnId":turn,"item":{"type":"commandExecution","id":"action","status":"completed"}}),
-                    );
-                }
-                if prompt.starts_with("finish on signal") || prompt == "fail on signal" {
-                    let deadline = Instant::now() + Duration::from_secs(5);
-                    while !Path::new("finish-turn").exists() {
-                        assert!(Instant::now() < deadline, "Missing release signal");
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
-                }
-                if prompt == "write two files and report one" {
-                    fs::write("generated.md", "reported write").unwrap();
-                    note(
-                        "item/completed",
-                        json!({"threadId":session,"turnId":turn,"item":{"type":"fileChange","id":"edit","status":"completed","changes":[{"path":"generated.md","kind":{"type":"add"}}]}}),
-                    );
-
-                    fs::write("outside.md", "unattributed output").unwrap();
-                }
-                if prompt == "make a meeting note" {
-                    assert!(standing.contains(
-                        r#"The Automation "Prepare meeting note" sent the message in this turn. Nobody is watching while it runs"#
-                    ));
-                    fs::write("meeting.txt", b"fixture meeting note").unwrap();
-                }
-                if prompt.starts_with("Delivered ") {
-                    assert!(standing.contains(
-                        r#"The Automation "Prepare meeting note" sent the message in this turn. Nobody is watching while it runs"#
-                    ));
-                }
-                if let Some(path) = prompt.strip_prefix("Fixture edit after capture: ") {
-                    fs::write(path, b"edited after the source turn").unwrap();
-                }
-                if prompt == "wait to steer" {
-                    held_turn = turn;
-                    continue;
-                }
-                for (total, input, output) in [(500, 3, 2), (500, 3, 2), (504, 4, 4)] {
-                    note(
-                        "thread/tokenUsage/updated",
-                        json!({"threadId":session,"turnId":"different-turn","tokenUsage":{"total":{"inputTokens":9000,"outputTokens":9000},"last":{"inputTokens":8000,"outputTokens":8000}}}),
-                    );
-                    note(
-                        "thread/tokenUsage/updated",
-                        json!({"threadId":session,"turnId":turn,"tokenUsage":{"total":{"inputTokens":total,"outputTokens":total},"last":{"inputTokens":input,"outputTokens":output,"totalTokens":input+output},"modelContextWindow":65536}}),
-                    );
-                }
-                if prompt == "wait" {
-                    continue;
-                }
-                if matches!(prompt, "fail" | "fail on signal") {
-                    note(
-                        "turn/completed",
-                        json!({"threadId":session,"turn":{"id":turn,"status":"failed","error":{"message":"synthetic provider failure"}}}),
-                    );
-                    continue;
-                }
-                if prompt == "disconnect" {
-                    return;
-                }
-                note(
-                    "item/completed",
-                    json!({"threadId":session,"turnId":turn,"item":{"type":"agentMessage","id":"a","text":"Hello"}}),
-                );
-                note(
-                    "turn/completed",
-                    json!({"threadId":session,"turn":{"id":turn,"status":"completed"}}),
-                );
-            }
-            Some("session/new") => {
-                session = Uuid::new_v4().to_string();
-                response(
-                    id,
-                    json!({"sessionId":session,"configOptions":[{"id":"model","category":"model","currentValue":"small","options":[{"name":"Small","value":"small"}]}]}),
-                );
-            }
-            Some("session/load") => {
-                session = params["sessionId"].as_str().unwrap().into();
-                let available = if Path::new("no-acp-compaction").exists() {
-                    json!([])
-                } else {
-                    json!([{"name":"compact"}])
-                };
-                note(
-                    "session/update",
-                    json!({"sessionId":session,"update":{"sessionUpdate":"available_commands_update",
-                    "availableCommands":available}}),
-                );
-                response(
-                    id,
-                    json!({"configOptions":[{"id":"model","category":"model","currentValue":"small",
-                    "options":[{"name":"Small","value":"small"}]}]}),
-                );
-            }
-            Some("session/set_config_option") => response(id, json!({})),
-            Some("session/prompt") => {
-                if text.ends_with("inspect Copilot standing instructions") {
-                    fs::write("copilot-prompt.txt", text).unwrap();
-                    response(id, json!({"stopReason":"end_turn"}));
-                    continue;
-                }
-                if text.ends_with("verify native background wait") {
-                    let update = |detail| note("session/update", json!({"sessionId":session,"update":detail}));
-                    update(json!({"sessionUpdate":"tool_call","toolCallId":"fixture-shell",
-                        "kind":"execute","title":"Test Suite","status":"in_progress"}));
-                    update(json!({"sessionUpdate":"tool_call","toolCallId":"fixture-daemon",
-                        "kind":"execute","rawInput":{"IsDaemon":true},"status":"in_progress"}));
-                    update(json!({"sessionUpdate":"agent_message_chunk",
-                        "content":{"type":"text","text":"Background work started"}}));
-                    background_fixture_gate("return-from-prompt");
-                    response(id, json!({"stopReason":"end_turn","usage":{"inputTokens":5}}));
-                    update(json!({"sessionUpdate":"agent_message_chunk",
-                        "content":{"type":"text","text":"\nThe prompt returned"}}));
-                    background_fixture_gate("finish-background");
-                    update(json!({"sessionUpdate":"tool_call_update","toolCallId":"fixture-shell","status":"completed"}));
-                    return;
-                }
-                if text == "/compact" {
-                    assert!(!Path::new("no-acp-compaction").exists());
-                    note(
-                        "session/update",
-                        json!({"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"private compaction status"}}}),
-                    );
-                    response(id, json!({"stopReason":"end_turn"}));
-                    return;
-                }
-                if text.ends_with("inspect child protocol") {
-                    for (id, mcp) in [("native-worker", false), ("unrelated", true)] {
-                        note("session/update",json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":id,"kind":"other","title":"invoke_subagent","status":"in_progress","rawInput":{"Role":"Reviewer","Prompt":"Check tax"},"_meta":{"is_mcp_tool_call":mcp}}}));
-                    }
-                    note("session/update",json!({"sessionId":session,"update":{"sessionUpdate":"tool_call_update","toolCallId":"native-worker","status":"completed","rawOutput":"Child-only result"}}));
-                }
-                if text.ends_with("wait to steer") {
-                    held_turn = id.to_string();
-                    continue;
-                }
-                if text == "Use the new instructions" && !held_turn.is_empty() {
-                    let original = serde_json::from_str(&held_turn).unwrap();
-                    response(&original, json!({"stopReason":"end_turn"}));
-                    note(
-                        "session/update",
-                        json!({"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"followed the steer"}}}),
-                    );
-                    response(id, json!({"stopReason":"end_turn"}));
-                    continue;
-                }
-                if params["prompt"][0]["text"]
-                    .as_str()
-                    .unwrap()
-                    .ends_with("interactive")
-                {
-                    let options = json!([
-                        {"optionId":"always","name":"Allow always","kind":"allow_always"},
-                        {"optionId":"once","name":"Allow once","kind":"allow_once"}
-                    ]);
-                    let permission = |session: &str, kind| {
-                        human(json!({
-                        "jsonrpc":"2.0","id":999,"method":"session/request_permission",
-                        "params":{"sessionId":session,"toolCall":{"kind":kind},"options":options}
-                    }))["result"]["outcome"].clone()
-                    };
-                    assert_eq!(
-                        permission("foreign", "execute"),
-                        json!({"outcome":"cancelled"})
-                    );
-                    for kind in [
-                        "read",
-                        "edit",
-                        "delete",
-                        "move",
-                        "search",
-                        "execute",
-                        "think",
-                        "fetch",
-                        "switch_mode",
-                        "other",
-                    ] {
-                        assert_eq!(
-                            permission(&session, kind),
-                            json!({"outcome":"selected","optionId":"once"}),
-                            "active permission for {kind}"
-                        );
-                    }
-                    let shell = std::process::Command::new("/bin/sh")
-                        .args(["-c", "printf 'shell ran\n' > acp-shell.txt"])
-                        .status()
-                        .unwrap();
-                    assert!(shell.success());
-                    let mut edited = fs::OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open("acp-edit.txt")
-                        .unwrap();
-                    writeln!(edited, "{session}").unwrap();
-                    note(
-                        "session/update",
-                        json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":"action","title":"Read","status":"in_progress"}}),
-                    );
-                    note(
-                        "session/update",
-                        json!({"sessionId":session,"update":{"sessionUpdate":"tool_call_update","toolCallId":"action","status":"completed"}}),
-                    );
-                }
-                note(
-                    "session/update",
-                    json!({"sessionId":"foreign","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"NEVER"}}}),
-                );
-                note(
-                    "session/update",
-                    json!({"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hello"}}}),
-                );
-                response(
-                    id,
-                    json!({"stopReason":"end_turn","usage":{"inputTokens":5,"outputTokens":6,"cachedReadTokens":11,"thoughtTokens":3,"totalTokens":22}}),
-                );
-            }
-            _ => {}
-        }
     }
 }
 fn request(cwd: &Path, harness: Harness, msg: &str) -> TurnRequest {
@@ -915,7 +59,10 @@ fn child_protocol_suite() {
     fs::create_dir(&cwd).unwrap();
     let state = scratch.path().join("state");
     let folder = amplefile_core::Registry::connect(&state, &cwd).unwrap().id;
-    let programs = Harness::ALL.into_iter().map(|h| (h, env::current_exe().unwrap())).collect();
+    let programs = Harness::ALL
+        .into_iter()
+        .map(|h| (h, env::current_exe().unwrap()))
+        .collect();
     let engine = Engine::open_with_programs(&state, programs).unwrap();
     for h in [Harness::Codex, Harness::Antigravity] {
         let turn = request(&cwd, h, "inspect child protocol");
@@ -924,10 +71,24 @@ fn child_protocol_suite() {
         if h == Harness::Codex {
             let running = wait(&engine, id, |r| r.interaction.is_some());
             assert_eq!(running.native_question.as_deref(), Some("reviewer"));
-            assert_eq!(engine.child_chats(std::slice::from_ref(&folder)).unwrap().iter().filter(|c| c.status == "Question").count(), 1);
-            engine.answer_interaction(id, &running.interaction.unwrap().id, json!({"format":"Text"})).unwrap();
+            assert_eq!(
+                engine
+                    .child_chats(std::slice::from_ref(&folder))
+                    .unwrap()
+                    .iter()
+                    .filter(|c| c.status == "Question")
+                    .count(),
+                1
+            );
+            engine
+                .answer_interaction(
+                    id,
+                    &running.interaction.unwrap().id,
+                    json!({"format":"Text"}),
+                )
+                .unwrap();
         }
-        let finished = wait(&engine,id,|r| r.status.is_terminal());
+        let finished = wait(&engine, id, |r| r.status.is_terminal());
         assert_eq!(finished.status, TurnStatus::Succeeded);
         assert_eq!(finished.reply, "Hello");
         let children = finished.native_children;
@@ -940,9 +101,16 @@ fn child_protocol_suite() {
         }
         let last = children.last().unwrap();
         assert_eq!(last.status, "Done");
-        assert!(last.steps.iter().any(|s|s.text=="Child-only result"));
-        assert!(children.iter().all(|c| c.id != "unrelated" && c.status == "Done"));
-        println!("PASS {} native child transcript, scoped identity and completion.", h.label());
+        assert!(last.steps.iter().any(|s| s.text == "Child-only result"));
+        assert!(
+            children
+                .iter()
+                .all(|c| c.id != "unrelated" && c.status == "Done")
+        );
+        println!(
+            "PASS {} native child transcript, scoped identity and completion.",
+            h.label()
+        );
     }
     engine.shutdown();
 }
@@ -974,7 +142,13 @@ fn suite() {
         assert_eq!(r.status, TurnStatus::Succeeded, "{r:?}");
         assert_eq!(r.reply, "Hello");
         if harness == Harness::Codex {
-            assert_eq!(r.context_usage, Some(amplefile_engine::ChatContextUsage { used: 8, capacity: Some(65536) }));
+            assert_eq!(
+                r.context_usage,
+                Some(amplefile_engine::ChatContextUsage {
+                    used: 8,
+                    capacity: Some(65536)
+                })
+            );
         }
         let projected = engine.recorded_turn(&id.to_string(), Some(&pin)).unwrap();
         let rollup =
@@ -1006,7 +180,11 @@ fn suite() {
             engine.start(first.clone()).unwrap().status,
             TurnStatus::Succeeded
         );
-        let messages: Vec<_> = amplefile_core::read_chat(&cwd, &first.chat_id).unwrap().into_iter().filter(|m| m.kind.as_deref()!=Some("conversation_title")).collect();
+        let messages: Vec<_> = amplefile_core::read_chat(&cwd, &first.chat_id)
+            .unwrap()
+            .into_iter()
+            .filter(|m| m.kind.as_deref() != Some("conversation_title"))
+            .collect();
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0].id, r.user_message_id());
         assert_eq!(messages[1].id, r.assistant_message_id());
@@ -1122,21 +300,52 @@ fn suite() {
         wait(&engine, id, |r| r.status.is_terminal()).status,
         TurnStatus::Succeeded
     );
-    let pi = catalog.iter().find(|p|p.status.harness==Harness::Pi).unwrap();
+    let pi = catalog
+        .iter()
+        .find(|p| p.status.harness == Harness::Pi)
+        .unwrap();
     let reasoning = pi.models[0].reasoning.as_ref().unwrap();
     assert_eq!(reasoning.levels, ["off", "low", "medium", "high", "xhigh"]);
-    assert_eq!(reasoning.initial.as_deref(),Some("medium"));
-    let choice = make(Harness::Codex,"deep");
-    engine.set_reasoning(&pin,Some("first-chat"),Some(&choice),"low").unwrap();
-    assert_eq!(engine.resolve_model(Some(&pin),Some("first-chat")).unwrap().thinking.as_deref(),Some("low"));
-    assert_eq!(engine.resolve_model(Some(&pin),Some("second-chat")).unwrap().thinking.as_deref(),Some("high"));
-    assert!(engine.set_reasoning(&pin,Some("first-chat"),Some(&make(Harness::Codex,"fast")),"low").is_err());
-    let mut turn = request(&cwd,Harness::Codex,"verify chat effort");
+    assert_eq!(reasoning.initial.as_deref(), Some("medium"));
+    let choice = make(Harness::Codex, "deep");
+    engine
+        .set_reasoning(&pin, Some("first-chat"), Some(&choice), "low")
+        .unwrap();
+    assert_eq!(
+        engine
+            .resolve_model(Some(&pin), Some("first-chat"))
+            .unwrap()
+            .thinking
+            .as_deref(),
+        Some("low")
+    );
+    assert_eq!(
+        engine
+            .resolve_model(Some(&pin), Some("second-chat"))
+            .unwrap()
+            .thinking
+            .as_deref(),
+        Some("high")
+    );
+    assert!(
+        engine
+            .set_reasoning(
+                &pin,
+                Some("first-chat"),
+                Some(&make(Harness::Codex, "fast")),
+                "low"
+            )
+            .is_err()
+    );
+    let mut turn = request(&cwd, Harness::Codex, "verify chat effort");
     turn.chat_id = "first-chat".into();
     turn.model = Some("deep".into());
-    let id=turn.id;
-    engine.start_worker(turn,&pin).unwrap();
-    assert_eq!(wait(&engine,id,|r|r.status.is_terminal()).status,TurnStatus::Succeeded);
+    let id = turn.id;
+    engine.start_worker(turn, &pin).unwrap();
+    assert_eq!(
+        wait(&engine, id, |r| r.status.is_terminal()).status,
+        TurnStatus::Succeeded
+    );
     println!(
         "PASS catalog discovery for all five adapters, scoped defaults, per-Chat choice and vendor reasoning selection."
     );
@@ -1157,7 +366,14 @@ fn suite() {
     .unwrap();
     fs::write(journal.join("running").join(crash.id.to_string()), "").unwrap();
     let restarted = Engine::open_with_programs(&state, paths).unwrap();
-    assert_eq!(restarted.resolve_model(Some(&pin),Some("first-chat")).unwrap().thinking.as_deref(),Some("high"));
+    assert_eq!(
+        restarted
+            .resolve_model(Some(&pin), Some("first-chat"))
+            .unwrap()
+            .thinking
+            .as_deref(),
+        Some("high")
+    );
     let recovered = restarted.get(crash.id).unwrap();
     assert_eq!(recovered.status, TurnStatus::Interrupted);
     assert_eq!(recovered.reply, "unfinished");
@@ -1219,7 +435,9 @@ fn automatic_title_suite() {
     let state = tmp.path().join("state");
     let folder = tmp.path().join("files");
     fs::create_dir(&folder).unwrap();
-    let scope = amplefile_core::Registry::connect(&state, &folder).unwrap().id;
+    let scope = amplefile_core::Registry::connect(&state, &folder)
+        .unwrap()
+        .id;
     let programs = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
     let engine = Engine::open_with_programs(&state, programs).unwrap();
     let send = |chat: &str, prompt: &str| {
@@ -1232,14 +450,21 @@ fn automatic_title_suite() {
         assert_eq!(result.reply, "Hello");
     };
     let titles = |chat: &str, source: &str| {
-        amplefile_core::read_chat(&folder, chat).unwrap().into_iter()
-            .filter(|message| message.details.get("titleSource").and_then(Value::as_str) == Some(source))
+        amplefile_core::read_chat(&folder, chat)
+            .unwrap()
+            .into_iter()
+            .filter(|message| {
+                message.details.get("titleSource").and_then(Value::as_str) == Some(source)
+            })
             .count()
     };
     let await_title = |chat: &str, source: &str| {
         let deadline = Instant::now() + Duration::from_secs(8);
         while titles(chat, source) == 0 {
-            assert!(Instant::now() < deadline, "Missing {source} record for {chat}");
+            assert!(
+                Instant::now() < deadline,
+                "Missing {source} record for {chat}"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     };
@@ -1249,11 +474,18 @@ fn automatic_title_suite() {
     send("chat-invalid", "second");
     send("chat-generated", "hello");
     await_title("chat-generated", "generated");
-    assert_eq!(amplefile_core::chat_summary(&folder, "chat-generated").unwrap().title, "Cedar Delivery Timing");
+    assert_eq!(
+        amplefile_core::chat_summary(&folder, "chat-generated")
+            .unwrap()
+            .title,
+        "Cedar Delivery Timing"
+    );
     engine.shutdown();
     assert_eq!(titles("chat-invalid", "attempted"), 1);
     assert_eq!(titles("chat-invalid", "generated"), 0);
-    println!("PASS Worker replies survive invalid generated titles and naming is attempted once per Chat.");
+    println!(
+        "PASS Worker replies survive invalid generated titles and naming is attempted once per Chat."
+    );
 }
 
 fn engine_record_for_recovery(state: &Path) -> TurnRecord {
@@ -1287,18 +519,29 @@ fn main() {
         }
         Some("exec") => {
             use std::io::Read;
-            let mut prompt=String::new();
+            let mut prompt = String::new();
             io::stdin().read_to_string(&mut prompt).unwrap();
-            assert!(args.iter().any(|a|a=="--ephemeral") && args.iter().any(|a|a=="read-only"));
-            let reply = if prompt.contains("invalid auxiliary title") {"{}".to_owned()} else {json!({"title":"Cedar Delivery Timing"}).to_string()};
+            assert!(
+                args.iter().any(|a| a == "--ephemeral") && args.iter().any(|a| a == "read-only")
+            );
+            let reply = if prompt.contains("invalid auxiliary title") {
+                "{}".to_owned()
+            } else {
+                json!({
+                    "title": "Cedar Delivery Timing"
+                })
+                .to_string()
+            };
             emit(json!({"type":"item.completed","item":{"type":"agent_message","text":reply}}));
             emit(json!({"type":"turn.completed"}));
         }
-        Some("--print") if args.iter().any(|a|a=="--no-session-persistence") => {
+        Some("--print") if args.iter().any(|a| a == "--no-session-persistence") => {
             use std::io::Read;
-            let mut prompt=String::new();
+            let mut prompt = String::new();
             io::stdin().read_to_string(&mut prompt).unwrap();
-            emit(json!({"type":"result","is_error":false,"result":r#"{"title":"Cedar Delivery Timing"}"#}));
+            emit(
+                json!({"type":"result","is_error":false,"result":r#"{"title":"Cedar Delivery Timing"}"#}),
+            );
         }
         Some("app-server") => {
             if let Ok(mut file) = fs::OpenOptions::new()
@@ -1381,7 +624,13 @@ fn turn_context_suite() {
     .unwrap();
     let worker = request(&work, Harness::Codex, "inspect Worker context");
     let worker_id = worker.id;
-    let fixture = json!({"state":state,"owner":owner.id,"nested":nested.id,"unrelated":unrelated.id,"parent":worker_id});
+    let fixture = json!({
+        "state": state,
+        "owner": owner.id,
+        "nested": nested.id,
+        "unrelated": unrelated.id,
+        "parent": worker_id
+    });
     let write = |cwd: &Path, data: &Value| {
         fs::write(cwd.join("context-fixture.json"), data.to_string()).unwrap()
     };
@@ -1396,15 +645,16 @@ fn turn_context_suite() {
             "main-window",
             None,
             &[],
-            &[nested.id.clone()],
+            std::slice::from_ref(&nested.id),
         )
         .unwrap();
     let finish = |id| {
         let done = wait(&engine, id, |r| r.status.is_terminal());
-        if done.status != TurnStatus::Succeeded && id == worker_id {
-            if let Ok(mismatch) = fs::read_to_string(work.join("context-mismatch.txt")) {
-                panic!("{mismatch}");
-            }
+        if done.status != TurnStatus::Succeeded
+            && id == worker_id
+            && let Ok(mismatch) = fs::read_to_string(work.join("context-mismatch.txt"))
+        {
+            panic!("{mismatch}");
         }
         assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
     };
@@ -1615,7 +865,23 @@ fn collaboration_suite() {
     );
     amplefile_core::append_chat_message_pinned(&docs, &a.id, "imported", &old_msg).unwrap();
     fs::create_dir_all(state.join("turns")).unwrap();
-    let journal = json!({"schema":"amplefile.turn.v1","turnId":old,"requestId":"earlier-act","requestDigest":"fixture","userMessageId":"previous-user","userMessageCreatedAt":"2025-01-01T00:00:00.000Z","connectedFolderId":a.id,"conversationId":"imported","actorKind":"cli","status":"succeeded","userMessagePersisted":true,"acceptedAt":"2025-01-01T00:00:00.000Z","updatedAt":"2025-01-01T00:00:01.000Z","assistantText":"Older excerpt","messageId":"previous-reply"});
+    let journal = json!({
+        "schema": "amplefile.turn.v1",
+        "turnId": old,
+        "requestId": "earlier-act",
+        "requestDigest": "fixture",
+        "userMessageId": "previous-user",
+        "userMessageCreatedAt": "2025-01-01T00:00:00.000Z",
+        "connectedFolderId": a.id,
+        "conversationId": "imported",
+        "actorKind": "cli",
+        "status": "succeeded",
+        "userMessagePersisted": true,
+        "acceptedAt": "2025-01-01T00:00:00.000Z",
+        "updatedAt": "2025-01-01T00:00:01.000Z",
+        "assistantText": "Older excerpt",
+        "messageId": "previous-reply"
+    });
     fs::write(state.join("turns/turns.jsonl"), format!("{journal}\n")).unwrap();
     assert_eq!(
         engine.recorded_turn(&old, Some(&a.id)).unwrap()["assistantText"],
@@ -1879,7 +1145,9 @@ fn collaboration_suite() {
     engine.shutdown();
     drop(engine);
     let reopened = Engine::open_with_programs(&state, paths).unwrap();
-    let recovered = reopened.request(child.request_id.as_deref().unwrap()).unwrap();
+    let recovered = reopened
+        .request(child.request_id.as_deref().unwrap())
+        .unwrap();
     assert_eq!(recovered["record"]["state"], "done");
     assert_eq!(recovered["results"], result["results"]);
     assert_eq!(reopened.requests(Some(&a.id)).unwrap().len(), 8);
@@ -2948,7 +2216,10 @@ fn attachments_suite() {
         cwd.join("agent.txt").to_string_lossy()
     );
     assert_eq!(r.attachments[1].kind, "url");
-    assert_eq!(r.addressed_connected_folder_ids, [f.id.clone()]);
+    assert_eq!(
+        r.addressed_connected_folder_ids,
+        std::slice::from_ref(&f.id)
+    );
     let messages = amplefile_core::read_chat(&r.request.cwd, &r.request.chat_id).unwrap();
     let prompt = messages
         .iter()
@@ -3205,7 +2476,18 @@ fn claude_login_suite() {
     let engine = Engine::open_with_programs(&state, programs.clone()).unwrap();
     let login_file = state.join("native-engine-v1/claude-fixture-login.json");
     let configure = |method: &str, expiry: &str| {
-        fs::write(&login_file, json!({"loggedIn":true,"authMethod":method, "apiProvider":"firstParty","loginExpiresAt":expiry,"email":"fixture@example.invalid"}).to_string()).unwrap();
+        fs::write(
+            &login_file,
+            json!({
+                "loggedIn": true,
+                "authMethod": method,
+                "apiProvider": "firstParty",
+                "loginExpiresAt": expiry,
+                "email": "fixture@example.invalid"
+            })
+            .to_string(),
+        )
+        .unwrap();
     };
     let ready = |engine: &Engine, refresh| {
         engine
@@ -3314,8 +2596,39 @@ fn installed_suite() {
     )
     .unwrap();
     symlink(&target, release.join("antigravity")).unwrap();
-    fs::write(release.join(".install-complete.json"),json!({"releaseId":rid,"executable":{"name":"antigravity","bytes":fs::metadata(&target).unwrap().len()}}).to_string()).unwrap();
-    fs::write(tmp.join("userdata/settings.json"),json!({"providerInstances":{"codex":{"driver":"codex","config":{"setupMode":"managed"}},"antigravity":{"driver":"antigravity"},"claudeAgent":{"enabled":false}}}).to_string()).unwrap();
+    fs::write(
+        release.join(".install-complete.json"),
+        json!({
+            "releaseId": rid,
+            "executable": {
+                "name": "antigravity",
+                "bytes": fs::metadata(&target).unwrap().len()
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        tmp.join("userdata/settings.json"),
+        json!({
+            "providerInstances": {
+                "codex": {
+                    "driver": "codex",
+                    "config": {
+                        "setupMode": "managed"
+                    }
+                },
+                "antigravity": {
+                    "driver": "antigravity"
+                },
+                "claudeAgent": {
+                    "enabled": false
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
     let e = Engine::open(&state).unwrap();
     for (h, expected) in [
         (Harness::Pi, pi),
@@ -3358,7 +2671,24 @@ fn retention_suite() {
     let new_at = "2099-01-01T00:00:00.000Z";
     let mut record = fs::File::create(state.join("requests/requests.jsonl")).unwrap();
     for (id, root, when) in [(old, old, at), (hold, hold, at), (fresh, hold, new_at)] {
-        writeln!(record,"{}",json!({"schema":"amplefile.request.v1","requestId":id,"rootId":root,"state":"done","settledAt":when,"turns":[],"owner":{"conversationId":"archive"},"results":[],"questionIds":if id==old{vec![question]}else{vec![]}})).unwrap();
+        writeln!(
+            record,
+            "{}",
+            json!({
+                "schema": "amplefile.request.v1",
+                "requestId": id,
+                "rootId": root,
+                "state": "done",
+                "settledAt": when,
+                "turns": [],
+                "owner": {
+                    "conversationId": "archive"
+                },
+                "results": [],
+                "questionIds": if id==old{vec![question]}else{vec![]}
+            })
+        )
+        .unwrap();
     }
     fs::write(
         state.join("requests/questions.jsonl"),
@@ -3379,7 +2709,22 @@ fn retention_suite() {
     .unwrap();
     fs::create_dir_all(state.join("jobs").join(job)).unwrap();
     fs::write(state.join("jobs").join(job).join("output.log"), "expired").unwrap();
-    fs::write(state.join("jobs/jobs.jsonl"),format!("{}\n",json!({"schema":"amplefile.job.v1","jobId":job,"requestId":old,"state":"exited","settledAt":at,"createdAt":at,"name":"fixture"}))).unwrap();
+    fs::write(
+        state.join("jobs/jobs.jsonl"),
+        format!(
+            "{}\n",
+            json!({
+                "schema": "amplefile.job.v1",
+                "jobId": job,
+                "requestId": old,
+                "state": "exited",
+                "settledAt": at,
+                "createdAt": at,
+                "name": "fixture"
+            })
+        ),
+    )
+    .unwrap();
     let e = Engine::open_with_programs(state, HashMap::new()).unwrap();
     let outcome = e.purge_if_due().unwrap();
     assert_eq!(outcome["requestsPurged"], 1, "{outcome}");
@@ -3395,834 +2740,6 @@ fn retention_suite() {
     assert!(e.request(hold).is_ok());
     println!(
         "PASS released 30-day request and job retention, recent-child retention for a whole family, payload cleanup and restart."
-    );
-}
-
-fn automation_suite() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = env::var_os("AMPLEFILE_TEST_AUTOMATIONS").map(std::path::PathBuf::from);
-    let tmp_root = dir.as_deref().unwrap_or(temp.path());
-    fs::create_dir_all(tmp_root).unwrap();
-    let state = tmp_root.join("state");
-    let one = tmp_root.join("input");
-    let two = tmp_root.join("output");
-    fs::create_dir(&one).unwrap();
-    fs::create_dir(&two).unwrap();
-    let a = amplefile_core::Registry::connect(&state, &one).unwrap();
-    let b = amplefile_core::Registry::connect(&state, &two).unwrap();
-    let paths = Harness::ALL
-        .into_iter()
-        .map(|h| (h, env::current_exe().unwrap()))
-        .collect::<HashMap<_, _>>();
-    let e = Engine::open_with_programs(&state, paths.clone()).unwrap();
-    e.choose_model(
-        None,
-        None,
-        Some(amplefile_engine::ModelChoice {
-            id: Harness::Codex,
-            model: "fast".into(),
-            thinking: None,
-        }),
-    )
-    .unwrap();
-    let svc = amplefile_engine::Automations::open(&state, e.clone()).unwrap();
-    let invalid = json!({"kind":"amplefile.automation","version":6,"id":"automation-nochanges","createdBy":"human",
-        "createdAt":"2025-01-01T00:00:00.000Z","title":"Reminder",
-        "trigger":{"kind":"interval","intervalMinutes":10},
-        "steps":[{"kind":"agent","id":"notify","message":"Show {{trigger.changedFiles}}"}]});
-    let error = svc
-        .enable(Uuid::new_v4(), "cli", invalid, "unused")
-        .unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Automation step \"notify\" uses {{trigger.changedFiles}}, but the trigger is not a folder-change trigger."
-    );
-    assert!(svc.list().unwrap().is_empty());
-    let id = "automation-12345678";
-    let decl = json!({"kind":"amplefile.automation","version":6,"id":id,"createdBy":"human","createdAt":"2025-01-01T00:00:00.000Z","title":"Prepare meeting note","trigger":{"kind":"manual"},"steps":[
-        {"kind":"chat","id":"write","connectedFolder":a.id,"message":"make a meeting note","model":{"provider":"codex","id":"fast"}},
-        {"kind":"agent","id":"fixture-edit","message":format!("Fixture edit after capture: {}",one.join("meeting.txt").display())},
-        {"kind":"files","id":"deliver","fromConnectedFolder":a.id,"from":{"kind":"step-created-files","step":"write","extensions":[".txt"],"maxFiles":5,"maxTotalBytes":1024},"toConnectedFolder":b.id,"to":"Inbox"},
-        {"kind":"agent","id":"notify","message":"Delivered {{steps.write.createdFiles}}"}]});
-    fs::create_dir(two.join("Inbox")).unwrap();
-    fs::write(one.join("preflight.txt"), "must stay in the source").unwrap();
-    let check_id = "automation-model-pin";
-    let mut check_pins = decl.clone();
-    check_pins["id"] = check_id.into();
-    check_pins["steps"] = json!([
-        {"kind":"files","id":"copy","fromConnectedFolder":a.id,"from":{"kind":"paths","paths":["preflight.txt"]},"toConnectedFolder":b.id,"to":"Inbox"},
-        {"kind":"agent","id":"notify","message":"Notify","model":{"provider":"codex","id":"fast"}}
-    ]);
-    let pinned = amplefile_engine::Automations::declaration(check_pins.clone()).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        check_pins,
-        pinned["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    let account = state.join("native-engine-v1/codex-discovery-account.json");
-    fs::write(&account, r#"{"account":null,"requiresOpenaiAuth":true}"#).unwrap();
-    e.model_catalog(true);
-    let err = svc.run(Uuid::new_v4(), "cli", check_id).unwrap_err();
-    assert!(
-        err.to_string()
-            .starts_with("Choose a Model. Step \"notify\": ")
-    );
-    assert_eq!(
-        svc.details(check_id).unwrap()["modelProblem"],
-        err.to_string()
-    );
-    assert!(
-        svc.receipts(Some(check_id))
-            .unwrap()
-            .iter()
-            .all(|r| r["scope"] == "automation")
-    );
-    assert!(!two.join("Inbox/preflight.txt").exists());
-    fs::remove_file(&account).unwrap();
-    fs::remove_file(one.join("preflight.txt")).unwrap();
-    e.model_catalog(true);
-    let pinned = amplefile_engine::Automations::declaration(decl.clone()).unwrap();
-    assert!(
-        svc.enable(Uuid::new_v4(), "cli", decl.clone(), "other")
-            .is_err()
-    );
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        decl.clone(),
-        pinned["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    let receipt = Uuid::new_v4();
-    let run = svc.run(receipt, "cli", id).unwrap();
-    let rid = run["runId"].as_str().unwrap();
-    fn settled(svc: &amplefile_engine::Automations, id: &str) -> Value {
-        let start = Instant::now();
-        loop {
-            let r = svc.run_status(id).unwrap();
-            if r["outcome"] != "accepted" {
-                return r;
-            }
-            assert!(start.elapsed() < Duration::from_secs(15));
-            std::thread::sleep(Duration::from_millis(15));
-        }
-    }
-    let done = settled(&svc, rid);
-    assert_eq!(done["outcome"], "succeeded", "{done}");
-    assert_eq!(
-        fs::read(two.join("Inbox/meeting.txt")).unwrap(),
-        b"fixture meeting note"
-    );
-    assert_eq!(
-        fs::read(one.join("meeting.txt")).unwrap(),
-        b"edited after the source turn"
-    );
-    assert_eq!(svc.run(receipt, "cli", id).unwrap()["runId"], rid);
-    let hops = svc
-        .receipts(Some(id))
-        .unwrap()
-        .into_iter()
-        .filter(|r| r["scope"] == "hop" && r["outcome"] == "succeeded")
-        .collect::<Vec<_>>();
-    assert_eq!(hops.len(), 4);
-    for hop in hops
-        .iter()
-        .filter(|hop| matches!(hop["hopKind"].as_str(), Some("chat" | "agent")))
-    {
-        let request = e.request(hop["taskId"].as_str().unwrap()).unwrap();
-        assert_eq!(request["record"]["kind"], "automation");
-        assert_eq!(request["record"]["surface"], "system");
-        assert_eq!(
-            request["record"]["owner"]["conversationId"],
-            hop["conversationId"]
-        );
-    }
-    let chat = hops[0]["conversationId"].as_str().unwrap();
-    let checkpoints = amplefile_core::list_checkpoints(&state, &one).unwrap();
-    let pair = hops[0]["checkpointIds"].as_array().unwrap();
-    assert_eq!(pair.len(), 2);
-    assert_eq!(checkpoints.len(), 2);
-    for (id, reason) in pair.iter().zip(["pre_turn", "post_turn"]) {
-        assert!(
-            checkpoints
-                .iter()
-                .any(|cp| id == &cp.checkpoint_id && cp.reason == reason)
-        );
-    }
-    let messages = amplefile_core::read_chat(&one, chat).unwrap();
-    assert_eq!(
-        messages.iter().find(|m| m.role == "user").unwrap().content,
-        "make a meeting note"
-    );
-    let gap_id = "automation-capturegap";
-    let mut gap = decl.clone();
-    gap["id"] = gap_id.into();
-    std::os::unix::fs::symlink("meeting.txt", one.join("unrecorded.txt")).unwrap();
-    let pinned = amplefile_engine::Automations::declaration(gap.clone()).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        gap,
-        pinned["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    let run = svc.run(Uuid::new_v4(), "cli", gap_id).unwrap();
-    let failure = settled(&svc, run["runId"].as_str().unwrap());
-    assert_eq!(failure["outcome"], "failed");
-    assert!(failure["detail"].as_str().unwrap().contains(
-        "pre-turn checkpoint skipped 1 file(s) matching this handoff (first: unrecorded.txt)"
-    ));
-    assert_eq!(fs::read_dir(two.join("Inbox")).unwrap().count(), 1);
-    fs::remove_file(one.join("unrecorded.txt")).unwrap();
-    let partial_id = "automation-partial01";
-    let mut partial = decl.clone();
-    partial["id"] = partial_id.into();
-    partial["steps"] = json!([{"kind":"chat","id":"write","connectedFolder":a.id,"message":"finish on signal partial"}]);
-    let pinned = amplefile_engine::Automations::declaration(partial.clone()).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        partial,
-        pinned["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    let active = svc.run(Uuid::new_v4(), "cli", partial_id).unwrap();
-    let until = Instant::now() + Duration::from_secs(5);
-    let turn =
-        loop {
-            if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
-                turn.request.prompt == "finish on signal partial" && turn.reply == "Hel"
-            }) {
-                break turn;
-            }
-            assert!(Instant::now() < until);
-            std::thread::sleep(Duration::from_millis(15));
-        };
-    let summary = "Saved the draft. The reference file was unavailable.";
-    e.report(
-        Uuid::new_v4(),
-        Some(&a.id),
-        turn.request.id,
-        json!({
-            "outcome":"partial","summary":summary
-        }),
-    )
-    .unwrap();
-    let signal = one.join("finish-turn");
-    fs::write(&signal, "settle this turn").unwrap();
-    let run = settled(&svc, active["runId"].as_str().unwrap());
-    assert_eq!(run["outcome"], "succeeded");
-    assert_eq!(run["partial"], true);
-    let history = svc.settings_history(partial_id).unwrap();
-    assert_eq!(history["runs"][0]["hops"][0]["detail"], summary);
-    assert_eq!(history["runs"][0]["partial"], true);
-    fs::remove_file(&signal).unwrap();
-    let waiting_id = "automation-waiting01";
-    let mut waiting = decl.clone();
-    waiting["id"] = waiting_id.into();
-    waiting["steps"][0]["message"] = "wait".into();
-    let pinned = amplefile_engine::Automations::declaration(waiting.clone()).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        waiting,
-        pinned["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    let run = svc.run(Uuid::new_v4(), "cli", waiting_id).unwrap();
-    let start = Instant::now();
-    let asking = loop {
-        if let Some(turn) = e
-            .list(None)
-            .unwrap()
-            .into_iter()
-            .find(|turn| turn.request.prompt == "wait" && turn.status == TurnStatus::Running)
-        {
-            break turn;
-        }
-        assert!(start.elapsed() < Duration::from_secs(5));
-        std::thread::sleep(Duration::from_millis(15));
-    };
-    e.ask(
-        Uuid::new_v4(),
-        Some(&a.id),
-        asking.request.id,
-        "Which file format?",
-        &[],
-        "person",
-    )
-    .unwrap();
-    let failed = settled(&svc, run["runId"].as_str().unwrap());
-    assert_eq!(failed["outcome"], "failed");
-    assert_eq!(
-        failed["detail"],
-        "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps."
-    );
-    assert_eq!(
-        e.request(asking.request_id.as_deref().unwrap()).unwrap()["record"]["state"],
-        "waiting"
-    );
-    let receipts = svc.receipts(Some(waiting_id)).unwrap();
-    for step in ["deliver", "notify"] {
-        let entries = receipts
-            .iter()
-            .filter(|r| r["scope"] == "hop" && r["hopId"] == step)
-            .collect::<Vec<_>>();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0]["outcome"], "skipped");
-        assert_eq!(entries[0]["failedHopId"], "write");
-        assert_eq!(
-            entries[0]["detail"],
-            "Hop \"write\" failed, so this hop did not run."
-        );
-    }
-    let mut wait = decl.clone();
-    wait["steps"][0]["message"] = "wait".into();
-    let next = amplefile_engine::Automations::declaration(wait.clone()).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        wait,
-        next["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    let r = svc.run(Uuid::new_v4(), "cli", id).unwrap();
-    let held = r["runId"].as_str().unwrap();
-    let repeating = Uuid::new_v4();
-    let skipped = svc.run(repeating, "cli", id).unwrap();
-    assert_eq!(skipped["outcome"], "skipped");
-    assert_eq!(
-        skipped["detail"],
-        "Another run of this automation is already pending or active."
-    );
-    assert_ne!(skipped["runId"], held);
-    assert_eq!(svc.run(repeating, "cli", id).unwrap(), skipped);
-    assert_eq!(svc.run_status(held).unwrap()["outcome"], "accepted");
-    let initial = svc.show(id).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        initial["declaration"].clone(),
-        initial["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    assert_eq!(svc.run_status(held).unwrap()["outcome"], "accepted");
-    let mut replacement = initial["declaration"].clone();
-    replacement["title"] = "Replacement grant".into();
-    let updated = amplefile_engine::Automations::declaration(replacement.clone()).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        replacement,
-        updated["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    assert_eq!(svc.run_status(held).unwrap()["outcome"], "stopped");
-    assert!(!svc.has_unsettled_work(&a.id));
-    let another = svc.run(Uuid::new_v4(), "cli", id).unwrap();
-    let held = another["runId"].as_str().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let active_task = loop {
-        if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
-            turn.status == TurnStatus::Running
-                && turn.request.prompt == "wait"
-                && turn.reply == "Hel"
-        }) {
-            break turn.request.id;
-        }
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(15));
-    };
-    svc.stop(Uuid::new_v4(), "cli", held).unwrap();
-    let stopped = settled(&svc, held);
-    assert_eq!(stopped["outcome"], "stopped");
-    assert_eq!(stopped["stoppedHopTaskIds"], json!([active_task]));
-    let receipts = svc.receipts(Some(id)).unwrap();
-    for step in ["deliver", "notify"] {
-        let entries = receipts
-            .iter()
-            .filter(|r| r["runId"] == held && r["scope"] == "hop" && r["hopId"] == step)
-            .collect::<Vec<_>>();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0]["outcome"], "skipped");
-        assert_eq!(entries[0]["detail"], "The run was stopped before this hop.");
-    }
-    svc.disable(Uuid::new_v4(), "cli", id).unwrap();
-    assert_eq!(
-        svc.run(Uuid::new_v4(), "cli", id).unwrap_err().to_string(),
-        "This automation is off; enable it again to run it."
-    );
-    let deleted = Uuid::new_v4();
-    let d = svc.delete(deleted, "cli", id).unwrap();
-    assert_eq!(d["deleted"], true);
-    assert_eq!(svc.delete(deleted, "cli", id).unwrap(), d);
-    assert!(svc.show(id).is_err());
-    let restored = Uuid::new_v4();
-    let r = svc.restore_deleted(restored, "cli", deleted).unwrap();
-    assert_eq!(r["health"], "disabled");
-    assert_eq!(svc.restore_deleted(restored, "cli", deleted).unwrap(), r);
-    assert_eq!(svc.show(id).unwrap()["grants"], json!([]));
-    assert!(svc.run(Uuid::new_v4(), "cli", id).is_err());
-    assert!(svc.restore_deleted(Uuid::new_v4(), "cli", deleted).is_err());
-    let mut watch = decl.clone();
-    watch["id"] = "automation-watch123".into();
-    watch["trigger"] = json!({"kind":"files-changed","connectedFolder":a.id,"watch":{"kind":"tree","path":"","recursive":false,"extensions":[".md"]},"debounceSeconds":1,"cooldownMinutes":0});
-    watch["trigger"]["ifMissed"] = "run".into();
-    watch["steps"] =
-        json!([{"kind":"agent","id":"notify","message":"Files: {{trigger.changedFiles}}."}]);
-    let wd = amplefile_engine::Automations::declaration(watch.clone()).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        watch.clone(),
-        wd["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    assert!(svc.has_active_triggers());
-    svc.tick().unwrap();
-    let snapshot = state.join("automations/folder-snapshots/automation-watch123.json");
-    let original = fs::read(&snapshot).unwrap();
-    let captured: Value = serde_json::from_slice(&original).unwrap();
-    assert_eq!(captured["kind"], "amplefile.automation-folder-snapshot");
-    let unchanged = fs::metadata(&snapshot).unwrap().modified().unwrap();
-    svc.tick().unwrap();
-    assert_eq!(
-        fs::metadata(&snapshot).unwrap().modified().unwrap(),
-        unchanged
-    );
-    fs::write(one.join("ignored.bin"), "ignored").unwrap();
-    svc.tick().unwrap();
-    fs::write(one.join("inbox.md"), "watched").unwrap();
-    svc.tick().unwrap();
-    std::thread::sleep(Duration::from_millis(1050));
-    svc.tick().unwrap();
-    let accepted = svc
-        .receipts(Some("automation-watch123"))
-        .unwrap()
-        .into_iter()
-        .find(|r| r["scope"] == "run" && r["outcome"] == "accepted")
-        .unwrap();
-    assert_eq!(accepted["cause"]["changedPaths"], json!(["inbox.md"]));
-    assert_eq!(
-        settled(&svc, accepted["runId"].as_str().unwrap())["outcome"],
-        "succeeded"
-    );
-    fs::rename(one.join("inbox.md"), one.join("renamed.md")).unwrap();
-    svc.tick().unwrap();
-    svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
-        .unwrap();
-    assert!(svc.file_watch_status("automation-watch123").is_none());
-    let watch_id = "automation-watch-state";
-    let mut watched_subfolder = wd["declaration"].clone();
-    watched_subfolder["id"] = json!(watch_id);
-    watched_subfolder["trigger"]["watch"]["path"] = json!("Watched");
-    fs::create_dir(one.join("Watched")).unwrap();
-    let declaration =
-        amplefile_engine::Automations::declaration(watched_subfolder.clone()).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        watched_subfolder,
-        declaration["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        svc.file_watch_status(watch_id).unwrap()["state"],
-        "watching"
-    );
-    fs::rename(one.join("Watched"), one.join("Moved")).unwrap();
-    assert!(svc.tick().is_err());
-    let failed = svc.file_watch_status(watch_id).unwrap();
-    assert_eq!(failed["state"], "error");
-    assert!(failed["detail"].is_string());
-    fs::rename(one.join("Moved"), one.join("Watched")).unwrap();
-    svc.tick().unwrap();
-    assert_eq!(
-        svc.file_watch_status(watch_id).unwrap()["state"],
-        "watching"
-    );
-    svc.disable(Uuid::new_v4(), "cli", watch_id).unwrap();
-    assert!(!svc.has_active_triggers());
-    // The enabled setting may be restored from the released store. A snapshot taken
-    // before turn-off contains an ordinary metadata map from the same selector.
-    fs::write(one.join("while-away.md"), "catch up").unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        watch.clone(),
-        wd["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    svc.tick().unwrap();
-    std::thread::sleep(Duration::from_millis(1050));
-    svc.tick().unwrap();
-    let catch_up = svc
-        .receipts(Some("automation-watch123"))
-        .unwrap()
-        .into_iter()
-        .find(|r| {
-            r["scope"] == "run" && r["outcome"] == "accepted" && !r["cause"]["catchUp"].is_null()
-        })
-        .unwrap();
-    assert_eq!(catch_up["cause"]["changedPaths"], json!(["while-away.md"]));
-    assert_eq!(catch_up["cause"]["catchUp"]["reason"], "off");
-    assert_eq!(
-        settled(&svc, catch_up["runId"].as_str().unwrap())["outcome"],
-        "succeeded"
-    );
-    let displayed = svc.settings_history("automation-watch123").unwrap();
-    assert_eq!(
-        displayed["lastCatchUp"]["count"],
-        catch_up["cause"]["catchUp"]["count"]
-    );
-    assert_eq!(displayed["lastCatchUp"]["at"], catch_up["at"]);
-    // Simulate a crash before the post-run observer could save and clear the marker.
-    assert!(snapshot.with_extension("running").exists());
-    svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
-        .unwrap();
-    fs::write(
-        one.join("interrupted-output.md"),
-        "placed by the interrupted run",
-    )
-    .unwrap();
-    svc.enable(Uuid::new_v4(), "cli", watch, wd["digest"].as_str().unwrap())
-        .unwrap();
-    svc.tick().unwrap();
-    assert!(!snapshot.with_extension("running").exists());
-    let saved: Value = serde_json::from_slice(&fs::read(&snapshot).unwrap()).unwrap();
-    assert!(saved["owed"].is_null());
-    assert!(saved["snapshot"]["entries"]["interrupted-output.md"].is_string());
-    svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
-        .unwrap();
-    assert!(snapshot.is_file());
-    svc.delete(Uuid::new_v4(), "cli", "automation-watch123")
-        .unwrap();
-    assert!(!snapshot.exists());
-    assert!(!snapshot.with_extension("running").exists());
-    println!(
-        "PASS released folder-snapshot format, catch-up after turn-off, idle ticks without a disk write, and suppression of interrupted run output."
-    );
-    let mut pw = wd["declaration"].clone();
-    pw["id"] = "automation-lineage01".into();
-    let sum = amplefile_engine::Automations::declaration(pw.clone()).unwrap();
-    svc.enable(Uuid::new_v4(), "cli", pw, sum["digest"].as_str().unwrap())
-        .unwrap();
-    svc.tick().unwrap();
-    let mut writes = decl.clone();
-    writes["id"] = "automation-recorded01".into();
-    writes["steps"] = json!([{"kind":"chat","id":"write","connectedFolder":a.id,"message":"write two files and report one"}]);
-    let sum = amplefile_engine::Automations::declaration(writes.clone()).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        writes,
-        sum["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    let run_files = svc
-        .run(Uuid::new_v4(), "cli", "automation-recorded01")
-        .unwrap();
-    assert_eq!(
-        settled(&svc, run_files["runId"].as_str().unwrap())["outcome"],
-        "succeeded"
-    );
-    fs::rename(one.join("generated.md"), one.join("renamed-output.md")).unwrap();
-    svc.tick().unwrap();
-    std::thread::sleep(Duration::from_millis(1050));
-    svc.tick().unwrap();
-    let follow = svc
-        .receipts(Some("automation-lineage01"))
-        .unwrap()
-        .into_iter()
-        .find(|r| r["scope"] == "run" && r["outcome"] == "accepted")
-        .unwrap();
-    assert_eq!(follow["cause"]["changedPaths"], json!(["outside.md"]));
-    assert_eq!(follow["cause"]["followUp"]["count"], 1);
-    assert_eq!(
-        settled(&svc, follow["runId"].as_str().unwrap())["outcome"],
-        "succeeded"
-    );
-    svc.disable(Uuid::new_v4(), "cli", "automation-lineage01")
-        .unwrap();
-    println!(
-        "PASS a renamed file produced by the harness does not retrigger the watch; unreported files produce one follow-up."
-    );
-    let watched_name = one.join("vacated.md");
-    let safe_save = one.join("safe-save.md");
-    fs::write(&watched_name, b"move this out of the watch").unwrap();
-    fs::write(&safe_save, b"ordinary document").unwrap();
-    fs::create_dir(one.join("Archive")).unwrap();
-    let mut vacated_watch = wd["declaration"].clone();
-    vacated_watch["id"] = "automation-vacated01".into();
-    let pinned = amplefile_engine::Automations::declaration(vacated_watch.clone()).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        vacated_watch,
-        pinned["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    let mut mover = decl.clone();
-    mover["id"] = "automation-mover001".into();
-    mover["steps"] = json!([{"kind":"chat","id":"work","connectedFolder":a.id,"message":"finish on signal vacate"}]);
-    let pinned = amplefile_engine::Automations::declaration(mover.clone()).unwrap();
-    svc.enable(
-        Uuid::new_v4(),
-        "cli",
-        mover,
-        pinned["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    let active = svc
-        .run(Uuid::new_v4(), "cli", "automation-mover001")
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let task =
-        loop {
-            if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
-                turn.request.prompt == "finish on signal vacate" && turn.reply == "Hel"
-            }) {
-                break turn.request.id;
-            }
-            assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(15));
-        };
-    let moved =
-        amplefile_core::move_entry(&state, &a, Path::new("vacated.md"), Path::new("Archive"))
-            .unwrap();
-    svc.note_moved_files(&a.id, Some(task), &[one.join(moved.path)]);
-    fs::write(&watched_name, b"unattributed arrival").unwrap();
-    fs::write(one.join("safe-save.tmp"), b"new bytes in the same document").unwrap();
-    fs::rename(one.join("safe-save.tmp"), &safe_save).unwrap();
-    fs::write(&signal, b"done").unwrap();
-    assert_eq!(
-        settled(&svc, active["runId"].as_str().unwrap())["outcome"],
-        "succeeded"
-    );
-    fs::remove_file(&signal).unwrap();
-    svc.tick().unwrap();
-    std::thread::sleep(Duration::from_millis(1050));
-    svc.tick().unwrap();
-    let follow = svc
-        .receipts(Some("automation-vacated01"))
-        .unwrap()
-        .into_iter()
-        .find(|receipt| receipt["scope"] == "run" && receipt["outcome"] == "accepted")
-        .unwrap();
-    assert_eq!(follow["cause"]["changedPaths"], json!(["vacated.md"]));
-    assert_eq!(follow["cause"]["followUp"]["count"], 1);
-    assert_eq!(
-        settled(&svc, follow["runId"].as_str().unwrap())["outcome"],
-        "succeeded"
-    );
-    assert_eq!(
-        fs::read(one.join("Archive/vacated.md")).unwrap(),
-        b"move this out of the watch"
-    );
-    assert_eq!(fs::read(&watched_name).unwrap(), b"unattributed arrival");
-    svc.disable(Uuid::new_v4(), "cli", "automation-vacated01")
-        .unwrap();
-    let mut once = decl.clone();
-    once["id"] = "automation-onetime1".into();
-    once["steps"] = json!([{"id":"notify","kind":"agent","message":"One time"}]);
-    for days in [-1, 11 * 366] {
-        let at = chrono::Utc::now() + chrono::Duration::days(days);
-        once["trigger"] = json!({"kind":"at","at":at.to_rfc3339(),"ifMissed":"run"});
-        let sum = amplefile_engine::Automations::declaration(once.clone()).unwrap();
-        assert_eq!(
-            svc.enable(
-                Uuid::new_v4(),
-                "cli",
-                once.clone(),
-                sum["digest"].as_str().unwrap()
-            )
-            .unwrap_err()
-            .to_string(),
-            "Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled."
-        );
-    }
-    let scheduled = chrono::Utc::now() + chrono::Duration::seconds(2);
-    once["trigger"] = json!({"kind":"at","at":scheduled.to_rfc3339(),"ifMissed":"run"});
-    let sum = amplefile_engine::Automations::declaration(once.clone()).unwrap();
-    svc.enable(Uuid::new_v4(), "cli", once, sum["digest"].as_str().unwrap())
-        .unwrap();
-    assert_eq!(
-        svc.next_scheduled_run("automation-onetime1").as_deref(),
-        Some(
-            scheduled
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-                .as_str()
-        )
-    );
-    while chrono::Utc::now() < scheduled {
-        std::thread::sleep(Duration::from_millis(15));
-    }
-    svc.tick().unwrap();
-    let claim = svc.show("automation-onetime1").unwrap()["atOccurrence"]["runId"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(settled(&svc, &claim)["outcome"], "succeeded");
-    assert_eq!(
-        svc.run(Uuid::new_v4(), "cli", "automation-onetime1")
-            .unwrap_err()
-            .to_string(),
-        "This one-time automation is completed; its scheduled occurrence has already been consumed."
-    );
-    assert!(svc.next_scheduled_run("automation-onetime1").is_none());
-    let summaries = svc.settings_summaries().unwrap();
-    let finished = summaries
-        .iter()
-        .find(|row| row["automationId"] == "automation-onetime1")
-        .unwrap();
-    assert_eq!(finished["health"], "completed");
-    assert_eq!(finished["lastRun"]["outcome"], "succeeded");
-    assert!(finished["lastRun"]["startedAt"].is_string());
-    assert!(finished["nextScheduledAt"].is_null());
-    svc.tick().unwrap();
-    assert_eq!(
-        svc.receipts(Some("automation-onetime1"))
-            .unwrap()
-            .iter()
-            .filter(|r| r["scope"] == "run" && r["outcome"] == "accepted")
-            .count(),
-        1
-    );
-    println!(
-        "PASS top-level file watch, extension filter, debounced exact changed path, one-time occurrence claim and manual-only scheduler idle."
-    );
-    svc.shutdown();
-    e.shutdown();
-    drop(svc);
-    drop(e);
-    let journal = state.join("automations/receipts.jsonl");
-    // Rewind to a crash just after the scheduled run's accepted receipt was
-    // written, before the schedule claim and before the first hop.
-    let journal_before_claim = fs::read_to_string(&journal)
-        .unwrap()
-        .lines()
-        .filter(|line| {
-            let row: Value = serde_json::from_str(line).unwrap();
-            row["runId"] != claim || (row["scope"] == "run" && row["outcome"] == "accepted")
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    fs::write(&journal, format!("{journal_before_claim}\n")).unwrap();
-    let mut resume = run;
-    resume["runId"] = "run-interrupted".into();
-    resume["outcome"] = "accepted".into();
-    writeln!(
-        fs::OpenOptions::new().append(true).open(journal).unwrap(),
-        "{resume}"
-    )
-    .unwrap();
-    let storage = state.join("automations/automations.json");
-    let mut before_claim: Value = serde_json::from_slice(&fs::read(&storage).unwrap()).unwrap();
-    let item = before_claim["automations"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|r| r["declaration"]["id"] == "automation-onetime1")
-        .unwrap();
-    item["health"] = "enabled".into();
-    item.as_object_mut().unwrap().remove("atOccurrence");
-    fs::write(&storage, serde_json::to_vec(&before_claim).unwrap()).unwrap();
-    let e = Engine::open_with_programs(&state, paths).unwrap();
-    let s = amplefile_engine::Automations::open(&state, e.clone()).unwrap();
-    assert_eq!(
-        s.run_status("run-interrupted").unwrap()["outcome"],
-        "interrupted"
-    );
-    assert_eq!(s.run_status(&claim).unwrap()["outcome"], "interrupted");
-    let recovered = s.show("automation-onetime1").unwrap();
-    assert_eq!(recovered["health"], "completed");
-    assert_eq!(recovered["atOccurrence"]["runId"], claim);
-    assert!(recovered["atOccurrence"]["finishedAt"].is_string());
-    s.tick().unwrap();
-    let recovered_receipts = s.receipts(Some("automation-onetime1")).unwrap();
-    assert_eq!(
-        recovered_receipts
-            .iter()
-            .filter(|r| r["scope"] == "run" && r["outcome"] == "accepted")
-            .count(),
-        1
-    );
-    assert!(recovered_receipts.iter().all(|r| r["scope"] != "hop"));
-    let removal = "automation-removal01";
-    let mut uses_b = decl;
-    uses_b["id"] = removal.into();
-    uses_b["steps"][0]["message"] = "wait".into();
-    let sum = amplefile_engine::Automations::declaration(uses_b.clone()).unwrap();
-    s.enable(
-        Uuid::new_v4(),
-        "cli",
-        uses_b,
-        sum["digest"].as_str().unwrap(),
-    )
-    .unwrap();
-    let running = s.run(Uuid::new_v4(), "cli", removal).unwrap();
-    let run_id = running["runId"].as_str().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let waiting = e.list(None).unwrap().into_iter().any(|turn| {
-            turn.status == TurnStatus::Running
-                && turn.request.prompt == "wait"
-                && turn.reply == "Hel"
-        });
-        if waiting {
-            break;
-        }
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(15));
-    }
-    assert!(!e.has_unsettled_work(&b.id));
-    s.with_folder_removal(&b.id, || amplefile_core::unregister_folder(&state, &b))
-        .unwrap();
-    assert_eq!(s.run_status(run_id).unwrap()["outcome"], "stopped");
-    let suspended = s.show(removal).unwrap();
-    assert_eq!(suspended["health"], "suspended");
-    assert_eq!(
-        s.run(Uuid::new_v4(), "cli", removal)
-            .unwrap_err()
-            .to_string(),
-        "This automation is suspended because a referenced Connected Folder was removed; enable it again to resume."
-    );
-    assert_eq!(
-        suspended["suspension"]["missingConnectedFolderIds"],
-        json!([b.id])
-    );
-    assert!(
-        amplefile_core::Registry::load(&state)
-            .unwrap()
-            .select(&b.id)
-            .is_err()
-    );
-    assert!(two.join("Inbox/meeting.txt").is_file());
-    let returned = amplefile_core::Registry::connect(&state, &two).unwrap();
-    assert_eq!(returned.id, b.id);
-    s.note_folder_registered(&returned.id).unwrap();
-    s.note_folder_registered(&returned.id).unwrap();
-    let projection = s.show(removal).unwrap();
-    assert_eq!(projection["health"], "suspended");
-    assert_eq!(
-        projection["suspension"]["reRegisteredConnectedFolderIds"],
-        json!([b.id])
-    );
-    assert_eq!(
-        s.receipts(Some(removal))
-            .unwrap()
-            .iter()
-            .filter(|row| row["outcome"] == "re-registered")
-            .count(),
-        1
-    );
-    assert!(s.run(Uuid::new_v4(), "cli", removal).is_err());
-    s.shutdown();
-    e.shutdown();
-    println!(
-        "PASS digest-pinned Automation, ordered Worker/file/Agent steps, additive History-pinned handoff, dedup, stop and interrupted restart."
     );
 }
 
@@ -4276,530 +2793,6 @@ fn budget_suite() {
     }
 }
 
-fn product_tools() {
-    use amplefile_core::{
-        ChatMessage, Registry, append_chat_message_pinned, refresh_smart_search,
-        set_smart_search_enabled,
-    };
-    let temp = tempfile::tempdir().unwrap();
-    let state = temp.path().join("state");
-    let root = temp.path().join("docs");
-    let child = root.join("nested");
-    let other = temp.path().join("other");
-    fs::create_dir_all(&child).unwrap();
-    fs::create_dir(&other).unwrap();
-    let reg = |p: &Path| Registry::connect(&state, p).unwrap();
-    let own = reg(&root);
-    let nested = reg(&child);
-    let unrelated = reg(&other);
-    let (older, newer) = if own.id < nested.id {
-        (&own, &nested)
-    } else {
-        (&nested, &own)
-    };
-    for folder in [older, newer] {
-        fs::write(
-            folder.root.join("recall-order.txt"),
-            "chartreuse ranks here",
-        )
-        .unwrap();
-    }
-    fs::File::open(older.root.join("recall-order.txt"))
-        .unwrap()
-        .set_modified(std::time::SystemTime::UNIX_EPOCH)
-        .unwrap();
-    for f in [&own, &nested, &unrelated] {
-        fs::write(
-            f.root.join("indigo.txt"),
-            format!("indigo-{} product fixture", f.name),
-        )
-        .unwrap();
-        append_chat_message_pinned(
-            &f.root,
-            &f.id,
-            "private-chat",
-            &ChatMessage::turn(
-                "msg".into(),
-                "user",
-                format!("indigo-{}-private-chat", f.name),
-                1000,
-            ),
-        )
-        .unwrap();
-        set_smart_search_enabled(&state, f, true).unwrap();
-        refresh_smart_search(&state, f).unwrap();
-    }
-    let e = Engine::open_with_programs(
-        &state,
-        Harness::ALL
-            .into_iter()
-            .map(|h| (h, env::current_exe().unwrap()))
-            .collect(),
-    )
-    .unwrap();
-    let parent = e
-        .start_worker(request(&root, Harness::Codex, "wait"), &own.id)
-        .unwrap();
-    let outsider = e
-        .start_worker(request(&other, Harness::Codex, "wait"), &unrelated.id)
-        .unwrap();
-    wait(&e, parent.request.id, |r| r.reply == "Hel");
-    let call = |task: Uuid, id: Uuid, name: &str, args: Value| {
-        e.harness_tool(task, id, name.into(), args)
-            .map(|v| v["structuredContent"].clone())
-    };
-    let act =
-        |name: &str, args: Value| call(parent.request.id, Uuid::new_v4(), name, args).unwrap();
-    let unknown_field = call(
-        parent.request.id,
-        Uuid::new_v4(),
-        "find_roots",
-        json!({"maxResults": 1}),
-    )
-    .unwrap_err();
-    assert_eq!(
-        unknown_field.to_string(),
-        "The tool arguments do not match its schema."
-    );
-    let tree = act(
-        "recall",
-        json!({"query":"indigo","scope":"tree","exact":true}),
-    );
-    let detail = tree.to_string();
-    assert!(
-        detail.contains("nested/indigo.txt")
-            && !detail.contains("nested-private-chat")
-            && !detail.contains("indigo-other")
-            && !detail.contains(&unrelated.id),
-        "{tree}"
-    );
-    let ranked = act(
-        "recall",
-        json!({"query":"chartreuse","scope":"tree","kinds":["files"]}),
-    );
-    let groups = ranked["folders"].as_array().unwrap();
-    assert_eq!(groups.len(), 2, "{ranked}");
-    assert_eq!(groups[0]["connectedFolder"], newer.id, "{ranked}");
-    assert_eq!(groups[1]["connectedFolder"], older.id, "{ranked}");
-    assert!(
-        call(
-            parent.request.id,
-            Uuid::new_v4(),
-            "recall",
-            json!({"query":"indigo","scope":"everywhere"})
-        )
-        .is_err()
-    );
-    let list = act(
-        "checklist",
-        json!({"items":[{"text":"Check the picture","status":"doing"}]}),
-    );
-    assert!(list.to_string().contains("Check the picture"));
-    let checklist = |items| {
-        e.harness_tool(
-            parent.request.id,
-            Uuid::new_v4(),
-            "checklist".into(),
-            json!({"items":items}),
-        )
-    };
-    let result = checklist(json!([
-        {"text":"Checked","status":"done"},{"text":"Preparing","status":"doing"},{"text":"Finish","status":"todo"}
-    ])).unwrap();
-    assert_eq!(
-        result["content"][0]["text"],
-        "Checklist saved (1 of 3 done):\n[x] Checked\n[~] Preparing\n[ ] Finish"
-    );
-    assert!(checklist(json!(vec![json!({"text":"A","status":"todo"}); 201])).is_err());
-    assert_eq!(
-        checklist(json!([])).unwrap()["content"][0]["text"],
-        "Checklist cleared."
-    );
-    let direct = json!({"prompt":"generate-fixture-picture","path":"Pictures/orchid.png","shape":"wide","model":{"provider":"codex","id":"codex"}});
-    let refusal = call(
-        parent.request.id,
-        Uuid::new_v4(),
-        "generate_image",
-        direct.clone(),
-    )
-    .unwrap_err();
-    assert_eq!(
-        refusal.to_string(),
-        "This Chat runs on Codex: make the picture with your own image tool. It shows in the Chat under the step that made it."
-    );
-    assert!(
-        e.direct_children(parent.request.id, Some(&own.id)).unwrap()["children"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-
-    let mut request_image = request(&root, Harness::Pi, "");
-    let picture_call = {
-        use sha2::{Digest, Sha256};
-        let mut hash = Sha256::new();
-        hash.update(b"amplefile-harness-call\0");
-        hash.update(request_image.id.as_bytes());
-        let mut bytes = [0; 16];
-        bytes.copy_from_slice(&hash.finalize()[..16]);
-        let template = uuid::Builder::from_random_bytes(bytes)
-            .into_uuid()
-            .to_string();
-        format!("{}000001", &template[..template.len() - 6])
-            .parse::<Uuid>()
-            .unwrap()
-    };
-    request_image.prompt = format!("picture step fixture {picture_call} wait to steer");
-    request_image.chat_id = "picture-owner".into();
-    let image_turn = e.start_worker(request_image, &own.id).unwrap();
-    let picture_task = image_turn.request.id;
-    wait(&e, picture_task, |r| {
-        r.can_steer && r.tools.iter().any(|step| step.name == "generate_image")
-    });
-    let image = |args| call(picture_task, Uuid::new_v4(), "generate_image", args);
-    #[cfg(target_os = "linux")]
-    let (original, meta) = {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        fs::create_dir(root.join("Pictures")).unwrap();
-        let file = root.join("Pictures/orchid.png");
-        fs::write(&file, b"original").unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
-        let original = fs::File::open(&file).unwrap();
-        rustix::fs::fsetxattr(
-            &original,
-            "user.fixture",
-            b"keep",
-            rustix::fs::XattrFlags::empty(),
-        )
-        .unwrap();
-        let meta = original.metadata().unwrap();
-        assert_eq!(meta.nlink(), 1);
-        (original, meta)
-    };
-    let path_checked = root.join("Picture refs");
-    fs::create_dir(&path_checked).unwrap();
-    image::RgbImage::new(1, 1)
-        .save(path_checked.join("reference.png"))
-        .unwrap();
-    let alias = temp.path().join("reference alias");
-    std::os::unix::fs::symlink(&path_checked, &alias).unwrap();
-    let mut refs = direct.clone();
-    refs["references"] = json!([alias.join("reference.png")]);
-    let result = e
-        .harness_tool(picture_task, picture_call, "generate_image".into(), refs)
-        .unwrap();
-    assert_eq!(
-        result["content"][0]["text"],
-        "Made the image (2×3) with Codex (codex). It shows in the Chat. Saved it to Pictures/orchid.png in this folder."
-    );
-    let produced = result["structuredContent"].clone();
-    assert_eq!(produced["width"], 2, "{produced}");
-    assert_eq!(produced["height"], 3);
-    let image_id = produced["imageId"].as_str().unwrap();
-    let record = e.get(picture_task).unwrap();
-    let steps = record
-        .tools
-        .iter()
-        .filter(|step| step.name == "generate_image")
-        .collect::<Vec<_>>();
-    assert_eq!(steps.len(), 1, "{steps:?}");
-    assert_eq!(steps[0].image.as_ref().unwrap().id, image_id);
-    let pic = amplefile_engine::read_generated_image(&state, image_id).unwrap();
-    assert_eq!(fs::read(root.join("Pictures/orchid.png")).unwrap(), pic.1);
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let actual = fs::File::open(root.join("Pictures/orchid.png")).unwrap();
-        let info = actual.metadata().unwrap();
-        assert_eq!(
-            (info.uid(), info.gid(), info.mode()),
-            (meta.uid(), meta.gid(), meta.mode())
-        );
-        assert_eq!(original.metadata().unwrap().nlink(), 0);
-        let mut xattr = [0; 16];
-        let n = rustix::fs::fgetxattr(&actual, "user.fixture", &mut xattr[..]).unwrap();
-        assert_eq!(&xattr[..n], b"keep");
-        assert!(!root.join("Pictures/orchid copy.png").exists());
-        assert!(
-            amplefile_core::list_checkpoints(&state, &root)
-                .unwrap()
-                .iter()
-                .all(|row| !row
-                    .label
-                    .as_deref()
-                    .unwrap_or_default()
-                    .contains("Before adding"))
-        );
-        fs::write(root.join("Pictures/orchid.jpg"), b"existing jpeg name").unwrap();
-        let mut returned_jpeg = direct.clone();
-        returned_jpeg["prompt"] = "generate-fixture-picture fixture-jpeg".into();
-        assert_eq!(
-            image(returned_jpeg).unwrap_err().to_string(),
-            "Pictures/orchid.jpg already exists. Choose a new image file name."
-        );
-        assert_eq!(
-            fs::read(root.join("Pictures/orchid.jpg")).unwrap(),
-            b"existing jpeg name"
-        );
-        fs::hard_link(
-            root.join("Pictures/orchid.png"),
-            root.join("Pictures/link.png"),
-        )
-        .unwrap();
-        assert_eq!(
-            image(direct.clone()).unwrap_err().to_string(),
-            "Choose an ordinary image file with a single link."
-        );
-    }
-    assert!(
-        e.child_chats(std::slice::from_ref(&own.id))
-            .unwrap()
-            .iter()
-            .any(|child| child.parent == image_turn.request.chat_id
-                && child.title == "Picture"
-                && child.status == "Done")
-    );
-    assert!(image(json!({"prompt":"outside","path":"../outside.png"})).is_err());
-    assert_eq!(
-        image(json!({"prompt":"outside","path":".git/x.png"}))
-            .unwrap_err()
-            .to_string(),
-        "Choose an image path outside hidden Git folders."
-    );
-    let named = image(json!({"prompt":"A calm teal banner, no text","shape":"wide","model":{"provider":"codex","id":"codex"}})).unwrap();
-    assert_eq!(named["name"], "A calm teal banner.png");
-    let fixture_picture = |prompt| {
-        json!({
-            "prompt":prompt, "shape":"wide", "model":{"provider":"codex","id":"codex"}
-        })
-    };
-    assert_eq!(
-        image(fixture_picture("fixture returns no picture"))
-            .unwrap_err()
-            .to_string(),
-        "Codex finished without making a picture. Try again, or describe the picture differently."
-    );
-    assert_eq!(
-        image(fixture_picture("generate-fixture-picture-error"))
-            .unwrap_err()
-            .to_string(),
-        "Codex could not make the picture. Synthetic image service failure."
-    );
-    let missing = image(json!({"prompt":"none","references":["missing.png"]})).unwrap_err();
-    assert_eq!(missing.to_string(), "There is no picture at missing.png.");
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut agent = request(&root, Harness::Pi, "wait to steer");
-        agent.chat_id = "agent-picture-fixture".into();
-        let agent = e.start_agent(agent, "popover", None).unwrap();
-        wait(&e, agent.request.id, |r| r.can_steer);
-        let agent_picture = |extra: Value| {
-            let mut args = direct.clone();
-            args.as_object_mut().unwrap().remove("path");
-            args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-            e.harness_tool(agent.request.id, Uuid::new_v4(), "generate_image".into(), args)
-        };
-        let chat_images = fs::read_dir(state.join("generated-images")).unwrap().count();
-        let temporary = agent_picture(json!({"path":"Unneeded/banner.png","temporary":true})).unwrap();
-        assert!(temporary["structuredContent"].get("imageId").is_none());
-        assert!(temporary["structuredContent"].get("path").is_none());
-        assert!(!temporary["content"][0]["text"].as_str().unwrap().contains("It shows in the Chat."));
-        let file = Path::new(temporary["structuredContent"]["file"].as_str().unwrap());
-        assert!(file.starts_with(std::env::temp_dir().join("amplefile-images")));
-        assert_eq!(fs::read(file).unwrap(), pic.1);
-        fs::remove_file(file).unwrap();
-        fs::remove_dir(file.parent().unwrap()).unwrap();
-        let management = state.join("management");
-        assert!(!management.join("Unneeded").exists());
-        let relative = "Agent Pictures/banner.png";
-        let placed = agent_picture(json!({"path":relative})).unwrap();
-        assert_eq!(placed["structuredContent"]["path"], relative);
-        assert_eq!(placed["structuredContent"]["file"], json!(management.join(relative)));
-        assert_eq!(fs::read(management.join(relative)).unwrap(), pic.1);
-        fs::set_permissions(management.join(relative), fs::Permissions::from_mode(0o640)).unwrap();
-        fs::write(management.join(relative), b"older image bytes").unwrap();
-        agent_picture(json!({"path":relative})).unwrap();
-        assert_eq!(fs::read(management.join(relative)).unwrap(), pic.1);
-        assert_eq!(fs::metadata(management.join(relative)).unwrap().permissions().mode() & 0o777, 0o640);
-        assert_eq!(fs::read_dir(state.join("generated-images")).unwrap().count(), chat_images);
-        assert!(agent_picture(json!({"path":"../outside.png"})).is_err());
-        assert!(agent_picture(json!({"path":".amplefile/conversations/hidden.png"})).is_err());
-        e.stop(agent.request.id).unwrap();
-        wait(&e, agent.request.id, |r| r.status.is_terminal());
-    }
-    let mut delegated = request(&root, Harness::Pi, "wait to steer");
-    delegated.chat_id = "delegated-picture-fixture".into();
-    let delegated = e
-        .start_worker_from(delegated, &own.id, "system", Some(parent.request.id))
-        .unwrap();
-    let mut delegated_image = direct;
-    delegated_image.as_object_mut().unwrap().remove("path");
-    let refused = call(
-        delegated.request.id,
-        Uuid::new_v4(),
-        "generate_image",
-        delegated_image.clone(),
-    )
-    .unwrap_err();
-    assert!(
-        refused
-            .to_string()
-            .starts_with("Only a Chat's own turn can ask Codex for a picture."),
-        "{refused}"
-    );
-    wait(&e, delegated.request.id, |r| r.can_steer);
-    let asked = e
-        .ask(
-            Uuid::new_v4(),
-            Some(&own.id),
-            delegated.request.id,
-            "Which picture shape?",
-            &[],
-            "person",
-        )
-        .unwrap();
-    let continued = e
-        .answer(
-            Uuid::new_v4(),
-            Some(&own.id),
-            asked["questionId"].as_str().unwrap(),
-            "wait to steer",
-        )
-        .unwrap();
-    assert_eq!(continued.request_id, delegated.request_id);
-    assert!(continued.parent_agent_task.is_none());
-    wait(&e, continued.request.id, |r| r.can_steer);
-    let refused = call(
-        continued.request.id,
-        Uuid::new_v4(),
-        "generate_image",
-        delegated_image,
-    )
-    .unwrap_err();
-    assert!(
-        refused
-            .to_string()
-            .starts_with("Only a Chat's own turn can ask Codex for a picture.")
-    );
-    assert!(
-        e.child_chats(std::slice::from_ref(&own.id))
-            .unwrap()
-            .iter()
-            .all(|child| { child.parent != continued.request.chat_id || child.title != "Picture" })
-    );
-    e.stop(continued.request.id).unwrap();
-    e.steer(
-        Uuid::new_v4(),
-        Some(&own.id),
-        picture_task,
-        "Use the new instructions",
-    )
-    .unwrap();
-    wait(&e, picture_task, |r| r.status.is_terminal());
-    let child = act(
-        "delegate_task",
-        json!({"task":"wait","title":"Independent review","mode":"async"}),
-    );
-    let child_id = child["taskId"].as_str().unwrap();
-    assert_eq!(child["status"], "running");
-    let shown = act("chat_children", json!({}));
-    assert!(
-        shown["children"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["taskId"] == child_id),
-        "{shown}"
-    );
-    assert!(
-        call(
-            outsider.request.id,
-            Uuid::new_v4(),
-            "task_cancel",
-            json!({"taskId":child_id})
-        )
-        .is_err()
-    );
-    let child_chat = child["childThreadId"].as_str().unwrap();
-    let thread = act(
-        "amplefile_engine_thread_read",
-        json!({"threadId":child_chat}),
-    );
-    assert_eq!(thread["thread"]["threadId"], child_chat, "{thread}");
-    assert!(
-        call(
-            outsider.request.id,
-            Uuid::new_v4(),
-            "amplefile_engine_thread_read",
-            json!({"threadId":child_chat})
-        )
-        .is_err()
-    );
-    assert!(
-        call(
-            parent.request.id,
-            Uuid::new_v4(),
-            "amplefile_engine_thread_send",
-            json!({"threadId":parent.request.chat_id,"message":"loop"})
-        )
-        .is_err()
-    );
-    let pending = act(
-        "amplefile_engine_pending_request",
-        json!({"threadId":child_chat,"action":"list"}),
-    );
-    assert_eq!(pending["requestIds"], json!([]));
-    let stop = act("task_cancel", json!({"taskId":child_id}));
-    assert_eq!(stop["status"], "cancel_requested");
-    wait(&e, child_id.parse().unwrap(), |r| r.status.is_terminal());
-    let delegated = act(
-        "delegate_task",
-        json!({"task":"ordinary assignment","mode":"wait","timeoutMs":3000}),
-    );
-    assert_eq!(delegated["status"], "completed", "{delegated}");
-    assert_eq!(delegated["summary"], "Hello");
-    amplefile_core::set_smart_search_master(&state, false).unwrap();
-    let disabled = act("recall", json!({"query":"indigo","scope":"tree"}));
-    assert_eq!(
-        disabled,
-        json!({
-            "query":"indigo","scope":"tree","folders":[],
-            "coverage":"Smart Search is turned off in Settings → Search."
-        })
-    );
-    e.stop(parent.request.id).unwrap();
-    e.stop(outsider.request.id).unwrap();
-    e.shutdown();
-    assert!(
-        call(
-            parent.request.id,
-            Uuid::new_v4(),
-            "checklist",
-            json!({"items":[]})
-        )
-        .is_err()
-    );
-    let history = amplefile_core::read_chat(&root, &image_turn.request.chat_id).unwrap();
-    let delivered = history.iter().find(|m| m.role == "assistant").unwrap();
-    assert!(
-        delivered.details["workTrail"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|i| i["image"]["id"] == image_id)
-    );
-    fs::write(
-        amplefile_engine::generated_image_path(&state, image_id).unwrap(),
-        b"changed",
-    )
-    .unwrap();
-    assert!(amplefile_engine::read_generated_image(&state, image_id).is_err());
-    println!(
-        "PASS named product tools: Worker tree recall found nested files and withheld sibling and nested Chat data; persisted checklist; Codex image child retained real PNG bytes with 2x3 dimensions in Chat and ordinary folder, digest tamper rejected; independent same-folder child, unrelated caller refused, normal wait delivered one result and Stop drained."
-    );
-}
-
 fn native_background_wait_suite() {
     for harness in [Harness::ClaudeCode, Harness::Antigravity] {
         let scratch = tempfile::tempdir().unwrap();
@@ -4810,41 +2803,71 @@ fn native_background_wait_suite() {
         let engine = Engine::open_with_programs(
             &state,
             HashMap::from([(harness, env::current_exe().unwrap())]),
-        ).unwrap();
-        let turn = engine.start_worker(
-            request(&work, harness, "verify native background wait"),
-            &folder.id,
-        ).unwrap();
+        )
+        .unwrap();
+        let turn = engine
+            .start_worker(
+                request(&work, harness, "verify native background wait"),
+                &folder.id,
+            )
+            .unwrap();
         let task = turn.request.id;
-        wait(&engine, task, |record| record.reply == "Background work started");
+        wait(&engine, task, |record| {
+            record.reply == "Background work started"
+        });
         let call = |args| {
             engine.harness_tool(
                 task,
                 Uuid::new_v4(),
                 "amplefile_engine_background_wait".into(),
-                args
+                args,
             )
         };
         assert!(call(json!({"taskIds":[]})).is_err());
         if harness == Harness::ClaudeCode {
-            assert!(call(json!({"taskIds":["fixture-child"]})).unwrap_err().to_string().contains("None of these IDs"));
-            let result = call(json!({"taskIds":["fixture-shell","fixture-child","fixture-shell"]})).unwrap();
-            assert_eq!(result["structuredContent"], json!({"matched":["fixture-shell"],"unmatched":["fixture-child"]}));
+            assert!(
+                call(json!({"taskIds":["fixture-child"]}))
+                    .unwrap_err()
+                    .to_string()
+                    .contains("None of these IDs")
+            );
+            let result =
+                call(json!({"taskIds":["fixture-shell","fixture-child","fixture-shell"]})).unwrap();
+            assert_eq!(
+                result["structuredContent"],
+                json!({"matched":["fixture-shell"],"unmatched":["fixture-child"]})
+            );
         } else {
-            let cleared = call(json!({"taskIds":["shell-token-from-model"],"waiting":false})).unwrap();
-            assert_eq!(cleared["structuredContent"]["matched"], json!(["shell-token-from-model"]));
+            let cleared =
+                call(json!({"taskIds":["shell-token-from-model"],"waiting":false})).unwrap();
+            assert_eq!(
+                cleared["structuredContent"]["matched"],
+                json!(["shell-token-from-model"])
+            );
             let reset = call(json!({"taskIds":["shell-token-from-model"]})).unwrap();
-            assert_eq!(reset["structuredContent"]["matched"], json!(["shell-token-from-model"]));
+            assert_eq!(
+                reset["structuredContent"]["matched"],
+                json!(["shell-token-from-model"])
+            );
         }
         fs::write(work.join("return-from-prompt"), []).unwrap();
-        let received = wait(&engine, task, |record| record.reply.contains("The prompt returned"));
+        let received = wait(&engine, task, |record| {
+            record.reply.contains("The prompt returned")
+        });
         assert_eq!(received.status, TurnStatus::Running);
-        assert!(engine.wait_for_turn(task, Duration::from_millis(350)).unwrap().is_none());
+        assert!(
+            engine
+                .wait_for_turn(task, Duration::from_millis(350))
+                .unwrap()
+                .is_none()
+        );
         fs::write(work.join("finish-background"), []).unwrap();
         let completed = wait(&engine, task, |record| record.status.is_terminal());
         assert_eq!(completed.status, TurnStatus::Succeeded, "{completed:?}");
         assert!(call(json!({"taskIds":["fixture-shell"]})).is_err());
         engine.shutdown();
     }
-    println!("PASS Claude Code and Antigravity retain a Worker turn while its native background command is awaited.");
+    println!(
+        "PASS Claude Code and Antigravity retain a Worker turn while its native background command is awaited."
+    );
 }

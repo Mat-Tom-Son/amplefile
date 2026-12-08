@@ -1,9 +1,9 @@
-use std::path::Path;
 use amplefile_core::{
     Registry, RoleFields, change_role, read_role, read_role_checked, set_worker_instructions,
     worker_instructions,
 };
 use serde_json::json;
+use std::path::Path;
 use std::{fs, io, os::unix::fs::symlink};
 
 #[test]

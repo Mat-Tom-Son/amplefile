@@ -456,7 +456,21 @@ impl Server {
             ManagementAct::ListAutomations => Ok(json!({"automations":service.summaries()?})),
             ManagementAct::AutomationModels => {
                 let rows = self.engine.model_catalog(false);
-                let models=rows.iter().filter(|h|h.ready()).flat_map(|h|h.models.iter().map(|m|json!({"provider":h.status.harness,"providerName":h.status.harness.label(),"id":m.id,"name":m.name,"seesImages":m.sees_images}))).collect::<Vec<_>>();
+                let models = rows
+                    .iter()
+                    .filter(|h| h.ready())
+                    .flat_map(|h| {
+                        h.models.iter().map(|m| {
+                            json!({
+                                "provider": h.status.harness,
+                                "providerName": h.status.harness.label(),
+                                "id": m.id,
+                                "name": m.name,
+                                "seesImages": m.sees_images
+                            })
+                        })
+                    })
+                    .collect::<Vec<_>>();
                 Ok(json!({"models":models}))
             }
             ManagementAct::ShowAutomation { id } => Ok(json!({"automation":service.details(&id)?})),
@@ -489,7 +503,16 @@ impl Server {
                     .and_then(|v| v.last())
                     .ok_or_else(|| io::Error::other("Missing Automation grant."))?;
                 let details = service.details(id)?;
-                let result = json!({"automationId":id,"title":declaration["title"],"declarationDigest":digest,"referencedConnectedFolderIds":details["referencedConnectedFolderIds"],"health":row["health"],"enabledAt":grant["enabledAt"],"alreadyEnabled":grant["requestId"]!=receipt.to_string(),"stoppedRunId":null});
+                let result = json!({
+                    "automationId": id,
+                    "title": declaration["title"],
+                    "declarationDigest": digest,
+                    "referencedConnectedFolderIds": details["referencedConnectedFolderIds"],
+                    "health": row["health"],
+                    "enabledAt": grant["enabledAt"],
+                    "alreadyEnabled": grant["requestId"]!=receipt.to_string(),
+                    "stoppedRunId": null
+                });
                 self.scheduler.wake();
                 Ok(result)
             }

@@ -16,8 +16,9 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     env,
+    ffi::OsStr,
     fs::{File, Metadata},
-    io::{self, BufReader, Read, Seek, SeekFrom},
+    io::{self, BufReader, Read, Seek},
     os::{
         fd::OwnedFd,
         unix::fs::{MetadataExt, PermissionsExt},
@@ -168,6 +169,11 @@ fn relative(path: &Path) -> io::Result<&str> {
     }
     Ok(text)
 }
+
+mod file_versions;
+pub use file_versions::{
+    current_version_hash, list_file_versions, read_file_version, restore_file_version,
+};
 
 #[path = "chat_file_links.rs"]
 mod chat_file_links;
@@ -330,7 +336,7 @@ impl Scope {
             let Component::Normal(name) = c else {
                 return Err(invalid("Invalid file path."));
             };
-            let Some(next) = optional(child_dir(&folder, name.to_str().unwrap()))? else {
+            let Some(next) = optional(child_dir(&folder, path_text(Path::new(name))?))? else {
                 return Ok(());
             };
             self.assert_own_dir(&next)?;
@@ -351,18 +357,37 @@ impl Scope {
             .transpose()
             .map(Option::flatten)
     }
+    fn write_history(&self) -> io::Result<OwnedFd> {
+        self.history(true)?
+            .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))
+    }
+    fn state_lease(&self) -> io::Result<&OwnedFd> {
+        self._state_lease
+            .as_ref()
+            .ok_or_else(|| invalid("The Connected Folder profile is unavailable."))
+    }
     fn parent(&self, path: &Path) -> io::Result<(OwnedFd, String)> {
         relative(path)?;
         self.contains(path)?;
         let mut dir = rustix::io::dup(&self.root)?;
-        for c in path.parent().unwrap().components() {
+        for c in path
+            .parent()
+            .ok_or_else(|| invalid("Invalid file path."))?
+            .components()
+        {
             let Component::Normal(name) = c else {
                 return Err(invalid("Invalid file path."));
             };
-            dir = child_dir(&dir, name.to_str().unwrap())?;
+            dir = child_dir(&dir, path_text(Path::new(name))?)?;
             self.assert_own_dir(&dir)?;
         }
-        Ok((dir, path.file_name().unwrap().to_str().unwrap().to_owned()))
+        Ok((
+            dir,
+            path.file_name()
+                .and_then(OsStr::to_str)
+                .ok_or_else(|| invalid("Invalid file path."))?
+                .to_owned(),
+        ))
     }
 }
 
@@ -527,121 +552,6 @@ fn capture_open_file(
         },
         before,
     ))
-}
-
-fn versions(history: &OwnedFd, path: &str) -> io::Result<Vec<FileVersion>> {
-    let mut seen = HashSet::new();
-    let mut versions = Vec::new();
-    for cp in checkpoints(history)? {
-        if let Some(file) = cp.files.into_iter().find(|f| f.path == path)
-            && !seen.contains(&file.hash_sha256)
-            && object(history, &file.hash_sha256).is_ok()
-        {
-            seen.insert(file.hash_sha256.clone());
-            versions.push(FileVersion {
-                path: file.path,
-                hash_sha256: file.hash_sha256,
-                size_bytes: file.size_bytes,
-                modified_at: file.modified_at,
-                captured_at: cp.summary.created_at,
-                checkpoint_id: cp.summary.checkpoint_id,
-                checkpoint_label: cp.summary.label,
-                source: "checkpoint",
-            });
-        }
-    }
-    Ok(versions)
-}
-/// Compare History rows with the selected ordinary file without hydrating
-/// online-only placeholders or reading beyond the capture policy.
-pub fn current_version_hash(
-    state: &Path,
-    folder: &ConnectedFolder,
-    path: &Path,
-) -> io::Result<Option<String>> {
-    let scope = Scope::new(state, folder, false)?;
-    relative(path)?;
-    scope.check_read_path(path)?;
-    let (dir, name) = scope.parent(path)?;
-    let st = fs::statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
-    if DiskType::from_raw_mode(st.st_mode) != DiskType::RegularFile
-        || st.st_size < 0
-        || st.st_size as u64 > limit()
-    {
-        return Ok(None);
-    }
-    #[cfg(target_os = "macos")]
-    if st.st_flags & 0x40000000 != 0 {
-        return Ok(None);
-    }
-    let mut file = file_at(&dir, &name)?;
-    let before = file.metadata()?;
-    if before.ino() != st.st_ino as u64
-        || before.dev() != st.st_dev as u64
-        || before.len() > limit()
-    {
-        return Ok(None);
-    }
-    let mut digest = Sha256::new();
-    let bytes = io::copy(
-        &mut (&mut file).take(before.len().saturating_add(1)),
-        &mut digest,
-    )?;
-    if bytes != before.len() || !same(&before, &file.metadata()?) {
-        return Ok(None);
-    }
-    Ok(Some(format!("{:x}", digest.finalize())))
-}
-pub fn list_file_versions(
-    state: &Path,
-    folder: &ConnectedFolder,
-    path: &Path,
-) -> io::Result<Vec<FileVersion>> {
-    let scope = Scope::new(state, folder, false)?;
-    let path = relative(path)?;
-    scope.check_read_path(Path::new(path))?;
-    match scope.history(false)? {
-        Some(history) => versions(&history, path),
-        None => Ok(Vec::new()),
-    }
-}
-fn verified(history: &OwnedFd, path: &str, hash: &str) -> io::Result<(File, bool)> {
-    let checkpoints = checkpoints(history)?;
-    let mut versions = checkpoints.iter().filter_map(|checkpoint| {
-        checkpoint
-            .files
-            .iter()
-            .find(|file| file.path == path && file.hash_sha256 == hash)
-            .map(|file| (file, checkpoint.summary.reason == "pre_delete"))
-    });
-    let (version, from_deletion) = versions.next().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::NotFound,
-            "No such version recorded for this file.",
-        )
-    })?;
-    let mut file = object(history, hash)?;
-    if file.metadata()?.len() != version.size_bytes || sha(&mut file)? != hash {
-        return Err(invalid(
-            "The stored file does not match its History digest.",
-        ));
-    }
-    file.rewind()?;
-    Ok((file, from_deletion || versions.any(|(_, deleted)| deleted)))
-}
-pub fn read_file_version(
-    state: &Path,
-    folder: &ConnectedFolder,
-    path: &Path,
-    hash: &str,
-) -> io::Result<File> {
-    let scope = Scope::new(state, folder, false)?;
-    let path = relative(path)?;
-    scope.check_read_path(Path::new(path))?;
-    let history = scope
-        .history(false)?
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No History."))?;
-    verified(&history, path, hash).map(|(file, _)| file)
 }
 
 #[derive(Default, Clone)]
@@ -979,7 +889,11 @@ fn persist(
         atomic_json(
             history,
             "meta.json",
-            &serde_json::json!({"schemaVersion":"0.2.0","connectedFolderRoot":scope.path,"createdAt":summary.created_at}),
+            &serde_json::json!({
+                "schemaVersion": "0.2.0",
+                "connectedFolderRoot": scope.path,
+                "createdAt": summary.created_at
+            }),
             false,
         )?;
     }
@@ -1081,12 +995,18 @@ fn full_checkpoint(
 ) -> io::Result<SavedCheckpoint> {
     let started = SystemTime::now();
     let scope = Scope::new(state, folder, true)?;
-    let history = scope.history(true)?.unwrap();
+    let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let mut walker = Walker {
         scope: &scope,
         history: &history,
-        configured: configured_rules(scope.folder_state.as_ref().unwrap(), &scope.path)?,
+        configured: configured_rules(
+            scope
+                .folder_state
+                .as_ref()
+                .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))?,
+            &scope.path,
+        )?,
         git: Vec::new(),
         capture: Capture::default(),
         cache: capture_cache::Cache::open(&scope, &history, started),
@@ -1117,95 +1037,6 @@ mod capture_cache;
 /// Callers hold the application's active-work reservation until this returns.
 /// The registry read lease also prevents a nested registration from appearing
 /// between the ownership check and the effect.
-pub fn restore_file_version(
-    state: &Path,
-    folder: &ConnectedFolder,
-    path: &Path,
-    hash: &str,
-) -> io::Result<RestoredFile> {
-    let scope = Scope::new(state, folder, false)?;
-    let history = scope
-        .history(false)?
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No History."))?;
-    fs::flock(&history, FlockOperation::LockExclusive)?;
-    let text = relative(path)?;
-    let (parent, name) = scope.parent(path)?;
-    let (mut source, from_deletion) = verified(&history, text, hash)?;
-    let current = optional(file_at(&parent, &name))?;
-    let mut capture = Capture::default();
-    let (before, previous, roots, delete) = if current.is_some() {
-        let (record, info) = capture_file(&history, &parent, &name, text)?;
-        let previous = record.hash_sha256.clone();
-        capture.files.push(record);
-        (Some(info), Some(previous), vec![text.into()], vec![])
-    } else {
-        (None, None, vec![], vec![text.into()])
-    };
-    let safety = persist(
-        &scope,
-        &history,
-        capture,
-        Plan {
-            moves: vec![],
-            kind: "targeted",
-            reason: "pre_file_restore",
-            label: Some(&format!("Before restoring {text}")),
-            roots,
-            delete,
-        },
-    )?;
-    // Stage verified bytes privately; recheck target identity after copying.
-    // renameat replaces one name only: a hardlinked original remains intact
-    // everywhere else it was linked, as in the shipped atomic restore.
-    atomic_file(&parent, &name, before.is_some(), |temp| {
-        source.seek(SeekFrom::Start(0))?;
-        let mut copied = Sha256::new();
-        let mut reader = BufReader::new(&mut source);
-        use std::io::{BufRead, Write};
-        loop {
-            let chunk = reader.fill_buf()?;
-            if chunk.is_empty() {
-                break;
-            }
-            temp.write_all(chunk)?;
-            copied.update(chunk);
-            let n = chunk.len();
-            reader.consume(n);
-        }
-        if format!("{:x}", copied.finalize()) != hash {
-            return Err(invalid("The History object changed during restore."));
-        }
-        if let Some(original) = before.as_ref() {
-            // Preserve ordinary permission bits; a restored version makes no
-            // file set-user-ID or set-group-ID.
-            if !from_deletion {
-                temp.set_permissions(std::fs::Permissions::from_mode(original.mode() & 0o777))?;
-            }
-            if !same(original, &file_at(&parent, &name)?.metadata()?) {
-                return Err(invalid("The selected file changed during restore."));
-            }
-        }
-        scope.verify_root()?;
-        let (now, _) = scope.parent(path)?;
-        let same_dir = |a: &OwnedFd, b: &OwnedFd| -> io::Result<bool> {
-            let a = fs::fstat(a)?;
-            let b = fs::fstat(b)?;
-            Ok(a.st_dev == b.st_dev && a.st_ino == b.st_ino)
-        };
-        if !same_dir(&now, &parent)? || !same_dir(&scope.root, &root_dir(&folder.root)?)? {
-            return Err(invalid("The destination folder changed during restore."));
-        }
-        Ok(())
-    })?;
-    Ok(RestoredFile {
-        restored: true,
-        path: text.into(),
-        hash_sha256: hash.into(),
-        previous_hash_sha256: previous,
-        safety_checkpoint_id: safety.checkpoint.checkpoint_id,
-    })
-}
-
 /// Files newly present in the after snapshot. Never infer creation from a
 /// path omitted in an uncovered area of the before snapshot.
 pub fn checkpoint_created_files(

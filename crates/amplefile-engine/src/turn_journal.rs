@@ -1,6 +1,6 @@
 //! The installed desktop's machine-local turn journal remains readable across
 //! an upgrade or rollback. The portable Chat is the complete text authority.
-use crate::{TurnRecord, TurnStatus, jobs::stamp, lock};
+use crate::{TurnRecord, TurnStatus, lock, stamp};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -81,13 +81,20 @@ fn terminal(status: TurnStatus) -> &'static str {
 }
 fn row(r: &TurnRecord, status: &str) -> io::Result<Value> {
     let mut row = json!({
-        "schema":"amplefile.turn.v1", "turnId":r.request.id, "requestId":r.request.id,
-        "requestDigest":digest(r)?, "userMessageId":r.user_message_id(),
-        "userMessageCreatedAt":stamp(r.started_at_ms), "connectedFolderId":r.connected_folder_id.as_deref().unwrap_or("amplefile-agent"),
-        "conversationId":r.request.chat_id, "actorKind":r.actor_kind.as_deref().unwrap_or("system"),
-        "status": status, "userMessagePersisted":r.user_message_persisted,
-        "acceptedAt":stamp(r.started_at_ms), "updatedAt":stamp(r.ended_at_ms.unwrap_or(r.started_at_ms)),
-        "assistantText":bounded(&r.reply,2_000_000)
+        "schema": "amplefile.turn.v1",
+        "turnId": r.request.id,
+        "requestId": r.request.id,
+        "requestDigest": digest(r)?,
+        "userMessageId": r.user_message_id(),
+        "userMessageCreatedAt": stamp(r.started_at_ms),
+        "connectedFolderId": r.connected_folder_id.as_deref().unwrap_or("amplefile-agent"),
+        "conversationId": r.request.chat_id,
+        "actorKind": r.actor_kind.as_deref().unwrap_or("system"),
+        "status": status,
+        "userMessagePersisted": r.user_message_persisted,
+        "acceptedAt": stamp(r.started_at_ms),
+        "updatedAt": stamp(r.ended_at_ms.unwrap_or(r.started_at_ms)),
+        "assistantText": bounded(&r.reply,2_000_000)
     });
     if r.status.is_terminal() {
         if !r.reply.is_empty() {
@@ -204,10 +211,9 @@ impl Journal {
             return Ok(latest);
         }
         let _reading = lock(&self.compact_after);
-        for line in BufReader::new(File::open(&self.path)?).lines() {
-            let line = line?;
-            if let Ok(record) = serde_json::from_str::<Value>(&line)
-                && record["schema"] == "amplefile.turn.v1"
+        for row in crate::journal::read_rows(File::open(&self.path)?) {
+            let record = row?;
+            if record["schema"] == "amplefile.turn.v1"
                 && let Some(id) = record["turnId"].as_str().filter(|id| ids.contains(id))
             {
                 latest.insert(id.to_owned(), record);
@@ -245,7 +251,11 @@ impl Journal {
                 kept <= TERMINAL_LIMIT
             }
         });
-        let mut out = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
+        let parent = self
+            .path
+            .parent()
+            .ok_or_else(|| crate::invalid("Missing turn journal folder."))?;
+        let mut out = tempfile::NamedTempFile::new_in(parent)?;
         for row in rows.iter().rev() {
             serde_json::to_writer(&mut out, row)?;
             out.write_all(b"\n")?;
@@ -253,7 +263,7 @@ impl Journal {
         out.as_file().sync_all()?;
         let size = out.as_file().metadata()?.len();
         out.persist(&self.path)?;
-        File::open(self.path.parent().unwrap())?.sync_all()?;
+        File::open(parent)?.sync_all()?;
         Ok(size)
     }
 }

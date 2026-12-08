@@ -93,7 +93,11 @@ fn main() -> Result<()> {
     let helper = resources.join("computer-helper/AmpleFile Computer.app");
     let inside = helper.join("Contents");
     let bridge = inside.join("MacOS/bridge");
-    fs::create_dir_all(bridge.parent().unwrap())?;
+    fs::create_dir_all(
+        bridge
+            .parent()
+            .ok_or_else(|| io::Error::other("Missing macOS bridge folder."))?,
+    )?;
     let source = package.join("amplefile-computer-mac");
     arm64(&source)?;
     fs::rename(source, &bridge)?;
@@ -105,7 +109,11 @@ fn main() -> Result<()> {
     put(
         &inside.join("Resources/source.json"),
         &serde_json::to_vec_pretty(&json!({
-            "schema":"amplefile.computer-helper-source.v2","protocolVersion":7,"target":"arm64-apple-macosx14.0","implementation":"rust","engineCdhash":engine_cdhash(&bin.join("amplefile-engine"))?
+            "schema": "amplefile.computer-helper-source.v2",
+            "protocolVersion": 7,
+            "target": "arm64-apple-macosx14.0",
+            "implementation": "rust",
+            "engineCdhash": engine_cdhash(&bin.join("amplefile-engine"))?
         }))?,
     )?;
     plist(

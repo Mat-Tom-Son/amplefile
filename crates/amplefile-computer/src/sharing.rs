@@ -334,8 +334,8 @@ impl Sharing {
             let valid = prefix.as_ref().is_some_and(|p| {
                 p.len() == 24
                     && p.starts_with(b"\x89PNG\r\n\x1a\n")
-                    && Some(u64::from(u32::from_be_bytes(p[16..20].try_into().unwrap()))) == width
-                    && Some(u64::from(u32::from_be_bytes(p[20..24].try_into().unwrap()))) == height
+                    && Some(u64::from(u32::from_be_bytes([p[16], p[17], p[18], p[19]]))) == width
+                    && Some(u64::from(u32::from_be_bytes([p[20], p[21], p[22], p[23]]))) == height
             });
             if !valid
                 || r["kind"] != "shared_screen"

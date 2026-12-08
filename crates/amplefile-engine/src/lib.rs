@@ -55,13 +55,12 @@ mod interactions;
 mod job_output;
 mod job_tool_reply;
 mod jobs;
+mod journal;
 mod operations;
 mod overview;
 mod setup;
 mod steering;
-pub use setup::{
-    HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState,
-};
+pub use setup::{HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState};
 mod worktrees;
 pub use operations::EngineOperation;
 pub use worktrees::WorktreeAction;
@@ -206,6 +205,11 @@ pub(crate) fn now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+pub(crate) fn stamp(ms: u64) -> String {
+    chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms as i64)
+        .unwrap_or(chrono::DateTime::UNIX_EPOCH)
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 pub(crate) fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
@@ -887,7 +891,11 @@ impl Engine {
             }
             // Keep this Chat busy and the original outcome alive. A caller
             // polling for a terminal result must never observe a false failure.
-            let pending = &mut state.active.get_mut(&id).expect("finishing turn").record;
+            let pending = &mut state
+                .active
+                .get_mut(&id)
+                .expect("The reservation stays in active until this settlement loop ends")
+                .record;
             pending.clear_interactions();
             pending.error = Some(format!("Retrying the turn result save: {error}"));
             (state, _) = self

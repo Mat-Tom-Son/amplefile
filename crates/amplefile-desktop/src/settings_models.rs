@@ -1,6 +1,7 @@
 use super::*;
 use crate::appearance::theme::Color;
-use crate::{folder_panel::FolderStyle, models};
+use crate::{folder_panel::FolderStyle, models, semantics};
+use accesskit::Role;
 use amplefile_core::Registry;
 use gpui_component::popover::Popover;
 
@@ -186,11 +187,30 @@ impl Settings {
                 .as_ref()
                 .map(|c| models::display_name(&self.catalog, c))
                 .unwrap_or_else(|| "No Models Available".into());
+            let target =
+                ready && self.model_destination.is_some() && self.model_destination == model.scope;
+            let value = label.clone();
+            let trigger = columns
+                .trigger(("settings-model-row", i), label, ready)
+                .accessible_as(Role::ComboBox, model.label.clone())
+                .accessible_properties(move |node| {
+                    node.set_has_popup(accesskit::HasPopup::Listbox);
+                    node.set_expanded(open);
+                    node.set_value(value);
+                })
+                .when(target, |trigger| {
+                    trigger.accessible_focus(self.model_destination_focus.clone())
+                })
+                .on_click(cx.listener(move |s, event: &gpui::ClickEvent, w, cx| {
+                    if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                        s.open_model_row(i, !open, w, cx);
+                    }
+                }));
             let mut picker = Popover::new(("settings-picker", i))
                 .anchor(gpui::Corner::TopLeft)
                 .open(open)
                 .track_focus(&self.filter.read(cx).focus_handle(cx))
-                .trigger(columns.trigger(("settings-model-row", i), label, ready))
+                .trigger(trigger)
                 .on_open_change(
                     cx.listener(move |s, open, w, cx| s.open_model_row(i, *open, w, cx)),
                 );
@@ -199,7 +219,13 @@ impl Settings {
                     col()
                         .w(columns.picker.max(px(230.)))
                         .gap_1()
-                        .child(Input::new(&self.filter))
+                        .child(semantics::input(
+                            "settings-model-search",
+                            "Search Models",
+                            &self.filter,
+                            cx,
+                            Input::new(&self.filter),
+                        ))
                         .child(models::options(
                             &self.catalog,
                             model.choice.as_ref(),
@@ -238,8 +264,6 @@ impl Settings {
                     })
                     .child(name),
             );
-            let target =
-                ready && self.model_destination.is_some() && self.model_destination == model.scope;
             let controls = columns
                 .controls()
                 .id(("model-destination", i))
@@ -306,6 +330,7 @@ impl Settings {
                             .compact()
                             .ghost()
                             .label("Use Default")
+                            .accessible_as(Role::Button, format!("Use Default for {}", model.label))
                             .text_color(crate::appearance::rgb(Color::AccentText))
                             .on_click(
                                 cx.listener(move |s, _, _, cx| s.save_model_row(i, None, cx)),

@@ -120,7 +120,7 @@ def launch(path):
         )
     try:
         win = wait_window("AmpleFile")
-        front(win)
+        front(win, resize=True)
         time.sleep(1.2)
         return app, win
     except BaseException:
@@ -198,11 +198,16 @@ def transfer_journey(win, scratch):
     assert sorted(path.read_text() for path in destination.iterdir()) == [
         "copy 0", "copy 1", "copy 2", "existing 0", "existing 1", "existing 2",
     ]
-    accessible_control("--wait", "list box", "z-destination contents")
+    # Return focus to the file list after the completed transfer's notice.
+    accessible_control("--focus", "list box", "z-destination contents")
     keys("Control_L+v")
+    checkbox = "Apply to all 3 items with the same name"
     try:
-        accessible_control("--activate", "check box", "Apply to all 3 items with the same name")
+        accessible_control("--wait", "check box", checkbox)
+        capture(win, "native-conflict-batch")
+        accessible_control("--activate", "check box", checkbox)
         accessible_control("--activate", "push button", "Keep Both")
+        capture(win, "native-conflict-batch-answer")
     except subprocess.CalledProcessError:
         capture(win, "native-conflict-apply-to-all-failure")
         raise

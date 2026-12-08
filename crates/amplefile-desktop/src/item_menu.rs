@@ -3,10 +3,9 @@
 use super::*;
 use crate::commands::PlaceAction;
 use crate::file_menu::{self, Command, Context as MenuContext, Item, Kind, Request, Selection};
-use crate::menus::MenuItems;
+use crate::menus::{PopupMenu, PopupMenuItem};
 use amplefile_core::EntryKind;
 use gpui::{ClipboardItem, Pixels, Point, WeakEntity};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
 impl FileManager {
     pub(super) fn open_item_menu(
@@ -182,16 +181,8 @@ pub(super) fn build_popup(
     paths: Vec<PathBuf>,
     request: &Request<'_>,
 ) -> Entity<PopupMenu> {
-    PopupMenu::build(window, cx, |menu, w, cx| {
-        crate::menus::describe(
-            menu.action_context(focus.clone()),
-            "Context Menu",
-            Some(focus.clone()),
-            Some(focus),
-            w,
-            cx,
-            |menu, _, _| render(menu, view, target, paths, request),
-        )
+    PopupMenu::build(window, cx, |menu, _, _| {
+        render(menu.action_context(focus), view, target, paths, request)
     })
 }
 

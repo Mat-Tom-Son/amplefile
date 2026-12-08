@@ -1,12 +1,9 @@
 //! Actions pinned to the Connected Folder whose menu the person opened.
 use super::*;
-use crate::menus::MenuItems;
+use crate::menus::{PopupMenu, PopupMenuItem};
 use amplefile_host::{FolderAct, HostClient, Surface, folder_setup::Choice};
 use gpui::WeakEntity;
-use gpui_component::{
-    button::ButtonVariant,
-    menu::{PopupMenu, PopupMenuItem},
-};
+use gpui_component::button::ButtonVariant;
 
 pub fn menu(menu: PopupMenu, view: WeakEntity<FileManager>, folder: ConnectedFolder) -> PopupMenu {
     connected_menu(menu, view, folder, false)
@@ -107,10 +104,10 @@ fn remove(folder: ConnectedFolder, state: PathBuf, owner: WeakEntity<FileManager
     cx.spawn(async move |cx| {
         let result = work.await;
         let _ = cx.update(|cx| {
-            let message = match result {
+            let notice = match result {
                 Ok((registry, note)) => {
                     crate::window_book::folder_removed(&folder, registry.folders(), cx);
-                    if linked {
+                    OperationNotice::Notice(if linked {
                         format!(
                             "{} was removed. The folder is still on your computer.",
                             folder.name
@@ -122,12 +119,12 @@ fn remove(folder: ConnectedFolder, state: PathBuf, owner: WeakEntity<FileManager
                             }
                             None => format!("{} moved to Recently Deleted.", folder.name),
                         }
-                    }
+                    })
                 }
-                Err(error) => error.to_string(),
+                Err(error) => OperationNotice::Error(error.to_string()),
             };
             let _ = owner.update(cx, |v, cx| {
-                v.operation_notice = Some(message);
+                v.operation_notice = Some(notice);
                 cx.notify();
             });
         });

@@ -510,40 +510,6 @@ fn fill_icons(
     }
 }
 
-#[cfg(test)]
-mod icon_budget_tests {
-    use super::*;
-
-    #[test]
-    fn a_later_discovery_pass_resolves_icons_skipped_by_the_first() {
-        let mut apps = ["absent", "vector"].map(|name| Application {
-            label: name.into(),
-            icon: None,
-            entry: PathBuf::default(),
-            pending_icon: Some(name.into()),
-        });
-        let mut budget = [true, false].into_iter();
-        fill_icons(
-            &mut apps,
-            || budget.next().unwrap(),
-            |name| {
-                assert_eq!(name, "absent");
-                None
-            },
-        );
-        assert!(apps.iter().all(|app| app.icon.is_none()));
-        fill_icons(
-            &mut apps,
-            || true,
-            |name| {
-                assert_eq!(name, "vector");
-                Some(PathBuf::from("vector.svg"))
-            },
-        );
-        assert_eq!(apps[1].icon.as_deref(), Some(Path::new("vector.svg")));
-    }
-}
-
 pub fn launch(app: &Application, file: &Path) -> io::Result<()> {
     launch_entry(&app.entry, file)
 }
@@ -660,4 +626,38 @@ fn launch_command(program: &Path) -> Command {
         command.env_remove(key);
     }
     command
+}
+
+#[cfg(test)]
+mod icon_budget_tests {
+    use super::*;
+
+    #[test]
+    fn a_later_discovery_pass_resolves_icons_skipped_by_the_first() {
+        let mut apps = ["absent", "vector"].map(|name| Application {
+            label: name.into(),
+            icon: None,
+            entry: PathBuf::default(),
+            pending_icon: Some(name.into()),
+        });
+        let mut budget = [true, false].into_iter();
+        fill_icons(
+            &mut apps,
+            || budget.next().unwrap(),
+            |name| {
+                assert_eq!(name, "absent");
+                None
+            },
+        );
+        assert!(apps.iter().all(|app| app.icon.is_none()));
+        fill_icons(
+            &mut apps,
+            || true,
+            |name| {
+                assert_eq!(name, "vector");
+                Some(PathBuf::from("vector.svg"))
+            },
+        );
+        assert_eq!(apps[1].icon.as_deref(), Some(Path::new("vector.svg")));
+    }
 }

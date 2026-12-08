@@ -174,7 +174,9 @@ fn recover(
         let free_c = name(&free)?;
         let (parent, item, stamp) = if hidden_intact {
             (
-                hidden.as_ref().unwrap(),
+                hidden
+                    .as_ref()
+                    .ok_or_else(|| invalid("The reserved source folder is missing."))?,
                 src.name.as_c_str(),
                 &r.original_stamp,
             )
@@ -194,16 +196,21 @@ fn recover(
                 "The complete staged material was retained for recovery.",
             ));
         }
-        written = Some(src.path.parent().unwrap().join(free));
+        written = Some(
+            src.path
+                .parent()
+                .ok_or_else(|| invalid("Invalid transfer source parent."))?
+                .join(free),
+        );
     }
     if original_intact || hidden_intact {
         // A second cross-volume copy can be discarded only while both copies
         // continue to verify. The original path may have received a new file.
         if staged && r.verified_copy.is_some() {
-            let fresh = written
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .unwrap_or_else(|| OsStr::new(src.name.to_str().unwrap()));
+            let fresh = match written.as_ref().and_then(|p| p.file_name()) {
+                Some(name) => name,
+                None => OsStr::new(src.name.to_str().map_err(io::Error::other)?),
+            };
             let n = CString::new(fresh.as_bytes()).map_err(io::Error::other)?;
             transfer::discard_duplicate(&stage, c"item", &src.dir, &n, check, |_| Ok(()))?;
         }

@@ -1,6 +1,5 @@
 use super::*;
-use crate::menus::MenuItems;
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use crate::menus::{PopupMenu, PopupMenuItem};
 
 struct TabChat {
     folder: ConnectedFolder,
@@ -66,68 +65,53 @@ impl FileTabs {
         let has_right = index + 1 < self.tabs.len();
         let owner = cx.weak_entity();
         let focus = window.focused(cx);
-        let popup = PopupMenu::build(window, cx, |menu, w, cx| {
-            let menu = menu.when_some(focus.clone(), |menu, focus| menu.action_context(focus));
-            crate::menus::describe(
-                menu,
-                "Context Menu",
-                focus.clone(),
-                focus,
-                w,
-                cx,
-                |mut menu, window, cx| {
-                    if let Some((chat, summary)) = chat {
-                        menu = crate::chat_lifecycle::tab_menu(
-                            menu,
-                            chat.owner,
-                            chat.folder,
-                            summary,
-                            window,
-                            cx,
-                        )
-                        .separator();
+        let popup = PopupMenu::build(window, cx, |menu, window, cx| {
+            let mut menu = menu.when_some(focus, PopupMenu::action_context);
+            if let Some((chat, summary)) = chat {
+                menu = crate::chat_lifecycle::tab_menu(
+                    menu,
+                    chat.owner,
+                    chat.folder,
+                    summary,
+                    window,
+                    cx,
+                )
+                .separator();
+            }
+            let close = owner.clone();
+            let others = owner.clone();
+            let right = owner.clone();
+            menu.entry(PopupMenuItem::new("Close Tab").on_click(move |_, w, cx| {
+                let _ = close.update(cx, |tabs, cx| {
+                    if let Some(index) = tabs.index_of(tab_id) {
+                        tabs.close(index, w, cx);
                     }
-                    let close = owner.clone();
-                    let others = owner.clone();
-                    let right = owner.clone();
-                    menu.entry(PopupMenuItem::new("Close Tab").on_click(move |_, w, cx| {
-                        let _ = close.update(cx, |tabs, cx| {
+                });
+            }))
+            .entry(
+                PopupMenuItem::new("Close Other Tabs")
+                    .disabled(!has_others)
+                    .on_click(move |_, w, cx| {
+                        let _ = others.update(cx, |tabs, cx| {
                             if let Some(index) = tabs.index_of(tab_id) {
-                                tabs.close(index, w, cx);
+                                tabs.close_group(|i| i == index, 0, w, cx);
                             }
                         });
-                    }))
-                    .entry(
-                        PopupMenuItem::new("Close Other Tabs")
-                            .disabled(!has_others)
-                            .on_click(move |_, w, cx| {
-                                let _ = others.update(cx, |tabs, cx| {
-                                    if let Some(index) = tabs.index_of(tab_id) {
-                                        tabs.close_group(|i| i == index, 0, w, cx);
-                                    }
-                                });
-                            }),
-                    )
-                    .entry(
-                        PopupMenuItem::new("Close Tabs to the Right")
-                            .disabled(!has_right)
-                            .on_click(move |_, w, cx| {
-                                let _ = right.update(cx, |tabs, cx| {
-                                    if let Some(index) = tabs.index_of(tab_id) {
-                                        tabs.close_group(
-                                            |i| i <= index,
-                                            tabs.active.min(index),
-                                            w,
-                                            cx,
-                                        );
-                                    }
-                                });
-                            }),
-                    )
-                    .separator()
-                    .entry(PopupMenuItem::new("Reopen Closed Tab").disabled(true))
-                },
+                    }),
             )
+            .entry(
+                PopupMenuItem::new("Close Tabs to the Right")
+                    .disabled(!has_right)
+                    .on_click(move |_, w, cx| {
+                        let _ = right.update(cx, |tabs, cx| {
+                            if let Some(index) = tabs.index_of(tab_id) {
+                                tabs.close_group(|i| i <= index, tabs.active.min(index), w, cx);
+                            }
+                        });
+                    }),
+            )
+            .separator()
+            .entry(PopupMenuItem::new("Reopen Closed Tab").disabled(true))
         });
         self.tab_menu
             .show(position, popup, window, cx, |tabs| &mut tabs.tab_menu);

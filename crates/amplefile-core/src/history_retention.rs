@@ -55,7 +55,7 @@ fn entry(dir: &OwnedFd, name: String) -> Entry {
                     hashes = Some(
                         bytes
                             .split(|byte| !byte.is_ascii_hexdigit())
-                            .flat_map(|part| part.chunks_exact(64))
+                            .flat_map(|part| part.as_chunks::<64>().0)
                             .filter_map(|part| std::str::from_utf8(part).ok())
                             .map(str::to_ascii_lowercase)
                             .collect(),

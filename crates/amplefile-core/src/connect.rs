@@ -29,7 +29,7 @@ pub(crate) fn hash_prefix(prefix: &[u8], path: &Path) -> String {
         .finalize();
     let mut hash = String::with_capacity(16);
     for byte in &digest[..8] {
-        write!(&mut hash, "{byte:02x}").unwrap();
+        write!(&mut hash, "{byte:02x}").expect("Writing to a String is infallible");
     }
     hash
 }
@@ -296,7 +296,11 @@ impl Registry {
             name: portable
                 .as_ref()
                 .map(|p| p.name.clone())
-                .unwrap_or_else(|| root.file_name().unwrap().to_string_lossy().into_owned()),
+                .or_else(|| {
+                    root.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                })
+                .ok_or_else(|| invalid("The Connected Folder needs a name."))?,
             root,
             location: FolderLocation {
                 kind: "local".into(),
@@ -320,8 +324,13 @@ impl Registry {
             .ok_or_else(|| invalid("Invalid registry."))?;
         if let Some(row) = rows.iter_mut().find(|f| f["id"] == folder.id) {
             row.as_object_mut()
-                .unwrap()
-                .extend(record.as_object().unwrap().clone());
+                .ok_or_else(|| invalid("Invalid Connected Folder registration."))?
+                .extend(
+                    record
+                        .as_object()
+                        .ok_or_else(|| invalid("Invalid Connected Folder record."))?
+                        .clone(),
+                );
         } else {
             rows.push(record);
         }

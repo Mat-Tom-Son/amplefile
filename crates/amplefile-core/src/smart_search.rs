@@ -62,7 +62,7 @@ fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
     Ok(Default::default())
 }
 fn mode(scope: &Scope) -> io::Result<String> {
-    let root = scope._state_lease.as_ref().unwrap();
+    let root = scope.state_lease()?;
     if !settings::enabled_at(root)? {
         return Ok("off".into());
     }
@@ -104,7 +104,7 @@ pub fn configure_smart_search(
     pictures: Option<bool>,
 ) -> io::Result<SmartSearchStatus> {
     let scope = Scope::new(state, folder, false)?;
-    let root = scope._state_lease.as_ref().unwrap();
+    let root = scope.state_lease()?;
     let lock = settings::lock(root, "smart-search.lock")?;
     fs::flock(&lock, FlockOperation::LockExclusive)?;
     let mut folders = preferences(root)?;
@@ -248,8 +248,8 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
     let mode = mode(scope)?;
     let indexing_now = mode == "on" && refresh_in_progress(scope)?;
     let mut result = SmartSearchStatus {
-        master_enabled: settings::enabled_at(scope._state_lease.as_ref().unwrap())?,
-        pictures: preferences(scope._state_lease.as_ref().unwrap())?
+        master_enabled: settings::enabled_at(scope.state_lease()?)?,
+        pictures: preferences(scope.state_lease()?)?
             .get(&scope.id)
             .is_none_or(|v| v["pictures"] != false),
         indexing_now,
@@ -378,7 +378,7 @@ impl<'a> Policy<'a> {
                 git.push(rule)
             }
             rel.push(part.as_os_str());
-            let name = part.as_os_str().to_str().unwrap();
+            let name = path_text(Path::new(part.as_os_str()))?;
             if self.index_excluded(&rel, rel != path, &git) {
                 break;
             }

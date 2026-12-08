@@ -1,24 +1,19 @@
 //! The file version dialog pins its Connected Folder and relative path at open.
 use super::history_comparison::{self, Comparison, TextSource};
 use super::*;
+use crate::menus::PopupMenuItem;
+use crate::semantics::{self, Description};
 use crate::views::caption;
 use crate::{controls::Button, dialog::FileDialog};
+use accesskit::{Live, Role};
 use amplefile_core::FileVersion;
 use amplefile_host::{HostClient, WindowAction};
 use chrono::{DateTime, Local};
 use gpui::{Div, FontWeight, WeakEntity, div};
-use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::{Disableable as _, button::ButtonVariant, h_flex as row, v_flex as column};
 use std::io;
 
-#[derive(Clone)]
-pub(super) enum HistoryDialog {
-    Versions(WeakEntity<VersionHistory>),
-    Restore(Entity<()>),
-}
-
-pub(super) const RESTORE_DETAIL: &str =
-    "AmpleFile saves a restore point first, so you can undo this.";
+const RESTORE_DETAIL: &str = "AmpleFile saves a restore point first, so you can undo this.";
 
 pub(super) struct VersionHistory {
     owner: WeakEntity<FileManager>,
@@ -90,7 +85,6 @@ impl FileManager {
         FileDialog::new("Version History", move || content.clone())
             .owned_by(dialog.entity_id())
             .width(680.)
-            .history(HistoryDialog::Versions(dialog.downgrade()))
             .on_back(move |_, cx| back.update(cx, |view, cx| view.back_to_versions(cx)))
             .on_dismiss(move |_, cx| !dialog.read(cx).busy)
             .show(w, cx);
@@ -215,22 +209,27 @@ impl VersionHistory {
 
     fn comparison_view(&self, version: &FileVersion, cx: &Context<Self>) -> Div {
         let targets = self.comparison_targets(version);
+        let title = format!("Version from {}", version_date(version));
         let mut body = column()
             .gap(px(9.))
             .child(
                 Button::new("back-to-versions")
                     .label("Back to Versions")
+                    .accessible()
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.back_to_versions(cx);
                     })),
             )
             .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("Version from {}", version_date(version))),
+                Description::new("version-comparison-title", Role::Heading, title.clone())
+                    .wrap(div().font_weight(FontWeight::SEMIBOLD).child(title)),
             );
         if targets.is_empty() {
-            body = body.child(caption("Compared with the current file"));
+            body = body.child(semantics::text(
+                "version-comparison-target",
+                "Compared with the current file",
+                caption("Compared with the current file"),
+            ));
         } else {
             let current = "Current File";
             let label = targets
@@ -238,22 +237,25 @@ impl VersionHistory {
                 .find(|(id, _)| id == &self.comparison_target)
                 .map_or(current, |(_, label)| label);
             let view = cx.weak_entity();
+            let selected = self.comparison_target.clone();
             body = body.child(
                 row().gap(px(8.)).child("Compare With").child(
                     Button::new("comparison-target")
                         .label(label.to_owned())
-                        .dropdown_menu(move |menu, _, _| {
+                        .dropdown_menu("Compare With", move |menu, _, _| {
                             std::iter::once((None, current.to_string()))
                                 .chain(targets.clone())
                                 .fold(menu, |menu, (id, label)| {
                                     let view = view.clone();
-                                    menu.item(PopupMenuItem::new(label).on_click(
-                                        move |_, _, cx| {
-                                            let _ = view.update(cx, |view, cx| {
-                                                view.set_comparison_target(id.clone(), cx);
-                                            });
-                                        },
-                                    ))
+                                    menu.entry(
+                                        PopupMenuItem::new(label).radio(id == selected).on_click(
+                                            move |_, _, cx| {
+                                                let _ = view.update(cx, |view, cx| {
+                                                    view.set_comparison_target(id.clone(), cx);
+                                                });
+                                            },
+                                        ),
+                                    )
                                 })
                         }),
                 ),
@@ -273,10 +275,7 @@ impl VersionHistory {
         };
         let notice = format!("Restored \"{name}\" to the version from {date}.");
         let view = cx.weak_entity();
-        let confirmation = cx.new(|_| ());
-        FileDialog::new(title, || caption(RESTORE_DETAIL))
-            .owned_by(confirmation.entity_id())
-            .history(HistoryDialog::Restore(confirmation))
+        FileDialog::message(title, RESTORE_DETAIL)
             .confirm("Restore", ButtonVariant::Danger, move |w, cx| {
                 view.update(cx, |view, cx| {
                     view.change(action.clone(), notice.clone(), None, w, cx)
@@ -389,18 +388,33 @@ impl VersionHistory {
     fn version_list(&self, cx: &Context<Self>) -> Div {
         let list = column().gap(px(6.));
         let versions = match &self.versions {
-            None => return list.child(caption("Loading versions")),
+            None => {
+                return list.child(
+                    Description::new("version-list-loading", Role::Status, "Loading versions")
+                        .wrap(caption("Loading versions")),
+                );
+            }
             Some(Err(error)) => {
+                let message = format!("Couldn’t load versions. {error}");
                 return list
-                    .child(caption(format!("Couldn’t load versions. {error}")))
+                    .child(
+                        Description::new("version-list-error", Role::Alert, message.clone())
+                            .properties(|node| node.set_live(Live::Assertive))
+                            .wrap(caption(message)),
+                    )
                     .child(
                         Button::new("retry-versions")
                             .label("Try Again")
+                            .accessible()
                             .on_click(cx.listener(|view, _, _, cx| view.read(cx))),
                     );
             }
             Some(Ok(versions)) if versions.is_empty() => {
-                return list.child(caption("No saved versions."));
+                return list.child(semantics::text(
+                    "no-versions",
+                    "No saved versions.",
+                    caption("No saved versions."),
+                ));
             }
             Some(Ok(versions)) => versions,
         };
@@ -408,20 +422,24 @@ impl VersionHistory {
             let source = source_label(version);
             let date = version_date(version);
             let size = places::bytes(version.size_bytes);
+            let description = format!("{date} · {size} · {source}");
             let compare = version.clone();
             let version = version.clone();
             row()
                 .gap(px(8.))
                 .py(px(6.))
-                .child(
+                .child(semantics::text(
+                    ("version-details", i),
+                    description,
                     column()
                         .flex_1()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(date))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(date.clone()))
                         .child(caption(format!("{size} · {source}"))),
-                )
+                ))
                 .child(
                     Button::new(("compare-version", i))
                         .label("Compare")
+                        .accessible_as(Role::Button, format!("Compare version from {date}"))
                         .disabled(self.busy)
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.show_comparison(compare.clone(), cx)
@@ -430,6 +448,7 @@ impl VersionHistory {
                 .child(
                     Button::new(("restore-version", i))
                         .label("Restore…")
+                        .accessible_as(Role::Button, format!("Restore version from {date}"))
                         .disabled(self.busy)
                         .on_click(cx.listener(move |view, _, w, cx| view.confirm(&version, w, cx))),
                 )
@@ -439,17 +458,27 @@ impl VersionHistory {
 
 impl Render for VersionHistory {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let path = self.path.display().to_string();
         column()
             .gap(px(10.))
-            .child(caption(self.path.display().to_string()))
-            .children(self.error.as_ref().map(|error| caption(error.clone())))
+            .child(semantics::text("version-path", path.clone(), caption(path)))
+            .children(self.error.as_ref().map(|error| {
+                Description::new("version-restore-error", Role::Alert, error.clone())
+                    .properties(|node| node.set_live(Live::Assertive))
+                    .wrap(caption(error.clone()))
+            }))
             .children(self.notice.as_ref().map(|notice| {
                 row()
                     .gap(px(8.))
-                    .child(div().flex_1().child(notice.clone()))
+                    .child(
+                        Description::new("version-restore-success", Role::Status, notice.clone())
+                            .properties(|node| node.set_live(Live::Polite))
+                            .wrap(div().flex_1().child(notice.clone())),
+                    )
                     .children(self.undo.map(|token| {
                         Button::new("undo-version-restore")
                             .label("Undo")
+                            .accessible()
                             .disabled(self.busy)
                             .on_click(cx.listener(move |view, _, w, cx| {
                                 view.undo_restore(token, w, cx);

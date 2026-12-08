@@ -130,13 +130,23 @@ fn released_and_native_archives() -> io::Result<()> {
                 let zip = PathBuf::from(output["zip"].as_str().unwrap());
                 let path = PathBuf::from(output["path"].as_str().unwrap());
                 assert_eq!(identity(&path)?, content_hash);
-                pair[lane] = json!({"compressMs":output["compressMs"],"extractMs":output["extractMs"],"zipBytes":fs::metadata(&zip)?.len()});
+                pair[lane] = json!({
+                    "compressMs": output["compressMs"],
+                    "extractMs": output["extractMs"],
+                    "zipBytes": fs::metadata(&zip)?.len()
+                });
                 fs::remove_dir_all(path)?;
                 fs::remove_file(zip)?;
             }
             pairs.push(pair);
         }
-        results.push(json!({"case":label,"files":count,"bytes":count as u64*bytes as u64,"sha256":content_hash,"pairs":pairs}));
+        results.push(json!({
+            "case": label,
+            "files": count,
+            "bytes": count as u64*bytes as u64,
+            "sha256": content_hash,
+            "pairs": pairs
+        }));
     }
     drop(send);
     assert!(child.wait()?.success());
@@ -172,7 +182,21 @@ fn released_and_native_archives() -> io::Result<()> {
     });
     let rustc = Command::new("rustc").arg("--version").output()?;
     let fs_type = rustix::fs::statfs(t.path())?.f_type;
-    let report = json!({"schemaVersion":1,"rustVersion":String::from_utf8_lossy(&rustc.stdout).trim(),"capturedAt":chrono::Utc::now().to_rfc3339(),"cpu":cpu,"workspaceFilesystemId":format!("{fs_type:#x}"),"benchmarkSha256":format!("{:x}",Sha256::digest(benchmark)),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,"referenceNode":String::from_utf8_lossy(&Command::new("node").arg("--version").output()?.stdout).trim(),"warmupRounds":1,"measuredRounds":10,"hashes":hashes,"results":results});
+    let report = json!({
+        "schemaVersion": 1,
+        "rustVersion": String::from_utf8_lossy(&rustc.stdout).trim(),
+        "capturedAt": chrono::Utc::now().to_rfc3339(),
+        "cpu": cpu,
+        "workspaceFilesystemId": format!("{fs_type:#x}"),
+        "benchmarkSha256": format!("{:x}",Sha256::digest(benchmark)),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "referenceNode": String::from_utf8_lossy(&Command::new("node").arg("--version").output()?.stdout).trim(),
+        "warmupRounds": 1,
+        "measuredRounds": 10,
+        "hashes": hashes,
+        "results": results
+    });
     if let Some(path) = std::env::var_os("AMPLEFILE_ARCHIVE_RECEIPT") {
         fs::write(path, serde_json::to_vec_pretty(&report)?)?;
     } else {

@@ -31,7 +31,7 @@ fn parse(answer: &str) -> Option<FolderSuggestions> {
         regex::Regex::new(
             r#"[\p{Cc}\p{Cf}\p{Extended_Pictographic}<>]|^(?:[-*#>\d]+[.)]?\s|["`])|\*\*|\]\("#,
         )
-        .expect("valid suggestion label pattern")
+        .expect("The suggestion label pattern is a valid static regex")
     });
     let value: Value = serde_json::from_str(answer.trim()).ok()?;
     let mut suggestions = Vec::new();
@@ -83,10 +83,12 @@ struct Work {
     readers: HashSet<Uuid>,
     used: Instant,
 }
+type SuggestionAnswers = VecDeque<([u8; 32], FolderSuggestions)>;
+
 #[derive(Default)]
 pub(crate) struct SuggestionsCache {
     work: HashMap<[u8; 32], Work>,
-    answers: Arc<Mutex<VecDeque<([u8; 32], FolderSuggestions)>>>,
+    answers: Arc<Mutex<SuggestionAnswers>>,
 }
 impl SuggestionsCache {
     pub(super) fn close_readers(&mut self) {

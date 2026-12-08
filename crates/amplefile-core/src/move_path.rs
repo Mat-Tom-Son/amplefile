@@ -163,6 +163,10 @@ fn verified_entry_keeps_only_the_stat_fields_needed_at_removal() {
 }
 
 impl From<&fs::Stat> for EntryStamp {
+    #[allow(
+        clippy::unnecessary_cast,
+        reason = "Stat field widths vary between Unix targets."
+    )]
     fn from(stat: &fs::Stat) -> Self {
         Self {
             device: crate::portable::device(stat),
@@ -363,13 +367,7 @@ pub(crate) fn prepare_verified_copy(
         destination: (crate::portable::device(&outroot), outroot.st_ino),
     };
     copy_tree(&policy, src, s, dst, d, 0)?;
-    Pair {
-        src,
-        s,
-        dst: dst,
-        d,
-    }
-    .verify(0)?;
+    Pair { src, s, dst, d }.verify(0)?;
     if fingerprint(src, s)? != original {
         return Err(invalid("The source changed before publication."));
     }
@@ -525,7 +523,11 @@ impl<'a> Endpoint<'a> {
         })
     }
     pub(super) fn check(&self) -> io::Result<()> {
-        let named = self.written.parent().unwrap().canonicalize()?;
+        let named = self
+            .written
+            .parent()
+            .ok_or_else(|| invalid("Invalid moved item parent."))?
+            .canonicalize()?;
         let live = fs::fstat(crate::portable::root_dir_no_link(&named)?)?;
         let held = fs::fstat(&self.dir)?;
         if named != self.dir_path || held.st_dev != live.st_dev || held.st_ino != live.st_ino {
@@ -558,6 +560,10 @@ pub fn move_path(
     if target.path.starts_with(&source.path) {
         return Err(invalid("Choose a destination outside the source."));
     }
+    let source_name = source
+        .path
+        .file_name()
+        .ok_or_else(|| invalid("Invalid transfer source filename."))?;
     let check = || -> io::Result<()> {
         source.check()?;
         target.check()?;
@@ -589,12 +595,9 @@ pub fn move_path(
         path: target.path,
         original_removed: r.original_removed,
         partly_removed: r.partly_removed,
-        retained_original: r.retained.map(|stage| {
-            source
-                .dir_path
-                .join(stage)
-                .join(source.path.file_name().unwrap())
-        }),
+        retained_original: r
+            .retained
+            .map(|stage| source.dir_path.join(stage).join(source_name)),
         note: r.note,
     })
 }

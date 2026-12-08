@@ -500,21 +500,40 @@ impl Server {
                         scopes.push(f.id.clone());
                     }
                 }
-                self.automations.while_folders_idle(&scopes,||{
-                    let mut trashed=Vec::new();let mut recovery=Vec::new();
-                    for entry in entries{
-                        let effect=if let Some(f)=self.window_scope(&reg,&entry.path,true)?{
+                self.automations.while_folders_idle(&scopes, || {
+                    let mut trashed = Vec::new();
+                    let mut recovery = Vec::new();
+                    for entry in entries {
+                        let effect = if let Some(f) = self.window_scope(&reg, &entry.path, true)? {
                             self.delete_connected_folder_row(f, &entry).map(Some)
-                        }else{
-                            #[cfg(target_os="linux")]
-                            {system_trash::put_with_id(&entry).map(|id|Some(json!({"trashId":id,"path":entry.path})))}
-                            #[cfg(target_os="macos")]
-                            {system_trash::put(&entry).map(|_|None)}
+                        } else {
+                            #[cfg(target_os = "linux")]
+                            {
+                                system_trash::put_with_id(&entry)
+                                    .map(|id| Some(json!({"trashId":id,"path":entry.path})))
+                            }
+                            #[cfg(target_os = "macos")]
+                            {
+                                system_trash::put(&entry).map(|_| None)
+                            }
                         };
-                        match effect{
-                            Ok(undo)=>{trashed.push(entry.path);if let Some(record)=undo{recovery.push(record);}},
-                            Err(error) if !trashed.is_empty()=>return Ok(json!({"trashed":trashed,"recoveries":recovery,"partial":true,"failedPath":entry.path,"error":error.to_string()})),
-                            Err(error)=>return Err(error),
+                        match effect {
+                            Ok(undo) => {
+                                trashed.push(entry.path);
+                                if let Some(record) = undo {
+                                    recovery.push(record);
+                                }
+                            }
+                            Err(error) if !trashed.is_empty() => {
+                                return Ok(json!({
+                                    "trashed": trashed,
+                                    "recoveries": recovery,
+                                    "partial": true,
+                                    "failedPath": entry.path,
+                                    "error": error.to_string()
+                                }));
+                            }
+                            Err(error) => return Err(error),
                         }
                     }
                     Ok(json!({"trashed":trashed,"recoveries":recovery,"partial":false}))
@@ -646,9 +665,17 @@ impl Server {
         } else {
             (place()?, None)
         };
-        Ok(
-            json!({"restored":true,"path":destination,"name":destination.file_name().map(|n|n.to_string_lossy()),"renamed":destination.file_name()!=original.file_name(),"recreatedFolders":created,"restorePoint":restore_point,"sourceRetained":!moved.original_removed,"partlyRemoved":moved.partly_removed,"note":moved.note}),
-        )
+        Ok(json!({
+            "restored": true,
+            "path": destination,
+            "name": destination.file_name().map(|n|n.to_string_lossy()),
+            "renamed": destination.file_name()!=original.file_name(),
+            "recreatedFolders": created,
+            "restorePoint": restore_point,
+            "sourceRetained": !moved.original_removed,
+            "partlyRemoved": moved.partly_removed,
+            "note": moved.note
+        }))
     }
     #[cfg(target_os = "macos")]
     pub(super) fn put_back_from_trash(&self, _: &Registry, id: &str) -> io::Result<Value> {

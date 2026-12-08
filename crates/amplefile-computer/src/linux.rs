@@ -103,6 +103,8 @@ pub(crate) async fn list_roots(
             x11::enrich_roots(&mut roots, &windows);
         }
     }
+    let state_id = fresh_state_id()
+        .map_err(|e| capability(format!("Cannot create a Computer Control state: {e}")))?;
     let stored = lock(state)?.replace_roots(roots, pid);
     let windows = stored
         .iter()
@@ -110,7 +112,7 @@ pub(crate) async fn list_roots(
         .map(|(index, (reference, root))| root_json(reference, root, index))
         .collect::<Vec<_>>();
     Ok(json!({
-        "stateId": fresh_state_id(),
+        "stateId": state_id,
         "windows": windows,
         "roots": windows
     }))
@@ -535,9 +537,20 @@ fn physical_act(
             ))
         }
     }
-    Ok(
-        json!({"outcome":"unknown","performed":{"grounding":"coordinates","delivery":"hid","mechanism":"xtest","deltaSource":"snapshot","windowId":owning_window},"evidence":{"mechanism":"xtest","windowId":owning_window}}),
-    )
+    Ok(json!({
+        "outcome": "unknown",
+        "performed": {
+            "grounding": "coordinates",
+            "delivery": "hid",
+            "mechanism": "xtest",
+            "deltaSource": "snapshot",
+            "windowId": owning_window
+        },
+        "evidence": {
+            "mechanism": "xtest",
+            "windowId": owning_window
+        }
+    }))
 }
 
 pub(crate) async fn read_text(
@@ -567,9 +580,13 @@ pub(crate) async fn read_text(
     let offset = args["offset"].as_u64().unwrap_or(0).min(i32::MAX as u64) as i32;
     let limit = args["limit"].as_u64().unwrap_or(12288).clamp(1, 12288) as i32;
     let (text, total) = client.text_page(&live.accessible, offset, limit).await?;
-    Ok(
-        json!({"text":text,"offset":offset,"limit":limit,"totalChars":total,"hasMore":offset.saturating_add(limit)<total}),
-    )
+    Ok(json!({
+        "text": text,
+        "offset": offset,
+        "limit": limit,
+        "totalChars": total,
+        "hasMore": offset.saturating_add(limit)<total
+    }))
 }
 
 pub(crate) async fn wait_for(
@@ -709,6 +726,14 @@ fn invalid(message: impl Into<String>) -> ProtocolError {
 
 fn capability(message: impl Into<String>) -> ProtocolError {
     ProtocolError::new(message, ErrorCode::CapabilityDeferred)
+}
+
+pub(crate) fn visual_supported() -> bool {
+    x11::available()
+}
+
+pub(crate) fn error_value(e: &ProtocolError) -> Value {
+    json!(e)
 }
 
 #[cfg(test)]
@@ -884,7 +909,24 @@ mod tests {
 
     #[test]
     fn outline_rects_follow_image_scaling() {
-        let mut outline = json!({"rect":{"x":100,"y":50,"w":400,"h":200},"text":[{"rect":{"x":20,"y":10,"w":40,"h":20}}]});
+        let mut outline = json!({
+            "rect": {
+                "x": 100,
+                "y": 50,
+                "w": 400,
+                "h": 200
+            },
+            "text": [
+                {
+                    "rect": {
+                        "x": 20,
+                        "y": 10,
+                        "w": 40,
+                        "h": 20
+                    }
+                }
+            ]
+        });
         scale_outline_rects(&mut outline, 0.5, 0.25);
         assert_eq!(
             outline["rect"],
@@ -895,12 +937,4 @@ mod tests {
             json!({"x":10.0,"y":2.5,"w":20.0,"h":5.0})
         );
     }
-}
-
-pub(crate) fn visual_supported() -> bool {
-    x11::available()
-}
-
-pub(crate) fn error_value(e: &ProtocolError) -> Value {
-    json!(e)
 }

@@ -292,8 +292,12 @@ impl FileManager {
                 match result {
                     Ok((listing, folders)) => {
                         if let Some((result, empty)) = v.trash.completed.take() {
-                            v.operation_notice =
-                                Some(purge_notice(&result, empty, listing.total_items));
+                            let notice = purge_notice(&result, empty, listing.total_items);
+                            v.operation_notice = Some(if result.failed.is_empty() {
+                                OperationNotice::Notice(notice)
+                            } else {
+                                OperationNotice::Error(notice)
+                            });
                         }
                         v.trash.list = Some(listing);
                         v.replace_folders(folders, cx);
@@ -383,11 +387,15 @@ impl FileManager {
                 v.trash.busy = None;
                 if v.is_trash() {
                     v.operation_notice = Some(match result {
-                        Err(e) => e.to_string(),
-                        Ok(()) if paths.len() == 1 => {
-                            format!("Put back “{}”.", places::folder_name(&paths[0]))
-                        }
-                        Ok(()) => format!("Put back {}.", places::item_count(paths.len())),
+                        Err(e) => OperationNotice::Error(e.to_string()),
+                        Ok(()) if paths.len() == 1 => OperationNotice::Notice(format!(
+                            "Put back “{}”.",
+                            places::folder_name(&paths[0])
+                        )),
+                        Ok(()) => OperationNotice::Notice(format!(
+                            "Put back {}.",
+                            places::item_count(paths.len())
+                        )),
                     });
                     v.trash.restored = paths.pop();
                 }
@@ -537,7 +545,7 @@ impl FileManager {
                 if v.is_trash() {
                     match result {
                         Ok(r) => v.trash.completed = Some((r, empty)),
-                        Err(e) => v.operation_notice = Some(e.to_string()),
+                        Err(e) => v.operation_notice = Some(OperationNotice::Error(e.to_string())),
                     }
                 }
                 changed(cx);

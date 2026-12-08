@@ -62,17 +62,12 @@ impl FileManager {
                 .gap(px(8.));
             if let Some(e) = &self.error {
                 let message = format!("Couldn’t load the Trash. {e}");
-                empty = empty
-                    .child(
-                        Description::new("trash-error", Role::Alert, message.clone())
-                            .wrap(caption(message)),
-                    )
-                    .child(
-                        Description::new("trash-retry", Role::Button, "Try Again").press(
-                            text_button("trash-retry", "Try Again"),
-                            cx.listener(|v, _, w, cx| v.read_trash(w, cx)),
-                        ),
-                    );
+                empty = empty.child(caption(message)).child(
+                    Description::new("trash-retry", Role::Button, "Try Again").press(
+                        text_button("trash-retry", "Try Again"),
+                        cx.listener(|v, _, w, cx| v.read_trash(w, cx)),
+                    ),
+                );
             } else {
                 empty = empty.child(caption("Loading Trash…"));
             }
@@ -155,7 +150,7 @@ impl FileManager {
                     .gap(px(6.))
                     .px(px(4.))
                     .pb(px(6.))
-                    .child(caption(notice.clone()))
+                    .child(caption(notice.text().to_owned()))
                     .when(self.trash.restored.is_some(), |r| {
                         r.child(
                             Description::new("show-put-back", Role::Button, "Show").press(

@@ -311,19 +311,6 @@ impl Transcript {
             self.tail.get(index - self.portable.len()).copied()
         }
     }
-    pub fn visible_lines(&self) -> impl Iterator<Item = Line> + '_ {
-        let top = if self.virtualized() {
-            self.list.logical_scroll_top().item_ix.saturating_sub(48)
-        } else {
-            0
-        };
-        let end = if self.virtualized() {
-            top.saturating_add(96).min(self.len())
-        } else {
-            self.len()
-        };
-        (top..end).filter_map(|index| self.line(index))
-    }
 }
 actions!(
     chat_navigation,

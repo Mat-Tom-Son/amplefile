@@ -80,7 +80,13 @@ impl Server {
         let history = id
             .map(|id| self.automations.settings_history(id))
             .transpose()?;
-        let mut data = json!({"automations":rows,"connectedFolders":folders,"folderFilter":folder,"details":details,"history":history});
+        let mut data = json!({
+            "automations": rows,
+            "connectedFolders": folders,
+            "folderFilter": folder,
+            "details": details,
+            "history": history
+        });
         if proposals {
             data["proposals"] = crate::automation_proposals::scan(&self.root, &rows)?;
         }

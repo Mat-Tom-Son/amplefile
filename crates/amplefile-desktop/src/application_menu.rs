@@ -1,10 +1,9 @@
 //! Linux file-window application menu and window actions.
 use super::*;
-use crate::menus::{MenuButton, MenuItems};
+use crate::menus::{MenuButton, PopupMenu, PopupMenuItem};
 use crate::semantics::Description;
 use accesskit::Role;
 use gpui::{Div, WeakEntity, div};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use std::sync::{Arc, Mutex};
 
 actions!(application_menu, [CloseWindow, ToggleFullscreen]);
@@ -89,47 +88,44 @@ fn file_menu(
         .command("New Tab", Box::new(tabs::NewTab))
         .command("New Connected Folder", Box::new(NewConnectedFolder))
         .command("Connect Folder...", Box::new(ConnectExistingFolder))
-        .submenu("Open Recent", w, cx, move |menu, w, cx| {
+        .submenu("Open Recent", w, cx, move |mut menu, _, _| {
             let owner = owner_for_items.clone();
-            crate::menus::describe(menu, "Open Recent", None, None, w, cx, |mut menu, _, _| {
-                for (label, id) in &recent {
-                    let id = id.clone();
-                    let owner = owner.clone();
-                    menu =
-                        menu.entry(PopupMenuItem::new(label.clone()).on_click(move |_, w, cx| {
-                            let _ = owner.update(cx, |view, cx| {
-                                let folder = view.folders.iter().find(|folder| folder.id == id);
-                                if let Some(folder) = folder {
-                                    view.go(folder.root.clone(), w, cx);
+            for (label, id) in &recent {
+                let id = id.clone();
+                let owner = owner.clone();
+                menu = menu.entry(PopupMenuItem::new(label.clone()).on_click(move |_, w, cx| {
+                    let _ = owner.update(cx, |view, cx| {
+                        let folder = view.folders.iter().find(|folder| folder.id == id);
+                        if let Some(folder) = folder {
+                            view.go(folder.root.clone(), w, cx);
+                        }
+                    });
+                }));
+            }
+            menu.when(!recent.is_empty(), |menu| menu.separator())
+                .entry(
+                    PopupMenuItem::new("Clear Menu")
+                        .disabled(recent.is_empty())
+                        .on_click(move |_, _, cx| {
+                            let (answer, result) = async_channel::bounded(1);
+                            if !cx
+                                .global::<RecentFolders>()
+                                .send(RecentChange::Clear(answer))
+                            {
+                                return;
+                            }
+                            let owner = owner.clone();
+                            cx.spawn(async move |cx| {
+                                if let Ok(Err(error)) = result.recv().await {
+                                    let _ = owner.update(cx, |view, cx| {
+                                        view.error = Some(error.to_string());
+                                        cx.notify();
+                                    });
                                 }
-                            });
-                        }));
-                }
-                menu.when(!recent.is_empty(), |menu| menu.separator())
-                    .entry(
-                        PopupMenuItem::new("Clear Menu")
-                            .disabled(recent.is_empty())
-                            .on_click(move |_, _, cx| {
-                                let (answer, result) = async_channel::bounded(1);
-                                if !cx
-                                    .global::<RecentFolders>()
-                                    .send(RecentChange::Clear(answer))
-                                {
-                                    return;
-                                }
-                                let owner = owner.clone();
-                                cx.spawn(async move |cx| {
-                                    if let Ok(Err(error)) = result.recv().await {
-                                        let _ = owner.update(cx, |view, cx| {
-                                            view.error = Some(error.to_string());
-                                            cx.notify();
-                                        });
-                                    }
-                                })
-                                .detach();
-                            }),
-                    )
-            })
+                            })
+                            .detach();
+                        }),
+                )
         })
         .entry(
             PopupMenuItem::new("Open Terminal Here")

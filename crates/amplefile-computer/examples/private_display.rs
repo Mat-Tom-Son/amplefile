@@ -5,6 +5,12 @@ use std::{
     io,
     time::{Duration, Instant},
 };
+fn missing(field: &str) -> io::Error {
+    io::Error::other(format!(
+        "Missing or invalid {field} in the Computer Control reply."
+    ))
+}
+
 fn main() -> io::Result<()> {
     let pid = std::env::args()
         .nth(1)
@@ -17,14 +23,29 @@ fn main() -> io::Result<()> {
     if std::env::var_os("AMPLEFILE_TEST_WAYLAND_OUTLINE").is_some() {
         c.begin("wayland-outline")?;
         let roots = c.call("wayland-outline", "find_roots", json!({"pid":pid}))?;
-        let roots: Value = serde_json::from_str(roots["content"][0]["text"].as_str().unwrap())?;
+        let roots: Value = serde_json::from_str(
+            roots["content"][0]["text"]
+                .as_str()
+                .ok_or_else(|| missing("text"))?,
+        )?;
         let observed = c.call(
             "wayland-outline",
             "observe_ui",
             json!({"root":roots["roots"][0]["ref"],"mode":"visual"}),
         )?;
-        assert!(observed["structuredContent"]["nodeCount"].as_u64().unwrap() > 0);
-        assert_eq!(observed["content"].as_array().unwrap().len(), 1);
+        assert!(
+            observed["structuredContent"]["nodeCount"]
+                .as_u64()
+                .ok_or_else(|| missing("nodeCount"))?
+                > 0
+        );
+        assert_eq!(
+            observed["content"]
+                .as_array()
+                .ok_or_else(|| missing("content"))?
+                .len(),
+            1
+        );
         c.close("wayland-outline");
         println!("PASS a Wayland visual request returns the application's accessibility outline.");
         return Ok(());
@@ -33,9 +54,11 @@ fn main() -> io::Result<()> {
     let roots_tool = amplefile_computer::catalog()
         .iter()
         .find(|tool| tool["name"] == "find_roots")
-        .unwrap();
+        .ok_or_else(|| missing("find_roots tool schema"))?;
     let root_kind = &roots_tool["inputSchema"]["properties"]["kind"];
-    let kinds = root_kind["enum"].as_array().unwrap();
+    let kinds = root_kind["enum"]
+        .as_array()
+        .ok_or_else(|| missing("enum"))?;
     assert!(!kinds.contains(&json!("shared_screen")));
     assert_eq!(root_kind["description"], "Filter by root kind.");
     for session in ["first", "second"] {
@@ -49,12 +72,12 @@ fn main() -> io::Result<()> {
         if let Some(detail) = res.get("structuredContent") {
             return Ok(detail.clone());
         }
-        serde_json::from_str(
-            res["content"].as_array().unwrap().last().unwrap()["text"]
-                .as_str()
-                .unwrap(),
-        )
-        .map_err(io::Error::other)
+        let text = res["content"]
+            .as_array()
+            .and_then(|content| content.last())
+            .and_then(|part| part["text"].as_str())
+            .ok_or_else(|| missing("final content text"))?;
+        serde_json::from_str(text).map_err(io::Error::other)
     };
     let start = Instant::now();
     let root = loop {
@@ -91,7 +114,7 @@ fn main() -> io::Result<()> {
     )?;
     assert_eq!(filtered["totalMatches"], 0, "{filtered}");
     let obs = inspect(&root)?;
-    let state = obs["stateId"].as_str().unwrap();
+    let state = obs["stateId"].as_str().ok_or_else(|| missing("stateId"))?;
     let missing_label = "no such label in the fixture";
     let no_match = c.call(
         "first",
@@ -100,7 +123,13 @@ fn main() -> io::Result<()> {
     )?;
     assert_eq!(no_match["structuredContent"]["stateId"], state);
     assert_eq!(no_match["structuredContent"]["result"]["totalMatches"], 0);
-    assert_eq!(no_match["content"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        no_match["content"]
+            .as_array()
+            .ok_or_else(|| missing("content"))?
+            .len(),
+        1
+    );
     assert!(call(
         "second",
         "observe_ui",
@@ -120,25 +149,33 @@ fn main() -> io::Result<()> {
             "find_roots",
             json!({"pid":pid,"text":"Truncated accessibility fixture"}),
         )?;
-        let root = roots["roots"][0]["ref"].as_str().unwrap();
+        let root = roots["roots"][0]["ref"]
+            .as_str()
+            .ok_or_else(|| missing("ref"))?;
         inspect(root)?;
         let observed = c.call(
             "first",
             "observe_ui",
             json!({"root":root,"mode":"semantic"}),
         )?;
-        let text = observed["content"][0]["text"].as_str().unwrap();
+        let text = observed["content"][0]["text"]
+            .as_str()
+            .ok_or_else(|| missing("text"))?;
         assert!(
             text.contains("never-looked   (subtree not walked)"),
             "{text}"
         );
         let observed = &observed["structuredContent"];
-        let state = observed["stateId"].as_str().unwrap();
+        let state = observed["stateId"]
+            .as_str()
+            .ok_or_else(|| missing("stateId"))?;
         assert_eq!(observed["complete"], false);
         let scope = search(state, "Expansion scope")?;
         assert!(search(state, "Scoped row 126").is_err());
         let expanded = call("first", "expand_ui", json!({"stateId":state,"ref":scope}))?;
-        let subtree = expanded["result"]["subtree"].as_array().unwrap();
+        let subtree = expanded["result"]["subtree"]
+            .as_array()
+            .ok_or_else(|| missing("subtree"))?;
         assert_eq!(subtree.len(), 133);
         assert_eq!(subtree[0]["ref"], scope);
         let row = search(state, "Scoped row 126")?;
@@ -163,19 +200,22 @@ fn main() -> io::Result<()> {
     )?;
     let matched = &fuzzy["result"]["matches"][0];
     assert_eq!(matched["matchReason"], "fuzzy", "{fuzzy}");
-    assert!(matched["path"].as_str().unwrap().contains("Save document"));
+    assert!(matched["path"]
+        .as_str()
+        .ok_or_else(|| missing("path"))?
+        .contains("Save document"));
     let details = call("first", "inspect_ui", json!({"stateId":state,"ref":title}))?;
     assert!(details["result"]["capabilities"]
         .as_array()
-        .unwrap()
+        .ok_or_else(|| missing("capabilities"))?
         .contains(&json!("setValue")));
     assert!(details["result"]["actions"]
         .as_array()
-        .unwrap()
+        .ok_or_else(|| missing("actions"))?
         .contains(&json!("setValue")));
     assert!(details["result"]["path"]
         .as_str()
-        .unwrap()
+        .ok_or_else(|| missing("path"))?
         .contains("Document title"));
     let editable = call(
         "first",
@@ -190,7 +230,7 @@ fn main() -> io::Result<()> {
             json!({"stateId":state,"ref":"@e1","depth":3})
         )?["result"]["subtree"]
             .as_array()
-            .unwrap()
+            .ok_or_else(|| missing("subtree"))?
             .len()
             > 1
     );
@@ -200,7 +240,9 @@ fn main() -> io::Result<()> {
         json!({"stateId":state,"actions":[{"action":"setText","ref":title,"text":"Winter report"}]}),
     )?;
     let next = &written["structuredContent"];
-    let diff = written["content"][1]["text"].as_str().unwrap();
+    let diff = written["content"][1]["text"]
+        .as_str()
+        .ok_or_else(|| missing("text"))?;
     assert!(
         diff.contains("Changes (") && diff.contains("value=\"Winter report\""),
         "{diff}"
@@ -214,7 +256,7 @@ fn main() -> io::Result<()> {
         json!({"stateId":state,"actions":[{"action":"setText","ref":title,"text":"Stale input"}]}),
     )
     .is_err());
-    let state = next["stateId"].as_str().unwrap();
+    let state = next["stateId"].as_str().ok_or_else(|| missing("stateId"))?;
     let t = search(state, "Document title")?;
     assert_eq!(t, title);
     assert_eq!(
@@ -229,9 +271,21 @@ fn main() -> io::Result<()> {
     let next = call(
         "first",
         "act_ui",
-        json!({"stateId":state,"actions":[{"action":"press","ref":save}],"expect":{"text":"Saved Winter report","timeoutMs":2000}}),
+        json!({
+            "stateId": state,
+            "actions": [
+                {
+                    "action": "press",
+                    "ref": save
+                }
+            ],
+            "expect": {
+                "text": "Saved Winter report",
+                "timeoutMs": 2000
+            }
+        }),
     )?;
-    let state = next["stateId"].as_str().unwrap();
+    let state = next["stateId"].as_str().ok_or_else(|| missing("stateId"))?;
     let observed = call(
         "first",
         "wait_for",
@@ -241,13 +295,15 @@ fn main() -> io::Result<()> {
     let shot = c.call("first", "observe_ui", json!({"root":root,"mode":"visual"}))?;
     assert!(shot["content"]
         .as_array()
-        .unwrap()
+        .ok_or_else(|| missing("content"))?
         .iter()
         .any(|v| v["type"] == "image"
             && v["mimeType"] == "image/png"
             && v["data"].as_str().unwrap_or("").len() > 100));
     if std::env::var_os("AMPLEFILE_TEST_CARET_X11").is_some() {
-        let state = shot["structuredContent"]["stateId"].as_str().unwrap();
+        let state = shot["structuredContent"]["stateId"]
+            .as_str()
+            .ok_or_else(|| missing("stateId"))?;
         let title = search(state, "Document title")?;
         let inserted = call(
             "first",
@@ -258,17 +314,25 @@ fn main() -> io::Result<()> {
                 {"action":"typeText","text":"abc"}
             ]}),
         )?;
-        let state = inserted["stateId"].as_str().unwrap();
+        let state = inserted["stateId"]
+            .as_str()
+            .ok_or_else(|| missing("stateId"))?;
         let title = search(state, "Document title")?;
         let details = call("first", "inspect_ui", json!({"stateId":state,"ref":title}))?;
-        let value = details["result"]["value"].as_str().unwrap();
-        let (left, right) = value.split_once("abc").unwrap();
+        let value = details["result"]["value"]
+            .as_str()
+            .ok_or_else(|| missing("value"))?;
+        let (left, right) = value
+            .split_once("abc")
+            .ok_or_else(|| missing("inserted text"))?;
         assert!(!left.is_empty() && !right.is_empty(), "{value}");
         let shot = call("first", "observe_ui", json!({"root":root,"mode":"visual"}))?;
-        let state = shot["stateId"].as_str().unwrap();
+        let state = shot["stateId"].as_str().ok_or_else(|| missing("stateId"))?;
         let rect = &details["result"]["rect"];
-        let x = rect["x"].as_f64().unwrap() + rect["w"].as_f64().unwrap() / 2.0;
-        let y = rect["y"].as_f64().unwrap() + rect["h"].as_f64().unwrap() / 2.0;
+        let x = rect["x"].as_f64().ok_or_else(|| missing("x"))?
+            + rect["w"].as_f64().ok_or_else(|| missing("w"))? / 2.0;
+        let y = rect["y"].as_f64().ok_or_else(|| missing("y"))?
+            + rect["h"].as_f64().ok_or_else(|| missing("h"))? / 2.0;
         call(
             "first",
             "act_ui",
@@ -297,9 +361,13 @@ fn main() -> io::Result<()> {
         let rect = call("first", "inspect_ui", json!({"stateId":state,"ref":button}))?["result"]
             ["rect"]
             .clone();
-        let x = rect["x"].as_f64().unwrap() + rect["w"].as_f64().unwrap() / 2.0;
-        let y = rect["y"].as_f64().unwrap() + rect["h"].as_f64().unwrap() / 2.0;
-        let unobserved = observed["stateId"].as_str().unwrap();
+        let x = rect["x"].as_f64().ok_or_else(|| missing("x"))?
+            + rect["w"].as_f64().ok_or_else(|| missing("w"))? / 2.0;
+        let y = rect["y"].as_f64().ok_or_else(|| missing("y"))?
+            + rect["h"].as_f64().ok_or_else(|| missing("h"))? / 2.0;
+        let unobserved = observed["stateId"]
+            .as_str()
+            .ok_or_else(|| missing("stateId"))?;
         assert!(call(
             "first",
             "act_ui",
@@ -309,7 +377,20 @@ fn main() -> io::Result<()> {
         let clicked = call(
             "first",
             "act_ui",
-            json!({"stateId":state,"actions":[{"action":"click","x":x,"y":y}],"expect":{"text":"(2)","timeoutMs":1200}}),
+            json!({
+                "stateId": state,
+                "actions": [
+                    {
+                        "action": "click",
+                        "x": x,
+                        "y": y
+                    }
+                ],
+                "expect": {
+                    "text": "(2)",
+                    "timeoutMs": 1200
+                }
+            }),
         )?;
         assert!(clicked["stateId"].is_string());
         let after = call(
@@ -326,7 +407,7 @@ fn main() -> io::Result<()> {
         assert!(timeout["structuredContent"]["stateId"].is_string());
         assert!(timeout["content"][0]["text"]
             .as_str()
-            .unwrap()
+            .ok_or_else(|| missing("text"))?
             .starts_with("Timed out after 100ms waiting for condition."));
     }
     let sparse_x11 = std::env::var_os("AMPLEFILE_TEST_SPARSE_X11").is_some();
@@ -344,10 +425,10 @@ fn main() -> io::Result<()> {
         let view = &result["structuredContent"];
         let trigger = view["outline"]
             .as_array()
-            .unwrap()
+            .ok_or_else(|| missing("outline"))?
             .iter()
             .find(|node| node["name"] == "Trigger sparse update")
-            .unwrap();
+            .ok_or_else(|| missing("sparse update trigger"))?;
         let successor = c.call(
             "first",
             "act_ui",
@@ -357,7 +438,9 @@ fn main() -> io::Result<()> {
             }),
         )?;
         for observed in [&result, &successor] {
-            let content = observed["content"].as_array().unwrap();
+            let content = observed["content"]
+                .as_array()
+                .ok_or_else(|| missing("content"))?;
             assert!(
                 content.iter().any(|part| part["text"]
                     .as_str()
@@ -374,7 +457,9 @@ fn main() -> io::Result<()> {
             "{}",
             successor["structuredContent"]
         );
-        let next = successor["structuredContent"]["stateId"].as_str().unwrap();
+        let next = successor["structuredContent"]["stateId"]
+            .as_str()
+            .ok_or_else(|| missing("stateId"))?;
         search(next, "Action delivered")?;
 
         let closing = call(
@@ -382,8 +467,14 @@ fn main() -> io::Result<()> {
             "find_roots",
             json!({"pid":pid,"text":"Close target fixture"}),
         )?;
-        let closing = inspect(closing["roots"][0]["ref"].as_str().unwrap())?;
-        let id = closing["stateId"].as_str().unwrap();
+        let closing = inspect(
+            closing["roots"][0]["ref"]
+                .as_str()
+                .ok_or_else(|| missing("ref"))?,
+        )?;
+        let id = closing["stateId"]
+            .as_str()
+            .ok_or_else(|| missing("stateId"))?;
         let button = search(id, "Close this fixture")?;
         let closed = c.call(
             "first",
@@ -395,7 +486,9 @@ fn main() -> io::Result<()> {
             }),
         )?;
         assert_eq!(closed["isError"], false, "{closed}");
-        let delivery = closed["content"][0]["text"].as_str().unwrap();
+        let delivery = closed["content"][0]["text"]
+            .as_str()
+            .ok_or_else(|| missing("text"))?;
         assert!(
             delivery.contains("The action was delivered")
                 && delivery.contains("closed before a successor observation")
@@ -403,7 +496,9 @@ fn main() -> io::Result<()> {
         assert_eq!(closed["structuredContent"]["postcondition"], "verified");
     }
     let visual = call("first", "observe_ui", json!({"root":root,"mode":"visual"}))?;
-    let visual_id = visual["stateId"].as_str().unwrap();
+    let visual_id = visual["stateId"]
+        .as_str()
+        .ok_or_else(|| missing("stateId"))?;
     let search_visual = |text| {
         c.call(
             "first",
@@ -417,10 +512,16 @@ fn main() -> io::Result<()> {
     let successor = &escalated["structuredContent"]["stateId"];
     assert!(successor.is_string());
     assert_ne!(successor, visual_id);
-    assert_eq!(escalated["content"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        escalated["content"]
+            .as_array()
+            .ok_or_else(|| missing("content"))?
+            .len(),
+        1
+    );
     assert!(escalated["content"][0]["text"]
         .as_str()
-        .unwrap()
+        .ok_or_else(|| missing("text"))?
         .contains("The observation was refreshed to check for more text."));
     assert_eq!(
         search_visual(missing_label)?["structuredContent"]["stateId"],
@@ -431,8 +532,14 @@ fn main() -> io::Result<()> {
         "find_roots",
         json!({"pid":pid,"text":"AmpleFile accessibility qualification"}),
     )?;
-    let observed = inspect(roots["roots"][0]["ref"].as_str().unwrap())?;
-    let id = observed["stateId"].as_str().unwrap();
+    let observed = inspect(
+        roots["roots"][0]["ref"]
+            .as_str()
+            .ok_or_else(|| missing("ref"))?,
+    )?;
+    let id = observed["stateId"]
+        .as_str()
+        .ok_or_else(|| missing("stateId"))?;
     let save = search(id, "Save document")?;
     let same = call(
         "first",
@@ -444,7 +551,7 @@ fn main() -> io::Result<()> {
         }),
     )?;
     assert_eq!(same["postcondition"], "preexisting");
-    let id = same["stateId"].as_str().unwrap();
+    let id = same["stateId"].as_str().ok_or_else(|| missing("stateId"))?;
     let title = search(id, "Document title")?;
     let reverted = c.call(
         "first",

@@ -154,7 +154,7 @@ fn run(program: &str, args: &[&str]) -> io::Result<String> {
             child
                 .stdout
                 .take()
-                .unwrap()
+                .expect("The desktop preference command is spawned with piped stdout")
                 .take(8192)
                 .read_to_string(&mut buf)?;
             return Ok(buf.trim().into());

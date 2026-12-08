@@ -45,7 +45,7 @@ impl Prepare {
     }
 
     pub(super) fn copy(
-        mut self,
+        self,
         from: &OwnedFd,
         source: &str,
         dest: &str,
@@ -64,9 +64,11 @@ impl Prepare {
             release_started: Cell::new(false),
         };
         fs::fsync(&self.stage.dir)?;
+        #[cfg(test)]
         if let Err(error) = step(Step::CopyPrepared) {
             // The test interrupt models loss of the process without Drop.
-            self.stage.preserve = true;
+            let mut interrupted = self.stage;
+            interrupted.preserve = true;
             return Err(error);
         }
         Ok((self.stage, copy))

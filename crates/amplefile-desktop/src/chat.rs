@@ -966,11 +966,11 @@ impl FileManager {
                 match result {
                     Ok(r) => {
                         let count = |key: &str| r[key].as_array().map_or(0, Vec::len);
-                        this.operation_notice = Some(format!(
+                        this.operation_notice = Some(OperationNotice::Notice(format!(
                             "Undid changes to {} items. Kept {} items with newer changes.",
                             count("undone"),
                             count("kept")
-                        ));
+                        )));
                         this.load(w, cx);
                         if this
                             .chat

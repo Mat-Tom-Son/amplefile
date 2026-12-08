@@ -51,7 +51,9 @@ fn vector(model: &LlamaModel, ctx: &mut LlamaContext, input: &str) -> Result<Vec
     let vocab = model.vocab();
     let mut tokens = vocab.tokenize(text.as_bytes(), true, false);
     if tokens.len() > 510 {
-        let last = *tokens.last().unwrap();
+        let last = *tokens
+            .last()
+            .ok_or_else(|| io::Error::other("Tokenization returned no tokens."))?;
         tokens.truncate(509);
         tokens.push(last);
     }

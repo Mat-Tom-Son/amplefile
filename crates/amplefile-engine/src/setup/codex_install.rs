@@ -281,7 +281,10 @@ fn extract(archive: File, runtime: &Path, check: &impl Fn() -> io::Result<()>) -
             .filter(|v| *v <= MAX_EXPANDED)
             .ok_or_else(|| invalid("Codex package is too large."))?;
         let executable = entry.header().mode()? & 0o111 != 0;
-        fs::create_dir_all(dst.parent().unwrap())?;
+        fs::create_dir_all(
+            dst.parent()
+                .ok_or_else(|| invalid("Invalid Codex install destination."))?,
+        )?;
         let mut out = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -466,7 +469,13 @@ mod tests {
     use flate2::{Compression, write::GzEncoder};
     fn package(assets: &Asset, version: &str) -> io::Result<Vec<u8>> {
         let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
-        let manifest=serde_json::json!({"layoutVersion":1,"version":assets.version.to_string(),"target":assets.target,"entrypoint":"bin/codex"}).to_string();
+        let manifest = serde_json::json!({
+            "layoutVersion": 1,
+            "version": assets.version.to_string(),
+            "target": assets.target,
+            "entrypoint": "bin/codex"
+        })
+        .to_string();
         let script = format!("#!/bin/sh\nprintf '%s\\n' 'codex-cli {version}'\n");
         for (name, bytes, mode) in [
             ("codex-package.json", manifest.as_bytes(), 0o644),
@@ -568,12 +577,23 @@ mod tests {
                 .output()?;
             assert!(version.status.success() && help.status.success());
             assert!(String::from_utf8_lossy(&help.stdout).contains("app-server"));
-            results.push(serde_json::json!({"version":v,"target":asset.target,"archiveSha256":asset.sha256,"versionProbe":String::from_utf8_lossy(&version.stdout).trim(),"appServerHelp":true}));
+            results.push(serde_json::json!({
+                "version": v,
+                "target": asset.target,
+                "archiveSha256": asset.sha256,
+                "versionProbe": String::from_utf8_lossy(&version.stdout).trim(),
+                "appServerHelp": true
+            }));
         }
         if let Some(path) = std::env::var_os("AMPLEFILE_CODEX_INSTALL_PROOF") {
             serde_json::to_writer_pretty(
                 File::create_new(path)?,
-                &serde_json::json!({"scenario":"native Codex fresh install and managed update","packages":results,"profile":"temporary, removed after verification","performedSignIn":false}),
+                &serde_json::json!({
+                    "scenario": "native Codex fresh install and managed update",
+                    "packages": results,
+                    "profile": "temporary, removed after verification",
+                    "performedSignIn": false
+                }),
             )?;
         }
         Ok(())

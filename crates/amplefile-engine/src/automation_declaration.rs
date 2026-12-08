@@ -268,7 +268,16 @@ fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> 
         v["name"] = name.into();
         clean_definition(&mut v["automation"], paths)?;
         let id = format!("automation-{}", &digest(&v)?[..16]);
-        v = json!({"kind":"amplefile.automation","version":v["version"],"id":id,"createdAt":v["createdAt"],"createdBy":v["createdBy"],"title":v["automation"]["title"],"trigger":v["automation"]["trigger"],"steps":v["automation"]["steps"]});
+        v = json!({
+            "kind": "amplefile.automation",
+            "version": v["version"],
+            "id": id,
+            "createdAt": v["createdAt"],
+            "createdBy": v["createdBy"],
+            "title": v["automation"]["title"],
+            "trigger": v["automation"]["trigger"],
+            "steps": v["automation"]["steps"]
+        });
     }
     keys(
         &v,

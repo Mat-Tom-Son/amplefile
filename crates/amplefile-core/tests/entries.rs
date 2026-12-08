@@ -212,7 +212,13 @@ fn plain_fence_covers_ancestors_link_spelling_targets_and_pending_roots() -> io:
     assert_plain_path(&state, &plain.join("new"), false)?;
     let mut registry: serde_json::Value =
         serde_json::from_slice(&fs::read(state.join("connected-folder-registry.json"))?)?;
-    registry["pendingRemovals"] = serde_json::json!([{"connectedFolderId":f.id,"connectedFolderRoot":root,"storage":"linked"}]);
+    registry["pendingRemovals"] = serde_json::json!([
+        {
+            "connectedFolderId": f.id,
+            "connectedFolderRoot": root,
+            "storage": "linked"
+        }
+    ]);
     fs::write(
         state.join("connected-folder-registry.json"),
         registry.to_string(),

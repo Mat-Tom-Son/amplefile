@@ -3,9 +3,9 @@
 use crate::{
     Engine, EngineOperation, Uuid, invalid, job_output, lock, now,
     requests::Graph,
+    stamp,
     store::{self, Store},
 };
-use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Value, json};
 pub(super) fn output_pattern(until: Option<&str>) -> io::Result<Option<regex::Regex>> {
     until
@@ -22,7 +22,7 @@ pub(super) fn output_pattern(until: Option<&str>) -> io::Result<Option<regex::Re
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
-    io::{self, BufRead, BufReader, Write},
+    io::{self, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{Condvar, Mutex},
@@ -30,11 +30,6 @@ use std::{
 };
 #[path = "job_process.rs"]
 mod process;
-pub(crate) fn stamp(ms: u64) -> String {
-    DateTime::<Utc>::from_timestamp_millis(ms as i64)
-        .unwrap_or(DateTime::UNIX_EPOCH)
-        .to_rfc3339_opts(SecondsFormat::Millis, true)
-}
 fn alive(v: &Value) -> bool {
     matches!(v["state"].as_str(), Some("running" | "accepted"))
 }
@@ -76,9 +71,9 @@ impl Jobs {
         let mut state = State::default();
         let path = dir.join("jobs.jsonl");
         if path.exists() {
-            for line in BufReader::new(File::open(path)?).lines() {
-                if let Ok(v) = serde_json::from_str::<Value>(&line?)
-                    && v["schema"] == "amplefile.job.v1"
+            for row in crate::journal::read_rows(File::open(path)?) {
+                let v = row?;
+                if v["schema"] == "amplefile.job.v1"
                     && let Some(id) = v["jobId"].as_str().filter(|id| valid_id(id))
                 {
                     state.records.insert(id.to_owned(), v);
@@ -115,6 +110,9 @@ impl Jobs {
         Ok(s)
     }
     fn save(&self, st: &mut State, v: &Value) -> io::Result<()> {
+        let id = v["jobId"]
+            .as_str()
+            .ok_or_else(|| invalid("Missing job id."))?;
         let mut f = OpenOptions::new()
             .create(true)
             .append(true)
@@ -123,8 +121,7 @@ impl Jobs {
         serde_json::to_writer(&f, v)?;
         f.write_all(b"\n")?;
         f.sync_all()?;
-        st.records
-            .insert(v["jobId"].as_str().unwrap().into(), v.clone());
+        st.records.insert(id.into(), v.clone());
         self.signal(st);
         Ok(())
     }
@@ -382,7 +379,38 @@ impl Jobs {
                 .collect::<String>(),
             &suffix[..8]
         );
-        let mut r = json!({"schema":"amplefile.job.v1","jobId":id,"taskId":task,"requestId":source.record.request_id,"conversationId":source.record.request.chat_id,"name":name,"command":command,"cwd":cwd,"surface":"cli","state":"accepted","createdAt":at,"updatedAt":at,"startedAt":null,"endedAt":null,"settledAt":null,"pid":null,"processStartedAt":null,"timeoutSeconds":timeout,"exitCode":null,"signal":null,"stoppedBy":null,"error":null,"output":{"bytes":0,"lines":0,"droppedBytes":0,"droppedLines":0},"history":null,"delivery":null});
+        let mut r = json!({
+            "schema": "amplefile.job.v1",
+            "jobId": id,
+            "taskId": task,
+            "requestId": source.record.request_id,
+            "conversationId": source.record.request.chat_id,
+            "name": name,
+            "command": command,
+            "cwd": cwd,
+            "surface": "cli",
+            "state": "accepted",
+            "createdAt": at,
+            "updatedAt": at,
+            "startedAt": null,
+            "endedAt": null,
+            "settledAt": null,
+            "pid": null,
+            "processStartedAt": null,
+            "timeoutSeconds": timeout,
+            "exitCode": null,
+            "signal": null,
+            "stoppedBy": null,
+            "error": null,
+            "output": {
+                "bytes": 0,
+                "lines": 0,
+                "droppedBytes": 0,
+                "droppedLines": 0
+            },
+            "history": null,
+            "delivery": null
+        });
         if let Some(owner) = owner {
             r["connectedFolderId"] = json!(owner);
         }
@@ -412,17 +440,16 @@ impl Jobs {
         drop(actor);
         let engine = e.clone();
         let accepted = r.clone();
+        let running_id = id.clone();
         let result = e.spawn_work("amplefile-job".into(), move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 process::run(&engine, &accepted)
             }))
-            .unwrap_or_else(|_| {
-                Err(io::Error::other("The job supervisor exited unexpectedly."))
-            });
-            engine.inner.jobs.finish(&engine, &accepted, outcome);
+            .unwrap_or_else(|_| Err(io::Error::other("The job supervisor exited unexpectedly.")));
+            engine.inner.jobs.finish(&engine, &running_id, outcome);
         });
         if let Err(e2) = result {
-            self.finish(e, &r, Err(e2));
+            self.finish(e, &id, Err(e2));
         }
         Ok(json!({"job":self.record(&id,owner)?}))
     }
@@ -460,14 +487,8 @@ impl Jobs {
                 .unwrap_or_else(|p| p.into_inner()),
         );
     }
-    fn finish(
-        &self,
-        e: &Engine,
-        accepted: &Value,
-        outcome: io::Result<(std::process::ExitStatus, Value)>,
-    ) {
+    fn finish(&self, e: &Engine, id: &str, outcome: io::Result<(std::process::ExitStatus, Value)>) {
         use std::os::unix::process::ExitStatusExt;
-        let id = accepted["jobId"].as_str().unwrap();
         let mut r = {
             let st = lock(&self.state);
             let mut r = st.records[id].clone();
@@ -542,9 +563,13 @@ impl Jobs {
                 f,
                 &snap.checkpoint.checkpoint_id,
             )?;
-            Ok(
-                json!({"status":"captured","checkpointId":snap.checkpoint.checkpoint_id,"fileCount":snap.checkpoint.file_count,"skippedFileCount":skipped.values().sum::<usize>(),"skippedByReason":skipped}),
-            )
+            Ok(json!({
+                "status": "captured",
+                "checkpointId": snap.checkpoint.checkpoint_id,
+                "fileCount": snap.checkpoint.file_count,
+                "skippedFileCount": skipped.values().sum::<usize>(),
+                "skippedByReason": skipped
+            }))
         })();
         result.unwrap_or_else(|err| json!({"status":"unavailable","reason":err.to_string()}))
     }

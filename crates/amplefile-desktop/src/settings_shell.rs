@@ -199,10 +199,26 @@ impl Settings {
             .pb(px(28.))
             .child(inner);
         if let Some(notice) = &self.notice {
-            body = body.child(note(notice.clone()));
+            body = body.child(
+                crate::semantics::Description::new(
+                    "settings-notice",
+                    accesskit::Role::Status,
+                    notice.clone(),
+                )
+                .properties(|node| node.set_live(accesskit::Live::Polite))
+                .wrap(note(notice.clone())),
+            );
         }
         if let Some(e) = &self.error {
-            body = body.child(note(e.clone()));
+            body = body.child(
+                crate::semantics::Description::new(
+                    "settings-problem",
+                    accesskit::Role::Alert,
+                    e.clone(),
+                )
+                .properties(|node| node.set_live(accesskit::Live::Assertive))
+                .wrap(note(e.clone())),
+            );
             if self.read_failed {
                 body = body.child(
                     row().child(
@@ -212,6 +228,7 @@ impl Settings {
                 );
             }
         }
+        let body = crate::semantics::children_of(super::accessibility::panel_id(), body);
         col()
             .gap_0()
             .flex_1()
