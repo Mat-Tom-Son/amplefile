@@ -156,6 +156,28 @@ fn connect_replaces_invalid_metadata_without_touching_content() -> io::Result<()
 }
 
 #[test]
+fn renaming_a_registered_folder_preserves_foreign_manifest_fields() -> io::Result<()> {
+    let temp = tempdir()?;
+    let root = mkdir(temp.path(), "Folder");
+    let state = temp.path().join("profile");
+    let folder = Registry::connect(&state, &root)?;
+    let manifest = root.join(".amplefile/connected-folder.json");
+    let mut original: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    original["x"] = json!({"labels":["keep", "these"]});
+    fs::write(&manifest, serde_json::to_vec(&original)?)?;
+
+    let renamed = amplefile_core::rename_connected_folder(&state, &folder, "New Name")?;
+    let saved: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    assert_eq!(saved["x"], original["x"]);
+    assert_eq!(saved["id"], folder.id);
+    assert_eq!(saved["createdAt"], original["createdAt"]);
+    assert_eq!(saved["name"], "New Name");
+    assert_eq!(saved["updatedAt"], renamed.updated_at);
+    assert_eq!(Registry::load(&state)?.select(&folder.id)?.name, "New Name");
+    Ok(())
+}
+
+#[test]
 fn reads_existing_profile_chat_role_and_machine_history() -> io::Result<()> {
     let tmp = tempdir()?;
     let root = mkdir(tmp.path(), "Linux test folder");

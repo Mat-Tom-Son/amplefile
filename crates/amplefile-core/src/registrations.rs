@@ -73,20 +73,21 @@ fn registered_index(raw: &Value, folder: &ConnectedFolder) -> io::Result<usize> 
             )
         })
 }
-pub(crate) fn pinned(folder: &ConnectedFolder) -> io::Result<(OwnedFd, FolderIdentity)> {
+pub(crate) fn pinned(folder: &ConnectedFolder) -> io::Result<(OwnedFd, FolderIdentity, Value)> {
     let dir = child_dir(&root_dir_no_link(&folder.root)?, ".amplefile")?;
-    let id = identity_from(json_at(&dir, MANIFEST, 1024 * 1024)?)?;
+    let manifest: Value = json_at(&dir, MANIFEST, 1024 * 1024)?;
+    let id = identity_from(manifest.clone())?;
     if id.id != folder.id {
         return Err(invalid("The portable Connected Folder identity changed."));
     }
-    Ok((dir, id))
+    Ok((dir, id, manifest))
 }
 fn recover_rename(state: &Path, lease: &OwnedFd) -> io::Result<()> {
     let Some(tx) = optional(json_at::<Value>(lease, RENAME, 128 * 1024))? else {
         return Ok(());
     };
     let expected: ConnectedFolder = serde_json::from_value(tx["folder"].clone())?;
-    let mut label = tx["name"]
+    let label = tx["name"]
         .as_str()
         .ok_or_else(|| invalid("Invalid saved Connected Folder name."))?
         .to_owned();
@@ -99,7 +100,7 @@ fn recover_rename(state: &Path, lease: &OwnedFd) -> io::Result<()> {
     }
     let (mut raw, _) = registry_data(state)?;
     let i = registered_index(&raw, &expected)?;
-    let (meta, mut identity) = pinned(&expected)?;
+    let (meta, identity, manifest) = pinned(&expected)?;
     let previous = &expected.name;
     if (&identity.name != previous && identity.name != label)
         || (raw["connectedFolders"][i]["name"] != *previous
@@ -111,9 +112,12 @@ fn recover_rename(state: &Path, lease: &OwnedFd) -> io::Result<()> {
     }
     raw["connectedFolders"][i]["name"] = json!(label);
     raw["connectedFolders"][i]["updatedAt"] = json!(time);
-    std::mem::swap(&mut identity.name, &mut label);
-    identity.updated_at = time.to_owned();
-    atomic_json(&meta, MANIFEST, &identity, true)?;
+    let updated = ConnectedFolder {
+        name: label,
+        updated_at: time.to_owned(),
+        ..expected
+    };
+    crate::connect::write_registered_identity(&meta, &updated, Some(manifest))?;
     atomic_json(lease, REGISTRY, &raw, true)?;
     unix::unlinkat(lease, RENAME, AtFlags::empty())?;
     unix::fsync(lease)?;
