@@ -25,7 +25,27 @@ dbus-update-activation-environment DISPLAY XAUTHORITY
 export AMPLEFILE_PILOT_PRIVATE_SESSION_BUS=1
 HOME="$profile" XDG_CONFIG_HOME="$profile/.config" XDG_CACHE_HOME="$profile/.cache" "$manager" --sm-disable >"$profile/wm.log" 2>&1 &
 wm_pid=$!
-trap 'kill "$wm_pid" 2>/dev/null || true; wait "$wm_pid" 2>/dev/null || true; rm -rf -- "$profile"' EXIT
+services=("$wm_pid")
+trap 'kill "${services[@]}" 2>/dev/null || true; wait "${services[@]}" 2>/dev/null || true; rm -rf -- "$profile"' EXIT
+case ${2:-} in
+    --appearance|--file-undo|--file-undo-burst|--dialog-motion|--panel-motion)
+        for service in /usr/libexec/at-spi-bus-launcher /usr/libexec/at-spi2-registryd; do
+            if [[ ! -x $service ]]; then
+                echo "blocked: needs $service for the managed accessibility driver" >&2
+                exit 77
+            fi
+        done
+        /usr/libexec/at-spi-bus-launcher --launch-immediately --a11y=1 --screen-reader=1 &
+        services+=("$!")
+        gdbus wait --session --timeout 5 org.a11y.Bus
+        address=$(gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress)
+        address=${address#*\'}
+        export AT_SPI_BUS_ADDRESS=${address%%\'*}
+        /usr/libexec/at-spi2-registryd &
+        services+=("$!")
+        gdbus wait --address "$AT_SPI_BUS_ADDRESS" --timeout 5 org.a11y.atspi.Registry
+        ;;
+esac
 for _ in $(seq 1 100); do
     if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
         "$@"

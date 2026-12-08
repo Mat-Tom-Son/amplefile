@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Activate a named AT-SPI control in the pilot's private desktop session."""
+"""Find or activate a named AT-SPI control in the pilot's private desktop session."""
 import sys
 import time
 
@@ -9,7 +9,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, Gio, GLib
 
 
-def activate(role, label):
+def control(operation, role, label):
     session = Gio.bus_get_sync(Gio.BusType.SESSION)
     session.call_sync(
         "org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties", "Set",
@@ -26,15 +26,23 @@ def activate(role, label):
                 continue
             try:
                 if node.get_role_name() == role and node.get_name() == label:
-                    action = node.get_action_iface()
-                    if action and action.do_action(0):
+                    if operation == "--wait":
                         return
+                    if operation == "--bounds":
+                        bounds = node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+                        if bounds.width > 0 and bounds.height > 0:
+                            print(bounds.x, bounds.y, bounds.width, bounds.height)
+                            return
+                    if operation == "--activate":
+                        action = node.get_action_iface()
+                        if action and action.do_action(0):
+                            return
                 stack.extend(node.get_child_at_index(i) for i in range(node.get_child_count()))
             except GLib.Error:
                 continue
         time.sleep(.05)
-    raise SystemExit(f"No enabled {role} named {label!r} in the private accessibility tree.")
+    raise SystemExit(f"Could not {operation[2:]} {role} {label!r} in the private accessibility tree.")
 
 
 if __name__ == "__main__":
-    activate(*sys.argv[1:])
+    control(*sys.argv[1:])

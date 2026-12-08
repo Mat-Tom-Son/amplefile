@@ -107,6 +107,9 @@ fn launch(
         let address = env::var_os("DBUS_SESSION_BUS_ADDRESS")
             .ok_or("The managed pilot requires a private D-Bus session")?;
         cmd.env("DBUS_SESSION_BUS_ADDRESS", address);
+        if let Some(address) = env::var_os("AT_SPI_BUS_ADDRESS") {
+            cmd.env("AT_SPI_BUS_ADDRESS", address);
+        }
     } else {
         cmd.env(
             "DBUS_SESSION_BUS_ADDRESS",
@@ -151,15 +154,18 @@ fn xd(args: &[&str]) -> Result<()> {
     Ok(())
 }
 fn activate(role: &str, name: &str) -> Result<()> {
+    control("--activate", role, name).map(|_| ())
+}
+fn control(operation: &str, role: &str, name: &str) -> Result<String> {
     let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("activate-control.py");
-    let status = Command::new("/usr/bin/python3")
+    let output = Command::new("/usr/bin/python3")
         .arg(driver)
-        .args([role, name])
-        .status()?;
-    if !status.success() {
-        return Err(format!("Could not activate {role} {name:?}").into());
+        .args([operation, role, name])
+        .output()?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned().into());
     }
-    Ok(())
+    Ok(String::from_utf8(output.stdout)?)
 }
 fn wait(mut f: impl FnMut() -> Result<bool>, name: &str) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(25);

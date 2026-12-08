@@ -187,8 +187,21 @@ impl Display {
             .reply()?;
         Ok(image.data.chunks_exact(4).position(|p| p[..3] == bgr))
     }
-    pub fn dialog_strip(&self, id: Window) -> Result<Vec<u8>> {
-        Ok(self.c.get_image(ImageFormat::Z_PIXMAP, id, 755, 68, 2, 78, u32::MAX)?.reply()?.data)
+    pub fn dialog_strip(&self, id: Window, x: i16, y: i16, height: u16) -> Result<Vec<u8>> {
+        Ok(self.c.get_image(ImageFormat::Z_PIXMAP, id, x, y, 2, height, u32::MAX)?.reply()?.data)
+    }
+    pub fn control_bounds(&self, id: Window, role: &str, label: &str) -> Result<(i16, i16, i16, i16)> {
+        let bounds = control("--bounds", role, label)?;
+        let values = bounds.split_whitespace().map(str::parse).collect::<std::result::Result<Vec<i16>, _>>()?;
+        let &[x, y, width, height] = values.as_slice() else {
+            return Err(format!("Unexpected {label:?} screen bounds: {bounds}").into());
+        };
+        let point = self.c.translate_coordinates(self.root, id, x, y)?.reply()?;
+        Ok((point.dst_x, point.dst_y, width, height))
+    }
+    pub fn control_center(&self, id: Window, role: &str, label: &str) -> Result<(i16, i16)> {
+        let (x, y, width, height) = self.control_bounds(id, role, label)?;
+        Ok((x + width / 2, y + height / 2))
     }
     pub fn pixel(&self, id: Window, x: i16, y: i16) -> Result<u32> {
         let img = self
