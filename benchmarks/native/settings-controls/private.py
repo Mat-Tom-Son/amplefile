@@ -154,13 +154,18 @@ try:
     def selected_search_visible():
         search=node("Search", Atspi.Role.PAGE_TAB)
         rail=node("Settings Pages", Atspi.Role.PAGE_TAB_LIST)
-        if not search or not rail or not search.get_state_set().contains(Atspi.StateType.SELECTED):
+        if not search or not rail:
             return False
-        bounds=lambda item:item.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
-        tab_bounds, viewport=bounds(search), bounds(rail)
-        return (tab_bounds.width > 0 and tab_bounds.height > 0
-                and viewport.x <= tab_bounds.x < tab_bounds.x+tab_bounds.width <= viewport.x+viewport.width
-                and viewport.y <= tab_bounds.y < tab_bounds.y+tab_bounds.height <= viewport.y+viewport.height)
+        search.clear_cache_single()
+        if not search.get_state_set().contains(Atspi.StateType.SELECTED):
+            return False
+        def bounds(item):
+            value,=literal_eval(atspi_call(item,"org.a11y.atspi.Component.GetExtents","0"))
+            return value
+        x,y,width,height=bounds(search)
+        left,top,rail_width,rail_height=bounds(rail)
+        return (left <= x < x+width <= left+rail_width
+                and top <= y < y+height <= top+rail_height)
     eventually(selected_search_visible,"Selected Search tab in the narrow Settings viewport")
     call(xd,"windowsize","--sync",dialog,"880","640")
     press("Turn Off Smart Search");on("Turn On Smart Search")
