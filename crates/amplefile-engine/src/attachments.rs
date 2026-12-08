@@ -289,17 +289,6 @@ pub(crate) fn context(e: &Engine, r: &TurnRecord) -> io::Result<(String, Vec<Pic
     ))
 }
 impl Engine {
-    pub fn start_worker_attached(
-        &self,
-        request: TurnRequest,
-        folder_id: &str,
-        surface: &str,
-        parent: Option<Uuid>,
-        paths: &[String],
-    ) -> io::Result<TurnRecord> {
-        self.start_worker_message(request, folder_id, surface, parent, paths, &[])
-    }
-
     pub fn start_worker_message(
         &self,
         request: TurnRequest,

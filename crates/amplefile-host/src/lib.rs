@@ -488,15 +488,7 @@ impl HostClient {
         self.start_from(request, Surface::MainWindow)
     }
     pub fn start_worker(&self, request: TurnRequest, expected_id: &str) -> io::Result<TurnRecord> {
-        self.start_worker_attached(request, expected_id, vec![])
-    }
-    pub fn start_worker_attached(
-        &self,
-        request: TurnRequest,
-        expected_id: &str,
-        attachments: Vec<String>,
-    ) -> io::Result<TurnRecord> {
-        self.start_worker_message(request, expected_id, attachments, vec![])
+        self.start_worker_message(request, expected_id, vec![], vec![])
     }
     pub fn start_worker_message(
         &self,

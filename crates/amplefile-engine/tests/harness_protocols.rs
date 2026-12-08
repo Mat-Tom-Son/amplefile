@@ -1762,19 +1762,20 @@ fn attachments_suite() {
     let evil = cwd.join("link.png");
     std::os::unix::fs::symlink(&path, &evil).unwrap();
     assert!(
-        e.start_worker_attached(
+        e.start_worker_message(
             request(&cwd, Harness::Codex, "invalid"),
             &f.id,
             "cli",
             None,
-            &["link.png".into()]
+            &["link.png".into()],
+            &[],
         )
         .is_err()
     );
     for h in Harness::ALL {
         let req = request(&cwd, h, "verify attachment");
         let t = e
-            .start_worker_attached(req.clone(), &f.id, "cli", None, &[name.into()])
+            .start_worker_message(req.clone(), &f.id, "cli", None, &[name.into()], &[])
             .unwrap();
         let r = wait(&e, t.request.id, |r| r.status.is_terminal());
         assert_eq!(r.status, TurnStatus::Succeeded, "{r:?}");
