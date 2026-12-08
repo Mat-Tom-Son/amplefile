@@ -337,7 +337,12 @@ impl FileManager {
                         ),
                 )
             });
-        Description::new("path-bar", Role::Navigation, "Path").wrap(bar)
+        div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .children(self.edits.jobs.clone())
+            .child(Description::new("path-bar", Role::Navigation, "Path").wrap(bar))
     }
 }
 

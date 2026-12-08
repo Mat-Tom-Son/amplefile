@@ -785,17 +785,15 @@ impl Render for FileTabs {
                     .wrap(strip.child(add)),
             );
         }
-        let body = body
-            .child(
-                div().flex_1().min_h_0().child(
-                    self.tabs[self.active]
-                        .view
-                        .as_ref()
-                        .expect("active tab")
-                        .clone(),
-                ),
-            )
-            .child(self.jobs.clone());
+        let body = body.child(
+            div().flex_1().min_h_0().child(
+                self.tabs[self.active]
+                    .view
+                    .as_ref()
+                    .expect("active tab")
+                    .clone(),
+            ),
+        );
         crate::accessibility::file_window(
             div()
                 .relative()
