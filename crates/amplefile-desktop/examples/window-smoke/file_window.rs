@@ -258,8 +258,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "the grouped folder was selected in its row",
     )?;
-    xd(&["sleep", "0.15"])?;
-    capture(&id, evidence, "inline-group-name.png")?;
+    find(&["Rename"], Some((390, 240, 890, 530)))?;
+    capture(&id, evidence, "group-rename-dialog.png")?;
     xd(&["type", "Collected"])?;
     xd(&["key", "Return"])?;
     let renamed = wait_until(
@@ -268,10 +268,10 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
                 && fs::read_to_string(grouping.join("Collected/Third.txt"))
                     .is_ok_and(|s| s == "Third.txt")
         },
-        "inline rename replaced the selected name",
+        "the Rename dialog changed the grouping folder name",
     );
     if let Err(error) = renamed {
-        capture(&id, evidence, "inline-rename-failure.png")?;
+        capture(&id, evidence, "group-rename-failure.png")?;
         return Err(error);
     }
     for name in ["First.txt", "Second.txt", "Third.txt"] {
@@ -344,6 +344,6 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "View returned the window from full screen",
     )?;
     xd(&["key", "ctrl+q"])?;
-    println!("Recents, focused Edit roles, paging, nested Search and inline grouping passed");
+    println!("Recents, focused Edit roles, paging, nested Search and grouping with the Rename dialog passed");
     Ok(())
 }

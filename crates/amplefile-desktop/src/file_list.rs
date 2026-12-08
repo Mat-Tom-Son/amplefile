@@ -245,9 +245,7 @@ impl FileManager {
                             },
                         )),
                 )
-                .child(if let Some(input) = self.inline_name(&file.path, cx) {
-                    div().w(px(96.)).max_h(px(24.)).child(input)
-                } else if changed {
+                .child(if changed {
                     row()
                         .w(px(96.))
                         .min_w_0()
@@ -315,15 +313,14 @@ impl FileManager {
                             self.list_entry_glyph(&file, 19.)
                                 .when_some(name_opacity, |icon, opacity| icon.opacity(opacity)),
                         )
-                        .child(self.inline_name(&file.path, cx).unwrap_or_else(|| {
+                        .child(
                             div()
                                 .min_w_0()
                                 .when(!changed, |d| d.flex_1())
                                 .when_some(name_opacity, |name, opacity| name.opacity(opacity))
                                 .truncate()
-                                .child(file.name.clone())
-                                .into_any_element()
-                        }))
+                                .child(file.name.clone()),
+                        )
                         .when(changed, |r| {
                             r.child(worker_change_dot(i, selected && focused))
                         }),
@@ -487,7 +484,7 @@ impl FileManager {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
                 let key = &event.keystroke;
-                if this.special.is_some() || this.inline_name_focused(w, cx) {
+                if this.special.is_some() {
                     return;
                 }
                 if !key.modifiers.modified()
