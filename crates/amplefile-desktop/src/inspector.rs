@@ -653,15 +653,6 @@ impl FileManager {
             .on_click(cx.listener(|view, _, _, cx| view.open_smart_search(cx)))
     }
 
-    pub(crate) fn select_inspector_tab(
-        &mut self,
-        history: bool,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.show_folder_panel(history, w, cx);
-    }
-
     pub(super) fn inspector_tabs(&self, width: f32, thumb: f32, cx: &Context<Self>) -> Div {
         let segment = (width - 4.) * 0.5;
         let tabs = row()
@@ -709,6 +700,9 @@ impl FileManager {
                         }))
                         .on_key_down(cx.listener(
                             move |view, event: &gpui::KeyDownEvent, w, cx| {
+                                if event.keystroke.modifiers.modified() {
+                                    return;
+                                }
                                 match event.keystroke.key.as_str() {
                                     "left" | "right" => view.focus_inspector_tab(!history, w, cx),
                                     "home" => view.focus_inspector_tab(false, w, cx),
@@ -729,7 +723,7 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.select_inspector_tab(history, w, cx);
+        self.show_folder_panel(history, w, cx);
         self.inspector_focus[usize::from(history)].focus(w);
     }
 }

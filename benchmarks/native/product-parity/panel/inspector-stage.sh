@@ -4,6 +4,8 @@ input click 1061 62
 input key Right
 capture inspector-history
 check_tree History
+input key Control_L+Left
+check_tree History
 input key Control_L+i
 check_tree Info
 input click 1061 62
