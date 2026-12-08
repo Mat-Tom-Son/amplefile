@@ -259,3 +259,23 @@ fn disconnect_retires_only_the_selected_machine_cache() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn appearance_reads_release_banner_names_with_case_and_whitespace_normalized() -> io::Result<()> {
+    let fixture = tempfile::tempdir()?;
+    let state = fixture.path().join("state");
+    let root = fixture.path().join("Project");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let data = state.join("appearance.json");
+    for (name, expected) in [
+        (" Aurora ", json!("aurora")),
+        ("UNAVAILABLE-BANNER", serde_json::Value::Null),
+    ] {
+        fs::write(&data, serde_json::to_vec(&json!({
+            "version":2,"revision":1,"customizations":{&folder.id:{"bannerName":name}}
+        }))?)?;
+        assert_eq!(amplefile_core::read_appearance(&state, &folder.id)?["bannerName"], expected);
+    }
+    Ok(())
+}

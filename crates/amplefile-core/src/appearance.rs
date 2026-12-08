@@ -119,8 +119,15 @@ pub fn normalize_appearance(v: &Value, upgrade: bool) -> Value {
         ("bannerIconStyle", &["none", "plain", "square", "circle"]),
         ("bannerTitleFill", &["frosted", "solid", "accent", "none"]),
     ] {
-        if let Some(s) = v[key].as_str().filter(|s| valid.contains(s)) {
-            result[key] = json!(s);
+        if let Some(s) = v[key].as_str() {
+            if key == "bannerName" {
+                let name = s.trim().to_ascii_lowercase();
+                if valid.contains(&name.as_str()) {
+                    result[key] = json!(name);
+                }
+            } else if valid.contains(&s) {
+                result[key] = json!(s);
+            }
         }
     }
     if let Some(image) = v.get("bannerImage") {
