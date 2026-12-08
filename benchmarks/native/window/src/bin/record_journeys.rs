@@ -142,10 +142,16 @@ fn main() -> Result<()> {
         }
         row["assertions"] = proof;
         if let Some(file) = screenshot {
-            fs::copy(scratch.join(file), out.join(file)).map_err(|error| {
+            let captured = if mode == Some("--questions-accessible") {
+                "accessible-question.png"
+            } else {
+                file
+            };
+            let destination = out.join(captured);
+            fs::copy(scratch.join(file), &destination).map_err(|error| {
                 io::Error::other(format!("Could not collect {name} capture {file}: {error}"))
             })?;
-            row["screenshot"] = json!({"file":file,"sha256":sha(&out.join(file))?});
+            row["screenshot"] = json!({"file":captured,"sha256":sha(&destination)?});
         }
         if mode == Some("--questions") {
             let file = "after-answer-other-window.png";
