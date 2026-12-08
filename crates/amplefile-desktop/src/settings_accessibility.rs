@@ -747,11 +747,9 @@ impl SettingsTree {
                                 );
                                 if selected {
                                     add("Edit with AmpleFile Agent".into(),Role::Button,Control::AutomationEdit,None);
-                                    if let Some(lines)=automations_page::watched_folder_lines(&s.data["details"]){
-                                        add("Watched Folder".into(),Role::Label,Control::AutomationWatchText(0),None);
-                                        for (index,line) in lines.into_iter().enumerate(){
-                                            add(line,Role::Label,Control::AutomationWatchText(index+1),None);
-                                        }
+                                    let detail=automations_page::detail::inspect(&s.data["details"],&s.data["history"],&s.data["connectedFolders"]);
+                                    for (index,line) in detail.into_iter().flat_map(|section| section.title.into_iter().map(str::to_owned).chain(section.lines)).enumerate(){
+                                        add(line,Role::Label,Control::AutomationWatchText(index),None);
                                     }
                                     if let Some(activity)=s.run_activity(){add(activity,Role::Label,Control::AutomationHistoryText("active".into(),0),None);}
                                     let runs=s.data["history"]["runs"].as_array().into_iter().flatten();

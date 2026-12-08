@@ -1099,6 +1099,9 @@ impl Automations {
                 "An Automation is using this Connected Folder.",
             ));
         }
+        let name = Registry::load(&self.inner.root)
+            .ok()
+            .and_then(|registry| registry.select(id).ok().map(|folder| folder.name.clone()));
         let outcome = effect()?;
         let mut next = st.file.clone();
         let mut missing = vec![];
@@ -1111,6 +1114,9 @@ impl Automations {
             let automation = field(&r["declaration"], "id")?.to_owned();
             r["health"] = "suspended".into();
             r["suspension"] = json!({"at":stamp(now()),"missingConnectedFolderIds":[id],"reRegisteredConnectedFolderIds":[]});
+            if let Some(name) = &name {
+                r["suspension"]["reason"] = format!("{name} is no longer available. Review the automation before turning it on again.").into();
+            }
             self.append(json!({"scope":"automation","outcome":"suspended","automationId":automation,"digest":r["digest"]}))?;
             missing.push(automation);
         }

@@ -92,6 +92,23 @@ impl Automations {
             .find(|(_, a)| a.automation == id)
             .map(|(k, _)| k.clone())
     }
+    pub fn next_scheduled_run(&self, id: &str) -> Option<String> {
+        let state = crate::lock(&self.inner.state);
+        let row = super::record(&state.file, id).ok()?;
+        if row["health"] != "enabled" {
+            return None;
+        }
+        let trigger = &row["declaration"]["trigger"];
+        match trigger["kind"].as_str()? {
+            "at" => trigger["at"].as_str().map(str::to_owned),
+            "interval" => {
+                let last = super::millis(&row["lastScheduledAt"])?;
+                let interval = trigger["intervalMinutes"].as_u64()?.checked_mul(60_000)?;
+                last.checked_add(interval).map(super::stamp)
+            }
+            _ => None,
+        }
+    }
     /// Ephemeral status for the desktop inspector. Reading it performs no scan.
     pub fn file_watch_status(&self, id: &str) -> Option<Value> {
         let state = crate::lock(&self.inner.state);

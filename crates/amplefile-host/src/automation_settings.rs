@@ -60,6 +60,7 @@ impl Server {
             .map(|id| {
                 let mut detail = self.automations.details(id)?;
                 detail["fileWatch"] = json!(self.automations.file_watch_status(id));
+                detail["nextScheduledAt"] = json!(self.automations.next_scheduled_run(id));
                 Ok::<_, io::Error>(detail)
             })
             .transpose()?;

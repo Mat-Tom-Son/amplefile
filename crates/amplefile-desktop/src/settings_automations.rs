@@ -1,9 +1,11 @@
 use super::*;
 use gpui_component::Selectable;
+#[path = "settings_automation_detail.rs"]
+pub(super) mod detail;
 #[path = "automation_progress.rs"]
 pub(super) mod progress;
 impl Settings {
-    pub(super) fn automations(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn automations(&self, width: f32, cx: &Context<Self>) -> Div {
         let mut body = col();
         if self.busy && !self.data.is_object() {
             return body.child("Reading Automations…");
@@ -13,7 +15,14 @@ impl Settings {
             .map(Vec::as_slice)
             .unwrap_or_default();
         if !proposals.is_empty() {
-            body = body.child(settings_heading("Pending Proposals"));
+            let ready = proposals
+                .iter()
+                .any(|proposal| proposal["digest"].is_string() && proposal["problem"].is_null());
+            body = body.child(settings_heading(if ready {
+                "Ready to Turn On"
+            } else {
+                "Automation Files"
+            }));
             let mut card = settings_card().p_3().gap_2();
             for (i, proposal) in proposals.iter().enumerate() {
                 let Some(file) = proposal["fileName"].as_str() else {
@@ -31,7 +40,14 @@ impl Settings {
                         row().child(div().min_w_0().flex_1().child(name)).child(
                             Button::new(("enable-proposal", i))
                                 .small()
-                                .label("Turn On")
+                                .label(
+                                    if self.automation_change == Some(AutomationChange::Enable) {
+                                        "Turning On…"
+                                    } else {
+                                        "Turn On"
+                                    },
+                                )
+                                .disabled(self.busy)
                                 .on_click(cx.listener(move |s, _, _, cx| {
                                     s.act(
                                         ManagementAct::EnableListedAutomation {
@@ -43,6 +59,8 @@ impl Settings {
                                 })),
                         ),
                     );
+                } else {
+                    card = card.child(note(format!("{file} · Can’t Be Turned On")));
                 }
             }
             if self.data["proposals"]["truncated"] == true {
@@ -77,22 +95,60 @@ impl Settings {
                 .child(settings_heading("Connected Folders"))
                 .child(chips);
         }
-        let mut choices = row().flex_wrap();
+        let mut choices = col().gap_1().flex_shrink_0().on_key_down(cx.listener(
+            |s, event: &gpui::KeyDownEvent, _, cx| {
+                let key = event.keystroke.key.as_ref();
+                if !matches!(key, "up" | "down" | "home" | "end") {
+                    return;
+                }
+                let rows = s
+                    .visible_automations()
+                    .filter_map(|r| r["automationId"].as_str())
+                    .collect::<Vec<_>>();
+                let selected = rows
+                    .iter()
+                    .position(|id| Some(*id) == s.automation_selected.as_deref());
+                if let Some(index) = automation_index(selected, rows.len(), key) {
+                    let id = rows[index].to_owned();
+                    s.select_automation(id, cx);
+                }
+                cx.stop_propagation();
+            },
+        ));
         for (i, r) in self.visible_automations().enumerate() {
             if let Some(id) = r["automationId"].as_str() {
                 let id = id.to_owned();
-                let action = id.clone();
+                let title = r["title"].as_str().unwrap_or(&id).to_owned();
+                let status = if r["activeRunId"].is_string() {
+                    "Running"
+                } else {
+                    match r["health"].as_str() {
+                        Some("enabled") => "On",
+                        Some("disabled") => "Off",
+                        Some("suspended") => "Suspended",
+                        Some("completed") => "Completed",
+                        _ => "Unavailable",
+                    }
+                };
                 choices = choices.child(
                     Button::new(("automation-choice", i))
-                        .label(r["title"].as_str().unwrap_or(&id).to_owned())
+                        .ghost()
+                        .justify_start()
                         .selected(selected == Some(id.as_str()))
+                        .child(
+                            col()
+                                .min_w_0()
+                                .gap_0()
+                                .child(div().truncate().child(title))
+                                .child(note(status)),
+                        )
                         .on_click(
-                            cx.listener(move |s, _, _, cx| s.select_automation(action.clone(), cx)),
+                            cx.listener(move |s, _, _, cx| s.select_automation(id.clone(), cx)),
                         ),
                 );
             }
         }
-        body = body.child(choices);
+        let mut inspector = col().min_w_0().flex_1();
         if let Some(id) = selected
             && let Some(row_data) = rows.iter().find(|r| r["automationId"] == id)
         {
@@ -120,30 +176,17 @@ impl Settings {
                     },
                     progress::trigger(&details["trigger"])
                 )));
-            if let Some(lines) = watched_folder_lines(details) {
-                panel = panel.child(settings_heading("Watched Folder"));
-                for line in lines {
-                    panel = panel.child(note(line));
+            let inspection = detail::inspect(
+                details,
+                &self.data["history"],
+                &self.data["connectedFolders"],
+            );
+            for section in inspection {
+                if let Some(title) = section.title {
+                    panel = panel.child(settings_heading(title));
                 }
-            }
-            if let Some(steps) = details["steps"].as_array() {
-                for (i, step) in steps.iter().enumerate() {
-                    let kind = step["kind"].as_str().unwrap_or("step");
-                    let folder = step
-                        .get("connectedFolderName")
-                        .or_else(|| step.get("toConnectedFolderName"))
-                        .and_then(Value::as_str);
-                    let caption = match kind {
-                        "chat" => "Message Worker",
-                        "agent" => "Message AmpleFile Agent",
-                        "files" => "Copy Files",
-                        other => other,
-                    };
-                    let mut text = format!("{}. {caption}", i + 1);
-                    if let Some(folder) = folder {
-                        text.push_str(&format!(" · {folder}"));
-                    }
-                    panel = panel.child(note(text));
+                for line in section.lines {
+                    panel = panel.child(note(line));
                 }
             }
             let mut actions = row().flex_wrap().child(
@@ -188,7 +231,13 @@ impl Settings {
                 let id = id.to_owned();
                 actions = actions.child(
                     Button::new("enable-automation")
-                        .label(if enabled { "Turn Off" } else { "Turn On" })
+                        .label(match self.automation_change {
+                            Some(AutomationChange::Enable) => "Turning On…",
+                            Some(AutomationChange::Disable) => "Turning Off…",
+                            _ if enabled => "Turn Off",
+                            _ => "Turn On",
+                        })
+                        .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.act(
                                 ManagementAct::SetAutomationEnabled {
@@ -204,13 +253,20 @@ impl Settings {
                 let id = id.to_owned();
                 actions = actions.child(
                     Button::new("delete-automation")
-                        .label("Delete Automation…")
+                        .label(
+                            if self.automation_change == Some(AutomationChange::Delete) {
+                                "Deleting…"
+                            } else {
+                                "Delete Automation…"
+                            },
+                        )
+                        .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.confirm_delete_automation(id.clone(), title.clone(), w, cx)
                         })),
                 );
             }
-            body = body
+            inspector = inspector
                 .child(panel.child(actions))
                 .child(settings_heading("Recent Runs"));
             let mut history = settings_card().p_3().gap_2();
@@ -249,9 +305,15 @@ impl Settings {
                     }
                 }
             }
-            body = body.child(history);
+            inspector = inspector.child(history);
         }
-        body.child(self.limits(cx))
+        let workbench = row()
+            .items_start()
+            .gap(px(14.))
+            .when(width < 490., |view| view.flex_col())
+            .child(choices.when(width >= 490., |list| list.w(px(172.))))
+            .child(inspector);
+        body.child(workbench).child(self.limits(cx))
     }
     pub(super) fn accept_automation_selection(&mut self, data: &Value) {
         self.automation_selected = data["details"]["automationId"].as_str().map(str::to_owned);
@@ -421,7 +483,7 @@ impl Settings {
         let confirmation = w.prompt(
             gpui::PromptLevel::Critical,
             &format!("Delete “{title}”?"),
-            Some("The Automation will be removed. Its run history will remain."),
+            Some("This cannot be undone. Its run history will remain."),
             &["Cancel", "Delete Automation"],
             cx,
         );
@@ -436,89 +498,35 @@ impl Settings {
     }
 }
 
-pub(super) fn watched_folder_lines(detail: &Value) -> Option<Vec<String>> {
-    let trigger = &detail["trigger"];
-    if trigger["kind"] != "files-changed" {
+fn automation_index(selected: Option<usize>, count: usize, key: &str) -> Option<usize> {
+    if count == 0 {
         return None;
     }
-
-    let watch = &trigger["watch"];
-    let path = watch["path"]
-        .as_str()
-        .filter(|path| !path.is_empty())
-        .unwrap_or("Top level of the Connected Folder");
-    let descendants = if watch["recursive"] == true {
-        " and subfolders"
-    } else {
-        ""
-    };
-    let extensions = watch["extensions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect::<Vec<_>>()
-        .join(", ");
-    let status = &detail["fileWatch"];
-    let state = match status["state"].as_str() {
-        Some("watching") => "Watching for changes",
-        Some("starting") => "Starting to watch",
-        Some("paused") => "Paused while an Automation runs",
-        Some("error") => "Can't watch this folder",
-        _ => "Not watching",
-    };
-    let state = status["detail"]
-        .as_str()
-        .map_or_else(|| state.to_owned(), |reason| format!("{state} · {reason}"));
-    let mut lines = vec![format!("{path}{descendants} · {extensions}"), state];
-    if let Some(count) = status["followingUp"]["count"].as_u64() {
-        let files = if count == 1 { "file" } else { "files" };
-        lines.push(format!(
-            "Following up on {count} new {files} that arrived while an Automation was running."
-        ));
+    let current = selected.unwrap_or(0);
+    match key {
+        "up" => Some(current.saturating_sub(1)),
+        "down" => Some((current + 1).min(count - 1)),
+        "home" => Some(0),
+        "end" => Some(count - 1),
+        _ => None,
     }
-    lines.push(if trigger["ifMissed"] == "run" {
-        "New files that arrive during a run can start one follow-up run. Edits and renames during the run are skipped."
-    } else {
-        "New files that arrive during a run can start one follow-up run. AmpleFile skips edits and renames during a run and changes during sleep or restart."
-    }.into());
-    Some(lines)
 }
 
 #[cfg(test)]
-mod tests {
+mod keyboard_tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
-    fn watched_folder_details_use_release_copy_for_each_watch_state() {
-        let mut detail = json!({
-            "trigger": {"kind":"files-changed","watch":{"path":"Inbox","recursive":true,"extensions":[".pdf",".md"]}},
-            "fileWatch": {"followingUp":{"count":1}}
-        });
-        for (state, expected) in [
-            (Value::Null, "Not watching"),
-            (json!("starting"), "Starting to watch"),
-            (json!("watching"), "Watching for changes"),
-            (json!("paused"), "Paused while an Automation runs"),
-            (json!("error"), "Can't watch this folder"),
-        ] {
-            detail["fileWatch"]["state"] = state;
-            let lines = watched_folder_lines(&detail).unwrap();
-            assert_eq!(lines[0], "Inbox and subfolders · .pdf, .md");
-            assert_eq!(lines[1], expected);
+    fn automation_navigation_preserves_position_at_the_list_edges() {
+        for count in 1..=500 {
+            assert_eq!(automation_index(Some(0), count, "up"), Some(0));
+            assert_eq!(automation_index(Some(0), count, "end"), Some(count - 1));
             assert_eq!(
-                lines[2],
-                "Following up on 1 new file that arrived while an Automation was running."
+                automation_index(Some(count - 1), count, "down"),
+                Some(count - 1)
             );
-            assert!(lines[3].ends_with("changes during sleep or restart."));
+            assert_eq!(automation_index(Some(count - 1), count, "home"), Some(0));
         }
-        detail["trigger"]["watch"]["path"] = json!("");
-        detail["trigger"]["watch"]["recursive"] = json!(false);
-        detail["fileWatch"]["detail"] = json!("Access denied");
-        let lines = watched_folder_lines(&detail).unwrap();
-        assert_eq!(lines[0], "Top level of the Connected Folder · .pdf, .md");
-        assert_eq!(lines[1], "Can't watch this folder · Access denied");
-        assert!(watched_folder_lines(&json!({"trigger":{"kind":"manual"}})).is_none());
+        assert_eq!(automation_index(None, 0, "down"), None);
     }
 }

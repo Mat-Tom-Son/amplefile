@@ -95,6 +95,7 @@ pub(crate) struct Settings {
     automation_selected: Option<String>,
     automation_folder: Option<String>,
     automation_stopping: Option<bool>,
+    automation_change: Option<AutomationChange>,
     automation_expanded: std::collections::HashSet<String>,
     show_outside_skill: bool,
     retention_field: Entity<InputState>,
@@ -155,6 +156,13 @@ pub(super) fn settings_action(
                 .child(label.into()),
         )
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AutomationChange {
+    Enable,
+    Disable,
+    Delete,
+}
+
 pub(super) fn settings_heading(label: impl Into<gpui::SharedString>) -> Div {
     div()
         .font_weight(FontWeight::SEMIBOLD)
@@ -176,7 +184,8 @@ fn harness_status(readiness: HarnessReadiness) -> &'static str {
 impl Settings {
     pub(super) fn load(&mut self, page: Page, refresh: bool, cx: &mut Context<Self>) {
         self.automation_stopping = None;
-        let same_providers = self.page == Page::Providers && page == Page::Providers;
+        self.automation_change = None;
+        let keep_data = self.page == page && matches!(page, Page::Providers | Page::Automations);
         if refresh || page != Page::Providers {
             self.setup.refresh_on_return = false;
         }
@@ -197,7 +206,7 @@ impl Settings {
         self.version += 1;
         let version = self.version;
         self.error = None;
-        if !same_providers {
+        if !keep_data {
             self.data = Value::Null;
         }
         self.busy = matches!(
@@ -427,7 +436,7 @@ impl Render for Settings {
             Page::Appearance => self.appearance(cx),
             Page::Search => search_page::render(self, cx),
             Page::CommandLine => self.command_line(cx),
-            Page::Automations => self.automations(cx),
+            Page::Automations => self.automations(width - if narrow { 48. } else { 244. }, cx),
             #[cfg(target_os = "linux")]
             Page::FileManager => crate::linux_integration::render(self, cx),
             Page::RecentlyDeleted => self.recently_deleted(w, cx),
@@ -553,6 +562,7 @@ fn open_in(
             automation_selected: None,
             automation_folder: None,
             automation_stopping: None,
+            automation_change: None,
             automation_expanded: Default::default(),
             show_outside_skill: false,
             retention_field,
