@@ -196,17 +196,20 @@ fn history_retention_loses_only_unreferenced_objects() -> io::Result<()> {
         );
         fs::remove_file(&damaged)?;
 
-        // An unreadable record predates the retention window. Even this
-        // record must survive, so a later sweep cannot forget its reference.
+        // An unreadable record within the window suspends the object sweep,
+        // while History still retires old manifests, including unreadable ones.
         use std::os::unix::fs::PermissionsExt;
-        let unreadable = checkpoints.join("cp-20000101000000-bad00002.json");
+        let unreadable = checkpoints.join("cp-20990101000000-bad00002.json");
+        let expired_unreadable = checkpoints.join("cp-20000101000000-bad00003.json");
         let published = list_checkpoints(&state, &root)?.remove(0).checkpoint_id;
         let template = checkpoints.join(format!("{published}.json"));
-        fs::copy(&template, &unreadable)?;
-        fs::set_permissions(&unreadable, fs::Permissions::from_mode(0))?;
-        if fs::File::open(&unreadable).is_ok() {
-            fs::remove_file(&unreadable)?;
-            symlink(&template, &unreadable)?;
+        for manifest in [&unreadable, &expired_unreadable] {
+            fs::copy(&template, manifest)?;
+            fs::set_permissions(manifest, fs::Permissions::from_mode(0))?;
+            if fs::File::open(manifest).is_ok() {
+                fs::remove_file(manifest)?;
+                symlink(&template, manifest)?;
+            }
         }
         let objects_before: Vec<_> = fs::read_dir(history.join("objects"))?
             .map(|prefix| fs::read_dir(prefix?.path()))
@@ -221,12 +224,27 @@ fn history_retention_loses_only_unreferenced_objects() -> io::Result<()> {
         ] {
             fs::write(root.join("notes.txt"), content)?;
             assert!(save_checkpoint(&state, &folder, None)?.created);
+            assert_eq!(fs::read_dir(&checkpoints)?.count(), bound);
             assert!(unreadable.symlink_metadata().is_ok());
+            assert!(expired_unreadable.symlink_metadata().is_err());
             assert!(objects_before.iter().all(|file| file.is_file()));
         }
         assert_eq!(
             fs::read(object(&protected))?,
             b"referenced by a damaged manifest"
+        );
+        fs::rename(&unreadable, &expired_unreadable)?;
+        fs::write(
+            root.join("notes.txt"),
+            b"after the unreadable manifest aged out",
+        )?;
+        assert!(save_checkpoint(&state, &folder, None)?.created);
+        assert_eq!(fs::read_dir(&checkpoints)?.count(), bound);
+        assert!(expired_unreadable.symlink_metadata().is_err());
+        assert!(!object(&protected).exists());
+        assert_eq!(
+            fs::read(object(&shared_hash))?,
+            b"shared by every checkpoint"
         );
     } else {
         for (bound, value) in [(100, None), (2, Some("2.9"))] {
