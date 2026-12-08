@@ -1607,6 +1607,21 @@ fn message_file_opening_and_validation_use_the_shim_exit_codes() -> io::Result<(
 fn the_cli_session_rejects_wrong_tokens_and_rotates_on_restart() -> io::Result<()> {
     let mut profile = Profile::new()?;
     profile.start()?;
+    #[cfg(target_os = "linux")]
+    {
+        let runtime = profile.scratch.join("amplefile-native");
+        let recorded = fs::read_to_string(profile.state.join("native-host/socket-path"))?;
+        assert_eq!(PathBuf::from(recorded).parent(), Some(runtime.as_path()));
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o720))?;
+        let denied = profile.cli(&["agent", "list"]);
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
+        let denied = cli_error(denied?, 4, "permissionDenied");
+        assert!(
+            field(&denied["error"], "message")
+                .contains("needs a private directory owned by this user")
+        );
+        assert!(denied.get("receiptId").is_none());
+    }
     let path = profile.state.join("native-host/cli-session");
     let original = fs::read_to_string(&path)?;
     assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
