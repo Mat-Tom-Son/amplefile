@@ -465,6 +465,11 @@ fn master_switch_erases_caches_resumes_interrupted_erase_and_preserves_folder_ch
     let pass = fs::File::open(key.join("index-refresh.lock"))?;
     pass.lock()?;
     assert!(smart_search_status(&state, &folder)?.indexing_now);
+    assert_eq!(smart_search(&state, &folder, "sunflower", 5)?.coverage["running"], true);
+    assert_eq!(
+        amplefile_core::smart_search_everywhere(&state, "sunflower", &Default::default())?.coverage["running"],
+        true
+    );
     drop(pass);
     assert!(!smart_search_status(&state, &folder)?.indexing_now);
     for record in [
