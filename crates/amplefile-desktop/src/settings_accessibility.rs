@@ -346,6 +346,7 @@ impl SettingsTree {
                         }
                     } else if (matches!(act, Control::ImageMenu) && s.image_choices().len() <= 1)
                         || matches!(act, Control::Computer(action) if s.computer_action_disabled(action))
+                        || (s.busy && matches!(act, Control::InstallCommand(_) | Control::RemoveCommand(_)))
                     {
                         node.set_disabled();
                     } else if role != Role::Label {

@@ -42,8 +42,13 @@ def atspi_call(n,method,*args):
 def press(label):
     print("Activating",label,flush=True)
     def activate():
-        n=node(label)
-        return n and "true" in atspi_call(n,"org.a11y.atspi.Action.DoAction","0")
+        n = node(label)
+        if n is None:
+            return False
+        n.clear_cache_single()
+        return n.get_state_set().contains(Atspi.StateType.SENSITIVE) and "true" in atspi_call(
+            n, "org.a11y.atspi.Action.DoAction", "0"
+        )
     eventually(activate,"enabled action "+label)
 def wait_closed(label):
     eventually(lambda:not node(label),"waiting for "+label+" to close")
