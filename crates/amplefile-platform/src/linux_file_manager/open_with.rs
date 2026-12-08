@@ -383,8 +383,24 @@ fn associated(desktop: &Desktop, mime: String) -> (Option<String>, Vec<Handler>)
 }
 
 pub fn applications(path: &Path) -> Vec<Application> {
+    applications_for_mime(&file_mime_type(path))
+}
+
+pub fn file_mime_type(path: &Path) -> String {
+    mime_type(path, &Desktop::current())
+}
+
+/// XDG locations whose changes can affect the chooser. The flag denotes
+/// application directories, which may contain nested desktop entries.
+pub fn discovery_locations() -> Vec<(PathBuf, bool)> {
     let desktop = Desktop::current();
-    let (default, apps) = associated(&desktop, mime_type(path, &desktop));
+    desktop.data.iter().flat_map(|base| [(base.join("applications"), true), (base.join("mime"), false)])
+        .chain(desktop.config.into_iter().map(|base| (base, false))).collect()
+}
+
+pub fn applications_for_mime(mime: &str) -> Vec<Application> {
+    let desktop = Desktop::current();
+    let (default, apps) = associated(&desktop, mime.to_owned());
     let started = Instant::now();
     let theme = (!apps.is_empty()).then(|| icons::Theme::current(&desktop));
     apps.iter()

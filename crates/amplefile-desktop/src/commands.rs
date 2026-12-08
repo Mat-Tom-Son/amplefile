@@ -159,10 +159,10 @@ pub fn entry_menu(
     let menu = menu.action_context(owner.read(cx).focus.clone());
     let menu = place_menu(menu, view.clone(), path.clone(), folder);
     #[cfg(target_os = "linux")]
-    let menu = if folder {
-        menu
+    let menu = if !folder && !(owner.read(cx).selected.contains(&path) && owner.read(cx).selected.len() > 1) {
+        menu.item(super::open_with::item(view.clone(), path.clone()))
     } else {
-        super::open_with::submenu(menu, view.clone(), path.clone(), _window, cx)
+        menu
     };
     let info = view.clone();
     let info_path = path.clone();

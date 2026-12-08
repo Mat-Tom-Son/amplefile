@@ -1,5 +1,8 @@
 {
   "xdgAssociations": "disposable fixture",
+  "discoveryWaitedForActivation": true,
+  "cachedByMimeType": true,
+  "desktopEntryEditsInvalidateCache": true,
   "menuOrder": [
     "Default Viewer (Default)",
     "Chosen Viewer",

@@ -15,90 +15,112 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) fn submenu(
-    menu: PopupMenu,
+mod cache;
+
+/// The released Linux window opens a separate chooser from this command.
+/// Starting on activation leaves the file row menu independent of XDG I/O.
+pub(super) fn item(view: WeakEntity<FileManager>, target: PathBuf) -> PopupMenuItem {
+    PopupMenuItem::new("Open With").on_click(move |_, w, cx| {
+        let view = view.clone();
+        let target = target.clone();
+        let position = w.mouse_position();
+        w.defer(cx, move |w, cx| {
+            let _ = view.update(cx, |this, cx| {
+                let focus = this.focus.clone();
+                let loading = PopupMenu::build(w, cx, |menu, _, _| {
+                    menu.action_context(focus).label("Loading…")
+                });
+                let loading_view = loading.downgrade();
+                this.background_menu.show(position, loading, w, cx);
+                let file = target.clone();
+                let lookup = cx
+                    .background_executor()
+                    .spawn(async move { cache::applications(&file) });
+                this.background_menu.pending = Some(cx.spawn_in(w, async move |view, cx| {
+                    let apps = lookup.await;
+                    let _ = view.update_in(cx, |this, w, cx| {
+                        if !this.front_tab || !this.background_menu.showing(&loading_view) {
+                            return;
+                        }
+                        let focus = this.focus.clone();
+                        let menu = PopupMenu::build(w, cx, |menu, _, cx| {
+                            choices(
+                                menu.action_context(focus),
+                                view.clone(),
+                                target.clone(),
+                                &apps,
+                                cx,
+                            )
+                        });
+                        this.background_menu.show(position, menu, w, cx);
+                    });
+                }));
+            });
+        });
+    })
+}
+
+fn choices(
+    mut menu: PopupMenu,
     view: WeakEntity<FileManager>,
     target: PathBuf,
-    w: &mut Window,
+    apps: &[Application],
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
-    let Some(paths) = view.upgrade().map(|view| {
-        let this = view.read(cx);
-        if this.selected.contains(&target) {
-            let mut files: Vec<_> = this
-                .selected
-                .iter()
-                .filter(|p| p.is_file())
-                .cloned()
-                .collect();
-            files.sort();
-            files
+    if apps.is_empty() {
+        menu = menu.item(PopupMenuItem::new("No Apps for This Type").disabled(true));
+    }
+    let start = Instant::now();
+    for app in apps {
+        let label = app.label.clone();
+        let icon = app
+            .icon
+            .clone()
+            .map(|path| cx.new(|cx| MenuIcon::new(path, start, cx)));
+        let item = if let Some(icon) = icon {
+            PopupMenuItem::element(move |_, _| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(icon.clone())
+                    .child(label.clone())
+            })
         } else {
-            vec![target.clone()]
-        }
-    }) else {
-        return menu;
-    };
-    let apps = open_with::applications(&target);
-    menu.submenu("Open With", w, cx, move |mut menu, _, cx| {
-        if apps.is_empty() {
-            menu = menu.item(PopupMenuItem::new("No Apps for This Type").disabled(true));
-        }
-        let start = Instant::now();
-        for app in &apps {
-            let label = app.label.clone();
-            let icon = app
-                .icon
-                .clone()
-                .map(|path| cx.new(|cx| MenuIcon::new(path, start, cx)));
-            let item = if let Some(icon) = icon {
-                PopupMenuItem::element(move |_, _| {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(icon.clone())
-                        .child(label.clone())
-                })
-            } else {
-                PopupMenuItem::new(label)
-            };
-            let app = app.clone();
-            let paths = paths.clone();
-            let view = view.clone();
-            menu = menu.item(item.on_click(move |_, _, cx| {
-                let app = app.clone();
-                let paths = paths.clone();
-                launch(&view, Some(app), None, paths, cx);
-            }));
-        }
-        let paths = paths.clone();
+            PopupMenuItem::new(label)
+        };
+        let app = app.clone();
+        let target = target.clone();
         let view = view.clone();
-        menu.separator().item(
-            PopupMenuItem::new("Other Application…").on_click(move |_, w, cx| {
-                let paths = paths.clone();
-                let view = view.clone();
-                let picker = cx.prompt_for_paths(PathPromptOptions {
-                    files: true,
-                    directories: false,
-                    multiple: false,
-                    prompt: Some("Choose an App".into()),
-                });
-                w.spawn(cx, async move |cx| match picker.await {
-                    Ok(Ok(Some(picked))) => {
-                        if let Some(path) = picked.into_iter().next() {
-                            let _ = cx.update(|_, cx| launch(&view, None, Some(path), paths, cx));
-                        }
+        menu = menu.item(item.on_click(move |_, _, cx| {
+            launch(&view, Some(app.clone()), None, vec![target.clone()], cx);
+        }));
+    }
+    menu.separator().item(
+        PopupMenuItem::new("Other Application…").on_click(move |_, w, cx| {
+            let target = target.clone();
+            let view = view.clone();
+            let picker = cx.prompt_for_paths(PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some("Choose an App".into()),
+            });
+            w.spawn(cx, async move |cx| match picker.await {
+                Ok(Ok(Some(picked))) => {
+                    if let Some(path) = picked.into_iter().next() {
+                        let _ =
+                            cx.update(|_, cx| launch(&view, None, Some(path), vec![target], cx));
                     }
-                    Ok(Err(error)) => {
-                        let _ = cx.update(|_, cx| show_error(&view, error.to_string(), cx));
-                    }
-                    _ => {}
-                })
-                .detach();
-            }),
-        )
-    })
+                }
+                Ok(Err(error)) => {
+                    let _ = cx.update(|_, cx| show_error(&view, error.to_string(), cx));
+                }
+                _ => {}
+            })
+            .detach();
+        }),
+    )
 }
 
 fn launch(

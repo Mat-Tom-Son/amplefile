@@ -5,7 +5,7 @@ use gpui_component::menu::{PopupMenu, PopupMenuItem};
 #[derive(Default)]
 pub(super) struct BackgroundMenu {
     popup: Option<(Point<Pixels>, Entity<PopupMenu>, Subscription)>,
-    pending: Option<gpui::Task<()>>,
+    pub(super) pending: Option<gpui::Task<()>>,
 }
 
 impl BackgroundMenu {
@@ -20,6 +20,28 @@ impl BackgroundMenu {
             )
             .with_priority(1)
         })
+    }
+    pub(super) fn show(
+        &mut self,
+        position: Point<Pixels>,
+        menu: Entity<PopupMenu>,
+        window: &mut Window,
+        cx: &mut Context<FileManager>,
+    ) {
+        let dismiss = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
+            this.background_menu.popup = None;
+            this.background_menu.pending = None;
+            cx.notify();
+        });
+        menu.focus_handle(cx).focus(window);
+        self.popup = Some((position, menu, dismiss));
+        cx.notify();
+    }
+
+    pub(super) fn showing(&self, menu: &gpui::WeakEntity<PopupMenu>) -> bool {
+        self.popup
+            .as_ref()
+            .is_some_and(|(_, current, _)| current.downgrade() == *menu)
     }
 }
 
@@ -86,13 +108,7 @@ impl FileManager {
                 let menu = PopupMenu::build(w, cx, |menu, _, _| {
                     make_menu(menu.action_context(focus), view, path, can_paste, connect)
                 });
-                let dismiss = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
-                    this.background_menu.popup = None;
-                    cx.notify();
-                });
-                menu.focus_handle(cx).focus(w);
-                this.background_menu.popup = Some((position, menu, dismiss));
-                cx.notify();
+                this.background_menu.show(position, menu, w, cx);
             });
         }));
         cx.notify();

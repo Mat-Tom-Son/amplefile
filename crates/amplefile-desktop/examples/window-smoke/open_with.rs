@@ -68,6 +68,26 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     fs::create_dir_all(data.join("mime"))?;
     fs::write(data.join("mime/globs2"), "50:application/pdf:*.pdf\n")?;
     previously_onboarded(&profile)?;
+    let bin = evidence.join("bin");
+    fs::create_dir(&bin)?;
+    fs::write(
+        bin.join("gio"),
+        r#"#!/bin/sh
+if [ "$1" = info ]; then printf 'mime\n' >> "$FIXTURE_TRACE"; fi
+exec /usr/bin/gio "$@"
+"#,
+    )?;
+    fs::write(
+        bin.join("gsettings"),
+        r#"#!/bin/sh
+printf 'theme\n' >> "$FIXTURE_TRACE"
+printf 'Fixture\n'
+"#,
+    )?;
+    for helper in ["gio", "gsettings"] {
+        fs::set_permissions(bin.join(helper), fs::Permissions::from_mode(0o700))?;
+    }
+    let trace = evidence.join("discovery");
     let pdf = files.join("Estimate.pdf");
     fs::write(&pdf, b"%PDF-1.7\n")?;
     let launcher = home.join("viewer");
@@ -123,7 +143,12 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .env("XDG_DATA_HOME", &data)
             .env("XDG_DATA_DIRS", home.join("system-data"))
             .env("XDG_CACHE_HOME", home.join("cache"))
-            .env("XDG_ICON_THEME", "Fixture")
+            .env_remove("XDG_ICON_THEME")
+            .env("FIXTURE_TRACE", &trace)
+            .env(
+                "PATH",
+                env::join_paths([bin.as_path(), Path::new("/usr/bin"), Path::new("/bin")])?,
+            )
             .env("AMPLEFILE_DESKTOP_STATE_DIR", &profile)
             .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
             .env_remove("WAYLAND_DISPLAY")
@@ -141,8 +166,9 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["windowfocus", &id])?;
     click_label_in(&id, evidence, &["Estimate.pdf"], None, None, "3")?;
-    let (x, y) = label_position(&id, evidence, &["Open", "With"], None)?;
-    xd(&["mousemove", "--window", &id, &x.to_string(), &y.to_string()])?;
+    label_position(&id, evidence, &["Open", "With"], None)?;
+    assert!(!trace.exists(), "building the file menu started a lookup");
+    click_label(&id, evidence, &["Open", "With"], None)?;
     let (_, default_y) = label_position(&id, evidence, &["Default", "Viewer", "(Default)"], None)?;
     let (_, chosen_y) = label_position(&id, evidence, &["Chosen", "Viewer"], None)?;
     let (_, other_y) = label_position(&id, evidence, &["Other", "Application"], None)?;
@@ -162,18 +188,52 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         Some((230, 112, 515, 155)),
         "3",
     )?;
-    let (x, y) = label_position(&id, evidence, &["Open", "With"], None)?;
-    xd(&["mousemove", "--window", &id, &x.to_string(), &y.to_string()])?;
+    click_label(&id, evidence, &["Open", "With"], None)?;
+    label_position(&id, evidence, &["Other", "Application"], None)?;
+    assert_eq!(
+        fs::read_to_string(&trace)?
+            .lines()
+            .filter(|line| *line == "theme")
+            .count(),
+        1,
+        "the second PDF lookup reused themed app choices"
+    );
     click_label(&id, evidence, &["Other", "Application"], None)?;
     let expected = format!("picked\n{}\n", pdf.display());
     wait_until(
         || fs::read_to_string(home.join("viewer-arguments")).is_ok_and(|s| s == expected),
         "portal-picked desktop entry received the PDF",
     )?;
+    let app = apps.join("chosen.desktop");
+    fs::write(
+        &app,
+        fs::read_to_string(&app)?.replace("Chosen Viewer", "Updated Viewer"),
+    )?;
+    click_label_in(
+        &id,
+        evidence,
+        &["Estimate.pdf"],
+        None,
+        Some((230, 112, 515, 155)),
+        "3",
+    )?;
+    click_label(&id, evidence, &["Open", "With"], None)?;
+    label_position(&id, evidence, &["Updated", "Viewer"], None)?;
+    assert_eq!(
+        fs::read_to_string(&trace)?
+            .lines()
+            .filter(|line| *line == "theme")
+            .count(),
+        2,
+        "editing a desktop entry invalidated cached choices"
+    );
     fs::write(
         evidence.join("open-with.json"),
         serde_json::to_vec_pretty(&json!({
             "xdgAssociations": "disposable fixture",
+            "discoveryWaitedForActivation": true,
+            "cachedByMimeType": true,
+            "desktopEntryEditsInvalidateCache": true,
             "menuOrder": ["Default Viewer (Default)", "Chosen Viewer", "Other Application…"],
             "chosenApplicationReceivedSelectedPdf": true,
             "portalPickedDesktopEntryReceivedSelectedPdf": true
