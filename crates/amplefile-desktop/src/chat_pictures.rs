@@ -24,6 +24,7 @@ pub struct Pictures {
     ready: VecDeque<Cached>,
     pending: HashSet<String>,
     working: HashSet<String>,
+    copied: Option<(String, gpui::Task<()>)>,
 }
 
 impl Pictures {
@@ -46,21 +47,41 @@ pub fn portable(message: &amplefile_core::ChatMessage) -> impl Iterator<Item = &
 }
 
 impl FileManager {
-    fn copy_chat_picture(&mut self, id: String, cx: &mut Context<Self>) {
+    fn copy_chat_picture(&mut self, id: String, w: &Window, cx: &mut Context<Self>) {
+        crate::file_clipboard::install(w, cx);
         let state = self.state.clone();
         let generation = self.chat.generation;
+        let picture_id = id.clone();
         let read = cx.background_executor().spawn(async move {
-            let (picture, bytes) = read_generated_image(&state, &id)?;
-            let format = gpui::ImageFormat::from_mime_type(&picture.mime_type)
-                .ok_or_else(|| io::Error::other("This picture format cannot be copied."))?;
-            Ok::<_, io::Error>(Image::from_bytes(format, bytes))
+            let (picture, bytes) = read_generated_image(&state, &picture_id)?;
+            if picture.mime_type == "image/png" {
+                return Ok(bytes);
+            }
+            let image = image::load_from_memory(&bytes).map_err(io::Error::other)?;
+            let mut png = io::Cursor::new(Vec::new());
+            image
+                .write_to(&mut png, image::ImageFormat::Png)
+                .map_err(io::Error::other)?;
+            Ok::<_, io::Error>(png.into_inner())
         });
         cx.spawn(async move |view, cx| {
             let result = read.await;
             let _ = view.update(cx, |v, cx| {
                 if v.chat.generation == generation {
-                    match result {
-                        Ok(image) => cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image)),
+                    match result.and_then(|bytes| crate::file_clipboard::write_png(bytes, cx)) {
+                        Ok(()) => {
+                            let clear = cx.spawn(async move |view, cx| {
+                                cx.background_executor()
+                                    .timer(std::time::Duration::from_millis(1600))
+                                    .await;
+                                let _ = view.update(cx, |v, cx| {
+                                    v.chat.pictures.copied = None;
+                                    cx.notify();
+                                });
+                            });
+                            v.chat.pictures.copied = Some((id, clear));
+                            cx.notify();
+                        }
                         Err(error) => {
                             v.chat.error = Some(format!("Couldn’t copy the picture. {error}"));
                             cx.notify();
@@ -235,8 +256,11 @@ impl FileManager {
                         .id(SharedString::from(format!("chat-picture-{row}-{key}")))
                         .w_full()
                         .h(px(154.))
-                        .border_1().border_color(gpui::transparent_black())
-                        .cursor_default().hover(|s|s.border_color(crate::appearance::rgb(Color::AccentText)))
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(gpui::transparent_black())
+                        .cursor_default()
+                        .hover(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
                         .child(
                             gpui::img(image.clone())
                                 .size_full()
@@ -247,16 +271,22 @@ impl FileManager {
                         ),
                 );
                 let copy = key.clone();
-                let mut actions = crate::views::row().gap(px(5.)).child(
-                    Button::new(SharedString::from(format!("copy-picture-{row}-{key}")))
-                        .label("Copy")
-                        .tooltip("Copy Picture")
-                        .small()
-                        .accessible_as(accesskit::Role::Button, "Copy Picture")
-                        .on_click(
-                            cx.listener(move |v, _, _, cx| v.copy_chat_picture(copy.clone(), cx)),
-                        ),
-                );
+                let copied = state.copied.as_ref().is_some_and(|(id, _)| id == &key);
+                let mut actions =
+                    crate::views::row().gap(px(5.)).child(
+                        Button::new(SharedString::from(format!("copy-picture-{row}-{key}")))
+                            .label(if copied { "Copied" } else { "Copy" })
+                            .tooltip(if copied { "Copied" } else { "Copy Picture" })
+                            .small()
+                            .accessible_as(
+                                accesskit::Role::Button,
+                                if copied { "Copied" } else { "Copy Picture" },
+                            )
+                            .children(copied.then(|| div().child("✓")))
+                            .on_click(cx.listener(move |v, _, w, cx| {
+                                v.copy_chat_picture(copy.clone(), w, cx)
+                            })),
+                    );
                 if self.folder.is_some() && !self.agent {
                     let reveal = *placed;
                     let busy = state.working.contains(&key);
@@ -278,9 +308,13 @@ impl FileManager {
                 return card.child(caption(label)).child(actions).into_any_element();
             }
             Some(_) => {
+                let text = format!("Couldn’t load {label}.");
                 return card
-                    .child(caption(label))
-                    .child(caption("Picture unavailable on this computer"))
+                    .child(crate::semantics::text(
+                        SharedString::from(format!("missing-picture-{row}-{key}")),
+                        text.clone(),
+                        caption(text),
+                    ))
                     .child(
                         Button::new(SharedString::from(format!("retry-picture-{row}-{key}")))
                             .label("Try Again")
