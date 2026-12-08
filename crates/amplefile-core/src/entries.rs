@@ -207,6 +207,11 @@ impl Stage {
     pub(crate) fn track_cleanup(&mut self, records: OwnedFd) {
         self.cleanup_note = Some((records, self.name.clone()));
     }
+
+    pub(crate) fn sync_parent(&self) -> io::Result<()> {
+        fs::fsync(&self.parent)?;
+        Ok(())
+    }
 }
 impl Drop for Stage {
     fn drop(&mut self) {

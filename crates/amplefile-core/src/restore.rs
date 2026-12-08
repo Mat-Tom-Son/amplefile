@@ -387,13 +387,19 @@ impl Changes<'_> {
     }
     fn withdraw(&mut self, path: &str, stamp: &[u8]) -> io::Result<()> {
         let (dir, name) = self.scope.parent(Path::new(path))?;
+        let slot = format!("withdrawn-{}", self.effects.len());
+        atomic_json(
+            &self.stage.dir,
+            &format!("{slot}.json"),
+            &json!({"originalPath": path}),
+            false,
+        )?;
         check_parent(self.scope, &dir, Path::new(path), &self.scope.id)?;
         if current_stamp(self.scope, path)? != stamp {
             return Err(invalid(
                 "An item changed after the safety checkpoint was prepared.",
             ));
         }
-        let slot = format!("withdrawn-{}", self.effects.len());
         fs::renameat_with(
             &dir,
             name.as_str(),
@@ -412,6 +418,8 @@ impl Changes<'_> {
         }
         fs::fsync(&dir)?;
         fs::fsync(&self.stage.dir)?;
+        #[cfg(test)]
+        super::restore_recovery::crash_after_withdrawal();
         Ok(())
     }
     fn publish(&mut self, path: &str, slot: &str) -> io::Result<()> {
@@ -885,6 +893,7 @@ fn apply_checkpoint(
     } else {
         (Stage::new(&scope.root)?, scope.path.clone())
     };
+    super::restore_recovery::mark(&stage, &scope.id)?;
     let mut changes = Changes {
         scope,
         stage,

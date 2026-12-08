@@ -202,6 +202,8 @@ pub use search::{
 
 #[path = "restore.rs"]
 mod restore;
+#[path = "restore_recovery.rs"]
+pub(crate) mod restore_recovery;
 pub use restore::{
     CheckpointGuard, RestoredCheckpoint, checkpoint_guard, restore_checkpoint,
     restore_guarded_checkpoint, undo_worker_changes, worker_changes,

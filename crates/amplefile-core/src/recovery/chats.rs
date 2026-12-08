@@ -87,7 +87,7 @@ fn delete_chat_at(
     }
     let source = DeleteSource {
         check_parent: &|| verify_chat_directory(&parent, open_parent()?),
-        chat_title: Some(&summary.title),
+        reason: DeleteReason::Chat(&summary.title),
         parent: &parent,
         path: &path,
         name: &name,

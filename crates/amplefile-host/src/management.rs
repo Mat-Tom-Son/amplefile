@@ -381,7 +381,10 @@ impl Server {
                     .ok_or_else(|| {
                         io::Error::new(io::ErrorKind::NotFound, "Recently Deleted entry not found.")
                     })?;
-                if entry["reason"] == "files.delete" {
+                if matches!(
+                    entry["reason"].as_str(),
+                    Some("files.delete" | "history.restore.interrupted")
+                ) {
                     return Ok(json!(amplefile_core::restore_recently_deleted(
                         &self.root, &id
                     )?));

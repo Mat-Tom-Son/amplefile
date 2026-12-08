@@ -169,7 +169,7 @@ fn view(manifest: &Value, registry: &Registry) -> Value {
             && manifest["complete"] == true
             && manifest["held"].is_null()
             && !registered)
-        || manifest["reason"] == "files.delete"
+        || file_entry(manifest)
             && manifest["held"].is_null()
             && registry
                 .select(manifest["connectedFolderId"].as_str().unwrap_or(""))
@@ -186,6 +186,13 @@ fn view(manifest: &Value, registry: &Registry) -> Value {
         );
     }
     data
+}
+
+fn file_entry(manifest: &Value) -> bool {
+    matches!(
+        manifest["reason"].as_str(),
+        Some("files.delete" | "history.restore.interrupted")
+    )
 }
 pub fn list_recently_deleted(state: &Path) -> io::Result<RecentlyDeletedListing> {
     use crate::managed_recovery::{ACTIVE_HOLD, RECOVERY_HOLD, pending_entries};
@@ -318,12 +325,18 @@ fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
 
 struct DeleteSource<'a> {
     check_parent: &'a dyn Fn() -> io::Result<()>,
-    chat_title: Option<&'a str>,
+    reason: DeleteReason<'a>,
     parent: &'a OwnedFd,
     path: &'a Path,
     name: &'a str,
     kind: &'a str,
     original: fs::Stat,
+}
+
+enum DeleteReason<'a> {
+    File,
+    Chat(&'a str),
+    InterruptedRestore,
 }
 impl DeleteSource<'_> {
     fn pin(&self) -> io::Result<()> {
@@ -398,15 +411,23 @@ fn keep_in_recently_deleted(
         },
         "complete": false
     });
-    if let Some(title) = src.chat_title {
-        manifest["reason"] = json!(if owner.id == AGENT_SCOPE {
-            "agent.chat.delete"
-        } else {
-            "chats.delete"
-        });
-        manifest["displayName"] = json!(title);
-    } else {
-        manifest["uncovered"] = json!(uncovered);
+    match src.reason {
+        DeleteReason::File => manifest["uncovered"] = json!(uncovered),
+        DeleteReason::Chat(title) => {
+            manifest["reason"] = json!(if owner.id == AGENT_SCOPE {
+                "agent.chat.delete"
+            } else {
+                "chats.delete"
+            });
+            manifest["displayName"] = json!(title);
+        }
+        DeleteReason::InterruptedRestore => {
+            manifest["reason"] = json!("history.restore.interrupted");
+            manifest["displayName"] = json!(src.path);
+            manifest["note"] = json!(
+                "Originals from an interrupted History restore were kept here. Reconnect the original Connected Folder if needed, then restore this folder. The withdrawn items are the originals. When present, each matching .json file records an original path."
+            );
+        }
     }
     let name = CString::new(src.name).map_err(io::Error::other)?;
     let transfer = (|| {
@@ -470,6 +491,32 @@ fn keep_in_recently_deleted(
     Ok(recovery)
 }
 
+pub(crate) fn archive_restore_stage(
+    state: &Path,
+    folder: &ConnectedFolder,
+    parent: &OwnedFd,
+    name: &str,
+) -> io::Result<()> {
+    let original = fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    let label = format!("Interrupted History Restore ({})", &name[name.len() - 8..]);
+    keep_in_recently_deleted(
+        state,
+        folder.into(),
+        &DeleteSource {
+            check_parent: &|| Ok(()),
+            reason: DeleteReason::InterruptedRestore,
+            parent,
+            path: Path::new(&label),
+            name,
+            kind: "folder",
+            original,
+        },
+        "",
+        &[],
+    )?;
+    Ok(())
+}
+
 pub fn delete_entry(
     state: &Path,
     folder: &ConnectedFolder,
@@ -516,7 +563,7 @@ pub(super) fn delete_pinned(
         _ => return Err(invalid("Choose a regular file, folder or symbolic link.")),
     };
     let src = DeleteSource {
-        chat_title: None,
+        reason: DeleteReason::File,
         check_parent: &|| {
             check_parent(&scope, &parent, path, &scope.id)?;
             recheck()
@@ -791,7 +838,7 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     let entries = child_dir(&store, "entries")?;
     let initial = entry_manifest(&child_dir(&entries, id)?, id)?;
     let restoring_chat = deleted_chat_id(&initial).is_some();
-    if initial["reason"] != "files.delete" && !restoring_chat {
+    if !file_entry(&initial) && !restoring_chat {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "This recovery record needs its original scope.",

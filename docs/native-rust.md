@@ -401,7 +401,13 @@ Connected Folder’s mount. When History lives on another mount, the preview
 uses a private stage inside the Connected Folder so rollback can rename the
 original files back into place. If rollback itself is interrupted or fails,
 the stage retains the originals and the error gives its location when the
-Engine can report the failure.
+Engine can report the failure. Startup and Disconnect move abandoned
+stages to **Recently Deleted** as **Interrupted History Restore** folders.
+Reconnect the original Connected Folder if needed, then use **Restore** to
+recover the folder under a free name. A withdrawn item's matching JSON
+file records its original relative path for stages created by this build.
+If Recently Deleted is unavailable, Disconnect keeps the cache until
+recovery can finish.
 
 Window and CLI content acts refresh the Connected Folder's portable and registry timestamps. Copies retain project configuration such as `.pi/` and `.work-fold/` and omit `.amplefile/` identity. Full History captures reuse verified source and blob identities on supported local volumes. Restore checks the stored bytes. [Domain parity pass 3](../benchmarks/native/product-parity/domain3/README.md)
 
