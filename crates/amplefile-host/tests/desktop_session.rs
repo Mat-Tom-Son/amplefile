@@ -1568,6 +1568,9 @@ done
 
     let worker = start_worker()?;
     assert_busy(restore().unwrap_err());
+    assert_busy(act(&cli, folder_id, FolderAct::UnregisterFolder).unwrap_err());
+    assert_eq!(window.get(worker)?.status, TurnStatus::Running);
+    assert!(amplefile_core::Registry::load(&state)?.select(folder_id).is_ok());
     assert_eq!(fs::read_to_string(&file)?, "Current text\n");
     fs::write(folder.join("name.txt"), b"rename me during this turn")?;
     let renamed = act(
