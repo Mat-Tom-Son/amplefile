@@ -146,7 +146,7 @@ deletes. The Host suite passed its row-receipt, delete and restore checks.
 | BE-ENG-024 | Partial | The Claude Code and Antigravity harness journeys wait while the provider process reports completion. A task that outlives that process still needs a durable completion source. |
 | BE-ENG-029 | Partial | The private Pi turn wrote and reread the metric preference, and the resume fixture propagated changed instructions. Independent model behavior remains unqualified. |
 | BE-ENG-073 | Partial | Asynchronous uncertain-effect errors exist. Synchronous native X11 still needs bounded process isolation. |
-| BE-ENG-078 | Partial | The Pi fixture checks preflight, per-line matching, exit output and service behavior. Fractional waits and release regex and output-window semantics still differ. |
+| BE-ENG-078 | Partial | The Pi fixture checks preflight, per-line matching, exit output and service behavior. The `job_start` wait field accepts the released nonnegative numbers. The runtime wait cap, fractional job lifetimes, regex and output-window semantics still differ. |
 | BE-ENG-113 | Partial | The Engine4 Pi fixture records one picture step. Live Claude Code and ACP picture step rendering remains unqualified. |
 | BE-ENG-121 | Partial | Some Computer Control results have prose. Root lists, text reads and full action formatting still differ. |
 | BE-DOM-012 | Partial | The released written-path reconnect fixture retains its original History key. Fresh alias-root registration still uses the resolved spelling. |

@@ -1783,6 +1783,19 @@ fn background_jobs_suite() {
             "A background job's command can be at most 1024 KiB; this one is 1025 KiB.{suffix}"
         )
     );
+    let invalid_wait = e
+        .harness_tool(
+            task,
+            Uuid::new_v4(),
+            "job_start".into(),
+            json!({"command": "exit 0", "wait": -0.25}),
+        )
+        .unwrap_err();
+    assert_eq!(
+        invalid_wait.to_string(),
+        "The tool arguments do not match its schema."
+    );
+    // The released schema accepts fractional waits above the CLI's 600 s cap.
     let tool = e
         .harness_tool(
             task,
@@ -1790,7 +1803,7 @@ fn background_jobs_suite() {
             "job_start".into(),
             json!({
                 "command": "printf 'Tool job finished\n'",
-                "wait": fixture_timeout().as_secs().min(600),
+                "wait": 600.25,
             }),
         )
         .unwrap();

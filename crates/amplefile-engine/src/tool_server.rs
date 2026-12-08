@@ -151,7 +151,7 @@ impl ToolServer {
                     "name":{"type":"string","maxLength":200,"description":"A short label the person sees, for example \"Export the video\". Defaults to the command."},
                     "cwd":{"type":"string","description":"Folder to run in: relative to this Chat's folder, or absolute. Defaults to this Chat's folder."},
                     "timeout":{"type":"integer","minimum":1,"description":"Maximum lifetime of the entire command in seconds, not the call's return delay (use wait for that). No limit by default; interactive jobs need time for model/tool round trips."},
-                    "wait":{"type":"integer","minimum":0,"maximum":600,"description":"Seconds to wait before returning, for early output or an exit. Defaults to 3; 0 returns at once."},
+                    "wait":{"type":"number","minimum":0,"description":"Seconds to wait before returning, for early output or an exit. Defaults to 3; 0 returns at once."},
                     "until":{"type":"string","description":"A regular expression; return as soon as a line of output matches it, for example \"ready|listening on\"."}
                 }),
                 &["command"],
