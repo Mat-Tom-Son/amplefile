@@ -1,14 +1,14 @@
 //! The file window’s places, Drives, and Chats.
 use super::*;
 use crate::appearance::rgb;
-use crate::controls::ControlFeedback;
+use crate::controls::{Button, ControlFeedback};
 use crate::views::{
     BLUE, MUTED, column, icon, row, selection_marker, styled_glyph, with_separator,
 };
 use gpui::{Div, FontWeight, WeakEntity, div};
 use gpui_component::{
     Placement,
-    menu::{ContextMenuExt, PopupMenu, PopupMenuItem},
+    menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem},
     tooltip::Tooltip,
 };
 use std::io;
@@ -296,10 +296,28 @@ impl FileManager {
             ));
             next_id += 1;
         }
-        let mut folders = column()
-            .relative()
-            .flex_shrink_0()
-            .child(section("Connected Folders"));
+        let mut folders = column().relative().flex_shrink_0().child(
+            section("Connected Folders")
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    Button::new("add-connected-folder")
+                        .compact()
+                        .ghost()
+                        .size(px(18.))
+                        .tooltip("Add a Connected Folder")
+                        .child(icon("plus", 12., MUTED))
+                        .dropdown_menu({
+                            let focus = self.focus.clone();
+                            move |menu, _, _| {
+                                menu.action_context(focus.clone())
+                                    .menu("New Connected Folder…", Box::new(NewConnectedFolder))
+                                    .menu("Connect Folder…", Box::new(ConnectExistingFolder))
+                            }
+                        }),
+                ),
+        );
         for (i, f) in self.folders.iter().enumerate() {
             let nested = self
                 .folders
