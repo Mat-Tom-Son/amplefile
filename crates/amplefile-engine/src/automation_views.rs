@@ -57,7 +57,7 @@ impl Automations {
                 projected["nextScheduledAt"] = next.into();
             }
             if row["health"] == "enabled"
-                && row["declaration"]["steps"].as_array().into_iter().flatten().any(|step| step.get("model").is_some())
+                && Self::pinned_models(&row["declaration"]).next().is_some()
             {
                 let catalog = catalog.get_or_insert_with(|| self.inner.engine.model_catalog(false));
                 if let Err(problem) = Self::check_models(&row["declaration"], catalog) {

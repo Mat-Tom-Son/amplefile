@@ -294,15 +294,19 @@ impl Automations {
                 &tr["watch"],
             )?;
         }
-        if models {
+        if models && Self::pinned_models(v).next().is_some() {
             let catalog = self.inner.engine.model_catalog(false);
             Self::check_models(v, &catalog)?;
         }
         Ok(())
     }
 
+    pub(super) fn pinned_models(v: &Value) -> impl Iterator<Item = &Value> {
+        v["steps"].as_array().into_iter().flatten().filter_map(|step| step.get("model"))
+    }
+
     pub(super) fn check_models(v: &Value, catalog: &[crate::HarnessModels]) -> io::Result<()> {
-        for model in v["steps"].as_array().into_iter().flatten().filter_map(|step| step.get("model")) {
+        for model in Self::pinned_models(v) {
             let harness = field(model, "provider")?.parse::<Harness>()?;
             let id = field(model, "id")?;
             if !catalog.iter().any(|provider| {
