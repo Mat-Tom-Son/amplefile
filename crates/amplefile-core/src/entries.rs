@@ -1045,7 +1045,7 @@ fn relocate(
 mod transfer;
 pub(super) use transfer::move_checked;
 pub use transfer::{MovedPath, move_path};
-pub(crate) use transfer::{discard_duplicate, prepare_verified_copy};
+pub(crate) use transfer::{discard_duplicate_with_verification, prepare_verified_copy};
 
 #[path = "conflicts.rs"]
 mod conflicts;

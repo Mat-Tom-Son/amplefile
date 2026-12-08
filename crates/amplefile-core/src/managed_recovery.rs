@@ -3,14 +3,16 @@
 //! copy before publishing it and claiming the original for release.
 use crate::{
     ConnectedFolder, FolderLocation,
-    checkpoint::{Stage, clear_stage, discard_duplicate, fingerprint, prepare_verified_copy},
+    checkpoint::{
+        Stage, clear_stage, discard_duplicate_with_verification, fingerprint, prepare_verified_copy,
+    },
     connect::state_key,
     portable::*,
     registrations::{locked, managed_base, pinned},
     registry::{MANIFEST, REGISTRY, identity_from, registry_data, valid_id},
 };
 use chrono::{DateTime, SecondsFormat, Utc};
-use rustix::fs::{self as fs, AtFlags, FlockOperation, RenameFlags};
+use rustix::fs::{self as fs, AtFlags, FlockOperation, Mode, OFlags, RenameFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -24,6 +26,36 @@ use std::{
 const INTENT: &str = "native-managed-transfer.json";
 const RECOVERY_PREFIX: &str = "native-managed-recovery-";
 const RECOVERY_HOLD: &str = "managed-transfer-pending";
+
+fn transfer_lock(lease: &OwnedFd) -> io::Result<OwnedFd> {
+    let lock = fs::openat(
+        lease,
+        "native-managed-transfer.lock",
+        OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR,
+    )?;
+    fs::flock(&lock, FlockOperation::NonBlockingLockExclusive)?;
+    Ok(lock)
+}
+
+struct TransferLocks<'a> {
+    registry: &'a OwnedFd,
+    store: &'a OwnedFd,
+}
+
+impl TransferLocks<'_> {
+    // The per-transfer lease still pins the intent. Drop shared application
+    // locks only for verification, then take them in their normal order.
+    fn without_application_locks(&self, verify: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        fs::flock(self.store, FlockOperation::Unlock)?;
+        let result = fs::flock(self.registry, FlockOperation::Unlock)
+            .map_err(io::Error::from)
+            .and_then(|()| verify());
+        fs::flock(self.registry, FlockOperation::LockExclusive)?;
+        fs::flock(self.store, FlockOperation::LockExclusive)?;
+        result
+    }
+}
 #[derive(Serialize, Deserialize, PartialEq, Eq, Debug)]
 struct Pin {
     dev: u64,
@@ -144,6 +176,7 @@ enum Step {
     BeforeClaim,
     Published,
     Discarded,
+    VerifiedRelease,
     CopyPrepared,
 }
 
@@ -174,7 +207,7 @@ fn remove_if_present(dir: &OwnedFd, name: &str, flags: AtFlags) -> io::Result<()
 }
 
 fn transfer_folder(
-    lease: &OwnedFd,
+    locks: &TransferLocks<'_>,
     from: &OwnedFd,
     source: &str,
     to: &OwnedFd,
@@ -182,6 +215,8 @@ fn transfer_folder(
     workspace: &OwnedFd,
     change: &Change,
     source_parent: &Path,
+    verify_release: impl FnOnce(&dyn Fn() -> io::Result<()>) -> io::Result<()>,
+    recheck_scope: impl Fn() -> io::Result<()>,
 ) -> io::Result<Option<Retained>> {
     let Some(copy) = &change.cross else {
         transfer(from, source, to, dest, &change.root)?;
@@ -234,23 +269,22 @@ fn transfer_folder(
     };
     let release = || {
         if checked_at(from, source)?.as_ref() == Some(&change.root) {
-            check_copy()?;
-            check_original(source, &source_c)?;
             step(Step::BeforeClaim)?;
             transfer(from, source, from, &held, &change.root)?;
         }
         if checked_at(from, &held)?.as_ref() == Some(&change.root) {
-            check_original(&held, &held_c)?;
-            check_copy()?;
-            discard_duplicate(
+            discard_duplicate_with_verification(
                 from,
                 &held_c,
                 to,
                 &dest_c,
+                verify_release,
                 || {
+                    recheck_scope()?;
+                    check_original(&held, &held_c)?;
                     check_copy()?;
                     if !copy.release_started.replace(true) {
-                        atomic_json(lease, INTENT, change, true)?;
+                        atomic_json(locks.registry, INTENT, change, true)?;
                     }
                     Ok(())
                 },
@@ -396,20 +430,9 @@ fn data_limits(manifest: &Value, id: &str) -> io::Result<()> {
     }
     Ok(())
 }
-fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change) -> io::Result<()> {
+fn registered(state: &Path, change: &Change) -> io::Result<(Value, bool)> {
     let f = &change.folder;
-    let base = std::fs::canonicalize(managed_base(state)?)?;
-    if !valid_id(&f.id)
-        || f.location.storage != "managed"
-        || f.root.parent() != Some(base.as_path())
-        || leaf(Path::new(&change.leaf))? != change.leaf
-    {
-        return Err(invalid(
-            "The managed folder is outside its registered content directory.",
-        ));
-    }
-    let parent = root_dir_no_link(&base)?;
-    let (mut raw, data) = registry_data(state)?;
+    let (raw, data) = registry_data(state)?;
     let existing = data.connected_folders.iter().find(|r| r.id == f.id);
     if existing.is_some_and(|r| r.root != f.root || r.location.storage != "managed")
         || data
@@ -442,6 +465,34 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
             "A previous release has a pending removal for this folder.",
         ));
     }
+    Ok((raw, existing.is_some()))
+}
+
+fn finish(
+    state: &Path,
+    locks: &TransferLocks<'_>,
+    entries: &OwnedFd,
+    change: &mut Change,
+) -> io::Result<()> {
+    let lease = locks.registry;
+    let f = &change.folder;
+    let base = std::fs::canonicalize(managed_base(state)?)?;
+    if !valid_id(&f.id)
+        || f.location.storage != "managed"
+        || f.root.parent() != Some(base.as_path())
+        || leaf(Path::new(&change.leaf))? != change.leaf
+    {
+        return Err(invalid(
+            "The managed folder is outside its registered content directory.",
+        ));
+    }
+    let parent = root_dir_no_link(&base)?;
+    let (_, existing) = registered(state, change)?;
+    let transaction = change
+        .released_claim
+        .as_deref()
+        .map(released::transaction)
+        .transpose()?;
     let entry = if let Some(entry) = optional(child_dir(entries, &change.entry))? {
         entry
     } else if !change.restore && change.manifest.is_some() {
@@ -452,7 +503,7 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
             .as_ref()
             .map_or(&change.root, |copy| &copy.root);
         if change.restore
-            && existing.is_some()
+            && existing
             && (checked_at(&parent, leaf(&f.root)?)?.as_ref() == Some(restored))
         {
             fs::unlinkat(lease, INTENT, AtFlags::empty())?;
@@ -509,7 +560,7 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
     };
     let workspace = incoming.as_ref().unwrap_or(to);
     let released = transfer_folder(
-        lease,
+        locks,
         from,
         source,
         to,
@@ -517,6 +568,18 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
         workspace,
         change,
         &source_parent,
+        |verify| {
+            hold_manifest(
+                &entry,
+                change,
+                "AmpleFile is verifying a Connected Folder transfer.",
+            )?;
+            locks.without_application_locks(|| {
+                verify()?;
+                step(Step::VerifiedRelease)
+            })
+        },
+        || registered(state, change).map(|_| ()),
     );
     match released {
         Ok(Some(retained)) => {
@@ -556,12 +619,13 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
             return Err(error);
         }
     }
+    let (mut raw, existing) = registered(state, change)?;
     if change.restore {
         pinned(f)?;
         if let Some(identity) = &change.state {
             transfer(&entry, "state", &archive, &key, identity)?;
         }
-        if existing.is_none() {
+        if !existing {
             raw["connectedFolders"]
                 .as_array_mut()
                 .ok_or_else(|| invalid("Invalid Connected Folder registry."))?
@@ -614,7 +678,7 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
             m["partlyRemoved"] = json!(retained.partly_removed);
         }
         atomic_json(&entry, "manifest.json", &m, true)?;
-        if existing.is_some() {
+        if existing {
             raw["connectedFolders"]
                 .as_array_mut()
                 .ok_or_else(|| invalid("Invalid Connected Folder registry."))?
@@ -657,31 +721,36 @@ fn deferred(lease: &OwnedFd) -> io::Result<Vec<(String, Change)>> {
     Ok(changes)
 }
 
+fn hold_manifest(entry: &OwnedFd, change: &Change, note: &str) -> io::Result<()> {
+    let mut manifest: Value = json_at(entry, "manifest.json", 1024 * 1024)?;
+    data_limits(&manifest, &change.entry)?;
+    if manifest["connectedFolderId"] != change.folder.id
+        || manifest["payload"]["name"] != change.leaf
+        || (!manifest["held"].is_null() && manifest["held"]["reason"] != RECOVERY_HOLD)
+    {
+        return Err(invalid("The managed folder recovery entry changed."));
+    }
+    manifest["held"] = json!({"reason": RECOVERY_HOLD});
+    manifest["note"] = json!(note);
+    atomic_json(entry, "manifest.json", &manifest, true)
+}
+
 fn hold_entry(lease: &OwnedFd, change: &Change, error: &io::Error) -> io::Result<()> {
     validate_entry_id(&change.entry)?;
     let (_lock, entries) = store(lease)?;
     let Some(entry) = optional(child_dir(&entries, &change.entry))? else {
         return Ok(());
     };
-    let mut manifest: Value = json_at(&entry, "manifest.json", 1024 * 1024)?;
-    data_limits(&manifest, &change.entry)?;
-    if manifest["connectedFolderId"] != change.folder.id
-        || manifest["payload"]["name"] != change.leaf
-        || (!manifest["held"].is_null() && manifest["held"]["reason"] != RECOVERY_HOLD)
-    {
-        return Ok(());
-    }
-    manifest["held"] = json!({"reason": RECOVERY_HOLD});
     let action = if change.restore {
         "restore"
     } else {
         "deletion"
     };
-    manifest["note"] = json!(format!(
+    let note = format!(
         "Connected Folder {action} needs recovery. Make sure the volumes containing {} and Recently Deleted are available, then reopen AmpleFile to retry. {error}",
         change.folder.root.display()
-    ));
-    atomic_json(&entry, "manifest.json", &manifest, true)
+    );
+    hold_manifest(&entry, change, &note)
 }
 
 fn defer(state: &Path, lease: &OwnedFd, name: &str, error: &io::Error) -> io::Result<()> {
@@ -709,8 +778,16 @@ fn replay(state: &Path, lease: &OwnedFd, on_failure: &str) -> io::Result<()> {
     let attempt = || {
         if let Some(mut change) = optional(json_at::<Change>(lease, INTENT, 128 * 1024))? {
             validate_entry_id(&change.entry)?;
-            let (_lock, entries) = store(lease)?;
-            finish(state, lease, &entries, &mut change)?;
+            let (store, entries) = store(lease)?;
+            finish(
+                state,
+                &TransferLocks {
+                    registry: lease,
+                    store: &store,
+                },
+                &entries,
+                &mut change,
+            )?;
         }
         Ok::<_, io::Error>(())
     };
@@ -735,6 +812,14 @@ fn retry_transfers(state: &Path, lease: &OwnedFd) -> io::Result<()> {
 }
 
 pub(crate) fn recover(state: &Path, lease: &OwnedFd) {
+    let _transfer = match transfer_lock(lease) {
+        Ok(lock) => lock,
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
+        Err(error) => {
+            eprintln!("AmpleFile could not lock managed folder recovery: {error}");
+            return;
+        }
+    };
     if let Err(error) = retry_transfers(state, lease) {
         eprintln!("AmpleFile kept a pending managed folder transfer: {error}");
         return;
@@ -830,7 +915,7 @@ pub fn delete_managed_folder(
             .parent()
             .ok_or_else(|| invalid("Missing managed folder parent."))?,
     )?;
-    let (lease, _store, entries, prepared) = if same_mount(&entries, &root)? {
+    let (lease, store, entries, prepared) = if same_mount(&entries, &root)? {
         (lease, store, entries, None)
     } else {
         let prepared =
@@ -860,8 +945,17 @@ pub fn delete_managed_folder(
         manifest: Some(m),
         released_claim: None,
     };
+    let _transfer = transfer_lock(&lease)?;
     let mut change = record(&lease, change, prepared)?;
-    finish(state, &lease, &entries, &mut change)?;
+    finish(
+        state,
+        &TransferLocks {
+            registry: &lease,
+            store: &store,
+        },
+        &entries,
+        &mut change,
+    )?;
     Ok(delete_result(&change, &restore_by))
 }
 
@@ -976,8 +1070,17 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
     };
     let expected_entry = pin(&dir)?;
     let restored = if same_mount(&parent, &archive)? {
+        let _transfer = transfer_lock(&lease)?;
         let mut change = record(&lease, initial, None)?;
-        finish(state, &lease, &entries, &mut change)?;
+        finish(
+            state,
+            &TransferLocks {
+                registry: &lease,
+                store: &store_lock,
+            },
+            &entries,
+            &mut change,
+        )?;
         change
     } else {
         let prepared = staging::Prepare::new(&lease, staging::Area::Managed(base.clone()), parent)?;
@@ -986,7 +1089,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         drop(lease);
         let copy = prepared.copy(&payload, source, leaf(&path)?)?;
         let lease = locked(state)?;
-        let (_store, entries) = store(&lease)?;
+        let (store, entries) = store(&lease)?;
         let entry = child_dir(&entries, id)?;
         if pin(&entry)? != expected_entry
             || json_at::<Value>(&entry, "manifest.json", 1024 * 1024)? != m
@@ -995,8 +1098,17 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         {
             return Err(invalid("The saved managed folder changed during restore."));
         }
+        let _transfer = transfer_lock(&lease)?;
         let mut change = record(&lease, initial, Some(copy))?;
-        finish(state, &lease, &entries, &mut change)?;
+        finish(
+            state,
+            &TransferLocks {
+                registry: &lease,
+                store: &store,
+            },
+            &entries,
+            &mut change,
+        )?;
         change
     };
     Ok(

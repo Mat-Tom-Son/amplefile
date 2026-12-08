@@ -534,13 +534,33 @@ pub(crate) fn discard_duplicate(
     check: impl Fn() -> io::Result<()>,
     after_unlink: impl Fn(usize) -> io::Result<()>,
 ) -> io::Result<()> {
+    discard_duplicate_with_verification(
+        copy,
+        name,
+        original,
+        original_name,
+        |verify| verify(),
+        check,
+        after_unlink,
+    )
+}
+
+pub(crate) fn discard_duplicate_with_verification(
+    copy: &OwnedFd,
+    name: &CStr,
+    original: &OwnedFd,
+    original_name: &CStr,
+    verify_tree: impl FnOnce(&dyn Fn() -> io::Result<()>) -> io::Result<()>,
+    check: impl Fn() -> io::Result<()>,
+    after_unlink: impl Fn(usize) -> io::Result<()>,
+) -> io::Result<()> {
     let pair = Pair {
         src: copy,
         s: name,
         dst: original,
         d: original_name,
     };
-    pair.verify(0)?;
+    verify_tree(&|| pair.verify(0).map(|_| ()))?;
     check()?;
     pair.remove_checked(&mut 0, 0, &after_unlink)?;
     fs::fsync(copy)?;

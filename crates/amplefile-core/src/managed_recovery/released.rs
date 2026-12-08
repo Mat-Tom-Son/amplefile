@@ -160,5 +160,13 @@ fn resume_one(
         released_claim: Some(claim),
     };
     let mut change = record(lease, change, prepared)?;
-    finish(state, lease, &entries, &mut change)
+    finish(
+        state,
+        &TransferLocks {
+            registry: lease,
+            store: &_store,
+        },
+        &entries,
+        &mut change,
+    )
 }

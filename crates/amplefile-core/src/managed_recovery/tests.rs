@@ -78,7 +78,7 @@ fn scenario(name: &str, fault_at: Step, restore: bool) {
             fired = true;
             match step {
                 Step::BeforePublish | Step::BeforeClaim => disk::write(&changed, b"late bytes"),
-                Step::Published | Step::Discarded | Step::CopyPrepared => {
+                Step::Published | Step::Discarded | Step::CopyPrepared | Step::VerifiedRelease => {
                     Err(io::Error::other("injected interruption"))
                 }
             }
@@ -334,6 +334,68 @@ fn published_deletion_and_its_history_recover_after_repeated_failures() {
     assert_eq!(
         disk::read(state.join("preserved-occupant/occupant")).unwrap(),
         b"keep this"
+    );
+}
+
+#[test]
+fn release_verifies_without_application_locks_and_rechecks_the_published_copy() {
+    let Some((state, _)) =
+        child("release_verifies_without_application_locks_and_rechecks_the_published_copy")
+    else {
+        return;
+    };
+    disk::create_dir(&state).unwrap();
+    let folder = create_managed_folder(&state, "Studio").unwrap();
+    disk::write(folder.root.join("document"), b"original").unwrap();
+    let state_for_fault = state.clone();
+    let name = folder.root.file_name().unwrap().to_owned();
+    FAULT.with_borrow_mut(|hook| {
+        *hook = Some(Box::new(move |step| {
+            if step != Step::VerifiedRelease {
+                return Ok(());
+            }
+            let registry = root_dir_no_link(&state_for_fault)?;
+            fs::flock(&registry, FlockOperation::NonBlockingLockExclusive)
+                .expect("tree verification held the registry lock");
+            let deleted = child_dir(&registry, "recently-deleted")?;
+            fs::flock(&deleted, FlockOperation::NonBlockingLockExclusive)
+                .expect("tree verification held the Recently Deleted lock");
+            drop(deleted);
+            drop(registry);
+            create_managed_folder(&state_for_fault, "Created During Verification")?;
+            let listing = list_recently_deleted(&state_for_fault)?;
+            assert_eq!(listing.entries[0]["restorable"], "blocked");
+            assert!(!listing.entries[0]["held"].is_null());
+            let id = listing.entries[0]["id"].as_str().unwrap();
+            let copy = state_for_fault
+                .join("recently-deleted/entries")
+                .join(id)
+                .join("payload")
+                .join(&name)
+                .join("document");
+            disk::write(copy, b"later edit to the published copy")
+        }));
+    });
+    let result = delete_managed_folder(&state, &folder, "fixture").unwrap();
+    FAULT.with_borrow_mut(|hook| *hook = None);
+    assert_eq!(result["retainedOriginal"], json!(folder.root));
+    assert_eq!(result["partlyRemoved"], false);
+    assert_eq!(
+        disk::read(folder.root.join("document")).unwrap(),
+        b"original"
+    );
+    assert!(
+        Registry::load(&state)
+            .unwrap()
+            .select("Created During Verification")
+            .is_ok()
+    );
+    let id = result["recentlyDeleted"]["entryId"].as_str().unwrap();
+    let restored = restore_managed_folder(&state, id).unwrap();
+    let root = Path::new(restored["connectedFolderRoot"].as_str().unwrap());
+    assert_eq!(
+        disk::read(root.join("document")).unwrap(),
+        b"later edit to the published copy"
     );
 }
 
