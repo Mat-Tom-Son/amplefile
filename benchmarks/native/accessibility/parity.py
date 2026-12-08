@@ -708,9 +708,10 @@ def file_window(exe, folder, scratch):
             assert not any(n.name in {"Action", "Refresh"} and n.getRoleName() == "button"
                            for n in tree())
             activate(named("Back", "button"))
-            named(f"{folder.name} contents", "list box")
+            window = named(f"{folder.name} — AmpleFile", "frame")
+            named(f"{folder.name} contents", "list box", window)
             toolbar_labels = {"Back", "Forward", "Icons", "List", "Action", "Search", "Hide Panel", "Refresh"}
-            toolbar_order = [n.name for n in tree() if n.getRoleName() in {"button", "toggle button"}
+            toolbar_order = [n.name for n in tree(window) if n.getRoleName() in {"button", "toggle button"}
                              and n.name in toolbar_labels]
             assert toolbar_order == [
                 "Back", "Forward", "Icons", "List", "Action", "Search", "Hide Panel",
@@ -1849,8 +1850,9 @@ def caret_idle(exe, folder, scratch, chooser_only=False):
 
 
 @contextmanager
-def private_accessibility():
-    session = Gio.bus_get_sync(Gio.BusType.SESSION)
+def private_accessibility(session=None):
+    if session is None:
+        session = Gio.bus_get_sync(Gio.BusType.SESSION)
     with process("dbus-daemon", "--session", "--nofork", "--print-address=1",
                  stdout=subprocess.PIPE, text=True) as bus:
         address = bus.stdout.readline().strip()
@@ -1913,8 +1915,7 @@ def isolated(mode, exe):
         home = scratch / "home"
         folder = home / "Accessibility Folder"
         seed(folder, scratch / "state")
-        portal_frontend()
-        with private_accessibility():
+        with private_accessibility(portal_frontend()):
             try:
                 if mode == "window":
                     file_window(exe, folder, scratch)

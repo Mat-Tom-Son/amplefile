@@ -60,10 +60,10 @@ def main():
 
     accessibility = runpy.run_path(str(HERE.parents[1] / "accessibility/parity.py"))
     with accessibility["private_accessibility"]():
-        run(options, accessibility["named"])
+        run(options, accessibility)
 
 
-def run(options, accessible=None):
+def run(options, accessibility=None):
     output = options.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix=f"{options.side}.", dir=output))
@@ -224,6 +224,9 @@ def run(options, accessible=None):
             time.sleep(1)
             capture("archived")
         else:
+            named = accessibility["named"]
+            activate = accessibility["activate"]
+
             def host_request(method, params=None):
                 # Only the disposable desktop profile's socket and credentials.
                 endpoint = Path(os.fsdecode((state / "native-host/socket-path").read_bytes()))
@@ -359,11 +362,15 @@ def run(options, accessible=None):
             checks["steerAcrossChatChange"] = True
 
             act("chat", "send", *chat, "--message", "fixture waiting")
-            time.sleep(.5)
+            named("Stop Worker", "button")
+            composer = named("Message Worker", "entry")
+            assert composer.queryComponent().grabFocus()
+            accessibility["eventually"]("the message box has focus", lambda: accessibility["focused"](composer))
             display.type("follow up")
             display.key("Shift_L+Return")
             display.type("second line")
             draft_text = "follow up\nsecond line"
+            until(lambda: saved_draft() == draft_text, "typing both lines into the composer")
             display.key("Control_L+Return")
             until(lambda: (draft := queue()["draft"]) and draft["content"] == draft_text, "queuing both lines")
             time.sleep(.3)
@@ -561,24 +568,19 @@ def run(options, accessible=None):
 
             failed_turn = until(failed_turn, "the failed reply")
             assert "401" in failed_turn["error"]
-            time.sleep(.4)
-            capture("failed-reply",
-                    ready=lambda: ink_bands("failed-reply", (1000, 584, 1205, 639)) == 2)
+            providers_action = named("Open AI Providers", "button")
+            capture("failed-reply")
             file_window = display.client("Workshop")
-            display.click(1070, 627)
-            time.sleep(.6)
+            activate(providers_action)
+            named("AI Providers", "scroll pane")
             capture("recovered-providers")
             assert display.client("Workshop") == file_window
-            pane_heading = (420, 84, 720, 128)
-            recovered = frame("recovered-providers").crop(pane_heading).tobytes()
-            assert recovered != frame("failed-reply").crop(pane_heading).tobytes()
             display.key("Escape")
             display.key("Control_L+comma")
-            time.sleep(.35)
-            display.click(284, 161)
-            time.sleep(.6)
+            tabs = named("Settings Pages", "page tab list")
+            activate(named("AI Providers", "page tab", tabs))
+            named("AI Providers", "scroll pane")
             capture("providers-from-settings")
-            assert recovered == frame("providers-from-settings").crop(pane_heading).tobytes()
             display.key("Escape")
             checks["failedReplyRecoveryAction"] = True
 
@@ -696,7 +698,7 @@ def run(options, accessible=None):
                               for row in lines(copied)), "Rename from the sidebar Chat menu")
             display.click(76, 492, button=3)
             display.click(110, 566)
-            accessible("Delete “renamed copy”?", "dialog")
+            named("Delete “renamed copy”?", "dialog")
             capture("sidebar-chat-delete")
             checks["sidebarDeleteShowsRenamedTitle"] = True
             display.key("Tab", "Return")
