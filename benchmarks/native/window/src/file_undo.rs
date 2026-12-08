@@ -27,7 +27,7 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
         .arg(out.join("before.png"))
         .status()?;
     activate("list item", "Item-0001.txt")?;
-    activate("menu item", "File")?;
+    activate("push button", "Action")?;
     control("--wait", "menu item", "New Folder…")?;
     if !Command::new("import")
         .args(["-window", &id.to_string()])
