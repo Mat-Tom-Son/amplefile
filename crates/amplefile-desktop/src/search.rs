@@ -1,10 +1,13 @@
 use super::*;
 use crate::appearance::rgb;
-use crate::controls::ControlFeedback;
-use crate::views::{ACTIVE, CONTROL, MUTED, row};
+use crate::controls::{ControlFeedback, text_button};
+use crate::views::{ACTIVE, BLUE, CONTROL, MUTED, button, caption, column, glyph, icon, row};
 use amplefile_core::{SearchOptions, SearchPage};
-use gpui::{Div, div};
-use gpui_component::input::{InputEvent, InputState};
+use gpui::{Div, div, uniform_list};
+use gpui_component::{
+    input::{Input, InputEvent, InputState},
+    menu::ContextMenuExt,
+};
 use std::{collections::VecDeque, io, time::Duration};
 
 #[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
@@ -233,6 +236,130 @@ impl FileSearch {
     }
 }
 impl FileManager {
+    pub(super) fn search_results(&self, cx: &Context<Self>) -> Div {
+        let mut controls = row().w_full().gap(px(5.)).px(px(8.)).py(px(5.)).child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .relative()
+                .child(Input::new(&self.search.input).w_full())
+                .children(self.accessibility.search_input_bounds(cx)),
+        );
+        if self.search.running {
+            controls = controls.child(text_button("search-stop", "Stop").on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.search.stopped = true;
+                    cx.notify()
+                },
+            )));
+        } else if self.search.can_resume() {
+            controls = controls.child(
+                text_button("search-continue", "Keep Searching")
+                    .on_click(cx.listener(|this, _, _, cx| this.search_files(true, cx))),
+            );
+        }
+        controls = controls.child(
+            button("close-search", "Close Search", "close", false)
+                .on_click(cx.listener(|this, _, w, cx| this.toggle_search(w, cx))),
+        );
+        let mut body = column()
+            .key_context("SearchFiles")
+            .on_action(cx.listener(|s, _: &NextMatch, _, cx| {
+                s.choose_search_result(cx);
+                cx.stop_propagation();
+            }))
+            .on_action(cx.listener(|s, _: &OpenMatch, w, cx| {
+                if let Some(target) = s.search.chosen.clone() {
+                    s.open_search_result(target, w, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .flex_1()
+            .min_h_0()
+            .child(controls)
+            .child(self.search_scope_bar(cx));
+        if self.search.error.is_some() || !self.search.input.read(cx).value().trim().is_empty() {
+            let text = self.search.error.clone().unwrap_or_else(|| {
+                format!(
+                    "{} matches{}",
+                    self.search.ranked.len() + self.search.hits.len(),
+                    if self.search.running {
+                        " · Searching…"
+                    } else if self.search.stopped {
+                        " · Stopped"
+                    } else if self.search.partial {
+                        " · Partial results"
+                    } else {
+                        ""
+                    }
+                )
+            });
+            body = body.child(caption(text).mx(px(12.)).my(px(5.)));
+        }
+        body.child(
+            uniform_list(
+                "match-list",
+                self.search.ranked.len() + self.search.hits.len(),
+                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .map(|i| {
+                            let hit =
+                                this.search.ranked.get(i).unwrap_or_else(|| {
+                                    &this.search.hits[i - this.search.ranked.len()]
+                                });
+                            let target = hit.target.clone();
+                            let dir = matches!(target, HitTarget::Folder(_));
+                            let chat = matches!(target, HitTarget::Chat(_));
+                            let menu_target = match &target {
+                                HitTarget::Folder(path) | HitTarget::File(path) => {
+                                    Some(path.clone())
+                                }
+                                HitTarget::Chat(_) => None,
+                            };
+                            let view = cx.weak_entity();
+                            let row = row()
+                                .id(("hit", i))
+                                .h(px(44.))
+                                .gap(px(9.))
+                                .px(px(12.))
+                                .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
+                                .when(this.search.chosen.as_ref() == Some(&target), |d| {
+                                    d.bg(gpui::rgb(crate::appearance::selection_color(true)))
+                                        .text_color(gpui::rgb(crate::appearance::selection_text()))
+                                })
+                                .control_feedback()
+                                .when(!chat, |d| d.child(glyph(dir, false, 18.)))
+                                .when(chat, |d| d.child(icon("chat", 18., BLUE)))
+                                .child(
+                                    column()
+                                        .min_w_0()
+                                        .child(div().truncate().child(hit.title.clone()))
+                                        .child(caption(hit.detail.clone()).truncate()),
+                                )
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    this.open_search_result(target.clone(), w, cx);
+                                }));
+                            match menu_target {
+                                Some(path) => row
+                                    .context_menu(move |m, _, _| {
+                                        super::commands::place_menu(
+                                            m,
+                                            view.clone(),
+                                            path.clone(),
+                                            dir,
+                                        )
+                                    })
+                                    .into_any_element(),
+                                None => row.into_any_element(),
+                            }
+                        })
+                        .collect()
+                }),
+            )
+            .track_scroll(self.search.scroll.clone())
+            .flex_1(),
+        )
+    }
     pub(super) fn search_scope_bar(&self, cx: &Context<Self>) -> Div {
         let place = self.place_name();
         row()
