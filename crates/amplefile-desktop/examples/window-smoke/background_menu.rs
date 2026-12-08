@@ -36,7 +36,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let mut id = String::new();
     wait_until(
         || {
-            id = xd(&["search", "--onlyvisible", "--name", "^Documents"]).unwrap_or_default();
+            id = xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"]).unwrap_or_default();
             !id.is_empty()
         },
         "Standard Folder window",
@@ -99,10 +99,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "1",
     )?;
     xd(&["key", "ctrl+Down"])?;
-    wait_until(
-        || xd(&["getwindowname", &id]).is_ok_and(|s| s == "Ordinary Folder — AmpleFile"),
-        "ordinary folder",
-    )?;
+    window_place(&id, evidence, "Ordinary Folder")?;
     label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
     click(&["New", "Folder"])?;
     label_position(&id, evidence, &["Name"], Some((390, 300, 610, 420)))?;
@@ -156,10 +153,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "1",
     )?;
     xd(&["key", "ctrl+Down"])?;
-    wait_until(
-        || xd(&["getwindowname", &id]).is_ok_and(|s| s == "Created — AmpleFile"),
-        "subfolder inside a Connected Folder",
-    )?;
+    window_place(&id, evidence, "Created")?;
     open_background()?;
     click_label_in(
         &id,

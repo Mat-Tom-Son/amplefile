@@ -85,7 +85,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let mut id = String::new();
     wait_until(
         || {
-            id = xd(&["search", "--onlyvisible", "--name", "^Documents"]).unwrap_or_default();
+            id = xd(&["search", "--onlyvisible", "--name", "^AmpleFile$"]).unwrap_or_default();
             !id.is_empty()
         },
         "Documents window",
@@ -93,15 +93,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowfocus", &id])?;
     let sidebar = Some((0, 80, 229, 660));
     let list = Some((232, 110, 900, 400));
-    let title = |name: &str| {
-        wait_until(
-            || {
-                xd(&["getwindowname", &id])
-                    .is_ok_and(|title| title == format!("{name} — AmpleFile"))
-            },
-            name,
-        )
-    };
+    let title = |name: &str| window_place(&id, evidence, name);
     let snapshot = || {
         fs::read(prefs.join("tabs.json"))
             .ok()

@@ -4,28 +4,14 @@ use amplefile_host::{HostClient, WindowAction};
 use amplefile_platform::system_trash::Listing;
 use zbus::{blocking::Proxy, zvariant::OwnedObjectPath};
 
-fn title(w: &str, name: &str) -> Result<()> {
-    wait_until(
-        || xd(&["getwindowname", w]).is_ok_and(|s| s == format!("{name} — AmpleFile")),
-        name,
-    )
-}
-fn named(prefix: &str) -> Result<String> {
-    let mut id = String::new();
-    wait_until(
-        || {
-            id = xd(&[
-                "search",
-                "--onlyvisible",
-                "--name",
-                &format!("^{prefix}.*AmpleFile$"),
-            ])
-            .unwrap_or_default();
-            !id.is_empty()
-        },
-        prefix,
-    )?;
-    Ok(id.lines().last().unwrap().to_string())
+fn named(prefix: &str, evidence: &Path) -> Result<String> {
+    let ids = xd(&["search", "--sync", "--onlyvisible", "--name", "^AmpleFile$"])?;
+    for id in ids.lines().rev() {
+        if window_place(id, evidence, prefix).is_ok() {
+            return Ok(id.to_owned());
+        }
+    }
+    Err(format!("No file window shows {prefix}").into())
 }
 fn listing(host: &HostClient) -> Result<Listing> {
     Ok(serde_json::from_value(
@@ -119,7 +105,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         start("amplefile-desktop")?.arg(&work).spawn()?,
         state.clone(),
     );
-    let id = named("Documents")?;
+    let id = named("Documents", ev)?;
     xd(&["windowactivate", "--sync", &id])?;
     wait_until(
         || HostClient::connect(&state).is_ok(),
@@ -181,7 +167,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     let open_trash =
         |id: &str| click_label_in(id, ev, &["Trash"], None, Some((0, 79, 220, 152)), "1");
     open_trash(&id)?;
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     rows(&both)?;
     std::thread::sleep(Duration::from_millis(140));
     capture(&id, ev, "trash-list.png")?;
@@ -218,7 +204,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     rows(&filtered)?;
     press_row("Trip budget.csv")?;
     xd(&["key", "ctrl+t"])?;
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     rows(&both)?;
     xd(&["key", "ctrl+Tab"])?;
     rows(&filtered)?;
@@ -235,7 +221,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
     tour::set_accessibility_enabled(false)?;
     app.0 = start("amplefile-desktop")?.spawn()?;
-    let id = named("Trash")?;
+    let id = named("Trash", ev)?;
     xd(&["windowactivate", "--sync", &id])?;
     tour::set_accessibility_enabled(true)?;
     if let Err(error) = rows(&filtered) {
@@ -248,9 +234,9 @@ pub fn scenario(ev: &Path) -> Result<()> {
     xd(&["key", "ctrl+w"])?;
     rows(&filtered)?;
     xd(&["key", "ctrl+bracketleft"])?;
-    title(&id, "Documents")?;
+    window_place(&id, ev, "Documents")?;
     xd(&["key", "ctrl+bracketright"])?;
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     wait_until(
         || HostClient::connect(&state).is_ok(),
         "private desktop host",
@@ -269,7 +255,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     fs::write(&budget, b"keep me")?;
     press("Put Back")?;
     press("Show")?;
-    title(&id, "Documents")?;
+    window_place(&id, ev, "Documents")?;
     if fs::read(&budget)? != b"keep me" {
         return Err("Put Back overwrote a file".into());
     }
@@ -283,7 +269,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         paths: vec![restored.clone()],
     })?;
     open_trash(&id)?;
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     rows(&[restored
         .file_name()
         .and_then(OsStr::to_str)
@@ -334,13 +320,13 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
     empty(&id)?;
     xd(&["key", "ctrl+w"])?;
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     xd(&["key", "ctrl+n"])?;
-    let other = named("Documents")?;
+    let other = named("Documents", ev)?;
     assert_ne!(other, id, "New Window used the folder underlying Trash");
     xd(&["windowactivate", "--sync", &other])?;
     // Keyboard commands are routed to the front window; Trash stays in place.
-    title(&id, "Trash")?;
+    window_place(&id, ev, "Trash")?;
     xd(&["key", "ctrl+w"])?;
     wait_until(
         || xd(&["getwindowname", &other]).is_err(),

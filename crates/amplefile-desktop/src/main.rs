@@ -358,6 +358,15 @@ impl FileManager {
         self.folders = folders;
     }
 
+    fn window_title(&self) -> &str {
+        if self.special.is_none()
+            && let Some(folder) = &self.folder
+        {
+            return &folder.name;
+        }
+        "AmpleFile"
+    }
+
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.background_menu = Default::default();
         self.item_menu = Default::default();
@@ -428,7 +437,7 @@ impl FileManager {
                         this.folder = snapshot.folder;
                         this.remember_connected_folder();
                         if this.front_tab && !this.agent {
-                            window.set_window_title(&format!("{} — AmpleFile", this.place_name()));
+                            window.set_window_title(this.window_title());
                         }
                         this.read_smart_search(cx);
                         this.replace_folders(snapshot.folders, cx);
@@ -518,14 +527,7 @@ impl FileManager {
         self.sidebar_location = None;
         self.stash_draft(cx);
         if self.front_tab {
-            window.set_window_title(&format!(
-                "{} — AmpleFile",
-                if let Some(place) = self.special {
-                    place.name().into()
-                } else {
-                    places::folder_name(&path)
-                }
-            ));
+            window.set_window_title("AmpleFile");
             self.clear_name(window, cx);
             self.focus.focus(window);
         }

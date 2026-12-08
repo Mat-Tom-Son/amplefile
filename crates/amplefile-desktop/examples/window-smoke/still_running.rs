@@ -120,11 +120,11 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     wait_until(|| home.join("turn-started").is_file(), "running Worker")?;
     assert!(command(&profile)?.arg("--new-window").status()?.success());
-    wait_until(|| visible("^home — AmpleFile$").is_some(), "second window")?;
-    let second = visible("^home — AmpleFile$").unwrap();
+    wait_until(|| visible("^AmpleFile$").is_some(), "second window")?;
+    let second = visible("^AmpleFile$").unwrap();
     xd(&["windowfocus", &second, "key", "ctrl+w"])?;
     wait_until(
-        || visible("^home — AmpleFile$").is_none(),
+        || visible("^AmpleFile$").is_none(),
         "closed second window",
     )?;
     assert!(notices.lock().unwrap().is_empty());

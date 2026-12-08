@@ -69,7 +69,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         state.clone(),
     );
     tour::press_control(&bus, title)?;
-    let w = xd(&["search", "--onlyvisible", "--name", "AmpleFile$"])?;
+    let w = xd(&["search", "--onlyvisible", "--name", &scope.name])?;
     let w = w.lines().last().ok_or("Missing file window")?;
     xd(&["windowsize", w, "1280", "800", "windowfocus", w])?;
     let panel = Some((960, 120, 1277, 691));

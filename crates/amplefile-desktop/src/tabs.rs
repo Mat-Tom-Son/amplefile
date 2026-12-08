@@ -419,7 +419,7 @@ impl FileTabs {
         {
             crate::application_menu::record_recent(folder, cx);
         }
-        window.set_window_title(&format!("{} — AmpleFile", view.place_name()));
+        window.set_window_title(view.window_title());
         view.focus.focus(window);
         self.save(cx);
         cx.notify();

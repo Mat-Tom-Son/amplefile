@@ -65,16 +65,13 @@ pub fn scenario(ev: &Path) -> Result<()> {
         .filter(|s| !s.is_empty())
     };
     wait_until(
-        || visible("Studio.*AmpleFile").is_some(),
+        || visible("^Studio$").is_some(),
         "Studio file window",
     )?;
-    let id = visible("Studio.*AmpleFile").unwrap();
+    let id = visible("^Studio$").unwrap();
     xd(&["windowfocus", &id])?;
     let title = |name: &str| {
-        wait_until(
-            || xd(&["getwindowname", &id]).is_ok_and(|s| s == format!("{name} — AmpleFile")),
-            "folder window title",
-        )
+        window_place(&id, ev, name)
     };
     let sidebar = |name: &[&str], button: &str| {
         click_label_in(&id, ev, name, None, Some((0, 100, 225, 610)), button)
