@@ -48,10 +48,7 @@ pub(crate) fn relative(s: &str, root: bool) -> io::Result<()> {
         || s.len() > 4096
         || Path::new(s).is_absolute()
         || s.split('/').any(|p| {
-            p.is_empty()
-                || matches!(p, "." | ".." | ".amplefile" | ".pi" | ".work-fold")
-                || p.contains('\\')
-                || p.chars().any(char::is_control)
+            p.is_empty() || p.ends_with(' ') || amplefile_core::check_entry_name(p).is_err()
         })
     {
         return Err(invalid(
@@ -403,4 +400,41 @@ pub(crate) fn check_at_horizon(trigger: &Value, now: u64) -> io::Result<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_handoff_admission_refuses_names_the_copy_cannot_publish() {
+        let declaration = |from| {
+            serde_json::json!({
+                "kind": "amplefile.automation",
+                "version": 1,
+                "id": "automation-copy-notes",
+                "createdAt": "2026-01-01T00:00:00.000Z",
+                "createdBy": "human",
+                "title": "Copy Notes",
+                "trigger": {"kind": "manual"},
+                "steps": [{
+                    "id": "copy",
+                    "kind": "files",
+                    "fromConnectedFolder": "space-0000000000000001",
+                    "from": {"kind": "paths", "paths": [from]},
+                    "toConnectedFolder": "space-0000000000000002",
+                    "to": "notes",
+                }],
+            })
+        };
+        normalize(declaration("drafts/Notes 1.md")).unwrap();
+        for path in [
+            "drafts/bad:name.md",
+            "bad:folder/notes.md",
+            "aux.txt",
+            "Notes.",
+        ] {
+            assert!(normalize(declaration(path)).is_err(), "{path}");
+        }
+    }
 }
