@@ -12,4 +12,5 @@ export XDG_CACHE_HOME="$session/cache" XDG_RUNTIME_DIR="$session/runtime"
 export AMPLEFILE_DESKTOP_STATE_DIR="$session/state" AMPLEFILE_STATE_DIR="$session/state"
 export PYTHONDONTWRITEBYTECODE=1
 export VK_DRIVER_FILES=${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.x86_64.json}
-env -u WAYLAND_DISPLAY xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session --   python3 "$(dirname "$0")/run.py" "$@"
+env -u WAYLAND_DISPLAY dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24' \
+  python3 "$(dirname "$0")/run.py" "$@"
