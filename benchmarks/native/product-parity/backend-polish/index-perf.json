@@ -1,0 +1,163 @@
+{
+  "date": "2026-12-08",
+  "baseline": "3932f13b",
+  "candidate": "ab47a3bb",
+  "machine": "shared Fedora Linux, btrfs on NVMe",
+  "build": "Cargo dev profile, Rust 1.98.1, locked dependencies",
+  "fixture": {
+    "files": 10001,
+    "groups": 50,
+    "incremental_replacements": 50,
+    "lexical_queries_per_sample": 15,
+    "timed_pairs": 5
+  },
+  "samples_ms": [
+    {
+      "pair": 1,
+      "build": "base",
+      "first_ms": 193082.219,
+      "incremental_ms": 1436.443,
+      "search_ms": 48.632
+    },
+    {
+      "pair": 1,
+      "build": "candidate",
+      "first_ms": 4791.932,
+      "incremental_ms": 661.962,
+      "search_ms": 47.317
+    },
+    {
+      "pair": 2,
+      "build": "candidate",
+      "first_ms": 4611.333,
+      "incremental_ms": 580.459,
+      "search_ms": 49.858
+    },
+    {
+      "pair": 2,
+      "build": "base",
+      "first_ms": 317942.924,
+      "incremental_ms": 2127.105,
+      "search_ms": 56.752
+    },
+    {
+      "pair": 3,
+      "build": "base",
+      "first_ms": 316458.963,
+      "incremental_ms": 1795.325,
+      "search_ms": 68.344
+    },
+    {
+      "pair": 3,
+      "build": "candidate",
+      "first_ms": 7449.371,
+      "incremental_ms": 893.33,
+      "search_ms": 51.748
+    },
+    {
+      "pair": 4,
+      "build": "candidate",
+      "first_ms": 6737.842,
+      "incremental_ms": 730.421,
+      "search_ms": 59.813
+    },
+    {
+      "pair": 4,
+      "build": "base",
+      "first_ms": 279088.299,
+      "incremental_ms": 3503.662,
+      "search_ms": 63.766
+    },
+    {
+      "pair": 5,
+      "build": "base",
+      "first_ms": 293204.837,
+      "incremental_ms": 928.628,
+      "search_ms": 39.654
+    },
+    {
+      "pair": 5,
+      "build": "candidate",
+      "first_ms": 3484.402,
+      "incremental_ms": 430.647,
+      "search_ms": 28.402
+    }
+  ],
+  "summary_ms": {
+    "base": {
+      "first_ms": {
+        "median": 293204.837,
+        "min": 193082.219,
+        "max": 317942.924,
+        "sample_variance_ms2": 2624702778.33844
+      },
+      "incremental_ms": {
+        "median": 1795.325,
+        "min": 928.628,
+        "max": 3503.662,
+        "sample_variance_ms2": 943939.7057532999
+      },
+      "search_ms": {
+        "median": 56.752,
+        "min": 39.654,
+        "max": 68.344,
+        "sample_variance_ms2": 133.27573879999994
+      }
+    },
+    "candidate": {
+      "first_ms": {
+        "median": 4791.932,
+        "min": 3484.402,
+        "max": 7449.371,
+        "sample_variance_ms2": 2662469.8342105
+      },
+      "incremental_ms": {
+        "median": 661.962,
+        "min": 430.647,
+        "max": 893.33,
+        "sample_variance_ms2": 29583.35028070001
+      },
+      "search_ms": {
+        "median": 49.858,
+        "min": 28.402,
+        "max": 59.813,
+        "sample_variance_ms2": 134.9891303
+      }
+    }
+  },
+  "syscall_counts": {
+    "method": "Linux seccomp/PTRACE_EVENT_SECCOMP entry counts; strace is unavailable",
+    "base": {
+      "calls": {
+        "fsync": 40382,
+        "fdatasync": 0,
+        "openat": 100415,
+        "unlink": 10010,
+        "unlinkat": 1
+      },
+      "calls_per_file": {
+        "fsync": 4.037796,
+        "fdatasync": 0.0,
+        "openat": 10.040496,
+        "unlink": 1.0009,
+        "unlinkat": 0.0001
+      }
+    },
+    "candidate": {
+      "calls": {
+        "fsync": 36,
+        "fdatasync": 0,
+        "openat": 80243,
+        "unlink": 3,
+        "unlinkat": 3
+      },
+      "calls_per_file": {
+        "fsync": 0.0036,
+        "fdatasync": 0.0,
+        "openat": 8.023498,
+        "unlink": 0.0003,
+        "unlinkat": 0.0003
+      }
+    }
+  }
+}

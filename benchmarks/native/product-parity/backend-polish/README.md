@@ -5,43 +5,68 @@ backend changes leave the desktop crate and existing preview identities intact.
 
 ## First index
 
-[The fixture](first-index.rs) puts 10,001 text files across 50 folders. Files
-share bytes through hard links so the timing concentrates on enumeration,
-reader-state lookups, and publication. It measures the first active index pass
-on a fresh profile and verifies the resulting file count. Run the same fixture
-against a Core library built from each revision, with the same Cargo profile
-and dependencies. Set `core_rlib` to that compilation's library artifact.
+[The fixture](first-index.rs) keeps 10,001 text files across 50 folders. Most
+files share their bytes through hard links. One file per folder has an
+independent inode, so replacing it on the incremental pass leaves the
+remaining identities stable. Each measurement uses a fresh profile on the
+same fixture folder. It verifies the first and incremental file counts and
+requires fresh ranked hits from the replacement files.
+
+Build the matching Core libraries with the same Cargo profile and locked
+dependencies. Save each library artifact before building the next revision.
+Compile the current fixture against each library. Point `core_rlib` to the
+saved artifact for that build and use a different path for each executable.
 
 ```sh
 rustc --edition=2024 -L dependency=target/debug/deps \
   --extern "amplefile_core=$core_rlib" \
-  benchmarks/native/product-parity/backend-polish/first-index.rs \
-  -o target/backend-first-index
-run=$(mktemp -d "$PWD/target/backend-index.XXXXXX")
-AMPLEFILE_INDEX_WORKER="$run/missing-worker" AMPLEFILE_INDEX_MODEL="$run/missing-model" \
-  /usr/bin/time -f 'peak %M KiB' target/backend-first-index "$run/fixture"
+  benchmarks/native/product-parity/backend-polish/first-index.rs -o "$fixture_executable"
+python3 benchmarks/native/product-parity/backend-polish/first-index.py \
+  target/first-index-base target/first-index-candidate --scratch target --strace
 ```
 
-The benchmark excludes fixture creation from the elapsed time. SQLite's
-temporary table holds enumerated paths and pending reader decisions. The
-process reads bounded batches and retains only the current file during
-content extraction. There is one reader-state lookup per observed identity.
-The test `a_file_replaced_after_enumeration_waits_for_the_next_index_pass`
-checks the progress total, running coverage, and recovery on the next pass.
+The driver alternates base-first and candidate-first pairs and prints each
+sample, followed by the median, min, max, and sample variance in ms². Search
+is the median of 15 lexical recalls inside each run. The timings exclude
+fixture creation, profile setup, input changes and syscall tracing. The
+trace counts an additional first pass per build after profile setup.
+On Linux hosts without `strace`, the fixture can use the
+[local syscall counter](count-index-syscalls.c). It counts entry events for
+the same five syscalls in the fixture process.
 
-The matched debug builds ran on the shared Fedora machine with the reader and
-model paths pointed at absent fixture files. Elapsed time excludes fixture
-creation. Peak RSS is for the whole fixture process.
+```sh
+cc -O2 -Wall -Wextra benchmarks/native/product-parity/backend-polish/count-index-syscalls.c \
+  -o target/count-index-syscalls
+python3 benchmarks/native/product-parity/backend-polish/first-index.py \
+  target/first-index-base target/first-index-candidate --scratch target \
+  --trace-with target/count-index-syscalls
+```
 
-| Revision | First index | Peak RSS |
+### Index-perf results
+
+Five alternating pairs compared `3932f13b` and `ab47a3bb` using matched
+debug builds on the shared Fedora machine's NVMe-backed Btrfs volume. The
+sample spread includes concurrent verification and build work.
+
+| Phase | Base median (range) | Candidate median (range) |
 | --- | ---: | ---: |
-| Baseline `d29ca9a1` | 180.402 s | 14,392 KiB |
-| Bounded file enumeration `f1c77fee` | 211.502 s | 14,184 KiB |
+| First index | 293.205 s (193.082–317.943) | 4.792 s (3.484–7.449) |
+| Incremental re-index | 1,795.325 ms (928.628–3,503.662) | 661.962 ms (430.647–893.330) |
+| Lexical recall | 56.752 ms (39.654–68.344) | 49.858 ms (28.402–59.813) |
 
-The after run used 208 KiB less peak RSS and took 31.100 s longer in this
-sample. Concurrent lane work constrained the timing comparison. The code
-bounds the SQLite temporary page cache to 2 MiB and permits the remaining
-enumeration data to spill to disk.
+The trace used the local counter because this host has no `strace` binary.
+Counts include syscall entry events during the first-index fixture process.
+Each column gives calls per indexed file, with whole-run counts in parentheses.
+
+| Syscall | Base | Candidate |
+| --- | ---: | ---: |
+| `fsync` | 4.037796 (40,382) | 0.003600 (36) |
+| `fdatasync` | 0.000000 (0) | 0.000000 (0) |
+| `openat` | 10.040496 (100,415) | 8.023498 (80,243) |
+| `unlink` | 1.000900 (10,010) | 0.000300 (3) |
+| `unlinkat` | 0.000100 (1) | 0.000300 (3) |
+
+[Samples, variance and syscall counts](index-perf.json)
 
 ## Sharing qualification
 
@@ -54,15 +79,13 @@ the exact helper bytes and Engine under a private fixture directory.
 ```sh
 AMPLEFILE_TEST_SHARE_HELPER="$helper" \
   cargo test --locked --offline -j 2 -p amplefile-host --test desktop_session \
-  archiving_and_disconnecting_revoke_a_settled_share -- --ignored --exact
+  chat_and_folder_removal_release_the_work_fence_before_sharing_stops -- --ignored --exact
 ```
 
-The Host journey archives the controlling Chat, then disconnects the
-controlling Connected Folder while the helper withholds its exit. The registry
-and sharing state change before shutdown completes, and an unrelated file
-creation enters while the helper is still stopping. The inherited lock fix is
-`f3f0ee51`, which also removed repeated verification around each embedding
-commit.
+The Host journey archives the controlling Chat, deletes controlling Worker
+and AmpleFile Agent Chats, and disconnects the controlling Connected Folder.
+The fixture withholds helper exit through each change. The Host admits an
+unrelated file creation while helper shutdown is still pending.
 
 ## Window checks
 
@@ -111,7 +134,7 @@ deletes. The Host suite passed its row-receipt, delete and restore checks.
 | BE-DOM-057 | Closed | `6d4e7df1`, `d94d59f0`. Empty Trash includes a payload and stray record that arrived after listing, tested against a disposable Trash. |
 | BE-DOM-058 | Closed at the backend | `94e1a687`, `89ecdb45`, `8a0e6e88`. A damaged record is listed with `canPutBack: false` and the reason. The host response carries the kind, source and additive ISO timestamp. The window still needs to display the per-row capability. |
 | BE-DOM-059 | Closed | `416ab7c6`. Host IPC moves a file into owned 0755 home Trash folders, and the same test refuses a group-writable destination with the source intact. |
-| BE-DOM-063 | Closed for selection size | `90e36d78`, `8a0e6e88`. Compress writes a readable Zip64 archive with 200,101 entries and the expected contents. Mount and depth checks remain. |
+| BE-DOM-063 | Closed for selection size | `90e36d78`, `8a0e6e88`. Compress and Extract round-trip a ZIP64 archive with 200,101 entries. Both enforce the released 256 MiB central-directory limit. |
 | BE-DOM-085 | Closed | `e79bb846`, `0e5d4ade`. History tests exercise uncovered current content, a folder collision, nested ownership and an unavailable version. |
 | BE-DOM-100 | Closed | `b1678cec`. Core ranking accepts the window's empty root-relative search path. The indexed fixture and AT-SPI journey verify eight ranked rows from twelve matches. |
 | BE-DOM-128 | Closed | `751bf6da`. The real harness suite checks the exact question, result and job command limit wording. |
@@ -141,13 +164,7 @@ deletes. The Host suite passed its row-receipt, delete and restore checks.
 | BE-ENG-007–011 | Blocked | Browser tools remain explicitly blocked. |
 
 
-Archive and Agent Chat deletion still perform helper cleanup under their
-Host work fence. Disconnect releases the Host work fence and Automation
-removal guard before waiting for the helper.
-[Chat edit and deletion](../../../../crates/amplefile-host/src/chat_edit.rs#L163)
-[Connected Folder removal](../../../../crates/amplefile-host/src/history.rs#L273)
-
-## Final check commands
+## Backend-polish check commands
 
 Run these sequentially with the lane's `LIBRARY_PATH` and a disposable home,
 profile, and temporary directory.
@@ -168,3 +185,35 @@ Both complete Engine invocations run the custom `harness_protocols` executable.
 The workspace still reports the existing future-incompatibility notice for
 `proc-macro-error2`. Workspace formatting was scoped back to the touched
 files after rustfmt reported unrelated desktop formatting.
+
+## Index-perf qualification
+
+The index migration test opens an existing rollback-journal index, checks the
+WAL settings, reads its previous snapshot while a refresh commits, and
+verifies that reset and Disconnect remove the database and sidecars. The
+scratch test verifies the attachment pragmas and cleanup on cancellation.
+The large archive test verifies both Compress and Extract at 200,101
+entries. In the isolated 1280 × 800 native window, Compress and Extract
+restored the original bytes through the file menu. Smart Search reported
+file progress and an embedding estimate, then cleared its live record.
+Best Matches displayed eight ranked files and three ordinary rows in view.
+
+The complete package suites and the separate scaled Engine run include all
+34 `harness_protocols` scenarios. The archive interoperability test and
+the Host sharing journey also ran with their opt-in fixtures. The released
+Settings reference ran in a separate X11 session.
+
+```sh
+cargo fmt --all
+cargo check --workspace --all-targets --locked --offline -j 2
+cargo clippy --locked --offline -j 2 --all-targets -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-cli -p amplefile-platform -p amplefile-clipboard -p amplefile-computer -- -D warnings
+cargo test --locked --offline -j 2 --no-fail-fast -p amplefile-core -p amplefile-engine -p amplefile-host
+AMPLEFILE_TEST_TIMEOUT_SCALE=2 cargo test --locked --offline -j 2 -p amplefile-engine --test harness_protocols
+cargo test --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 2
+cargo build --locked --offline -j 2 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins
+```
+
+The lane's two-job cap applies to the workspace check. Formatting was checked
+on the changed Rust files, including the standalone benchmark. The workspace
+check and window build report the existing future-incompatibility warning
+from `proc-macro-error2`.

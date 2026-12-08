@@ -28,7 +28,7 @@ def cli(*arguments):
     ], text=True, timeout=20))["data"]
 
 def indexed():
-    for path in state.glob("state/connected-folders/*/index/*.sqlite"):
+    for path in state.glob("state/connected-folders/*/index/index.sqlite"):
         try:
             with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
                 if db.execute("SELECT count(*) FROM files WHERE status='indexed'").fetchone()[0] == 12:
@@ -41,9 +41,14 @@ def rows():
     node = next((n for n in at["tree"]() if n.name == "Search results"), None)
     if node is None:
         return None
-    names = [row.name for row in at["tree"](node)]
-    ranked = [name for name in names if name and re.fullmatch(r"note-\d\d\.txt", name)]
-    ordinary = [name for name in names if name and re.search(r"note-\d\d\.txt · 1", name)]
+    ranked, ordinary = [], []
+    found = ranked
+    for row in at["tree"](node):
+        role = row.getRoleName()
+        if role == "column header" and row.name == "Name":
+            found = ordinary
+        if role == "list item" and re.fullmatch(r"note-\d\d\.txt", row.name or ""):
+            found.append(row.name)
     return (ranked, ordinary) if len(ranked) >= 8 and ordinary else None
 
 with at["process"]("dbus-daemon", "--session", "--nofork", "--print-address=1",
