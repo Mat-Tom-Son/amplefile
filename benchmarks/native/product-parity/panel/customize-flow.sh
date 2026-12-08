@@ -80,9 +80,7 @@ INNER
     rg -q 'A timeline' "$folder/.amplefile/role.json"
     python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-ready
 fi
-input click 680 187
-capture customize-options
-input click 482 303
+python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-command Export
 export_path="$base/field-notes-appearance.connected-folder.json"
 for _ in $(seq 1 25); do
     test ! -e "$export_path" || break
@@ -105,13 +103,11 @@ cp "$export_path" "$base/field-notes-appearance.proposal"
 python3 "$PANEL_SCRIPT_DIR/atspi.py" select-color Slate
 sleep .35
 appearance color '#64748b'
-input click 680 187
-input click 483 276
+python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-command Import
 sleep .6
 appearance color '#f43f5e'
 capture customize-imported
-input click 680 187
-input click 483 276
+python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-command Import
 sleep .6
 python3 - "$base/open-tokens" <<'PY'
 from pathlib import Path

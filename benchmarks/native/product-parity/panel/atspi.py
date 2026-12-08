@@ -95,6 +95,22 @@ elif scenario == "appearance-ready":
         time.sleep(.1)
     else:
         raise AssertionError("Appearance Options stayed disabled after saving")
+elif scenario == "appearance-command":
+    options = named("Appearance Options", at.ROLE_PUSH_BUTTON)
+    assert options.queryAction().doAction(0)
+    for attempt in range(50):
+        try:
+            matches = [node for node in descendants(at.Registry.getDesktop(0))
+                       if node.getRole() == at.ROLE_MENU_ITEM and node.name == sys.argv[2]
+                       and node.parent.name == "Appearance Options"]
+            if len(matches) == 1:
+                assert matches[0].queryAction().doAction(0)
+                break
+        except GLib.Error:
+            pass
+        time.sleep(.1)
+    else:
+        raise AssertionError(f"No {sys.argv[2]} command in Appearance Options")
 elif scenario == "focus-instructions":
     assert named("Instructions", at.ROLE_ENTRY).queryComponent().grabFocus()
 elif scenario == "worker-instructions":
