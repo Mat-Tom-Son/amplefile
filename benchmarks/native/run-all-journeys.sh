@@ -327,7 +327,7 @@ for options in window dialogs chooser chooser-keys request-work domain-controls 
     journey "accessibility-$options" self accessibility_walk "$options"
 done
 
-for mode in history customize inspector worker; do
+for mode in history customize inspector worker search announcements pictures; do
     journey "panel-$mode" self bash "$parity/panel/verify.sh" "$mode"
 done
 journey request-work 1280x800 request_work
@@ -350,6 +350,9 @@ done
 for mode in rename move answer identity disconnect role recovery templates; do
     journey "domain2-$mode" self bash "$parity/domain2/run-window.sh" '{evidence}' "$build" "$mode"
 done
+for side in release preview; do
+    journey "domain3-$side" self bash "$parity/domain3/run-window.sh" '{evidence}' "$side" "$build"
+done
 journey launch-paths-native 1280x900 launch_paths "$build/amplefile-desktop" native
 journey launch-paths-release 1280x900 launch_paths "$release" released
 journey terminal-window 1280x900 terminal_window
@@ -365,6 +368,7 @@ journey native-installed-smoke 1280x800 pi_journey native-smoke
 journey pi-native-tools 1280x800 pi_journey native-tools
 journey computer-control-x11 self bash "$native/computer-control/private-display.sh" "$build/examples/private_display"
 journey worker-permissions 1280x800 /usr/bin/python3 -B "$native/engine/worker-permissions/run.py" "$build/amplefile-engine" '{evidence}'
+journey engine4-tool-contract 1280x800 /usr/bin/python3 "$native/engine/engine4-tool-contract.py" "$build" '{evidence}'
 journey linux-wayland 1280x800 cargo test --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 3
 journey harness_protocols 1280x800 cargo test --locked --offline -j 3 -p amplefile-engine --test harness_protocols
 
