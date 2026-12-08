@@ -226,6 +226,15 @@ try:
     tab("Recently Deleted")
     on("Keep Deleted Items")
     assert json.loads(retention.read_text())["retentionDays"]==17
+    tab("Shortcut Keys")
+    for label, bindings in (
+        ("Show the next tab.", ("ctrl-tab", "ctrl-pagedown")),
+        ("Show the previous tab.", ("ctrl-shift-tab", "ctrl-pageup")),
+    ):
+        for binding in bindings:
+            name = f"{label}, {binding}"
+            eventually(lambda: node(name, Atspi.Role.LABEL), name)
+    passed("Shortcut Keys exposes both bindings for each tab navigation command")
     (out/"results.json").write_text(json.dumps({"checks":receipts},indent=2))
     press("Close Settings")
 finally:

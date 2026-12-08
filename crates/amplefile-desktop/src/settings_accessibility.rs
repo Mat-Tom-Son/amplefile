@@ -1195,7 +1195,7 @@ impl SettingsTree {
                 }
                 if s.page == Page::Shortcuts {
                     for (group, label, keys) in crate::shortcuts::bindings(cx) {
-                        let key = platform::id(&(group, label));
+                        let key = platform::id(&("shortcut", group, label, &keys));
                         let mut item = Node::new(Role::Label);
                         item.set_value(format!("{label}, {keys}"));
                         item.set_label(label);
