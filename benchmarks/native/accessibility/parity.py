@@ -944,6 +944,14 @@ def dialogs(exe, folder, scratch):
             eventually("Preview target selected", lambda: selected(note))
             note_path = folder / "Parity note.txt"
             saved = note_path.read_bytes()
+
+            def version_bytes_are(expected):
+                try:
+                    return note_path.read_bytes() == expected
+                except FileNotFoundError:
+                    # The restore may remove the outgoing file before publishing its replacement.
+                    return False
+
             cli(exe, "history", "save", "--connected-folder", "space-0000000000000001",
                 "--label", "Accessibility fixture", cwd=folder)
             live = b"Current file replacement.\n"
@@ -966,12 +974,12 @@ def dialogs(exe, folder, scratch):
             confirm = eventually("restore confirmation", lambda: next(
                 (n for n in tree() if n.getRoleName() == "dialog" and n.name.startswith("Restore ")), None))
             activate(named("Restore", "button", confirm))
-            eventually("Version History restored saved bytes", lambda: note_path.read_bytes() == saved)
+            eventually("Version History restored saved bytes", lambda: version_bytes_are(saved))
             versions = named("Version History", "dialog")
             undo = named("Undo", "button", versions)
             eventually("Undo is enabled after restoring", lambda: undo.getState().contains(at.STATE_SENSITIVE))
             activate(undo)
-            eventually("Version History undo restored live bytes", lambda: note_path.read_bytes() == live)
+            eventually("Version History undo restored live bytes", lambda: version_bytes_are(live))
             activate(named("Close Version History", "button", versions))
             named("Settings", "button", named("Sidebar", "landmark"))
             note = named("Parity note.txt", "list item")
@@ -986,17 +994,9 @@ def dialogs(exe, folder, scratch):
             activate(named("Parity note.txt", "list item"))
             activate(named("History", "page tab", named("Panel", "page tab list")))
             activate(named("Restore Before restoring", "button"))
-            eventually("History panel restored saved bytes", lambda: note_path.read_bytes() == saved)
+            eventually("History panel restored saved bytes", lambda: version_bytes_are(saved))
             activate(named("Undo Restore", "button"))
-
-            def live_file_restored():
-                try:
-                    return note_path.read_bytes() == live
-                except FileNotFoundError:
-                    # The restore can remove the outgoing file before publishing its replacement.
-                    return False
-
-            eventually("History panel undo restored live bytes", live_file_restored)
+            eventually("History panel undo restored live bytes", lambda: version_bytes_are(live))
             activate(named("Info", "page tab", named("Panel", "page tab list")))
 
             sidebar = named("Sidebar", "landmark")
