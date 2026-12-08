@@ -46,6 +46,7 @@ pub fn bind(cx: &mut App) {
 }
 pub enum TabEvent {
     Navigated,
+    HiddenFiles(bool),
     Open(PathBuf),
     OpenSpecial(SpecialPlace),
     OpenSidebar(Location, bool),
@@ -203,6 +204,7 @@ pub struct FileTabs {
     tabs: Vec<Tab>,
     active: usize,
     show_bar: bool,
+    hidden: bool,
     session: Option<PathBuf>,
     mark_ready: bool,
     state: PathBuf,
@@ -251,12 +253,17 @@ impl FileTabs {
         {
             tabs[active] = Tab::from(SavedTab::at(&path));
         }
+        let hidden = preferences::read(&hidden_files_path(&state))
+            .ok()
+            .flatten()
+            .unwrap_or(false);
         let mut view = Self {
             dialogs: cx.new(|_| crate::dialog::DialogLayer::default()),
             jobs: cx.new(|_| crate::file_jobs::FileJobs::new(state.clone())),
             tabs,
             active,
             show_bar: saved.show_bar,
+            hidden,
             mark_ready,
             session,
             state,
@@ -317,8 +324,13 @@ impl FileTabs {
                             m.extras.suggestion_read = None;
                         }
                         m.watch_folder(true, window, cx);
-                        if m.front_tab && m.is_trash() {
-                            m.read_trash(window, cx);
+                        if m.front_tab {
+                            if m.hidden != self.hidden {
+                                m.hidden = self.hidden;
+                                m.load(window, cx);
+                            } else if m.is_trash() {
+                                m.read_trash(window, cx);
+                            }
                         }
                     }
                 });
@@ -331,6 +343,7 @@ impl FileTabs {
             let paths = |saved: &[SavedPlace]| saved.iter().filter_map(SavedPlace::read).collect();
             let view = cx.new(|cx| {
                 let mut manager = FileManager::new(saved.path(), self.state.clone(), window, cx);
+                manager.hidden = self.hidden;
                 manager.edits.jobs = Some(self.jobs.clone());
                 if first {
                     manager.ready_marker =
@@ -355,6 +368,15 @@ impl FileTabs {
                     TabEvent::Navigated => {
                         this.save(cx);
                         cx.notify()
+                    }
+                    TabEvent::HiddenFiles(hidden) => {
+                        this.hidden = *hidden;
+                        if let Err(error) =
+                            preferences::write(&hidden_files_path(&this.state), hidden)
+                        {
+                            eprintln!("Could not save Show Hidden Files: {error}");
+                        }
+                        cx.notify();
                     }
                     TabEvent::Open(path) => this.open(path.clone(), window, cx),
                     TabEvent::OpenSpecial(place) => this.open_special(*place, window, cx),
@@ -614,6 +636,35 @@ impl FileTabs {
         };
         self.activate(next, window, cx)
     }
+
+    fn transfer_to_tab(
+        &self,
+        tab_id: u64,
+        paths: Vec<PathBuf>,
+        cut: bool,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.index_of(tab_id).and_then(|index| self.tabs.get(index)) else {
+            return;
+        };
+        let special = tab
+            .view
+            .as_ref()
+            .map_or_else(|| tab.saved.special(), |view| view.read(cx).special);
+        if special.is_none()
+            && let Some(view) = self.front_view()
+        {
+            let destination = tab.path(cx);
+            view.update(cx, |view, cx| {
+                view.review_transfer(paths, destination, cut, w, cx)
+            });
+        }
+    }
+}
+
+fn hidden_files_path(state: &Path) -> PathBuf {
+    state.join("native-window/show-hidden-files.json")
 }
 impl Render for FileTabs {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -729,6 +780,7 @@ impl Render for FileTabs {
                 let tab = div()
                     .id(("folder-tab", tab_id))
                     .flex()
+                    .items_center()
                     .min_w(px(85.))
                     .max_w(px(205.))
                     .flex_1()
@@ -749,7 +801,29 @@ impl Render for FileTabs {
                             .truncate()
                             .child(name.clone()),
                     )
-                    .child(close);
+                    .child(close)
+                    .on_mouse_down(
+                        gpui::MouseButton::Middle,
+                        cx.listener(move |tabs, _, w, cx| {
+                            cx.stop_propagation();
+                            if let Some(index) = tabs.index_of(tab_id) {
+                                tabs.close(index, w, cx);
+                            }
+                        }),
+                    );
+                let tab = tab
+                    .on_drop(
+                        cx.listener(move |tabs, drag: &crate::transfers::Dragged, w, cx| {
+                            cx.stop_propagation();
+                            tabs.transfer_to_tab(tab_id, drag.paths(), true, w, cx);
+                        }),
+                    )
+                    .on_drop(
+                        cx.listener(move |tabs, paths: &gpui::ExternalPaths, w, cx| {
+                            cx.stop_propagation();
+                            tabs.transfer_to_tab(tab_id, paths.paths().to_vec(), false, w, cx);
+                        }),
+                    );
                 strip = strip.child(
                     Description::new(("folder-tab-control", tab_id), Role::Tab, name)
                         .properties(|node| node.set_selected(selected))

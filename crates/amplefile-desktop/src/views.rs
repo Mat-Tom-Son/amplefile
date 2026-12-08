@@ -710,7 +710,11 @@ impl Render for FileManager {
             }))
             .on_action(cx.listener(|this, _: &ShowHidden, w, cx| {
                 this.hidden = !this.hidden;
-                this.load(w, cx)
+                cx.emit(tabs::TabEvent::HiddenFiles(this.hidden));
+                this.load(w, cx);
+                if this.search.open {
+                    this.search_files(false, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &TogglePanel, _, cx| {
                 this.panel = !this.panel;
