@@ -356,11 +356,19 @@ def exercise_native():
         settle(lambda: len(windows()) == 1, "Settings created an extra window")
         time.sleep(0.5)
         capture(win, "native-modal-first")
+
+        def tab_state():
+            saved = json.loads((prefs / "tabs.json").read_text())
+            return saved["active"], saved["show_bar"], [tab["location"] for tab in saved["tabs"]]
+
+        before = tab_state()
+        assert len(before[2]) == 1, before
         keys("Control_L+t")
         keys("Control_L+comma")
         time.sleep(0.5)
         capture(win, "native-modal-reopened")
         assert len(windows()) == 1, "A repeated Settings request created a window"
+        assert tab_state() == before, "The tab shortcut changed the saved file tabs behind Settings"
         assert (WORK / "native-modal-first.png").read_bytes() == (
             WORK / "native-modal-reopened.png"
         ).read_bytes(), "The tab shortcut changed the file window behind Settings"
