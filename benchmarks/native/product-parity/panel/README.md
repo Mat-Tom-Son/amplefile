@@ -22,17 +22,20 @@ bash benchmarks/native/product-parity/panel/verify.sh inspector
 bash benchmarks/native/product-parity/panel/verify.sh worker
 bash benchmarks/native/product-parity/panel/verify.sh search
 bash benchmarks/native/product-parity/panel/verify.sh announcements
+bash benchmarks/native/product-parity/panel/verify.sh pictures
 ```
 
 The History journey opens Version History from the file context menu and through AT-SPI. It operates Compare, both comparison targets, Technical Details, Restore, and Undo by role and name. It checks that Escape and Alt+Left return to Versions and compares the file contents before Restore, after Restore, and after Undo. The native tests also cover binary and oversized comparisons, bounded raw text rows, the newest 50 checkpoints, and the release’s date labels. The host test holds a Worker turn open to verify Restore refusal, Undo retry, and single-use tokens.
 
-The Customize journey renames a Connected Folder and verifies that its portable ID and checkpoint IDs survive. It discards a second edit with Escape, searches for Coffee, selects Rose, checks the pressed preset in AT-SPI, and retries after repairing a malformed Role. The journey opens the recovered Role, saves a new list entry, and finds the notes for Instructions and Role. It runs the checked-in `amplefile:appearance` validator on the export and verifies the portal requests a JSON filter. The fixture returns the same valid bytes with a `.proposal` suffix to exercise content validation. The journey saves a hex color, checks the contrast warning, and reopens Customize to the selected icon’s catalog page. The desktop contract test compares the exported bytes with a fixed `linux-0.4.1` export. The host tests check refusal messages for oversized files, symlinks, FIFOs, unsupported versions and kinds, missing names, and unknown icons.
+The Customize journey renames a Connected Folder and verifies that its portable ID and checkpoint IDs survive. It discards a second Name edit with Escape, searches for Coffee, selects Rose, checks the pressed preset in AT-SPI, and retries after repairing a malformed Role. Escape in Purpose returns to the Role summary and keeps Customize open. The journey reopens the Role, saves a new list entry, and finds the notes for Instructions and Role. It runs the checked-in `amplefile:appearance` validator on the export and verifies the portal requests a JSON filter with a fresh token for each import. The fixture returns the same valid bytes with a `.proposal` suffix to exercise content validation. The journey saves a hex color, checks the contrast warning, and reopens Customize to the selected icon’s catalog page. With two file tabs open, Ctrl+W dismisses the dialog while preserving both tabs. The journey tests the initial focus and the dialog card. The desktop contract test compares the exported bytes with a fixed `linux-0.4.1` export. The host tests check refusal messages for oversized files, symlinks, FIFOs, unsupported versions and kinds, missing names, and unknown icons.
 
 The Worker journey enters Instructions and closes Customize while the field still has focus. It checks the dialog and the instructions persisted under the chosen Connected Folder.
 
 The inspector journey checks the Info and History tab group, arrow-key selection, Ctrl+Left leaving the focused tab selected, Ctrl+I from the focused History tab, and the panel’s pressed state through AT-SPI. It also checks the connection and AI setup controls in an ordinary folder and at the filesystem root.
 
-The Search journey holds the disposable Connected Folder’s index refresh lease, refreshes Info, and opens Customize from the **Reading Files** tile. It operates **Pause**, **Details**, and **Resume** through AT-SPI. The announcement journey holds one Pi reply, opens its Chat, checks the harness mark, and observes one **The Worker replied.** announcement on AT-SPI.
+The Search journey holds the disposable Connected Folder’s index refresh lease, refreshes Info, and opens Customize from the **Reading Files** tile. It operates **Pause**, **Details**, and **Resume** through AT-SPI. The announcement journey holds one Pi reply, opens its Chat, checks the harness mark, and then observes **The Worker replied.**, **The Worker is working.**, and **The Worker has a question for you.** once each through AT-SPI. The desktop tests cover the remaining outcome wording and the silent initial state.
+
+The picture journey opens a saved picture with its local bytes temporarily missing. **Try Again** loads the restored picture, **Copy** shows **Copied**, and a separate GTK clipboard reader retrieves the PNG at its original dimensions.
 
 ## Earlier panel results
 
@@ -59,16 +62,17 @@ The register contained 48 open FE-PANEL findings at the start of this lane, incl
 | Status | IDs | Evidence or remaining work |
 | --- | --- | --- |
 | Closed | 035, 048, 049 | The Work journey checks the running composer and status, Sidebar Rename and Delete, and the full question tooltip. [Continued Work](panel3/continued-work.json) |
-| Closed | 052, 078 | AT-SPI finds **Runs on Pi** for the active Chat and receives one reply announcement. [Announcement](panel3/announcements.json) |
+| Closed | 052, 078 | AT-SPI finds **Runs on Pi** for the active Chat and receives each expected reply, working, and question announcement once. [Announcements](panel3/announcements.json) |
 | Closed | 055, 063, 064 | The window opens the recorded thought and file links, reads the saved command and edit, expands the reply’s file list, and checks the Context count and tooltip. [Work steps](panel3/work-steps.json) |
 | Closed | 066, 067 | The latest reply shows its Turn Summary and a suggested prompt fills the composer. [Turn Summary](panel3/turn-summary.json) |
+| Closed | 079 | A saved picture reports its missing bytes, loads them after Try Again, and shows Copied after putting the PNG on the X11 clipboard. [Clipboard receipt](panel3/picture.json) · [Copied check](panel3/picture-copied.png) |
 | Closed | 082, 084, 086 | The preview keeps scoped file drops in the Chat and opening generated pictures in the system viewer. Long Chats load their saved transcript and use a virtual list. Home, End, and Latest work with 2,000 saved replies. [Native Rust development](../../../../docs/native-rust.md#file-window-and-worker-chats) · [Long Chat](panel3/transcript-navigation.json) |
 | Closed | 106, 126 | The Info tile shows the phase mark and name. Its shortcut opens the same Customize dialog at Smart Search with the section order intact. [Reading tile](panel3/search-tile-reading.png) · [Paused search](panel3/search-paused.png) |
 | Closed | 115, 117, 123, 124, 125 | The Customize window journey checks contrast, the JSON filter, Role recovery and entry edits, both notes, and Escape. The host tests check invalid proposal refusals. [Contrast warning](panel3/customize-contrast-warning.png) |
 | Closed | 129, 135, 136 | The first tour shows the Standard Folders and advances from file-row activation and Connect in Info. The window then paints the primary Set Up for Me action. [First tour](panel3/first-tour.json) · [Setup card](panel3/setup-offer.png) |
 | Partial | 036, 051, 069, 070, 072 | Still need isolated checks for Stop settling, the title menu status words, the clipboard label after copying, the missing-Chat transition, and transient retry and dismissal. |
 | Partial | 075, 077 | The Work journey verifies draft retention. Saved-answer recovery, the timed Answer Sent notice, and the follow-on count still need window checks. |
-| Partial | 079, 080, 081, 085 | Generated-picture controls, delegated and native Child Chat steps, and routing during the initial Chat read have implementation changes. Open checks cover image retry and the clipboard, child rows for a running reply with no recorded activity, native-child command and edit detail, and steering or queuing as a Chat opens. |
+| Partial | 080, 081, 085 | Delegated and native Child Chat steps and routing during the initial Chat read have implementation changes. Open checks cover child rows for a running reply with no recorded activity, native-child command and edit detail, and steering or queuing as a Chat opens. |
 | Partial | 091, 094, 105 | The Version History dialog verifies Restore and Undo. Inline Undo expiry, the full Worker receipt including overflow, and a Related-result row with its file-type icon still need window checks. A removed file counts as Changed and does not offer an open action. |
 | Partial | 107, 116, 127 | Search Pause, Resume, and Details work in the fixture. Live progress, its estimate, and the second page of file issues still need a run. Customize still needs a disabled Undo and Reset check on reopening and a copy review of all save states. |
 | Partial | 130, 131, 134 | The Automation error and retry and the Trash Info note still need individual window checks. The first-tour fixture exercises the create failure. Browse, missing-folder, and connect failures remain. |
@@ -83,7 +87,7 @@ The register contained 48 open FE-PANEL findings at the start of this lane, incl
 - [Turn Summary and suggested prompt](panel3/turn-summary.json)
 - [Interrupted reply continuation](panel3/interrupted-reply.json)
 - [Question draft, Sidebar actions, and one continuation across two windows](panel3/continued-work.json)
-- [One reply announcement through AT-SPI](panel3/announcements.json)
+- [Reply, working, and question announcements through AT-SPI](panel3/announcements.json)
 - [Navigation through 2,000 saved replies](panel3/transcript-navigation.json)
 - [Worker model saved from the file-window dialog](panel3/customize-model.json)
 - [Custom color contrast warning](panel3/customize-contrast-warning.png)

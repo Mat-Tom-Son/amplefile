@@ -46,7 +46,20 @@ elif scenario == "add-role-entry":
 elif scenario == "fill-role-entry":
     assert named("Ask It For, entry 1", at.ROLE_ENTRY).queryEditableText().setTextContents("A timeline")
 elif scenario == "save-role":
-    assert named("Save Role", at.ROLE_PUSH_BUTTON).queryAction().doAction(0)
+    assert named("Save", at.ROLE_PUSH_BUTTON).queryAction().doAction(0)
+elif scenario == "edit-role-purpose":
+    purpose = named("Purpose", at.ROLE_ENTRY)
+    assert purpose.queryComponent().grabFocus()
+    assert purpose.queryEditableText().setTextContents("Discard this Role edit")
+elif scenario == "role-edit-cancelled":
+    assert not any(node.name == "Purpose" and node.getRole() == at.ROLE_ENTRY for node in tree)
+    named("Edit Role", at.ROLE_PUSH_BUTTON)
+    named("Close Customize Connected Folder", at.ROLE_PUSH_BUTTON)
+elif scenario == "two-folder-tabs":
+    group = named("Folder Tabs", at.ROLE_PAGE_TAB_LIST)
+    assert sum(node.getRole() == at.ROLE_PAGE_TAB for node in descendants(group)) == 2
+elif scenario == "focus-customize-card":
+    assert named("Customize Connected Folder", at.ROLE_DIALOG).queryComponent().grabFocus()
 elif scenario == "contrast-warning":
     assert any(node.name == "Choose a higher-contrast accent." for node in tree)
 elif scenario == "appearance-ready":
@@ -77,17 +90,14 @@ elif scenario == "customize-closed":
         time.sleep(.1)
     else:
         raise AssertionError("Customize stayed open in the file window")
-elif scenario == "open-announcement-chat":
-    matches = [node for node in tree if node.name.startswith("Live Reply — Test Folder")]
-    assert len(matches) == 1, [(node.name, node.getRoleName()) for node in tree]
-    assert matches[0].queryAction().doAction(0)
-elif scenario in {"find", "act"}:
-    label = sys.argv[2]
+elif scenario in {"find", "act", "open-chat"}:
+    label = f"{sys.argv[2]} — Test Folder" if scenario == "open-chat" else sys.argv[2]
     for _ in range(50):
         try:
-            matches = [node for node in descendants(at.Registry.getDesktop(0)) if node.name == label]
+            matches = [node for node in descendants(at.Registry.getDesktop(0))
+                       if (node.name.startswith(label) if scenario == "open-chat" else node.name == label)]
             if len(matches) == 1:
-                if scenario == "act":
+                if scenario != "find":
                     assert matches[0].queryAction().doAction(0)
                 break
         except GLib.Error:

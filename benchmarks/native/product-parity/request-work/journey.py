@@ -233,7 +233,9 @@ def main(activate_work_control=None):
 
     def work_record(chat):
         with (choices / "requests.jsonl").open() as records:
-            matches = [row for line in records if (row := json.loads(line))["owner"]["conversationId"] == chat]
+            # The Engine can append while a window journey polls the journal.
+            matches = [row for line in records
+                       if line.endswith("\n") and (row := json.loads(line))["owner"]["conversationId"] == chat]
         return matches[-1]
 
     def gate(folder, phase):

@@ -9,8 +9,9 @@ case "${1:-}" in
     customize) stage=customize-flow; export PANEL_TEST_ATSPI=1 PANEL_TEST_CHOOSER=1 ;;
     inspector) stage=inspector-stage; export PANEL_TEST_ATSPI=1 ;;
     announcements) stage=announce-stage; export PANEL_TEST_ATSPI=1 ;;
+    pictures) stage=picture-stage; export PANEL_TEST_ATSPI=1 ;;
     search) stage=search-stage; export PANEL_TEST_ATSPI=1 ;;
-    *) echo "Usage: bash $0 history|customize|inspector|worker|announcements|search" >&2; exit 2 ;;
+    *) echo "Usage: bash $0 history|customize|inspector|worker|announcements|pictures|search" >&2; exit 2 ;;
 esac
 
 base=$(mktemp -d "$PWD/target/panel-window.XXXXXX")

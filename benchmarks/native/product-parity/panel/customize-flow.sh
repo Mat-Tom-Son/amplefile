@@ -64,6 +64,12 @@ INNER
     python3 "$PANEL_SCRIPT_DIR/atspi.py" bad-role
     sleep .4
     python3 "$PANEL_SCRIPT_DIR/atspi.py" recovered-role
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" edit-role-purpose
+    input key Escape
+    capture customize-role-escape
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" role-edit-cancelled
+    rg -q 'Help with field notes' "$folder/.amplefile/role.json"
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" recovered-role
     python3 "$PANEL_SCRIPT_DIR/atspi.py" add-role-entry
     python3 "$PANEL_SCRIPT_DIR/atspi.py" fill-role-entry
     python3 "$PANEL_SCRIPT_DIR/atspi.py" save-role
@@ -104,6 +110,17 @@ input click 483 276
 sleep .6
 appearance color '#f43f5e'
 capture customize-imported
+input click 680 187
+input click 483 276
+sleep .6
+python3 - "$base/open-tokens" <<'PY'
+from pathlib import Path
+import sys
+
+tokens = Path(sys.argv[1]).read_text().splitlines()
+assert len(tokens) == len(set(tokens)) == 2, tokens
+PY
+python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-ready
 input click 886 515
 capture customize-color
 input click 995 785
@@ -137,3 +154,19 @@ input focus "$win"
 capture customize-selected-icon-page
 python3 "$PANEL_SCRIPT_DIR/atspi.py" selected-icon-page
 input key Escape
+python3 "$PANEL_SCRIPT_DIR/atspi.py" customize-closed
+input key Control_L+t
+capture customize-two-tabs
+python3 "$PANEL_SCRIPT_DIR/atspi.py" two-folder-tabs
+python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Customize"
+sleep .4
+python3 "$PANEL_SCRIPT_DIR/atspi.py" find "Close Customize Connected Folder"
+input key Control_L+w
+python3 "$PANEL_SCRIPT_DIR/atspi.py" customize-closed
+python3 "$PANEL_SCRIPT_DIR/atspi.py" two-folder-tabs
+python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Customize"
+sleep .4
+python3 "$PANEL_SCRIPT_DIR/atspi.py" focus-customize-card
+input key Control_L+w
+python3 "$PANEL_SCRIPT_DIR/atspi.py" customize-closed
+python3 "$PANEL_SCRIPT_DIR/atspi.py" two-folder-tabs
