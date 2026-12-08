@@ -2405,6 +2405,13 @@ fn automation_suite() {
         assert_eq!(request["record"]["owner"]["conversationId"], hop["conversationId"]);
     }
     let chat = hops[0]["conversationId"].as_str().unwrap();
+    let checkpoints = amplefile_core::list_checkpoints(&state, &one).unwrap();
+    let pair = hops[0]["checkpointIds"].as_array().unwrap();
+    assert_eq!(pair.len(), 2);
+    assert_eq!(checkpoints.len(), 2);
+    for (id, reason) in pair.iter().zip(["pre_turn", "post_turn"]) {
+        assert!(checkpoints.iter().any(|cp| id == &cp.checkpoint_id && cp.reason == reason));
+    }
     let messages = amplefile_core::read_chat(&one, chat).unwrap();
     assert_eq!(
         messages.iter().find(|m| m.role == "user").unwrap().content,

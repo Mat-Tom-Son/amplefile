@@ -87,6 +87,7 @@ The first file window offers a tour. **Settings → About → Take the Tour** re
 In **Settings → Automations**, select a Connected Folder to filter its Automations. Open a run to see its steps and their results. **Edit with AmpleFile Agent** prepares a draft you can review before sending.
 If a step's request needs an answer, the run ends at that step. The question stays in its Chat, and answering it continues the request without replaying later steps.
 The Automation's title and unattended instructions reach the harness as turn context. The Chat saves the step's message, and the request records that an Automation started it.
+Automation Chat steps use their Worker's before- and after-turn History checkpoints.
 A damaged Automation authority file disables Automations and shows the reason in Settings. The file stays in place and the other host services remain available.
 On Linux, a folder watch using the default skip policy takes a fresh baseline after sleep or a failed scan.
 

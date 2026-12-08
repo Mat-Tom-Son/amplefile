@@ -727,16 +727,6 @@ impl Automations {
                     }
                     prompt = resolved;
                 }
-                let before = folder
-                    .as_ref()
-                    .map(|f| {
-                        amplefile_core::save_checkpoint(
-                            &self.inner.root,
-                            f,
-                            Some("Before Automation Chat"),
-                        )
-                    })
-                    .transpose()?;
                 let task = Uuid::new_v4();
                 let req = TurnRequest {
                     id: task,
@@ -773,7 +763,7 @@ impl Automations {
                 }
                 hop["taskId"] = json!(task);
                 hop["conversationId"] = json!(chat);
-                loop {
+                let checkpoints = loop {
                     if cancel.load(Ordering::Acquire) {
                         let _ = self.inner.engine.stop(task);
                     }
@@ -822,30 +812,38 @@ impl Automations {
                         if state["record"]["state"] == "partial" {
                             hop["partial"] = true.into()
                         }
-                        break;
+                        let first = turn.file_changes;
+                        let latest = state["record"]["turns"].as_array()
+                            .and_then(|turns| turns.last())
+                            .and_then(|turn| turn["taskId"].as_str())
+                            .and_then(|task| task.parse::<Uuid>().ok())
+                            .filter(|latest| *latest != task);
+                        let last = if let Some(latest) = latest {
+                            self.inner.engine.get(latest)?.file_changes
+                        } else {
+                            first.clone()
+                        };
+                        break first.zip(last).map(|(before, after)| {
+                            (before.before_checkpoint_id, after.after_checkpoint_id)
+                        });
                     }
                     std::thread::sleep(Duration::from_millis(40));
-                }
-                if let (Some(f), Some(before)) = (&folder, before) {
-                    let after = amplefile_core::save_checkpoint(
-                        &self.inner.root,
-                        f,
-                        Some("After Automation Chat"),
-                    )?;
-                    let files = amplefile_core::checkpoint_changed_files(
-                        &self.inner.root,
-                        f,
-                        &before.checkpoint.checkpoint_id,
-                        &after.checkpoint.checkpoint_id,
-                    )?;
-                    let names = files
-                        .into_iter()
-                        .map(|p| p.to_string_lossy().into_owned())
-                        .collect();
+                };
+                if let (Some(f), Some((before, after))) = (&folder, checkpoints) {
                     hop["connectedFolderId"] = json!(f.id);
-                    hop["beforeCheckpointId"] = json!(before.checkpoint.checkpoint_id);
-                    hop["afterCheckpointId"] = json!(after.checkpoint.checkpoint_id);
-                    created.insert(field(s, "id")?.into(), names);
+                    hop["checkpointIds"] = json!([before, after]);
+                    if let Ok(files) = amplefile_core::checkpoint_changed_files(
+                        &self.inner.root,
+                        f,
+                        &before,
+                        &after,
+                    ) {
+                        let names = files
+                            .into_iter()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .collect();
+                        created.insert(field(s, "id")?.into(), names);
+                    }
                 }
             }
         }
