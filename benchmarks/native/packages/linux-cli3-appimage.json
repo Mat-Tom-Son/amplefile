@@ -1,7 +1,7 @@
 {
-  "artifact": "AmpleFile-Rust-0.1.0-a64fdbf462ce-x86_64.AppImage",
-  "artifactSha256": "c056db7800c16cb049afc41339f71230278161a993a5d6ec2eb4bf9bcd0bd84d",
-  "manifestSha256": "a64fdbf462ce39789fbe422509eb630d4b7efdba52e53ae41f77ee512f3ee67d",
+  "artifact": "AmpleFile-Rust-0.1.0-2d1d259aa9b3-x86_64.AppImage",
+  "artifactSha256": "1ddbac8f25bea494c41337589f9cfbec107cb8041dc4cd285a26aa9a586fa03c",
+  "manifestSha256": "2d1d259aa9b340453b5cf45308b36cef46a7d000b5483dff7915554042078a11",
   "payloadFiles": [
     "amplefile",
     "amplefile-desktop",

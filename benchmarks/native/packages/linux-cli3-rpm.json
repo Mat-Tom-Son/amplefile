@@ -1,7 +1,7 @@
 {
-  "artifact": "amplefile-native-local-0.1.0-1.a64fdbf462ce.x86_64.rpm",
-  "artifactSha256": "f62273765deb8fcf809ec5c3e2f54afd6d05c8f27c25ecc90c623fa7d5381286",
-  "manifestSha256": "a64fdbf462ce39789fbe422509eb630d4b7efdba52e53ae41f77ee512f3ee67d",
+  "artifact": "amplefile-native-local-0.1.0-1.2d1d259aa9b3.x86_64.rpm",
+  "artifactSha256": "d8507fffb8cae3ed998c448ef2f4561cc394343b8479a895aca19aa4052acf0f",
+  "manifestSha256": "2d1d259aa9b340453b5cf45308b36cef46a7d000b5483dff7915554042078a11",
   "payloadFiles": [
     "amplefile",
     "amplefile-desktop",
