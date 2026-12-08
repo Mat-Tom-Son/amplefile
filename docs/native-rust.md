@@ -221,7 +221,7 @@ An unavailable model pin prevents the run from starting. Settings identifies the
 Turning on a one-time Automation requires a future occurrence within the ten-year horizon.
 At startup, an accepted scheduled run consumes its recorded slot and settles as interrupted. AmpleFile does not replay its steps.
 The Automation receipt journal rotates after 16 MiB once the runs in that segment settle.
-The CLI lists retained Automation receipts in append order. Status shows runs admitted in the current Engine session, including the latest 500 finished runs. A returned Connected Folder identity is recorded in an affected Automation's suspension details. Turning it on again requires explicit enablement.
+The CLI returns the latest 500 Automation receipts newest first with `--json`. The human-readable listing prints the latest 50 in append order. Status shows runs admitted in the current Engine session, including the latest 500 finished runs. A returned Connected Folder identity is recorded in an affected Automation's suspension details. Turning it on again requires explicit enablement.
 Settings lists Automation proposals up to 64 MiB and identifies missing Connected Folders or invalid one-time dates before Turn On.
 A damaged Automation authority file disables Automations. Settings shows the reason with Try Again and Limits, and command-line Automation requests that need the store report it as unavailable. The file stays in place and the other host services remain available.
 On Linux, a folder watch using the default skip policy takes a fresh baseline after sleep or a failed scan.

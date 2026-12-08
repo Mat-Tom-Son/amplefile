@@ -297,7 +297,7 @@ mod tests {
                 .filter(|row| row["runId"] == run)
                 .map(|row| row["outcome"].as_str().unwrap())
                 .collect::<Vec<_>>();
-            assert_eq!(outcomes, ["queued", "skipped"]);
+            assert_eq!(outcomes, ["skipped", "queued"]);
             assert!(!target.root.join("Inbox").exists());
         }
         Ok(())

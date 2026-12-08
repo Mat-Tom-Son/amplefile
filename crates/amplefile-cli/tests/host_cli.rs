@@ -765,6 +765,50 @@ fn attributed(profile: &Profile, task: &str, args: &[&str]) -> io::Result<Value>
 }
 
 #[test]
+fn automation_receipts_keep_the_latest_rows_in_each_output_order() -> io::Result<()> {
+    use std::io::Write;
+
+    let mut profile = Profile::new()?;
+    let journal = profile.state.join("automations");
+    fs::create_dir_all(&journal)?;
+    for (name, entries) in [
+        ("receipts.1.jsonl", 0..300),
+        ("receipts.jsonl", 300..503),
+    ] {
+        let mut file = fs::File::create(journal.join(name))?;
+        for entry in entries {
+            writeln!(file, "{}", serde_json::json!({
+                "v": 1, "at": "2026-01-01T00:00:00.000Z", "scope": "automation",
+                "outcome": "enabled", "automationId": "index-order",
+                "detail": format!("fixture-{entry:03}"),
+            }))?;
+        }
+    }
+    let _host = profile.start()?;
+    let args = ["automations", "receipts", "--automation", "index-order"];
+    let data = profile.success(&args)?;
+    assert_eq!(data["truncated"], true);
+    assert_eq!(data["damagedLineCount"], 0);
+    let entries = data["receipts"].as_array().unwrap();
+    assert_eq!(entries.len(), 500);
+    for (entry, expected) in entries.iter().zip((3..503).rev()) {
+        assert_eq!(entry["detail"], format!("fixture-{expected:03}"));
+    }
+
+    let human = profile.command(env!("CARGO_BIN_EXE_amplefile")).args(args).output()?;
+    assert!(human.status.success(), "{}", String::from_utf8_lossy(&human.stderr));
+    let human = String::from_utf8(human.stdout).map_err(io::Error::other)?;
+    let entries: Vec<_> = human.lines().filter_map(|line| line.split_once("fixture-")).collect();
+    assert_eq!(entries.len(), 50);
+    for ((_, entry), expected) in entries.into_iter().zip(453..503) {
+        assert_eq!(entry, format!("{expected:03}"));
+    }
+    assert!(human.contains("450 older receipt(s) in the --json result."));
+    assert!(!human.contains("journal line(s) could not be read"));
+    Ok(())
+}
+
+#[test]
 fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::Result<()> {
     let mut profile = Profile::new()?;
     profile.pi()?;
