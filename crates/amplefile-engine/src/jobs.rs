@@ -1,9 +1,9 @@
 //! A job belongs to the accepting turn. The journal is written before spawn and
 //! before settling its request. Restart never dispatches a job or a model turn.
 use crate::{
-    stamp,
     Engine, EngineOperation, Uuid, invalid, job_output, lock, now,
     requests::Graph,
+    stamp,
     store::{self, Store},
 };
 use serde_json::{Value, json};
@@ -110,7 +110,9 @@ impl Jobs {
         Ok(s)
     }
     fn save(&self, st: &mut State, v: &Value) -> io::Result<()> {
-        let id = v["jobId"].as_str().ok_or_else(|| invalid("Missing job id."))?;
+        let id = v["jobId"]
+            .as_str()
+            .ok_or_else(|| invalid("Missing job id."))?;
         let mut f = OpenOptions::new()
             .create(true)
             .append(true)
@@ -443,9 +445,7 @@ impl Jobs {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 process::run(&engine, &accepted)
             }))
-            .unwrap_or_else(|_| {
-                Err(io::Error::other("The job supervisor exited unexpectedly."))
-            });
+            .unwrap_or_else(|_| Err(io::Error::other("The job supervisor exited unexpectedly.")));
             engine.inner.jobs.finish(&engine, &running_id, outcome);
         });
         if let Err(e2) = result {
@@ -487,12 +487,7 @@ impl Jobs {
                 .unwrap_or_else(|p| p.into_inner()),
         );
     }
-    fn finish(
-        &self,
-        e: &Engine,
-        id: &str,
-        outcome: io::Result<(std::process::ExitStatus, Value)>,
-    ) {
+    fn finish(&self, e: &Engine, id: &str, outcome: io::Result<(std::process::ExitStatus, Value)>) {
         use std::os::unix::process::ExitStatusExt;
         let mut r = {
             let st = lock(&self.state);
@@ -568,15 +563,13 @@ impl Jobs {
                 f,
                 &snap.checkpoint.checkpoint_id,
             )?;
-            Ok(
-                json!({
-                    "status": "captured",
-                    "checkpointId": snap.checkpoint.checkpoint_id,
-                    "fileCount": snap.checkpoint.file_count,
-                    "skippedFileCount": skipped.values().sum::<usize>(),
-                    "skippedByReason": skipped
-                }),
-            )
+            Ok(json!({
+                "status": "captured",
+                "checkpointId": snap.checkpoint.checkpoint_id,
+                "fileCount": snap.checkpoint.file_count,
+                "skippedFileCount": skipped.values().sum::<usize>(),
+                "skippedByReason": skipped
+            }))
         })();
         result.unwrap_or_else(|err| json!({"status":"unavailable","reason":err.to_string()}))
     }

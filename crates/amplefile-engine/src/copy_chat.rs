@@ -120,7 +120,14 @@ impl Engine {
                 &serde_json::to_vec(&json!({"claim":claim,"count":count}))?,
             )?;
             publish(&source.root, folder, &destination, &rows)?;
-            (count, original, rows.last().expect("The copy always includes the destination Chat record").id.clone())
+            (
+                count,
+                original,
+                rows.last()
+                    .expect("The copy always includes the destination Chat record")
+                    .id
+                    .clone(),
+            )
         };
         let mut result = json!({
             "conversation": amplefile_core::chat_summary(&source.root,&destination)?,

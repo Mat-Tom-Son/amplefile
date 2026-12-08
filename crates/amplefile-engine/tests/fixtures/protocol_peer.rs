@@ -67,9 +67,15 @@ pub(super) fn peer(mode: &str) {
         if mode == "claude" && v["request"]["subtype"] == "set_permission_mode" {
             let mode = &v["request"]["mode"];
             let args: Vec<_> = env::args().collect();
-            assert!(args.windows(2).any(|w| w == ["--permission-mode", "default"]));
+            assert!(
+                args.windows(2)
+                    .any(|w| w == ["--permission-mode", "default"])
+            );
             if mode == "bypassPermissions" {
-                assert!(args.iter().any(|s| s == "--allow-dangerously-skip-permissions"));
+                assert!(
+                    args.iter()
+                        .any(|s| s == "--allow-dangerously-skip-permissions")
+                );
             }
             let denied = fs::read_to_string("disabled-claude-modes").unwrap_or_default();
             let success = !denied.lines().any(|s| Some(s) == mode.as_str());
@@ -83,29 +89,29 @@ pub(super) fn peer(mode: &str) {
                     }
                 }
             }));
-            if success { claude_mode = mode.as_str().unwrap().to_owned(); }
+            if success {
+                claude_mode = mode.as_str().unwrap().to_owned();
+            }
             continue;
         }
         if mode == "claude" && v["type"] == "control_request" {
-            emit(
-                json!({
-                    "type": "control_response",
+            emit(json!({
+                "type": "control_response",
+                "response": {
+                    "request_id": "models",
+                    "subtype": "success",
                     "response": {
-                        "request_id": "models",
-                        "subtype": "success",
-                        "response": {
-                            "models": [
-                                {
-                                    "resolvedModel": "claude-test",
-                                    "value": "sonnet",
-                                    "displayName": "Claude test",
-                                    "supportedEffortLevels": ["low","high"]
-                                }
-                            ]
-                        }
+                        "models": [
+                            {
+                                "resolvedModel": "claude-test",
+                                "value": "sonnet",
+                                "displayName": "Claude test",
+                                "supportedEffortLevels": ["low","high"]
+                            }
+                        ]
                     }
-                }),
-            );
+                }
+            }));
             continue;
         }
         if mode == "pi" && v["type"] == "get_state" {
@@ -124,27 +130,25 @@ pub(super) fn peer(mode: &str) {
             continue;
         }
         if mode == "pi" && v["type"] == "get_available_models" {
-            emit(
-                json!({
-                    "type": "response",
-                    "id": "models",
-                    "success": true,
-                    "data": {
-                        "models": [
-                            {
-                                "provider": "fixture",
-                                "id": "small",
-                                "name": "Small",
-                                "reasoning": true,
-                                "thinkingLevelMap": {
-                                    "minimal": null,
-                                    "xhigh": "high"
-                                }
+            emit(json!({
+                "type": "response",
+                "id": "models",
+                "success": true,
+                "data": {
+                    "models": [
+                        {
+                            "provider": "fixture",
+                            "id": "small",
+                            "name": "Small",
+                            "reasoning": true,
+                            "thinkingLevelMap": {
+                                "minimal": null,
+                                "xhigh": "high"
                             }
-                        ]
-                    }
-                }),
-            );
+                        }
+                    ]
+                }
+            }));
             continue;
         }
         if mode == "claude"
@@ -158,46 +162,40 @@ pub(super) fn peer(mode: &str) {
             continue;
         }
         if mode == "pi" && v["type"] == "compact" {
-            emit(
-                json!({
-                    "type": "response",
-                    "id": id,
-                    "command": "compact",
-                    "success": true,
-                    "data": {
-                        "summary": "shorter context"
-                    }
-                }),
-            );
+            emit(json!({
+                "type": "response",
+                "id": id,
+                "command": "compact",
+                "success": true,
+                "data": {
+                    "summary": "shorter context"
+                }
+            }));
             continue;
         }
         if mode == "claude" && v["type"] == "user" {
             let prompt = v["message"]["content"].as_str().unwrap_or_default();
             if prompt.ends_with("record work activity") {
-                emit(
-                    json!({
-                        "type": "stream_event",
-                        "event": {
-                            "type": "content_block_start",
-                            "content_block": {
-                                "type": "thinking",
-                                "thinking": ""
-                            }
+                emit(json!({
+                    "type": "stream_event",
+                    "event": {
+                        "type": "content_block_start",
+                        "content_block": {
+                            "type": "thinking",
+                            "thinking": ""
                         }
-                    }),
-                );
-                emit(
-                    json!({
-                        "type": "stream_event",
-                        "event": {
-                            "type": "content_block_delta",
-                            "delta": {
-                                "type": "thinking_delta",
-                                "thinking": "Check the source."
-                            }
+                    }
+                }));
+                emit(json!({
+                    "type": "stream_event",
+                    "event": {
+                        "type": "content_block_delta",
+                        "delta": {
+                            "type": "thinking_delta",
+                            "thinking": "Check the source."
                         }
-                    }),
-                );
+                    }
+                }));
                 emit(json!({"type":"stream_event","event":{"type":"content_block_stop"}}));
                 emit(json!({"type":"assistant","message":{"content":[
                     {"type":"tool_use","id":"read","name":"Read","input":{"file_path":"notes.md"}},
@@ -226,11 +224,18 @@ pub(super) fn peer(mode: &str) {
                 emit(json!({"type":"result","subtype":"success","is_error":false,
                     "result":"The prompt returned","session_id":"background-claude"}));
                 background_fixture_gate("finish-background");
-                emit(json!({"type":"system","subtype":"task_notification","session_id":"background-claude",
-                    "task_id":"fixture-shell","status":"completed"}));
+                emit(
+                    json!({"type":"system","subtype":"task_notification","session_id":"background-claude",
+                    "task_id":"fixture-shell","status":"completed"}),
+                );
                 return;
             }
-            if let Some(expected) = prompt.rsplit("\n\n").next().unwrap_or(prompt).strip_prefix("expect-mode ") {
+            if let Some(expected) = prompt
+                .rsplit("\n\n")
+                .next()
+                .unwrap_or(prompt)
+                .strip_prefix("expect-mode ")
+            {
                 assert_eq!(claude_mode, expected);
             }
             if prompt.contains("expect-mode ") {
@@ -275,28 +280,26 @@ pub(super) fn peer(mode: &str) {
                 .unwrap()
                 .ends_with("interactive")
             {
-                let answer = human(
-                    json!({
-                        "type": "control_request",
-                        "request_id": "claude-q",
-                        "request": {
-                            "subtype": "can_use_tool",
-                            "tool_name": "AskUserQuestion",
-                            "input": {
-                                "questions": [
-                                    {
-                                        "question": "Which format?",
-                                        "options": [
-                                            {
-                                                "label": "Text"
-                                            }
-                                        ]
-                                    }
-                                ]
-                            }
+                let answer = human(json!({
+                    "type": "control_request",
+                    "request_id": "claude-q",
+                    "request": {
+                        "subtype": "can_use_tool",
+                        "tool_name": "AskUserQuestion",
+                        "input": {
+                            "questions": [
+                                {
+                                    "question": "Which format?",
+                                    "options": [
+                                        {
+                                            "label": "Text"
+                                        }
+                                    ]
+                                }
+                            ]
                         }
-                    }),
-                );
+                    }
+                }));
                 assert_eq!(answer["response"]["response"]["behavior"], "allow");
                 assert_eq!(
                     answer["response"]["response"]["updatedInput"]["answers"]["Which format?"],
@@ -305,56 +308,50 @@ pub(super) fn peer(mode: &str) {
                 emit(
                     json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"action","name":"Read"}]}}),
                 );
-                emit(
-                    json!({
-                        "type": "user",
-                        "message": {
-                            "content": [
-                                {
-                                    "type": "tool_result",
-                                    "tool_use_id": "action",
-                                    "content": "sample"
-                                }
-                            ]
-                        }
-                    }),
-                );
+                emit(json!({
+                    "type": "user",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": "action",
+                                "content": "sample"
+                            }
+                        ]
+                    }
+                }));
             }
             emit(json!({"type":"system","subtype":"init","session_id":"claude-session"}));
-            emit(
-                json!({
-                    "type": "stream_event",
-                    "event": {
-                        "type": "content_block_delta",
-                        "delta": {
-                            "type": "text_delta",
-                            "text": "Hel"
-                        }
+            emit(json!({
+                "type": "stream_event",
+                "event": {
+                    "type": "content_block_delta",
+                    "delta": {
+                        "type": "text_delta",
+                        "text": "Hel"
                     }
-                }),
-            );
-            emit(
-                json!({
-                    "type": "result",
-                    "subtype": "success",
-                    "is_error": false,
-                    "result": "Hello",
-                    "session_id": "claude-session",
-                    "usage": {
-                        "input_tokens": 3,
-                        "cache_read_input_tokens": 2,
-                        "cache_creation_input_tokens": 4,
-                        "output_tokens": 6
-                    },
-                    "modelUsage": {
-                        "fixture": {
-                            "costUSD": 0.25,
-                            "inputTokens": 9,
-                            "outputTokens": 6
-                        }
+                }
+            }));
+            emit(json!({
+                "type": "result",
+                "subtype": "success",
+                "is_error": false,
+                "result": "Hello",
+                "session_id": "claude-session",
+                "usage": {
+                    "input_tokens": 3,
+                    "cache_read_input_tokens": 2,
+                    "cache_creation_input_tokens": 4,
+                    "output_tokens": 6
+                },
+                "modelUsage": {
+                    "fixture": {
+                        "costUSD": 0.25,
+                        "inputTokens": 9,
+                        "outputTokens": 6
                     }
-                }),
-            );
+                }
+            }));
             return;
         }
         if mode == "pi" && v["type"] == "steer" {
@@ -362,23 +359,21 @@ pub(super) fn peer(mode: &str) {
             emit(
                 json!({"type":"response","id":id,"command":"steer","success":true,"data":{"disposition":"queued"}}),
             );
-            emit(
-                json!({
-                    "type": "agent_end",
-                    "messages": [
-                        {
-                            "role": "assistant",
-                            "stopReason": "stop",
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": "followed the steer"
-                                }
-                            ]
-                        }
-                    ]
-                }),
-            );
+            emit(json!({
+                "type": "agent_end",
+                "messages": [
+                    {
+                        "role": "assistant",
+                        "stopReason": "stop",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "followed the steer"
+                            }
+                        ]
+                    }
+                ]
+            }));
             emit(json!({"type":"agent_settled"}));
             return;
         }
@@ -422,17 +417,15 @@ pub(super) fn peer(mode: &str) {
                 .as_str()
                 .is_some_and(|s| s.ends_with("wait to steer"))
             {
-                emit(
-                    json!({
-                        "type": "response",
-                        "command": "prompt",
-                        "id": "start",
-                        "success": true,
-                        "data": {
-                            "disposition": "started"
-                        }
-                    }),
-                );
+                emit(json!({
+                    "type": "response",
+                    "command": "prompt",
+                    "id": "start",
+                    "success": true,
+                    "data": {
+                        "disposition": "started"
+                    }
+                }));
                 continue;
             }
 
@@ -450,46 +443,42 @@ pub(super) fn peer(mode: &str) {
             }
             emit(json!({"type":"response","id":"start","success":true}));
             for _ in 0..2 {
-                emit(
-                    json!({
-                        "type": "message_end",
-                        "message": {
-                            "role": "assistant",
-                            "model": "small",
-                            "provider": "fixture",
-                            "usage": {
-                                "input": 3,
-                                "cacheRead": 2,
-                                "cacheWrite": 4,
-                                "output": 6,
-                                "cost": {
-                                    "total": 0.125
-                                }
+                emit(json!({
+                    "type": "message_end",
+                    "message": {
+                        "role": "assistant",
+                        "model": "small",
+                        "provider": "fixture",
+                        "usage": {
+                            "input": 3,
+                            "cacheRead": 2,
+                            "cacheWrite": 4,
+                            "output": 6,
+                            "cost": {
+                                "total": 0.125
                             }
                         }
-                    }),
-                );
+                    }
+                }));
             }
             emit(
                 json!({"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Hel"}}),
             );
-            emit(
-                json!({
-                    "type": "agent_end",
-                    "messages": [
-                        {
-                            "role": "assistant",
-                            "stopReason": "stop",
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": "Hello"
-                                }
-                            ]
-                        }
-                    ]
-                }),
-            );
+            emit(json!({
+                "type": "agent_end",
+                "messages": [
+                    {
+                        "role": "assistant",
+                        "stopReason": "stop",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "Hello"
+                            }
+                        ]
+                    }
+                ]
+            }));
             emit(json!({"type":"agent_settled"}));
             return;
         }
@@ -595,11 +584,17 @@ pub(super) fn peer(mode: &str) {
                 );
             }
             Some("turn/start") => {
-                assert!(experimental, "granular policy requires a negotiated capability");
-                assert_eq!(params["approvalPolicy"], json!({"granular":{
-                    "mcp_elicitations":true,"request_permissions":false,"rules":false,
-                    "sandbox_approval":false,"skill_approval":false
-                }}));
+                assert!(
+                    experimental,
+                    "granular policy requires a negotiated capability"
+                );
+                assert_eq!(
+                    params["approvalPolicy"],
+                    json!({"granular":{
+                        "mcp_elicitations":true,"request_permissions":false,"rules":false,
+                        "sandbox_approval":false,"skill_approval":false
+                    }})
+                );
                 assert_eq!(params["sandboxPolicy"], json!({"type":"dangerFullAccess"}));
                 assert_eq!(params["approvalsReviewer"], "user");
                 let turn = Uuid::new_v4().to_string();
@@ -686,10 +681,9 @@ pub(super) fn peer(mode: &str) {
                         assert_eq!(checkpoint["skippedFileCount"], persisted.skipped_file_count);
                         assert!(!input.contains(expected["unrelated"].as_str().unwrap()));
                         if prompt == "inspect Worker context" {
-                            let fixture: Value = serde_json::from_str(include_str!(
-                                "linux-0.4.1-turn-context.json"
-                            ))
-                            .unwrap();
+                            let fixture: Value =
+                                serde_json::from_str(include_str!("linux-0.4.1-turn-context.json"))
+                                    .unwrap();
                             let golden = fixture["outputs"]["worker"].as_str().unwrap();
                             let seed = &fixture["seed"];
                             let current = input.strip_suffix("\n\ninspect Worker context").unwrap();
@@ -781,7 +775,14 @@ pub(super) fn peer(mode: &str) {
                     assert!(input.contains("Hello"));
                 }
                 if matches!(prompt, "verify effort" | "verify chat effort") {
-                    assert_eq!(params["effort"], if prompt == "verify chat effort" { "low" } else { "high" });
+                    assert_eq!(
+                        params["effort"],
+                        if prompt == "verify chat effort" {
+                            "low"
+                        } else {
+                            "high"
+                        }
+                    );
                     assert!(env::var_os("AMPLEFILE_CLI_STATE_DIR").is_some());
                 }
                 fs::OpenOptions::new()
@@ -805,12 +806,16 @@ pub(super) fn peer(mode: &str) {
                         "message":"Allow this action?","requestedSchema":{"type":"object","properties":{
                            "choice":{"type":"string","enum":["always", "allow_once"]},"persist":{"type":"boolean"}
                         },"required":["choice","persist"]}});
-                    let answer=human(json!({"id":3001,"method":"mcpServer/elicitation/request","params":payload}));
+                    let answer = human(
+                        json!({"id":3001,"method":"mcpServer/elicitation/request","params":payload}),
+                    );
                     assert_eq!(answer["result"], json!({"action":"decline"}));
-                    let answer=human(json!({"id":3002,"method":"mcpServer/elicitation/request","params":{
-                        "mode":"url","threadId":session,"turnId":turn,"serverName":"Fixture service","message":"sign in",
-                        "url":"https://example.invalid","elicitationId":"sign-in"
-                    }}));
+                    let answer = human(
+                        json!({"id":3002,"method":"mcpServer/elicitation/request","params":{
+                            "mode":"url","threadId":session,"turnId":turn,"serverName":"Fixture service","message":"sign in",
+                            "url":"https://example.invalid","elicitationId":"sign-in"
+                        }}),
+                    );
                     assert_eq!(answer["result"], json!({"action":"decline"}));
                     for method in [
                         "item/commandExecution/requestApproval",
@@ -823,36 +828,49 @@ pub(super) fn peer(mode: &str) {
                     }
                 }
                 if prompt == "inspect child protocol" {
-                    for (parent, child) in [("foreign", "unrelated"), (session.as_str(), "reader"), ("reader", "reviewer")] {
-                        note("thread/started", json!({
-                            "thread": {
-                                "id": child,
-                                "source": {
-                                    "subAgent": {
-                                        "thread_spawn": {
-                                            "parent_thread_id": parent,
-                                            "agent_nickname": child
+                    for (parent, child) in [
+                        ("foreign", "unrelated"),
+                        (session.as_str(), "reader"),
+                        ("reader", "reviewer"),
+                    ] {
+                        note(
+                            "thread/started",
+                            json!({
+                                "thread": {
+                                    "id": child,
+                                    "source": {
+                                        "subAgent": {
+                                            "thread_spawn": {
+                                                "parent_thread_id": parent,
+                                                "agent_nickname": child
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        }));
-                        note("item/completed", json!({
-                            "threadId": parent,
-                            "turnId": turn,
-                            "item": {
-                                "type": "collabAgentToolCall",
-                                "id": format!("spawn-{child}"),
-                                "tool": "spawnAgent",
-                                "senderThreadId": parent,
-                                "receiverThreadIds": [child],
-                                "prompt": "Check tax",
-                                "model": "fixture",
-                                "agentsStates": {child:{"status":"running"}}
-                            }
-                        }));
+                            }),
+                        );
+                        note(
+                            "item/completed",
+                            json!({
+                                "threadId": parent,
+                                "turnId": turn,
+                                "item": {
+                                    "type": "collabAgentToolCall",
+                                    "id": format!("spawn-{child}"),
+                                    "tool": "spawnAgent",
+                                    "senderThreadId": parent,
+                                    "receiverThreadIds": [child],
+                                    "prompt": "Check tax",
+                                    "model": "fixture",
+                                    "agentsStates": {child:{"status":"running"}}
+                                }
+                            }),
+                        );
                     }
-                    note("turn/started", json!({"threadId":"reviewer","turn":{"id":"child-turn"}}));
+                    note(
+                        "turn/started",
+                        json!({"threadId":"reviewer","turn":{"id":"child-turn"}}),
+                    );
                     let answer = human(json!({
                         "jsonrpc": "2.0",
                         "id": 701,
@@ -876,38 +894,50 @@ pub(super) fn peer(mode: &str) {
                             "isBlocking": true
                         }
                     }));
-                    assert_eq!(answer["result"]["answers"]["format"]["answers"], json!(["Text"]));
-                    note("item/completed", json!({
-                        "threadId": "reviewer",
-                        "turnId": "child-turn",
-                        "item": {
-                            "type": "agentMessage",
-                            "id": "child-reply",
-                            "text": "Child-only result"
-                        }
-                    }));
-                    note("turn/completed", json!({
-                        "threadId": "reviewer",
-                        "turn": {
-                            "id": "child-turn",
-                            "status": "completed"
-                        }
-                    }));
-                    note("item/completed", json!({
-                        "threadId": session,
-                        "turnId": turn,
-                        "item": {
-                            "type": "collabAgentToolCall",
-                            "tool": "wait",
-                            "senderThreadId": session,
-                            "agentsStates": {
-                                "reader": {
-                                    "status": "completed",
-                                    "message": "Reader done"
+                    assert_eq!(
+                        answer["result"]["answers"]["format"]["answers"],
+                        json!(["Text"])
+                    );
+                    note(
+                        "item/completed",
+                        json!({
+                            "threadId": "reviewer",
+                            "turnId": "child-turn",
+                            "item": {
+                                "type": "agentMessage",
+                                "id": "child-reply",
+                                "text": "Child-only result"
+                            }
+                        }),
+                    );
+                    note(
+                        "turn/completed",
+                        json!({
+                            "threadId": "reviewer",
+                            "turn": {
+                                "id": "child-turn",
+                                "status": "completed"
+                            }
+                        }),
+                    );
+                    note(
+                        "item/completed",
+                        json!({
+                            "threadId": session,
+                            "turnId": turn,
+                            "item": {
+                                "type": "collabAgentToolCall",
+                                "tool": "wait",
+                                "senderThreadId": session,
+                                "agentsStates": {
+                                    "reader": {
+                                        "status": "completed",
+                                        "message": "Reader done"
+                                    }
                                 }
                             }
-                        }
-                    }));
+                        }),
+                    );
                 }
                 if input.contains("generate-fixture-picture-error") {
                     note(
@@ -960,31 +990,29 @@ pub(super) fn peer(mode: &str) {
                     );
                 }
                 if prompt == "interactive" {
-                    let a = human(
-                        json!({
-                            "jsonrpc": "2.0",
-                            "id": 999,
-                            "method": "item/tool/requestUserInput",
-                            "params": {
-                                "threadId": session,
-                                "turnId": turn,
-                                "itemId": "q",
-                                "questions": [
-                                    {
-                                        "id": "format",
-                                        "question": "Which format?",
-                                        "options": [
-                                            {
-                                                "label": "Text"
-                                            }
-                                        ],
-                                        "isOther": false
-                                    }
-                                ],
-                                "isBlocking": true
-                            }
-                        }),
-                    );
+                    let a = human(json!({
+                        "jsonrpc": "2.0",
+                        "id": 999,
+                        "method": "item/tool/requestUserInput",
+                        "params": {
+                            "threadId": session,
+                            "turnId": turn,
+                            "itemId": "q",
+                            "questions": [
+                                {
+                                    "id": "format",
+                                    "question": "Which format?",
+                                    "options": [
+                                        {
+                                            "label": "Text"
+                                        }
+                                    ],
+                                    "isOther": false
+                                }
+                            ],
+                            "isBlocking": true
+                        }
+                    }));
                     assert_eq!(a["result"]["answers"]["format"]["answers"], json!(["Text"]));
                     note(
                         "item/started",
@@ -1170,15 +1198,27 @@ pub(super) fn peer(mode: &str) {
                     continue;
                 }
                 if text.ends_with("verify native background wait") {
-                    let update = |detail| note("session/update", json!({"sessionId":session,"update":detail}));
-                    update(json!({"sessionUpdate":"tool_call","toolCallId":"fixture-shell",
-                        "kind":"execute","title":"Test Suite","status":"in_progress"}));
-                    update(json!({"sessionUpdate":"tool_call","toolCallId":"fixture-daemon",
-                        "kind":"execute","rawInput":{"IsDaemon":true},"status":"in_progress"}));
+                    let update = |detail| {
+                        note(
+                            "session/update",
+                            json!({"sessionId":session,"update":detail}),
+                        )
+                    };
+                    update(
+                        json!({"sessionUpdate":"tool_call","toolCallId":"fixture-shell",
+                        "kind":"execute","title":"Test Suite","status":"in_progress"}),
+                    );
+                    update(
+                        json!({"sessionUpdate":"tool_call","toolCallId":"fixture-daemon",
+                        "kind":"execute","rawInput":{"IsDaemon":true},"status":"in_progress"}),
+                    );
                     update(json!({"sessionUpdate":"agent_message_chunk",
                         "content":{"type":"text","text":"Background work started"}}));
                     background_fixture_gate("return-from-prompt");
-                    response(id, json!({"stopReason":"end_turn","usage":{"inputTokens":5}}));
+                    response(
+                        id,
+                        json!({"stopReason":"end_turn","usage":{"inputTokens":5}}),
+                    );
                     update(json!({"sessionUpdate":"agent_message_chunk",
                         "content":{"type":"text","text":"\nThe prompt returned"}}));
                     background_fixture_gate("finish-background");
@@ -1209,33 +1249,39 @@ pub(super) fn peer(mode: &str) {
                 }
                 if text.ends_with("inspect child protocol") {
                     for (id, mcp) in [("native-worker", false), ("unrelated", true)] {
-                        note("session/update",json!({
+                        note(
+                            "session/update",
+                            json!({
+                                "sessionId": session,
+                                "update": {
+                                    "sessionUpdate": "tool_call",
+                                    "toolCallId": id,
+                                    "kind": "other",
+                                    "title": "invoke_subagent",
+                                    "status": "in_progress",
+                                    "rawInput": {
+                                        "Role": "Reviewer",
+                                        "Prompt": "Check tax"
+                                    },
+                                    "_meta": {
+                                        "is_mcp_tool_call": mcp
+                                    }
+                                }
+                            }),
+                        );
+                    }
+                    note(
+                        "session/update",
+                        json!({
                             "sessionId": session,
                             "update": {
-                                "sessionUpdate": "tool_call",
-                                "toolCallId": id,
-                                "kind": "other",
-                                "title": "invoke_subagent",
-                                "status": "in_progress",
-                                "rawInput": {
-                                    "Role": "Reviewer",
-                                    "Prompt": "Check tax"
-                                },
-                                "_meta": {
-                                    "is_mcp_tool_call": mcp
-                                }
+                                "sessionUpdate": "tool_call_update",
+                                "toolCallId": "native-worker",
+                                "status": "completed",
+                                "rawOutput": "Child-only result"
                             }
-                        }));
-                    }
-                    note("session/update",json!({
-                        "sessionId": session,
-                        "update": {
-                            "sessionUpdate": "tool_call_update",
-                            "toolCallId": "native-worker",
-                            "status": "completed",
-                            "rawOutput": "Child-only result"
-                        }
-                    }));
+                        }),
+                    );
                 }
                 if text.ends_with("wait to steer") {
                     held_turn = id.to_string();

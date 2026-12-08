@@ -114,7 +114,11 @@ impl Worktrees {
         Ok(r["connectedFolderId"].as_str().map(str::to_owned))
     }
     fn check_copy(&self, v: &Value, source: &ConnectedFolder) -> io::Result<PathBuf> {
-        let copy = PathBuf::from(v["path"].as_str().ok_or_else(|| invalid("Missing working copy path."))?);
+        let copy = PathBuf::from(
+            v["path"]
+                .as_str()
+                .ok_or_else(|| invalid("Missing working copy path."))?,
+        );
         let root = PathBuf::from(git(&copy, &["rev-parse", "--show-toplevel"])?).canonicalize()?;
         let common = |p: &Path| {
             p.join(git(p, &["rev-parse", "--git-common-dir"])?)
@@ -154,11 +158,9 @@ impl Worktrees {
             return Err(invalid("The source Connected Folder registration changed."));
         }
         if action == WorktreeAction::List {
-            return Ok(
-                json!({
-                    "worktrees": self.records()?.into_values().filter(|v|v["sourceConnectedFolderId"]==owner).collect::<Vec<_>>()
-                }),
-            );
+            return Ok(json!({
+                "worktrees": self.records()?.into_values().filter(|v|v["sourceConnectedFolderId"]==owner).collect::<Vec<_>>()
+            }));
         }
         if action == WorktreeAction::Create {
             let top = PathBuf::from(git(&source.root, &["rev-parse", "--show-toplevel"])?)
@@ -217,7 +219,8 @@ impl Worktrees {
                         "--detach",
                         "--no-checkout",
                         "--",
-                        path.to_str().ok_or_else(|| invalid("The working copy path must be UTF-8."))?,
+                        path.to_str()
+                            .ok_or_else(|| invalid("The working copy path must be UTF-8."))?,
                         &commit,
                     ],
                 )?;

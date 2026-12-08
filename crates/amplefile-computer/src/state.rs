@@ -244,8 +244,13 @@ pub fn fresh_state_id() -> io::Result<String> {
     if GENERATION.get().is_none() {
         let _ = GENERATION.set(fresh_generation()?);
     }
-    let generation = GENERATION.get().expect("Once set, the process generation cannot be cleared");
-    Ok(format!("w-{generation}-{}", NEXT.fetch_add(1, Ordering::Relaxed)))
+    let generation = GENERATION
+        .get()
+        .expect("Once set, the process generation cannot be cleared");
+    Ok(format!(
+        "w-{generation}-{}",
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ))
 }
 
 #[cfg(test)]

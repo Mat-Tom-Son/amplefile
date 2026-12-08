@@ -93,7 +93,11 @@ fn main() -> Result<()> {
     let helper = resources.join("computer-helper/AmpleFile Computer.app");
     let inside = helper.join("Contents");
     let bridge = inside.join("MacOS/bridge");
-    fs::create_dir_all(bridge.parent().ok_or_else(|| io::Error::other("Missing macOS bridge folder."))?)?;
+    fs::create_dir_all(
+        bridge
+            .parent()
+            .ok_or_else(|| io::Error::other("Missing macOS bridge folder."))?,
+    )?;
     let source = package.join("amplefile-computer-mac");
     arm64(&source)?;
     fs::rename(source, &bridge)?;

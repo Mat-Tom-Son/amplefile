@@ -1093,22 +1093,20 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         }
         run_new_transfer(state, &lease, store, &entries, initial, Some(copy))?
     };
-    Ok(
-        json!({
-            "kind": "connected-folder",
-            "entryId": id,
-            "connectedFolder": {
-                "id": f.id,
-                "name": f.name,
-                "connectedFolderRoot": path
-            },
-            "connectedFolderRoot": path,
-            "renamed": path!=original,
-            "partlyRemoved": restored.retained.as_ref().is_some_and(|r| r.partly_removed),
-            "retainedOriginal": restored.retained.as_ref().map(|r| &r.path),
-            "note": restored.retained.as_ref().map(|r| &r.note)
-        }),
-    )
+    Ok(json!({
+        "kind": "connected-folder",
+        "entryId": id,
+        "connectedFolder": {
+            "id": f.id,
+            "name": f.name,
+            "connectedFolderRoot": path
+        },
+        "connectedFolderRoot": path,
+        "renamed": path!=original,
+        "partlyRemoved": restored.retained.as_ref().is_some_and(|r| r.partly_removed),
+        "retainedOriginal": restored.retained.as_ref().map(|r| &r.path),
+        "note": restored.retained.as_ref().map(|r| &r.note)
+    }))
 }
 
 #[cfg(all(test, target_os = "linux"))]

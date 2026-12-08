@@ -296,7 +296,10 @@ impl Registry {
             name: portable
                 .as_ref()
                 .map(|p| p.name.clone())
-                .or_else(|| root.file_name().map(|name| name.to_string_lossy().into_owned()))
+                .or_else(|| {
+                    root.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                })
                 .ok_or_else(|| invalid("The Connected Folder needs a name."))?,
             root,
             location: FolderLocation {
@@ -322,7 +325,12 @@ impl Registry {
         if let Some(row) = rows.iter_mut().find(|f| f["id"] == folder.id) {
             row.as_object_mut()
                 .ok_or_else(|| invalid("Invalid Connected Folder registration."))?
-                .extend(record.as_object().ok_or_else(|| invalid("Invalid Connected Folder record."))?.clone());
+                .extend(
+                    record
+                        .as_object()
+                        .ok_or_else(|| invalid("Invalid Connected Folder record."))?
+                        .clone(),
+                );
         } else {
             rows.push(record);
         }

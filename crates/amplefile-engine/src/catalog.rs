@@ -85,10 +85,15 @@ fn pi_reasoning(model: &Value, active: &Value) -> Option<Reasoning> {
             }
         }
     }
-    let active_level = (active["model"]["id"] == model["id"] && active["model"]["provider"] == model["provider"])
-        .then(|| active["thinkingLevel"].as_str()).flatten();
-    let initial = active_level.or_else(||model["defaultThinkingLevel"].as_str()).filter(|s| levels.iter().any(|l| l == s))
-        .or_else(|| levels.first().map(String::as_str)).map(str::to_owned);
+    let active_level = (active["model"]["id"] == model["id"]
+        && active["model"]["provider"] == model["provider"])
+        .then(|| active["thinkingLevel"].as_str())
+        .flatten();
+    let initial = active_level
+        .or_else(|| model["defaultThinkingLevel"].as_str())
+        .filter(|s| levels.iter().any(|l| l == s))
+        .or_else(|| levels.first().map(String::as_str))
+        .map(str::to_owned);
     reasoning("thinking", levels, initial.as_deref())
 }
 fn texts<'a>(list: &'a Value, key: &str) -> Vec<&'a str> {
@@ -117,14 +122,16 @@ impl Engine {
             let workers = Harness::ALL.map(|h| (h, scope.spawn(move || self.harness_models(h))));
             workers
                 .into_iter()
-                .map(|(harness, worker)| worker.join().unwrap_or_else(|_| HarnessModels {
-                    status: HarnessStatus {
-                        harness,
-                        readiness: HarnessReadiness::Unavailable,
-                        detail: Some("Model discovery exited unexpectedly.".into()),
-                    },
-                    models: Vec::new(),
-                }))
+                .map(|(harness, worker)| {
+                    worker.join().unwrap_or_else(|_| HarnessModels {
+                        status: HarnessStatus {
+                            harness,
+                            readiness: HarnessReadiness::Unavailable,
+                            detail: Some("Model discovery exited unexpectedly.".into()),
+                        },
+                        models: Vec::new(),
+                    })
+                })
                 .collect::<Vec<_>>()
         });
         *cache = Some((Instant::now(), list.clone()));
@@ -345,7 +352,7 @@ fn discover(
                         .as_array()
                         .map(|list| list.iter().any(|v| v == "image"));
                     entry.reasoning = pi_reasoning(m, &active);
-                    entry.context_window = m["contextWindow"].as_u64().filter(|n|*n>0);
+                    entry.context_window = m["contextWindow"].as_u64().filter(|n| *n > 0);
                     models.push(entry);
                 }
                 break;

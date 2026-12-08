@@ -216,17 +216,15 @@ pub(super) fn read(
         };
         (lines, start, end, cut)
     };
-    Ok(
-        json!({
-            "content": lines.join("\n"),
-            "fromLine": start,
-            "toLine": end,
-            "totalLines": total,
-            "totalBytes": counters["bytes"],
-            "droppedLines": first-1,
-            "droppedBytes": counters["droppedBytes"],
-            "truncated": cut||start>first||end<total,
-            "nextOffset": if end==0{total+1}else{end+1}
-        }),
-    )
+    Ok(json!({
+        "content": lines.join("\n"),
+        "fromLine": start,
+        "toLine": end,
+        "totalLines": total,
+        "totalBytes": counters["bytes"],
+        "droppedLines": first-1,
+        "droppedBytes": counters["droppedBytes"],
+        "truncated": cut||start>first||end<total,
+        "nextOffset": if end==0{total+1}else{end+1}
+    }))
 }

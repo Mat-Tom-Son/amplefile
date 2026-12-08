@@ -38,7 +38,9 @@ impl Pages {
         self.entries.push_back((key, text[..retained].to_string()));
         self.bytes += retained;
         while self.bytes > TOTAL_MAX {
-            let Some((_, oldest)) = self.entries.pop_front() else { break };
+            let Some((_, oldest)) = self.entries.pop_front() else {
+                break;
+            };
             self.bytes -= oldest.len();
         }
         parts.retain(|v| v["type"] != "text");

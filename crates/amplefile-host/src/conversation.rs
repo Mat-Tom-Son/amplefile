@@ -304,16 +304,14 @@ fn question_ref(q: &Value) -> Value {
 }
 fn waiting_ref(questions: &[&Value]) -> Option<Value> {
     let q = questions.iter().min_by_key(|q| q["askedAt"].as_str())?;
-    Some(
-        json!({
-            "questionId": q["questionId"],
-            "requestId": q["requestId"],
-            "respondent": q["respondent"],
-            "question": q["text"],
-            "askedAt": q["askedAt"],
-            "expiresAt": q["expiresAt"]
-        }),
-    )
+    Some(json!({
+        "questionId": q["questionId"],
+        "requestId": q["requestId"],
+        "respondent": q["respondent"],
+        "question": q["text"],
+        "askedAt": q["askedAt"],
+        "expiresAt": q["expiresAt"]
+    }))
 }
 fn question_pending(q: &Value) -> bool {
     (q["state"] == "open"
@@ -409,21 +407,19 @@ impl Server {
         let row = match self.engine.recorded_turn(task, scope) {
             Ok(row) => row,
             Err(e) if e.kind() == io::ErrorKind::NotFound && !result => {
-                return Ok(
-                    json!({
-                        "task": {
-                            "taskId": task,
-                            "state": "unknown",
-                            "conversationId": null,
-                            "messageId": null,
-                            "error": null,
-                            "endedAt": null
-                        },
-                        "request": null,
-                        "waiting": null,
-                        "waitState": "settled"
-                    }),
-                );
+                return Ok(json!({
+                    "task": {
+                        "taskId": task,
+                        "state": "unknown",
+                        "conversationId": null,
+                        "messageId": null,
+                        "error": null,
+                        "endedAt": null
+                    },
+                    "request": null,
+                    "waiting": null,
+                    "waitState": "settled"
+                }));
             }
             Err(e) => return Err(e),
         };
@@ -461,19 +457,17 @@ impl Server {
             let envelope = detail
                 .as_ref()
                 .map(|d| completed_envelope(d, task, &reply.content));
-            return Ok(
-                json!({
-                    "conversationId": row["conversationId"],
-                    "task": {
-                        "taskId": task,
-                        "state": row["state"],
-                        "endedAt": row["endedAt"]
-                    },
-                    "message": message(&reply),
-                    "request": request,
-                    "result": envelope
-                }),
-            );
+            return Ok(json!({
+                "conversationId": row["conversationId"],
+                "task": {
+                    "taskId": task,
+                    "state": row["state"],
+                    "endedAt": row["endedAt"]
+                },
+                "message": message(&reply),
+                "request": request,
+                "result": envelope
+            }));
         }
         Ok(
             json!({"task":{"taskId":task,"state":row["state"],"conversationId":row["conversationId"],"messageId":row["messageId"],"error":row["error"],"endedAt":row["endedAt"]},
@@ -999,16 +993,23 @@ impl Server {
             v[field] = record[field].clone();
         }
         v["openQuestions"] = open_questions(&detail).into();
-        v["turns"] = Value::Array(record["turns"].as_array().into_iter().flatten().map(|turn|
-            json!({
-                "taskId": turn["taskId"],
-                "role": turn["role"],
-                "state": turn["state"],
-                "acceptedAt": turn["acceptedAt"],
-                "settledAt": turn["settledAt"],
-                "error": turn["error"]
-            })
-        ).collect());
+        v["turns"] = Value::Array(
+            record["turns"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|turn| {
+                    json!({
+                        "taskId": turn["taskId"],
+                        "role": turn["role"],
+                        "state": turn["state"],
+                        "acceptedAt": turn["acceptedAt"],
+                        "settledAt": turn["settledAt"],
+                        "error": turn["error"]
+                    })
+                })
+                .collect(),
+        );
         v["jobs"] = record.get("jobs").cloned().unwrap_or_else(|| json!([]));
         v["questions"] = detail["questions"].clone();
         v["resultRecords"] = detail["results"].clone();
@@ -1038,29 +1039,39 @@ fn attachment_dispositions(attachments: &Value, actions: &Value) -> Value {
         action["command"] == "connected-folders.register"
             && &action["connectedFolderRoot"] == target
     };
-    attachments.as_array().into_iter().flatten().map(|attachment| {
-        if attachment["kind"] != "url" && let Some(target) = attachment.get("target") {
-            if let Some(placed) = actions.iter().find(|action| matches_source(action, target)) {
-                return json!({
-                    "attachment": attachment,
-                    "status": "placed",
-                    "connectedFolderId": placed["connectedFolderId"],
-                    "connectedFolderName": placed["connectedFolderName"],
-                    "copied": placed.get("copied").cloned().unwrap_or_else(|| json!([])),
-                    "checkpointId": placed["checkpointId"]
-                });
+    attachments
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|attachment| {
+            if attachment["kind"] != "url"
+                && let Some(target) = attachment.get("target")
+            {
+                if let Some(placed) = actions.iter().find(|action| matches_source(action, target)) {
+                    return json!({
+                        "attachment": attachment,
+                        "status": "placed",
+                        "connectedFolderId": placed["connectedFolderId"],
+                        "connectedFolderName": placed["connectedFolderName"],
+                        "copied": placed.get("copied").cloned().unwrap_or_else(|| json!([])),
+                        "checkpointId": placed["checkpointId"]
+                    });
+                }
+                if let Some(registered) =
+                    actions.iter().find(|action| matches_folder(action, target))
+                {
+                    return json!({
+                        "attachment": attachment,
+                        "status": "registered",
+                        "connectedFolderId": registered["connectedFolderId"],
+                        "connectedFolderName": registered["connectedFolderName"]
+                    });
+                }
             }
-            if let Some(registered) = actions.iter().find(|action| matches_folder(action, target)) {
-                return json!({
-                    "attachment": attachment,
-                    "status": "registered",
-                    "connectedFolderId": registered["connectedFolderId"],
-                    "connectedFolderName": registered["connectedFolderName"]
-                });
-            }
-        }
-        json!({"attachment":attachment,"status":"unrecorded"})
-    }).collect::<Vec<_>>().into()
+            json!({"attachment":attachment,"status":"unrecorded"})
+        })
+        .collect::<Vec<_>>()
+        .into()
 }
 fn placement_rows(attachments: &Value, actions: &Value) -> Vec<amplefile_engine::WorkPlacement> {
     use amplefile_engine::WorkPlacement;

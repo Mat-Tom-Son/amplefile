@@ -1,6 +1,6 @@
 //! The released retention window is 30 days. A family waits for its last
 //! member and background job. Pending purges only resume their original IDs.
-use crate::{Engine, invalid, stamp, lock, now, store};
+use crate::{Engine, invalid, lock, now, stamp, store};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -23,7 +23,9 @@ pub(super) fn discard(path: &Path, ids: &BTreeSet<String>, key: &str) -> io::Res
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let parent = path.parent().ok_or_else(|| invalid("Missing journal folder."))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| invalid("Missing journal folder."))?;
     let mut output = tempfile::NamedTempFile::new_in(parent)?;
     for line in BufReader::new(input).split(b'\n') {
         let line = line?;

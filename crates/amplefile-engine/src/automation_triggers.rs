@@ -143,7 +143,11 @@ impl Automations {
                 .and_then(|v| v["requestId"].as_str())
                 .unwrap_or("");
             let bytes = Sha256::digest(format!("{id}\0{}\0{grant}\0{slot}", row["digest"]));
-            Uuid::from_bytes(bytes[..16].try_into().expect("A SHA-256 digest has 32 bytes, and this slices exactly 16"))
+            Uuid::from_bytes(
+                bytes[..16]
+                    .try_into()
+                    .expect("A SHA-256 digest has 32 bytes, and this slices exactly 16"),
+            )
         };
         match field(trigger, "kind")? {
             "manual" => {}

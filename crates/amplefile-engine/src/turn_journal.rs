@@ -1,6 +1,6 @@
 //! The installed desktop's machine-local turn journal remains readable across
 //! an upgrade or rollback. The portable Chat is the complete text authority.
-use crate::{TurnRecord, TurnStatus, stamp, lock};
+use crate::{TurnRecord, TurnStatus, lock, stamp};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -251,7 +251,10 @@ impl Journal {
                 kept <= TERMINAL_LIMIT
             }
         });
-        let parent = self.path.parent().ok_or_else(|| crate::invalid("Missing turn journal folder."))?;
+        let parent = self
+            .path
+            .parent()
+            .ok_or_else(|| crate::invalid("Missing turn journal folder."))?;
         let mut out = tempfile::NamedTempFile::new_in(parent)?;
         for row in rows.iter().rev() {
             serde_json::to_writer(&mut out, row)?;

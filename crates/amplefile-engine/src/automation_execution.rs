@@ -8,13 +8,21 @@ struct ChatCheckpoints {
 }
 
 impl Automations {
-    pub(super) fn execute(&self, ctx: &Value, row: &Value, cancel: &AtomicBool) -> io::Result<bool> {
+    pub(super) fn execute(
+        &self,
+        ctx: &Value,
+        row: &Value,
+        cancel: &AtomicBool,
+    ) -> io::Result<bool> {
         let run = field(ctx, "runId")?;
         let id = field(ctx, "automationId")?;
         let mut created = BTreeMap::new();
         let mut failure: Option<(String, io::Error)> = None;
         let mut partial = false;
-        for step in row["declaration"]["steps"].as_array().ok_or_else(|| invalid("Invalid Automation steps."))? {
+        for step in row["declaration"]["steps"]
+            .as_array()
+            .ok_or_else(|| invalid("Invalid Automation steps."))?
+        {
             let mut hop = json!({
                 "scope": "hop",
                 "outcome": "accepted",

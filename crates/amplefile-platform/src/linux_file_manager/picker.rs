@@ -277,7 +277,11 @@ impl Backend {
             .receive_name_owner_changed_with_args(&[(0, FRONT)])
             .await?;
         if dbus
-            .get_name_owner(FRONT.try_into().expect("FRONT is the static well-known XDG Desktop Portal bus name"))
+            .get_name_owner(
+                FRONT
+                    .try_into()
+                    .expect("FRONT is the static well-known XDG Desktop Portal bus name"),
+            )
             .await?
             .as_str()
             != sender.as_str()

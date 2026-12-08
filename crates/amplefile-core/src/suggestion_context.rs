@@ -200,13 +200,11 @@ pub fn folder_suggestion_context(
         .into_iter()
         .rev()
         .collect();
-    Ok(
-        json!({
-            "folder": name,
-            "items": rows,
-            "recentChats": chats,
-            "role": crate::read_role(&folder.root),
-            "workerInstructions": clipped(&crate::worker_instructions(state,&folder.id)?,700)
-        }),
-    )
+    Ok(json!({
+        "folder": name,
+        "items": rows,
+        "recentChats": chats,
+        "role": crate::read_role(&folder.root),
+        "workerInstructions": clipped(&crate::worker_instructions(state,&folder.id)?,700)
+    }))
 }

@@ -103,7 +103,8 @@ pub(crate) async fn list_roots(
             x11::enrich_roots(&mut roots, &windows);
         }
     }
-    let state_id = fresh_state_id().map_err(|e| capability(format!("Cannot create a Computer Control state: {e}")))?;
+    let state_id = fresh_state_id()
+        .map_err(|e| capability(format!("Cannot create a Computer Control state: {e}")))?;
     let stored = lock(state)?.replace_roots(roots, pid);
     let windows = stored
         .iter()
@@ -536,22 +537,20 @@ fn physical_act(
             ))
         }
     }
-    Ok(
-        json!({
-            "outcome": "unknown",
-            "performed": {
-                "grounding": "coordinates",
-                "delivery": "hid",
-                "mechanism": "xtest",
-                "deltaSource": "snapshot",
-                "windowId": owning_window
-            },
-            "evidence": {
-                "mechanism": "xtest",
-                "windowId": owning_window
-            }
-        }),
-    )
+    Ok(json!({
+        "outcome": "unknown",
+        "performed": {
+            "grounding": "coordinates",
+            "delivery": "hid",
+            "mechanism": "xtest",
+            "deltaSource": "snapshot",
+            "windowId": owning_window
+        },
+        "evidence": {
+            "mechanism": "xtest",
+            "windowId": owning_window
+        }
+    }))
 }
 
 pub(crate) async fn read_text(
@@ -581,15 +580,13 @@ pub(crate) async fn read_text(
     let offset = args["offset"].as_u64().unwrap_or(0).min(i32::MAX as u64) as i32;
     let limit = args["limit"].as_u64().unwrap_or(12288).clamp(1, 12288) as i32;
     let (text, total) = client.text_page(&live.accessible, offset, limit).await?;
-    Ok(
-        json!({
-            "text": text,
-            "offset": offset,
-            "limit": limit,
-            "totalChars": total,
-            "hasMore": offset.saturating_add(limit)<total
-        }),
-    )
+    Ok(json!({
+        "text": text,
+        "offset": offset,
+        "limit": limit,
+        "totalChars": total,
+        "hasMore": offset.saturating_add(limit)<total
+    }))
 }
 
 pub(crate) async fn wait_for(

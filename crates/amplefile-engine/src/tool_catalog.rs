@@ -5,16 +5,18 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
     let strings = json!({"type":"array","items":text});
     let number = |max: u64| json!({"type":"integer","minimum":0,"maximum":max});
     let flag = json!({"type":"boolean"});
-    let tool = |name: &str, description: &str, properties: Value, required: &[&str]| json!({
-        "name": name,
-        "description": description,
-        "inputSchema": {
-            "type": "object",
-            "properties": properties,
-            "required": required,
-            "additionalProperties": false
-        }
-    });
+    let tool = |name: &str, description: &str, properties: Value, required: &[&str]| {
+        json!({
+            "name": name,
+            "description": description,
+            "inputSchema": {
+                "type": "object",
+                "properties": properties,
+                "required": required,
+                "additionalProperties": false
+            }
+        })
+    };
     let mut recall = json!({
         "query":{"type":"string","minLength":1,"maxLength":1000,"description":"What to look for, in words or as a description of the meaning."},
         "kinds":{"type":"array","items":{"type":"string","enum":["files","chats"]},"uniqueItems":true},

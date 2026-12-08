@@ -557,11 +557,22 @@ impl Staged {
         };
         check()?;
         let mut stage = if generated {
-            archive::archive_stage(state, dest.path.parent().ok_or_else(|| invalid("Invalid transfer destination parent."))?, &dest.dir)?
+            archive::archive_stage(
+                state,
+                dest.path
+                    .parent()
+                    .ok_or_else(|| invalid("Invalid transfer destination parent."))?,
+                &dest.dir,
+            )?
         } else {
             Stage::new(&dest.dir)?
         };
-        let path = dest.path.parent().ok_or_else(|| invalid("Invalid transfer destination parent."))?.join(&stage.name).join("item");
+        let path = dest
+            .path
+            .parent()
+            .ok_or_else(|| invalid("Invalid transfer destination parent."))?
+            .join(&stage.name)
+            .join("item");
         let mut journal = if cut && !generated {
             Some(Note::begin(state, &unit, &src, &dest, &stage, receipt)?)
         } else {
@@ -732,7 +743,10 @@ impl Staged {
             answer.replaced.push(record);
             dest.check()?;
         }
-        let folder = dest.path.parent().ok_or_else(|| invalid("Invalid transfer destination parent."))?;
+        let folder = dest
+            .path
+            .parent()
+            .ok_or_else(|| invalid("Invalid transfer destination parent."))?;
         let original = dest.name.to_str().map_err(io::Error::other)?;
         let mut written = None;
         for _ in 0..128 {
@@ -821,7 +835,11 @@ fn plan_transfer(
             });
         planner.item(
             source,
-            &live.destination.join(source.file_name().ok_or_else(|| invalid("Invalid transfer source filename."))?),
+            &live.destination.join(
+                source
+                    .file_name()
+                    .ok_or_else(|| invalid("Invalid transfer source filename."))?,
+            ),
             choice,
             inside,
             own.is_some(),
@@ -947,7 +965,11 @@ fn finish_arrivals(
         let mut affected: BTreeMap<String, (Vec<String>, Vec<Value>)> = BTreeMap::new();
         for item in arrivals {
             let landed = &item.landed;
-            let Some(owner) = reg.context(landed.parent().ok_or_else(|| invalid("Invalid published item parent."))?) else {
+            let Some(owner) = reg.context(
+                landed
+                    .parent()
+                    .ok_or_else(|| invalid("Invalid published item parent."))?,
+            ) else {
                 continue;
             };
             let to = relative(landed.strip_prefix(&owner.root).map_err(io::Error::other)?)?;
@@ -1080,7 +1102,11 @@ fn execute(
                         RenameFlags::NOREPLACE,
                     ) {
                         Ok(()) => {
-                            let path = to.path.parent().ok_or_else(|| invalid("Invalid transfer destination parent."))?.join(available);
+                            let path = to
+                                .path
+                                .parent()
+                                .ok_or_else(|| invalid("Invalid transfer destination parent."))?
+                                .join(available);
                             arrivals.push(Arrival::from_unit(u, &path, true));
                             answer.written.push(path.clone());
                             answer.moves.push(json!({"from":u.source,"to":path}));

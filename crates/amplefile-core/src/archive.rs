@@ -25,10 +25,16 @@ pub struct FileOperationStatus {
 pub struct FileOperation(Arc<Mutex<FileOperationStatus>>);
 impl FileOperation {
     pub fn status(&self) -> FileOperationStatus {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
     pub fn stop(&self) -> bool {
-        let mut s = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut s = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.stage == "finishing" {
             return false;
         }
@@ -36,7 +42,10 @@ impl FileOperation {
         true
     }
     fn update(&self, f: impl FnOnce(&mut FileOperationStatus)) -> io::Result<()> {
-        let mut s = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut s = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.stopping {
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
@@ -106,24 +115,22 @@ impl ArchiveReview {
             .parent()
             .ok_or_else(|| invalid("Choose an archive."))?
             .join(&self.name);
-        Ok(Some(
-            json!({
-                "path": null,
-                "mode": "extract",
-                "written": [],
-                "restorePoints": [],
-                "merged": [],
-                "replaced": [],
-                "skipped": [
-                    {
-                        "path": skipped,
-                        "reason": "chosen"
-                    }
-                ],
-                "cancelled": false,
-                "partial": false
-            }),
-        ))
+        Ok(Some(json!({
+            "path": null,
+            "mode": "extract",
+            "written": [],
+            "restorePoints": [],
+            "merged": [],
+            "replaced": [],
+            "skipped": [
+                {
+                    "path": skipped,
+                    "reason": "chosen"
+                }
+            ],
+            "cancelled": false,
+            "partial": false
+        })))
     }
 }
 struct Witness {
@@ -249,9 +256,14 @@ impl PreparedArchive {
     ) -> io::Result<Value> {
         let mut review = self.review(state)?;
         let staged = crate::portable::root_dir_no_link(
-            self.proposed.parent().ok_or_else(|| invalid("Missing archive staging folder."))?,
+            self.proposed
+                .parent()
+                .ok_or_else(|| invalid("Missing archive staging folder."))?,
         )?;
-        let base = self.proposed.file_name().and_then(OsStr::to_str)
+        let base = self
+            .proposed
+            .file_name()
+            .and_then(OsStr::to_str)
             .ok_or_else(|| invalid("Invalid archive staging filename."))?;
         if fingerprint(&staged, &name(base)?)? != self.stamp {
             return Err(invalid(
@@ -451,8 +463,12 @@ pub fn prepare_compress(
     let filename = if paths.len() == 1 {
         format!(
             "{}.zip",
-            path_text(paths[0].file_name().map(Path::new)
-                .ok_or_else(|| invalid("Invalid archive source filename."))?)?
+            path_text(
+                paths[0]
+                    .file_name()
+                    .map(Path::new)
+                    .ok_or_else(|| invalid("Invalid archive source filename."))?
+            )?
         )
     } else {
         "Archive.zip".into()
@@ -469,7 +485,9 @@ pub fn prepare_compress(
         // A directory descriptor is reused across siblings. Open every component
         // without following symlinks and verify both mount and manifest witnesses.
         let entry = Path::new(&item.entry);
-        let next = entry.parent().ok_or_else(|| invalid("Invalid archive entry."))?;
+        let next = entry
+            .parent()
+            .ok_or_else(|| invalid("Invalid archive entry."))?;
         if next != current_path {
             parent = rustix::io::dup(&dir)?;
             for component in next.components() {
@@ -481,7 +499,9 @@ pub fn prepare_compress(
             }
             current_path = next.into();
         }
-        let leaf = entry.file_name().and_then(OsStr::to_str)
+        let leaf = entry
+            .file_name()
+            .and_then(OsStr::to_str)
             .ok_or_else(|| invalid("Invalid archive entry filename."))?;
         let leaf_key = name(leaf)?;
         item.pin.same_entry(&parent, &leaf_key)?;

@@ -97,14 +97,12 @@ impl Server {
             0
         };
         let end = offset.saturating_add(limit).min(items.len());
-        Ok(
-            json!({
-                field: &items[offset..end],
-                "total": items.len(),
-                "sourceVersion": version,
-                "nextCursor": (end < items.len()).then(|| tag(end))
-            }),
-        )
+        Ok(json!({
+            field: &items[offset..end],
+            "total": items.len(),
+            "sourceVersion": version,
+            "nextCursor": (end < items.len()).then(|| tag(end))
+        }))
     }
     pub(crate) fn history(
         &self,
@@ -156,18 +154,16 @@ impl Server {
                     .collect::<Vec<_>>();
                 self.automations
                     .note_placed_files(Some(&f.id), parent, &paths);
-                Ok(
-                    json!({
-                        "restored": r.restored,
-                        "checkpointId": r.checkpoint_id,
-                        "safetyCheckpointId": r.safety_checkpoint_id,
-                        "restoredFileCount": r.restored_files.len(),
-                        "deletedFileCount": r.deleted_files.len(),
-                        "movedEntryCount": r.moved_entries.len(),
-                        "unchangedFileCount": r.unchanged_files,
-                        "skippedLargeFileCount": r.skipped_large_files.len()
-                    }),
-                )
+                Ok(json!({
+                    "restored": r.restored,
+                    "checkpointId": r.checkpoint_id,
+                    "safetyCheckpointId": r.safety_checkpoint_id,
+                    "restoredFileCount": r.restored_files.len(),
+                    "deletedFileCount": r.deleted_files.len(),
+                    "movedEntryCount": r.moved_entries.len(),
+                    "unchangedFileCount": r.unchanged_files,
+                    "skippedLargeFileCount": r.skipped_large_files.len()
+                }))
             }
             HistoryAct::List(page) => {
                 let rows = amplefile_core::list_checkpoints(&self.root, &f.root)?;
@@ -176,7 +172,9 @@ impl Server {
                     .map(|row| {
                         let mut v = json!(row);
                         v["skippedFileCount"] = row.skipped_file_count.into();
-                        if row.label.is_none() && let Some(checkpoint) = v.as_object_mut() {
+                        if row.label.is_none()
+                            && let Some(checkpoint) = v.as_object_mut()
+                        {
                             checkpoint.remove("label");
                         }
                         v
@@ -188,7 +186,9 @@ impl Server {
                 let saved = amplefile_core::save_checkpoint(&self.root, f, label.as_deref())?;
                 let mut view = json!(saved);
                 view["checkpoint"]["skippedFileCount"] = saved.checkpoint.skipped_file_count.into();
-                if saved.checkpoint.label.is_none() && let Some(checkpoint) = view["checkpoint"].as_object_mut() {
+                if saved.checkpoint.label.is_none()
+                    && let Some(checkpoint) = view["checkpoint"].as_object_mut()
+                {
                     checkpoint.remove("label");
                 }
                 Ok(view)
@@ -199,7 +199,9 @@ impl Server {
                     .iter()
                     .map(|r| {
                         let mut v = json!(r);
-                        if let Some(version) = v.as_object_mut() { version.remove("source"); }
+                        if let Some(version) = v.as_object_mut() {
+                            version.remove("source");
+                        }
                         v
                     })
                     .collect();

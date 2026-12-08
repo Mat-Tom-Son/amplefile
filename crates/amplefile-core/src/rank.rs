@@ -899,7 +899,9 @@ pub fn smart_search_everywhere(
     for (id, h) in merged {
         let i = *by_id.entry(id.clone()).or_insert_with(|| {
             let i = result.groups.len();
-            let (r, c) = references.remove(&id).expect("Every merged hit is added with its folder reference");
+            let (r, c) = references
+                .remove(&id)
+                .expect("Every merged hit is added with its folder reference");
             result.groups.push(RecallGroup {
                 connected_folder: r,
                 hits: vec![],

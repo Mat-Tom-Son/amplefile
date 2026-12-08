@@ -42,9 +42,9 @@ impl Engine {
                 Err(e) => return Err(e),
             };
             if r.connected_folder_id
-                    .as_deref()
-                    .unwrap_or("amplefile-agent")
-                    != edge.folder
+                .as_deref()
+                .unwrap_or("amplefile-agent")
+                != edge.folder
                 || r.request.chat_id != edge.chat
             {
                 continue;

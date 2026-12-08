@@ -405,17 +405,15 @@ pub fn compare_history_file(
     };
     check_path(&scope, path)?;
     scope.verify_root()?;
-    Ok(
-        json!({
-            "schemaVersion": 1,
-            "path": path,
-            "before": before,
-            "after": after,
-            "change": change,
-            "diff": diff,
-            "limits": limits()
-        }),
-    )
+    Ok(json!({
+        "schemaVersion": 1,
+        "path": path,
+        "before": before,
+        "after": after,
+        "change": change,
+        "diff": diff,
+        "limits": limits()
+    }))
 }
 fn make_diff(path: &str, before: &Value, after: &Value) -> Value {
     let supported = |v: &Value| matches!(v["status"].as_str(), Some("absent" | "text"));

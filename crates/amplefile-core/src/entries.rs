@@ -57,7 +57,9 @@ fn exists(dir: &OwnedFd, name: &str) -> io::Result<bool> {
 }
 fn fresh_name(dir: &OwnedFd, reserved: &HashSet<String>, name: &str) -> io::Result<String> {
     let path = Path::new(name);
-    let stem = path.file_stem().and_then(OsStr::to_str)
+    let stem = path
+        .file_stem()
+        .and_then(OsStr::to_str)
         .ok_or_else(|| invalid("Invalid destination filename."))?;
     let extension = &name[stem.len()..];
     for n in 0..10000 {
@@ -534,7 +536,9 @@ pub(super) fn target_folder(scope: &Scope, to: &Path) -> io::Result<(OwnedFd, Ne
         let Component::Normal(name) = component else {
             return Err(invalid("Invalid destination folder."));
         };
-        let name = name.to_str().ok_or_else(|| invalid("Invalid destination folder."))?;
+        let name = name
+            .to_str()
+            .ok_or_else(|| invalid("Invalid destination folder."))?;
         let next = if let Some(fd) = optional(child_dir(&dir, name))? {
             fd
         } else {
@@ -802,7 +806,11 @@ fn copy_batch<T>(
                 let base = source
                     .file_name()
                     .ok_or_else(|| invalid("Invalid source filename."))?;
-                let base_dir = std::fs::canonicalize(source.parent().ok_or_else(|| invalid("Invalid source parent."))?)?;
+                let base_dir = std::fs::canonicalize(
+                    source
+                        .parent()
+                        .ok_or_else(|| invalid("Invalid source parent."))?,
+                )?;
                 (base_dir.join(base), root_dir(&base_dir)?)
             };
             if path_reserved(source) || path_reserved(&physical) || target.starts_with(&physical) {

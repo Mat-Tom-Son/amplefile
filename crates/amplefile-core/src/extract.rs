@@ -89,7 +89,11 @@ fn le16(b: &[u8]) -> u16 {
     u16::from_le_bytes(b[..2].try_into().expect("This slice is exactly two bytes"))
 }
 fn le64(b: &[u8]) -> u64 {
-    u64::from_le_bytes(b[..8].try_into().expect("This slice is exactly eight bytes"))
+    u64::from_le_bytes(
+        b[..8]
+            .try_into()
+            .expect("This slice is exactly eight bytes"),
+    )
 }
 fn le32(b: &[u8]) -> u32 {
     u32::from_le_bytes(b[..4].try_into().expect("This slice is exactly four bytes"))
@@ -465,7 +469,10 @@ fn inspect(
     let existing = destination.pin;
     let mut conflicts = vec![];
     if let Some(old) = existing {
-        let target_path = ep.path.parent().ok_or_else(|| invalid("Invalid archive parent."))?
+        let target_path = ep
+            .path
+            .parent()
+            .ok_or_else(|| invalid("Invalid archive parent."))?
             .join(&suggested);
         let mut source = summary(&ep.dir, &ep.name, w.pin);
         source.kind = kind;
@@ -644,7 +651,11 @@ pub fn prepare_extract(
         ));
     }
     let (fmt, fallback) = format(path)?;
-    let base = w.path.parent().ok_or_else(|| invalid("Invalid archive parent."))?.to_owned();
+    let base = w
+        .path
+        .parent()
+        .ok_or_else(|| invalid("Invalid archive parent."))?
+        .to_owned();
     let dir = crate::portable::root_dir_no_link(&base)?;
     reserve(
         &dir,
@@ -667,8 +678,13 @@ pub fn prepare_extract(
     let mut pending = Vec::new();
     let mut apple = Vec::new();
     let mut seen = BTreeSet::new();
-    let raw = file_at(&dir, w.path.file_name().and_then(OsStr::to_str)
-        .ok_or_else(|| invalid("Invalid archive filename."))?)?;
+    let raw = file_at(
+        &dir,
+        w.path
+            .file_name()
+            .and_then(OsStr::to_str)
+            .ok_or_else(|| invalid("Invalid archive filename."))?,
+    )?;
     if Pin::from(&fs::fstat(&raw)?) != w.pin {
         return Err(invalid("The archive changed."));
     }
@@ -690,7 +706,10 @@ pub fn prepare_extract(
             return Ok(());
         }
         let parent = dir_at(&content, p.parent().ok_or_else(corrupted)?)?;
-        let leaf = p.file_name().and_then(OsStr::to_str).ok_or_else(corrupted)?;
+        let leaf = p
+            .file_name()
+            .and_then(OsStr::to_str)
+            .ok_or_else(corrupted)?;
         if !seen.insert(p.clone()) {
             skipped.push(json!({"path":p,"reason":"repeat"}));
             return Ok(());
@@ -731,7 +750,10 @@ pub fn prepare_extract(
     })?;
     for p in apple {
         let f = tmp.join(&p);
-        let n = p.file_name().and_then(OsStr::to_str).ok_or_else(corrupted)?;
+        let n = p
+            .file_name()
+            .and_then(OsStr::to_str)
+            .ok_or_else(corrupted)?;
         let sibling = p.with_file_name(&n[2..]);
         let mut magic = [0; 4];
         let is_fork = File::open(&f)?.read_exact(&mut magic).is_ok() && magic == [0, 5, 22, 7];
@@ -766,7 +788,9 @@ pub fn prepare_extract(
             kept.push(link)
         } else {
             std::fs::remove_file(&link)?;
-            skipped.push(json!({"path":link.strip_prefix(&tmp).map_err(io::Error::other)?,"reason":"link"}))
+            skipped.push(
+                json!({"path":link.strip_prefix(&tmp).map_err(io::Error::other)?,"reason":"link"}),
+            )
         }
     }
     // A shared, pinned placement plan consumes one immediate child of a fresh directory.

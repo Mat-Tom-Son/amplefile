@@ -117,7 +117,9 @@ impl RecentList {
         if time < self.cutoff || self.items.contains_key(&path) {
             return;
         }
-        if self.rank.len() == 200 && let Some(oldest) = self.rank.peek_mut() {
+        if self.rank.len() == 200
+            && let Some(oldest) = self.rank.peek_mut()
+        {
             if oldest.0.0 >= time {
                 return;
             }

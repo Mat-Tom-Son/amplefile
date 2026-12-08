@@ -106,8 +106,14 @@ fn run(program: &str, args: &[&str]) -> io::Result<Vec<u8>> {
         .stderr(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
-    let stdout = child.stdout.take().expect("The drive command is spawned with piped stdout");
-    let stderr = child.stderr.take().expect("The drive command is spawned with piped stderr");
+    let stdout = child
+        .stdout
+        .take()
+        .expect("The drive command is spawned with piped stdout");
+    let stderr = child
+        .stderr
+        .take()
+        .expect("The drive command is spawned with piped stderr");
     let read = |input: Box<dyn Read + Send>| {
         thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -394,32 +400,34 @@ mod linux {
     #[test]
     fn removable_identity_survives_mount_and_system_disks_are_protected() {
         use serde_json::json;
-        let disk = |mount: Value, system: bool| json!({
-            "blockdevices": [
-                {
-                    "name": "/dev/sdz",
-                    "type": "disk",
-                    "rm": true,
-                    "children": [
-                        {
-                            "name": "/dev/sdz1",
-                            "type": "part",
-                            "fstype": "ext4",
-                            "uuid": "u",
-                            "maj:min": "8:2",
-                            "label": "Backup",
-                            "mountpoints": [mount]
-                        },
-                        {
-                            "name": "/dev/sdz2",
-                            "type": "part",
-                            "fstype": "ext4",
-                            "mountpoints": [if system {"/"}else{"/media/archive"}]
-                        }
-                    ]
-                }
-            ]
-        });
+        let disk = |mount: Value, system: bool| {
+            json!({
+                "blockdevices": [
+                    {
+                        "name": "/dev/sdz",
+                        "type": "disk",
+                        "rm": true,
+                        "children": [
+                            {
+                                "name": "/dev/sdz1",
+                                "type": "part",
+                                "fstype": "ext4",
+                                "uuid": "u",
+                                "maj:min": "8:2",
+                                "label": "Backup",
+                                "mountpoints": [mount]
+                            },
+                            {
+                                "name": "/dev/sdz2",
+                                "type": "part",
+                                "fstype": "ext4",
+                                "mountpoints": [if system {"/"}else{"/media/archive"}]
+                            }
+                        ]
+                    }
+                ]
+            })
+        };
         let before = parse(&serde_json::to_vec(&disk(Value::Null, false)).unwrap()).unwrap();
         let after =
             parse(&serde_json::to_vec(&disk(json!("/run/media/mat/Backup"), false)).unwrap())

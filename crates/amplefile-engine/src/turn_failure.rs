@@ -245,17 +245,21 @@ mod tests {
             assert!(failure.contains(expected), "{body}: {failure}");
             assert!(!failure.contains("acct_private_123"));
         }
-        let failure = acp_prompt(&json!({
-            "error": {
-                "code": -32603,
-                "message": "Denied",
-                "data": {
-                    "providerFailure": {
-                        "class": "usage_limit"
+        let failure = acp_prompt(
+            &json!({
+                "error": {
+                    "code": -32603,
+                    "message": "Denied",
+                    "data": {
+                        "providerFailure": {
+                            "class": "usage_limit"
+                        }
                     }
                 }
-            }
-        }), None).unwrap_err();
+            }),
+            None,
+        )
+        .unwrap_err();
         assert!(failure.to_string().contains("limiting requests"));
         let failure = codex(
             &json!({

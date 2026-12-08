@@ -143,7 +143,9 @@ impl Journal {
     }
 }
 
-static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}]").expect("The receipt pattern uses valid Unicode category literals"));
+static CONTROL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\p{Cc}\p{Cf}]").expect("The receipt pattern uses valid Unicode category literals")
+});
 pub(super) fn scrub_detail(value: &str) -> String {
     let mut units = 0;
     CONTROL

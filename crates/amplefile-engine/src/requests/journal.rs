@@ -138,7 +138,12 @@ impl Graph {
         }
         File::open(&self.base)?.sync_all()?;
         fs::remove_file(&self.pending)?;
-        File::open(self.pending.parent().ok_or_else(|| invalid("Missing request journal folder."))?)?.sync_all()?;
+        File::open(
+            self.pending
+                .parent()
+                .ok_or_else(|| invalid("Missing request journal folder."))?,
+        )?
+        .sync_all()?;
         for r in change.records {
             self.index(r)?
         }
@@ -446,7 +451,11 @@ impl Graph {
         self.questions
             .retain(|_, q| q["requestId"].as_str().is_none_or(|id| !ids.contains(id)));
         remove(path, false)?;
-        File::open(path.parent().ok_or_else(|| invalid("Missing request retention folder."))?)?.sync_all()?;
+        File::open(
+            path.parent()
+                .ok_or_else(|| invalid("Missing request retention folder."))?,
+        )?
+        .sync_all()?;
         Ok(ids.len())
     }
     pub fn purge(&mut self, cutoff: u64) -> io::Result<usize> {

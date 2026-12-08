@@ -75,7 +75,11 @@ fn main() -> Result<()> {
             .arg(format!("candidate_revision {revision}"))
             .arg(&spec),
     )?;
-    let artifact = root.join("RPMS/x86_64").join(result.file_name().ok_or_else(|| io::Error::other("Missing RPM filename."))?);
+    let artifact = root.join("RPMS/x86_64").join(
+        result
+            .file_name()
+            .ok_or_else(|| io::Error::other("Missing RPM filename."))?,
+    );
     let mut dest = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

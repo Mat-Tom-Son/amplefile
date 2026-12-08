@@ -239,12 +239,10 @@ pub fn undo_worker_changes(
             let _ = fs::unlinkat(&dir, name.as_str(), AtFlags::REMOVEDIR);
         }
     }
-    Ok(
-        json!({
-            "safetyCheckpointId": restored.safety_checkpoint_id,
-            "undone": expected.keys().collect::<Vec<_>>(),
-            "kept": kept,
-            "noEarlierVersion": changes.no_earlier
-        }),
-    )
+    Ok(json!({
+        "safetyCheckpointId": restored.safety_checkpoint_id,
+        "undone": expected.keys().collect::<Vec<_>>(),
+        "kept": kept,
+        "noEarlierVersion": changes.no_earlier
+    }))
 }

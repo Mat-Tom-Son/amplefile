@@ -6,11 +6,9 @@ mod file_text;
 mod transcripts;
 pub(super) use file_text::decode_text;
 use file_text::{Position, scan, scan_candidate};
+use std::collections::{BinaryHeap, HashMap, VecDeque};
 pub use transcripts::ChatMatch;
 use transcripts::{ChatCursor, search_chats};
-use std::{
-    collections::{BinaryHeap, HashMap, VecDeque},
-};
 
 #[path = "search_cursor.rs"]
 mod search_cursor;
@@ -181,12 +179,12 @@ fn name_row(
         if target.as_ref().is_some_and(|m| !m.is_dir() && !m.is_file()) {
             return Ok(None);
         }
-        let location = actual
-            .canonicalize()
-            .or_else(|_| {
-                let parent = actual.parent().ok_or_else(|| invalid("Invalid symbolic link parent."))?;
-                std::fs::read_link(&actual).map(|target| parent.join(target))
-            })?;
+        let location = actual.canonicalize().or_else(|_| {
+            let parent = actual
+                .parent()
+                .ok_or_else(|| invalid("Invalid symbolic link parent."))?;
+            std::fs::read_link(&actual).map(|target| parent.join(target))
+        })?;
         let kind = if target.as_ref().is_some_and(|m| m.is_dir()) {
             "folder"
         } else if target.is_some() {

@@ -750,7 +750,9 @@ mod tests {
                 "command": command,
                 "outcome": "accepted",
                 "surface": "cli"
-            }).to_string()+"\n"
+            })
+            .to_string()
+                + "\n"
         };
         fs::write(
             tmp.path().join("act.jsonl"),

@@ -61,7 +61,10 @@ impl Bundle {
                 return Err(format!("Unexpected file {name}").into());
             }
             let dest = app.join(name);
-            fs::create_dir_all(dest.parent().ok_or_else(|| io::Error::other("Missing package destination folder."))?)?;
+            fs::create_dir_all(
+                dest.parent()
+                    .ok_or_else(|| io::Error::other("Missing package destination folder."))?,
+            )?;
             fs::copy(from, &dest)?;
             let mut sha = Sha256::new();
             io::copy(&mut fs::File::open(&dest)?, &mut sha)?;

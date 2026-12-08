@@ -67,8 +67,14 @@ impl Wire {
             }
         }
         let mut child = command.spawn()?;
-        let mut input = child.stdin.take().expect("The harness is spawned with piped stdin");
-        let output = child.stdout.take().expect("The harness is spawned with piped stdout");
+        let mut input = child
+            .stdin
+            .take()
+            .expect("The harness is spawned with piped stdin");
+        let output = child
+            .stdout
+            .take()
+            .expect("The harness is spawned with piped stdout");
         let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(8);
         let (lines, received) = mpsc::sync_channel(16);
         let wire = Self {
@@ -206,7 +212,10 @@ impl Wire {
                 && let Some((engine, id)) = &self.turn
                 && let Some(req) = engine.take_steer(*id)
             {
-                let mut steering = self.steering.take().expect("The idle steering slot was checked above");
+                let mut steering = self
+                    .steering
+                    .take()
+                    .expect("The idle steering slot was checked above");
                 let res = steering.launch(self, req);
                 self.steering = Some(steering);
                 res?;
@@ -215,10 +224,18 @@ impl Wire {
                 && let Some((engine, turn)) = &self.turn
                 && let Some(answer) = engine.take_answer(*turn)
             {
-                let response = self.pending.take().expect("The pending interaction was checked above").answer(answer);
+                let response = self
+                    .pending
+                    .take()
+                    .expect("The pending interaction was checked above")
+                    .answer(answer);
                 self.send(response)?;
             }
-            if deadline.into_iter().chain(self.deadline).any(|d| Instant::now() >= d) {
+            if deadline
+                .into_iter()
+                .chain(self.deadline)
+                .any(|d| Instant::now() >= d)
+            {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "The harness did not finish connecting in time.",
@@ -286,10 +303,12 @@ impl Wire {
         {
             return Ok(false);
         }
-        self.scoped_interaction(value,None)
+        self.scoped_interaction(value, None)
     }
-    pub fn scoped_interaction(&mut self,value:&Value,child:Option<&str>)->io::Result<bool>{
-        let Some((engine,turn))=&self.turn else{return Ok(false)};
+    pub fn scoped_interaction(&mut self, value: &Value, child: Option<&str>) -> io::Result<bool> {
+        let Some((engine, turn)) = &self.turn else {
+            return Ok(false);
+        };
         let Some(p) = crate::interactions::Pending::parse(value) else {
             return Ok(false);
         };
@@ -298,7 +317,10 @@ impl Wire {
                 "The harness requested two simultaneous interactions.",
             ));
         }
-        engine.update(*turn, true, |r| { r.interaction = Some(p.view.clone()); r.native_question=child.map(str::to_owned); })?;
+        engine.update(*turn, true, |r| {
+            r.interaction = Some(p.view.clone());
+            r.native_question = child.map(str::to_owned);
+        })?;
         self.pending = Some(p);
         Ok(true)
     }
@@ -381,8 +403,9 @@ impl Wire {
         } else if let (Some(method), Some(id)) = (value["method"].as_str(), value.get("id")) {
             let result = match method {
                 "mcpServer/elicitation/request" => json!({"action":"decline"}),
-                "item/commandExecution/requestApproval"
-                | "item/fileChange/requestApproval" => json!({"decision":"decline"}),
+                "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
+                    json!({"decision":"decline"})
+                }
                 "execCommandApproval" | "applyPatchApproval" => {
                     json!({"decision":{"denied":{"rejection":FEEDBACK}}})
                 }
@@ -764,8 +787,12 @@ impl Sink<'_> {
     }
     pub fn context_usage(&self, used: Option<u64>, capacity: Option<u64>) -> io::Result<()> {
         if let Some(used) = used {
-            let context = crate::ChatContextUsage { used, capacity:capacity.filter(|n| *n > 0) };
-            self.engine.update(self.id, false, |r| r.context_usage = Some(context))?;
+            let context = crate::ChatContextUsage {
+                used,
+                capacity: capacity.filter(|n| *n > 0),
+            };
+            self.engine
+                .update(self.id, false, |r| r.context_usage = Some(context))?;
         }
         Ok(())
     }
@@ -916,7 +943,8 @@ pub(crate) fn run(
             args
         }
     };
-    let claude_policy = (request.harness == Harness::ClaudeCode).then(crate::claude_permissions::Restrictions::local);
+    let claude_policy = (request.harness == Harness::ClaudeCode)
+        .then(crate::claude_permissions::Restrictions::local);
     if let Some(policy) = &claude_policy {
         policy.launch_args(&mut args);
     }

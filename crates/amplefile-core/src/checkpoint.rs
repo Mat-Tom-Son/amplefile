@@ -171,7 +171,9 @@ fn relative(path: &Path) -> io::Result<&str> {
 }
 
 mod file_versions;
-pub use file_versions::{current_version_hash, list_file_versions, read_file_version, restore_file_version};
+pub use file_versions::{
+    current_version_hash, list_file_versions, read_file_version, restore_file_version,
+};
 
 #[path = "chat_file_links.rs"]
 mod chat_file_links;
@@ -356,24 +358,36 @@ impl Scope {
             .map(Option::flatten)
     }
     fn write_history(&self) -> io::Result<OwnedFd> {
-        self.history(true)?.ok_or_else(|| invalid("History is unavailable for this Connected Folder."))
+        self.history(true)?
+            .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))
     }
     fn state_lease(&self) -> io::Result<&OwnedFd> {
-        self._state_lease.as_ref().ok_or_else(|| invalid("The Connected Folder profile is unavailable."))
+        self._state_lease
+            .as_ref()
+            .ok_or_else(|| invalid("The Connected Folder profile is unavailable."))
     }
     fn parent(&self, path: &Path) -> io::Result<(OwnedFd, String)> {
         relative(path)?;
         self.contains(path)?;
         let mut dir = rustix::io::dup(&self.root)?;
-        for c in path.parent().ok_or_else(|| invalid("Invalid file path."))?.components() {
+        for c in path
+            .parent()
+            .ok_or_else(|| invalid("Invalid file path."))?
+            .components()
+        {
             let Component::Normal(name) = c else {
                 return Err(invalid("Invalid file path."));
             };
             dir = child_dir(&dir, path_text(Path::new(name))?)?;
             self.assert_own_dir(&dir)?;
         }
-        Ok((dir, path.file_name().and_then(OsStr::to_str)
-            .ok_or_else(|| invalid("Invalid file path."))?.to_owned()))
+        Ok((
+            dir,
+            path.file_name()
+                .and_then(OsStr::to_str)
+                .ok_or_else(|| invalid("Invalid file path."))?
+                .to_owned(),
+        ))
     }
 }
 
@@ -986,8 +1000,13 @@ fn full_checkpoint(
     let mut walker = Walker {
         scope: &scope,
         history: &history,
-        configured: configured_rules(scope.folder_state.as_ref()
-            .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))?, &scope.path)?,
+        configured: configured_rules(
+            scope
+                .folder_state
+                .as_ref()
+                .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))?,
+            &scope.path,
+        )?,
         git: Vec::new(),
         capture: Capture::default(),
         cache: capture_cache::Cache::open(&scope, &history, started),

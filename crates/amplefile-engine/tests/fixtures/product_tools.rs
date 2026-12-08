@@ -305,7 +305,8 @@ pub(super) fn product_tools() {
             "provider": "codex",
             "id": "codex"
         }
-    })).unwrap();
+    }))
+    .unwrap();
     assert_eq!(named["name"], "A calm teal banner.png");
     let fixture_picture = |prompt| {
         json!({
@@ -336,14 +337,29 @@ pub(super) fn product_tools() {
         let agent_picture = |extra: Value| {
             let mut args = direct.clone();
             args.as_object_mut().unwrap().remove("path");
-            args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-            e.harness_tool(agent.request.id, Uuid::new_v4(), "generate_image".into(), args)
+            args.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            e.harness_tool(
+                agent.request.id,
+                Uuid::new_v4(),
+                "generate_image".into(),
+                args,
+            )
         };
-        let chat_images = fs::read_dir(state.join("generated-images")).unwrap().count();
-        let temporary = agent_picture(json!({"path":"Unneeded/banner.png","temporary":true})).unwrap();
+        let chat_images = fs::read_dir(state.join("generated-images"))
+            .unwrap()
+            .count();
+        let temporary =
+            agent_picture(json!({"path":"Unneeded/banner.png","temporary":true})).unwrap();
         assert!(temporary["structuredContent"].get("imageId").is_none());
         assert!(temporary["structuredContent"].get("path").is_none());
-        assert!(!temporary["content"][0]["text"].as_str().unwrap().contains("It shows in the Chat."));
+        assert!(
+            !temporary["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("It shows in the Chat.")
+        );
         let file = Path::new(temporary["structuredContent"]["file"].as_str().unwrap());
         assert!(file.starts_with(std::env::temp_dir().join("amplefile-images")));
         assert_eq!(fs::read(file).unwrap(), pic.1);
@@ -354,14 +370,29 @@ pub(super) fn product_tools() {
         let relative = "Agent Pictures/banner.png";
         let placed = agent_picture(json!({"path":relative})).unwrap();
         assert_eq!(placed["structuredContent"]["path"], relative);
-        assert_eq!(placed["structuredContent"]["file"], json!(management.join(relative)));
+        assert_eq!(
+            placed["structuredContent"]["file"],
+            json!(management.join(relative))
+        );
         assert_eq!(fs::read(management.join(relative)).unwrap(), pic.1);
         fs::set_permissions(management.join(relative), fs::Permissions::from_mode(0o640)).unwrap();
         fs::write(management.join(relative), b"older image bytes").unwrap();
         agent_picture(json!({"path":relative})).unwrap();
         assert_eq!(fs::read(management.join(relative)).unwrap(), pic.1);
-        assert_eq!(fs::metadata(management.join(relative)).unwrap().permissions().mode() & 0o777, 0o640);
-        assert_eq!(fs::read_dir(state.join("generated-images")).unwrap().count(), chat_images);
+        assert_eq!(
+            fs::metadata(management.join(relative))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o640
+        );
+        assert_eq!(
+            fs::read_dir(state.join("generated-images"))
+                .unwrap()
+                .count(),
+            chat_images
+        );
         assert!(agent_picture(json!({"path":"../outside.png"})).is_err());
         assert!(agent_picture(json!({"path":".amplefile/conversations/hidden.png"})).is_err());
         e.stop(agent.request.id).unwrap();

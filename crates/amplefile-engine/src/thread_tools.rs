@@ -62,19 +62,17 @@ impl Engine {
                     Duration::from_millis(a["timeoutMs"].as_u64().unwrap_or(30000).min(45000)),
                     true,
                 )?;
-                Ok(
-                    json!({
-                        "threadId": chat,
+                Ok(json!({
+                    "threadId": chat,
+                    "runId": target.request.id,
+                    "status": state["status"],
+                    "timedOut": state["waitTimedOut"],
+                    "resultRun": {
                         "runId": target.request.id,
                         "status": state["status"],
-                        "timedOut": state["waitTimedOut"],
-                        "resultRun": {
-                            "runId": target.request.id,
-                            "status": state["status"],
-                            "summary": state["summary"]
-                        }
-                    }),
-                )
+                        "summary": state["summary"]
+                    }
+                }))
             }
             "amplefile_engine_thread_send" => {
                 if own {
@@ -266,51 +264,49 @@ impl Engine {
                 true,
             )?
         }
-        Ok(
-            json!({
-                "thread": {
-                    "threadId": chat,
-                    "projectId": target.connected_folder_id.as_deref().unwrap_or("amplefile-agent"),
-                    "title": summary.title,
-                    "status": label(target.status),
-                    "latestRunId": target.request.id,
-                    "activeRunId": (!target.status.is_terminal()).then_some(target.request.id),
-                    "providerInstanceId": target.request.harness,
-                    "model": target.request.model,
-                    "runtimeMode": "full-access",
-                    "interactionMode": "default",
-                    "parentThreadId": (!own).then_some(&parent.request.chat_id),
-                    "relationshipToParent": (!own).then_some("subagent"),
-                    "runCount": turns.len(),
-                    "itemCount": count,
-                    "pendingRequestCount": usize::from(target.interaction.is_some()),
-                    "archived": summary.archived_at.is_some(),
-                    "settled": target.status.is_terminal(),
-                    "settledAt": target.ended_at_ms.map(millis),
-                    "createdAt": summary.created_at,
-                    "updatedAt": summary.updated_at
-                },
-                "recentRuns": turns.iter()
-                    .enumerate()
-                    .rev()
-                    .take(a["runLimit"].as_u64().unwrap_or(10).min(50) as usize)
-                    .map(|(i, t)| json!({
-                        "runId": t.request.id,
-                        "ordinal": i + 1,
-                        "status": label(t.status),
-                        "providerInstanceId": t.request.harness,
-                        "model": t.request.model,
-                        "executedModel": t.usage.as_ref().map(|u| &u.model_id),
-                        "startedAt": millis(t.started_at_ms),
-                        "requestedAt": millis(t.started_at_ms),
-                        "completedAt": t.ended_at_ms.map(millis)
-                    }))
-                    .collect::<Vec<_>>(),
-                "items": items,
-                "nextPosition": last,
-                "hasMore": last.is_some_and(|n|n+1<count as u64),
-                "earlierPosition": start.checked_sub(1)
-            }),
-        )
+        Ok(json!({
+            "thread": {
+                "threadId": chat,
+                "projectId": target.connected_folder_id.as_deref().unwrap_or("amplefile-agent"),
+                "title": summary.title,
+                "status": label(target.status),
+                "latestRunId": target.request.id,
+                "activeRunId": (!target.status.is_terminal()).then_some(target.request.id),
+                "providerInstanceId": target.request.harness,
+                "model": target.request.model,
+                "runtimeMode": "full-access",
+                "interactionMode": "default",
+                "parentThreadId": (!own).then_some(&parent.request.chat_id),
+                "relationshipToParent": (!own).then_some("subagent"),
+                "runCount": turns.len(),
+                "itemCount": count,
+                "pendingRequestCount": usize::from(target.interaction.is_some()),
+                "archived": summary.archived_at.is_some(),
+                "settled": target.status.is_terminal(),
+                "settledAt": target.ended_at_ms.map(millis),
+                "createdAt": summary.created_at,
+                "updatedAt": summary.updated_at
+            },
+            "recentRuns": turns.iter()
+                .enumerate()
+                .rev()
+                .take(a["runLimit"].as_u64().unwrap_or(10).min(50) as usize)
+                .map(|(i, t)| json!({
+                    "runId": t.request.id,
+                    "ordinal": i + 1,
+                    "status": label(t.status),
+                    "providerInstanceId": t.request.harness,
+                    "model": t.request.model,
+                    "executedModel": t.usage.as_ref().map(|u| &u.model_id),
+                    "startedAt": millis(t.started_at_ms),
+                    "requestedAt": millis(t.started_at_ms),
+                    "completedAt": t.ended_at_ms.map(millis)
+                }))
+                .collect::<Vec<_>>(),
+            "items": items,
+            "nextPosition": last,
+            "hasMore": last.is_some_and(|n|n+1<count as u64),
+            "earlierPosition": start.checked_sub(1)
+        }))
     }
 }

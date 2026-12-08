@@ -205,7 +205,10 @@ pub(super) fn claude(
             entire.filter(|d| d.input == tokens.input && d.output == tokens.output)
         };
         cost = known.map(|v| v.usd);
-        fs::create_dir_all(path.parent().ok_or_else(|| crate::invalid("Missing usage journal folder."))?)?;
+        fs::create_dir_all(
+            path.parent()
+                .ok_or_else(|| crate::invalid("Missing usage journal folder."))?,
+        )?;
         crate::store::atomic(&path, &serde_json::to_vec(&ledger)?)?;
     }
     Ok(tokens.finish(

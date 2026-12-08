@@ -1,8 +1,8 @@
 //! Host connection, Engine startup and typed socket requests.
 use crate::{
-    ConversationAct, FolderAct, ManagementAct, Surface, WindowAction,
-    desktop_lifetime, login_environment, IO_TIMEOUT,
+    ConversationAct, FolderAct, IO_TIMEOUT, ManagementAct, Surface, WindowAction, desktop_lifetime,
     endpoint::{Endpoint, state_directory},
+    login_environment,
     wire::{self, Command, Request, Response},
 };
 use amplefile_engine::{TurnRecord, TurnRequest};

@@ -53,7 +53,7 @@ pub(super) fn search_chats(
     cursor: &mut ChatCursor,
     page: &mut SearchPage,
 ) -> io::Result<()> {
-        let logs = optional(
+    let logs = optional(
         child_dir(&scope.root, ".amplefile").and_then(|meta| child_dir(&meta, "conversations")),
     )?;
     let Some(logs) = logs else {

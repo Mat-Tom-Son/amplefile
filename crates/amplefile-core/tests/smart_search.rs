@@ -147,11 +147,17 @@ fn release_relevance_corpus() -> io::Result<()> {
             .zip(expected["results"].as_array().unwrap())
         {
             let response = smart_search(&state, &folder, q["query"].as_str().unwrap(), 10)?;
-            let native:Vec<_>=response.hits.iter().map(|h|serde_json::json!({
-                "path": h.path,
-                "strength": h.strength,
-                "reasons": h.reasons
-            })).collect();
+            let native: Vec<_> = response
+                .hits
+                .iter()
+                .map(|h| {
+                    serde_json::json!({
+                        "path": h.path,
+                        "strength": h.strength,
+                        "reasons": h.reasons
+                    })
+                })
+                .collect();
             let hits: Vec<_> = response
                 .hits
                 .iter()
@@ -611,7 +617,10 @@ fn related_files_use_source_content_and_only_live_unique_files_in_scope() -> io:
     )?;
     fs::write(root.join(".gitignore"), "Generated/\n")?;
     use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(root.join("unreadable.txt"), fs::Permissions::from_mode(0o000))?;
+    fs::set_permissions(
+        root.join("unreadable.txt"),
+        fs::Permissions::from_mode(0o000),
+    )?;
     let hits = amplefile_core::related_files(&state, &folder, Path::new("meeting.txt"), 5)?;
     assert!(hits.iter().all(|h| h.fresh && h.source == "file"));
     if std::env::var_os("AMPLEFILE_VERIFY_RELATED_VECTORS").is_some() {

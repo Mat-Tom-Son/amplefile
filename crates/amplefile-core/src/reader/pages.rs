@@ -102,7 +102,10 @@ pub fn tiff(
         }
     }
     let le = bytes.get(..2) == Some(b"II");
-    let magic: [u8; 2] = bytes.get(2..4).and_then(|magic| magic.try_into().ok()).ok_or(Outcome::Damaged)?;
+    let magic: [u8; 2] = bytes
+        .get(2..4)
+        .and_then(|magic| magic.try_into().ok())
+        .ok_or(Outcome::Damaged)?;
     let version = if le {
         u16::from_le_bytes(magic)
     } else {

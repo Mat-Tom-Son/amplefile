@@ -173,15 +173,13 @@ fn page(e: &CFType, offset: usize, limit: usize) -> io::Result<Value> {
     if secure(e) {
         return Err(unavailable("This control became protected."));
     }
-    Ok(
-        json!({
-            "text": value.chars().take(limit).collect::<String>(),
-            "offset": start,
-            "limit": limit,
-            "totalChars": count,
-            "hasMore": start+len<count
-        }),
-    )
+    Ok(json!({
+        "text": value.chars().take(limit).collect::<String>(),
+        "offset": start,
+        "limit": limit,
+        "totalChars": count,
+        "hasMore": start+len<count
+    }))
 }
 pub fn diagnostics(prompt: bool) -> Value {
     let accessibility = unsafe {

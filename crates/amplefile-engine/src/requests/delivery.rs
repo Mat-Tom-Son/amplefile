@@ -2,7 +2,10 @@
 use super::*;
 
 impl Graph {
-    pub(super) fn waiting_questions<'a>(&'a self, record: &'a Value) -> impl Iterator<Item = &'a Value> {
+    pub(super) fn waiting_questions<'a>(
+        &'a self,
+        record: &'a Value,
+    ) -> impl Iterator<Item = &'a Value> {
         rows(record, "questionIds")
             .filter_map(|id| self.questions.get(id.as_str()?))
             .filter(|q| {
@@ -207,7 +210,12 @@ impl Graph {
             }
             // Output remains in the owning machine-local job store. Only this task's
             // own end-of-output reaches a continuation in its own Chat.
-            let files = self.base.parent().ok_or_else(|| invalid("Missing request profile folder."))?.join("jobs").join(&jid);
+            let files = self
+                .base
+                .parent()
+                .ok_or_else(|| invalid("Missing request profile folder."))?
+                .join("jobs")
+                .join(&jid);
             let counts = serde_json::json!({"bytes":0,"lines":0,"droppedBytes":0,"droppedLines":0});
             let output = crate::job_output::read(&files, &counts, None, Some(100))?;
             releases.push(json!({

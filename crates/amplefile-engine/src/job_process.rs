@@ -124,15 +124,23 @@ fn channels(command: &mut Command, pty: bool) -> io::Result<(File, Option<File>)
 }
 pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
     let jobs = &e.inner.jobs;
-    let id = r["jobId"].as_str().ok_or_else(|| crate::invalid("Missing job id."))?;
+    let id = r["jobId"]
+        .as_str()
+        .ok_or_else(|| crate::invalid("Missing job id."))?;
     let dir = jobs.dir.join(id);
-    let cwd = Path::new(r["cwd"].as_str().ok_or_else(|| crate::invalid("Missing job working folder."))?);
+    let cwd = Path::new(
+        r["cwd"]
+            .as_str()
+            .ok_or_else(|| crate::invalid("Missing job working folder."))?,
+    );
     let mut cmd = Command::new(if Path::new("/bin/bash").is_file() {
         "/bin/bash"
     } else {
         "/bin/sh"
     });
-    let source = r["command"].as_str().ok_or_else(|| crate::invalid("Missing job command."))?;
+    let source = r["command"]
+        .as_str()
+        .ok_or_else(|| crate::invalid("Missing job command."))?;
     if source.len() < 64 * 1024 {
         cmd.args(["-c", source]);
     } else {
@@ -177,7 +185,8 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
     };
     drop(cmd);
     let pid = proc.child.id() as i32;
-    let child_pid = Pid::from_raw(pid).ok_or_else(|| crate::invalid("Missing child process id."))?;
+    let child_pid =
+        Pid::from_raw(pid).ok_or_else(|| crate::invalid("Missing child process id."))?;
     let start = Instant::now();
     let mut running = r.clone();
     running["state"] = "running".into();
@@ -187,13 +196,16 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
     running["startedAt"] = json!(at);
     running["updatedAt"] = json!(at);
     jobs.save(&mut st, &running)?;
-    st.live.get_mut(id).ok_or_else(|| crate::invalid("The active job is missing."))?.input = input;
+    st.live
+        .get_mut(id)
+        .ok_or_else(|| crate::invalid("The active job is missing."))?
+        .input = input;
     drop(st);
     let mut terminated = false;
     let mut read_buf = [0; 16384];
     let mut serving_tail = String::new();
-    let serving =
-        regex::Regex::new(r"https?://(?:localhost|127\.0\.0\.1|\[::1\]):[0-9]{1,5}").expect("The loopback URL pattern is a valid static regex");
+    let serving = regex::Regex::new(r"https?://(?:localhost|127\.0\.0\.1|\[::1\]):[0-9]{1,5}")
+        .expect("The loopback URL pattern is a valid static regex");
     loop {
         let mut dirty = false;
         for _ in 0..32 {
@@ -222,7 +234,10 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
             }
         }
         let mut st = lock(&jobs.state);
-        let live = st.live.get_mut(id).ok_or_else(|| crate::invalid("The active job is missing."))?;
+        let live = st
+            .live
+            .get_mut(id)
+            .ok_or_else(|| crate::invalid("The active job is missing."))?;
         if r["timeoutSeconds"]
             .as_u64()
             .is_some_and(|v| start.elapsed() >= Duration::from_secs(v))

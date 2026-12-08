@@ -31,15 +31,13 @@ impl Engine {
             let child = self.request_for(r.request.id, value)?;
             let node = &child["record"];
             if node["parentRequestId"].as_str() == r.request_id.as_deref() {
-                return Ok(
-                    json!({
-                        "taskId": node["taskId"],
-                        "requestId": node["requestId"],
-                        "connectedFolderId": node["owner"]["connectedFolderId"],
-                        "conversationId": node["owner"]["conversationId"],
-                        "state": node["state"]
-                    }),
-                );
+                return Ok(json!({
+                    "taskId": node["taskId"],
+                    "requestId": node["requestId"],
+                    "connectedFolderId": node["owner"]["connectedFolderId"],
+                    "conversationId": node["owner"]["conversationId"],
+                    "state": node["state"]
+                }));
             }
             return Err(missing());
         }
@@ -245,17 +243,15 @@ impl Engine {
             if ready || is_waiting || Instant::now() >= deadline {
                 self.note_child_read(&parent.request.id.to_string(), current, ready)?;
                 if !orchestrated {
-                    return Ok(
-                        json!({
-                            "taskId": task,
-                            "conversationId": r.request.chat_id,
-                            "connectedFolderId": r.connected_folder_id,
-                            "state": graph["state"],
-                            "waitState": if is_waiting{"waiting"}else if ready{"settled"}else{"running"},
-                            "results": shown["results"],
-                            "questions": shown["questions"]
-                        }),
-                    );
+                    return Ok(json!({
+                        "taskId": task,
+                        "conversationId": r.request.chat_id,
+                        "connectedFolderId": r.connected_folder_id,
+                        "state": graph["state"],
+                        "waitState": if is_waiting{"waiting"}else if ready{"settled"}else{"running"},
+                        "results": shown["results"],
+                        "questions": shown["questions"]
+                    }));
                 }
                 let status = if is_waiting {
                     "waiting"
@@ -290,39 +286,37 @@ impl Engine {
                 } else {
                     None
                 };
-                return Ok(
-                    json!({
-                        "taskId": task,
-                        "childThreadId": r.request.chat_id,
-                        "childRunId": current,
-                        "childNodeId": task,
-                        "status": status,
-                        "workState": if ready {
-                            "result_available"
-                        } else if pending && r.status.is_terminal() {
-                            "waiting_for_children"
-                        } else {
-                            "working"
-                        },
-                        "hasPendingChildRuns": pending&&r.status.is_terminal(),
-                        "latestTerminalRunId": r.status.is_terminal().then_some(task),
-                        "latestTerminalStatus": ready.then_some(status),
-                        "latestTerminalSummary": summary,
-                        "latestTerminalResultContextTransferId": null,
-                        "providerInstanceId": r.request.harness,
-                        "model": r.request.model,
-                        "executedModel": r.usage.as_ref().map(|u|&u.model_id),
-                        "summary": summary,
-                        "resultContextTransferId": null,
-                        "hasPendingQuestion": is_waiting,
-                        "pendingApproval": r.interaction.as_ref().map(|i| json!({
-                            "requestId": i.id,
-                            "kind": i.kind,
-                            "runId": task
-                        })),
-                        "waitTimedOut": !wait.is_zero()&&!ready&&!is_waiting
-                    }),
-                );
+                return Ok(json!({
+                    "taskId": task,
+                    "childThreadId": r.request.chat_id,
+                    "childRunId": current,
+                    "childNodeId": task,
+                    "status": status,
+                    "workState": if ready {
+                        "result_available"
+                    } else if pending && r.status.is_terminal() {
+                        "waiting_for_children"
+                    } else {
+                        "working"
+                    },
+                    "hasPendingChildRuns": pending&&r.status.is_terminal(),
+                    "latestTerminalRunId": r.status.is_terminal().then_some(task),
+                    "latestTerminalStatus": ready.then_some(status),
+                    "latestTerminalSummary": summary,
+                    "latestTerminalResultContextTransferId": null,
+                    "providerInstanceId": r.request.harness,
+                    "model": r.request.model,
+                    "executedModel": r.usage.as_ref().map(|u|&u.model_id),
+                    "summary": summary,
+                    "resultContextTransferId": null,
+                    "hasPendingQuestion": is_waiting,
+                    "pendingApproval": r.interaction.as_ref().map(|i| json!({
+                        "requestId": i.id,
+                        "kind": i.kind,
+                        "runId": task
+                    })),
+                    "waitTimedOut": !wait.is_zero()&&!ready&&!is_waiting
+                }));
             }
             std::thread::sleep(
                 Duration::from_millis(100).min(deadline.saturating_duration_since(Instant::now())),

@@ -42,7 +42,12 @@ impl Server {
             }));
         }
         for t in templates() {
-            let id = key(t["id"].as_str().ok_or_else(|| io::Error::other("Missing bundled Automation template id."))?, &f.id);
+            let id = key(
+                t["id"]
+                    .as_str()
+                    .ok_or_else(|| io::Error::other("Missing bundled Automation template id."))?,
+                &f.id,
+            );
             if !suggestions.iter().any(|s| s["automationId"] == id) {
                 suggestions.push(json!({
                     "templateId": t["id"],

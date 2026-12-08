@@ -190,8 +190,9 @@ impl Engine {
         let first = lock(&op.state).clone();
         let engine = self.clone();
         let running = op.clone();
-        if let Err(err) = self.spawn_work(format!("{} setup", h.id()), move || engine.run_setup(h, running))
-        {
+        if let Err(err) = self.spawn_work(format!("{} setup", h.id()), move || {
+            engine.run_setup(h, running)
+        }) {
             state.setups.remove(&h);
             return Err(err);
         }
@@ -343,7 +344,10 @@ fn save_settings(engine: &Engine, h: Harness) -> io::Result<()> {
         c.remove("binaryPath");
         c.remove("commandPath");
     }
-    for (k, v) in config.as_object().expect("Each managed provider configuration above is constructed as an object") {
+    for (k, v) in config
+        .as_object()
+        .expect("Each managed provider configuration above is constructed as an object")
+    {
         row["config"][k] = v.clone();
     }
     if h == Harness::Copilot {

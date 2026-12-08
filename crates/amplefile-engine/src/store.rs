@@ -454,7 +454,9 @@ impl Store {
     }
 }
 pub(crate) fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
-    let dir = path.parent().ok_or_else(|| crate::invalid("Missing store folder."))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| crate::invalid("Missing store folder."))?;
     let mut temp = NamedTempFile::new_in(dir)?;
     temp.write_all(data)?;
     temp.as_file().sync_all()?;

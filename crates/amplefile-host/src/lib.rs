@@ -7,8 +7,8 @@ mod chat_edit;
 mod chat_queue;
 mod cli_input;
 mod client;
-pub use client::{CliTransportTimeout, HostClient};
 pub use chat_queue::{ChatQueue, QueueEdit, QueueVersion, QueuedMessage, queue_event};
+pub use client::{CliTransportTimeout, HostClient};
 mod desktop_lifetime;
 pub use desktop_lifetime::own_desktop_session;
 mod conversation;
@@ -426,11 +426,7 @@ impl Server {
             |_| effect(),
         )
     }
-    fn start(
-        &self,
-        mut request: TurnRequest,
-        start: ChatStart<'_>,
-    ) -> io::Result<TurnRecord> {
+    fn start(&self, mut request: TurnRequest, start: ChatStart<'_>) -> io::Result<TurnRecord> {
         let ChatStart {
             expected_folder,
             surface,

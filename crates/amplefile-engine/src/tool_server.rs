@@ -66,19 +66,17 @@ impl ToolServer {
         Ok(json!({"command":self.host,"args":["--harness-tools"],"env":{ENV:self.context()?}}))
     }
     pub fn acp(&self) -> io::Result<Value> {
-        Ok(
-            json!({
-                "name": "amplefile",
-                "command": self.host,
-                "args": ["--harness-tools"],
-                "env": [
-                    {
-                        "name": ENV,
-                        "value": self.context()?
-                    }
-                ]
-            }),
-        )
+        Ok(json!({
+            "name": "amplefile",
+            "command": self.host,
+            "args": ["--harness-tools"],
+            "env": [
+                {
+                    "name": ENV,
+                    "value": self.context()?
+                }
+            ]
+        }))
     }
     pub fn catalog(&self) -> Vec<Value> {
         let mut list = Self::catalog_for(self.folder.is_some());
@@ -103,16 +101,18 @@ impl ToolServer {
     fn catalog_for(worker: bool) -> Vec<Value> {
         let text = json!({"type":"string","minLength":1});
         let strings = json!({"type":"array","items":text});
-        let tool = |name: &str, description: &str, properties: Value, required: &[&str]| json!({
-            "name": name,
-            "description": description,
-            "inputSchema": {
-                "type": "object",
-                "properties": properties,
-                "additionalProperties": false,
-                "required": required
-            }
-        });
+        let tool = |name: &str, description: &str, properties: Value, required: &[&str]| {
+            json!({
+                "name": name,
+                "description": description,
+                "inputSchema": {
+                    "type": "object",
+                    "properties": properties,
+                    "additionalProperties": false,
+                    "required": required
+                }
+            })
+        };
         let mut list = vec![
             tool(
                 "checklist",
@@ -497,8 +497,14 @@ impl ToolServer {
             .stderr(Stdio::piped())
             .spawn()?;
         // Both pipes must be drained even after retaining the maximum visible result.
-        let stdout = child.stdout.take().expect("The tool relay is spawned with piped stdout");
-        let stderr = child.stderr.take().expect("The tool relay is spawned with piped stderr");
+        let stdout = child
+            .stdout
+            .take()
+            .expect("The tool relay is spawned with piped stdout");
+        let stderr = child
+            .stderr
+            .take()
+            .expect("The tool relay is spawned with piped stderr");
         let (stdout, stderr) = std::thread::scope(|scope| {
             let err = scope.spawn(move || bounded_output(stderr));
             let out = bounded_output(stdout);
@@ -585,18 +591,16 @@ pub fn serve_harness_tools_with(
                             "2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25" => requested,
                             _ => "2025-11-25",
                         };
-                        Ok(
-                            json!({
-                                "protocolVersion": version,
-                                "serverInfo": {
-                                    "name": "amplefile",
-                                    "version": env!("CARGO_PKG_VERSION")
-                                },
-                                "capabilities": {
-                                    "tools": {}
-                                }
-                            }),
-                        )
+                        Ok(json!({
+                            "protocolVersion": version,
+                            "serverInfo": {
+                                "name": "amplefile",
+                                "version": env!("CARGO_PKG_VERSION")
+                            },
+                            "capabilities": {
+                                "tools": {}
+                            }
+                        }))
                     }
                     Some("tools/list") => Ok(json!({"tools":ctx.catalog()})),
                     Some("tools/call") => {

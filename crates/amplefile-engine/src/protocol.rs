@@ -143,7 +143,7 @@ pub fn codex(
     wire.steering(crate::Harness::Codex, thread_id, &turn_id)?;
     wire.set_cancel(json!({"id":99999,"method":"turn/interrupt","params":{"threadId":thread_id,"turnId":turn_id}}));
     let mut pending = pending.into_iter();
-    let mut children=vec![];
+    let mut children = vec![];
     let mut messages = CodexMessages::default();
     let mut usage = crate::usage::CodexUsage::default();
     let mut model = thread["model"]
@@ -155,14 +155,33 @@ pub fn codex(
             Some(v) => v,
             None => wire.next(None)?,
         };
-        if matches!(event["method"].as_str(),Some("thread/started"|"item/started"|"item/completed"|"turn/started"|"turn/completed")) {
-            let previous=children.clone();
-            crate::native_children::codex(&mut children,thread_id,&event);
-            if previous!=children {sink.save_native_children(&children,previous.is_empty())?;}
+        if matches!(
+            event["method"].as_str(),
+            Some(
+                "thread/started"
+                    | "item/started"
+                    | "item/completed"
+                    | "turn/started"
+                    | "turn/completed"
+            )
+        ) {
+            let previous = children.clone();
+            crate::native_children::codex(&mut children, thread_id, &event);
+            if previous != children {
+                sink.save_native_children(&children, previous.is_empty())?;
+            }
         }
-        let params=&event["params"];
-        if let Some(child)=children.iter().find(|c|params["threadId"]==c.id && c.ended.is_none() && c.provider_turn.as_deref().is_some_and(|id|params["turnId"]==id))
-            && wire.scoped_interaction(&event,Some(&child.id))? {continue}
+        let params = &event["params"];
+        if let Some(child) = children.iter().find(|c| {
+            params["threadId"] == c.id
+                && c.ended.is_none()
+                && c.provider_turn
+                    .as_deref()
+                    .is_some_and(|id| params["turnId"] == id)
+        }) && wire.scoped_interaction(&event, Some(&child.id))?
+        {
+            continue;
+        }
         wire.handle_server_request(&event)?;
         let params = &event["params"];
         if params["threadId"] != thread_id
@@ -172,8 +191,11 @@ pub fn codex(
         }
         match event["method"].as_str() {
             Some("thread/tokenUsage/updated") if params["turnId"] == turn_id => {
-                let meter=&params["tokenUsage"];
-                sink.context_usage(meter["last"]["totalTokens"].as_u64(),meter["modelContextWindow"].as_u64())?;
+                let meter = &params["tokenUsage"];
+                sink.context_usage(
+                    meter["last"]["totalTokens"].as_u64(),
+                    meter["modelContextWindow"].as_u64(),
+                )?;
                 usage.observe(meter)
             }
             Some("model/rerouted") if params["turnId"] == turn_id => {
@@ -362,14 +384,16 @@ pub fn claude(
         json!(record.request.prompt)
     } else {
         let mut parts = vec![json!({"type":"text","text":record.request.prompt})];
-        parts.extend(pictures.iter().map(|p|json!({
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": p.media,
-                "data": p.data
-            }
-        })));
+        parts.extend(pictures.iter().map(|p| {
+            json!({
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": p.media,
+                    "data": p.data
+                }
+            })
+        }));
         json!(parts)
     };
     wire.set_cancel(json!({"type":"control_request","request_id":"amplefile-stop","request":{"subtype":"interrupt"}}));
@@ -383,7 +407,7 @@ pub fn claude(
         },
         "parent_tool_use_id": null
     }))?;
-    let mut children=vec![];
+    let mut children = vec![];
     let mut steerable = false;
     let mut session = record.session_id.clone();
     let mut held_deadline = None;
@@ -406,10 +430,12 @@ pub fn claude(
             Err(e) => return Err(e),
         };
         crate::background_wait::observe(wire, crate::Harness::ClaudeCode, &message);
-        if matches!(message["type"].as_str(),Some("user"|"assistant")) {
-            let previous=children.clone();
-            crate::native_children::claude(&mut children,&message);
-            if previous!=children {sink.save_native_children(&children,previous.is_empty())?;}
+        if matches!(message["type"].as_str(), Some("user" | "assistant")) {
+            let previous = children.clone();
+            crate::native_children::claude(&mut children, &message);
+            if previous != children {
+                sink.save_native_children(&children, previous.is_empty())?;
+            }
         }
         if !record.compaction
             && !steerable
@@ -446,7 +472,11 @@ pub fn claude(
                 model = Some(m.to_owned());
                 let u = &message["message"]["usage"];
                 last_context = u["input_tokens"].as_u64().and_then(|mut n| {
-                    for key in ["cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"] {
+                    for key in [
+                        "cache_creation_input_tokens",
+                        "cache_read_input_tokens",
+                        "output_tokens",
+                    ] {
                         n = n.checked_add(u[key].as_u64().unwrap_or(0))?;
                     }
                     Some(n)
@@ -573,9 +603,14 @@ pub fn claude(
                     return Ok(());
                 }
             }
-            Some("control_request") if message["parent_tool_use_id"].as_str().is_some_and(|id| children.iter().any(|c|c.id==id && c.ended.is_none()))
-                && wire.scoped_interaction(&message,message["parent_tool_use_id"].as_str())? => {}
-            Some("control_request") if message["parent_tool_use_id"].is_null() && wire.interaction(&message)? => {}
+            Some("control_request")
+                if message["parent_tool_use_id"]
+                    .as_str()
+                    .is_some_and(|id| children.iter().any(|c| c.id == id && c.ended.is_none()))
+                    && wire
+                        .scoped_interaction(&message, message["parent_tool_use_id"].as_str())? => {}
+            Some("control_request")
+                if message["parent_tool_use_id"].is_null() && wire.interaction(&message)? => {}
             Some("control_request") => wire.decline_server_request(&message)?,
             _ => {}
         }
@@ -583,14 +618,17 @@ pub fn claude(
 }
 
 pub fn acp_init(wire: &mut Wire) -> io::Result<Value> {
-    let info=wire.call("initialize",json!({
-        "protocolVersion": 1,
-        "clientCapabilities": {},
-        "clientInfo": {
-            "name": "amplefile",
-            "version": env!("CARGO_PKG_VERSION")
-        }
-    }))?;
+    let info = wire.call(
+        "initialize",
+        json!({
+            "protocolVersion": 1,
+            "clientCapabilities": {},
+            "clientInfo": {
+                "name": "amplefile",
+                "version": env!("CARGO_PKG_VERSION")
+            }
+        }),
+    )?;
     if info["protocolVersion"] != 1 {
         return Err(io::Error::other(
             "The agent does not support ACP version 1.",
@@ -616,25 +654,30 @@ pub(super) fn authenticate_acp(wire: &mut Wire, info: &Value, h: crate::Harness)
     }
     Ok(())
 }
-pub(super) fn select_acp_model(wire: &mut Wire, session: &str, settings: &Value, model: &str) -> io::Result<()> {
-        if let Some(config) = settings["configOptions"].as_array().and_then(|list| {
-            list.iter()
-                .find(|v| v["category"] == "model" || v["id"] == "model")
-        }) {
-            wire.call(
-                "session/set_config_option",
-                json!({"sessionId":session,"configId":field(config,"id")?,"value":model}),
-            )?;
-        } else if settings.get("models").is_some_and(|v| !v.is_null()) {
-            wire.call(
-                "session/set_model",
-                json!({"sessionId":session,"modelId":model}),
-            )?;
-        } else {
-            return Err(io::Error::other(
-                "This agent did not offer a model selector.",
-            ));
-        }
+pub(super) fn select_acp_model(
+    wire: &mut Wire,
+    session: &str,
+    settings: &Value,
+    model: &str,
+) -> io::Result<()> {
+    if let Some(config) = settings["configOptions"].as_array().and_then(|list| {
+        list.iter()
+            .find(|v| v["category"] == "model" || v["id"] == "model")
+    }) {
+        wire.call(
+            "session/set_config_option",
+            json!({"sessionId":session,"configId":field(config,"id")?,"value":model}),
+        )?;
+    } else if settings.get("models").is_some_and(|v| !v.is_null()) {
+        wire.call(
+            "session/set_model",
+            json!({"sessionId":session,"modelId":model}),
+        )?;
+    } else {
+        return Err(io::Error::other(
+            "This agent did not offer a model selector.",
+        ));
+    }
     Ok(())
 }
 
@@ -763,7 +806,7 @@ pub fn acp(
     if supports_steer {
         wire.steering(crate::Harness::Antigravity, &session, &id.to_string())?;
     }
-    let mut children=vec![];
+    let mut children = vec![];
     let mut first = None;
     let mut background = crate::background_wait::Drain::default();
     loop {
@@ -835,21 +878,26 @@ pub fn acp(
         if event["method"] == "session/update" && event["params"]["sessionId"] == session {
             let update = &event["params"]["update"];
             if record.request.harness == crate::Harness::Antigravity
-                && matches!(update["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update"))
+                && matches!(
+                    update["sessionUpdate"].as_str(),
+                    Some("tool_call" | "tool_call_update")
+                )
             {
                 crate::background_wait::observe(wire, crate::Harness::Antigravity, update);
             }
             if update["sessionUpdate"] == "usage_update" {
-                sink.context_usage(update["used"].as_u64(),update["size"].as_u64())?;
+                sink.context_usage(update["used"].as_u64(), update["size"].as_u64())?;
             }
             if matches!(
                 update["sessionUpdate"].as_str(),
                 Some("tool_call" | "tool_call_update")
             ) {
-                if record.request.harness==crate::Harness::Antigravity {
-                    let previous=children.clone();
-                    crate::native_children::antigravity(&mut children,update);
-                    if previous!=children {sink.save_native_children(&children,previous.is_empty())?;}
+                if record.request.harness == crate::Harness::Antigravity {
+                    let previous = children.clone();
+                    crate::native_children::antigravity(&mut children, update);
+                    if previous != children {
+                        sink.save_native_children(&children, previous.is_empty())?;
+                    }
                 }
                 let status = match update["status"].as_str() {
                     Some("completed") => "succeeded",

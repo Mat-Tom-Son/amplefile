@@ -72,7 +72,9 @@ struct Signals {
 }
 impl Signals {
     fn pending(&self) -> std::sync::MutexGuard<'_, Pending> {
-        self.changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.changes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     fn control(&self) {
         let mut p = self.pending();
@@ -181,7 +183,10 @@ impl Signals {
                     ));
                 }
             } else {
-                p = self.wake.wait(p).unwrap_or_else(std::sync::PoisonError::into_inner);
+                p = self
+                    .wake
+                    .wait(p)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
         }
         None
@@ -560,7 +565,12 @@ impl SmartSearchService {
         self.signals.stopping.store(true, Ordering::Release);
         self.signals.wake.notify_one();
         drop(pending);
-        if let Some(worker) = self.worker.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+        if let Some(worker) = self
+            .worker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
             let _ = worker.join();
         }
     }

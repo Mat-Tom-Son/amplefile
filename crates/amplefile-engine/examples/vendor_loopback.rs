@@ -770,7 +770,10 @@ fn run() -> io::Result<()> {
                             }
                             first_cost = Some(cost);
                         }
-                        let record = engine.request(r.request_id.as_deref().ok_or_else(|| io::Error::other("Missing request id for the settled turn."))?)?;
+                        let record =
+                            engine.request(r.request_id.as_deref().ok_or_else(|| {
+                                io::Error::other("Missing request id for the settled turn.")
+                            })?)?;
                         if record["record"]["usage"]["inputTokens"] != usage.input_tokens {
                             return Err(io::Error::other("Request and turn usage disagree."));
                         }

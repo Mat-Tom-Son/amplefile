@@ -67,7 +67,9 @@ pub fn set_worker_instructions(
     }
     if current != instructions {
         if instructions.is_empty() {
-            if let Some(scopes) = v["scopes"].as_object_mut() { scopes.remove(&key); }
+            if let Some(scopes) = v["scopes"].as_object_mut() {
+                scopes.remove(&key);
+            }
         } else {
             v["scopes"][key] = json!({"instructions":instructions});
         }

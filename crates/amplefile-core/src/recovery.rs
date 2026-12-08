@@ -10,9 +10,15 @@ use std::ffi::CString;
 mod chats;
 #[path = "recovery/purge.rs"]
 mod purge;
-use chats::{AGENT_SCOPE, agent_chat_directory, agent_chat_entry, chat_directory, deleted_chat_id, restore_chat_payload};
+use chats::{
+    AGENT_SCOPE, agent_chat_directory, agent_chat_entry, chat_directory, deleted_chat_id,
+    restore_chat_payload,
+};
 pub use chats::{delete_agent_chat, delete_chat};
-pub use purge::{RetentionPurge, delete_recently_deleted, purge_expired_recently_deleted, set_recently_deleted_retention};
+pub use purge::{
+    RetentionPurge, delete_recently_deleted, purge_expired_recently_deleted,
+    set_recently_deleted_retention,
+};
 
 const RECOVERY_WALK_LIMIT: usize = 64 * 1024;
 
@@ -138,7 +144,9 @@ fn read_entry_payload(dir: &OwnedFd, mut m: Value, repair: bool) -> io::Result<V
 }
 fn view(manifest: &Value, registry: &Registry) -> Value {
     let mut data = manifest.clone();
-    let row = data.as_object_mut().expect("The manifest reader validates the object before building its view");
+    let row = data
+        .as_object_mut()
+        .expect("The manifest reader validates the object before building its view");
     for key in ["version", "payload", "complete", "stateDir", "displayName"] {
         row.remove(key);
     }
@@ -301,7 +309,8 @@ fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
     if std::ffi::CString::new(name)
         .map_err(io::Error::from)
         .and_then(|name| walk(&mut measure, dir, &name))
-        .is_err() {
+        .is_err()
+    {
         measure.partial = true
     }
     (measure.bytes, measure.partial)
@@ -448,7 +457,11 @@ fn keep_in_recently_deleted(
             recovery["retainedOriginal"] = json!(
                 owner
                     .root
-                    .join(src.path.parent().ok_or_else(|| invalid("Invalid Recently Deleted source parent."))?)
+                    .join(
+                        src.path
+                            .parent()
+                            .ok_or_else(|| invalid("Invalid Recently Deleted source parent."))?
+                    )
                     .join(r)
                     .join(src.name)
             );
@@ -661,7 +674,11 @@ pub fn restore_deleted_file_checkpoint(
                 "This checkpoint needs a different recovery operation.",
             ));
         }
-        let record = cp.files.into_iter().next().ok_or_else(|| invalid("The checkpoint has no file to recover."))?;
+        let record = cp
+            .files
+            .into_iter()
+            .next()
+            .ok_or_else(|| invalid("The checkpoint has no file to recover."))?;
         (record.path, record.hash_sha256)
     };
     restore_file_version(state, folder, Path::new(&path), &hash)
@@ -694,7 +711,11 @@ impl RestoredParents {
         scope.contains(path)?;
         let mut parent = rustix::io::dup(&scope.root)?;
         let mut rel = PathBuf::new();
-        for segment in path.parent().ok_or_else(|| invalid("Invalid recovery parent."))?.components() {
+        for segment in path
+            .parent()
+            .ok_or_else(|| invalid("Invalid recovery parent."))?
+            .components()
+        {
             let Component::Normal(part) = segment else {
                 return Err(invalid("Invalid recovery parent."));
             };
@@ -739,8 +760,10 @@ impl RestoredParents {
         }
         Ok((
             parent,
-            path.file_name().and_then(OsStr::to_str)
-                .ok_or_else(|| invalid("Invalid recovery filename."))?.to_owned(),
+            path.file_name()
+                .and_then(OsStr::to_str)
+                .ok_or_else(|| invalid("Invalid recovery filename."))?
+                .to_owned(),
         ))
     }
 }
@@ -822,7 +845,10 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         };
         n += 1;
     }
-    let final_path = path.parent().ok_or_else(|| invalid("Invalid recovery parent."))?.join(&chosen);
+    let final_path = path
+        .parent()
+        .ok_or_else(|| invalid("Invalid recovery parent."))?
+        .join(&chosen);
     scope.contains(&final_path)?;
     let cp = persist(
         &scope,
@@ -954,7 +980,10 @@ pub fn with_put_back_checkpoint<T>(
     }
     let label = format!(
         "Before putting back {}",
-        destination.file_name().ok_or_else(|| invalid("Invalid recovery filename."))?.to_string_lossy()
+        destination
+            .file_name()
+            .ok_or_else(|| invalid("Invalid recovery filename."))?
+            .to_string_lossy()
     );
     let cp = persist(
         &scope,

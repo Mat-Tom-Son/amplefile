@@ -60,9 +60,7 @@ mod operations;
 mod overview;
 mod setup;
 mod steering;
-pub use setup::{
-    HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState,
-};
+pub use setup::{HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState};
 mod worktrees;
 pub use operations::EngineOperation;
 pub use worktrees::WorktreeAction;
@@ -893,7 +891,11 @@ impl Engine {
             }
             // Keep this Chat busy and the original outcome alive. A caller
             // polling for a terminal result must never observe a false failure.
-            let pending = &mut state.active.get_mut(&id).expect("The reservation stays in active until this settlement loop ends").record;
+            let pending = &mut state
+                .active
+                .get_mut(&id)
+                .expect("The reservation stays in active until this settlement loop ends")
+                .record;
             pending.clear_interactions();
             pending.error = Some(format!("Retrying the turn result save: {error}"));
             (state, _) = self

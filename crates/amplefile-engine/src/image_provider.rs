@@ -120,15 +120,13 @@ impl Engine {
         ]
         .iter()
         .find_map(|id| models.iter().find(|m| m["id"] == *id));
-        Ok(
-            json!({
-                "providers": providers,
-                "models": models,
-                "selected": preference,
-                "selectedAvailable": available,
-                "automatic": auto
-            }),
-        )
+        Ok(json!({
+            "providers": providers,
+            "models": models,
+            "selected": preference,
+            "selectedAvailable": available,
+            "automatic": auto
+        }))
     }
     pub fn set_image_model(&self, model: Option<ImageModelChoice>) -> io::Result<()> {
         if let Some(choice) = model.as_ref()

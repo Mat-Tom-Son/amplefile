@@ -2,11 +2,10 @@
 //! receipt before its effect; interrupted runs can only be started again by a
 //! new act. Folder, Chat and History work uses the same domain services as CLI.
 use crate::{
-    stamp,
     Engine, Harness, Uuid,
     automation_declaration::{check_at_horizon, digest, field, normalize, normalize_stored},
     automation_watch::{self, Snapshot},
-    invalid, lock, now, store,
+    invalid, lock, now, stamp, store,
 };
 use amplefile_core::{ConnectedFolder, Registry};
 use chrono::DateTime;
@@ -437,13 +436,11 @@ impl Automations {
             }
             rows.push_back(receipt::project(&row));
         })?;
-        Ok(
-            json!({
-                "receipts": rows.into_iter().rev().collect::<Vec<_>>(),
-                "truncated": truncated,
-                "damagedLineCount": damaged
-            }),
-        )
+        Ok(json!({
+            "receipts": rows.into_iter().rev().collect::<Vec<_>>(),
+            "truncated": truncated,
+            "damagedLineCount": damaged
+        }))
     }
     pub fn list(&self) -> io::Result<Vec<Value>> {
         self.ensure_operational()?;
@@ -587,7 +584,9 @@ impl Automations {
         if v["trigger"]["kind"] == "interval" {
             row["lastScheduledAt"] = at.into();
         }
-        let rows = next["automations"].as_array_mut().ok_or_else(|| invalid("Invalid Automation registry."))?;
+        let rows = next["automations"]
+            .as_array_mut()
+            .ok_or_else(|| invalid("Invalid Automation registry."))?;
         rows.retain(|r| r["declaration"]["id"] != id);
         rows.push(row.clone());
         self.append(json!({
@@ -881,7 +880,7 @@ impl Automations {
                 store::atomic(&path, b"")?;
             }
         }
-        let accepted=self.append(json!({
+        let accepted = self.append(json!({
             "scope": "run",
             "outcome": "accepted",
             "automationId": id,

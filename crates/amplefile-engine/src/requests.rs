@@ -2,8 +2,7 @@
 //! A short-lived transaction file makes changes spanning two append logs atomic
 //! to the Engine and recoverable across process death. Recovery never dispatches.
 use crate::{
-    stamp,
-    TurnRecord, TurnStatus, Uuid, invalid, now,
+    TurnRecord, TurnStatus, Uuid, invalid, now, stamp,
     store::{self, Store},
 };
 use chrono::{DateTime, Utc};
@@ -142,16 +141,27 @@ impl Graph {
         action["at"] = json!(at);
         push(&mut record, "actions", action)?;
         record["updatedAt"] = json!(at);
-        self.commit(Changes { records: vec![record], ..Default::default() })
+        self.commit(Changes {
+            records: vec![record],
+            ..Default::default()
+        })
     }
-    pub(crate) fn mark_native_children(&mut self, task:Uuid)->io::Result<()> {
-        let id=self.tasks.get(&task.to_string()).ok_or_else(missing)?;
-        let mut record=self.records.get(id).ok_or_else(missing)?.clone();
-        let mut ids=record["nativeChildTurns"].as_array().cloned().unwrap_or_default();
-        if ids.contains(&json!(task)){return Ok(())}
+    pub(crate) fn mark_native_children(&mut self, task: Uuid) -> io::Result<()> {
+        let id = self.tasks.get(&task.to_string()).ok_or_else(missing)?;
+        let mut record = self.records.get(id).ok_or_else(missing)?.clone();
+        let mut ids = record["nativeChildTurns"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if ids.contains(&json!(task)) {
+            return Ok(());
+        }
         ids.push(json!(task));
-        record["nativeChildTurns"]=Value::Array(ids);
-        self.commit(Changes{records:vec![record],..Default::default()})
+        record["nativeChildTurns"] = Value::Array(ids);
+        self.commit(Changes {
+            records: vec![record],
+            ..Default::default()
+        })
     }
 
     pub(crate) fn chat_edges(
@@ -319,13 +329,11 @@ impl Graph {
             )?)?;
             results.push(result);
         }
-        Ok(
-            json!({
-                "record": r,
-                "questions": rows(r,"questionIds").filter_map(|k|self.questions.get(k.as_str()?)).collect::<Vec<_>>(),
-                "results": results
-            }),
-        )
+        Ok(json!({
+            "record": r,
+            "questions": rows(r,"questionIds").filter_map(|k|self.questions.get(k.as_str()?)).collect::<Vec<_>>(),
+            "results": results
+        }))
     }
     pub fn direct_children(&self, task: Uuid, scope: Option<&str>) -> io::Result<Value> {
         let id = self.tasks.get(&task.to_string()).ok_or_else(missing)?;
@@ -371,20 +379,18 @@ impl Graph {
             ));
         }
         let show = self.show(id)?;
-        Ok(
-            json!({
-                "record": {
-                    "requestId": id,
-                    "parentRequestId": caller,
-                    "state": child["state"],
-                    "owner": child["owner"],
-                    "updatedAt": child["updatedAt"],
-                    "taskId": rows(child,"turns").last().map(|t|&t["taskId"])
-                },
-                "questions": show["questions"].as_array().into_iter().flatten().filter(|q|q["respondent"]=="parent").collect::<Vec<_>>(),
-                "results": show["results"]
-            }),
-        )
+        Ok(json!({
+            "record": {
+                "requestId": id,
+                "parentRequestId": caller,
+                "state": child["state"],
+                "owner": child["owner"],
+                "updatedAt": child["updatedAt"],
+                "taskId": rows(child,"turns").last().map(|t|&t["taskId"])
+            },
+            "questions": show["questions"].as_array().into_iter().flatten().filter(|q|q["respondent"]=="parent").collect::<Vec<_>>(),
+            "results": show["results"]
+        }))
     }
     pub fn authorize_chat(&self, caller: &Value, folder: &str, chat: &str) -> io::Result<()> {
         if !caller["stopRequestedAt"].is_null()
@@ -988,7 +994,9 @@ impl Graph {
             json!({"taskId":task,"items":clean,"updatedAt":at})
         };
         if value.is_null() {
-            r.as_object_mut().ok_or_else(|| invalid("Invalid request record."))?.remove("checklist");
+            r.as_object_mut()
+                .ok_or_else(|| invalid("Invalid request record."))?
+                .remove("checklist");
         } else {
             r["checklist"] = value.clone();
         }

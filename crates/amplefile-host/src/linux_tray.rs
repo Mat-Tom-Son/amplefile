@@ -192,11 +192,13 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(16, 16), (32, 32)]
         );
-        assert!(
-            item.icon
+        assert!(item.icon.iter().all(|icon| {
+            icon.data
+                .as_chunks::<4>()
+                .0
                 .iter()
-                .all(|icon| icon.data.as_chunks::<4>().0.iter().any(|pixel| pixel[0] > 0))
-        );
+                .any(|pixel| pixel[0] > 0)
+        }));
         let labels: Vec<_> = item
             .menu()
             .into_iter()

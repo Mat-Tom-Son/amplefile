@@ -258,7 +258,11 @@ pub(super) fn scan(
     Ok(pos.offset >= full_size)
 }
 
-pub(super) fn scan_candidate(page: &mut SearchPage, path: &str, meta: &Metadata) -> Option<Position> {
+pub(super) fn scan_candidate(
+    page: &mut SearchPage,
+    path: &str,
+    meta: &Metadata,
+) -> Option<Position> {
     if page.coverage.standard {
         let extension = Path::new(path)
             .extension()

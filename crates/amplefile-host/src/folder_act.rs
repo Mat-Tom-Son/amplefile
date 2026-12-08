@@ -154,17 +154,13 @@ impl Server {
                 return Ok(json!({"connectedFolder":folder_ref(&renamed),"priorName":f.name}));
             }
             FolderAct::Appearance(act) => self.appearance(f, act)?,
-            FolderAct::DeleteFolder => {
-                self.remove_connected_folder_when_settled(f, || {
-                    amplefile_core::delete_managed_folder(&self.root, f, &id.to_string())
-                })?
-            }
-            FolderAct::UnregisterFolder => {
-                self.remove_connected_folder_when_settled(f, || {
-                    let pending = amplefile_core::unregister_folder(&self.root, f)?;
-                    Ok(json!({"removed":true,"cleanupPending":pending,"storage":f.location.storage}))
-                })?
-            }
+            FolderAct::DeleteFolder => self.remove_connected_folder_when_settled(f, || {
+                amplefile_core::delete_managed_folder(&self.root, f, &id.to_string())
+            })?,
+            FolderAct::UnregisterFolder => self.remove_connected_folder_when_settled(f, || {
+                let pending = amplefile_core::unregister_folder(&self.root, f)?;
+                Ok(json!({"removed":true,"cleanupPending":pending,"storage":f.location.storage}))
+            })?,
             FolderAct::SmartSearchSet(enabled) => json!(amplefile_core::set_smart_search_enabled(
                 &self.root, f, enabled
             )?),
@@ -194,11 +190,19 @@ impl Server {
                     Ok(choice) => json!({"provider":choice.id,"id":choice.model}),
                     Err(_) => Value::Null,
                 };
-                let available_models=catalog.iter().filter(|row|row.ready()).flat_map(|row|row.models.iter().map(|model|json!({
-                    "provider": row.status.harness,
-                    "id": model.id,
-                    "name": model.name
-                }))).collect::<Vec<_>>();
+                let available_models = catalog
+                    .iter()
+                    .filter(|row| row.ready())
+                    .flat_map(|row| {
+                        row.models.iter().map(|model| {
+                            json!({
+                                "provider": row.status.harness,
+                                "id": model.id,
+                                "name": model.name
+                            })
+                        })
+                    })
+                    .collect::<Vec<_>>();
                 let instructions = amplefile_core::worker_instructions(&self.root, &f.id)?;
                 json!({"model":model,"availableModels":available_models,"instructions":instructions})
             }
@@ -262,7 +266,9 @@ impl Server {
                 let entry = self.with_settled(f, || {
                     amplefile_core::delete_entry(&self.root, f, &path, &id.to_string())
                 })?;
-                if entry.deleted && let Some(removed) = removed {
+                if entry.deleted
+                    && let Some(removed) = removed
+                {
                     self.automations.note_removed_files(removed);
                 }
                 json!(entry)
@@ -291,7 +297,8 @@ impl Server {
             if matches!(name, "files.rename" | "files.move") && data["fromPath"] != data["path"] {
                 self.automations.note_moved_files(&f.id, parent, &paths);
             } else {
-                self.automations.note_placed_files(Some(&f.id), parent, &paths);
+                self.automations
+                    .note_placed_files(Some(&f.id), parent, &paths);
             }
         }
         if matches!(

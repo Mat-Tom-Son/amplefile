@@ -119,7 +119,12 @@ impl Parent {
         Ok(Self {
             _connection: conn,
             _queue: queue,
-            handle: format!("wayland:{}", events.handle.expect("The event loop waits for a Wayland export handle")),
+            handle: format!(
+                "wayland:{}",
+                events
+                    .handle
+                    .expect("The event loop waits for a Wayland export handle")
+            ),
         })
     }
 }

@@ -74,7 +74,9 @@ fn main() -> std::io::Result<()> {
     }
     let bin = PathBuf::from(args.next().ok_or_else(|| fail("Missing desktop binary."))?);
     let home = PathBuf::from(env::var_os("HOME").ok_or_else(|| fail("Missing disposable HOME."))?);
-    let root = home.parent().ok_or_else(|| fail("Missing disposable profile root."))?;
+    let root = home
+        .parent()
+        .ok_or_else(|| fail("Missing disposable profile root."))?;
     if !home.starts_with(env::temp_dir()) || !root.join("run").is_dir() {
         return Err(fail("This lane requires the disposable test profile."));
     }
@@ -131,7 +133,11 @@ fn main() -> std::io::Result<()> {
         let deadline = Instant::now() + Duration::from_secs(15);
         let dbus = zbus::blocking::fdo::DBusProxy::new(&conn).map_err(io::Error::other)?;
         while !dbus
-            .name_has_owner("org.freedesktop.portal.Desktop".try_into().map_err(io::Error::other)?)
+            .name_has_owner(
+                "org.freedesktop.portal.Desktop"
+                    .try_into()
+                    .map_err(io::Error::other)?,
+            )
             .map_err(io::Error::other)?
         {
             if Instant::now() > deadline {
@@ -259,7 +265,11 @@ fn main() -> std::io::Result<()> {
         let selected = [folder.join("selected.txt"), second];
         let uris = selected
             .iter()
-            .map(|p| url::Url::from_file_path(p).map(|url| url.to_string()).map_err(|_| fail("Invalid fixture file URI.")))
+            .map(|p| {
+                url::Url::from_file_path(p)
+                    .map(|url| url.to_string())
+                    .map_err(|_| fail("Invalid fixture file URI."))
+            })
             .collect::<io::Result<Vec<_>>>()?;
         // Trigger activation with no pre-existing desktop or FileManager1 owner.
         let manager = Proxy::new(

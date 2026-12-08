@@ -64,16 +64,14 @@ impl Engine {
                     field(a, "message")?,
                     &strings(a, "files")?,
                 )?;
-                Ok(
-                    json!({
-                        "taskId": child.request.id,
-                        "conversationId": child.request.chat_id,
-                        "connectedFolderId": to,
-                        "requestId": child.request_id,
-                        "copied": copied,
-                        "checkpointId": checkpoint
-                    }),
-                )
+                Ok(json!({
+                    "taskId": child.request.id,
+                    "conversationId": child.request.chat_id,
+                    "connectedFolderId": to,
+                    "requestId": child.request_id,
+                    "copied": copied,
+                    "checkpointId": checkpoint
+                }))
             }
             "chat_wait" | "chat_steer" | "chat_stop" => {
                 let by_chat = name == "chat_stop";

@@ -165,7 +165,10 @@ impl Automations {
                 "detail": "Restored the deleted declaration. Enable it to run."
             }))?;
             let mut next = state.file.clone();
-            next["automations"].as_array_mut().ok_or_else(|| invalid("Invalid Automation registry."))?.push(restored);
+            next["automations"]
+                .as_array_mut()
+                .ok_or_else(|| invalid("Invalid Automation registry."))?
+                .push(restored);
             self.save(&next)?;
             state.file = next;
         }

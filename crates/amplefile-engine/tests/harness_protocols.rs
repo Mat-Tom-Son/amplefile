@@ -12,11 +12,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "fixtures/protocol_peer.rs"]
+mod protocol_peer;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[path = "fixtures/slow_share.rs"]
 mod slow_share;
-#[path = "fixtures/protocol_peer.rs"]
-mod protocol_peer;
 use protocol_peer::{emit, peer};
 #[path = "fixtures/product_tools.rs"]
 mod product_tools;
@@ -59,7 +59,10 @@ fn child_protocol_suite() {
     fs::create_dir(&cwd).unwrap();
     let state = scratch.path().join("state");
     let folder = amplefile_core::Registry::connect(&state, &cwd).unwrap().id;
-    let programs = Harness::ALL.into_iter().map(|h| (h, env::current_exe().unwrap())).collect();
+    let programs = Harness::ALL
+        .into_iter()
+        .map(|h| (h, env::current_exe().unwrap()))
+        .collect();
     let engine = Engine::open_with_programs(&state, programs).unwrap();
     for h in [Harness::Codex, Harness::Antigravity] {
         let turn = request(&cwd, h, "inspect child protocol");
@@ -68,10 +71,24 @@ fn child_protocol_suite() {
         if h == Harness::Codex {
             let running = wait(&engine, id, |r| r.interaction.is_some());
             assert_eq!(running.native_question.as_deref(), Some("reviewer"));
-            assert_eq!(engine.child_chats(std::slice::from_ref(&folder)).unwrap().iter().filter(|c| c.status == "Question").count(), 1);
-            engine.answer_interaction(id, &running.interaction.unwrap().id, json!({"format":"Text"})).unwrap();
+            assert_eq!(
+                engine
+                    .child_chats(std::slice::from_ref(&folder))
+                    .unwrap()
+                    .iter()
+                    .filter(|c| c.status == "Question")
+                    .count(),
+                1
+            );
+            engine
+                .answer_interaction(
+                    id,
+                    &running.interaction.unwrap().id,
+                    json!({"format":"Text"}),
+                )
+                .unwrap();
         }
-        let finished = wait(&engine,id,|r| r.status.is_terminal());
+        let finished = wait(&engine, id, |r| r.status.is_terminal());
         assert_eq!(finished.status, TurnStatus::Succeeded);
         assert_eq!(finished.reply, "Hello");
         let children = finished.native_children;
@@ -84,9 +101,16 @@ fn child_protocol_suite() {
         }
         let last = children.last().unwrap();
         assert_eq!(last.status, "Done");
-        assert!(last.steps.iter().any(|s|s.text=="Child-only result"));
-        assert!(children.iter().all(|c| c.id != "unrelated" && c.status == "Done"));
-        println!("PASS {} native child transcript, scoped identity and completion.", h.label());
+        assert!(last.steps.iter().any(|s| s.text == "Child-only result"));
+        assert!(
+            children
+                .iter()
+                .all(|c| c.id != "unrelated" && c.status == "Done")
+        );
+        println!(
+            "PASS {} native child transcript, scoped identity and completion.",
+            h.label()
+        );
     }
     engine.shutdown();
 }
@@ -118,7 +142,13 @@ fn suite() {
         assert_eq!(r.status, TurnStatus::Succeeded, "{r:?}");
         assert_eq!(r.reply, "Hello");
         if harness == Harness::Codex {
-            assert_eq!(r.context_usage, Some(amplefile_engine::ChatContextUsage { used: 8, capacity: Some(65536) }));
+            assert_eq!(
+                r.context_usage,
+                Some(amplefile_engine::ChatContextUsage {
+                    used: 8,
+                    capacity: Some(65536)
+                })
+            );
         }
         let projected = engine.recorded_turn(&id.to_string(), Some(&pin)).unwrap();
         let rollup =
@@ -150,7 +180,11 @@ fn suite() {
             engine.start(first.clone()).unwrap().status,
             TurnStatus::Succeeded
         );
-        let messages: Vec<_> = amplefile_core::read_chat(&cwd, &first.chat_id).unwrap().into_iter().filter(|m| m.kind.as_deref()!=Some("conversation_title")).collect();
+        let messages: Vec<_> = amplefile_core::read_chat(&cwd, &first.chat_id)
+            .unwrap()
+            .into_iter()
+            .filter(|m| m.kind.as_deref() != Some("conversation_title"))
+            .collect();
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0].id, r.user_message_id());
         assert_eq!(messages[1].id, r.assistant_message_id());
@@ -266,21 +300,52 @@ fn suite() {
         wait(&engine, id, |r| r.status.is_terminal()).status,
         TurnStatus::Succeeded
     );
-    let pi = catalog.iter().find(|p|p.status.harness==Harness::Pi).unwrap();
+    let pi = catalog
+        .iter()
+        .find(|p| p.status.harness == Harness::Pi)
+        .unwrap();
     let reasoning = pi.models[0].reasoning.as_ref().unwrap();
     assert_eq!(reasoning.levels, ["off", "low", "medium", "high", "xhigh"]);
-    assert_eq!(reasoning.initial.as_deref(),Some("medium"));
-    let choice = make(Harness::Codex,"deep");
-    engine.set_reasoning(&pin,Some("first-chat"),Some(&choice),"low").unwrap();
-    assert_eq!(engine.resolve_model(Some(&pin),Some("first-chat")).unwrap().thinking.as_deref(),Some("low"));
-    assert_eq!(engine.resolve_model(Some(&pin),Some("second-chat")).unwrap().thinking.as_deref(),Some("high"));
-    assert!(engine.set_reasoning(&pin,Some("first-chat"),Some(&make(Harness::Codex,"fast")),"low").is_err());
-    let mut turn = request(&cwd,Harness::Codex,"verify chat effort");
+    assert_eq!(reasoning.initial.as_deref(), Some("medium"));
+    let choice = make(Harness::Codex, "deep");
+    engine
+        .set_reasoning(&pin, Some("first-chat"), Some(&choice), "low")
+        .unwrap();
+    assert_eq!(
+        engine
+            .resolve_model(Some(&pin), Some("first-chat"))
+            .unwrap()
+            .thinking
+            .as_deref(),
+        Some("low")
+    );
+    assert_eq!(
+        engine
+            .resolve_model(Some(&pin), Some("second-chat"))
+            .unwrap()
+            .thinking
+            .as_deref(),
+        Some("high")
+    );
+    assert!(
+        engine
+            .set_reasoning(
+                &pin,
+                Some("first-chat"),
+                Some(&make(Harness::Codex, "fast")),
+                "low"
+            )
+            .is_err()
+    );
+    let mut turn = request(&cwd, Harness::Codex, "verify chat effort");
     turn.chat_id = "first-chat".into();
     turn.model = Some("deep".into());
-    let id=turn.id;
-    engine.start_worker(turn,&pin).unwrap();
-    assert_eq!(wait(&engine,id,|r|r.status.is_terminal()).status,TurnStatus::Succeeded);
+    let id = turn.id;
+    engine.start_worker(turn, &pin).unwrap();
+    assert_eq!(
+        wait(&engine, id, |r| r.status.is_terminal()).status,
+        TurnStatus::Succeeded
+    );
     println!(
         "PASS catalog discovery for all five adapters, scoped defaults, per-Chat choice and vendor reasoning selection."
     );
@@ -301,7 +366,14 @@ fn suite() {
     .unwrap();
     fs::write(journal.join("running").join(crash.id.to_string()), "").unwrap();
     let restarted = Engine::open_with_programs(&state, paths).unwrap();
-    assert_eq!(restarted.resolve_model(Some(&pin),Some("first-chat")).unwrap().thinking.as_deref(),Some("high"));
+    assert_eq!(
+        restarted
+            .resolve_model(Some(&pin), Some("first-chat"))
+            .unwrap()
+            .thinking
+            .as_deref(),
+        Some("high")
+    );
     let recovered = restarted.get(crash.id).unwrap();
     assert_eq!(recovered.status, TurnStatus::Interrupted);
     assert_eq!(recovered.reply, "unfinished");
@@ -363,7 +435,9 @@ fn automatic_title_suite() {
     let state = tmp.path().join("state");
     let folder = tmp.path().join("files");
     fs::create_dir(&folder).unwrap();
-    let scope = amplefile_core::Registry::connect(&state, &folder).unwrap().id;
+    let scope = amplefile_core::Registry::connect(&state, &folder)
+        .unwrap()
+        .id;
     let programs = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
     let engine = Engine::open_with_programs(&state, programs).unwrap();
     let send = |chat: &str, prompt: &str| {
@@ -376,14 +450,21 @@ fn automatic_title_suite() {
         assert_eq!(result.reply, "Hello");
     };
     let titles = |chat: &str, source: &str| {
-        amplefile_core::read_chat(&folder, chat).unwrap().into_iter()
-            .filter(|message| message.details.get("titleSource").and_then(Value::as_str) == Some(source))
+        amplefile_core::read_chat(&folder, chat)
+            .unwrap()
+            .into_iter()
+            .filter(|message| {
+                message.details.get("titleSource").and_then(Value::as_str) == Some(source)
+            })
             .count()
     };
     let await_title = |chat: &str, source: &str| {
         let deadline = Instant::now() + Duration::from_secs(8);
         while titles(chat, source) == 0 {
-            assert!(Instant::now() < deadline, "Missing {source} record for {chat}");
+            assert!(
+                Instant::now() < deadline,
+                "Missing {source} record for {chat}"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     };
@@ -393,11 +474,18 @@ fn automatic_title_suite() {
     send("chat-invalid", "second");
     send("chat-generated", "hello");
     await_title("chat-generated", "generated");
-    assert_eq!(amplefile_core::chat_summary(&folder, "chat-generated").unwrap().title, "Cedar Delivery Timing");
+    assert_eq!(
+        amplefile_core::chat_summary(&folder, "chat-generated")
+            .unwrap()
+            .title,
+        "Cedar Delivery Timing"
+    );
     engine.shutdown();
     assert_eq!(titles("chat-invalid", "attempted"), 1);
     assert_eq!(titles("chat-invalid", "generated"), 0);
-    println!("PASS Worker replies survive invalid generated titles and naming is attempted once per Chat.");
+    println!(
+        "PASS Worker replies survive invalid generated titles and naming is attempted once per Chat."
+    );
 }
 
 fn engine_record_for_recovery(state: &Path) -> TurnRecord {
@@ -431,20 +519,29 @@ fn main() {
         }
         Some("exec") => {
             use std::io::Read;
-            let mut prompt=String::new();
+            let mut prompt = String::new();
             io::stdin().read_to_string(&mut prompt).unwrap();
-            assert!(args.iter().any(|a|a=="--ephemeral") && args.iter().any(|a|a=="read-only"));
-            let reply = if prompt.contains("invalid auxiliary title") {"{}".to_owned()} else {json!({
-                "title": "Cedar Delivery Timing"
-            }).to_string()};
+            assert!(
+                args.iter().any(|a| a == "--ephemeral") && args.iter().any(|a| a == "read-only")
+            );
+            let reply = if prompt.contains("invalid auxiliary title") {
+                "{}".to_owned()
+            } else {
+                json!({
+                    "title": "Cedar Delivery Timing"
+                })
+                .to_string()
+            };
             emit(json!({"type":"item.completed","item":{"type":"agent_message","text":reply}}));
             emit(json!({"type":"turn.completed"}));
         }
-        Some("--print") if args.iter().any(|a|a=="--no-session-persistence") => {
+        Some("--print") if args.iter().any(|a| a == "--no-session-persistence") => {
             use std::io::Read;
-            let mut prompt=String::new();
+            let mut prompt = String::new();
             io::stdin().read_to_string(&mut prompt).unwrap();
-            emit(json!({"type":"result","is_error":false,"result":r#"{"title":"Cedar Delivery Timing"}"#}));
+            emit(
+                json!({"type":"result","is_error":false,"result":r#"{"title":"Cedar Delivery Timing"}"#}),
+            );
         }
         Some("app-server") => {
             if let Ok(mut file) = fs::OpenOptions::new()
@@ -1048,7 +1145,9 @@ fn collaboration_suite() {
     engine.shutdown();
     drop(engine);
     let reopened = Engine::open_with_programs(&state, paths).unwrap();
-    let recovered = reopened.request(child.request_id.as_deref().unwrap()).unwrap();
+    let recovered = reopened
+        .request(child.request_id.as_deref().unwrap())
+        .unwrap();
     assert_eq!(recovered["record"]["state"], "done");
     assert_eq!(recovered["results"], result["results"]);
     assert_eq!(reopened.requests(Some(&a.id)).unwrap().len(), 8);
@@ -2117,7 +2216,10 @@ fn attachments_suite() {
         cwd.join("agent.txt").to_string_lossy()
     );
     assert_eq!(r.attachments[1].kind, "url");
-    assert_eq!(r.addressed_connected_folder_ids, std::slice::from_ref(&f.id));
+    assert_eq!(
+        r.addressed_connected_folder_ids,
+        std::slice::from_ref(&f.id)
+    );
     let messages = amplefile_core::read_chat(&r.request.cwd, &r.request.chat_id).unwrap();
     let prompt = messages
         .iter()
@@ -2374,13 +2476,18 @@ fn claude_login_suite() {
     let engine = Engine::open_with_programs(&state, programs.clone()).unwrap();
     let login_file = state.join("native-engine-v1/claude-fixture-login.json");
     let configure = |method: &str, expiry: &str| {
-        fs::write(&login_file, json!({
-            "loggedIn": true,
-            "authMethod": method,
-            "apiProvider": "firstParty",
-            "loginExpiresAt": expiry,
-            "email": "fixture@example.invalid"
-        }).to_string()).unwrap();
+        fs::write(
+            &login_file,
+            json!({
+                "loggedIn": true,
+                "authMethod": method,
+                "apiProvider": "firstParty",
+                "loginExpiresAt": expiry,
+                "email": "fixture@example.invalid"
+            })
+            .to_string(),
+        )
+        .unwrap();
     };
     let ready = |engine: &Engine, refresh| {
         engine
@@ -2489,29 +2596,39 @@ fn installed_suite() {
     )
     .unwrap();
     symlink(&target, release.join("antigravity")).unwrap();
-    fs::write(release.join(".install-complete.json"),json!({
-        "releaseId": rid,
-        "executable": {
-            "name": "antigravity",
-            "bytes": fs::metadata(&target).unwrap().len()
-        }
-    }).to_string()).unwrap();
-    fs::write(tmp.join("userdata/settings.json"),json!({
-        "providerInstances": {
-            "codex": {
-                "driver": "codex",
-                "config": {
-                    "setupMode": "managed"
-                }
-            },
-            "antigravity": {
-                "driver": "antigravity"
-            },
-            "claudeAgent": {
-                "enabled": false
+    fs::write(
+        release.join(".install-complete.json"),
+        json!({
+            "releaseId": rid,
+            "executable": {
+                "name": "antigravity",
+                "bytes": fs::metadata(&target).unwrap().len()
             }
-        }
-    }).to_string()).unwrap();
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        tmp.join("userdata/settings.json"),
+        json!({
+            "providerInstances": {
+                "codex": {
+                    "driver": "codex",
+                    "config": {
+                        "setupMode": "managed"
+                    }
+                },
+                "antigravity": {
+                    "driver": "antigravity"
+                },
+                "claudeAgent": {
+                    "enabled": false
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
     let e = Engine::open(&state).unwrap();
     for (h, expected) in [
         (Harness::Pi, pi),
@@ -2554,19 +2671,24 @@ fn retention_suite() {
     let new_at = "2099-01-01T00:00:00.000Z";
     let mut record = fs::File::create(state.join("requests/requests.jsonl")).unwrap();
     for (id, root, when) in [(old, old, at), (hold, hold, at), (fresh, hold, new_at)] {
-        writeln!(record,"{}",json!({
-            "schema": "amplefile.request.v1",
-            "requestId": id,
-            "rootId": root,
-            "state": "done",
-            "settledAt": when,
-            "turns": [],
-            "owner": {
-                "conversationId": "archive"
-            },
-            "results": [],
-            "questionIds": if id==old{vec![question]}else{vec![]}
-        })).unwrap();
+        writeln!(
+            record,
+            "{}",
+            json!({
+                "schema": "amplefile.request.v1",
+                "requestId": id,
+                "rootId": root,
+                "state": "done",
+                "settledAt": when,
+                "turns": [],
+                "owner": {
+                    "conversationId": "archive"
+                },
+                "results": [],
+                "questionIds": if id==old{vec![question]}else{vec![]}
+            })
+        )
+        .unwrap();
     }
     fs::write(
         state.join("requests/questions.jsonl"),
@@ -2587,15 +2709,22 @@ fn retention_suite() {
     .unwrap();
     fs::create_dir_all(state.join("jobs").join(job)).unwrap();
     fs::write(state.join("jobs").join(job).join("output.log"), "expired").unwrap();
-    fs::write(state.join("jobs/jobs.jsonl"),format!("{}\n",json!({
-        "schema": "amplefile.job.v1",
-        "jobId": job,
-        "requestId": old,
-        "state": "exited",
-        "settledAt": at,
-        "createdAt": at,
-        "name": "fixture"
-    }))).unwrap();
+    fs::write(
+        state.join("jobs/jobs.jsonl"),
+        format!(
+            "{}\n",
+            json!({
+                "schema": "amplefile.job.v1",
+                "jobId": job,
+                "requestId": old,
+                "state": "exited",
+                "settledAt": at,
+                "createdAt": at,
+                "name": "fixture"
+            })
+        ),
+    )
+    .unwrap();
     let e = Engine::open_with_programs(state, HashMap::new()).unwrap();
     let outcome = e.purge_if_due().unwrap();
     assert_eq!(outcome["requestsPurged"], 1, "{outcome}");
@@ -2674,41 +2803,71 @@ fn native_background_wait_suite() {
         let engine = Engine::open_with_programs(
             &state,
             HashMap::from([(harness, env::current_exe().unwrap())]),
-        ).unwrap();
-        let turn = engine.start_worker(
-            request(&work, harness, "verify native background wait"),
-            &folder.id,
-        ).unwrap();
+        )
+        .unwrap();
+        let turn = engine
+            .start_worker(
+                request(&work, harness, "verify native background wait"),
+                &folder.id,
+            )
+            .unwrap();
         let task = turn.request.id;
-        wait(&engine, task, |record| record.reply == "Background work started");
+        wait(&engine, task, |record| {
+            record.reply == "Background work started"
+        });
         let call = |args| {
             engine.harness_tool(
                 task,
                 Uuid::new_v4(),
                 "amplefile_engine_background_wait".into(),
-                args
+                args,
             )
         };
         assert!(call(json!({"taskIds":[]})).is_err());
         if harness == Harness::ClaudeCode {
-            assert!(call(json!({"taskIds":["fixture-child"]})).unwrap_err().to_string().contains("None of these IDs"));
-            let result = call(json!({"taskIds":["fixture-shell","fixture-child","fixture-shell"]})).unwrap();
-            assert_eq!(result["structuredContent"], json!({"matched":["fixture-shell"],"unmatched":["fixture-child"]}));
+            assert!(
+                call(json!({"taskIds":["fixture-child"]}))
+                    .unwrap_err()
+                    .to_string()
+                    .contains("None of these IDs")
+            );
+            let result =
+                call(json!({"taskIds":["fixture-shell","fixture-child","fixture-shell"]})).unwrap();
+            assert_eq!(
+                result["structuredContent"],
+                json!({"matched":["fixture-shell"],"unmatched":["fixture-child"]})
+            );
         } else {
-            let cleared = call(json!({"taskIds":["shell-token-from-model"],"waiting":false})).unwrap();
-            assert_eq!(cleared["structuredContent"]["matched"], json!(["shell-token-from-model"]));
+            let cleared =
+                call(json!({"taskIds":["shell-token-from-model"],"waiting":false})).unwrap();
+            assert_eq!(
+                cleared["structuredContent"]["matched"],
+                json!(["shell-token-from-model"])
+            );
             let reset = call(json!({"taskIds":["shell-token-from-model"]})).unwrap();
-            assert_eq!(reset["structuredContent"]["matched"], json!(["shell-token-from-model"]));
+            assert_eq!(
+                reset["structuredContent"]["matched"],
+                json!(["shell-token-from-model"])
+            );
         }
         fs::write(work.join("return-from-prompt"), []).unwrap();
-        let received = wait(&engine, task, |record| record.reply.contains("The prompt returned"));
+        let received = wait(&engine, task, |record| {
+            record.reply.contains("The prompt returned")
+        });
         assert_eq!(received.status, TurnStatus::Running);
-        assert!(engine.wait_for_turn(task, Duration::from_millis(350)).unwrap().is_none());
+        assert!(
+            engine
+                .wait_for_turn(task, Duration::from_millis(350))
+                .unwrap()
+                .is_none()
+        );
         fs::write(work.join("finish-background"), []).unwrap();
         let completed = wait(&engine, task, |record| record.status.is_terminal());
         assert_eq!(completed.status, TurnStatus::Succeeded, "{completed:?}");
         assert!(call(json!({"taskIds":["fixture-shell"]})).is_err());
         engine.shutdown();
     }
-    println!("PASS Claude Code and Antigravity retain a Worker turn while its native background command is awaited.");
+    println!(
+        "PASS Claude Code and Antigravity retain a Worker turn while its native background command is awaited."
+    );
 }
