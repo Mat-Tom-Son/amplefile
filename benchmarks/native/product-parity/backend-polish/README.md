@@ -94,6 +94,12 @@ env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_B
   /usr/bin/python3 benchmarks/native/product-parity/backend-polish/best-matches-window.py "$work"
 ```
 
+The [History interruption driver](../domain4/history-window.sh) preserved the
+original through startup and Disconnect and returned it byte-for-byte through
+the window's Restore button. It also preserved a later occupant. The older
+[domain2 recovery driver](../domain2/window.py) timed out on its two History
+deletes. The Host suite passed its row-receipt, delete and restore checks.
+
 ## Disposition
 
 | ID | Status | Commit and evidence |
@@ -109,7 +115,7 @@ env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_B
 | BE-DOM-085 | Closed | `e79bb846`, `0e5d4ade`. History tests exercise uncovered current content, a folder collision, nested ownership and an unavailable version. |
 | BE-DOM-100 | Closed | `b1678cec`. Core ranking accepts the window's empty root-relative search path. The indexed fixture and AT-SPI journey verify eight ranked rows from twelve matches. |
 | BE-DOM-128 | Closed | `751bf6da`. The real harness suite checks the exact question, result and job command limit wording. |
-| BE-DOM-138 | Closed | `d9d5814d`. The Engine suite checks Tool and CLI attribution, an 8 MiB rotation, and recovery from the previous generation. Engine4's Pi script checks external MCP output, early matching and service completion through the same route. |
+| BE-DOM-138 | Closed | `d9d5814d`, `05d08c31`. The Engine suite checks Tool and CLI attribution, an 8 MiB rotation, recovery from the previous generation, and removal of expired records in both generations. Engine4's Pi script checks external MCP output, early matching and service completion through the same route. |
 
 | ID | Status | Remaining evidence or implementation |
 | --- | --- | --- |
@@ -133,3 +139,10 @@ env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_B
 | BE-DOM-027 | Blocked in this lane | The window's Connect This Folder action needs to pass its parent registration to a nested Connect route. |
 | BE-DOM-079, 080, 081, 095 | Blocked | Packaged readers and OCR remain explicitly blocked. |
 | BE-ENG-007–011 | Blocked | Browser tools remain explicitly blocked. |
+
+
+Archive and Agent Chat deletion still perform helper cleanup under their
+Host work fence. Disconnect releases the Host work fence and Automation
+removal guard before waiting for the helper.
+[Chat edit and deletion](../../../../crates/amplefile-host/src/chat_edit.rs#L163)
+[Connected Folder removal](../../../../crates/amplefile-host/src/history.rs#L273)
