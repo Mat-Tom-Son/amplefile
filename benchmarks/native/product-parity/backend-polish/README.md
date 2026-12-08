@@ -29,6 +29,20 @@ content extraction. There is one reader-state lookup per observed identity.
 The test `a_file_replaced_after_enumeration_waits_for_the_next_index_pass`
 checks the progress total, running coverage, and recovery on the next pass.
 
+The matched debug builds ran on the shared Fedora machine with the reader and
+model paths pointed at absent fixture files. Elapsed time excludes fixture
+creation. Peak RSS is for the whole fixture process.
+
+| Revision | First index | Peak RSS |
+| --- | ---: | ---: |
+| Baseline `d29ca9a1` | 180.402 s | 14,392 KiB |
+| Bounded file enumeration `f1c77fee` | 211.502 s | 14,184 KiB |
+
+The after run used 208 KiB less peak RSS and took 31.100 s longer in this
+sample. Concurrent lane work constrained the timing comparison. The code
+bounds the SQLite temporary page cache to 2 MiB and permits the remaining
+enumeration data to spill to disk.
+
 ## Sharing qualification
 
 The Engine's complete suite runs `harness_protocols`, including a verified
