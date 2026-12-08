@@ -190,7 +190,7 @@ impl FileManager {
                                     .flex()
                                     .items_center()
                                     .gap(px(6.))
-                                    .child(glyph(item.directory, false, 20.))
+                                    .child(super::views::entry_glyph(Path::new(&item.name), item.directory, 20.))
                                     .child(
                                         div()
                                             .min_w_0()

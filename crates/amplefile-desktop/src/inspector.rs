@@ -143,7 +143,7 @@ impl FileManager {
             .child(header(
                 item.name.clone(),
                 "In the Trash".into(),
-                glyph(item.directory, false, 36.).into_any_element(),
+                super::views::entry_glyph(Path::new(&item.name), item.directory, 36.).into_any_element(),
                 false,
             ))
             .child(details)
@@ -169,7 +169,7 @@ impl FileManager {
         {
             list = list.child(
                 card_row(i > 0)
-                    .child(glyph(entry.kind == EntryKind::Folder, false, 18.))
+                    .child(super::views::entry_glyph(&entry.path, entry.kind == EntryKind::Folder, 18.))
                     .child(div().flex_1().truncate().child(entry.name.clone()))
                     .children(entry.size_bytes.map(|n| caption(bytes(n)).flex_shrink_0())),
             );
@@ -202,7 +202,7 @@ impl FileManager {
         let thumbnail = self.thumbnail(entry, cx);
         let preview = thumbnail.is_some();
         let image = thumbnail.map_or_else(
-            || glyph(is_folder, false, 38.).into_any_element(),
+            || super::views::entry_glyph(&entry.path, is_folder, 38.).into_any_element(),
             |image| {
                 gpui::img(image)
                     .w_full()
@@ -284,7 +284,7 @@ impl FileManager {
                     card_row(i > 0)
                         .id(("related-file", i))
                         .control_feedback()
-                        .child(glyph(false, false, 18.))
+                        .child(super::views::entry_glyph(path, false, 18.))
                         .child(
                             column()
                                 .flex_1()

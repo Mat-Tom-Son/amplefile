@@ -34,6 +34,7 @@ notify = "7"
 async-channel = "2"
 image = { version = "0.25", default-features = false, features = ["png","jpeg","gif","webp","bmp"] }
 resvg = { version = "0.45", default-features = false }
+regex = "1"
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

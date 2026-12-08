@@ -30,18 +30,7 @@ impl FolderStyle {
         let color = hex
             .and_then(|h| u32::from_str_radix(h.strip_prefix('#')?, 16).ok())
             .unwrap_or(palette[(hash as usize) % palette.len()]);
-        let icon = match value["iconName"].as_str() {
-            Some("download" | "downloads" | "inbox" | "archive") => Some("downloads"),
-            Some("file" | "document" | "documents" | "file-text") => Some("documents"),
-            Some("image" | "photo" | "camera" | "picture") => Some("pictures"),
-            Some("settings" | "cog") => Some("settings"),
-            Some("home" | "house") => Some("home"),
-            Some("messages" | "chat" | "message-square") => Some("chat"),
-            Some("database" | "hard-drive") => Some("drive"),
-            Some("desktop" | "monitor" | "laptop") => Some("desktop"),
-            Some("folder") => Some("folder"),
-            _ => None,
-        };
+        let icon = value["iconName"].as_str().and_then(crate::file_icons::folder_name);
         Self { color, icon }
     }
 }

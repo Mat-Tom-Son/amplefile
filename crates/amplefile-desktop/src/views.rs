@@ -69,6 +69,14 @@ fn tint(color: u32, target: u32, amount: u32) -> u32 {
         result | (component << s)
     })
 }
+pub(super) fn entry_glyph(path: &Path, folder: bool, size: f32) -> Div {
+    if folder {
+        glyph(true, false, size)
+    } else {
+        div().size(px(size)).flex_shrink_0().child(crate::file_icons::file(path, size))
+    }
+}
+
 pub(super) fn glyph(folder: bool, connected: bool, n: f32) -> Div {
     styled_glyph(folder, connected, None, n)
 }
@@ -139,11 +147,11 @@ fn styled_glyph(
                 .border_t(px((n * 0.026).max(1.)))
                 .border_color(rgb(edge))
                 .when_some(style.and_then(|s| s.icon), |d, glyph| {
-                    d.flex().items_center().justify_center().child(icon(
-                        glyph,
-                        n * 0.31,
-                        style.map_or(0xb64161, |s| tint(s.color, 0x100016, 24)),
-                    ))
+                    d.flex().items_center().justify_center().child(
+                        svg().path(crate::file_icons::folder_symbol(glyph))
+                            .size(px(n * 0.31))
+                            .text_color(rgb(style.map_or(0xb64161, |s| tint(s.color, 0x100016, 24))))
+                    )
                 }),
         )
 }
@@ -711,6 +719,14 @@ impl FileManager {
             - if self.panel { self.panel_width(w) } else { 0. }
             < 535.
     }
+    fn list_entry_glyph(&self, entry: &FileEntry, size: f32) -> Div {
+        let folder = self.folders.iter().find(|folder| folder.root == entry.path);
+        if entry.kind == EntryKind::Folder {
+            styled_glyph(true, folder.is_some(), folder.and_then(|folder| self.extras.styles.get(&folder.id)), size)
+        } else {
+            entry_glyph(&entry.path, false, size)
+        }
+    }
     fn entry(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let file = self.entries[i].clone();
         let changed = self.worker_changed(&file.path);
@@ -762,7 +778,7 @@ impl FileManager {
                 .justify_center()
                 .gap(px(7.))
                 .child(self.thumbnail(&file, cx).map_or_else(
-                    || glyph(folder, false, 46.).into_any_element(),
+                    || self.list_entry_glyph(&file, 46.).into_any_element(),
                     |pic| {
                         gpui::img(pic)
                             .w(px(74.))
@@ -786,7 +802,7 @@ impl FileManager {
                         .min_w_0()
                         .gap(px(7.))
                         .pr(px(8.))
-                        .child(glyph(folder, false, 19.))
+                        .child(self.list_entry_glyph(&file, 19.))
                         .child(div().min_w_0().when(!changed, |d|d.flex_1()).truncate().child(file.name.clone()))
                         .when(changed,|r|r.child(worker_change_dot(i,selected)))
                         .when(self.special.is_some(), |d| {

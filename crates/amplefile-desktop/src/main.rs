@@ -17,6 +17,7 @@ mod customize;
 mod drives;
 mod file_actions;
 mod file_delete_dialog;
+mod file_icons;
 mod file_clipboard;
 mod file_jobs;
 mod file_undo;

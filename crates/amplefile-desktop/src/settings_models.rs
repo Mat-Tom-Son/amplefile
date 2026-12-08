@@ -226,7 +226,9 @@ impl Settings {
                     .when_some(model.style.as_ref(), |r, style| {
                         r.child(
                             gpui::svg()
-                                .path(style.icon.unwrap_or("folder"))
+                                .path(crate::file_icons::folder_symbol(
+                                    style.icon.unwrap_or("folder"),
+                                ))
                                 .size(px(17.))
                                 .flex_shrink_0()
                                 .text_color(gpui::rgb(style.color)),
