@@ -6,7 +6,6 @@ use amplefile_core::{
 use amplefile_engine::{Harness, TurnRequest, TurnStatus};
 use amplefile_host::HostClient;
 use std::os::unix::fs::MetadataExt;
-use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
 
 pub fn scenario(ev: &Path) -> Result<()> {
     let accessibility = atspi::Session::start()?;
@@ -77,30 +76,60 @@ pub fn scenario(ev: &Path) -> Result<()> {
             "folder window title",
         )
     };
-    let sidebar = |name: &[&str], button: &str| {
-        click_label_in(&id, ev, name, None, Some((0, 100, 225, 610)), button)
+    let sidebar = |name: &str| {
+        accessibility.find_when(atspi::Role::Button, name, |proxy| {
+            atspi::inside(proxy, "Sidebar")
+        })
     };
-    let actions = || xd(&["mousemove", "--window", &id, "822", "61", "click", "1"]);
-    let click = |words: &[&str]| click_label(&id, ev, words, None);
+    let sidebar_menu = |name: &str| -> Result<()> {
+        let entry = sidebar(name)?;
+        let (x, y, width, height) = entry.screen_bounds(&accessibility.bus)?;
+        xd(&[
+            "mousemove",
+            &(x + width / 2).to_string(),
+            &(y + height / 2).to_string(),
+            "click",
+            "3",
+        ])?;
+        Ok(())
+    };
+    let actions = || accessibility.activate(atspi::Role::Button, "Action");
+    let command = |label: &str| accessibility.activate(atspi::Role::MenuItem, label);
     let confirm = |question: &str, answer: &str| -> Result<()> {
         accessibility.find(atspi::Role::Dialog, question)?;
         accessibility.activate(atspi::Role::Button, answer)
     };
     let has =
         |id: &str| Registry::load(&state).is_ok_and(|r| r.folders().iter().any(|f| f.id == id));
+    let check_customize = |expected: &str| -> Result<()> {
+        accessibility.activate(atspi::Role::MenuItem, "Customize Connected Folder")?;
+        accessibility.find(atspi::Role::Dialog, "Customize Connected Folder")?;
+        let name = accessibility.find(atspi::Role::Entry, "Name")?;
+        wait_until(
+            || {
+                name.text(&accessibility.bus)
+                    .is_ok_and(|value| value == expected)
+            },
+            &format!("Customize is pinned to {expected}"),
+        )?;
+        accessibility.activate(atspi::Role::Button, "Close Customize Connected Folder")?;
+        wait_until(
+            || {
+                matches!(
+                    accessibility.visible(atspi::Role::Dialog, "Customize Connected Folder"),
+                    Ok(false)
+                )
+            },
+            "Customize closes in the file window",
+        )
+    };
     // The sidebar menu must target its row even while another folder is in front.
-    sidebar(&["Field", "Notes"], "3")?;
-    click(&["Customize", "Connected", "Folder"])?;
-    wait_until(
-        || visible("Customize Connected Folder").is_some(),
-        "customize window",
-    )?;
-    let cust = visible("Customize Connected Folder").unwrap();
-    label_position(&cust, ev, &["Field", "Notes"], None)?;
-    close_aux_window(&cust)?;
+    sidebar_menu("Field Notes")?;
+    check_customize("Field Notes")?;
+    title("Studio")?;
     xd(&["windowfocus", &id])?;
-    sidebar(&["Field", "Notes"], "3")?;
-    click(&["Disconnect"])?;
+    sidebar_menu("Field Notes")?;
+    command("Disconnect…")?;
     confirm("Disconnect Field Notes?", "Cancel")?;
     assert!(has(&linked.id));
     assert_eq!(
@@ -125,8 +154,8 @@ pub fn scenario(ev: &Path) -> Result<()> {
         || home.join("turn-started").is_file(),
         "running linked Worker",
     )?;
-    sidebar(&["Field", "Notes"], "3")?;
-    click(&["Disconnect"])?;
+    sidebar_menu("Field Notes")?;
+    command("Disconnect…")?;
     confirm("Disconnect Field Notes?", "Disconnect")?;
     label_position(&id, ev, &["unfinished", "work"], None)?;
     assert!(has(&linked.id));
@@ -139,8 +168,8 @@ pub fn scenario(ev: &Path) -> Result<()> {
         "Worker stopped",
     )?;
     fs::remove_file(home.join("turn-started"))?;
-    sidebar(&["Field", "Notes"], "3")?;
-    click(&["Disconnect"])?;
+    sidebar_menu("Field Notes")?;
+    command("Disconnect…")?;
     confirm("Disconnect Field Notes?", "Disconnect")?;
     wait_until(
         || {
@@ -164,17 +193,11 @@ pub fn scenario(ev: &Path) -> Result<()> {
     assert!(has(&managed.id));
 
     actions()?;
-    click(&["Customize", "Connected", "Folder"])?;
-    wait_until(
-        || visible("Customize Connected Folder").is_some(),
-        "toolbar customize",
-    )?;
-    let cust = visible("Customize Connected Folder").unwrap();
-    label_position(&cust, ev, &["Studio"], None)?;
-    close_aux_window(&cust)?;
+    check_customize("Studio")?;
+    title("Studio")?;
     xd(&["windowfocus", &id])?;
     actions()?;
-    click(&["Delete", "Connected", "Folder"])?;
+    command("Delete Connected Folder…")?;
     confirm("Delete Studio?", "Cancel")?;
     assert!(has(&managed.id) && managed.root.join("score.txt").is_file());
     let task = Uuid::new_v4();
@@ -194,7 +217,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         "running managed Worker",
     )?;
     actions()?;
-    click(&["Delete", "Connected", "Folder"])?;
+    command("Delete Connected Folder…")?;
     confirm("Delete Studio?", "Delete")?;
     label_position(&id, ev, &["unfinished", "work"], None)?;
     assert!(has(&managed.id) && managed.root.join("score.txt").is_file());
@@ -209,20 +232,9 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
 
     xd(&["key", "ctrl+t"])?;
-    // Wait for the tab strip and the newly activated tab's sidebar to render
-    // together. A screenshot from the preceding frame has the old sidebar y.
-    label_position(&id, ev, &["Studio"], Some((12, 32, 210, 75)))?;
-    let (x, y) = label_position(&id, ev, &["Studio"], Some((24, 250, 205, 305)))?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &id,
-        &x.to_string(),
-        &y.to_string(),
-        "click",
-        "3",
-    ])?;
-    click(&["Delete", "Connected", "Folder"])?;
+    accessibility.find(atspi::Role::PageTab, "Studio")?;
+    sidebar_menu("Studio")?;
+    command("Delete Connected Folder…")?;
     label_position(&id, ev, &["Recently", "Deleted,"], None)?;
     confirm("Delete Studio?", "Delete")?;
     wait_until(
@@ -272,7 +284,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     assert!(list_recently_deleted(&state)?.entries.is_empty());
     accessibility.activate(atspi::Role::Button, "Close Settings")?;
     xd(&["windowfocus", &id])?;
-    sidebar(&["Studio"], "1")?;
+    sidebar("Studio")?.activate(&accessibility.bus)?;
     title("Studio")?;
     capture(&id, ev, "restored.png")?;
     let evidence = json!({"sidebarPinnedToClickedFolder":true,"toolbarCustomize":true,"cancelledDisconnectAndDelete":true,"activeWorkRefused":true,"linkedFilesAndIdentityPreserved":true,"managedMovedToRecentlyDeletedAndRestored":true,"backgroundTabRelocated":true,"restoredThroughSettings":true,"appearanceRetired":true,"historyRestored":true,"crossVolume":cross_volume});
@@ -281,20 +293,5 @@ pub fn scenario(ev: &Path) -> Result<()> {
         serde_json::to_vec_pretty(&evidence)?,
     )?;
     println!("{evidence}");
-    Ok(())
-}
-
-pub(super) fn close_aux_window(window: &str) -> Result<()> {
-    let (conn, _) = x11rb::connect(None)?;
-    let xid = window.parse()?;
-    let protocols = conn.intern_atom(false, b"WM_PROTOCOLS")?.reply()?.atom;
-    let delete = conn.intern_atom(false, b"WM_DELETE_WINDOW")?.reply()?.atom;
-    conn.send_event(
-        false,
-        xid,
-        EventMask::NO_EVENT,
-        ClientMessageEvent::new(32, xid, protocols, [delete, 0, 0, 0, 0]),
-    )?
-    .check()?;
     Ok(())
 }
