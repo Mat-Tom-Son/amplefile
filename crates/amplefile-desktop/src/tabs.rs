@@ -681,6 +681,9 @@ impl Render for FileTabs {
                 crate::agent::toggle_from(this.state.clone(), w, cx);
             }))
             .on_action(cx.listener(|this, _: &NewTab, w, cx| {
+                if this.dialogs.read(cx).is_active() {
+                    return;
+                }
                 if let Some(place) = this.tabs[this.active]
                     .view
                     .as_ref()
@@ -691,17 +694,27 @@ impl Render for FileTabs {
                     this.open(this.tabs[this.active].path(cx), w, cx)
                 }
             }))
-            .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close(this.active, w, cx)))
+            .on_action(cx.listener(|this, _: &CloseTab, w, cx| {
+                if !this.dialogs.read(cx).is_active() {
+                    this.close(this.active, w, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &NextTab, w, cx| {
-                this.activate((this.active + 1) % this.tabs.len(), w, cx)
+                if !this.dialogs.read(cx).is_active() {
+                    this.activate((this.active + 1) % this.tabs.len(), w, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &PriorTab, w, cx| {
-                this.activate((this.active + this.tabs.len() - 1) % this.tabs.len(), w, cx)
+                if !this.dialogs.read(cx).is_active() {
+                    this.activate((this.active + this.tabs.len() - 1) % this.tabs.len(), w, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &ToggleTabBar, _, cx| {
-                this.show_bar = !this.show_bar;
-                this.save(cx);
-                cx.notify()
+                if !this.dialogs.read(cx).is_active() {
+                    this.show_bar = !this.show_bar;
+                    this.save(cx);
+                    cx.notify();
+                }
             }));
         #[cfg(target_os = "linux")]
         {

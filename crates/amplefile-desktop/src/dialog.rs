@@ -295,7 +295,7 @@ fn submit(layer: &Entity<DialogLayer>, scope: &FocusHandle, w: &mut Window, cx: 
 }
 
 pub fn active(w: &Window, cx: &App) -> bool {
-    layer(w, cx).is_some_and(|layer| !layer.read(cx).stack.is_empty())
+    layer(w, cx).is_some_and(|layer| layer.read(cx).is_active())
 }
 
 pub fn settings(w: &Window, cx: &App) -> Option<Entity<crate::settings::Settings>> {
@@ -357,6 +357,10 @@ fn dismiss(w: &mut Window, cx: &mut App) {
 }
 
 impl DialogLayer {
+    pub(super) fn is_active(&self) -> bool {
+        !self.stack.is_empty()
+    }
+
     fn update_accessibility(&self, w: &Window, cx: &mut App) {
         crate::accessibility::set_settings(
             w,
