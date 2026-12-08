@@ -5,11 +5,13 @@ import ctypes as c
 import json
 import os
 import runpy
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -89,7 +91,10 @@ def named(label, role, scope=None, description=None):
     try:
         return eventually(f"{role} {label!r}", find)
     except AssertionError as error:
-        actual = [(n.getRoleName(), n.name) for n in tree(scope)]
+        try:
+            actual = [(n.getRoleName(), n.name) for n in tree(scope)]
+        except GLib.Error:
+            actual = [(n.getRoleName(), n.name) for n in tree()]
         if not observed_frame and actual and all(
             kind in ("desktop frame", "application") for kind, _ in actual
         ):
@@ -903,6 +908,120 @@ def dialogs(exe, folder, scratch):
 
 
 
+def settings_controls(exe, folder, scratch):
+    programs = scratch / "bin"
+    programs.mkdir()
+    fixture = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
+    shutil.copy(fixture, programs / "pi")
+    (programs / "pi").chmod(0o700)
+    os.environ.update(PATH=f"{programs}:/usr/bin:/bin", AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
+                      PI_CODING_AGENT_DIR=str(scratch / "pi"))
+    engine = scratch / "state" / "engine"
+    engine.mkdir()
+    (engine / "harness-choices.json").write_text(json.dumps({
+        "version": 1, "default": {"id": "pi", "model": "fixture/chat-fixture"},
+        "scopes": {}, "chats": {}, "reasoning": {},
+    }))
+    registry_path = scratch / "state" / "connected-folder-registry.json"
+    registry = json.loads(registry_path.read_text())
+    for i in range(2, 14):
+        path = folder.parent / f"A Fixture Folder {i:02d}"
+        (path / ".amplefile").mkdir(parents=True)
+        identity = dict(registry["connectedFolders"][0], id=f"space-{i:016x}",
+                        connectedFolderRoot=str(path), name=path.name)
+        (path / ".amplefile" / "connected-folder.json").write_text(json.dumps(identity))
+        registry["connectedFolders"].append(identity)
+    registry_path.write_text(json.dumps(registry))
+    proposals = scratch / "state" / "management"
+    proposals.mkdir()
+    proposal = proposals / "review.amplefile-automation.json"
+    proposal.write_text(json.dumps({
+        "kind": "amplefile.automation", "version": 6, "id": "automation-settings-a11y",
+        "createdBy": "human", "createdAt": "2025-01-01T00:00:00.000Z",
+        "title": "Disposable review", "trigger": {"kind": "interval", "intervalMinutes": 1440},
+        "steps": [{"kind": "agent", "id": "note", "message": "Summarize the new notes."}],
+    }))
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1280, 800))
+            chats = named("Chats", "panel")
+            activate(named(f"Planning — {folder.name}", "button", chats))
+            named("Plan the project", "paragraph")
+            context = named("Context", "button")
+            activate(context)
+            details = named("Context Details", "panel")
+            named("Compact Chat", "button", details)
+            assert any(n.getRoleName() == "label" for n in walk(details))
+            activate(context)
+            eventually("Context details closed", lambda: not any(n.name == "Context Details" for n in tree()))
+            choose = eventually("Worker Model trigger", lambda: next(
+                (n for n in tree() if n.getRoleName() == "button" and n.name.startswith("Model, ")), None))
+            activate(choose)
+            choices = named("Chat Models", "list box")
+            model = named("Fixture Model", "list item", choices)
+            eventually("Worker default model is selected", lambda: selected(model))
+            activate(named("Model Settings", "button"))
+            tabs = named("Settings Pages", "page tab list")
+            assert selected(named("AI Models", "page tab", tabs))
+            row = named(folder.name, "combo box")
+            eventually("the calling Connected Folder's model row receives focus", lambda: focused(row))
+            activate(row)
+            named("Search Models", "entry")
+            key("Escape")
+            eventually("the model picker closed", lambda: not any(n.name == "Search Models" for n in tree()))
+
+            activate(named("Command Line", "page tab", tabs))
+            activate(named("Add to Terminal", "button"))
+            named("amplefile-native is in Terminal. Open a new window to use it.", "status bar")
+            activate(named("Copy Skill", "button"))
+            named("Skill copied", "status bar")
+            activate(named("Recently Deleted", "page tab", tabs))
+            retention = named("Keep Deleted Items", "entry")
+            assert retention.queryEditableText().setTextContents("35")
+            activate(named("Save Retention", "button"))
+            named("Saved", "status bar")
+
+            activate(named("File Manager", "page tab", tabs))
+            reveal = named("Preview File Reveal settings", "panel")
+            switch = named("Preview File Reveal", "toggle button", reveal)
+            assert not switch.getState().contains(at.STATE_PRESSED)
+            service_directory = scratch / "data" / "dbus-1" / "services"
+            service_directory.mkdir(parents=True, exist_ok=True)
+            service_directory.chmod(0o500)
+            try:
+                activate(switch)
+                eventually("File Reveal setter error is an alert on its own row", lambda: any(
+                    n.getRoleName() == "notification" and "Permission denied" in n.name for n in tree(reveal)))
+                assert not switch.getState().contains(at.STATE_PRESSED)
+            finally:
+                service_directory.chmod(0o700)
+            activate(switch)
+            named("Preview File Reveal: on", "status bar")
+            assert switch.getState().contains(at.STATE_PRESSED)
+            assert not any(n.getRoleName() == "notification" for n in tree(reveal))
+
+            activate(named("Automations", "page tab", tabs))
+            named("Ready to Turn On", "heading")
+            activate(named("Turn On Proposal, Disposable review", "button"))
+            named("Automation turned on", "status bar")
+            activate(named("Disposable review", "radio button"))
+            activate(named("Turn Off Disposable review", "button"))
+            named("Automation turned off", "status bar")
+            activate(named("Delete Disposable review", "button"))
+            dialog = named("Delete “Disposable review”?", "dialog")
+            activate(named("Delete Automation", "button", dialog))
+            named("Automation deleted", "status bar")
+            proposal.unlink()
+            (proposals / "invalid.amplefile-automation.json").write_text("not JSON")
+            tabs = named("Settings Pages", "page tab list")
+            activate(named("About", "page tab", tabs))
+            activate(named("Automations", "page tab", tabs))
+            named("Automation Files", "heading")
+            print("Scoped model destination, Settings confirmations, and Automation proposal actions passed")
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+
+
 def portal_appearance(bus):
     data = Gio.DBusNodeInfo.new_for_xml("""
         <node><interface name="org.freedesktop.portal.Settings">
@@ -1453,6 +1572,8 @@ def isolated(mode, exe):
                 try:
                     if mode == "window":
                         file_window(exe, folder, scratch)
+                    elif mode == "settings-controls":
+                        settings_controls(exe, folder, scratch)
                     elif mode == "drives":
                         drives(exe, folder, scratch)
                     elif mode == "chooser":

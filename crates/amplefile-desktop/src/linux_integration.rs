@@ -238,28 +238,50 @@ pub fn render(
             && *failed == index
         {
             text = text.child(
-                crate::settings::note(error.clone())
-                    .text_color(crate::appearance::rgb(Color::DangerText)),
+                crate::semantics::Description::new(
+                    ("file-manager-row-error", index),
+                    accesskit::Role::Alert,
+                    error.clone(),
+                )
+                .properties(|node| node.set_live(accesskit::Live::Assertive))
+                .wrap(
+                    crate::settings::note(error.clone())
+                        .text_color(crate::appearance::rgb(Color::DangerText)),
+                ),
             );
         }
         card = card.child(
-            div()
-                .p_3()
-                .flex()
-                .gap_3()
-                .items_center()
-                .child(text)
-                .child(if enabled { "On" } else { "Off" })
-                .child(
-                    crate::settings::settings_action(
-                        ("desktop-setting", index),
-                        if enabled { "Turn Off" } else { "Turn On" },
-                    )
-                    .w(px(120.))
-                    .flex_shrink_0()
-                    .disabled(settings.busy || row.disabled(&settings.data))
-                    .on_click(cx.listener(move |this, _, _, cx| change(this, index, !enabled, cx))),
-                ),
+            crate::semantics::Description::new(
+                ("file-manager-row", index),
+                accesskit::Role::Group,
+                format!("{label} settings"),
+            )
+            .wrap(
+                div()
+                    .p_3()
+                    .flex()
+                    .gap_3()
+                    .items_center()
+                    .child(text)
+                    .child(if enabled { "On" } else { "Off" })
+                    .child(
+                        crate::settings::settings_action(
+                            ("desktop-setting", index),
+                            if enabled { "Turn Off" } else { "Turn On" },
+                        )
+                        .w(px(120.))
+                        .flex_shrink_0()
+                        .disabled(settings.busy || row.disabled(&settings.data))
+                        .accessible_as(accesskit::Role::Switch, label)
+                        .accessible_properties(move |node| {
+                            node.set_toggled(enabled.into());
+                            node.set_description(description);
+                        })
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| change(this, index, !enabled, cx)),
+                        ),
+                    ),
+            ),
         );
     }
     block = block.child(card);

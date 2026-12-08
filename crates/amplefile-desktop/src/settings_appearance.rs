@@ -33,6 +33,32 @@ impl Controls {
         }
     }
 }
+fn appearance_selector(
+    id: impl Into<gpui::ElementId>,
+    caption: impl Into<gpui::SharedString>,
+) -> Button {
+    Button::new(id)
+        .small()
+        .w(px(206.))
+        .h(px(28.))
+        .rounded(theme::CONTROL_RADIUS)
+        .border_1()
+        .border_color(crate::appearance::rgb(Color::Border))
+        .max_w_full()
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .gap(px(5.))
+                .child(div().min_w_0().truncate().child(caption.into()))
+                .child(
+                    gpui_component::Icon::new(gpui_component::IconName::ChevronsUpDown)
+                        .size(px(12.))
+                        .text_color(crate::appearance::rgb(Color::TextMuted)),
+                ),
+        )
+}
+
 impl Settings {
     pub(super) fn save_appearance(&mut self, p: Appearance, cx: &mut Context<Self>) {
         let old = app::settings();
@@ -271,34 +297,27 @@ impl Settings {
                 .map(|(_, name)| *name)
                 .unwrap_or("Default");
             let view = cx.weak_entity();
-            let control = Button::new(("appearance-choice", index))
-                .small()
-                .w(px(206.))
-                .h(px(28.))
-                .rounded(crate::appearance::theme::CONTROL_RADIUS)
-                .border_1()
-                .border_color(crate::appearance::rgb(Color::Border))
-                .max_w_full()
-                .justify_between()
-                .label(format!("{}  ▾", choice_text(choice.key, &current, label)))
-                .dropdown_menu(choice.label, move |mut menu, _, _| {
-                    for &(value, label) in choice.options {
-                        if cfg!(target_os = "macos") && choice.key == "font" && value == "stable" {
-                            continue;
-                        }
-                        let owned = view.clone();
-                        menu = menu.entry(
-                            PopupMenuItem::new(choice_text(choice.key, value, label))
-                                .checked(value == current)
-                                .on_click(move |_, _, cx| {
-                                    let _ = owned.update(cx, |s, cx| {
-                                        s.choose_appearance(choice.key, value, cx)
-                                    });
-                                }),
-                        );
+            let control = appearance_selector(
+                ("appearance-choice", index),
+                choice_text(choice.key, &current, label),
+            )
+            .dropdown_menu(choice.label, move |mut menu, _, _| {
+                for &(value, label) in choice.options {
+                    if cfg!(target_os = "macos") && choice.key == "font" && value == "stable" {
+                        continue;
                     }
-                    menu
-                });
+                    let owned = view.clone();
+                    menu = menu.entry(
+                        PopupMenuItem::new(choice_text(choice.key, value, label))
+                            .checked(value == current)
+                            .on_click(move |_, _, cx| {
+                                let _ = owned
+                                    .update(cx, |s, cx| s.choose_appearance(choice.key, value, cx));
+                            }),
+                    );
+                }
+                menu
+            });
             section = section.child(
                 row()
                     .px(px(14.))
@@ -314,49 +333,44 @@ impl Settings {
             if choice.key == "palette" {
                 let view = cx.weak_entity();
                 let custom = matches!(p.accent, app::Accent::Hex(_));
-                let source = Button::new("accent-source")
-                    .small()
-                    .w(px(206.))
-                    .h(px(28.))
-                    .rounded(crate::appearance::theme::CONTROL_RADIUS)
-                    .border_1()
-                    .border_color(crate::appearance::rgb(Color::Border))
-                    .justify_between()
-                    .label(if custom {
-                        "Custom Color  ▾"
+                let source = appearance_selector(
+                    "accent-source",
+                    if custom {
+                        "Custom Color"
                     } else {
-                        "Device Accent  ▾"
-                    })
-                    .dropdown_menu("Accent Color", move |menu, _, _| {
-                        let system = view.clone();
-                        let custom_view = view.clone();
-                        let value = match p.preset(p.palette).accent {
-                            app::Accent::Hex(v) => v,
-                            app::Accent::System => theme::PREVIEW_SYSTEM_ACCENT,
-                        };
-                        menu.entry(
-                            PopupMenuItem::new("Device Accent")
-                                .checked(!custom)
-                                .on_click(move |_, _, cx| {
-                                    let _ = system.update(cx, |s, cx| {
-                                        s.choose_appearance("accent", "system", cx)
-                                    });
-                                }),
-                        )
-                        .entry(
-                            PopupMenuItem::new("Custom Color").checked(custom).on_click(
-                                move |_, w, cx| {
-                                    let _ = custom_view.update(cx, |s, cx| {
-                                        let hex = format!("#{value:06x}");
-                                        s.style
-                                            .accent
-                                            .update(cx, |i, cx| i.set_value(hex.clone(), w, cx));
-                                        s.choose_appearance("accent", &hex, cx);
-                                    });
-                                },
-                            ),
-                        )
-                    });
+                        "Device Accent"
+                    },
+                )
+                .dropdown_menu("Accent Color", move |menu, _, _| {
+                    let system = view.clone();
+                    let custom_view = view.clone();
+                    let value = match p.preset(p.palette).accent {
+                        app::Accent::Hex(v) => v,
+                        app::Accent::System => theme::PREVIEW_SYSTEM_ACCENT,
+                    };
+                    menu.entry(
+                        PopupMenuItem::new("Device Accent")
+                            .checked(!custom)
+                            .on_click(move |_, _, cx| {
+                                let _ = system.update(cx, |s, cx| {
+                                    s.choose_appearance("accent", "system", cx)
+                                });
+                            }),
+                    )
+                    .entry(
+                        PopupMenuItem::new("Custom Color").checked(custom).on_click(
+                            move |_, w, cx| {
+                                let _ = custom_view.update(cx, |s, cx| {
+                                    let hex = format!("#{value:06x}");
+                                    s.style
+                                        .accent
+                                        .update(cx, |i, cx| i.set_value(hex.clone(), w, cx));
+                                    s.choose_appearance("accent", &hex, cx);
+                                });
+                            },
+                        ),
+                    )
+                });
                 section = section.child(
                     row()
                         .px(px(14.))
