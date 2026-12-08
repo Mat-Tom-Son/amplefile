@@ -17,7 +17,7 @@ use std::{
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, RwLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -142,6 +142,7 @@ struct State {
 mod history;
 struct Inner {
     history: Mutex<history::Cache>,
+    journal: RwLock<()>,
     root: PathBuf,
     damage_reason: Option<String>,
     engine: Engine,
@@ -173,6 +174,7 @@ impl Automations {
                 drained: Condvar::new(),
                 runs: Mutex::default(),
                 history: Mutex::default(),
+                journal: RwLock::default(),
             }),
         };
         if svc.inner.damage_reason.is_some() {
@@ -223,9 +225,11 @@ impl Automations {
         )
     }
     fn append(&self, mut r: Value) -> io::Result<Value> {
+        let _journal = self.inner.journal.write().unwrap_or_else(|error| error.into_inner());
         r["v"] = 1.into();
         r["at"] = stamp(now()).into();
         let path = self.inner.root.join("automations/receipts.jsonl");
+        receipt::rotate(&path)?;
         let mut f = OpenOptions::new()
             .append(true)
             .create(true)
@@ -245,6 +249,7 @@ impl Automations {
         Ok(r)
     }
     fn visit_receipts(&self, id: Option<&str>, mut visit: impl FnMut(Value)) -> io::Result<usize> {
+        let _journal = self.inner.journal.read().unwrap_or_else(|error| error.into_inner());
         let mut damaged = 0;
         for name in ["receipts.1.jsonl", "receipts.jsonl"] {
             let file = match File::open(self.inner.root.join("automations").join(name)) {

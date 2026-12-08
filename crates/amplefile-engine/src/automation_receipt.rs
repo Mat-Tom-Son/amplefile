@@ -2,7 +2,46 @@
 use super::{millis, stamp};
 use regex::Regex;
 use serde_json::{Value, json};
-use std::sync::LazyLock;
+use std::{collections::HashSet, fs::{self, File}, io::{self, BufRead, BufReader}, path::Path, sync::LazyLock};
+
+const MAX_JOURNAL_BYTES: u64 = 16 * 1024 * 1024;
+
+pub(super) fn rotate(live: &Path) -> io::Result<()> {
+    let file = match File::open(live) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if file.metadata()?.len() <= MAX_JOURNAL_BYTES {
+        return Ok(());
+    }
+    let mut open = HashSet::new();
+    for line in BufReader::new(file).split(b'\n') {
+        let line = line?;
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        // Keep the live segment if its contents cannot prove every run settled.
+        let Ok(receipt) = serde_json::from_slice::<Value>(&line) else {
+            return Ok(());
+        };
+        if receipt["scope"] == "run" && let Some(id) = receipt["runId"].as_str() {
+            if receipt["outcome"] == "accepted" {
+                open.insert(id.to_owned());
+            } else {
+                open.remove(id);
+            }
+        }
+    }
+    if !open.is_empty() {
+        return Ok(());
+    }
+    fs::rename(live, live.with_file_name("receipts.1.jsonl"))?;
+    if let Some(parent) = live.parent() {
+        File::open(parent)?.sync_all()?;
+    }
+    Ok(())
+}
 
 static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}]").unwrap());
 pub(super) fn text(v: &Value) -> Option<&str> {
@@ -135,6 +174,37 @@ pub(super) fn project(row: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn journal_rotates_after_a_large_active_run_settles() -> io::Result<()> {
+        use std::io::Write;
+        let temp = tempfile::tempdir()?;
+        let engine = crate::Engine::open_with_programs(temp.path(), Default::default())?;
+        let service = super::super::Automations::open(temp.path(), engine)?;
+        let row = |outcome: &str| json!({
+            "scope":"run","outcome":outcome,"automationId":"automation-rotation","runId":"test-run"
+        });
+        service.append(row("accepted"))?;
+        let live = temp.path().join("automations/receipts.jsonl");
+        let rotated = live.with_file_name("receipts.1.jsonl");
+        let mut file = fs::OpenOptions::new().append(true).open(&live)?;
+        let mut padding = [b' '; 64 * 1024];
+        padding[padding.len() - 1] = b'\n';
+        for _ in 0..(MAX_JOURNAL_BYTES as usize / padding.len()) {
+            file.write_all(&padding)?;
+        }
+        file.sync_all()?;
+        service.append(row("succeeded"))?;
+        assert!(!rotated.exists());
+        service.append(json!({"scope":"automation","outcome":"enabled","automationId":"automation-next"}))?;
+        assert!(rotated.metadata()?.len() > MAX_JOURNAL_BYTES);
+        assert!(live.metadata()?.len() < 1024);
+        let receipts = service.receipts(None)?;
+        assert_eq!(receipts.len(), 3);
+        assert_eq!(receipts[0]["outcome"], "accepted");
+        assert_eq!(receipts[1]["outcome"], "succeeded");
+        assert_eq!(receipts[2]["automationId"], "automation-next");
+        Ok(())
+    }
     #[test]
     fn projection_bounds_nested_fields_and_normalizes_timestamp() {
         let row = json!({"scope":"run","at":"2026-12-01T14:00:00+02:00","outcome":"succeeded","automationId":"id","title":"日本語".repeat(1000),
