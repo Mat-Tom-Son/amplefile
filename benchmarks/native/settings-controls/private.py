@@ -203,10 +203,14 @@ try:
     tab("File Manager");on("Choose Files in Other Apps")
     open_folders="Open Folders with This Preview"
     def handler_description(expected):
-        control=on(open_folders)
         def described():
-            control.clear_cache_single()
-            return control.get_description()==expected
+            # Toggling replaces the accessible control with one whose action
+            # reverses the new state, so look up the live node each time.
+            if control:=node(open_folders, Atspi.Role.TOGGLE_BUTTON):
+                control.clear_cache_single()
+                value=control.get_description()
+                assert value==expected,(value,expected)
+                return True
         eventually(described,expected)
     handler_description("Folders open with Studio Files now.")
     press(open_folders)
