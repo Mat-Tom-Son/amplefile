@@ -20,6 +20,36 @@ pub enum Location {
     Special(SpecialPlace),
 }
 impl FileManager {
+    pub(super) fn recent_location(&self, file: &Path) -> String {
+        let Some(parent) = file.parent() else {
+            return String::new();
+        };
+        let connected = self
+            .folders
+            .iter()
+            .filter(|folder| parent.starts_with(&folder.root))
+            .max_by_key(|folder| folder.root.components().count())
+            .map(|folder| (folder.root.as_path(), folder.name.as_str()));
+        let place = connected.or_else(|| {
+            self.standard
+                .iter()
+                .filter(|(path, _, _)| parent.starts_with(path))
+                .max_by_key(|(path, _, _)| path.components().count())
+                .map(|(path, name, _)| (path.as_path(), name.as_str()))
+        });
+        let Some((root, name)) = place else {
+            return parent.display().to_string();
+        };
+        let mut label = name.to_owned();
+        if let Ok(path) = parent.strip_prefix(root) {
+            for part in path.iter() {
+                label.push_str(" › ");
+                label.push_str(&part.to_string_lossy());
+            }
+        }
+        label
+    }
+
     pub fn location(&self) -> Location {
         self.special
             .map_or_else(|| Location::Folder(self.path.clone()), Location::Special)
@@ -77,10 +107,13 @@ impl FileManager {
             .collect::<Vec<_>>();
         self.loading = true;
         self.error = None;
+        let (sort, descending) = (self.sort, self.descending);
         let work = cx.background_executor().spawn(async move {
             let registry = amplefile_core::Registry::load(&state)?;
+            let mut entries = amplefile_core::list_recents(&state, &standard)?;
+            sort.apply(&mut entries, descending);
             Ok::<_, std::io::Error>((
-                amplefile_core::list_recents(&state, &standard)?,
+                file_list::Listing::new(entries),
                 registry.folders().to_vec(),
             ))
         });
@@ -92,19 +125,15 @@ impl FileManager {
                 }
                 this.loading = false;
                 match result {
-                    Ok((mut entries, folders)) => {
-                        this.sort.apply(&mut entries, this.descending);
+                    Ok((entries, folders)) => {
                         let search_changed =
                             this.search.open && !same_recent_rows(&this.entries, &entries);
                         this.entry_icons.clear();
                         this.entries = entries;
                         this.replace_folders(folders, cx);
                         this.selected
-                            .retain(|p| this.entries.iter().any(|e| e.path == *p));
-                        this.cursor = this
-                            .entries
-                            .iter()
-                            .position(|e| this.selected.contains(&e.path));
+                            .retain(|path| this.entries.index(path).is_some());
+                        this.cursor = this.first_selected_row();
                         if search_changed {
                             this.search_files(false, cx);
                         }

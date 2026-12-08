@@ -173,12 +173,24 @@ impl Settings {
         let ready = self.catalog.iter().any(HarnessModels::ready);
         let mut content = col().gap(px(18.));
         if self.model_rows.is_empty() && self.busy {
-            return content.child(note("Loading Chat Models…"));
+            return content
+                .child(
+                    Description::new("loading-chat-models", Role::Status, "Loading Chat Models…")
+                        .wrap(note("Loading Chat Models…")),
+                )
+                .child(
+                    Description::new(
+                        "loading-image-models",
+                        Role::Status,
+                        "Loading Image Models…",
+                    )
+                    .wrap(note("Loading Image Models…")),
+                );
         }
         let mut group = settings_card();
         for (i, model) in self.model_rows.iter().enumerate() {
             if i == 2 {
-                content = content.child(group);
+                content = content.child(default_models(group));
                 group = settings_card();
             }
             let open = self.model_row == Some(i);
@@ -216,23 +228,33 @@ impl Settings {
                 );
             if open {
                 picker = picker.child(
-                    col()
-                        .w(columns.picker.max(px(230.)))
-                        .gap_1()
-                        .child(semantics::input(
-                            "settings-model-search",
-                            "Search Models",
-                            &self.filter,
-                            cx,
-                            Input::new(&self.filter),
-                        ))
-                        .child(models::options(
-                            &self.catalog,
-                            model.choice.as_ref(),
-                            &self.filter.read(cx).value().to_lowercase(),
-                            move |s: &mut Self, choice, cx| s.save_model_row(i, Some(choice), cx),
-                            cx,
-                        )),
+                    Description::new(
+                        ("settings-model-options", i),
+                        Role::Group,
+                        format!("Models for {}", model.label),
+                    )
+                    .with_parent(page_panel_id())
+                    .wrap(
+                        col()
+                            .w(columns.picker.max(px(230.)))
+                            .gap_1()
+                            .child(semantics::input(
+                                "settings-model-search",
+                                "Search Models",
+                                &self.filter,
+                                cx,
+                                Input::new(&self.filter),
+                            ))
+                            .child(models::options(
+                                &self.catalog,
+                                model.choice.as_ref(),
+                                &self.filter.read(cx).value().to_lowercase(),
+                                move |s: &mut Self, choice, cx| {
+                                    s.save_model_row(i, Some(choice), cx)
+                                },
+                                cx,
+                            )),
+                    ),
                 );
             }
             let description = if model.scope.is_none() {
@@ -330,7 +352,10 @@ impl Settings {
                             .compact()
                             .ghost()
                             .label("Use Default")
-                            .accessible_as(Role::Button, format!("Use Default for {}", model.label))
+                            .accessible_as(
+                                Role::Button,
+                                format!("Use the Worker Model for {}", model.label),
+                            )
                             .text_color(crate::appearance::rgb(Color::AccentText))
                             .on_click(
                                 cx.listener(move |s, _, _, cx| s.save_model_row(i, None, cx)),
@@ -359,7 +384,7 @@ impl Settings {
                     .child(group),
             );
         } else {
-            content = content.child(group);
+            content = content.child(default_models(group));
         }
         content = content.child(self.image_models(columns, cx));
         let images = self.image_choices().len() > 1;
@@ -369,7 +394,12 @@ impl Settings {
                     .items_start()
                     .gap(px(4.))
                     .when(!ready, |d| {
-                        d.child(note("No AI agent app is ready on this computer."))
+                        let device = if cfg!(target_os = "macos") {
+                            "Mac"
+                        } else {
+                            "computer"
+                        };
+                        d.child(note(format!("No AI agent app is ready on this {device}.")))
                     })
                     .when(!images, |d| {
                         d.child(note(
@@ -383,21 +413,32 @@ impl Settings {
                             .ghost()
                             .text_color(crate::appearance::rgb(Color::AccentText))
                             .label("Open AI Providers")
+                            .accessible()
                             .on_click(
                                 cx.listener(|s, _, w, cx| s.select_page(Page::Providers, w, cx)),
                             ),
                     ),
             );
         }
-        if self.error.is_some() {
+        if self.error.is_some() && !self.read_failed {
             content = content.child(
                 Button::new("refresh-models")
                     .small()
                     .compact()
                     .label("Try Again")
+                    .accessible()
                     .on_click(cx.listener(|s, _, _, cx| s.load(Page::Models, true, cx))),
             );
         }
         content
     }
+}
+
+fn default_models(rows: Div) -> impl IntoElement {
+    Description::new(
+        "default-models",
+        Role::Group,
+        "Worker and AmpleFile Agent Models",
+    )
+    .wrap(rows)
 }

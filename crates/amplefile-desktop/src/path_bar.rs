@@ -10,8 +10,8 @@ use crate::semantics::Description;
 use accesskit::{Action, Role};
 use gpui::{ClickEvent, ClipboardItem, SharedString, div, svg};
 use gpui_component::tooltip::Tooltip;
+use std::path::Path;
 use std::rc::Rc;
-use std::{path::Path, time::Duration};
 
 struct Segment {
     path: PathBuf,
@@ -125,20 +125,11 @@ impl FileManager {
         )
     }
 
-    fn copy_path_segment(&mut self, path: &Path, cx: &mut Context<Self>) {
+    pub(super) fn copy_path_segment(&mut self, path: &Path, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(
             path.to_string_lossy().into_owned(),
         ));
-        self.path_copied = Some(cx.spawn(async move |view, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(1300))
-                .await;
-            let _ = view.update(cx, |v, cx| {
-                v.path_copied = None;
-                cx.notify()
-            });
-        }));
-        cx.notify()
+        self.announce_paths_copied(false, cx);
     }
 
     pub(crate) fn path_bar(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
@@ -284,9 +275,7 @@ impl FileManager {
                 .wrap(crumb),
             );
         }
-        let mut status = if self.path_copied.is_some() {
-            "Path copied".to_owned()
-        } else if self.is_trash() {
+        let mut status = if self.is_trash() {
             if self.search.open {
                 format!("{} results", self.trash.visible.len())
             } else {
@@ -299,8 +288,7 @@ impl FileManager {
         } else {
             format!("{} of {} selected", self.selected.len(), self.entries.len())
         };
-        if self.path_copied.is_none()
-            && width > 460.
+        if width > 460.
             && !self.search.open
             && self.special.is_none()
             && let Some(space) = &self.drive_space
@@ -323,19 +311,13 @@ impl FileManager {
             .child(trail)
             .when(!self.loading && self.error.is_none(), |d| {
                 d.child(
-                    Description::new("path-status", Role::Status, status.clone())
-                        .properties(|node| {
-                            if self.path_copied.is_some() {
-                                node.set_live(accesskit::Live::Polite);
-                            }
-                        })
-                        .wrap(
-                            div()
-                                .min_w_0()
-                                .max_w(gpui::relative(0.38))
-                                .truncate()
-                                .child(status),
-                        ),
+                    Description::new("path-status", Role::Status, status.clone()).wrap(
+                        div()
+                            .min_w_0()
+                            .max_w(gpui::relative(0.38))
+                            .truncate()
+                            .child(status),
+                    ),
                 )
             });
         div()

@@ -527,7 +527,7 @@ impl Delivery {
                 .child(
                     Button::new("edit-queued-message")
                         .label("Edit")
-                        .accessible_as(accesskit::Role::Button, "Return to Message Box")
+                        .accessible_as(accesskit::Role::Button, "Edit Queued Message")
                         .compact()
                         .tooltip("Return to Message Box")
                         .disabled(self.editing || self.queue.sending)

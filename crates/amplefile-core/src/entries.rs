@@ -36,14 +36,23 @@ pub fn safe_name(name: &str) -> io::Result<()> {
             && (stem.starts_with("COM") || stem.starts_with("LPT"))
             && matches!(stem.as_bytes()[3], b'1'..=b'9'));
     if name.trim().is_empty()
-        || name.ends_with('.')
-        || name.encode_utf16().count() > 240
-        || windows_device
+        || matches!(name, "." | "..")
         || name.chars().any(|c| c < ' ' || "\\/:*?\"<>|".contains(c))
-        || path_reserved(Path::new(name))
     {
+        return Err(invalid("File name is not allowed."));
+    }
+    if name.ends_with('.') || windows_device {
+        return Err(invalid("File name is reserved by Windows."));
+    }
+    let length = name.encode_utf16().count();
+    if length > 240 {
+        return Err(invalid(&format!(
+            "A name can be at most 240 characters long, and this one has {length}. Choose a shorter name."
+        )));
+    }
+    if path_reserved(Path::new(name)) {
         return Err(invalid(
-            "Choose a permitted filename of at most 240 characters.",
+            "Path selects reserved .amplefile, .work-fold, or .pi metadata.",
         ));
     }
     Ok(())
@@ -198,6 +207,11 @@ impl Stage {
     pub(crate) fn track_cleanup(&mut self, records: OwnedFd) {
         self.cleanup_note = Some((records, self.name.clone()));
     }
+
+    pub(crate) fn sync_parent(&self) -> io::Result<()> {
+        fs::fsync(&self.parent)?;
+        Ok(())
+    }
 }
 impl Drop for Stage {
     fn drop(&mut self) {
@@ -292,6 +306,7 @@ struct CopyPolicy<'a> {
     allow_top_link: bool,
     preserve_whole_tree: bool,
     destination: (u64, u64),
+    progress: Option<&'a FileOperation>,
 }
 
 #[derive(Debug, Copy, Clone, Default)]
@@ -320,6 +335,9 @@ fn copy_tree(
     let mut counts = CopyCounts::default();
     let top = depth == 0;
     let info = fs::statat(source, src, AtFlags::SYMLINK_NOFOLLOW)?;
+    if let Some(progress) = policy.progress {
+        progress.current(&src.to_string_lossy())?;
+    }
     match DiskType::from_raw_mode(info.st_mode) {
         DiskType::Symlink if !top || policy.allow_top_link => {
             let target = fs::readlinkat(source, src, Vec::new())?;
@@ -380,7 +398,22 @@ fn copy_tree(
                 OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC,
                 Mode::from_raw_mode(0o600),
             )?);
-            let count = io::copy(&mut (&mut input).take(before.len() + 1), &mut output)?;
+            let mut input_bytes = (&mut input).take(before.len().saturating_add(1));
+            let count = if let Some(progress) = policy.progress {
+                let mut count = 0;
+                while input_bytes.limit() > 0 {
+                    let copied =
+                        io::copy(&mut (&mut input_bytes).take(8 * 1024 * 1024), &mut output)?;
+                    progress.bytes(copied)?;
+                    count += copied;
+                    if copied == 0 {
+                        break;
+                    }
+                }
+                count
+            } else {
+                io::copy(&mut input_bytes, &mut output)?
+            };
             if count != before.len() || !same(&before, &input.metadata()?) {
                 return Err(invalid("Source changed during copying."));
             }
@@ -758,6 +791,7 @@ fn copy_batch<T>(
         allow_top_link: plain,
         preserve_whole_tree: false,
         destination: (crate::portable::device(&pinned), pinned.st_ino),
+        progress: None,
     };
     let mut stage = Stage::new(parent)?;
 
@@ -796,10 +830,8 @@ fn copy_batch<T>(
     if let CopySources::Paths { paths, owner } = sources {
         for source in paths {
             let (physical, source_dir) = if let Some(owner) = owner {
+                owner.check_nested(source, true)?;
                 let (dir, _) = owner.parent(source)?;
-                if owner.nested.iter().any(|nested| nested.starts_with(source)) {
-                    return Err(invalid("This selection contains another Connected Folder."));
-                }
                 (owner.path.join(source), dir)
             } else {
                 let source = std::path::absolute(source)?;
@@ -1000,6 +1032,7 @@ fn relocate(
         check_parent(&scope, &destination, to, &folder.id)
     };
     let action = move_checked(
+        state,
         &dir,
         &old,
         &destination,
@@ -1058,8 +1091,9 @@ mod conflicts;
 pub use conflicts::move_back;
 pub use conflicts::{
     ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
-    TransferAnswer, TransferConflict, TransferReview, execute_transfer, recover_pending_transfers,
-    review_transfer, transfer_settled_folders,
+    TransferAnswer, TransferConflict, TransferReview, execute_transfer,
+    execute_transfer_with_progress, recover_pending_transfers, review_transfer,
+    transfer_settled_folders,
 };
 
 pub use conflicts::{

@@ -51,84 +51,6 @@
         "data.receipts": [
           "array"
         ],
-        "data.receipts[]": [
-          "object"
-        ],
-        "data.receipts[].at": [
-          "string"
-        ],
-        "data.receipts[].automationId": [
-          "string"
-        ],
-        "data.receipts[].cause": [
-          "object"
-        ],
-        "data.receipts[].cause.kind": [
-          "string"
-        ],
-        "data.receipts[].cause.requestId": [
-          "string"
-        ],
-        "data.receipts[].cause.surface": [
-          "string"
-        ],
-        "data.receipts[].copiedPaths": [
-          "array"
-        ],
-        "data.receipts[].copiedPaths[]": [
-          "string"
-        ],
-        "data.receipts[].detail": [
-          "string"
-        ],
-        "data.receipts[].digest": [
-          "string"
-        ],
-        "data.receipts[].fileCount": [
-          "number"
-        ],
-        "data.receipts[].fromConnectedFolderId": [
-          "string"
-        ],
-        "data.receipts[].hopId": [
-          "string"
-        ],
-        "data.receipts[].hopKind": [
-          "string"
-        ],
-        "data.receipts[].outcome": [
-          "string"
-        ],
-        "data.receipts[].requestId": [
-          "string"
-        ],
-        "data.receipts[].restorePointId": [
-          "string"
-        ],
-        "data.receipts[].runId": [
-          "string"
-        ],
-        "data.receipts[].scope": [
-          "string"
-        ],
-        "data.receipts[].sourcePaths": [
-          "array"
-        ],
-        "data.receipts[].sourcePaths[]": [
-          "string"
-        ],
-        "data.receipts[].surface": [
-          "string"
-        ],
-        "data.receipts[].title": [
-          "string"
-        ],
-        "data.receipts[].toConnectedFolderId": [
-          "string"
-        ],
-        "data.receipts[].totalBytes": [
-          "number"
-        ],
         "data.truncated": [
           "boolean"
         ]
@@ -600,9 +522,6 @@
         "data.conversations[].id": [
           "string"
         ],
-        "data.conversations[].snoozedUntil": [
-          "null"
-        ],
         "data.conversations[].title": [
           "string"
         ],
@@ -1032,9 +951,6 @@
         "data.changes[].ref": [
           "object"
         ],
-        "data.changes[].ref.automationId": [
-          "string"
-        ],
         "data.changes[].ref.checkpointId": [
           "string"
         ],
@@ -1042,9 +958,6 @@
           "string"
         ],
         "data.changes[].ref.requestId": [
-          "string"
-        ],
-        "data.changes[].ref.runId": [
           "string"
         ],
         "data.changes[].ref.taskId": [
@@ -1773,7 +1686,7 @@
       "stream": "stdout"
     }
   },
-  "cliSha256": "f7814a53854cb5d39d268a1f0967361a410db110aa9b5b4e23d8df236858c5cd",
+  "cliSha256": "4df9697a3d0932eae53a68afc00ac658df5d0f3b120d833acf5111b11db8c89e",
   "scenario": "CLI-02 released-profile read and refusal contracts",
   "variant": "native"
 }

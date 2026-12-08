@@ -437,7 +437,7 @@ impl Automations {
             rows.push_back(receipt::project(&row));
         })?;
         Ok(json!({
-            "receipts": rows,
+            "receipts": rows.into_iter().rev().collect::<Vec<_>>(),
             "truncated": truncated,
             "damagedLineCount": damaged
         }))

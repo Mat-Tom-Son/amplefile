@@ -68,6 +68,32 @@ fn newly_created_and_connected_folders_fill_the_starting_palette() -> io::Result
 }
 
 #[test]
+fn preview_keeps_new_managed_folders_and_portable_metadata_owner_only() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = tempfile::tempdir()?;
+    let state = fixture.path().join("profile");
+    fs::create_dir(&state)?;
+    let folder = amplefile_core::create_managed_folder(&state, "Private Workshop")?;
+    change_role(
+        &folder,
+        Some(RoleFields {
+            purpose: Some("Prepare weekly reports".into()),
+            ..Default::default()
+        }),
+    )?;
+    for path in [
+        folder.root.clone(),
+        folder.root.join(".amplefile"),
+        folder.root.join(".amplefile/connected-folder.json"),
+        folder.root.join(".amplefile/role.json"),
+    ] {
+        assert_eq!(fs::symlink_metadata(path)?.permissions().mode() & 0o077, 0);
+    }
+    Ok(())
+}
+
+#[test]
 fn portable_role_merges_fields_and_preserves_unreadable_metadata() -> io::Result<()> {
     let t = tempfile::tempdir()?;
     let folder = t.path().join("folder");
@@ -98,7 +124,7 @@ fn portable_role_merges_fields_and_preserves_unreadable_metadata() -> io::Result
             .err()
             .expect("a future Role is unreadable")
             .to_string(),
-        "This Role has an unsupported version."
+        "This folder's Role was written by a newer version of AmpleFile, so this version will not change it. Update AmpleFile to edit it."
     );
     assert!(change_role(&f, None).is_err());
     assert!(fs::read_to_string(&path)?.contains("Future value"));
@@ -340,6 +366,84 @@ fn appearance_reads_release_banner_names_with_case_and_whitespace_normalized() -
             amplefile_core::read_appearance(&state, &folder.id)?["bannerName"],
             expected
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn role_refuses_malformed_and_unsafe_files_without_replacing_them() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("Workshop");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&temp.path().join("state"), &root)?;
+    let path = root.join(".amplefile/role.json");
+    for (content, reason) in [
+        (b"{".to_vec(), "(.amplefile/role.json) is malformed."),
+        (
+            br#"{"version":1,"askFor":[null]}"#.to_vec(),
+            "(.amplefile/role.json) is malformed.",
+        ),
+        (
+            br#"{"version":0}"#.to_vec(),
+            "(.amplefile/role.json) is malformed.",
+        ),
+        (
+            br#"{"version":2}"#.to_vec(),
+            "written by a newer version of AmpleFile",
+        ),
+        (vec![b' '; 32 * 1024 + 1], "cannot be replaced safely"),
+    ] {
+        fs::write(&path, &content)?;
+        assert!(read_role(&root).is_none());
+        for edit in [
+            None,
+            Some(RoleFields {
+                purpose: Some("Summarize".into()),
+                ..Default::default()
+            }),
+        ] {
+            let error = change_role(&folder, edit).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+            assert!(error.to_string().contains(reason), "{error}");
+            assert_eq!(fs::read(&path)?, content);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn role_validation_names_each_oversized_field_and_leaves_the_role_untouched() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("Workshop");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&temp.path().join("state"), &root)?;
+    let path = root.join(".amplefile/role.json");
+    let saved = br#"{"version":1,"purpose":"Summarize"}"#;
+    fs::write(&path, saved)?;
+    let entries = (0..9).map(|i| format!("entry {i}")).collect::<Vec<_>>();
+    for (values, message) in [
+        (
+            json!({"purpose": "🍎".repeat(141)}),
+            "The purpose must be 280 characters or fewer.",
+        ),
+        (
+            json!({"askFor": ["a".repeat(141)]}),
+            "Each ask for entry must be 140 characters or fewer.",
+        ),
+        (
+            json!({"produces": entries}),
+            "Produces can hold at most 8 entries.",
+        ),
+        (
+            json!({"accepts": ["a".repeat(141)]}),
+            "Each accepts entry must be 140 characters or fewer.",
+        ),
+    ] {
+        let fields = serde_json::from_value(values)?;
+        let error = change_role(&folder, Some(fields)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), message);
+        assert_eq!(fs::read(&path)?, saved);
     }
     Ok(())
 }

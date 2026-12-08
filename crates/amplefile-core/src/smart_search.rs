@@ -11,8 +11,9 @@ mod reader;
 #[path = "semantic.rs"]
 mod semantic;
 pub use rank::{
-    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, order_across_hits,
-    related_files, smart_search, smart_search_everywhere, smart_search_scoped,
+    AcrossRecallResult, ChatExclusion, RecallGroup, RecallHit, RecallOptions, RecallResult,
+    order_across_hits, related_files, smart_search, smart_search_agent_chats,
+    smart_search_everywhere, smart_search_scoped,
 };
 #[path = "search_settings.rs"]
 mod settings;
@@ -24,6 +25,14 @@ pub use attention::{INDEX_ATTENTION_PAGE_SIZE, IndexAttention, smart_search_atte
 mod progress;
 pub use progress::{IndexPhase, IndexProgress};
 const SCHEMA: &str = include_str!("index_schema.sql");
+const SCAN_DB: &str = "scan.sqlite";
+const REFRESH_LOCK: &str = "index-refresh.lock";
+const INDEX_FILES: [&str; 4] = [
+    "index.sqlite",
+    "index.sqlite-shm",
+    "index.sqlite-wal",
+    "index.sqlite-journal",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,10 +70,33 @@ fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
     }
     Ok(Default::default())
 }
+const AGENT_INDEX_SCOPE: &str = "amplefile-agent";
+
+fn agent_index_scope(state: &Path, write: bool) -> io::Result<Option<Scope>> {
+    let profile = root_dir(state)?;
+    let Some(root) = optional(child_dir(&profile, "management"))? else {
+        return Ok(None);
+    };
+    let open = if write { ensure_dir_at } else { child_dir };
+    let folder_state = optional((|| open(&open(&profile, "state")?, AGENT_INDEX_SCOPE))())?;
+    Ok(Some(Scope {
+        _state_lease: Some(profile),
+        root,
+        nested: Vec::new(),
+        nested_ids: HashSet::new(),
+        id: AGENT_INDEX_SCOPE.into(),
+        path: state.join("management"),
+        folder_state,
+        agent_chats: true,
+    }))
+}
 fn mode(scope: &Scope) -> io::Result<String> {
     let root = scope.state_lease()?;
     if !settings::enabled_at(root)? {
         return Ok("off".into());
+    }
+    if scope.agent_chats {
+        return Ok("on".into());
     }
     let rows = preferences(root)?;
     Ok(rows
@@ -129,10 +161,43 @@ pub fn configure_smart_search(
     drop(lock);
     status(&scope, state)
 }
-fn sql(e: rusqlite::Error) -> io::Error {
-    io::Error::other(e)
+fn sql(error: rusqlite::Error) -> io::Error {
+    if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) {
+        return io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "Smart Search is busy. Try again.",
+        );
+    }
+    io::Error::other(error)
 }
-fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connection>> {
+struct IndexDb {
+    // SQLite closes before the lease releases or removes the scratch file.
+    db: Connection,
+    lease: IndexLease,
+}
+
+struct IndexLease {
+    dir: OwnedFd,
+    has_scratch: bool,
+}
+
+impl Drop for IndexLease {
+    fn drop(&mut self) {
+        if self.has_scratch {
+            let _ = fs::unlinkat(&self.dir, SCAN_DB, AtFlags::empty());
+        }
+    }
+}
+
+impl std::ops::Deref for IndexDb {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.db
+    }
+}
+
+fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<IndexDb>> {
     let Some(folder_state) = &scope.folder_state else {
         return Ok(None);
     };
@@ -144,22 +209,23 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
     else {
         return Ok(None);
     };
-    let path = state
-        .canonicalize()?
-        .join("state/connected-folders")
-        .join(state_key(&scope.path))
-        .join("index");
+    fs::flock(&dir, FlockOperation::LockShared)?;
+    if !settings::enabled_at(scope.state_lease()?)? {
+        return Ok(None);
+    }
+    let state = state.canonicalize()?.join("state");
+    let path = if scope.agent_chats {
+        state.join(AGENT_INDEX_SCOPE)
+    } else {
+        state.join("connected-folders").join(state_key(&scope.path))
+    }
+    .join("index");
     let dm = std::fs::symlink_metadata(&path)?;
     let held = fs::fstat(&dir)?;
     if dm.dev() != crate::portable::device(&held) || dm.ino() != held.st_ino {
         return Err(invalid("The index directory changed."));
     }
-    for n in [
-        "index.sqlite",
-        "index.sqlite-shm",
-        "index.sqlite-wal",
-        "index.sqlite-journal",
-    ] {
+    for n in INDEX_FILES {
         if let Some(st) =
             optional(fs::statat(&dir, n, AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
         {
@@ -178,8 +244,8 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
             OpenFlags::SQLITE_OPEN_READ_ONLY
         };
     let db = Connection::open_with_flags(path.join("index.sqlite"), flags).map_err(sql)?;
-    db.busy_timeout(Duration::from_secs(5)).map_err(sql)?;
-    db.execute_batch("PRAGMA trusted_schema=OFF;")
+    db.busy_timeout(Duration::from_millis(25)).map_err(sql)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;")
         .map_err(sql)?;
     let version: i64 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -193,10 +259,7 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
                 "Unknown Smart Search index. Its data has been preserved.",
             ));
         }
-        let tx = db.unchecked_transaction().map_err(sql)?;
-        tx.execute_batch(SCHEMA).map_err(sql)?;
-        tx.commit().map_err(sql)?;
-    } else if version == 0 && refresh_in_progress(scope)? {
+    } else if version == 0 {
         // The writer creates the SQLite file before it commits the first schema.
         return Ok(None);
     } else if version != 16 {
@@ -215,8 +278,27 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
         if triggers != 0 {
             return Err(invalid("Unexpected objects in the Smart Search index."));
         }
+        let journal: String = db
+            .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))
+            .map_err(sql)?;
+        if journal != "wal" {
+            return Err(io::Error::other("Could not enable WAL for Smart Search."));
+        }
+        db.execute_batch("PRAGMA synchronous=NORMAL; PRAGMA wal_autocheckpoint=128;")
+            .map_err(sql)?;
+        if version == 0 {
+            let tx = db.unchecked_transaction().map_err(sql)?;
+            tx.execute_batch(SCHEMA).map_err(sql)?;
+            tx.commit().map_err(sql)?;
+        }
     }
-    Ok(Some(db))
+    Ok(Some(IndexDb {
+        db,
+        lease: IndexLease {
+            dir,
+            has_scratch: false,
+        },
+    }))
 }
 fn count(db: &Connection, q: &str) -> rusqlite::Result<usize> {
     db.query_row(q, [], |r| Ok(r.get::<_, u32>(0)? as usize))
@@ -228,7 +310,7 @@ fn refresh_in_progress(scope: &Scope) -> io::Result<bool> {
     let Some(lock) = optional(
         fs::openat(
             directory,
-            "index-refresh.lock",
+            REFRESH_LOCK,
             fs::OFlags::RDONLY | fs::OFlags::CLOEXEC | fs::OFlags::NOFOLLOW | fs::OFlags::NONBLOCK,
             fs::Mode::empty(),
         )
@@ -238,7 +320,10 @@ fn refresh_in_progress(scope: &Scope) -> io::Result<bool> {
         return Ok(false);
     };
     match fs::flock(&lock, FlockOperation::NonBlockingLockShared) {
-        Ok(()) => Ok(false),
+        Ok(()) => {
+            rustix::io::retry_on_intr(|| fs::flock(&lock, FlockOperation::Unlock))?;
+            Ok(false)
+        }
         Err(rustix::io::Errno::WOULDBLOCK) => Ok(true),
         Err(error) => Err(error.into()),
     }
@@ -249,9 +334,10 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
     let indexing_now = mode == "on" && refresh_in_progress(scope)?;
     let mut result = SmartSearchStatus {
         master_enabled: settings::enabled_at(scope.state_lease()?)?,
-        pictures: preferences(scope.state_lease()?)?
-            .get(&scope.id)
-            .is_none_or(|v| v["pictures"] != false),
+        pictures: !scope.agent_chats
+            && preferences(scope.state_lease()?)?
+                .get(&scope.id)
+                .is_none_or(|v| v["pictures"] != false),
         indexing_now,
         progress: (mode == "on")
             .then(|| progress::read(scope, indexing_now))
@@ -327,13 +413,13 @@ fn identity(m: &Metadata) -> String {
 }
 struct Policy<'a> {
     scope: &'a Scope,
-    configured: Gitignore,
+    configured: IgnoreRules,
 }
 impl<'a> Policy<'a> {
     fn new(scope: &'a Scope) -> io::Result<Self> {
         let configured = match &scope.folder_state {
-            Some(dir) => configured_rules(dir, &scope.path)?,
-            None => Gitignore::empty(),
+            Some(dir) => IgnoreRules::new(&read_patterns(dir, true)?)?,
+            None => IgnoreRules::default(),
         };
         Ok(Self { scope, configured })
     }
@@ -345,7 +431,7 @@ impl<'a> Policy<'a> {
             || name.contains('\\')
             || office_lock(name)
             || self.scope.contains(path).is_err()
-            || self.configured.matched(&full, is_dir).is_ignore()
+            || self.configured.ignores(path)
             || git
                 .iter()
                 .rev()

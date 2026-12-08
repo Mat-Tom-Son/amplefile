@@ -12,6 +12,7 @@ pub enum Line {
     Reply(usize),
     Error(usize),
     Working(usize),
+    HistoryNotice(usize, usize),
     Compacted,
     Picture(usize, usize),
     Steps(usize),
@@ -146,7 +147,14 @@ impl Transcript {
             {
                 self.tail.push(Line::Error(i));
             }
-            if !t.status.is_terminal() && t.reply.is_empty() && !t.compaction && t.tools.is_empty()
+            if i + 1 == turns.len() {
+                self.tail
+                    .extend((0..t.history_notices.len()).map(|j| Line::HistoryNotice(i, j)));
+            }
+            if !t.status.is_terminal()
+                && t.reply.is_empty()
+                && !t.compaction
+                && t.tools.iter().all(|tool| tool.image.is_some())
             {
                 self.tail.push(Line::Working(i));
             }

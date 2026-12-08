@@ -16,15 +16,15 @@ fn page(name: &str) -> Option<&'static str> {
 pub fn text(topic: &[String]) -> String {
     let topic = topic.join(" ").trim().to_lowercase();
     let (family, _) = topic.split_once(' ').unwrap_or((&topic, ""));
-    if family == "harness" || matches!(topic.as_str(), "requests checklist" | "automations restore")
-    {
+    if matches!(topic.as_str(), "requests checklist" | "automations restore") {
         let selected = topic
             .split_whitespace()
             .try_fold(Cli::command(), |command, part| {
                 command.find_subcommand(part).cloned()
             });
         if let Some(mut selected) = selected {
-            selected = selected.bin_name(format!("amplefile-native {topic}"));
+            selected =
+                selected.bin_name(format!("{} {topic}", amplefile_core::identity::CLI_COMMAND));
             return selected.render_long_help().to_string();
         }
     }
@@ -46,7 +46,7 @@ pub fn text(topic: &[String]) -> String {
     page(name)
         .or_else(|| page("root"))
         .unwrap_or_default()
-        .to_owned()
+        .replace("{{preview_cli}}", amplefile_core::identity::CLI_COMMAND)
 }
 
 #[cfg(test)]

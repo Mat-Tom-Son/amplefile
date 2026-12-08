@@ -35,6 +35,26 @@ impl Chat {
     }
 }
 impl FileManager {
+    pub(super) fn retry_chat_read(&mut self, cx: &mut Context<Self>) {
+        let Some((folder, scope)) = self.chat_context() else {
+            return;
+        };
+        self.chat.error = None;
+        self.chat.retry_error = None;
+        self.chat.unavailable = false;
+        self.chat.opening = true;
+        self.chat.busy = true;
+        self.observe_chat(
+            folder,
+            scope,
+            self.chat.id.clone(),
+            self.chat.generation,
+            true,
+            cx,
+        );
+        cx.notify();
+    }
+
     pub fn observe_chat(
         &mut self,
         folder: PathBuf,
@@ -92,7 +112,13 @@ impl FileManager {
                     view.chat.opening = false;
                     match messages {
                         Ok(messages) => view.chat.messages = messages,
-                        Err(_) => view.chat.unavailable = true,
+                        Err(error) => {
+                            view.chat.unavailable = true;
+                            let message = error.to_string();
+                            view.chat.retry_error =
+                                Some((message.clone(), crate::chat::NoticeRetry::Read));
+                            view.chat.error = Some(message);
+                        }
                     };
                 }
                 match turns {
@@ -103,7 +129,8 @@ impl FileManager {
                             view.merge_turns(turns, cx);
                         }
                     }
-                    Err(e) => view.chat.error = Some(e.to_string()),
+                    Err(e) if !view.chat.unavailable => view.chat.error = Some(e.to_string()),
+                    Err(_) => {}
                 }
                 if opening {
                     view.mark_current_reply_seen();
@@ -121,7 +148,7 @@ impl FileManager {
                         view.watch(id, cx);
                     }
                     if let Some((prompt, refs, window)) = view.chat.deferred_send.take() {
-                        if view.chat.error.is_none() {
+                        if !view.chat.unavailable && view.chat.error.is_none() {
                             let owner = cx.weak_entity();
                             cx.defer(move |cx| {
                                 let _ = window.update(cx, |_, w, cx| {
@@ -244,6 +271,7 @@ impl FileManager {
                 if old.status == turn.status
                     && old.reply == turn.reply
                     && old.error == turn.error
+                    && old.history_notices == turn.history_notices
                     && old.native_children == turn.native_children
                     && old.native_question == turn.native_question
                     && old.interaction == turn.interaction

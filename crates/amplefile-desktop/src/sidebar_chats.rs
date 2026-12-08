@@ -1,6 +1,6 @@
 use super::*;
 use crate::appearance::theme::Color;
-use crate::menus::{ContextMenuExt, MenuButton};
+use crate::menus::{ContextMenuExt, MenuButton, PopupMenuItem};
 use crate::semantics::Description;
 use crate::{
     appearance::rgb,
@@ -8,7 +8,8 @@ use crate::{
     controls::{Button, ControlFeedback},
     folder_panel::SidebarChat,
     views::{
-        ACTIVE, BLUE, SIDE, button, caption, column, icon, row, selection_marker, styled_glyph,
+        ACTIVE, BLUE, MUTED, SIDE, button, caption, column, icon, row, selection_marker,
+        styled_glyph,
     },
 };
 use accesskit::Role;
@@ -20,8 +21,23 @@ use std::collections::BTreeMap;
 const FOLDED: &str = "native-window/chats-folded.json";
 const SEEN: &str = "native-window/chat-replies-seen.json";
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Filter {
+    folder_only: bool,
+    show_archived: bool,
+}
+
+impl Filter {
+    fn includes(self, row: &SidebarChat, current: Option<&ConnectedFolder>) -> bool {
+        (self.show_archived || row.chat.archived_at.is_none())
+            && (!self.folder_only || current.is_some_and(|folder| folder.id == row.folder.id))
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ChatList {
+    pub(crate) filter: Filter,
     folded: bool,
     seen: SeenReplies,
     held_order: Option<Vec<(String, String)>>,
@@ -60,7 +76,7 @@ impl ChatList {
         }
     }
 
-    fn is_unread(&self, row: &SidebarChat) -> bool {
+    pub(super) fn is_unread(&self, row: &SidebarChat) -> bool {
         let Some(at) = row.replied_at.as_deref() else {
             return false;
         };
@@ -81,6 +97,7 @@ pub(crate) enum Status {
     Question,
     NewReply,
     Working,
+    Archived,
 }
 
 impl Status {
@@ -89,6 +106,7 @@ impl Status {
             Self::Question => "Question",
             Self::NewReply => "New Reply",
             Self::Working => "Working",
+            Self::Archived => "Archived",
         }
     }
 
@@ -97,6 +115,7 @@ impl Status {
             Self::Question => Color::ChatQuestion,
             Self::NewReply => Color::SuccessText,
             Self::Working => BLUE,
+            Self::Archived => MUTED,
         }
     }
 
@@ -110,6 +129,9 @@ impl Status {
 
 impl FileManager {
     pub(crate) fn chat_status(&self, record: &SidebarChat) -> Option<Status> {
+        if record.chat.archived_at.is_some() {
+            return Some(Status::Archived);
+        }
         let visible = self.chat.tab == PanelTab::Chat
             && self
                 .folder
@@ -198,6 +220,7 @@ impl FileManager {
             list.seen.replies.insert(key, at);
             let _ = preferences::write(&path, &list.seen);
         }
+        self.refresh_folder_activity();
     }
 
     pub(super) fn update_chat_order(&mut self, cx: &mut Context<Self>) {
@@ -225,10 +248,12 @@ impl FileManager {
             .enumerate()
             .map(|(index, (folder, chat))| ((folder.as_str(), chat.as_str()), index))
             .collect();
+        let filter = self.extras.sidebar_chats.filter;
         let mut rows = self
             .extras
             .chats
             .iter()
+            .filter(|row| filter.includes(row, self.folder.as_ref()))
             .map(|row| (row, self.chat_status(row)))
             .collect::<Vec<_>>();
         rows.sort_by(|(a, sa), (b, sb)| {
@@ -240,13 +265,79 @@ impl FileManager {
             position(a)
                 .cmp(&position(b))
                 .then_with(|| {
-                    sa.map_or(3, |status| status as u8)
-                        .cmp(&sb.map_or(3, |status| status as u8))
+                    let priority = |status| match status {
+                        Some(Status::Archived) => 4,
+                        Some(status) => status as u8,
+                        None => 3,
+                    };
+                    priority(*sa).cmp(&priority(*sb))
                 })
                 .then_with(|| b.chat.updated_at.cmp(&a.chat.updated_at))
                 .then_with(|| (&a.folder.id, &a.chat.id).cmp(&(&b.folder.id, &b.chat.id)))
         });
         rows
+    }
+
+    pub(super) fn set_sidebar_chats_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        let list = &mut self.extras.sidebar_chats;
+        if list.filter != filter {
+            list.filter = filter;
+            list.held_order = None;
+            self.update_chat_order(cx);
+            cx.notify();
+        }
+    }
+
+    fn chats_filter_button(&self, cx: &Context<Self>) -> MenuButton {
+        let owner = cx.weak_entity();
+        let filter = self.extras.sidebar_chats.filter;
+        let folder = self
+            .folder
+            .as_ref()
+            .map(|folder| format!("{} Chats", folder.name));
+        MenuButton::popup(
+            "sidebar-chats-filter",
+            "Filter Chats",
+            "Filter",
+            self.focus.clone(),
+            move |mut menu, _, _| {
+                let set = |next: Filter| {
+                    let owner = owner.clone();
+                    move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+                        let _ = owner.update(cx, |view, cx| {
+                            view.set_sidebar_chats_filter(next, cx);
+                            cx.emit(crate::tabs::TabEvent::ChatsFilter(next));
+                        });
+                    }
+                };
+                menu = menu.entry(
+                    PopupMenuItem::new("All Chats")
+                        .radio(!filter.folder_only)
+                        .on_click(set(Filter {
+                            folder_only: false,
+                            ..filter
+                        })),
+                );
+                if let Some(label) = &folder {
+                    menu = menu.entry(
+                        PopupMenuItem::new(label.clone())
+                            .radio(filter.folder_only)
+                            .on_click(set(Filter {
+                                folder_only: true,
+                                ..filter
+                            })),
+                    );
+                }
+                menu.separator().entry(
+                    PopupMenuItem::new("Show Archived")
+                        .checked(filter.show_archived)
+                        .on_click(set(Filter {
+                            show_archived: !filter.show_archived,
+                            ..filter
+                        })),
+                )
+            },
+        )
     }
 
     pub(super) fn sidebar_chats_folded(&self) -> Option<bool> {
@@ -315,14 +406,22 @@ impl FileManager {
                             })
                             .on_click(cx.listener(|v, _, _, cx| v.toggle_sidebar_chats(cx))),
                     )
-                    .when(self.folder.is_some(), |header| {
-                        header.child(
-                            Description::new("new-worker-chat", Role::Button, "New Chat").press(
-                                button("new-chat", "New Chat", "plus", false),
-                                cx.listener(|v, _, w, cx| v.new_worker_message(w, cx)),
-                            ),
-                        )
-                    }),
+                    .child(
+                        row()
+                            .gap(px(3.))
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(self.chats_filter_button(cx))
+                            .when(self.folder.is_some(), |actions| {
+                                actions.child(
+                                    Description::new("new-worker-chat", Role::Button, "New Chat")
+                                        .press(
+                                            button("new-chat", "New Chat", "plus", false),
+                                            cx.listener(|v, _, w, cx| v.new_worker_message(w, cx)),
+                                        ),
+                                )
+                            }),
+                    ),
             );
         if folded {
             return Some(chats);
@@ -332,6 +431,7 @@ impl FileManager {
         } else {
             6
         };
+        let has_more = rows.len() > 6;
         for (record, status) in rows.into_iter().take(limit) {
             let id = record.chat.id.clone();
             let folder = record.folder.clone();
@@ -379,7 +479,7 @@ impl FileManager {
                 .children(self.branch_toggle(&folder.id, &id, &record.chat.title, frame_time, cx))
                 .child(
                     styled_glyph(true, true, self.extras.styles.get(&folder.id), 18.).when_some(
-                        status,
+                        status.filter(|status| *status != Status::Archived),
                         |glyph, status| {
                             glyph.child(
                                 div()
@@ -502,7 +602,7 @@ impl FileManager {
                 });
             }
         }
-        if self.extras.chats.len() > 6 {
+        if has_more {
             chats = chats.child(
                 Button::new("more-sidebar-chats")
                     .accessible()

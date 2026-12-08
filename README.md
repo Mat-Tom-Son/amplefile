@@ -34,6 +34,6 @@ export AMPLEFILE_DESKTOP_STATE_DIR="$PWD/target/preview-fixture/profile"
 target/debug/amplefile-desktop "$PWD/target/preview-fixture/folder"
 ```
 
-The development executable is named `target/debug/amplefile`. Run `target/debug/amplefile help` from the same shell to inspect the installed command syntax. **File → Quit** ends the preview session. Closing the last file window on Linux can leave accepted work running.
+The development executable is named `target/debug/amplefile`. Run `target/debug/amplefile help` from the same shell to inspect the `amplefile-native` command syntax. Pass a file path to open its containing folder with that file selected. On Linux, closing the last file window leaves the Engine available for accepted work and enabled Automations. **File → Quit** saves the desktop session and stops the Engine.
 
 [Contributing](CONTRIBUTING.md) covers system libraries, isolated profiles, verification and the legacy release tooling. [Security](SECURITY.md) describes how to report a vulnerability. [MIT license](LICENSE)

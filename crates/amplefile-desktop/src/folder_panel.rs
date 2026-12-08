@@ -207,6 +207,7 @@ impl FileManager {
                     rows.retain(|r|this.extras.branches.find(&r.folder.id,&r.chat.id).is_none());
                     this.extras.chats = rows;
                     this.mark_current_reply_seen();
+                    this.refresh_folder_activity();
                     this.update_chat_order(cx);
                     if let Some(watch)=watch{
                         this.extras.branches.watcher=Some(cx.spawn(async move|view,cx|{

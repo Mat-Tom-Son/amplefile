@@ -28,7 +28,38 @@ pub(super) fn lock(parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
     }
     Ok(fd)
 }
+pub(super) struct RefreshLease(OwnedFd);
+
+impl RefreshLease {
+    pub(super) fn acquire(record: &OwnedFd, cancelled: &dyn Fn() -> bool) -> io::Result<Self> {
+        let fd = lock(record, REFRESH_LOCK)?;
+        loop {
+            if cancelled() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "Indexing stopped.",
+                ));
+            }
+            match fs::flock(&fd, FlockOperation::NonBlockingLockExclusive) {
+                Ok(()) => return Ok(Self(fd)),
+                Err(rustix::io::Errno::WOULDBLOCK) => std::thread::sleep(Duration::from_millis(50)),
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+}
+
+impl Drop for RefreshLease {
+    fn drop(&mut self) {
+        // A child between fork and exec still shares this open file description.
+        let _ = rustix::io::retry_on_intr(|| fs::flock(&self.0, FlockOperation::Unlock));
+    }
+}
+
 fn erase(record: &OwnedFd) -> io::Result<()> {
+    let fd = lock(record, REFRESH_LOCK)?;
+    fs::flock(&fd, FlockOperation::LockExclusive)?;
+    let _lease = RefreshLease(fd);
     let Some(named) =
         optional(fs::statat(record, "index", AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
     else {
@@ -43,8 +74,8 @@ fn erase(record: &OwnedFd) -> io::Result<()> {
     if !crate::portable::same_mount(record, &index)? {
         return Err(invalid("The index directory is a mounted filesystem."));
     }
-    let lease = lock(record, "index-refresh.lock")?;
-    fs::flock(&lease, FlockOperation::LockExclusive)?;
+    // Wait for ranked reads to close their SQLite handles as well as refreshes.
+    fs::flock(&index, FlockOperation::LockExclusive)?;
     match fs::unlinkat(record, progress::SNAPSHOT, AtFlags::empty()) {
         Ok(()) | Err(rustix::io::Errno::NOENT) => {}
         Err(error) => return Err(error.into()),
@@ -58,12 +89,7 @@ fn erase(record: &OwnedFd) -> io::Result<()> {
         Ok(())
     };
     check()?;
-    for file in [
-        "index.sqlite",
-        "index.sqlite-shm",
-        "index.sqlite-wal",
-        "index.sqlite-journal",
-    ] {
+    for file in INDEX_FILES.into_iter().chain([SCAN_DB]) {
         match fs::unlinkat(&index, file, AtFlags::empty()) {
             Ok(()) | Err(rustix::io::Errno::NOENT) => {}
             Err(e) => return Err(e.into()),

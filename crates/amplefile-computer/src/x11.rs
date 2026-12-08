@@ -1,5 +1,6 @@
 //! X11/EWMH enrichment, capture, focus, and guarded XTEST physical input.
 use crate::atspi::{Rect, RootSnapshot};
+use crate::x11_transport::{self, BoundedConnection as RustConnection};
 use crate::{ErrorCode, ProtocolError};
 use base64::Engine as _;
 use x11rb::connection::Connection;
@@ -10,7 +11,6 @@ use x11rb::protocol::xproto::{
     MOTION_NOTIFY_EVENT,
 };
 use x11rb::protocol::{composite, xtest};
-use x11rb::rust_connection::RustConnection;
 
 const MAX_CAPTURE_PIXELS: u64 = 64 * 1024 * 1024;
 
@@ -796,11 +796,15 @@ impl Atoms {
     }
 }
 fn connect() -> Result<(RustConnection, usize), ProtocolError> {
-    x11rb::connect(None).map_err(|e| {
-        err(
-            format!("X11 unavailable: {e}"),
-            ErrorCode::CapabilityDeferred,
-        )
+    x11_transport::connect().map_err(|error| {
+        if x11_transport::uncertain(&error.to_string()) {
+            xerr(error)
+        } else {
+            err(
+                format!("X11 unavailable: {error}"),
+                ErrorCode::CapabilityDeferred,
+            )
+        }
     })
 }
 fn intern(c: &RustConnection, n: &str) -> Result<Atom, ProtocolError> {
@@ -840,7 +844,15 @@ fn invalid(m: impl Into<String>) -> ProtocolError {
     err(m, ErrorCode::InvalidRequest)
 }
 fn xerr(e: impl std::fmt::Display) -> ProtocolError {
-    err(format!("X11 request failed: {e}"), ErrorCode::InternalError)
+    let message = e.to_string();
+    if x11_transport::uncertain(&message) {
+        err(message, ErrorCode::InterruptedUnknown)
+    } else {
+        err(
+            format!("X11 request failed: {message}"),
+            ErrorCode::InternalError,
+        )
+    }
 }
 fn capture_err(e: impl std::fmt::Display) -> ProtocolError {
     err(

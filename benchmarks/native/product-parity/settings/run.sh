@@ -7,6 +7,7 @@ profile=$(mktemp -d "$repo/target/settings-${mode}.XXXXXX")
 mkdir -p "$profile"/{home,config,data,cache,state,runtime}
 chmod 700 "$profile/runtime"
 printf '%s\n' "$profile"
+python3 "$repo/scripts/generate-settings-palette-contract.py" --check "$repo"
 env -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
   HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data" \
   XDG_CACHE_HOME="$profile/cache" XDG_RUNTIME_DIR="$profile/runtime" \

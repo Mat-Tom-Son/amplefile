@@ -37,11 +37,13 @@ pub fn list_recents(state: &Path, standard_top: &[PathBuf]) -> io::Result<Vec<Fi
             continue;
         };
         let rules = match &scope.folder_state {
-            Some(f) => match configured_rules(f, &folder.root) {
-                Ok(rules) => rules,
-                Err(_) => continue,
-            },
-            None => Gitignore::empty(),
+            Some(f) => {
+                match read_patterns(f, false).and_then(|patterns| IgnoreRules::new(&patterns)) {
+                    Ok(rules) => rules,
+                    Err(_) => continue,
+                }
+            }
+            None => IgnoreRules::default(),
         };
         let mut remaining = bound;
         let _ = best.walk(
@@ -74,8 +76,7 @@ pub fn list_recents(state: &Path, standard_top: &[PathBuf]) -> io::Result<Vec<Fi
         let Ok(dir) = crate::portable::root_dir_no_link(&path) else {
             continue;
         };
-        if let Ok(entries) = best.candidates(&dir, None, &path, Path::new(""), &Gitignore::empty())
-        {
+        if let Ok(entries) = best.candidates(&dir, None, Path::new(""), &IgnoreRules::default()) {
             for (folder, name) in entries.into_iter().take(bound) {
                 if folder || name.starts_with('.') || name == "Icon\r" {
                     continue;
@@ -148,12 +149,12 @@ impl RecentList {
         &mut self,
         scope: &Scope,
         dir: &OwnedFd,
-        rules: &Gitignore,
+        rules: &IgnoreRules,
         rel: &Path,
         depth: usize,
         left: &mut usize,
     ) -> io::Result<()> {
-        for (folder, name) in self.candidates(dir, Some(scope), &scope.path, rel, rules)? {
+        for (folder, name) in self.candidates(dir, Some(scope), rel, rules)? {
             if *left == 0 {
                 break;
             }
@@ -176,9 +177,8 @@ impl RecentList {
         &self,
         dir: &OwnedFd,
         scope: Option<&Scope>,
-        root: &Path,
         rel: &Path,
-        rules: &Gitignore,
+        rules: &IgnoreRules,
     ) -> io::Result<Vec<(bool, String)>> {
         let mut entries = vec![];
         for e in fs::Dir::read_from(dir)? {
@@ -201,9 +201,7 @@ impl RecentList {
             }
             let path = rel.join(name);
             let folder = kind == DiskType::Directory;
-            if scope.is_some_and(|s| s.contains(&path).is_err())
-                || rules.matched(root.join(&path), folder).is_ignore()
-            {
+            if scope.is_some_and(|s| s.contains(&path).is_err()) || rules.ignores(&path) {
                 continue;
             }
             entries.push((folder, name.to_owned()));

@@ -53,12 +53,17 @@ fn current_stamp(scope: &Scope, path: &str) -> io::Result<Vec<u8>> {
 fn check_ownership(scope: &Scope, path: &str, whole: bool) -> io::Result<()> {
     let path = Path::new(path);
     relative(path)?;
-    scope.check_read_path(path)?;
-    if whole && scope.nested.iter().any(|p| p.starts_with(path)) {
-        return Err(invalid(
-            "The affected item contains another Connected Folder.",
-        ));
+    if scope
+        .nested
+        .iter()
+        .any(|nested| path.starts_with(nested) || whole && nested.starts_with(path))
+    {
+        return Err(invalid(&format!(
+            "Restore refused: {} belongs to or contains another registered Connected Folder. No files were changed.",
+            path.display()
+        )));
     }
+    scope.check_read_path(path)?;
     if file_kind(scope, path)? == Some(DiskType::Directory) {
         let (dir, name) = scope.parent(path)?;
         scope.assert_own_dir(&child_dir(&dir, &name)?)?;
@@ -237,13 +242,13 @@ fn safety(scope: &Scope, history: &OwnedFd, cp: &Checkpoint) -> io::Result<Affec
         let mut walker = Walker {
             scope,
             history,
-            configured: configured_rules(
+            configured: IgnoreRules::new(&read_patterns(
                 scope
                     .folder_state
                     .as_ref()
                     .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))?,
-                &scope.path,
-            )?,
+                false,
+            )?)?,
             git: vec![],
             capture,
             cache: None,
@@ -279,7 +284,7 @@ fn safety(scope: &Scope, history: &OwnedFd, cp: &Checkpoint) -> io::Result<Affec
     })
 }
 
-fn scoped_move(scope: &Scope, from: &str, to: &str) -> io::Result<Option<Vec<u8>>> {
+fn scoped_move(state: &Path, scope: &Scope, from: &str, to: &str) -> io::Result<Option<Vec<u8>>> {
     let (a, old) = scope.parent(Path::new(from))?;
     let (b, new) = scope.parent(Path::new(to))?;
     let locations = || {
@@ -290,6 +295,7 @@ fn scoped_move(scope: &Scope, from: &str, to: &str) -> io::Result<Option<Vec<u8>
     let old = CString::new(old).map_err(io::Error::other)?;
     let new = CString::new(new).map_err(io::Error::other)?;
     let result = entries::move_checked(
+        state,
         &a,
         &old,
         &b,
@@ -333,6 +339,7 @@ enum Effect {
     },
 }
 struct Changes<'a> {
+    state: &'a Path,
     scope: &'a Scope,
     stage: Stage,
     effects: Vec<Effect>,
@@ -387,13 +394,19 @@ impl Changes<'_> {
     }
     fn withdraw(&mut self, path: &str, stamp: &[u8]) -> io::Result<()> {
         let (dir, name) = self.scope.parent(Path::new(path))?;
+        let slot = format!("withdrawn-{}", self.effects.len());
+        atomic_json(
+            &self.stage.dir,
+            &format!("{slot}.json"),
+            &json!({"originalPath": path}),
+            false,
+        )?;
         check_parent(self.scope, &dir, Path::new(path), &self.scope.id)?;
         if current_stamp(self.scope, path)? != stamp {
             return Err(invalid(
                 "An item changed after the safety checkpoint was prepared.",
             ));
         }
-        let slot = format!("withdrawn-{}", self.effects.len());
         fs::renameat_with(
             &dir,
             name.as_str(),
@@ -412,6 +425,8 @@ impl Changes<'_> {
         }
         fs::fsync(&dir)?;
         fs::fsync(&self.stage.dir)?;
+        #[cfg(test)]
+        super::restore_recovery::crash_after_withdrawal();
         Ok(())
     }
     fn publish(&mut self, path: &str, slot: &str) -> io::Result<()> {
@@ -435,7 +450,8 @@ impl Changes<'_> {
                 .parent()
                 .ok_or_else(|| invalid("Invalid restore destination."))?,
         )?;
-        let expected = scoped_move(self.scope, from, to)?.unwrap_or_else(|| stamp.to_vec());
+        let expected =
+            scoped_move(self.state, self.scope, from, to)?.unwrap_or_else(|| stamp.to_vec());
         self.effects.push(Effect::Moved {
             from: from.into(),
             to: to.into(),
@@ -458,7 +474,7 @@ impl Changes<'_> {
                     if current_stamp(self.scope, to)? != *stamp {
                         return Err(invalid("A moved item changed during rollback."));
                     }
-                    scoped_move(self.scope, to, from)?;
+                    scoped_move(self.state, self.scope, to, from)?;
                 }
                 Effect::Withdrawn { path, slot, .. } => {
                     let (dir, name) = self.scope.parent(Path::new(path))?;
@@ -702,7 +718,7 @@ pub fn restore_guarded_checkpoint(
         .into_iter()
         .find(|c| c.summary.checkpoint_id == guard.id)
         .ok_or_else(|| invalid("Restore point not found."))?;
-    apply_checkpoint(&scope, &history, &cp, None, Some(guard))
+    apply_checkpoint(state, &scope, &history, &cp, None, Some(guard))
 }
 
 /// Restore under a caller-held active-work reservation. Verify every source
@@ -721,9 +737,10 @@ pub fn restore_checkpoint(
         .into_iter()
         .find(|cp| cp.summary.checkpoint_id == id)
         .ok_or_else(|| invalid("Checkpoint not found."))?;
-    apply_checkpoint(&scope, &history, &cp, None, None)
+    apply_checkpoint(state, &scope, &history, &cp, None, None)
 }
 fn apply_checkpoint(
+    state: &Path,
     scope: &Scope,
     history: &OwnedFd,
     cp: &Checkpoint,
@@ -793,17 +810,25 @@ fn apply_checkpoint(
             "The folder changed after this restore. Its newer contents were left in place.",
         ));
     }
-    for skip in &affected.capture.skipped {
-        if cp.files.iter().any(|f| covers(&skip.path, &f.path))
-            || cp
-                .delete_on_restore
-                .iter()
-                .any(|p| covers(p, &skip.path) || covers(&skip.path, p))
-        {
-            return Err(invalid(
-                "Current content cannot be recovered. Restore was refused.",
-            ));
-        }
+    let uncovered = affected
+        .capture
+        .skipped
+        .iter()
+        .filter(|skip| {
+            cp.files.iter().any(|f| covers(&skip.path, &f.path))
+                || cp
+                    .delete_on_restore
+                    .iter()
+                    .any(|p| covers(p, &skip.path) || covers(&skip.path, p))
+        })
+        .take(5)
+        .map(|skip| format!("{} ({})", skip.path, skip.reason))
+        .collect::<Vec<_>>();
+    if !uncovered.is_empty() {
+        return Err(invalid(&format!(
+            "Restore refused: current content cannot be recovered: {}. No files were changed.",
+            uncovered.join(", ")
+        )));
     }
     let mut current: BTreeMap<_, _> = affected
         .capture
@@ -867,8 +892,26 @@ fn apply_checkpoint(
         }
     }
     let deletes = collapsed(deletes);
-    let stage = Stage::new(&scope.root)?;
+    // Rollback relies on renaming the live inode back into place. Use
+    // machine-local staging when it shares the content mount, and keep the
+    // rollback on that mount when History is on another filesystem.
+    let (stage, stage_parent) = if full && crate::portable::same_mount(&scope.root, history)? {
+        let parent = ensure_dir_at(history, "restore-staging")?;
+        let path = state
+            .join("state/connected-folders")
+            .join(state_key(&scope.path))
+            .join("history/restore-staging");
+        if crate::portable::same_mount(&scope.root, &parent)? {
+            (Stage::new(&parent)?, path)
+        } else {
+            (Stage::new(&scope.root)?, scope.path.clone())
+        }
+    } else {
+        (Stage::new(&scope.root)?, scope.path.clone())
+    };
+    super::restore_recovery::mark(&stage, &scope.id)?;
     let mut changes = Changes {
+        state,
         scope,
         stage,
         effects: vec![],
@@ -888,7 +931,15 @@ fn apply_checkpoint(
         }
         let kind = file_kind(scope, Path::new(&f.path))?;
         if !will_remove && kind.is_some_and(|k| k != DiskType::RegularFile) {
-            return Err(invalid("A restore would replace a non-regular file."));
+            let message = if kind == Some(DiskType::Directory) {
+                format!("Cannot restore file over folder: {}", f.path)
+            } else {
+                format!(
+                    "Cannot restore file over a non-regular item: {}. No files were changed.",
+                    f.path
+                )
+            };
+            return Err(invalid(&message));
         }
         let mode = if cp.summary.reason == "pre_delete" {
             // A previous preview may have deleted a private file with only
@@ -904,6 +955,11 @@ fn apply_checkpoint(
         prepare_file(history, &changes.stage.dir, &slot, f, mode)?;
         writes.push((&f.path, slot));
     }
+    let safety_label = if expected.is_some() {
+        "Before undoing the Worker’s changes".into()
+    } else {
+        format!("Before restoring {id}")
+    };
     let safe = persist(
         scope,
         history,
@@ -911,7 +967,7 @@ fn apply_checkpoint(
         Plan {
             kind: &cp.summary.scope,
             reason: "pre_restore",
-            label: Some(&format!("Before restoring {id}")),
+            label: Some(&safety_label),
             roots: affected.roots,
             delete: affected.delete,
             moves: affected.inverse,
@@ -983,7 +1039,7 @@ fn apply_checkpoint(
         if let Err(rollback) = changes.rollback() {
             return Err(io::Error::other(format!(
                 "{error}. Rollback needs attention: {rollback}. Original files were retained in {}.",
-                scope.path.join(&changes.stage.name).display()
+                stage_parent.join(&changes.stage.name).display()
             )));
         }
         return Err(error);

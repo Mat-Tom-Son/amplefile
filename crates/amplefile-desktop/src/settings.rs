@@ -1,5 +1,3 @@
-#[path = "settings_accessibility.rs"]
-mod accessibility;
 #[path = "settings_appearance.rs"]
 mod appearance_page;
 #[path = "settings_automations.rs"]
@@ -12,6 +10,8 @@ mod deleted_page;
 pub(crate) mod harness_setup;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
+use crate::semantics::{self, Description};
+use accesskit::Role;
 use harness_setup::ProviderSurface;
 #[path = "settings_images.rs"]
 mod images;
@@ -32,7 +32,7 @@ mod connect_ai;
 pub(super) use connect_ai::open as connect_your_ai;
 #[path = "settings_computer.rs"]
 mod computer;
-use gpui::{Div, FontWeight, div};
+use gpui::{Div, FontWeight, SharedString, div};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{Disableable, Sizable};
 use serde_json::Value;
@@ -85,7 +85,6 @@ impl Page {
     }
 }
 pub(crate) struct Settings {
-    access: accessibility::SettingsTree,
     setup: harness_setup::Controls,
     navigation: shell::Navigation,
     icon_credits: bool,
@@ -125,6 +124,10 @@ pub(crate) struct Settings {
     search_attention: std::collections::HashMap<String, search_page::Attention>,
     search_technical: std::collections::BTreeSet<String>,
 }
+fn page_panel_id() -> accesskit::NodeId {
+    crate::accessibility::id("settings-page-content")
+}
+
 fn col() -> Div {
     div().flex().flex_col().gap(px(9.))
 }
@@ -144,7 +147,9 @@ pub(super) fn settings_action(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
 ) -> Button {
+    let label = label.into();
     Button::new(id)
+        .accessible_as(accesskit::Role::Button, label.clone())
         .xsmall()
         .min_w(px(96.))
         .h(px(27.))
@@ -156,7 +161,7 @@ pub(super) fn settings_action(
             div()
                 .line_height(px(16.))
                 .text_size(px(crate::appearance::text_size()))
-                .child(label.into()),
+                .child(label),
         )
 }
 enum AutomationChange {
@@ -244,7 +249,7 @@ fn management_feedback(act: &ManagementAct) -> Option<String> {
         ManagementAct::StopAutomation { .. } => "Stopping run",
         ManagementAct::SetRetention { .. } | ManagementAct::SetContinuations { .. } => "Saved",
         ManagementAct::InstallCommandLine { targets } => {
-            let command = "amplefile-native";
+            let command = amplefile_core::identity::CLI_COMMAND;
             let product = "AmpleFile";
             return Some(targets.first().map_or_else(
                 || format!("{command} is in Terminal. Open a new window to use it."),
@@ -259,7 +264,7 @@ fn management_feedback(act: &ManagementAct) -> Option<String> {
             ));
         }
         ManagementAct::RemoveCommandLine { target } => {
-            let command = "amplefile-native";
+            let command = amplefile_core::identity::CLI_COMMAND;
             return Some(target.as_deref().map_or_else(
                 || format!("{command} was removed from Terminal."),
                 |id| {
@@ -383,9 +388,18 @@ impl Settings {
                 }
                 this.busy = false;
                 match result {
-                    Ok((data, catalog, model_rows)) => {
+                    Ok((mut data, catalog, model_rows)) => {
                         if this.page == Page::Automations {
                             this.accept_automation_selection(&data);
+                        }
+                        if page == Page::Search {
+                            search_page::retain_folder_rows(&this.data, &mut data);
+                        }
+                        if page == Page::Providers
+                            && data["error"].is_string()
+                            && this.data["providers"].is_array()
+                        {
+                            data["providers"] = this.data["providers"].clone();
                         }
                         this.data = data;
                         this.catalog = catalog;
@@ -509,7 +523,10 @@ impl Settings {
         let mut section = col().gap(px(8.)).child(
             row()
                 .justify_between()
-                .child(settings_heading("AI Agent Apps"))
+                .child(
+                    Description::new("agent-apps-heading", Role::Heading, "AI Agent Apps")
+                        .wrap(settings_heading("AI Agent Apps")),
+                )
                 .child(self.update_button(cx)),
         );
         if self.catalog.is_empty() {
@@ -531,6 +548,11 @@ impl Settings {
                         .h(px(34.))
                         .px(px(14.))
                         .justify_start()
+                        .accessible_as(Role::Button, "Other AI Agent Apps")
+                        .accessible_properties({
+                            let open = self.setup.other_open;
+                            move |node| node.set_expanded(open)
+                        })
                         .child(div().text_size(px(13.)).child(if self.setup.other_open {
                             "⌄   Other AI Agent Apps"
                         } else {
@@ -557,7 +579,6 @@ impl Render for Settings {
         {
             self.reload_presets();
         }
-        self.access.update(self, w, cx);
         let width = (f32::from(w.viewport_size().width) - 48.).min(theme::SETTINGS_WIDTH);
         let narrow = width < 700.;
         self.update_navigation_layout(w, cx);
@@ -594,7 +615,7 @@ impl Render for Settings {
                 .into_any_element()
         };
         let content = self.content(narrow, inner, cx);
-        let body = div()
+        div()
             .size_full()
             .flex()
             .when(narrow, |d| d.flex_col())
@@ -617,8 +638,7 @@ impl Render for Settings {
             }))
             .on_action(|_: &crate::tabs::CloseTab, w, cx| crate::dialog::close(w, cx))
             .child(nav)
-            .child(content);
-        crate::accessibility::settings_window(body)
+            .child(content)
     }
 }
 pub fn open(state: PathBuf, folder: Option<ConnectedFolder>, page: Page, cx: &mut App) {
@@ -744,7 +764,6 @@ fn open_in(
         .detach();
         let focus = cx.focus_handle();
         let view = Settings {
-            access: accessibility::SettingsTree::default(),
             navigation: shell::Navigation::new(cx),
             icon_credits: false,
             setup: harness_setup::Controls::new(w, cx),
@@ -795,6 +814,7 @@ fn open_in(
         cx.observe_window_activation(w, |settings, w, cx| {
             if w.is_window_active() {
                 crate::appearance::refresh_saved(&settings.state, cx);
+                #[cfg(target_os = "macos")]
                 crate::appearance::refresh_device(cx);
                 if settings.page == Page::Providers {
                     settings.setup.refresh_on_return = true;

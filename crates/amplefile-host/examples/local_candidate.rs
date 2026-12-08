@@ -3,6 +3,9 @@
 #[cfg(target_os = "macos")]
 #[path = "package/mac_identity.rs"]
 mod mac_identity;
+#[cfg(target_os = "linux")]
+#[path = "package/node.rs"]
+mod node;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -31,8 +34,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .skip(1)
         .map(PathBuf::from)
         .collect::<Vec<_>>();
-    let [bin, models, parent] = args.as_slice() else {
-        return Err("Usage: local_candidate BINARY_DIR RELEASE_MODEL_DIR OUTPUT_PARENT".into());
+    let [bin, models, parent, extra @ ..] = args.as_slice() else {
+        return Err("Usage: local_candidate BINARY_DIR RELEASE_MODEL_DIR OUTPUT_PARENT [RELEASE_ENGINE_DIR]".into());
+    };
+    if (!cfg!(target_os = "linux") && !extra.is_empty()) || extra.len() > 1 {
+        return Err("Supply one optional release Engine directory on Linux.".into());
     };
     let spec: Value = serde_json::from_str(include_str!(
         "../../../src/shared/index-embedding-model.json"
@@ -64,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "-",
                 "--timestamp=none",
                 "--identifier",
-                "com.amplefile.desktop.rust-development.engine",
+                amplefile_core::identity::ENGINE_APP_ID,
             ])
             .arg(&engine)
             .status()?;
@@ -114,6 +120,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(target_os = "linux")]
     {
+        if let Some(runtime) = extra.first() {
+            node::stage(runtime, stage.path(), &mut manifest["files"])?;
+        }
+        let source_root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let git = |args: &[&str]| -> io::Result<String> {
+            let output = std::process::Command::new("git")
+                .args(["-C", source_root])
+                .args(args)
+                .output()?;
+            if !output.status.success() {
+                return Err(io::Error::other("Could not identify candidate source."));
+            }
+            Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        };
+        manifest["productVersion"] = json!(env!("CARGO_PKG_VERSION"));
+        manifest["source"] = json!({
+            "commit": git(&["rev-parse", "HEAD"])?,
+            "dirty": !git(&["status", "--porcelain"])?.is_empty(),
+        });
+        let notices = "THIRD-PARTY-LICENSES.txt";
+        let notice_path = stage.path().join(notices);
+        let result = std::process::Command::new("python3")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../packaging/native/third-party-notices.py"
+            ))
+            .stdout(fs::File::create(&notice_path)?)
+            .status()?;
+        if !result.success() {
+            return Err("Could not collect the locked dependencies' license notices.".into());
+        }
+        manifest["files"][notices] =
+            json!({"sha256":digest(&notice_path)?,"bytes":notice_path.metadata()?.len()});
         let helper = "amplefile-wayland";
         let record = copy(&bin.join(helper), &stage.path().join(helper), true)?;
         let identity = json!({"schema":"amplefile.wayland-helper-source.v1","protocolVersion":1,

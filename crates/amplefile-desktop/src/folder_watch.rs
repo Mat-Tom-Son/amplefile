@@ -267,7 +267,7 @@ impl Drop for Subscription {
 }
 
 enum Rows {
-    Replace(Vec<FileEntry>),
+    Replace(file_list::Listing),
     Patch(HashMap<PathBuf, Option<FileEntry>>),
 }
 pub struct FileWatch {
@@ -367,7 +367,7 @@ impl FileManager {
                         let rows = if full {
                             let mut entries = list_folder(&root, hidden)?;
                             sort.apply(&mut entries, descending);
-                            Rows::Replace(entries)
+                            Rows::Replace(file_list::Listing::new(entries))
                         } else {
                             let mut updates = HashMap::new();
                             for path in changes.paths {
@@ -439,35 +439,12 @@ impl FileManager {
                 self.entries = entries;
                 true
             }
-            Rows::Patch(mut updates) => {
+            Rows::Patch(updates) => {
                 for path in updates.keys() {
                     self.entry_icons.invalidate(path);
                 }
                 let selected = updates.keys().any(|p| self.selected.contains(p));
-                let mut insert = Vec::new();
-                self.entries
-                    .retain_mut(|entry| match updates.remove(&entry.path) {
-                        Some(Some(next)) if self.sort.same_position(entry, &next) => {
-                            *entry = next;
-                            true
-                        }
-                        Some(Some(next)) => {
-                            insert.push(next);
-                            false
-                        }
-                        Some(None) => false,
-                        None => true,
-                    });
-                insert.extend(updates.into_values().flatten());
-                if !insert.is_empty() {
-                    let compare = self.sort.comparator(self.descending);
-                    for entry in insert {
-                        let index = self
-                            .entries
-                            .partition_point(|other| !compare(other, &entry).is_gt());
-                        self.entries.insert(index, entry);
-                    }
-                }
+                self.entries.patch(updates, self.sort, self.descending);
                 selected
             }
         };
@@ -482,17 +459,10 @@ impl FileManager {
                 anchor = Some(to);
             }
         }
-        if !self.selected.is_empty() {
-            let retained: BTreeSet<_> = self
-                .entries
-                .iter()
-                .filter(|e| self.selected.contains(&e.path))
-                .map(|e| e.path.clone())
-                .collect();
-            self.selected = retained;
-        }
-        self.cursor = cursor.and_then(|p| self.entries.iter().position(|e| e.path == p));
-        self.anchor = anchor.and_then(|p| self.entries.iter().position(|e| e.path == p));
+        self.selected
+            .retain(|path| self.entries.index(path).is_some());
+        self.cursor = cursor.and_then(|path| self.entries.index(&path));
+        self.anchor = anchor.and_then(|path| self.entries.index(&path));
         if updated_selection {
             self.refresh_item_info(cx);
         }

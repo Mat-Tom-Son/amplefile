@@ -33,6 +33,7 @@ enum Watch {
     Portable(String),
     Conversations(String),
     State(String),
+    AgentBootstrap(&'static str),
 }
 impl Watch {
     fn id(&self) -> &str {
@@ -40,6 +41,7 @@ impl Watch {
             Self::Content(id) | Self::Portable(id) | Self::Conversations(id) | Self::State(id) => {
                 id
             }
+            Self::AgentBootstrap(_) => AGENT_INDEX_SCOPE,
         }
     }
     fn includes(&self, name: &str) -> bool {
@@ -52,6 +54,7 @@ impl Watch {
             Self::Portable(_) => matches!(name, "conversations" | "connected-folder.json"),
             Self::Conversations(_) => name.ends_with(".jsonl"),
             Self::State(_) => name == "ignore.json",
+            Self::AgentBootstrap(child) => name == *child,
         }
     }
 }
@@ -114,14 +117,25 @@ impl Signals {
             if parent == root
                 && matches!(
                     name,
-                    "connected-folder-registry.json" | "smart-search.json" | "search-index-off"
+                    "connected-folder-registry.json"
+                        | "smart-search.json"
+                        | "search-index-off"
+                        | "management"
                 )
             {
                 pending.reconcile = true;
                 self.revision.fetch_add(1, Ordering::AcqRel);
                 changed = true;
+            } else if parent == root
+                && name == "state"
+                && matches!(event.kind, EventKind::Create(_))
+            {
+                pending.dirty.insert(AGENT_INDEX_SCOPE.into());
+                changed = true;
             } else if let Some(w) = pending.watches.get(parent)
                 && w.includes(name)
+                && (!matches!(w, Watch::AgentBootstrap(_))
+                    || matches!(event.kind, EventKind::Create(_)))
             {
                 let id = w.id().to_owned();
                 pending.dirty.insert(id);
@@ -373,6 +387,7 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
         installed: BTreeMap::new(),
     };
     let mut opted = BTreeMap::new();
+    let mut agent_enabled = false;
     let mut parked = BTreeSet::new();
     while let Some((reconcile, mut dirty)) = signals.take(
         watches.degraded,
@@ -386,26 +401,36 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
             let config = (|| -> io::Result<_> {
                 let profile = root_dir(&state)?;
                 if !settings::enabled_at(&profile)? {
-                    return Ok(BTreeMap::new());
+                    return Ok((false, BTreeMap::new()));
                 }
                 let rows = preferences(&profile)?;
                 let reg = Registry::load(&state)?;
-                Ok(reg
-                    .folders()
-                    .iter()
-                    .filter(|f| rows.get(&f.id).is_some_and(|r| r["mode"] == "on"))
-                    .map(|f| (f.id.clone(), f.clone()))
-                    .collect::<BTreeMap<_, _>>())
+                Ok((
+                    true,
+                    reg.folders()
+                        .iter()
+                        .filter(|f| rows.get(&f.id).is_some_and(|r| r["mode"] == "on"))
+                        .map(|f| (f.id.clone(), f.clone()))
+                        .collect::<BTreeMap<_, _>>(),
+                ))
             })();
             match config {
-                Ok(registered) => opted = registered,
+                Ok((enabled, registered)) => {
+                    opted = registered;
+                    agent_enabled = enabled;
+                }
                 Err(_) => {
                     watches.degraded = true;
                     continue;
                 }
             }
-            watches.rebalance(opted.keys().cloned());
-            dirty.extend(opted.keys().cloned());
+            let scopes: Vec<_> = opted
+                .keys()
+                .cloned()
+                .chain(agent_enabled.then(|| AGENT_INDEX_SCOPE.to_owned()))
+                .collect();
+            watches.rebalance(scopes.iter().cloned());
+            dirty.extend(scopes);
         }
         let revision = signals.revision.load(Ordering::Acquire);
         let cancelled = || {
@@ -417,9 +442,10 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
             if cancelled() {
                 break;
             }
-            let Some(folder) = opted.get(&id) else {
+            let folder = opted.get(&id);
+            if folder.is_none() && !(id == AGENT_INDEX_SCOPE && agent_enabled) {
                 continue;
-            };
+            }
             if power.paused() {
                 parked.insert(id);
                 continue;
@@ -429,26 +455,44 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
             };
             let scan_cancelled =
                 || cancelled() || scan.cancelled.load(Ordering::Acquire) || power.paused();
-            let meta = folder.root.join(".amplefile");
+            let root = folder.map_or_else(|| state.join("management"), |f| f.root.clone());
+            let meta = root.join(".amplefile");
             let logs = meta.join("conversations");
-            let settings = state
-                .join("state/connected-folders")
-                .join(state_key(&folder.root));
+            let records = state.join("state");
+            let agent_record = records.join(AGENT_INDEX_SCOPE);
+            let agent_index = agent_record.join("index");
             let mut seen = BTreeSet::new();
             let mut subscribe = |path: &Path| {
                 let rule = if path == meta {
                     Watch::Portable(id.clone())
                 } else if path == logs {
                     Watch::Conversations(id.clone())
+                } else if folder.is_none() && path == records {
+                    Watch::AgentBootstrap(AGENT_INDEX_SCOPE)
+                } else if folder.is_none() && path == agent_record {
+                    Watch::AgentBootstrap("index")
+                } else if folder.is_none() && path == agent_index {
+                    Watch::AgentBootstrap("index.sqlite")
                 } else {
                     Watch::Content(id.clone())
                 };
                 // The walk opened this directory under its pinned root before requesting the watch.
                 watches.install(path, rule, &mut seen)
             };
-            match sync::refresh_watching(&state, folder, &mut subscribe, &scan_cancelled) {
-                Ok((_, more)) => {
-                    watches.install(&settings, Watch::State(id.clone()), &mut seen);
+            let outcome = if let Some(folder) = folder {
+                sync::refresh_watching(&state, folder, &mut subscribe, &scan_cancelled)
+                    .map(|(_, more)| more)
+            } else {
+                sync::refresh_agent_watching(&state, &mut subscribe, &scan_cancelled)
+            };
+            match outcome {
+                Ok(more) => {
+                    if let Some(folder) = folder {
+                        let settings = state
+                            .join("state/connected-folders")
+                            .join(state_key(&folder.root));
+                        watches.install(&settings, Watch::State(id.clone()), &mut seen);
+                    }
                     watches.retain(|path, w| w.id() != id || seen.contains(path));
                     if more {
                         signals.dirty(id);
@@ -456,6 +500,9 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                 }
                 Err(_) if power.paused() => {
                     parked.insert(id);
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock && !scan_cancelled() => {
+                    signals.dirty(id);
                 }
                 Err(_) if !scan_cancelled() => {
                     watches.degraded = true;
@@ -515,6 +562,10 @@ impl SmartSearchService {
             worker: Mutex::new(Some(worker)),
         })
     }
+    pub fn folder_changed(&self, id: &str) {
+        self.signals.dirty(id.to_owned());
+    }
+
     pub fn wake(&self) {
         self.signals.control()
     }
@@ -669,8 +720,11 @@ mod tests {
         paused.store(false, Ordering::Release);
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            if smart_search(&state, &folder, "telescope", 2)?.hits.len() == 1 {
-                break;
+            match smart_search(&state, &folder, "telescope", 2) {
+                Ok(result) if result.hits.len() == 1 => break,
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => return Err(error),
             }
             assert!(
                 Instant::now() < deadline,

@@ -306,6 +306,7 @@ pub(crate) fn validate(schema: &Value, value: &Value) -> std::io::Result<()> {
             if schema["type"] == "integer" && !value.is_i64() && !value.is_u64()
                 || schema["minimum"].as_f64().is_some_and(|m| n < m)
                 || schema["maximum"].as_f64().is_some_and(|m| n > m)
+                || schema["exclusiveMinimum"].as_f64().is_some_and(|m| n <= m)
             {
                 return Err(fail());
             }

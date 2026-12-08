@@ -33,6 +33,7 @@ pub use native_children::{ChildStep, NativeChild};
 mod generated_image;
 mod harness;
 mod harness_tool;
+pub use harness_tool::session_token_matches;
 mod image_key_migration;
 mod image_keyring;
 mod image_provider;
@@ -49,7 +50,7 @@ mod probe;
 mod process;
 pub use probe::{HarnessReadiness, HarnessStatus};
 mod collaboration;
-pub use collaboration::QuestionInput;
+pub use collaboration::{QuestionInput, SettledChatChange};
 mod copy_chat;
 mod interactions;
 mod job_output;
@@ -78,6 +79,7 @@ mod tool_search;
 mod tool_server;
 mod turn_context;
 mod turn_failure;
+mod turn_history;
 mod turn_journal;
 mod usage;
 use requests::Admission;
@@ -145,6 +147,8 @@ pub struct TurnRecord {
     pub parent_agent_task: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_changes: Option<amplefile_core::TurnFileChanges>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history_notices: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TurnUsage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -330,9 +334,11 @@ impl Engine {
             .recursive(true)
             .mode(0o700)
             .create(&guides)?;
-        let setup = include_bytes!("../resources/guides/set-up-connected-folder.md");
+        let setup = include_str!("../resources/guides/set-up-connected-folder.md")
+            .replace("{{preview_cli}}", amplefile_core::identity::CLI_COMMAND);
+        let setup = setup.as_bytes();
         let guide = guides.join("set-up-connected-folder.md");
-        if std::fs::read(&guide).ok().as_deref() != Some(setup.as_slice()) {
+        if std::fs::read(&guide).ok().as_deref() != Some(setup) {
             store::atomic(&guide, setup)?;
         }
         let mut graph = requests::Graph::open(&store, provider_budget_usd)?;
@@ -503,21 +509,13 @@ impl Engine {
         }
         if connected_folder_id.is_some() {
             match amplefile_core::chat_summary(&request.cwd, &request.chat_id) {
-                Ok(chat) => {
-                    use amplefile_core::ChatLifecycle;
-                    let refusal = match chat.lifecycle(chrono::Utc::now()) {
-                        ChatLifecycle::Archived => {
-                            Some("Restore this Chat before sending another message.")
-                        }
-                        ChatLifecycle::Snoozed => {
-                            Some("Resume this Chat before sending another message.")
-                        }
-                        ChatLifecycle::Active => None,
-                    };
-                    if let Some(message) = refusal {
-                        return Err(io::Error::new(io::ErrorKind::WouldBlock, message));
-                    }
+                Ok(chat) if chat.archived_at.is_some() => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "Restore this Chat before sending another message.",
+                    ));
                 }
+                Ok(_) => {}
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e),
             }
@@ -591,6 +589,7 @@ impl Engine {
             user_message_persisted: false,
             delegated_follow_up: matches!(admission, Admission::Delivery(_)),
             file_changes: None,
+            history_notices: Vec::new(),
             usage: None,
             context_usage: None,
             compaction,
@@ -661,7 +660,7 @@ impl Engine {
         };
         match self.spawn_work("amplefile-turn".into(), move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let history = engine.inner.store.capture_before(&accepted);
+                let history = engine.capture_turn_history(&accepted, false);
                 let outcome = process::run(
                     &engine,
                     &accepted,
@@ -670,18 +669,7 @@ impl Engine {
                     history.as_ref().map(|(_, checkpoint)| checkpoint),
                     automation_title.as_deref(),
                 );
-                if let Some((folder, before)) = history {
-                    match amplefile_core::finish_turn_checkpoint(
-                        &engine.inner.store.base,
-                        &folder,
-                        &before.checkpoint_id,
-                    ) {
-                        Ok(changes) => {
-                            engine.update(id, true, |turn| turn.file_changes = Some(changes))?
-                        }
-                        Err(e) => eprintln!("Could not record After turn History: {e}"),
-                    }
-                }
+                engine.capture_turn_result_history(&accepted, history)?;
                 outcome
             }))
             .unwrap_or_else(|_| {

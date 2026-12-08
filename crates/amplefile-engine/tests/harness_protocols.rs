@@ -25,8 +25,21 @@ use product_tools::product_tools;
 mod automation_suite;
 use automation_suite::automation_suite;
 
+// A deadline diagnoses a stuck fixture. Readiness comes from the Engine
+// record or the fixture's signal, and a busy runner can extend the budget.
+fn fixture_timeout() -> Duration {
+    let scale = env::var("AMPLEFILE_TEST_TIMEOUT_SCALE").map_or(1, |value| {
+        value
+            .parse::<u32>()
+            .ok()
+            .filter(|scale| (1..=100).contains(scale))
+            .expect("AMPLEFILE_TEST_TIMEOUT_SCALE must be an integer from 1 to 100")
+    });
+    Duration::from_secs(60) * scale
+}
+
 fn background_fixture_gate(name: &str) {
-    let deadline = Instant::now() + Duration::from_secs(6);
+    let deadline = Instant::now() + fixture_timeout();
     while !Path::new(name).is_file() {
         assert!(Instant::now() < deadline, "Missing fixture signal {name}");
         std::thread::sleep(Duration::from_millis(10));
@@ -43,7 +56,7 @@ fn request(cwd: &Path, harness: Harness, msg: &str) -> TurnRequest {
     }
 }
 fn wait(engine: &Engine, id: Uuid, done: impl Fn(&TurnRecord) -> bool) -> TurnRecord {
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + fixture_timeout();
     loop {
         let record = engine.get(id).unwrap();
         if done(&record) {
@@ -95,6 +108,15 @@ fn child_protocol_suite() {
         if h == Harness::Codex {
             assert_eq!(children.len(), 2);
             assert_eq!(children[1].parent.as_deref(), Some("reader"));
+            let steps = &children[1].steps;
+            assert!(
+                steps
+                    .iter()
+                    .any(|s| { s.title == "Command" && s.text == "printf 'Check the figures'" })
+            );
+            assert!(steps.iter().any(|s| {
+                s.title == "File Change" && s.text == "- draft figures\n+ verified figures"
+            }));
         } else {
             assert_eq!(children.len(), 1);
             assert_eq!(children[0].title, "Reviewer");
@@ -459,7 +481,7 @@ fn automatic_title_suite() {
             .count()
     };
     let await_title = |chat: &str, source: &str| {
-        let deadline = Instant::now() + Duration::from_secs(8);
+        let deadline = Instant::now() + fixture_timeout();
         while titles(chat, source) == 0 {
             assert!(
                 Instant::now() < deadline,
@@ -1423,7 +1445,7 @@ fn async_answers_and_parent_reads() {
     assert_eq!(saved["answer"], "Notes");
     assert!(saved["continuationTaskId"].is_null());
     fs::write(dest.join("finish-turn"), "").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(7);
+    let deadline = Instant::now() + fixture_timeout();
     while e.get(receipt).is_err() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(15));
@@ -1515,7 +1537,7 @@ fn automatic_delivery_suite() {
     wait(&engine, parent.request.id, |r| r.status.is_terminal());
     fs::write(notes.join("finish-turn"), "").unwrap();
     wait(&engine, child.request.id, |r| r.status.is_terminal());
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + fixture_timeout();
     let follow = loop {
         let graph = engine.request(parent.request_id.as_ref().unwrap()).unwrap();
         let turns = graph["record"]["turns"].as_array().unwrap();
@@ -1539,12 +1561,30 @@ fn automatic_delivery_suite() {
     assert!(!wake.request.prompt.contains("private-worker-material"));
     assert!(!wake.request.prompt.contains("finish on signal"));
     let messages = amplefile_core::read_chat(&docs, &wake.request.chat_id).unwrap();
+    let original_id = parent.user_message_id();
+    let follow_up_id = wake.user_message_id();
     assert_eq!(
         messages
             .iter()
-            .filter(|message| message.kind.as_deref() == Some("assistant_continuation"))
-            .count(),
-        1
+            .filter(|message| message.id == original_id || message.id == follow_up_id)
+            .map(|message| {
+                (
+                    message.id.as_str(),
+                    message.role.as_str(),
+                    message.kind.as_deref(),
+                    message.content.as_str(),
+                )
+            })
+            .collect::<Vec<_>>(),
+        [
+            (original_id.as_str(), "user", None, "finish on signal"),
+            (
+                follow_up_id.as_str(),
+                "assistant",
+                Some("assistant_continuation"),
+                "Continuing with results or questions from delegated work.",
+            ),
+        ]
     );
     assert!(
         !messages
@@ -1674,9 +1714,128 @@ fn background_jobs_suite() {
         .unwrap();
     let task = turn.request.id;
     wait(&e, task, |r| r.reply == "Hel");
-    let op=Op::JobStart{task,command:"test -t 0 || exit 1; printf 'ready for answer\n'; read -r reply; printf 'got %s\n' \"$reply\"; printf done > made-by-job.txt".into(),name:Some("Interactive fixture".into()),cwd:None,timeout:Some(8),interactive:true,service:false};
+    let suffix = " Settings → Automations → Limits shows this number.";
+    let limits = [
+        (
+            "x".repeat(4 * 1024 * 1024 + 1),
+            vec![],
+            "A question may be at most 4096 KB of text.",
+        ),
+        (
+            "Choose".into(),
+            (0..65).map(|i| i.to_string()).collect(),
+            "A question may offer at most 64 choices.",
+        ),
+        (
+            "Choose".into(),
+            vec!["x".repeat(4097)],
+            "Each choice may be at most 4 KB of text.",
+        ),
+    ];
+    for (text, options, message) in limits {
+        let refusal = e.ask_with_options(
+            Uuid::new_v4(),
+            owner,
+            task,
+            amplefile_engine::QuestionInput {
+                text: &text,
+                options: &options,
+                respondent: "person",
+                asynchronous: false,
+            },
+        );
+        assert_eq!(
+            refusal.unwrap_err().to_string(),
+            format!("{message}{suffix}")
+        );
+    }
+    for (result, message) in [
+        (
+            json!({"outcome":"succeeded","summary":"x".repeat(4 * 1024 * 1024 + 1)}),
+            "A result summary may be at most 4096 KB of text.",
+        ),
+        (
+            json!({"outcome":"succeeded","summary":"Done","data":"x".repeat(16 * 1024 * 1024)}),
+            "Result details may be at most 16384 KB of JSON.",
+        ),
+    ] {
+        assert_eq!(
+            e.report(Uuid::new_v4(), owner, task, result)
+                .unwrap_err()
+                .to_string(),
+            format!("{message}{suffix}")
+        );
+    }
+    let too_long = Op::JobStart {
+        task,
+        command: "x".repeat(1024 * 1024 + 1),
+        name: None,
+        cwd: None,
+        timeout: None,
+        interactive: false,
+        service: false,
+    };
+    assert_eq!(
+        e.operate(Uuid::new_v4(), owner, too_long)
+            .unwrap_err()
+            .to_string(),
+        format!(
+            "A background job's command can be at most 1024 KiB; this one is 1025 KiB.{suffix}"
+        )
+    );
+    let invalid_wait = e
+        .harness_tool(
+            task,
+            Uuid::new_v4(),
+            "job_start".into(),
+            json!({"command": "exit 0", "wait": -0.25}),
+        )
+        .unwrap_err();
+    assert_eq!(
+        invalid_wait.to_string(),
+        "The tool arguments do not match its schema."
+    );
+    // The released schema accepts fractional waits above the CLI's 600 s cap.
+    let tool = e
+        .harness_tool(
+            task,
+            Uuid::new_v4(),
+            "job_start".into(),
+            json!({
+                "command": "printf 'Tool job finished\n'",
+                "wait": 600.25,
+            }),
+        )
+        .unwrap();
+    let listed = e
+        .harness_tool(task, Uuid::new_v4(), "job_output".into(), json!({}))
+        .unwrap();
+    let tool_job = listed["structuredContent"]["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|job| job["command"] == "printf 'Tool job finished\n'")
+        .unwrap();
+    assert_eq!(tool_job["surface"], "tool");
+    assert_eq!(tool_job["state"], "exited", "{tool}");
+    assert_eq!(tool_job["exitCode"], 0, "{tool}");
+    let op = Op::JobStart {
+        task,
+        command: r#"test -t 0 || exit 1
+printf 'ready for answer\n'
+read -r reply
+printf 'got %s\n' "$reply"
+printf done > made-by-job.txt"#
+            .into(),
+        name: Some("Interactive fixture".into()),
+        cwd: None,
+        timeout: Some((fixture_timeout() * 2).as_secs()),
+        interactive: true,
+        service: false,
+    };
     let receipt = Uuid::new_v4();
     let first = e.operate(receipt, owner, op.clone()).unwrap();
+    assert_eq!(first["job"]["surface"], "cli");
     let job = first["job"]["jobId"].as_str().unwrap().to_owned();
     let mut observer = request(&cwd, Harness::Codex, "wait");
     observer.chat_id = "job-observer".into();
@@ -1710,7 +1869,7 @@ fn background_jobs_suite() {
         job: job.clone(),
         offset: None,
         limit: None,
-        wait: Some(6),
+        wait: Some(fixture_timeout().as_secs_f64()),
         until: pattern.map(str::to_owned),
         task: read,
     };
@@ -1776,7 +1935,7 @@ fn background_jobs_suite() {
             .into(),
         name: None,
         cwd: None,
-        timeout: Some(8),
+        timeout: Some((fixture_timeout() * 2).as_secs()),
         interactive: false,
         service: false,
     };
@@ -1795,7 +1954,7 @@ fn background_jobs_suite() {
                         .into(),
                 name: Some("Fixture service".into()),
                 cwd: None,
-                timeout: Some(30),
+                timeout: Some((fixture_timeout() * 2).as_secs()),
                 interactive: false,
                 service: true,
             },
@@ -1808,7 +1967,7 @@ fn background_jobs_suite() {
     wait(&e, task, |r| r.status.is_terminal());
     assert!(e.has_unsettled_work(&folder.id));
     fs::write(cwd.join("finish-job"), "").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + fixture_timeout();
     let wake_id = loop {
         let delivered = e
             .operate(Uuid::new_v4(), owner, Op::JobShow { job: job2.clone() })
@@ -1825,7 +1984,7 @@ fn background_jobs_suite() {
         std::thread::sleep(Duration::from_millis(15));
     };
     let wake = e
-        .wait_for_turn(wake_id, Duration::from_secs(30))
+        .wait_for_turn(wake_id, fixture_timeout())
         .unwrap()
         .expect("The recorded job continuation did not finish.");
     assert_eq!(wake.status, TurnStatus::Succeeded, "{wake:?}");
@@ -1838,7 +1997,7 @@ fn background_jobs_suite() {
         "the live service must block folder removal"
     );
     fs::write(cwd.join("finish-service"), []).unwrap();
-    let until = Instant::now() + Duration::from_secs(30);
+    let until = Instant::now() + fixture_timeout();
     loop {
         let record = check();
         if record["jobs"]
@@ -1887,7 +2046,7 @@ fn background_jobs_suite() {
             job: job3.clone(),
             offset: None,
             limit: None,
-            wait: Some(3),
+            wait: Some(3.0),
             until: Some("started".into()),
             task: None,
         },
@@ -1902,7 +2061,7 @@ fn background_jobs_suite() {
                 job: job3,
                 offset: None,
                 limit: None,
-                wait: Some(6),
+                wait: Some(6.0),
                 until: None,
                 task: None,
             },
@@ -2329,6 +2488,7 @@ fn copy_and_overview_suite() {
     let chat = &agent.request.chat_id;
     assert_eq!(
         e.while_agent_chat_settled(chat, || Ok(()))
+            .and_then(|change| change.finish())
             .unwrap_err()
             .kind(),
         std::io::ErrorKind::WouldBlock
@@ -2349,6 +2509,7 @@ fn copy_and_overview_suite() {
     );
     assert_eq!(
         e.while_agent_chat_settled(chat, || Ok(()))
+            .and_then(|change| change.finish())
             .unwrap_err()
             .kind(),
         std::io::ErrorKind::WouldBlock
@@ -2366,7 +2527,10 @@ fn copy_and_overview_suite() {
         e.stop_agent(&agent.request.id.to_string()).unwrap()["stopped"],
         false
     );
-    assert!(e.while_agent_chat_settled(chat, || Ok(())).is_ok());
+    e.while_agent_chat_settled(chat, || Ok(()))
+        .unwrap()
+        .finish()
+        .unwrap();
 
     let other = e
         .start_agent(request(&dir, Harness::Codex, "wait"), "popover", None)

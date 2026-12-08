@@ -333,15 +333,11 @@ impl Server {
             }
             ManagementAct::ListRecentlyDeleted => {
                 let items = amplefile_core::list_recently_deleted(&self.root)?;
-                let mut listing = json!({
+                Ok(json!({
                     "entries": items.entries,
                     "retentionDays": items.retention_days,
-                    "damagedCount": items.damaged.len(),
-                });
-                if !matches!(surface, Surface::Cli) {
-                    listing["damaged"] = json!(items.damaged);
-                }
-                Ok(listing)
+                    "damagedCount": items.damaged.len()
+                }))
             }
             ManagementAct::RetryManagedTransfer { id } => {
                 let _fence = self
@@ -384,13 +380,16 @@ impl Server {
                     .ok_or_else(|| {
                         io::Error::new(io::ErrorKind::NotFound, "Recently Deleted entry not found.")
                     })?;
-                if entry["reason"] == "files.delete" {
+                if matches!(
+                    entry["reason"].as_str(),
+                    Some("files.delete" | "history.restore.interrupted")
+                ) {
                     return Ok(json!(amplefile_core::restore_recently_deleted(
                         &self.root, &id
                     )?));
                 }
                 drop(read);
-                let _fence = self
+                let fence = self
                     .work_fence
                     .write()
                     .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
@@ -405,11 +404,13 @@ impl Server {
                         .ok_or_else(|| {
                             io::Error::new(io::ErrorKind::InvalidData, "Invalid deleted Chat.")
                         })?;
-                    return self.engine.while_agent_chat_settled(chat, || {
+                    let change = self.engine.while_agent_chat_settled(chat, || {
                         Ok(json!(amplefile_core::restore_recently_deleted(
                             &self.root, &id
                         )?))
                     });
+                    drop(fence);
+                    return change?.finish();
                 }
                 let folder = entry["connectedFolderId"]
                     .as_str()

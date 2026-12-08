@@ -11,11 +11,12 @@ import subprocess
 import sys
 import tempfile
 
-NAME = "amplefile-native-local"
-APP_ID = "com.amplefile.desktop.rust-development"
+IDENTITY = json.loads(Path(__file__).with_name("product-identity.json").read_bytes())
+NAME = IDENTITY["packageName"]
+APP_ID = IDENTITY["appId"]
 PREFIX = Path("opt") / NAME
 DESKTOP = Path("usr/share/applications") / f"{APP_ID}.desktop"
-ALIAS = Path("usr/bin/amplefile-native")
+ALIAS = Path("usr/bin") / IDENTITY["cliCommand"]
 ICONS = Path("usr/share/icons/hicolor")
 SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
 EXECUTABLES = (
@@ -53,6 +54,9 @@ def unpack_rpm(artifact, root):
     name, homepage, packager = capture("rpm", "-qp", "--qf", "%{NAME}\n%{URL}\n%{PACKAGER}", artifact).splitlines()
     ensure(name == NAME and homepage == "https://amplefile.com" and packager == "Mat-Tom-Son",
            "The RPM identifies a different application.")
+    license_terms = set(capture("rpm", "-qp", "--qf", "%{LICENSE}", artifact).split(" AND "))
+    requires(license_terms, {"Artistic-2.0", "MIT", "Apache-2.0", "ISC", "Unicode-3.0"},
+             "RPM license terms")
     requires(
         names(capture("rpm", "-qp", "--requires", artifact).splitlines()),
         COMMON_REQUIRES | {"vulkan-loader", "libsecret"}, "RPM dependencies",
@@ -105,7 +109,12 @@ def verify(artifact, bundle, work):
     ensure(files["version"] == 1 and files["target"] == "linux-x86_64",
            "Expected a Linux x86_64 native bundle.")
     expected = files["files"]
-    ensure(set(EXECUTABLES) <= expected.keys(), "The bundle lacks a native executable.")
+    required = set(EXECUTABLES) | {
+        "THIRD-PARTY-LICENSES.txt", "node-runtime/bin/node", "node-runtime/bin/npm",
+        "node-runtime/LICENSE", "node-runtime/LICENSE-npm",
+        "node-runtime/lib/node_modules/npm/bin/npm-cli.js",
+    }
+    ensure(required <= expected.keys(), "The bundle lacks binaries, the runtime, or licenses.")
     with tempfile.TemporaryDirectory(prefix="inspect-", dir=work) as scratch:
         root = Path(scratch)
         image = artifact.suffix.lower() == ".appimage"
@@ -129,9 +138,23 @@ def verify(artifact, bundle, work):
                    f"Payload digest or size differs: {filename}")
         for name in EXECUTABLES:
             ensure((prefix / name).stat().st_mode & stat.S_IXUSR, f"{name} is not executable.")
-        alias = f"../../{PREFIX}/amplefile" if image else f"/{PREFIX}/amplefile"
-        ensure((root / ALIAS).is_symlink() and os.readlink(root / ALIAS) == alias,
-               "The preview alias does not select its own CLI.")
+        command_path = root / ALIAS
+        if artifact.suffix == ".deb":
+            script = f'#!/bin/sh\nexec /{PREFIX}/amplefile "$@"\n'.encode()
+            ensure(not command_path.is_symlink() and command_path.read_bytes() == script
+                   and os.access(command_path, os.X_OK), "The DEB preview command script differs.")
+        else:
+            alias = f"../../{PREFIX}/amplefile" if image else f"/{PREFIX}/amplefile"
+            ensure(command_path.is_symlink() and os.readlink(command_path) == alias,
+                   "The preview alias does not select its own CLI.")
+        node_bin = prefix / "node-runtime/bin"
+        for command in ("node", "npm"):
+            ensure(os.access(node_bin / command, os.X_OK), f"The bundled {command} is not executable.")
+        runtime_env = {"PATH": "", "HOME": str(work), "npm_config_userconfig": "/dev/null"}
+        version = subprocess.check_output([node_bin / "node", "--version"], env=runtime_env, text=True)
+        npm = subprocess.check_output([node_bin / "npm", "--version"], env=runtime_env, text=True)
+        ensure(version.strip() == "v26.13.1" and npm.strip() == "11.20.0",
+               "The bundled runtime differs from Linux 0.4.1.")
         ensure(not os.path.lexists(root / "usr/bin/amplefile"), "The package claims the release command.")
         desktop = root / DESKTOP
         subprocess.run(["desktop-file-validate", desktop], stdout=sys.stderr, check=True)

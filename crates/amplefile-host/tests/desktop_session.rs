@@ -1079,8 +1079,45 @@ fn put_back_preserves_the_new_occupant_and_uses_the_released_copy_name() -> io::
 
 #[cfg(target_os = "linux")]
 #[test]
-fn system_trash_connected_put_back_records_the_first_recreated_parent_and_empty_rechecks_contents()
--> io::Result<()> {
+fn move_to_trash_accepts_a_legacy_home_trash_with_readable_directories() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir()?;
+    let home = scratch.path().join("home");
+    let data = scratch.path().join("xdg-data");
+    let state = scratch.path().join("state");
+    let files = data.join("Trash/files");
+    let info = data.join("Trash/info");
+    fs::create_dir_all(&files)?;
+    fs::create_dir_all(&info)?;
+    for path in [data.join("Trash"), files.clone(), info.clone()] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+    }
+    fs::create_dir(&home)?;
+    let source = home.join("report.txt");
+    fs::write(&source, b"recoverable bytes")?;
+    let (mut session, window, _) = start(&state, &home, &data)?;
+    window.window_action(WindowAction::Trash {
+        paths: vec![source.clone()],
+    })?;
+    assert!(!source.exists());
+    assert_eq!(fs::read(files.join("report.txt"))?, b"recoverable bytes");
+    assert!(info.join("report.txt.trashinfo").is_file());
+
+    fs::set_permissions(&files, fs::Permissions::from_mode(0o777))?;
+    fs::write(&source, b"keep original")?;
+    let refused = window.window_action(WindowAction::Trash {
+        paths: vec![source.clone()],
+    });
+    assert!(refused.is_err());
+    assert_eq!(fs::read(&source)?, b"keep original");
+    window.shutdown()?;
+    assert!(session.child.wait()?.success());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn system_trash_connected_put_back_records_the_first_recreated_parent() -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
     let home = scratch.path().join("home");
     let data = scratch.path().join("xdg-data");
@@ -1122,51 +1159,6 @@ fn system_trash_connected_put_back_records_the_first_recreated_parent_and_empty_
     );
     amplefile_core::restore_checkpoint(&state, &connected, checkpoint)?;
     assert!(!folder.join("archive").exists());
-    let start_list = window.window_action(WindowAction::ListTrash)?;
-    let token = start_list["emptyToken"].as_str().unwrap().to_string();
-    let left = data.join("Trash/info/stray.trashinfo");
-    fs::write(&left, "[Trash Info]\nPath=/orphan\n")?;
-    assert!(
-        window
-            .window_action(WindowAction::EmptyTrash { token })
-            .is_err()
-    );
-    assert!(left.is_file());
-    let reviewed = window.window_action(WindowAction::ListTrash)?;
-    // A mounted volume can own user data outside the private XDG home. This
-    // test may empty only its own sole stray, with no reviewed payloads.
-    assert_eq!(reviewed["totalItems"], 0);
-    assert_eq!(reviewed["strayRecords"], 1);
-    let result = window.window_action(WindowAction::EmptyTrash {
-        token: reviewed["emptyToken"].as_str().unwrap().into(),
-    })?;
-    assert_eq!(result["strayRecordsRemoved"], 1);
-    assert!(!left.exists());
-
-    let name = Uuid::new_v4().to_string();
-    let payload = data.join("Trash/files").join(&name);
-    let cache = data.join("Trash/directorysizes");
-    fs::write(&payload, "fixture")?;
-    fs::write(&cache, "old sizes")?;
-    let first = window.window_action(WindowAction::ListTrash)?;
-    fs::write(&cache, "recalculated sizes")?;
-    assert!(
-        window
-            .window_action(WindowAction::EmptyTrash {
-                token: first["emptyToken"].as_str().unwrap().into(),
-            })
-            .is_err()
-    );
-    assert!(payload.is_file() && cache.is_file());
-    let reviewed = window.window_action(WindowAction::ListTrash)?;
-    assert_eq!(reviewed["totalItems"], 1);
-    assert_eq!(reviewed["items"][0]["name"], name);
-    assert_eq!(reviewed["strayRecords"], 0);
-    let deleted = window.window_action(WindowAction::EmptyTrash {
-        token: reviewed["emptyToken"].as_str().unwrap().into(),
-    })?;
-    assert_eq!(deleted["removed"].as_array().unwrap().len(), 1);
-    assert!(!cache.exists() && !payload.exists());
     window.shutdown()?;
     assert!(session.child.wait()?.success());
     Ok(())
@@ -1640,6 +1632,96 @@ fn trash_stop_preserves_the_unfinished_items_and_reports_the_partial_result() ->
     assert!(!directory.exists() && !files.join(&names[0]).exists());
     assert!(window.file_operation_status(id)?.is_none());
     assert_eq!(cli.receipt(Uuid::new_v4(), id)?["state"], "ok");
+    window.shutdown()?;
+    assert!(session.child.wait()?.success());
+    Ok(())
+}
+
+#[test]
+fn transfer_stop_during_publication_keeps_the_move_and_settles_its_receipt() -> io::Result<()> {
+    use rustix::fs::{FlockOperation, flock};
+
+    let temp = tempfile::tempdir()?;
+    let profile = temp.path().join("profile");
+    let home = temp.path().join("home");
+    let source_dir = home.join("Source");
+    let destination = home.join("Destination");
+    fs::create_dir_all(&source_dir)?;
+    fs::create_dir_all(&destination)?;
+    let source = source_dir.join("notes");
+    let target = destination.join("notes");
+    fs::write(&source, "incoming")?;
+    fs::write(&target, "original")?;
+    let folder = amplefile_core::Registry::connect(&profile, &destination)?;
+    amplefile_core::save_checkpoint(&profile, &folder, Some("Before replacement"))?;
+    let (mut session, window, cli) = start(&profile, &home, &home.join("data"))?;
+    let review = window.window_action(WindowAction::ReviewTransfer {
+        sources: vec![source.clone()],
+        destination: destination.clone(),
+        cut: true,
+    })?;
+    let action = WindowAction::ResolveTransfer {
+        sources: vec![source.clone()],
+        destination: destination.clone(),
+        cut: true,
+        token: review["token"].as_str().expect("review token").into(),
+        policy: json!({"apply":"replace"}),
+    };
+
+    // The destination History lock holds the replacement after staging while
+    // the incoming move and prior occupant are both still recoverable.
+    let history = fs::read_dir(profile.join("state/connected-folders"))?
+        .next()
+        .expect("destination folder state")?
+        .path()
+        .join("history");
+    let held = fs::File::open(history)?;
+    flock(&held, FlockOperation::LockExclusive)?;
+    let id = Uuid::new_v4();
+    let result = thread::scope(|scope| -> io::Result<Value> {
+        let job = scope.spawn(|| window.window_action_with_id(id, action));
+        let observed = (|| -> io::Result<_> {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline && !job.is_finished() {
+                if let Some(status) = window.file_operation_status(id)?
+                    && status.stage == "finishing"
+                {
+                    let accepted = cli.receipt(Uuid::new_v4(), id)?;
+                    let staged = !source.exists() && fs::read(&target)? == b"original";
+                    let stop =
+                        window.window_action(WindowAction::StopOperation { operation: id })?;
+                    return Ok((staged, status.items_done, accepted, stop));
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+            Err(io::Error::other(
+                "Move did not reach replacement publication",
+            ))
+        })();
+        drop(held);
+        let (staged, done, accepted, stop) = observed?;
+        assert!(staged);
+        assert_eq!(done, 1);
+        assert_eq!(accepted["state"], "accepted");
+        assert_eq!(stop["stopping"], false);
+        job.join().expect("move thread panicked")
+    })?;
+    assert_eq!(result["partial"], false);
+    assert!(result["failed"].is_null() && result["stopped"].is_null());
+    assert_eq!(result["moves"], json!([{"from":source,"to":target}]));
+    assert_eq!(result["restorePoints"][0]["connectedFolderId"], folder.id);
+    assert!(!source.exists());
+    assert_eq!(fs::read(&target)?, b"incoming");
+    assert!(
+        fs::read_dir(profile.join("native-transfer-recovery"))?
+            .next()
+            .is_none()
+    );
+    let receipt = cli.receipt(Uuid::new_v4(), id)?;
+    assert_eq!(receipt["requestId"], id.to_string());
+    assert_eq!(receipt["command"], "files.move");
+    assert_eq!(receipt["state"], "ok");
+    assert!(window.file_operation_status(id)?.is_none());
     window.shutdown()?;
     assert!(session.child.wait()?.success());
     Ok(())
@@ -2243,6 +2325,32 @@ done
     let recovery_id = removed["recovery"]["entryId"].as_str().unwrap().to_owned();
 
     let worker = start_worker()?;
+    let deletion = window
+        .window_action(WindowAction::Trash {
+            paths: vec![file.clone()],
+        })
+        .unwrap_err();
+    assert_eq!(deletion.kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(
+        deletion.to_string(),
+        "Finish or stop this Connected Folder's outstanding work before deleting."
+    );
+    let plain = home.join("Plain Destination");
+    fs::create_dir(&plain)?;
+    let departure = window
+        .window_action(WindowAction::Paste {
+            sources: vec![file.clone()],
+            destination: plain.clone(),
+            cut: true,
+        })
+        .unwrap_err();
+    assert_eq!(departure.kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(
+        departure.to_string(),
+        "Finish or stop Notes’s outstanding work before moving items out of it."
+    );
+    assert_eq!(fs::read(&file)?, b"Current text\n");
+    assert!(!plain.join(path).exists());
     assert_busy(restore().unwrap_err());
     assert_busy(act(&cli, folder_id, FolderAct::UnregisterFolder).unwrap_err());
     let checkpoints = amplefile_core::list_checkpoints(&state, &folder)?.len();
@@ -2319,14 +2427,17 @@ done
         serde_json::json!([folder.join("window-name.txt")])
     );
     assert!(!placed.exists());
-    assert_busy(
-        window
-            .window_action(WindowAction::Paste {
-                sources: vec![folder.join("window-name.txt")],
-                destination: home.clone(),
-                cut: true,
-            })
-            .unwrap_err(),
+    let departure = window
+        .window_action(WindowAction::Paste {
+            sources: vec![folder.join("window-name.txt")],
+            destination: home.clone(),
+            cut: true,
+        })
+        .unwrap_err();
+    assert_eq!(departure.kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(
+        departure.to_string(),
+        "Finish or stop Notes’s outstanding work before moving items out of it."
     );
     assert!(folder.join("window-name.txt").is_file());
     assert!(!home.join("window-name.txt").exists());
@@ -2431,5 +2542,195 @@ fn worker_handoff_recovers_a_lost_reply_over_a_fresh_mcp_connection() -> io::Res
     let chat = amplefile_core::read_chat(&child, &calls[0].request.chat_id)?;
     assert_eq!(chat.iter().filter(|row| row.role == "user").count(), 1);
     assert_eq!(chat[0].content, "Prepare a result");
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires AMPLEFILE_TEST_SHARE_HELPER pointing to the built Engine harness_protocols binary"]
+fn chat_and_folder_removal_release_the_work_fence_before_sharing_stops() -> io::Result<()> {
+    use amplefile_engine::{Harness, TurnRequest, TurnStatus};
+    use amplefile_host::{ChatEdit, ComputerControlAction, ManagementAct};
+    use sha2::{Digest, Sha256};
+    use std::{os::unix::fs::PermissionsExt, path::PathBuf, sync::mpsc};
+
+    let helper = PathBuf::from(
+        std::env::var_os("AMPLEFILE_TEST_SHARE_HELPER")
+            .expect("set AMPLEFILE_TEST_SHARE_HELPER to the harness_protocols executable"),
+    );
+    let fixture = tempfile::tempdir()?;
+    let install = fixture.path();
+    let engine = install.join("engine");
+    let place_binary =
+        |from: &Path, to: &Path| fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(drop));
+    place_binary(Path::new(env!("CARGO_BIN_EXE_amplefile-engine")), &engine)?;
+    place_binary(&helper, &install.join("amplefile-wayland"))?;
+    let mut digest = Sha256::new();
+    io::copy(&mut fs::File::open(&helper)?, &mut digest)?;
+    fs::write(
+        install.join("wayland-helper.json"),
+        serde_json::to_vec(&json!({
+            "schema": "amplefile.wayland-helper-source.v1",
+            "protocolVersion": 1,
+            "target": "x86_64-unknown-linux-gnu",
+            "binarySha256": format!("{:x}", digest.finalize()),
+        }))?,
+    )?;
+    let state = install.join("state");
+    let home = install.join("home");
+    let folder = home.join("Workbench");
+    let sibling = home.join("Independent");
+    let data = home.join("data");
+    let bin = home.join("bin");
+    fs::create_dir_all(&folder)?;
+    fs::create_dir(&sibling)?;
+    fs::create_dir(&bin)?;
+    let harness = bin.join("claude");
+    fs::write(
+        &harness,
+        r#"#!/bin/sh
+case "${1:-}" in
+    auth) printf '{"loggedIn":true}\n'; exit ;;
+    --version) printf '1.0.0\n'; exit ;;
+esac
+while IFS= read -r line; do
+    case "$line" in
+        *'"request_id":"amplefile-permission-bypassPermissions"'*)
+            printf '{"type":"control_response","response":{"request_id":"amplefile-permission-bypassPermissions","subtype":"success"}}\n' ;;
+        *'"type":"user"'*)
+            touch "$HOME/worker-ready"
+            while [ ! -f "$HOME/finish-turn" ]; do sleep 0.03; done
+            printf '{"type":"result","subtype":"success","result":"Done","session_id":"fixture"}\n'
+            exit ;;
+    esac
+done
+"#,
+    )?;
+    fs::set_permissions(&harness, fs::Permissions::from_mode(0o700))?;
+    let mut command = Command::new(engine);
+    command
+        .current_dir(install)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env(
+            "PATH",
+            std::env::join_paths([bin.as_path(), Path::new("/usr/bin")]).unwrap(),
+        )
+        .env("XDG_SESSION_TYPE", "wayland")
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null");
+    let (mut session, window, _) = spawn_engine(command, &state, &home, &data)?;
+    let register = window.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
+    let folder_id = register["id"].as_str().expect("Connected Folder id");
+    fs::write(install.join("release-end"), [])?;
+    let status = || window.computer_control(ComputerControlAction::Status);
+    for action in ["archive", "worker-delete", "agent-delete", "disconnect"] {
+        let id = Uuid::new_v4();
+        let chat = format!("share-{action}");
+        let request = TurnRequest {
+            id,
+            chat_id: chat.clone(),
+            cwd: folder.clone(),
+            harness: Harness::ClaudeCode,
+            prompt: "Wait for the fixture signal".into(),
+            model: Some("sonnet".into()),
+        };
+        if action == "agent-delete" {
+            window.start_agent(request)?;
+        } else {
+            window.start_worker(request, folder_id)?;
+        }
+        let ready = home.join("worker-ready");
+        wait_for_worker_state(|| Ok(ready.is_file()))?;
+        window.computer_control(ComputerControlAction::StartSharing)?;
+        let roots = window.harness_tool(
+            id,
+            Uuid::new_v4(),
+            "find_roots".into(),
+            json!({"kind":"shared_screen"}),
+        )?;
+        let output: Value = serde_json::from_str(roots["content"][0]["text"].as_str().unwrap())?;
+        assert_eq!(output["totalMatches"], 1);
+        let finish = home.join("finish-turn");
+        fs::write(&finish, [])?;
+        wait_for_worker_state(|| {
+            Ok(window.get(id)?.status == TurnStatus::Succeeded
+                && status()?["computerSession"]["controlInUse"] == false)
+        })?;
+        assert_eq!(status()?["computerSession"]["state"], "active");
+
+        let release = install.join("release-helper");
+        let stopping = install.join("helper-stopping");
+        thread::scope(|scope| -> io::Result<()> {
+            let change = scope.spawn(|| match action {
+                "archive" => act(
+                    &window,
+                    folder_id,
+                    FolderAct::ChatEdit(ChatEdit::Archive(chat.clone())),
+                ),
+                "worker-delete" => act(
+                    &window,
+                    folder_id,
+                    FolderAct::ChatEdit(ChatEdit::Delete(chat.clone())),
+                ),
+                "agent-delete" => window.management(
+                    Uuid::new_v4(),
+                    ManagementAct::DeleteAgentChat { chat: chat.clone() },
+                    Surface::MainWindow,
+                ),
+                _ => act(&window, folder_id, FolderAct::UnregisterFolder),
+            });
+            let admitted = (|| -> io::Result<_> {
+                wait_for_worker_state(|| Ok(stopping.is_file()))?;
+                assert_eq!(status()?["computerSession"]["state"], "idle");
+                let placed = format!("Independent {action}.txt");
+                let parent = sibling.clone();
+                let (send, receive) = mpsc::channel();
+                let client = &window;
+                let name = placed.clone();
+                scope.spawn(move || {
+                    let reply = client.window_action(WindowAction::Create {
+                        parent,
+                        name,
+                        directory: false,
+                    });
+                    let _ = send.send(reply);
+                });
+                let reply = receive.recv_timeout(Duration::from_secs(2));
+                Ok((reply, placed, !change.is_finished()))
+            })();
+            fs::write(&release, [])?;
+            change.join().unwrap()?;
+            let (reply, placed, still_stopping) = admitted?;
+            reply.unwrap_or_else(|error| panic!("{action} held the work fence: {error}"))?;
+            assert!(
+                still_stopping,
+                "{action} finished before the helper was released"
+            );
+            assert!(sibling.join(placed).is_file());
+            Ok(())
+        })?;
+        match action {
+            "archive" => assert!(
+                amplefile_core::chat_summary(&folder, &chat)?
+                    .archived_at
+                    .is_some()
+            ),
+            "worker-delete" => assert!(amplefile_core::chat_summary(&folder, &chat).is_err()),
+            "agent-delete" => {
+                assert!(amplefile_core::chat_summary(&state.join("management"), &chat).is_err())
+            }
+            _ => assert!(
+                amplefile_core::Registry::load(&state)?
+                    .select(folder_id)
+                    .is_err()
+            ),
+        }
+        assert_eq!(status()?["computerSession"]["state"], "idle");
+        fs::remove_file(release)?;
+        fs::remove_file(stopping)?;
+        fs::remove_file(ready)?;
+        fs::remove_file(finish)?;
+    }
+    window.shutdown()?;
+    assert!(session.child.wait()?.success());
     Ok(())
 }

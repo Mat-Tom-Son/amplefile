@@ -125,32 +125,6 @@ impl Store {
         self.save(record)?;
         self.journal.write(record, "running")
     }
-    pub fn capture_before(
-        &self,
-        record: &TurnRecord,
-    ) -> Option<(
-        amplefile_core::ConnectedFolder,
-        amplefile_core::TurnCheckpointCoverage,
-    )> {
-        if record.compaction {
-            return None;
-        }
-        let id = record.connected_folder_id.as_deref()?;
-        let capture = || -> io::Result<_> {
-            let registry = amplefile_core::Registry::load(&self.base)?;
-            let folder = registry.select(id)?.clone();
-            if folder.root != record.request.cwd {
-                return Err(crate::invalid(
-                    "The Connected Folder moved before the turn.",
-                ));
-            }
-            let before = amplefile_core::start_turn_checkpoint_with_coverage(&self.base, &folder)?;
-            Ok((folder, before))
-        };
-        capture()
-            .inspect_err(|e| eprintln!("Could not record Before turn History: {e}"))
-            .ok()
-    }
     pub fn save(&self, record: &TurnRecord) -> io::Result<()> {
         atomic(
             &self.turn_path(record.request.id),

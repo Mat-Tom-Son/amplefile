@@ -1,0 +1,16 @@
+{
+  "side": "release",
+  "window": [
+    1280,
+    800
+  ],
+  "checks": {},
+  "complete": true,
+  "binarySha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+  "screenshots": [
+    {
+      "name": "release-archived.png",
+      "sha256": "d54f1cc86a6a6ecd9532acf8e994257983e452d2bd4087ca8bf6b29d466ec86c"
+    }
+  ]
+}

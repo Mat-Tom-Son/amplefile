@@ -153,7 +153,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "1",
     ])?;
     title("Workspace")?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     title("Documents")?;
     click_row(&["Plain.txt"], list, "1")?;
     let info = Some((950, 44, 1270, 300));
@@ -176,7 +176,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "Show Original selected the original file",
     )?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     title("Documents")?;
     click_row(&["Broken", "shortcut"], list, "1")?;
     xd(&["key", "ctrl+Down"])?;
@@ -221,7 +221,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     tabs(1, &[&docs, &docs, &added, &downloads, &added])?;
     xd(&["key", "ctrl+Page_Down"])?;
     click_row(&["Downloads"], sidebar, "1")?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     tabs(2, &[&docs, &docs, &added, &downloads, &added])?;
     xd(&["key", "ctrl+Page_Up"])?;
     added_row("3")?;
@@ -365,14 +365,24 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     click_row(&["Names", "and", "File", "Text"], None, "1")?;
     fs::rename(&missing, home.join("Disconnected"))?;
     xd(&["type", "quasar"])?;
-    let results = Some((232, 145, 940, 760));
-    let (_, heading) = label_position(&id, evidence, &["Best", "Matches"], results)?;
-    let (_, project) = label_position(&id, evidence, &["Project.txt"], results)?;
-    let (_, archive) = label_position(&id, evidence, &["Archive.txt"], results)?;
+    let best_matches = Some((237, 214, 512, 344));
+    let (_, heading) = label_position(&id, evidence, &["Best", "Matches"], best_matches)?;
+    let (_, project) = label_position(&id, evidence, &["Project.txt"], best_matches)?;
+    let (_, archive) = label_position(&id, evidence, &["Archive.txt"], best_matches)?;
     assert!(heading < project && heading < archive);
-    label_position(&id, evidence, &["Line", "1"], results)?;
-    label_position(&id, evidence, &["Connected", "Project"], results)?;
-    label_position(&id, evidence, &["items", "were", "skipped"], None)?;
+    label_position(&id, evidence, &["Line", "1"], best_matches)?;
+    label_position(
+        &id,
+        evidence,
+        &["Connected", "Project"],
+        Some((812, project - 8, 940, project + 22)),
+    )?;
+    label_position(
+        &id,
+        evidence,
+        &["items", "were", "skipped"],
+        Some((229, 707, 939, 751)),
+    )?;
     capture(&id, evidence, "cross-folder-search.png")?;
     xd(&["key", "Escape"])?;
     click_row(&["Documents"], sidebar, "1")?;
@@ -591,6 +601,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         &["Close", "Tabs", "to", "the", "Right"],
         tab_menu,
     )?;
+    label_position(&id, evidence, &["Reopen", "Closed", "Tab"], tab_menu)?;
     xd(&["key", "Escape"])?;
     let file = label_position(&id, evidence, &["Recovered.txt"], list)?;
     drag_between(

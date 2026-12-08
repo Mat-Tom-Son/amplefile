@@ -5,6 +5,13 @@ sleep .5
 win=$(input window AmpleFile 0 0 1280 800)
 input focus "$win"
 capture customize
+if [ "${PANEL_TEST_ATSPI:-}" = 1 ]; then
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Appearance Options"
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" disabled "Undo Appearance"
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" disabled "Reset Appearance"
+    input key Escape
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" find "Close Customize Connected Folder"
+fi
 input click 570 159
 input key Control_L+a
 input type 'Field Notes'
@@ -13,6 +20,7 @@ for _ in $(seq 1 30); do
     if python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["name"] != "Field Notes")' "$manifest"; then break; fi
     sleep .1
 done
+python3 "$PANEL_SCRIPT_DIR/atspi.py" find Saved
 "$cli" history list --connected-folder "$id" --json >"$base/history-after-rename.json"
 python3 - "$manifest" "$id" "$base/history-before-rename.json" "$base/history-after-rename.json" <<'PYTHON'
 import json, sys
@@ -48,6 +56,16 @@ else:
 PY
 }
 appearance icon coffee
+python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Appearance Options"
+python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Undo Appearance"
+python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-ready
+python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Appearance Options"
+python3 "$PANEL_SCRIPT_DIR/atspi.py" disabled "Undo Appearance"
+python3 "$PANEL_SCRIPT_DIR/atspi.py" disabled "Reset Appearance"
+input key Escape
+python3 "$PANEL_SCRIPT_DIR/atspi.py" select-icon Coffee
+python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-ready
+appearance icon coffee
 capture customize-icon
 python3 "$PANEL_SCRIPT_DIR/atspi.py" select-color Rose
 sleep .35
@@ -81,6 +99,7 @@ INNER
     python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-ready
 fi
 python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-command Export
+capture customize-options
 export_path="$base/field-notes-appearance.connected-folder.json"
 for _ in $(seq 1 25); do
     test ! -e "$export_path" || break

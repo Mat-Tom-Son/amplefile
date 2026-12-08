@@ -104,7 +104,7 @@ struct Skipped {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     descendants_omitted: Option<bool>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Checkpoint {
     schema_version: String,
@@ -170,6 +170,13 @@ fn relative(path: &Path) -> io::Result<&str> {
     Ok(text)
 }
 
+mod ignore_rules;
+use ignore_rules::{IgnoreRules, read_patterns};
+pub use ignore_rules::{IgnoreUpdate, set_ignored};
+
+pub(crate) mod exclusive_rename;
+use exclusive_rename::rename_exclusive;
+
 mod file_versions;
 pub use file_versions::{
     current_version_hash, list_file_versions, read_file_version, restore_file_version,
@@ -195,6 +202,8 @@ pub use search::{
 
 #[path = "restore.rs"]
 mod restore;
+#[path = "restore_recovery.rs"]
+pub(crate) mod restore_recovery;
 pub use restore::{
     CheckpointGuard, RestoredCheckpoint, checkpoint_guard, restore_checkpoint,
     restore_guarded_checkpoint, undo_worker_changes, worker_changes,
@@ -237,6 +246,7 @@ struct Scope {
     id: String,
     path: PathBuf,
     folder_state: Option<OwnedFd>,
+    agent_chats: bool,
 }
 impl Scope {
     fn new(state: &Path, folder: &ConnectedFolder, write: bool) -> io::Result<Self> {
@@ -292,13 +302,36 @@ impl Scope {
             id: folder.id.clone(),
             path: folder.root.clone(),
             folder_state,
+            agent_chats: false,
         })
     }
-    fn contains(&self, path: &Path) -> io::Result<()> {
-        if self.nested.iter().any(|p| path.starts_with(p)) {
-            return Err(invalid("That path belongs to a nested Connected Folder."));
+    fn check_nested(&self, path: &Path, whole: bool) -> io::Result<()> {
+        let conflict = |message| io::Error::new(io::ErrorKind::WouldBlock, message);
+        for nested in &self.nested {
+            if whole && nested.starts_with(path) {
+                let file_manager = if cfg!(target_os = "macos") {
+                    "Finder"
+                } else {
+                    "your file manager"
+                };
+                return Err(conflict(format!(
+                    "{} holds the {} Connected Folder, which has its own Worker. Remove that Connected Folder from AmpleFile first, or change it in {file_manager}.",
+                    path.display(),
+                    nested.display()
+                )));
+            }
+            if path.starts_with(nested) {
+                return Err(conflict(format!(
+                    "{} belongs to the {} Connected Folder. Open that Connected Folder to change it.",
+                    path.display(),
+                    nested.display()
+                )));
+            }
         }
         Ok(())
+    }
+    fn contains(&self, path: &Path) -> io::Result<()> {
+        self.check_nested(path, false)
     }
     fn assert_own_dir(&self, dir: &OwnedFd) -> io::Result<()> {
         let info = fs::fstat(dir)?;
@@ -314,9 +347,15 @@ impl Scope {
         let current = crate::portable::root_dir_no_link(&self.path)?;
         let a = fs::fstat(&self.root)?;
         let b = fs::fstat(&current)?;
-        if a.st_dev != b.st_dev
-            || a.st_ino != b.st_ino
-            || identity_from(json_at(
+        if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino) {
+            return Err(invalid(if self.agent_chats {
+                "The AmpleFile Agent Chat directory changed during indexing."
+            } else {
+                "The Connected Folder changed during this operation."
+            }));
+        }
+        if !self.agent_chats
+            && identity_from(json_at(
                 &child_dir(&current, ".amplefile")?,
                 MANIFEST,
                 1024 * 1024,
@@ -603,19 +642,6 @@ fn excluded(name: &str) -> bool {
 fn office_lock(name: &str) -> bool {
     name.starts_with("~$") || (name.starts_with(".~lock.") && name.ends_with('#'))
 }
-fn configured_rules(folder_state: &OwnedFd, base: &Path) -> io::Result<Gitignore> {
-    let mut builder = GitignoreBuilder::new(base);
-    let data: Option<serde_json::Value> =
-        optional(json_at(folder_state, "ignore.json", 1024 * 1024))?;
-    if let Some(data) = data
-        && let Some(patterns) = data["patterns"].as_array()
-    {
-        for rule in patterns.iter().filter_map(serde_json::Value::as_str) {
-            builder.add_line(None, rule).map_err(io::Error::other)?;
-        }
-    }
-    builder.build().map_err(io::Error::other)
-}
 fn read_gitignore(dir: &OwnedFd, base: &Path) -> io::Result<Option<Gitignore>> {
     let Some(file) = optional(file_at(dir, ".gitignore"))? else {
         return Ok(None);
@@ -633,7 +659,7 @@ fn read_gitignore(dir: &OwnedFd, base: &Path) -> io::Result<Option<Gitignore>> {
 struct Walker<'a> {
     scope: &'a Scope,
     history: &'a OwnedFd,
-    configured: Gitignore,
+    configured: IgnoreRules,
     git: Vec<Gitignore>,
     capture: Capture,
     cache: Option<capture_cache::Cache>,
@@ -696,7 +722,7 @@ impl Walker<'_> {
                     if excluded(name)
                         || always_hidden(name)
                         || git_ignored
-                        || self.configured.matched(&full, true).is_ignore()
+                        || self.configured.ignores(&relative)
                     {
                         self.capture.skip(text, 0, "excluded");
                         continue;
@@ -934,7 +960,20 @@ pub fn start_turn_checkpoint_with_coverage(
     state: &Path,
     folder: &ConnectedFolder,
 ) -> io::Result<TurnCheckpointCoverage> {
-    let saved = full_checkpoint(state, folder, "pre_turn", Some("Before turn"))?;
+    capture_turn_checkpoint(state, folder, false)
+}
+
+pub fn capture_turn_checkpoint(
+    state: &Path,
+    folder: &ConnectedFolder,
+    after: bool,
+) -> io::Result<TurnCheckpointCoverage> {
+    let (reason, label) = if after {
+        ("post_turn", "After turn")
+    } else {
+        ("pre_turn", "Before turn")
+    };
+    let saved = full_checkpoint(state, folder, reason, Some(label))?;
     Ok(TurnCheckpointCoverage {
         checkpoint_id: saved.checkpoint.checkpoint_id,
         file_count: saved.checkpoint.file_count,
@@ -948,10 +987,17 @@ pub fn finish_turn_checkpoint(
     folder: &ConnectedFolder,
     before: &str,
 ) -> io::Result<TurnFileChanges> {
-    let after = full_checkpoint(state, folder, "post_turn", Some("After turn"))?
-        .checkpoint
-        .checkpoint_id;
-    let mut files = checkpoint_file_delta(state, folder, before, &after, true)?;
+    let after = capture_turn_checkpoint(state, folder, true)?;
+    turn_checkpoint_changes(state, folder, before, &after.checkpoint_id)
+}
+
+pub fn turn_checkpoint_changes(
+    state: &Path,
+    folder: &ConnectedFolder,
+    before: &str,
+    after: &str,
+) -> io::Result<TurnFileChanges> {
+    let mut files = checkpoint_file_delta(state, folder, before, after, true)?;
     files.retain(|f| {
         f.path.encode_utf16().count() <= 2048
             && !f.path.contains('\\')
@@ -965,7 +1011,7 @@ pub fn finish_turn_checkpoint(
     files.truncate(64);
     Ok(TurnFileChanges {
         before_checkpoint_id: before.into(),
-        after_checkpoint_id: after,
+        after_checkpoint_id: after.into(),
         files,
         truncated,
     })
@@ -1000,13 +1046,13 @@ fn full_checkpoint(
     let mut walker = Walker {
         scope: &scope,
         history: &history,
-        configured: configured_rules(
+        configured: IgnoreRules::new(&read_patterns(
             scope
                 .folder_state
                 .as_ref()
                 .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))?,
-            &scope.path,
-        )?,
+            false,
+        )?)?,
         git: Vec::new(),
         capture: Capture::default(),
         cache: capture_cache::Cache::open(&scope, &history, started),
@@ -1140,11 +1186,11 @@ fn checkpoint_file_delta(
 #[path = "smart_search.rs"]
 mod smart_search;
 pub use smart_search::{
-    AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase, IndexProgress,
-    RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus,
-    folder_suggestion_context, order_across_hits, refresh_smart_search, related_files,
-    set_smart_search_enabled, smart_search, smart_search_attention, smart_search_everywhere,
-    smart_search_scoped, smart_search_status,
+    AcrossRecallResult, ChatExclusion, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase,
+    IndexProgress, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
+    SmartSearchStatus, folder_suggestion_context, order_across_hits, refresh_smart_search,
+    related_files, set_smart_search_enabled, smart_search, smart_search_agent_chats,
+    smart_search_attention, smart_search_everywhere, smart_search_scoped, smart_search_status,
 };
 
 #[path = "recents.rs"]
@@ -1159,8 +1205,9 @@ pub use review::{
 
 pub use entries::{
     ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
-    TransferAnswer, TransferConflict, TransferReview, execute_transfer, recover_pending_transfers,
-    review_transfer, transfer_settled_folders,
+    TransferAnswer, TransferConflict, TransferReview, execute_transfer,
+    execute_transfer_with_progress, recover_pending_transfers, review_transfer,
+    transfer_settled_folders,
 };
 
 pub use entries::{

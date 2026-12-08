@@ -215,7 +215,7 @@ impl FileManager {
         let available = latest
             && !self.chat.busy
             && self.request_stop_task().is_none()
-            && self.chat_lifecycle() == amplefile_core::ChatLifecycle::Active
+            && !self.chat_archived()
             && !self
                 .chat
                 .questions

@@ -46,9 +46,10 @@ pub fn bind(cx: &mut App) {
 pub enum TabEvent {
     Navigated,
     HiddenFiles(bool),
+    ChatsFilter(crate::sidebar_chats::Filter),
     Open(PathBuf),
     OpenSpecial(SpecialPlace),
-    OpenSidebar(Location, bool),
+    OpenLocation(Location, bool),
 }
 impl EventEmitter<TabEvent> for FileManager {}
 
@@ -57,6 +58,10 @@ struct SavedTabs {
     version: u8,
     active: usize,
     show_bar: bool,
+    #[serde(default)]
+    chats_filter: crate::sidebar_chats::Filter,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    active_connected_folder: Option<String>,
     tabs: Vec<SavedTab>,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -205,9 +210,11 @@ pub struct FileTabs {
     active: usize,
     show_bar: bool,
     hidden: bool,
+    chats_filter: crate::sidebar_chats::Filter,
     session: Option<PathBuf>,
     mark_ready: bool,
     state: PathBuf,
+    active_connected_folder: Rc<RefCell<Option<String>>>,
 }
 impl FileTabs {
     fn index_of(&self, id: u64) -> Option<usize> {
@@ -264,10 +271,12 @@ impl FileTabs {
             tabs,
             active,
             show_bar: saved.show_bar,
+            chats_filter: saved.chats_filter,
             hidden,
             mark_ready,
             session,
             state,
+            active_connected_folder: Rc::new(RefCell::new(saved.active_connected_folder)),
         };
         view.activate_with_selection(active, selected, window, cx);
         view
@@ -291,6 +300,8 @@ impl FileTabs {
             version: 1,
             active: self.active,
             show_bar: self.show_bar,
+            chats_filter: self.chats_filter,
+            active_connected_folder: self.active_connected_folder.borrow().clone(),
             tabs,
         };
         if let Err(e) = crate::preferences::write(file, &saved) {
@@ -321,6 +332,7 @@ impl FileTabs {
                         m.front_tab = i == index;
                         m.chat_window_activation(window);
                         if !m.front_tab {
+                            m.search.cancel_worker_search();
                             m.cancel_size_walk();
                             m.background_menu = Default::default();
                             m.item_menu = Default::default();
@@ -330,6 +342,7 @@ impl FileTabs {
                         }
                         m.watch_folder(true, window, cx);
                         if m.front_tab {
+                            m.set_sidebar_chats_filter(self.chats_filter, cx);
                             if m.hidden != self.hidden {
                                 m.hidden = self.hidden;
                                 m.load(window, cx);
@@ -348,7 +361,9 @@ impl FileTabs {
             let paths = |saved: &[SavedPlace]| saved.iter().filter_map(SavedPlace::read).collect();
             let view = cx.new(|cx| {
                 let mut manager = FileManager::new(saved.path(), self.state.clone(), window, cx);
+                manager.active_connected_folder = self.active_connected_folder.clone();
                 manager.hidden = self.hidden;
+                manager.extras.sidebar_chats.filter = self.chats_filter;
                 manager.edits.jobs = Some(self.jobs.clone());
                 if first {
                     manager.ready_marker =
@@ -383,9 +398,13 @@ impl FileTabs {
                         }
                         cx.notify();
                     }
+                    TabEvent::ChatsFilter(filter) => {
+                        this.chats_filter = *filter;
+                        this.save(cx);
+                    }
                     TabEvent::Open(path) => this.open(path.clone(), window, cx),
                     TabEvent::OpenSpecial(place) => this.open_special(*place, window, cx),
-                    TabEvent::OpenSidebar(location, behind) => {
+                    TabEvent::OpenLocation(location, behind) => {
                         this.open_location(location.clone(), *behind, window, cx)
                     }
                 }),
@@ -393,6 +412,7 @@ impl FileTabs {
             tab.view = Some(view);
         }
         let view = tab.view.as_ref().expect("active tab has a view").read(cx);
+        view.remember_connected_folder();
         #[cfg(target_os = "linux")]
         if view.special.is_none()
             && let Some(folder) = &view.folder
@@ -913,22 +933,12 @@ impl FileManager {
         let Some(saved) = self.restoring.take() else {
             return;
         };
-        let wanted: BTreeSet<_> = saved
+        self.selected = saved
             .selected
             .into_iter()
             .map(|b| PathBuf::from(std::ffi::OsString::from_vec(b)))
             .collect();
-        self.selected = self
-            .entries
-            .iter()
-            .filter(|f| wanted.contains(&f.path))
-            .map(|f| f.path.clone())
-            .collect();
-        self.cursor = self
-            .entries
-            .iter()
-            .position(|f| self.selected.contains(&f.path));
-        self.anchor = self.cursor;
+        self.reconcile_listing_selection();
         self.refresh_item_info(cx);
         if let Some(panel) = saved.panel {
             self.panel = panel;

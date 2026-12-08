@@ -119,6 +119,19 @@ impl io::Write for ReadBudget {
 #[derive(Default)]
 pub(super) struct Calls(HashMap<Uuid, Arc<Invocation>>);
 
+pub fn session_token_matches(expected: &str, presented: &str) -> bool {
+    use hmac::digest::CtOutput;
+    use sha2::Sha512;
+
+    let (Ok(expected), Ok(presented)) = (
+        <[u8; 64]>::try_from(expected.as_bytes()),
+        <[u8; 64]>::try_from(presented.as_bytes()),
+    ) else {
+        return false;
+    };
+    CtOutput::<Sha512>::new(expected.into()) == CtOutput::<Sha512>::new(presented.into())
+}
+
 impl Engine {
     pub fn authorize_harness_token(&self, task: Uuid, token: &str) -> bool {
         if token.len() != 64 {
@@ -127,12 +140,7 @@ impl Engine {
         lock(&self.inner.state).active.get(&task).is_some_and(|t| {
             !t.record.picture_child
                 && !t.cancelled.load(Ordering::Acquire)
-                && t.harness_token
-                    .as_bytes()
-                    .iter()
-                    .zip(token.as_bytes())
-                    .fold(0u8, |diff, (a, b)| diff | (a ^ b))
-                    == 0
+                && session_token_matches(&t.harness_token, token)
         })
     }
     pub(super) fn tool_owner(&self, task: Uuid) -> io::Result<TurnRecord> {
@@ -269,6 +277,53 @@ impl Engine {
                 self.computer_controls().begin(&key)?;
             }
             return self.computer_controls().call(&key, &name, arguments);
+        }
+        if name == "job_start" {
+            use crate::{
+                EngineOperation as Op,
+                jobs::{JobSurface, output_pattern},
+            };
+            let until = arguments["until"].as_str();
+            let pattern = output_pattern(until)?;
+            let scope = owner.connected_folder_id.as_deref();
+            let start = Op::JobStart {
+                task,
+                command: crate::child_tools::field(&arguments, "command")?.into(),
+                name: arguments["name"].as_str().map(str::to_owned),
+                cwd: arguments["cwd"].as_str().map(std::path::PathBuf::from),
+                timeout: arguments["timeout"].as_u64(),
+                interactive: arguments["interactive"] == true,
+                service: arguments["service"] == true,
+            };
+            let fractional_timeout = arguments["timeout"]
+                .as_f64()
+                .filter(|_| !arguments["timeout"].is_u64());
+            let accepted = self.inner.jobs.start(
+                self,
+                id,
+                scope,
+                &start,
+                JobSurface::Tool { fractional_timeout },
+            )?;
+            let job = crate::child_tools::field(&accepted["job"], "jobId")?.to_owned();
+            let output = self.inner.jobs.operate(
+                self,
+                id,
+                scope,
+                Op::JobOutput {
+                    job,
+                    offset: None,
+                    limit: None,
+                    wait: Some(arguments["wait"].as_f64().unwrap_or(3.0)),
+                    until: until.map(str::to_owned),
+                    task: Some(task),
+                },
+            )?;
+            return Ok(crate::job_tool_reply::started(
+                &output,
+                &arguments["wait"],
+                pattern.as_ref(),
+            ));
         }
         let result = match name.as_str() {
             "orchestrator_capabilities" => self.capabilities(&owner, &arguments),

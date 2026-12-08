@@ -14,10 +14,9 @@ disposable folders behind Settings.
 The reference has blurred modal backgrounds, different control chrome, and
 different pane spacing. The native preview uses a dimmed background, GPUI
 controls, and the release's Original palette values. All panes were observed
-with private profiles. Provider sign-in, the native Wayland permission
-prompts, live GNOME appearance changes, AT-SPI, and the narrow-window layout
-need separate verification. The private D-Bus session could not start
-`org.a11y.Bus`, and it had no PipeWire connection.
+with private profiles. That first private D-Bus session could not start
+`org.a11y.Bus`, and it had no PipeWire connection. The later passes below
+cover dedicated AT-SPI and GNOME preference journeys.
 
 The review window journey checks the Agent toggle, focus of the existing file
 window and restoration of its saved folder when none is open. It also checks
@@ -86,7 +85,7 @@ contract now has 260 exceptions, down from 288.
 | 005 | Partial | `82408d00` and `f62e45e4`. Image key and Automation feedback follow their released strings. Command Line and Recently Deleted still have feedback exceptions. |
 | 008 | Closed | `9b138feb`. About renders the release's provider-mark credit, the file and Fluent artwork notices and the GPUI Component Assets license. [Icon Credits](settings2-credits.jpg) |
 | 010 | Closed | The earlier Shortcut Keys changes list Down and Return. The native driver searches two real folder names, selects the second with Down twice and opens it with Return. |
-| 014 | Partial | The existing provider update message names the app. The released Sidebar's per-version **Hide** remains open. [Setup controls](../../../../crates/amplefile-desktop/src/harness_setup.rs) |
+| 014 | Closed | The sidebar now remembers each dismissed offer version. See the Settings4 verification below. |
 | 016 | Closed | `82408d00`. The private KWallet fixture replaces a configured key and rejects removal using its stale revision. The editor offers Reload using the released warning. |
 | 031, 033 | Partial | `f62e45e4`. The inspector and proposals use release fallbacks and scope pending labels to their row. The Settings test checks independent proposal and inspector labels. The native window checks proposal-adjacent watch and selection states. Remaining schedule and run copy is documented in the string exceptions. A complete pointer replay of each pending mutation is still open. |
 | 061 | Closed | The native window submits an 81-character input and verifies the stored name has 80 characters. The product implementation first landed in `e284c4d8`. |
@@ -114,7 +113,7 @@ implementation or verification gap.
 | 021 | **Partial** | `2c78aed2`. The Search pane labels the existing index states. The Engine needs to expose walking, extraction, settling, and failure phases to match the full release sequence. [Status mapping](../../../../crates/amplefile-desktop/src/settings_search.rs#L179) |
 | 022 | **Closed** | `2c78aed2`. The index test checks paging and real stored file diagnoses. Search's Technical Details renders the results and can reveal a file in the owning window. [Index reader](../../../../crates/amplefile-desktop/src/settings_search.rs#L100) |
 | 026, 027, 028, 029 | **Closed** | `278f8841` and `3bad929`. The Engine test checks catch-up with a real changed file and consumes a one-time schedule. The inspector test covers named suspension, last-run outcome, a pinned model, handoff bounds and the standing residual. [Inspector test](../../../../crates/amplefile-desktop/src/settings_automation_detail.rs#L85) |
-| 037 | **Partial** | `0fdc1e3`, `8f63452`. The preview reports its private File Reveal state and uses separate desktop and picker identities. The private-session test preserves the release’s owned FileManager1 bus name, activation file, folder default, and picker preference. It also removes recognized legacy preview entries and runs the released picker off switch against the shared chooser preference. The standard FileManager1 behavior belongs to the released copy. [Isolation test](../../../../crates/amplefile-platform/tests/file_manager_bus.rs) |
+| 037 | **Partial** | The Settings pane shows the waiting, elsewhere and give-back states. The Show Files row observes the release's service. Changes to that service belong in the released app. The preview's separate Open Folders switch names the prior handler and is disabled when the release owns the default. [Isolation test](../../../../crates/amplefile-platform/tests/file_manager_bus.rs) |
 | 047, 048, 049, 052 | **Closed** | `d4371d56`. The driver exercises Escape, a three-item sequence, and Apply to all and checks the original bytes. The transfer decision test checks Merge for unchecked children and the release’s thousands separator for a counted clash. The folder warning is rendered before Replace. [Conflict](dialogs.png) |
 | 059 | **Partial** | `d71e0c71` and `3bad929`. The in-place surface saves the Worker Model through the real host. The installed-provider sign-in-to-Done journey needs a ready disposable provider. [Model save](../../../../crates/amplefile-desktop/src/settings_connect_ai.rs#L97) |
 | 095, 096 | **Closed** | `ab61ad83`. Tests check the released icon rules and Fluent catalog. The native fixture shows PDF, Python and Word artwork and applies Rocket through the appearance act before rendering the connected folder. [Rocket and file icons](appearance-light.png) |
@@ -124,7 +123,7 @@ implementation or verification gap.
 | 008 | **Partial** | `76462ddf`. About names the bundled file-type and Fluent icons and their licenses. The release's provider-mark credits are tied to artwork absent from these native surfaces. Verify notices for any toolkit glyphs rendered beyond these sets. [Credits](../../../../crates/amplefile-desktop/src/settings_shell.rs#L363) |
 | 009, 011, 012 | **Closed** | `82b2e5f`, `f57cd76`. Shortcut Keys renders the Linux key names and separate tab rows. The window driver exercises Ctrl+Page Up and Ctrl+Page Down and toggles the Agent with Ctrl+J. [Shortcut Keys](panes.jpg) |
 | 010 | **Partial** | Shortcut Keys shows the Linux search navigation keys. Verify arrow selection and opening a real result through the file window. |
-| 014 | **Partial** | `3bad929`. The provider waiting message now names the app. The release hides an offered version in the sidebar but still offers it in Settings. A shared per-version dismissal is still needed with the sidebar owner. [Waiting label](../../../../crates/amplefile-desktop/src/harness_setup.rs#L567) |
+| 014 | **Closed** | The sidebar remembers a dismissed version across file windows and restarts. The `app-updates` walk checks dismissal, the retained offer in AI Providers, a new version, and **Waiting to Update Pi…** during a live turn. [Sidebar updates](../../../../crates/amplefile-desktop/src/sidebar/updates.rs) |
 | 015 | **Closed** | `50e90257`. The code field names the Antigravity sign-in page. The Engine fixture covers its code-based sign-in sequence. [Provider controls](../../../../crates/amplefile-desktop/src/harness_setup.rs#L521) |
 | 016 | **Partial** | `76462ddf` and `3bad929`. The visible warning and Reload cover an observed change in configured state. Detecting a replacement of an already saved key requires an opaque credential revision and a conditional save at the Engine boundary. [Save guard](../../../../crates/amplefile-desktop/src/settings_images.rs#L87) |
 | 018 | **Closed** | `8710fa60`. Source labels match Share desktop, Share and Allow Control for niri, and Stop sharing. Tested the guidance with niri capabilities and the active owner. [State test](../../../../crates/amplefile-desktop/src/settings_computer.rs#L197) |
@@ -133,7 +132,7 @@ implementation or verification gap.
 | 031 | **Partial** | `9853d99`. The visible proposal headings are aligned. The exact fallback and action feedback still have differences listed in the Automation copy exceptions. [Copy exceptions](string-exceptions.json) |
 | 033 | **Partial** | `278f8841`, `76462ddf`. Mutations show pending text for run, stop, enable, disable, and delete. Replaying every action and checking row-specific pending placement still needs a driver pass. [Automation actions](../../../../crates/amplefile-desktop/src/settings_automations.rs#L371) |
 | 034 | **Closed** | `3d62b5e`. Command Line uses the release’s AppImage and Worker-shell sentence, including its punctuation. The preview names `amplefile-native`. [Command Line](../../../../docs/native-rust.md#command-line-and-outside-agents) |
-| 038 | **Partial** | `0fdc1e3`. The preview explains its private File Reveal and its own folder-handler control. The side-by-side decision requires this description to differ from the release. [File Manager](panes.jpg) |
+| 038 | **Closed** | The Settings controls walk reads the full released Show Files description and observes the status update on an open page. [Settings controls walk](../../accessibility/parity.py) |
 | 039 | **Closed** | `76462ddf`. The File Picker note is conditional on an actual settings change. The base pane was captured and platform hook tests used isolated XDG directories. [File Manager pane](../../../../crates/amplefile-desktop/src/linux_integration.rs) |
 | 040 | **Partial** | `76462ddf`. The error stays on the affected row. The isolated integration tests exercise the setter. The window run did not induce a live failure. [Error rendering](../../../../crates/amplefile-desktop/src/linux_integration.rs#L211) |
 | 041, 042, 043, 044 | **Closed** | `a29c999`, `2c1c373`, `8f6c31d`. Recently Deleted preserves the rendered retention and empty labels. A stored folder record exercises the origin, size boundaries and local deletion time. The source contract checks the labels the release actually renders. [Pane](../../../../crates/amplefile-desktop/src/settings_deleted.rs) |
@@ -164,8 +163,7 @@ The Settings AT-SPI walk follows Model Settings from the calling Worker's
 Chat to its focused AI Models row among multiple Connected Folders. It then
 installs the preview command, copies its Skill, saves Recently Deleted
 retention, and turns an Automation proposal on, off and deletes it. The
-same walk checks the temporary File Reveal failure stays on its row and that
-retry succeeds. The release string contract has 254 documented exceptions.
+same walk checks that the File Manager page offers the folder handler and picker. The release string contract has 254 documented exceptions.
 [AT-SPI runner](../../accessibility/run-parity.sh)
 
 Original Appearance uses the released white and light grey surfaces in Light
@@ -176,8 +174,8 @@ removes the dialog immediately on close. An exit animation needs an inert
 rendering of the closing card. Backdrop blur needs access to the window
 pixels behind the dialog. [Dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs)
 
-The private File Reveal service and its explanatory copy follow the
-side-by-side decision. The GNOME test places Close and Minimize on the left
+The 2026-12-08 owner decision removes the private service from this preview.
+The GNOME test places Close and Minimize on the left
 for `close,minimize:` and on opposite sides for `close:minimize`, matching
 the tagged release's parsing of the colon. The register asks for both on the
 left for the latter value.
@@ -185,7 +183,6 @@ left for the latter value.
 | Finding | Remaining check or behavior |
 | --- | --- |
 | FE-SET-004 | Induce failed reads on the other Settings pages and verify their existing data remains visible. |
-| FE-SET-014 | Share a version-specific update dismissal with the sidebar. The waiting message already includes the app name. |
 | FE-SET-017 | Exercise Wayland permission prompts, cancellation, and the different sharing owners. The private X11 display has no PipeWire. |
 | FE-SET-021 | Exercise the remaining Search phases, including waiting and failure, with corresponding Engine inputs. |
 | FE-SET-033 | Hold individual Automation actions long enough to verify every in-progress label in its row. The fixture verifies the resulting changes. |
@@ -216,3 +213,64 @@ Formatting is limited to changed code, preserving existing formatting drift
 in the base. Workspace check and the six crate suites passed, followed by a desktop test rerun after expanding the string fixture. The isolated release and native window journeys both passed at 1280×800. The Engine's
 existing ignored live account tests stayed ignored. The toolchain reports a
 future compatibility warning from `proc-macro-error2` 2.0.1.
+
+## Settings4
+
+Settings now publishes its painted controls through the file window’s common
+modal tree. The Settings controls walk checks selected page tabs, the
+calling Worker’s focused model row, model-filter focus, Command Line actions,
+Recently Deleted retention, and the front confirmation dialog. It also
+makes a Search folder read fail, verifies the last folder and status beside
+the scoped alert, then recovers with **Try Again**. The Automation journey
+holds the disposable Engine at the process boundary while inspecting the
+proposal, toggle, and delete pending labels, then lets each act settle.
+
+The string contract checks the production Limits module and the added
+appearance and model control names. There are 213 documented exceptions,
+down from 254. The palette fixture is generated directly from the tagged
+CSS cascade, sRGB mixes, and application palette grounds.
+
+```sh
+python3 scripts/generate-settings-palette-contract.py /home/mat/Documents/Dev/amplefile
+```
+
+Each Settings run checks the committed palette fixture against the tag.
+`--check` reports a stale or missing fixture without rewriting it.
+
+The device journey uses a private Settings portal. It checks the original
+Light and Dark surface fills with **Opaque Surfaces**, selected-row text
+and fill, GNOME button placement, High Contrast, and default font changes.
+The fixture sends `SettingChanged`, then replaces the portal's D-Bus owner.
+The open window reads the new snapshot and follows subsequent changes.
+`Pass::advance` coverage checks published file counts and ETA against a
+controlled clock, including a phase with unread work that was already
+counted and a phase without a known total.
+
+The Settings4 device run verified solid `#0a64d6` and white filename text on
+the focused row, grey `#e8e8e8` when focus left the window, and blue after
+focus returned. It also sampled the window, sidebar, and Info panel in
+both modes. The release's blurred backdrop, dialog scale and exit fade
+still differ. See the [dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs).
+
+The full native journey completed on the Settings4 build after the driver
+waited for the interactive Engine, used the merged Linux bindings, and
+waited for staged copies to publish before reading the results. It
+captured all eleven panes and checked the delete and rename dialogs,
+blank and completed New Folder forms, conflict choices, the 80-character
+Connected Folder limit, and opening Settings from the Agent with and without
+a file window. The released journey, native Search, device appearance,
+and Connect Your AI journeys also completed in private sessions.
+
+The merged File Manager pane uses the full released **Show Files from Other
+Apps** description and follows the current service. The private D-Bus test
+exercises the system, custom, replaced and current owner names without
+activating the configured service. This covers BE-PLAT-173. The File Manager
+copy is now covered by six more literals in the contract, with 206 exceptions
+remaining across Settings and the dialogs.
+
+The review walk selects Automation options in their list box, changes the
+pressed Connected Folder filter, and checks the visible action names through
+their pending states. It also retries Search and Image Providers reads while
+their existing rows stay displayed. The keyboard run submits the naming
+dialogs with Return and compares the whole window across Ctrl+T while Settings
+is open.

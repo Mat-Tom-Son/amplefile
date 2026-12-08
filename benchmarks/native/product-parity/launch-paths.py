@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Drive an initial file launch and a forwarded file launch on private X11."""
 import ctypes as c
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 
@@ -162,7 +164,94 @@ def run_after_close(cli, display, window, desktop, work, source, destination):
 
 
 
-def run_signal_shutdown(cli, app, state, work, fixture, selected):
+@contextmanager
+def private_session_manager(state):
+    from gi.repository import Gio, GLib
+
+    service = "org.gnome.SessionManager"
+    manager_path = "/org/gnome/SessionManager"
+    client_path = f"{manager_path}/Client1"
+    client_interface = f"{service}.ClientPrivate"
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    result = bus.call_sync(
+        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+        "RequestName", GLib.Variant("(su)", (service, 4)), None,
+        Gio.DBusCallFlags.NONE, 2000, None,
+    ).unpack()[0]
+    assert result == 1, result
+
+    client = []
+    replies = []
+    unregistered = []
+    manager_definition = Gio.DBusNodeInfo.new_for_xml(f"""
+        <node><interface name="{service}"><method name="RegisterClient">
+          <arg type="s" direction="in"/><arg type="s" direction="in"/>
+          <arg type="o" direction="out"/>
+        </method><method name="UnregisterClient">
+          <arg type="o" direction="in"/>
+        </method></interface></node>
+    """)
+    client_definition = Gio.DBusNodeInfo.new_for_xml(f"""
+        <node><interface name="{client_interface}"><method name="EndSessionResponse">
+          <arg type="b" direction="in"/><arg type="s" direction="in"/>
+        </method></interface></node>
+    """)
+
+    def registration(_bus, sender, _path, _interface, method, parameters, invocation):
+        if method == "RegisterClient":
+            client.append((sender, parameters.unpack()[0]))
+            invocation.return_value(GLib.Variant("(o)", (client_path,)))
+        else:
+            unregistered.append((sender, parameters.unpack()[0]))
+            invocation.return_value(GLib.Variant("()", ()))
+
+    def respond(_bus, _sender, _path, _interface, _method, parameters, invocation):
+        replies.append((parameters.unpack(), (state / "native-host/cli-session").exists()))
+        invocation.return_value(GLib.Variant("()", ()))
+
+    registrations = [
+        bus.register_object(manager_path, manager_definition.interfaces[0], registration, None, None),
+        bus.register_object(client_path, client_definition.interfaces[0], respond, None, None),
+    ]
+    loop = GLib.MainLoop()
+    dispatch = threading.Thread(target=loop.run)
+    dispatch.start()
+
+    def registered_client():
+        wait_for(lambda: client, "the desktop to register for logout")
+        sender, desktop = client.pop(0)
+        assert desktop == "com.amplefile.desktop.rust-development.desktop", desktop
+        return sender
+
+    def normal_quit(app, start):
+        sender = registered_client()
+        assert start("--quit").wait(timeout=10) == 0
+        assert app.wait(timeout=10) == 0
+        assert (sender, client_path) in unregistered, unregistered
+        print("Normal Quit called UnregisterClient on the GNOME Session Manager.")
+
+    def logout(app):
+        sender = registered_client()
+        bus.emit_signal(sender, client_path, client_interface, "QueryEndSession", GLib.Variant("(u)", (0,)))
+        assert wait_for(lambda: replies, "logout query acknowledgment")[0] == ((True, ""), True)
+        bus.emit_signal(sender, client_path, client_interface, "CancelEndSession", None)
+        assert app.poll() is None
+        bus.emit_signal(sender, client_path, client_interface, "QueryEndSession", GLib.Variant("(u)", (0,)))
+        wait_for(lambda: len(replies) == 2, "second logout query acknowledgment")
+        bus.emit_signal(sender, client_path, client_interface, "EndSession", GLib.Variant("(u)", (0,)))
+        wait_for(lambda: len(replies) == 3, "logout completion acknowledgment")
+        assert replies[-1] == ((True, ""), False), replies
+
+    try:
+        yield logout, normal_quit
+    finally:
+        loop.quit()
+        dispatch.join(timeout=5)
+        for registration in registrations:
+            bus.unregister_object(registration)
+
+
+def run_signal_shutdown(cli, app, state, work, fixture, selected, logout=None):
     def call(*args):
         result = subprocess.run([cli, *args, "--json"], cwd=work, capture_output=True, timeout=20)
         assert result.returncode == 0, result.stderr.decode()
@@ -187,22 +276,28 @@ def run_signal_shutdown(cli, app, state, work, fixture, selected):
         assert len(sleep_block) == 1 and "sleep" in next(iter(sleep_block)).split(), sleep_block
         print("The running Worker holds a logind sleep block.")
 
-    app.send_signal(signal.SIGTERM)
-    assert app.wait(timeout=20) == 0, "SIGTERM did not take the normal Quit path"
+    if logout is None:
+        app.send_signal(signal.SIGTERM)
+        trigger = "SIGTERM"
+    else:
+        logout(app)
+        trigger = "GNOME logout"
+    assert app.wait(timeout=20) == 0, f"{trigger} did not take the normal Quit path"
     wait_for(lambda: not (state / "native-host/cli-session").exists(), "the Engine quitting")
     if prior is not None:
         wait_for(lambda: inhibitors() == prior, "logind releasing the preview inhibitor")
         print("The logind inhibitor cleared as the Worker settled on Quit.")
 
-    assert state_selection(state, selected), "SIGTERM did not save the selected file"
+    assert state_selection(state, selected), f"{trigger} did not save the selected file"
     turn_file = state / "native-engine-v1" / "turns" / (sent["taskId"] + ".json")
     turn = json.loads(turn_file.read_text())
     assert turn["status"] == "stopped", turn["status"]
-    print("SIGTERM saved the selected file, stopped the active Worker and retired the Engine.")
+    print(f"{trigger} saved the selected file, stopped the active Worker and retired the Engine.")
 
 
 def main():
-    binary, work, variant = sys.argv[1:]
+    binary, work, variant, *options = sys.argv[1:]
+    assert options in ([], ["--logout"]), options
     work = Path(work).resolve()
     for key in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
         assert Path(os.environ[key]).resolve().is_relative_to(work), key
@@ -340,11 +435,17 @@ def main():
             assert reopened.wait(timeout=10) == 0
             wait_for(lambda: not (state / "native-host/cli-session").exists(), "the Engine quitting")
 
-            app = start(first)
-            wait_for(lambda: display.find("Reveal Fixture"), "the SIGTERM test window")
-            wait_for(lambda: state_selection(state, first), "selection before SIGTERM")
-            wait_for(token.exists, "the new CLI session before SIGTERM")
-            run_signal_shutdown(binary.with_name("amplefile"), app, state, work, fixture, first)
+            logout_fixture = private_session_manager(state) if options else nullcontext((None, None))
+            with logout_fixture as (logout, normal_quit):
+                if normal_quit is not None:
+                    app = start(first)
+                    wait_for(lambda: display.find("Reveal Fixture"), "the normal Quit test window")
+                    normal_quit(app, start)
+                app = start(first)
+                wait_for(lambda: display.find("Reveal Fixture"), "the shutdown test window")
+                wait_for(lambda: state_selection(state, first), "selection before shutdown")
+                wait_for(token.exists, "the new CLI session before shutdown")
+                run_signal_shutdown(binary.with_name("amplefile"), app, state, work, fixture, first, logout)
 
         finally:
             for child in reversed(children):

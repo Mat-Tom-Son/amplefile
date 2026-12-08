@@ -1,6 +1,6 @@
 //! CLI lineage uses an explicit running turn. The durable receipt names that
 //! turn even for a refused call. Only landed mutations enter its request story.
-use super::{Response, Server, Surface};
+use super::{Response, Server, ledger::Admission};
 use serde_json::{Value, json};
 use std::io;
 use uuid::Uuid;
@@ -10,7 +10,7 @@ impl Server {
         &self,
         id: Uuid,
         name: &str,
-        surface: Surface,
+        admission: Admission,
         parent: Option<&str>,
         effect: impl FnOnce(Option<Uuid>) -> io::Result<Value>,
     ) -> Response {
@@ -18,7 +18,7 @@ impl Server {
             &self.ledger,
             id,
             name,
-            surface,
+            admission,
             parent,
             |task| self.engine.accepting_parent(task),
             |task| {
@@ -50,7 +50,6 @@ fn landed_action(name: &str, data: &Value) -> Option<Value> {
         | "agent.ask"
         | "agent.answer"
         | "chat.rename"
-        | "chat.snooze"
         | "chat.archive"
         | "chat.resume"
         | "chat.compact"

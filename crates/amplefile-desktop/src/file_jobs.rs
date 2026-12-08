@@ -2,6 +2,8 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
+use crate::semantics::Description;
+use accesskit::Role;
 use amplefile_core::FileOperationStatus;
 use amplefile_host::{HostClient, WindowAction};
 use gpui::Task;
@@ -170,13 +172,17 @@ impl FileJobs {
 impl Render for FileJobs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut list = gpui::div().flex().flex_col().flex_shrink_0();
+        let mut shown = false;
         for (&id, job) in self.running.iter().filter(|(_, job)| job.shown) {
+            shown = true;
             let mut title = match &job.status {
                 Some(s) if s.stopping => format!("Stopping {}", job.title.to_lowercase()),
                 Some(s) => {
                     let count = match s.total_items {
-                        Some(total) => format!("{} of {total} items", s.items_done),
-                        None => format!("{} items", s.items_done),
+                        Some(total) => {
+                            format!("{} of {}", s.items_done, places::item_count(total as usize))
+                        }
+                        None => places::item_count(s.items_done as usize),
                     };
                     if s.stage == "removing" {
                         format!("{} · {count}", job.title)
@@ -198,6 +204,18 @@ impl Render for FileJobs {
                 title.push_str(" — ");
                 title.push_str(current);
             }
+            let amount = job.status.as_ref().and_then(|status| {
+                status
+                    .total_bytes
+                    .filter(|&total| total > 0)
+                    .map(|total| (status.bytes_done, total))
+                    .or_else(|| {
+                        status
+                            .total_items
+                            .filter(|&total| total > 0)
+                            .map(|total| (status.items_done, total))
+                    })
+            });
             list = list.child(
                 gpui::div()
                     .flex()
@@ -208,28 +226,46 @@ impl Render for FileJobs {
                     .bg(rgb(Color::Sidebar))
                     .text_color(rgb(Color::Text))
                     .child(
-                        crate::semantics::Description::new(
+                        Description::new(
                             gpui::SharedString::from(format!("file-progress-{id}")),
-                            accesskit::Role::ProgressIndicator,
+                            Role::ProgressIndicator,
                             job.title,
                         )
                         .properties(|node| {
+                            // The Unix adapter exports the numeric range but
+                            // does not map AccessKit's value text for progress.
                             node.set_value(title.clone());
+                            node.set_description(title.clone());
                             node.set_live(accesskit::Live::Polite);
-                            if let Some(status) = &job.status
-                                && let Some(total) = status.total_bytes.filter(|&total| total > 0)
-                            {
+                            if let Some((done, total)) = amount {
                                 node.set_min_numeric_value(0.);
                                 node.set_max_numeric_value(total as f64);
-                                node.set_numeric_value(status.bytes_done.min(total) as f64);
+                                node.set_numeric_value(done.min(total) as f64);
                             }
                         })
                         .wrap(gpui::div().flex_1().truncate().child(title)),
                     )
+                    .when_some(amount, |row, (done, total)| {
+                        let fraction = done.min(total) as f32 / total as f32;
+                        row.child(
+                            gpui::div()
+                                .w(px(72.))
+                                .h(px(4.))
+                                .rounded_full()
+                                .overflow_hidden()
+                                .bg(rgb(Color::Border))
+                                .child(
+                                    gpui::div()
+                                        .w(gpui::relative(fraction))
+                                        .h_full()
+                                        .bg(rgb(Color::AccentText)),
+                                ),
+                        )
+                    })
                     .child(
                         Button::new(gpui::SharedString::from(format!("stop-{id}")))
                             .label("Stop")
-                            .accessible_as(accesskit::Role::Button, format!("Stop {}", job.title))
+                            .accessible_as(accesskit::Role::Button, format!("Stop: {}", job.title))
                             .compact()
                             .disabled(
                                 job.status
@@ -248,6 +284,12 @@ impl Render for FileJobs {
                     .child(e.clone()),
             )
         }
-        list
+        if shown {
+            Description::new("file-operations", Role::Region, "File operations")
+                .wrap(list)
+                .into_any_element()
+        } else {
+            list.into_any_element()
+        }
     }
 }

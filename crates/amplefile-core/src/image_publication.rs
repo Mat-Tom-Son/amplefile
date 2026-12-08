@@ -89,6 +89,7 @@ fn management_scope(state: &Path) -> io::Result<Scope> {
         id: String::new(),
         path,
         folder_state: None,
+        agent_chats: false,
     })
 }
 

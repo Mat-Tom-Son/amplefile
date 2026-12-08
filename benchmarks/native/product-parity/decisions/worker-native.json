@@ -1,0 +1,47 @@
+{
+  "side": "native",
+  "window": [
+    1280,
+    800
+  ],
+  "checks": {
+    "noEmptyChatsSection": true,
+    "composerGrowsForTwoLines": true,
+    "mentionAndMultiline": true,
+    "rolesRefreshWhileOpen": true,
+    "expandSavedSteps": true,
+    "portableWorkTrail": true,
+    "backgroundWorking": true,
+    "steerAcrossChatChange": true,
+    "queueAndUpArrow": true,
+    "queuedExactlyOnce": true,
+    "compact": true,
+    "lifecycle": true,
+    "draftAfterQuit": true,
+    "disclosureAfterQuit": true,
+    "stopRestoresQueue": true,
+    "heldAfterExternalStop": true,
+    "stopWaitingRequest": true,
+    "foldedAttentionCount": true,
+    "sentAttachmentChipOpens": true,
+    "failedReplyRecoveryAction": true,
+    "queueAfterHostRestart": true,
+    "folderTabArchiveAndRestore": true,
+    "noChatHeaderContextMenu": true,
+    "copyFromFolderTab": true,
+    "sidebarDeleteShowsRenamedTitle": true,
+    "sidebarRenameAndDeleteDraft": true
+  },
+  "complete": true,
+  "binarySha256": "af8f28fc422f9b5f6b047f8d831d5a86bbf32e3257b2bc7df2d2753c535c18ff",
+  "screenshots": [
+    {
+      "name": "native-archived.png",
+      "sha256": "fdd48965542c3d1680801a52cf475da32a32759b4b257e79bfaed5a9aa79d745"
+    },
+    {
+      "name": "native-sidebar-chat-delete.png",
+      "sha256": "3b8347e9626c676411ef683cf43637746319b5a50e6653ad33881f68a6531002"
+    }
+  ]
+}

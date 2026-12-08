@@ -39,7 +39,7 @@ cargo check --workspace --all-targets --locked --offline -j 3
 cargo test -p amplefile-cli --locked --offline -j 3
 ```
 
-Run the focused suite for each crate you change. For CLI changes, drive the installed command against a host with a disposable profile. The [contract checks](benchmarks/native/contracts/README.md) compare CLI processes against the release, including JSON field types, exit status, output stream, help text and selected refusal messages. Use `packaging/native/verify-linux.py` to inspect a built package and its bundle without installing either. For user-visible changes, run the [window journeys](benchmarks/native/window/README.md) with an isolated display and bus. Keep test names tied to outcomes and evidence tied to the version tested.
+Run the complete suite for each crate you change. Keep one Cargo invocation at a time on shared build machines. For CLI changes, drive the installed command against a host with a disposable profile. The [contract checks](benchmarks/native/contracts/README.md) compare CLI processes against the release, including JSON field types, exit status, output stream, help text and refusal messages. Use `packaging/native/verify-linux.py` to inspect a built package and its bundle without installing either. For user-visible changes, run the [window journeys](benchmarks/native/window/README.md) with an isolated display and bus. Keep test names tied to outcomes and evidence tied to the version tested.
 
 ## Legacy TypeScript and Electron
 

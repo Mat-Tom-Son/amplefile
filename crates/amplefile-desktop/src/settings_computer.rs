@@ -218,14 +218,26 @@ impl Settings {
         }
         let heading = row()
             .justify_between()
-            .child(settings_heading(self.computer_title()))
+            .child(
+                Description::new("computer-title", Role::Status, self.computer_title())
+                    .properties(|node| node.set_live(accesskit::Live::Polite))
+                    .wrap(settings_heading(self.computer_title())),
+            )
             .child(actions);
         let mut body = col().gap(px(10.)).child(heading);
         if let Some(detail) = self.data["detail"].as_str() {
-            body = body.child(note(detail.to_owned()));
+            body = body.child(semantics::text(
+                "computer-detail",
+                detail,
+                note(detail.to_owned()),
+            ));
         }
-        for line in self.computer_sharing_lines() {
-            body = body.child(note(line));
+        for (index, line) in self.computer_sharing_lines().into_iter().enumerate() {
+            body = body.child(semantics::text(
+                ("computer-sharing", index),
+                line,
+                note(line),
+            ));
         }
         if let Some(button) = sharing_action {
             body = body.child(row().child(button));

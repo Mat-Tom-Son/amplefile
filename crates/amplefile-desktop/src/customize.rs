@@ -41,7 +41,6 @@ struct Customize {
     search_revision: u64,
     search_saving: bool,
     search_attention: search::Attention,
-    search_progress: search::Progress,
     appearance: Value,
     icon_picker: icons::Picker,
     name: Entity<InputState>,
@@ -67,6 +66,20 @@ enum FieldSave {
     Pristine,
     Saving,
     Saved,
+}
+impl FieldSave {
+    fn status(&self, id: &'static str) -> Option<impl IntoElement> {
+        let label = match self {
+            Self::Saving => "Saving…",
+            Self::Saved => "Saved",
+            Self::Pristine => return None,
+        };
+        Some(
+            crate::semantics::Description::new(id, accesskit::Role::Status, label)
+                .properties(|node| node.set_live(accesskit::Live::Polite))
+                .wrap(crate::views::caption(label)),
+        )
+    }
 }
 
 struct FolderChanged {
@@ -258,6 +271,7 @@ impl Customize {
             return;
         }
         self.busy = true;
+        let undo = matches!(act, AppearanceAct::Undo);
         let id = self.folder.id.clone();
         let state = self.state.clone();
         let save = cx.background_executor().spawn(async move {
@@ -276,6 +290,7 @@ impl Customize {
                 match result {
                     Ok(appearance) => {
                         let previous_icon = this.selected_icon();
+                        this.can_undo = !undo && this.appearance != appearance;
                         this.appearance = appearance;
                         this.refresh_contrast_warning();
                         let icon = this.selected_icon();
@@ -283,11 +298,13 @@ impl Customize {
                             this.icon_picker.reveal_changed_icon(icon, cx);
                         }
                         this.notice = None;
-                        this.can_undo = true;
-                        cx.global_mut::<Dialogs>().1.insert(
-                            (this.state.clone(), this.folder.id.clone()),
-                            this.appearance.clone(),
-                        );
+                        let key = (this.state.clone(), this.folder.id.clone());
+                        let changes = &mut cx.global_mut::<Dialogs>().1;
+                        if this.can_undo {
+                            changes.insert(key, this.appearance.clone());
+                        } else {
+                            changes.remove(&key);
+                        }
                         let color = this.folder_style().color;
                         this.color
                             .update(cx, |picker, cx| picker.set_value(gpui::rgb(color), w, cx));
@@ -644,7 +661,6 @@ fn show(folder: ConnectedFolder, state: PathBuf, search_first: bool, w: &mut Win
             search_revision: 0,
             search_saving: false,
             search_attention: Default::default(),
-            search_progress: Default::default(),
             appearance: Value::Null,
             icon_picker: icons::Picker::new(w, cx),
             name,

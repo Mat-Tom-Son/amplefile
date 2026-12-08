@@ -33,6 +33,16 @@ described below are part of the Electron release. The preview uses the same
 request UUID and receipt model, including recovery with
 `amplefile-native receipts show --id <uuid> --json`.
 
+CLI socket requests are fresh for five minutes, with up to one minute of
+clock skew into the future. The Engine checks freshness before dispatch
+and again before journal admission. A command that expires waiting for
+admission leaves a rejected receipt. An admitted command keeps its receipt
+and finishes even if the caller stops waiting. The Engine gives each accepted
+socket 15 seconds to receive its complete request frame. Up to 32 general
+requests run at once. Additional clients can wait in the Unix listener's
+backlog and receive a busy error when it fills. The desktop uses a separate
+listener with four reserved handlers.
+
 The preview's `connected-folders worker model --provider` names an AI agent
 app such as `pi` or `codex`. For Pi, pass its provider and model together
 in `--model`, for example `--provider pi --model anthropic/<model-id>`.
@@ -51,20 +61,22 @@ data-file failure on that report has a rejected receipt.
 The `--instructions-file` and `--command-file` flags take paths to files. A
 file named `-` can be passed as `./-`. These flags do not read standard input.
 
-Run `amplefile-native help <family>` for command-family examples from
-the released CLI. In Terminal, receipted commands print a readable response
+Run `amplefile-native help <family>` for command-family examples. In Terminal, receipted commands print a readable response
 and `Receipt: <uuid>`. Scripts can keep using the versioned envelope with
 `--json`.
+
+In long Automation journals, the preview's `automations receipts` prints
+the newest 50 rows in append order. The shipped 0.4.1 Terminal command
+selects the oldest 50 rows in its window.
+
+`jobs output --wait <seconds>` accepts fractional seconds and caps the wait
+at ten minutes.
 
 These commands are preview-only. The shipped 0.4.1 CLI uses its original command set.
 
 - `requests checklist --task <id> --items <json>` updates the live task's
   checklist. Each item has `text` and a `status` of `todo`, `doing`, or
-  `done`. Use the task's Connected Folder scope for a Worker.
-- `harness probe --harness <id>` asks the local coding harness about its
-  connection through the running Engine.
-- `chat list` is an alias for `chats list`. Both take the same Connected
-  Folder selection and return `chats.list` in JSON.
+  `done`. Pass `--connected-folder <id>` for a Worker task.
 - `automations restore --receipt <uuid>` restores the declaration removed
   by an earlier delete receipt.
 
@@ -132,9 +144,9 @@ Terms used across these documents:
 - **Setup-only authority:** act-token machinery, provider credentials, and
   settings administration. These have no model or CLI verb and never become a
   mid-task wait.
-- **The overview:** a deterministic digest of running work, open questions
-  and due snoozes, and what changed since the person last looked, composed
-  by app code from recorded state with no model call
+- **The overview:** a deterministic digest of running work, open questions,
+  and changes since the person last looked, composed by app code from
+  recorded state with no model call
   ([the overview](amplefile-agent-overview.md)).
 
 The taught behavior lives in `src/local/amplefile-agent-instructions.ts`;

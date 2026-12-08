@@ -382,16 +382,6 @@ fn released_parent_flags_reach_host_admission() -> io::Result<()> {
         ],
         &[
             "chat",
-            "snooze",
-            "--connected-folder",
-            "Example",
-            "--conversation",
-            "chat",
-            "--until",
-            "2027-01-01T12:00:00Z",
-        ],
-        &[
-            "chat",
             "archive",
             "--connected-folder",
             "Example",
@@ -739,8 +729,9 @@ fn active_parent_owns_acts_and_child_across_host_restart() -> io::Result<()> {
     assert_eq!(persisted_child["parentTaskId"], task);
     assert_eq!(persisted_child["state"], "done");
     assert!(request["request"].get("actions").is_none());
-    let persisted_status = profile.success(&["agent", "status", "--task", task])?;
-    assert_eq!(persisted_status["actions"].as_array(), Some(actions));
+    assert!(persisted_child.get("actions").is_none());
+    let restarted_status = profile.success(&["agent", "status", "--task", task])?;
+    assert_eq!(restarted_status["actions"], status["actions"]);
 
     let replay_after_restart = cli_error(profile.cli(&send)?, 5, "conflict");
     assert_eq!(replay_after_restart, repeated);
@@ -1076,7 +1067,6 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
     ])?;
     for (verb, extra) in [
         ("rename", &["--title", "New title"][..]),
-        ("snooze", &["--until", "2030-01-01T00:00:00Z"]),
         ("archive", &[]),
         ("resume", &[]),
         ("compact", &[]),
@@ -1729,12 +1719,14 @@ fn the_cli_session_rejects_wrong_tokens_and_rotates_on_restart() -> io::Result<(
     assert_eq!(original.len(), 64);
     assert!(original.bytes().all(|byte| byte.is_ascii_hexdigit()));
 
-    let mut wrong = original.clone().into_bytes();
-    wrong[0] = if wrong[0] == b'0' { b'1' } else { b'0' };
-    fs::write(&path, wrong)?;
-    let rejected = cli_error(profile.cli(&["agent", "list"])?, 4, "permissionDenied");
-    assert_eq!(rejected["error"]["message"], "Invalid Engine session");
-    assert!(rejected.get("receiptId").is_none());
+    for position in [0, 32, 63] {
+        let mut wrong = original.clone().into_bytes();
+        wrong[position] = if wrong[position] == b'0' { b'1' } else { b'0' };
+        fs::write(&path, wrong)?;
+        let rejected = cli_error(profile.cli(&["agent", "list"])?, 4, "permissionDenied");
+        assert_eq!(rejected["error"]["message"], "Invalid Engine session");
+        assert!(rejected.get("receiptId").is_none());
+    }
 
     profile.stop()?;
     assert!(!path.exists());
@@ -1991,18 +1983,10 @@ fn setup_families_use_the_released_unknown_command_path() -> io::Result<()> {
 }
 
 #[test]
-fn harness_probe_and_worktrees_have_distinct_read_and_act_envelopes() -> io::Result<()> {
+fn worktree_operations_have_receipted_act_envelopes() -> io::Result<()> {
     let mut profile = Profile::new()?;
     profile.pi()?;
     profile.start()?;
-    let probe = profile.cli(&["harness", "probe", "--harness", "pi"])?;
-    assert!(probe.status.success() && probe.stderr.is_empty());
-    let probe: Value = serde_json::from_slice(&probe.stdout)?;
-    assert_eq!(probe["command"], "harness.probe");
-    assert_eq!(probe["data"]["harness"], "pi");
-    assert_eq!(probe["data"]["readiness"], "protocolReady");
-    assert!(probe.get("receiptId").is_none());
-
     let folder = profile.success(&["connected-folders", "create", "--name", "Working Copies"])?;
     let owner = field(&folder["connectedFolder"], "id");
     let turn = profile.success(&[
@@ -2097,6 +2081,40 @@ fn host_death_after_act_admission_names_the_receipt_to_recover() -> io::Result<(
         "--command",
         "sleep 5",
     ])?;
+    let job_id = field(&job["job"], "jobId");
+    let started = Instant::now();
+    let output = profile.success(&[
+        "jobs",
+        "output",
+        "--connected-folder",
+        owner,
+        "--job",
+        job_id,
+        "--wait",
+        "0.25",
+    ])?;
+    assert_eq!(output["job"]["state"], "running");
+    assert!(started.elapsed() >= Duration::from_millis(225));
+    let invalid = cli_error(
+        profile.cli(&[
+            "jobs",
+            "output",
+            "--connected-folder",
+            owner,
+            "--job",
+            job_id,
+            "--wait",
+            "-0.25",
+        ])?,
+        2,
+        "usage",
+    );
+    assert_eq!(
+        invalid["error"]["message"],
+        "--wait must be a number of seconds, 0 or more.\nRun 'amplefile-native help' for usage."
+    );
+    assert!(invalid.get("receiptId").is_none());
+
     let receipt = Uuid::new_v4().to_string();
     let cli = profile
         .command(env!("CARGO_BIN_EXE_amplefile"))
@@ -2106,7 +2124,7 @@ fn host_death_after_act_admission_names_the_receipt_to_recover() -> io::Result<(
             "--connected-folder",
             owner,
             "--job",
-            field(&job["job"], "jobId"),
+            job_id,
             "--wait",
             "10",
             "--request-id",
@@ -2198,5 +2216,224 @@ fn question_choices_refuse_duplicates_and_multiline_values_before_waiting() -> i
         accepted["question"]["options"],
         serde_json::json!(["Text", "PDF"])
     );
+    Ok(())
+}
+
+#[test]
+fn role_cli_reports_the_released_flag_and_storage_refusals() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    let host = profile.start()?;
+    let root = profile.scratch.join("Workshop");
+    fs::create_dir(&root)?;
+    let connected = host.register(Uuid::new_v4(), &root, amplefile_host::Surface::Cli)?;
+    let folder = connected["id"].as_str().expect("folder id");
+    let role = root.join(".amplefile/role.json");
+    let content = br#"{"version":2,"purpose":"Read with the newer app."}"#;
+    fs::write(&role, content)?;
+    let long_purpose = "a".repeat(281);
+    let long_entry = "a".repeat(141);
+    for (flags, expected, code, exit) in [
+        (
+            vec!["--purpose", long_purpose.as_str()],
+            "--purpose must be at most 280 characters and one line.",
+            "usage",
+            2,
+        ),
+        (
+            vec!["--accepts", long_entry.as_str()],
+            "--accepts entries must each be at most 140 characters and one line.",
+            "usage",
+            2,
+        ),
+        (
+            vec!["--purpose", "First\nSecond"],
+            "--purpose must be at most 280 characters and one line.",
+            "usage",
+            2,
+        ),
+        (
+            vec!["--purpose", "New value"],
+            "This folder's Role was written by a newer version of AmpleFile, so this version will not change it. Update AmpleFile to edit it.",
+            "conflict",
+            5,
+        ),
+    ] {
+        let mut args = vec![
+            "connected-folders",
+            "role",
+            "set",
+            "--connected-folder",
+            folder,
+        ];
+        args.extend(flags);
+        let output = profile.cli(&args)?;
+        assert_eq!(output.status.code(), Some(exit), "{:?}", output);
+        let error: Value = serde_json::from_slice(&output.stderr)?;
+        assert_eq!(error["error"]["code"], code);
+        assert_eq!(error["error"]["message"], expected);
+        assert_eq!(fs::read(&role)?, content);
+    }
+    Ok(())
+}
+
+#[test]
+fn legacy_snoozed_chat_can_be_listed_read_and_continued() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    profile.start()?;
+    let folder = profile.success(&["connected-folders", "create", "--name", "Legacy"])?;
+    let id = field(&folder["connectedFolder"], "id");
+    let root = PathBuf::from(field(&folder["connectedFolder"], "connectedFolderRoot"));
+    let logs = root.join(".amplefile/conversations");
+    fs::create_dir_all(&logs)?;
+    let log = logs.join("legacy.jsonl");
+    let transcript = concat!(
+        r#"{"role":"user","id":"original","content":"An existing message","createdAt":"2026-01-01T00:00:00Z"}"#,
+        "\n",
+        r#"{"role":"system","id":"lifecycle","kind":"conversation_lifecycle","content":"","createdAt":"2026-01-02T00:00:00Z","lifecycle":{"snoozedUntil":"2099-01-01T00:00:00Z"}}"#,
+        "\n",
+    );
+    fs::write(&log, transcript)?;
+    let listed = profile.success(&["chats", "list", "--connected-folder", id])?;
+    let chat = &listed["conversations"][0];
+    assert_eq!(chat["id"], "legacy");
+    assert_eq!(chat["title"], "New Chat");
+    assert_eq!(chat["archivedAt"], Value::Null);
+    assert!(chat.get("snoozedUntil").is_none());
+    let result = profile.success(&[
+        "chat",
+        "result",
+        "--connected-folder",
+        id,
+        "--conversation",
+        "legacy",
+    ])?;
+    assert_eq!(result["messages"][0]["content"], "An existing message");
+    let sent = profile.success(&[
+        "chat",
+        "send",
+        "--connected-folder",
+        id,
+        "--conversation",
+        "legacy",
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--message",
+        "Continue this Chat.",
+    ])?;
+    profile.success(&[
+        "chat",
+        "wait",
+        "--connected-folder",
+        id,
+        "--task",
+        field(&sent, "taskId"),
+        "--timeout",
+        "10",
+    ])?;
+    assert!(fs::read_to_string(log)?.starts_with(transcript));
+    let obsolete = cli_error(profile.cli(&["chat", "snooze"])?, 2, "usage");
+    assert_eq!(
+        obsolete["error"]["message"],
+        "Unknown command: chat snooze\nRun 'amplefile-native help' for usage."
+    );
+    Ok(())
+}
+
+#[test]
+fn removed_commands_report_usage_in_terminal_and_json() -> io::Result<()> {
+    let profile = Profile::new()?;
+    for (args, path) in [
+        (&["chat", "list"][..], "chat list"),
+        (
+            &["harness", "probe", "--harness", "pi"][..],
+            "harness probe",
+        ),
+    ] {
+        let expected = format!("Unknown command: {path}\nRun 'amplefile-native help' for usage.");
+        let reply = cli_error(profile.cli(args)?, 2, "usage");
+        assert_eq!(reply["error"]["message"], expected);
+        assert!(reply.get("receiptId").is_none());
+        let human = profile
+            .command(env!("CARGO_BIN_EXE_amplefile"))
+            .args(args)
+            .output()?;
+        assert_eq!(human.status.code(), Some(2));
+        assert!(human.stdout.is_empty());
+        assert_eq!(human.stderr, format!("{expected}\n").as_bytes());
+    }
+    Ok(())
+}
+
+#[test]
+fn parser_usage_stays_one_sentence_with_the_preview_help_hint() -> io::Result<()> {
+    let profile = Profile::new()?;
+    for (args, message) in [
+        (
+            &["unknown-fixture-command"][..],
+            "Unknown command: unknown-fixture-command",
+        ),
+        (
+            &["chat", "rename", "--title", "One", "--title", "Two"][..],
+            "--title may be provided only once.",
+        ),
+        (
+            &["chat", "send", "--title", "One"][..],
+            "--title cannot be used with 'chat send'.",
+        ),
+    ] {
+        let expected = format!("{message}\nRun 'amplefile-native help' for usage.");
+        let reply = cli_error(profile.cli(args)?, 2, "usage");
+        assert_eq!(reply["error"]["message"], expected);
+        let human = profile
+            .command(env!("CARGO_BIN_EXE_amplefile"))
+            .args(args)
+            .output()?;
+        assert_eq!(human.status.code(), Some(2));
+        assert!(human.stdout.is_empty());
+        assert_eq!(human.stderr, format!("{expected}\n").as_bytes());
+    }
+    Ok(())
+}
+
+#[test]
+fn pi_fixture_supports_a_direct_engine_probe() -> io::Result<()> {
+    use amplefile_engine::{Engine, Harness, HarnessReadiness};
+    let profile = Profile::new()?;
+    profile.pi()?;
+    let engine = Engine::open_with_programs(
+        &profile.state,
+        [(Harness::Pi, profile.scratch.join("bin/pi"))].into(),
+    )?;
+    let probe = engine.probe(Harness::Pi);
+    assert_eq!(probe.harness, Harness::Pi);
+    assert_eq!(probe.readiness, HarnessReadiness::ProtocolReady);
+    Ok(())
+}
+
+#[test]
+fn preview_additions_are_discoverable_in_help_and_skill() -> io::Result<()> {
+    let profile = Profile::new()?;
+    for (family, verb) in [("requests", "checklist"), ("automations", "restore")] {
+        let help = profile.success(&["help", family, verb])?;
+        assert!(field(&help, "text").contains("Preview addition."));
+    }
+    let terminal = profile.scratch.join("home/.local/bin");
+    fs::create_dir_all(&terminal)?;
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_amplefile"),
+        terminal.join("amplefile-native"),
+    )?;
+    let skill = profile.success(&["skill"])?;
+    let skill = field(&skill, "text");
+    for verb in ["requests checklist", "automations restore"] {
+        assert!(
+            skill
+                .lines()
+                .any(|line| line.contains("Preview addition:") && line.contains(verb))
+        );
+    }
     Ok(())
 }

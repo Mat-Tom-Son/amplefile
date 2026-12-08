@@ -257,8 +257,14 @@ pub(super) fn run(app: &App, output: &Path) -> Result<()> {
         .map(|row| string(row, "at"))
         .collect::<Result<Vec<_>>>()?;
     ensure(
-        timestamps.windows(2).all(|rows| rows[0] <= rows[1]),
-        "Automation receipts must show the earliest work first",
+        timestamps.windows(2).all(|rows| {
+            if app.release {
+                rows[0] <= rows[1]
+            } else {
+                rows[0] >= rows[1]
+            }
+        }),
+        "Automation receipts must follow the order for the tested build",
     )?;
     ensure(
         hop["fileCount"] == 1
@@ -373,14 +379,31 @@ pub(super) fn chats(app: &App, output: &Path) -> Result<()> {
     j.act("abort-idle", &args("abort"))?;
     let mut snooze = args("snooze");
     snooze.extend(["--until", "2099-09-01T12:00:00Z"]);
-    let snoozed = j.act("chat-snooze", &snooze)?;
-    ensure(
-        snoozed["data"]["conversation"]["snoozedUntil"]
-            .as_str()
-            .is_some_and(|v| v.starts_with("2099-09-01")),
-        "Snooze did not persist",
-    )?;
-    j.act("resume-snoozed", &args("resume"))?;
+    let snooze_reply = j.call("removed-snooze", &snooze, app.release)?;
+    if app.release {
+        ensure(
+            snooze_reply["data"]["conversation"]["snoozedUntil"]
+                .as_str()
+                .is_some_and(|v| v.starts_with("2099-09-01")),
+            "The released CLI must still snooze",
+        )?;
+        // Return the released fixture to the same active state as the preview.
+        contracts::probe(app, &args("resume")).and_then(|(_, reply)| {
+            ensure(
+                reply["ok"] == true,
+                "The released CLI must resume a snoozed Chat",
+            )
+        })?;
+    } else {
+        let expected = "Unknown command: chat snooze\nRun 'amplefile-native help' for usage.";
+        ensure(
+            snooze_reply["error"]["message"] == expected && snooze_reply.get("receiptId").is_none(),
+            "Removed snooze must fail before admission with the unknown-command message",
+        )?;
+        if let Some(check) = j.checks.get_mut("removed-snooze") {
+            check["errorMessage"] = expected.replace("amplefile-native", "amplefile").into();
+        }
+    }
     j.call("resume-active", &args("resume"), false)?;
     j.act("chat-archive", &args("archive"))?;
     j.call("archive-archived", &args("archive"), false)?;

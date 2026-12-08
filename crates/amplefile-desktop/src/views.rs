@@ -1,14 +1,9 @@
-#[path = "file_list.rs"]
-mod file_list;
-pub(super) use file_list::TypeSelect;
 #[path = "inspector.rs"]
 mod inspector;
-#[path = "toolbar.rs"]
-mod toolbar;
 #[path = "trash_contents.rs"]
 mod trash_contents;
 use super::chat::PanelTab;
-use super::places::{bytes, date, kind_label};
+use super::places::{bytes, kind_label};
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
@@ -31,19 +26,6 @@ pub(super) const MUTED: Color = Color::TextMuted;
 pub(super) const CONTROL: Color = Color::Button;
 pub(super) const ACTIVE: Color = Color::ButtonHover;
 pub(super) const BLUE: Color = Color::AccentText;
-
-pub(super) enum OperationNotice {
-    Notice(String),
-    Error(String),
-}
-
-impl OperationNotice {
-    fn text(&self) -> &str {
-        match self {
-            Self::Notice(text) | Self::Error(text) => text,
-        }
-    }
-}
 
 fn announcement(id: &'static str, role: Role, message: &str) -> impl IntoElement + use<> {
     Description::new(id, role, message)
@@ -71,7 +53,9 @@ impl FileManager {
             .size_0()
             .children(error.map(|text| announcement("window-error", Role::Alert, &text)))
             .children(self.operation_notice.as_ref().map(|notice| match notice {
-                OperationNotice::Notice(text) => announcement("window-notice", Role::Status, text),
+                OperationNotice::Notice(text) | OperationNotice::Success(text) => {
+                    announcement("window-notice", Role::Status, text)
+                }
                 OperationNotice::Error(text) => announcement("operation-error", Role::Alert, text),
             }))
     }
@@ -253,13 +237,7 @@ impl FileManager {
         if self.selected.len() > 1 {
             return self.selection_info();
         }
-        if let Some(path) = self.selected.first()
-            && let Some(entry) = self
-                .entries
-                .iter()
-                .find(|entry| entry.path == *path)
-                .cloned()
-        {
+        if let Some(entry) = self.single_selected_entry().cloned() {
             return self.entry_info(&entry, width, cx);
         }
         let connected = self
@@ -335,8 +313,8 @@ impl FileManager {
                 .press(
                     text_button("customize-connected-folder", "Customize").flex_1(),
                     cx.listener(|this, _, _, cx| {
-                        if let Some(folder) = this.folder.clone() {
-                            crate::customize::open(folder, this.state.clone(), cx)
+                        if let Some(f) = this.folder.clone() {
+                            crate::customize::open(f, this.state.clone(), cx)
                         }
                     }),
                 ),
@@ -531,6 +509,7 @@ impl FileManager {
                     .overflow_y_scroll()
                     .p(px(12.))
                     .gap(px(9.));
+                let child_chats = self.child_links(None, cx);
                 if let Some(current) = current {
                     if !current.prompt.is_empty() {
                         steps = steps
@@ -542,7 +521,7 @@ impl FileManager {
                             ));
                     }
                     steps = steps.children(self.native_steps(&child.chat, &current.steps, cx));
-                    if current.steps.is_empty() {
+                    if current.steps.is_empty() && child_chats.is_none() {
                         steps = steps.child(caption("No steps recorded yet."));
                     }
                 } else {
@@ -552,10 +531,10 @@ impl FileManager {
                         "No steps recorded yet."
                     }));
                 }
-                view = view
-                    .child(steps)
-                    .children(self.child_links(None, cx))
+                steps = steps
+                    .children(child_chats)
                     .children(self.interaction_form(window, cx));
+                view = view.child(steps);
             } else {
                 view = view.child(self.transcript(window, cx));
             }
@@ -581,13 +560,17 @@ impl FileManager {
                 view = view.child(frame.page.apply(info.child(content).children(connect)));
             }
             PanelTab::Chat => {
-                view = view.child(frame.page.apply(self.transcript(window, cx)));
+                view = view
+                    .children(self.chat_notice(cx))
+                    .child(frame.page.apply(self.transcript(window, cx)));
             }
             PanelTab::History => {
                 view = view.child(frame.page.apply(self.history_contents(cx)));
             }
         }
-        view = view.children(self.chat_notice(cx));
+        if tab != PanelTab::Chat {
+            view = view.children(self.chat_notice(cx));
+        }
         if self.chat.unavailable {
             return view;
         }
@@ -657,6 +640,18 @@ impl Render for FileManager {
         }
         let panel = self.panel.then(|| self.inspector(window, cx));
         let preview = self.preview_overlay(cx);
+        let notices = self.notice_cards(window, cx);
+        let inline_error = self
+            .error
+            .as_ref()
+            .filter(|_| self.has_inline_folder_error())
+            .map(|text| {
+                if self.is_trash() {
+                    format!("Couldn’t load the Trash. {text}")
+                } else {
+                    text.clone()
+                }
+            });
         self.bind_file_actions(self.bind_places(row(), cx), cx)
             .capture_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, w, cx| s.tour_key(e, w, cx)))
             .relative()
@@ -793,7 +788,8 @@ impl Render for FileManager {
             .children(self.history_toast(cx))
             .children(preview)
             .children(tour)
-            .child(self.announcements())
+            .children(notices)
+            .children(inline_error.map(|text| announcement("window-error", Role::Alert, &text)))
             .into_any_element()
     }
 }

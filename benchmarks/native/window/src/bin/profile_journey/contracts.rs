@@ -411,6 +411,8 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
         ("help-request-id", &["help", "request-id"]),
         ("help-files-unknown", &["help", "files", "unknown"]),
         ("provider-set", &["provider", "set"]),
+        ("removed-chat-list", &["chat", "list"]),
+        ("removed-harness-probe", &["harness", "probe"]),
         ("unknown-command", &["nonsense", "argument"]),
         ("unknown-option", &["files", "mkdir", "--strange"]),
         ("unexpected-positional", &["files", "mkdir", "strange"]),
@@ -430,6 +432,252 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
             ],
         ),
         ("missing-request", &["requests", "show"]),
+        (
+            "chat-result-task-messages",
+            &[
+                "chat",
+                "result",
+                "--connected-folder",
+                id,
+                "--task",
+                task,
+                "--messages",
+                "2",
+            ],
+        ),
+        (
+            "agent-result-task-messages",
+            &["agent", "result", "--task", task, "--messages", "2"],
+        ),
+        (
+            "agent-result-task-and-chat",
+            &[
+                "agent",
+                "result",
+                "--task",
+                task,
+                "--conversation",
+                "fixture",
+            ],
+        ),
+        (
+            "agent-send-new-and-chat",
+            &[
+                "agent",
+                "send",
+                "--new",
+                "--conversation",
+                "fixture",
+                "--message",
+                "Fixture",
+            ],
+        ),
+        (
+            "search-everywhere-plain",
+            &["search", "--everywhere", "--query", "Fixture"],
+        ),
+        (
+            "search-everywhere-cursor",
+            &[
+                "search",
+                "--ranked",
+                "--everywhere",
+                "--query",
+                "Fixture",
+                "--cursor",
+                "fixture",
+            ],
+        ),
+        (
+            "search-everywhere-path",
+            &[
+                "search",
+                "--ranked",
+                "--everywhere",
+                "--query",
+                "Fixture",
+                "--path",
+                "fixture",
+            ],
+        ),
+        (
+            "search-everywhere-scope",
+            &[
+                "search",
+                "--ranked",
+                "--everywhere",
+                "--query",
+                "Fixture",
+                "--connected-folder",
+                id,
+            ],
+        ),
+        (
+            "null-request-id",
+            &[
+                "files",
+                "mkdir",
+                "--connected-folder",
+                id,
+                "--path",
+                "never-created",
+                "--request-id",
+                "00000000-0000-0000-0000-000000000000",
+            ],
+        ),
+        (
+            "foreign-request-id-variant",
+            &[
+                "files",
+                "mkdir",
+                "--connected-folder",
+                id,
+                "--path",
+                "never-created",
+                "--request-id",
+                "06f1a0a8-54f7-427e-7c56-c31cbdf91234",
+            ],
+        ),
+        (
+            "history-list-limit-zero",
+            &["history", "list", "--connected-folder", id, "--limit", "0"],
+        ),
+        (
+            "history-list-limit-too-high",
+            &[
+                "history",
+                "list",
+                "--connected-folder",
+                id,
+                "--limit",
+                "1001",
+            ],
+        ),
+        (
+            "history-versions-fractional-limit",
+            &[
+                "history",
+                "versions",
+                "--connected-folder",
+                id,
+                "--path",
+                "notes.txt",
+                "--limit",
+                "2.5",
+            ],
+        ),
+        (
+            "history-read-length-too-short",
+            &[
+                "history",
+                "read",
+                "--connected-folder",
+                id,
+                "--path",
+                "notes.txt",
+                "--checkpoint",
+                "fixture",
+                "--length-bytes",
+                "3",
+            ],
+        ),
+        (
+            "history-read-length-too-large",
+            &[
+                "history",
+                "read",
+                "--connected-folder",
+                id,
+                "--path",
+                "notes.txt",
+                "--checkpoint",
+                "fixture",
+                "--length-bytes",
+                "131073",
+            ],
+        ),
+        (
+            "history-read-unsafe-offset",
+            &[
+                "history",
+                "read",
+                "--connected-folder",
+                id,
+                "--path",
+                "notes.txt",
+                "--checkpoint",
+                "fixture",
+                "--offset-bytes",
+                "9007199254740992",
+            ],
+        ),
+        (
+            "search-exponent-limit",
+            &[
+                "search",
+                "--connected-folder",
+                id,
+                "--query",
+                "test",
+                "--limit",
+                "2e1",
+            ],
+        ),
+        (
+            "search-everywhere-over-limit",
+            &[
+                "search",
+                "--ranked",
+                "--everywhere",
+                "--query",
+                "test",
+                "--limit",
+                "1001",
+            ],
+        ),
+        (
+            "agent-result-limit-zero",
+            &["agent", "result", "--messages", "0"],
+        ),
+        (
+            "chat-result-limit-too-high",
+            &[
+                "chat",
+                "result",
+                "--connected-folder",
+                id,
+                "--conversation",
+                "fixture",
+                "--messages",
+                "100001",
+            ],
+        ),
+        (
+            "job-output-offset-zero",
+            &[
+                "jobs",
+                "output",
+                "--connected-folder",
+                id,
+                "--job",
+                "fixture",
+                "--offset",
+                "0",
+            ],
+        ),
+        (
+            "job-output-unsafe-limit",
+            &[
+                "jobs",
+                "output",
+                "--connected-folder",
+                id,
+                "--job",
+                "fixture",
+                "--limit",
+                "9007199254740992",
+            ],
+        ),
         (
             "missing-folder-name",
             &["context", "--connected-folder", "Missing Folder"],
@@ -649,15 +897,28 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
             // Keep the normalized text so the comparator can point to the first edit.
             record["helpText"] = help.into();
         }
-        if *name == "provider-set" {
+        if matches!(
+            *name,
+            "provider-set" | "removed-chat-list" | "removed-harness-probe"
+        ) {
             let human = app.command(&app.cli).args(*args).output()?;
             ensure(
                 human.status.code() == Some(2) && human.stdout.is_empty(),
                 "The unavailable setup command must exit 2 on stderr.",
             )?;
-            record["humanText"] = String::from_utf8(human.stderr)?
-                .replace("amplefile-native", "amplefile")
-                .into();
+            let terminal =
+                String::from_utf8(human.stderr)?.replace("amplefile-native", "amplefile");
+            let expected = format!(
+                "Unknown command: {}\nRun 'amplefile help' for usage.",
+                args.join(" ")
+            );
+            ensure(
+                record["errorMessage"] == expected
+                    && terminal == format!("{expected}\n")
+                    && reply.get("receiptId").is_none(),
+                &format!("Unexpected refusal for {name}: {record}"),
+            )?;
+            record["humanText"] = terminal.into();
         }
         if matches!(*name, "report-empty-file" | "report-missing-file") {
             ensure(

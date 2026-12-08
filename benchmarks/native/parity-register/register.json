@@ -463,11 +463,15 @@
       },
       "closeWhen": "With a Worker turn running in a Connected Folder on a USB drive, Eject is refused with a reason naming both.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "BE-DOM"
-      ]
+      ],
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-031",
@@ -610,8 +614,8 @@
       "slice": "FE-WIN",
       "resolution": {
         "merge": "00aeb483",
-        "status": "blocked",
-        "note": "GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag"
+        "note": "GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag",
+        "status": "blocked"
       }
     },
     {
@@ -1571,8 +1575,12 @@
       },
       "closeWhen": "With a removable drive attached, the Sidebar navigation in the AT-SPI tree lists the drive and an 'Eject <name>' (or 'Mount <name>') button, and invoking it ejects or mounts.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-118",
@@ -1626,8 +1634,12 @@
       },
       "closeWhen": "Opening any context menu publishes a menu node with menu-item children (checked state where applicable) and focus on the first item, and Escape restores focus to the trigger.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-121",
@@ -2026,8 +2038,8 @@
       "slice": "BE-ENG",
       "resolution": {
         "merge": "847924a9",
-        "status": "blocked",
-        "note": "Browser tools: declared scope cut"
+        "note": "Browser tools: declared scope cut",
+        "status": "blocked"
       }
     },
     {
@@ -2056,8 +2068,8 @@
       "slice": "BE-ENG",
       "resolution": {
         "merge": "847924a9",
-        "status": "blocked",
-        "note": "Browser tools: declared scope cut"
+        "note": "Browser tools: declared scope cut",
+        "status": "blocked"
       }
     },
     {
@@ -2086,8 +2098,8 @@
       "slice": "BE-ENG",
       "resolution": {
         "merge": "847924a9",
-        "status": "blocked",
-        "note": "Browser tools: declared scope cut"
+        "note": "Browser tools: declared scope cut",
+        "status": "blocked"
       }
     },
     {
@@ -2116,8 +2128,8 @@
       "slice": "BE-ENG",
       "resolution": {
         "merge": "847924a9",
-        "status": "blocked",
-        "note": "Browser tools: declared scope cut"
+        "note": "Browser tools: declared scope cut",
+        "status": "blocked"
       }
     },
     {
@@ -2146,8 +2158,8 @@
       "slice": "BE-ENG",
       "resolution": {
         "merge": "847924a9",
-        "status": "blocked",
-        "note": "Browser tools: declared scope cut"
+        "note": "Browser tools: declared scope cut",
+        "status": "blocked"
       }
     },
     {
@@ -3779,8 +3791,8 @@
       "slice": "BE-PLAT",
       "resolution": {
         "merge": "dfaec2d7",
-        "status": "blocked",
-        "note": "Needs the released identity; blocked by the side-by-side decision"
+        "note": "Needs the released identity; blocked by the side-by-side decision",
+        "status": "blocked"
       }
     },
     {
@@ -3812,8 +3824,8 @@
       ],
       "resolution": {
         "merge": "dfaec2d7",
-        "status": "blocked",
-        "note": "Needs the released identity; blocked by the side-by-side decision"
+        "note": "Needs the released identity; blocked by the side-by-side decision",
+        "status": "blocked"
       }
     },
     {
@@ -3927,8 +3939,12 @@
       },
       "closeWhen": "With the AppImage closed, a portal-using app's Open dialog shows the AmpleFile picker.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      },
       "originalSeverity": "P2"
     },
     {
@@ -4095,8 +4111,12 @@
       },
       "closeWhen": "A parent row has a caret that hides its nested rows, survives relaunch, and reopens when a nested folder is visited.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-010",
@@ -4119,8 +4139,12 @@
       },
       "closeWhen": "A running Worker makes its folder's sidebar row pulse; an unread reply shows a green dot.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-013",
@@ -4342,8 +4366,8 @@
       "slice": "FE-WIN",
       "resolution": {
         "merge": "a604dd1c",
-        "status": "blocked",
-        "note": "Browser pane: declared scope cut"
+        "note": "Browser pane: declared scope cut",
+        "status": "blocked"
       }
     },
     {
@@ -4476,8 +4500,12 @@
       },
       "closeWhen": "Selecting three files and choosing New Folder with Selection puts them in a new folder.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-036",
@@ -4534,8 +4562,8 @@
       ],
       "resolution": {
         "merge": "",
-        "status": "invalid",
-        "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
+        "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)",
+        "status": "invalid"
       }
     },
     {
@@ -4590,8 +4618,8 @@
       "slice": "FE-WIN",
       "resolution": {
         "merge": "",
-        "status": "invalid",
-        "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
+        "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)",
+        "status": "invalid"
       }
     },
     {
@@ -4785,8 +4813,12 @@
       },
       "closeWhen": "Pressing Enter on a Recents row opens the file.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-061",
@@ -4808,8 +4840,12 @@
       },
       "closeWhen": "A failed paste shows a dismissible card with an icon and Close.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-066",
@@ -4976,8 +5012,12 @@
       },
       "closeWhen": "A search for \"e\" in a large tree pauses at 10,000 with Keep Searching.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-101",
@@ -5056,11 +5096,15 @@
       },
       "closeWhen": "A Connected Folder search ends with a row that sends the query to the Worker.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-105",
@@ -5083,8 +5127,12 @@
       },
       "closeWhen": "Ctrl+F in Recents filters the recent files by name.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-111",
@@ -5106,8 +5154,12 @@
       },
       "closeWhen": "After Ctrl+X the cut rows are dimmed in every window showing them.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-114",
@@ -6039,8 +6091,12 @@
       },
       "closeWhen": "A Chat error can be dismissed and a transient one retried",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-074",
@@ -6226,8 +6282,12 @@
       },
       "closeWhen": "Customize → Smart Search shows the phase, Pause/Resume, progress and Details",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-108",
@@ -6578,11 +6638,15 @@
       },
       "closeWhen": "Choosing Model Settings from a Worker Chat opens AI Models with that Connected Folder's row focused.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-006",
@@ -6694,8 +6758,8 @@
       "slice": "FE-SET",
       "resolution": {
         "merge": "b76328ce",
-        "status": "blocked",
-        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md",
+        "status": "blocked"
       }
     },
     {
@@ -7254,8 +7318,12 @@
       },
       "closeWhen": "With the desktop in light mode the chooser draws light, and switching the desktop to dark repaints it dark.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-077",
@@ -7567,8 +7635,8 @@
       "slice": "FE-SET",
       "resolution": {
         "merge": "",
-        "status": "invalid",
-        "note": "The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1"
+        "note": "The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1",
+        "status": "invalid"
       }
     },
     {
@@ -7711,8 +7779,12 @@
       },
       "closeWhen": "During a long search Orca announces the search status, the Stop button is reachable through AT-SPI, and after stopping a Keep Searching button appears in the tree.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-127",
@@ -7799,8 +7871,12 @@
       },
       "closeWhen": "From the file list, Tab/Shift+Tab reaches each sidebar item with a visible focus ring, and Return or Space opens it.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-134",
@@ -7859,8 +7935,12 @@
       },
       "closeWhen": "During a long copy, the tree shows a progress node with its value text and a 'Stop' button naming the job, and Stop works through AT-SPI.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-143",
@@ -7884,8 +7964,12 @@
       },
       "closeWhen": "Emptying the Trash publishes a polite live status that Orca reads, and it clears when done.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-144",
@@ -7942,8 +8026,12 @@
       },
       "closeWhen": "The tree has a 'New Chat' button in the Chats section and in the Agent window, and activating it starts a new Chat.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-146",
@@ -7971,8 +8059,12 @@
       },
       "closeWhen": "A running Chat's row reads its title, Connected Folder and 'Working', the open Chat is marked current, and each row exposes an Actions menu button.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-147",
@@ -8052,8 +8144,12 @@
       },
       "closeWhen": "A reply that names a file exposes a button for that file that opens or reveals it through AT-SPI.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-155",
@@ -8111,8 +8207,8 @@
       "slice": "FE-SET",
       "resolution": {
         "merge": "a1b95bb4",
-        "status": "blocked",
-        "note": "Whole-window text scaling across fixed-pixel and rem layouts"
+        "note": "Whole-window text scaling across fixed-pixel and rem layouts",
+        "status": "blocked"
       }
     },
     {
@@ -8662,8 +8758,8 @@
       "slice": "BE-ENG",
       "resolution": {
         "merge": "",
-        "status": "invalid",
-        "note": "0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release"
+        "note": "0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release",
+        "status": "invalid"
       }
     },
     {
@@ -10027,8 +10123,12 @@
       },
       "closeWhen": "An act marks a Connected Folder item ignored and writes {version:1, patterns:[...]} to the folder's ignore.json.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-037",
@@ -10308,8 +10408,12 @@
       },
       "closeWhen": "Moving a folder with an oversized file from a Connected Folder to another disk leaves a Recently Deleted entry for the original and names it in the answer.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-066",
@@ -10394,8 +10498,12 @@
       },
       "closeWhen": "A turn in a folder with a file over 100 MiB shows the oversized-skip status, and a forced capture failure shows the warning in the Chat.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-069",
@@ -10419,8 +10527,12 @@
       },
       "closeWhen": "A restore writes no new entries in the Connected Folder other than the restored items, or the product docs record the in-folder stage as intended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-070",
@@ -10653,8 +10765,12 @@
       },
       "closeWhen": "my-chats ranks by words and meaning over all Agent Chats from an index that is updated after Agent turns.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-078",
@@ -10711,8 +10827,8 @@
       "slice": "BE-DOM",
       "resolution": {
         "merge": "ca2f2a81",
-        "status": "blocked",
-        "note": "Needs a packaged document reader, decoder or OCR model"
+        "note": "Needs a packaged document reader, decoder or OCR model",
+        "status": "blocked"
       }
     },
     {
@@ -10741,8 +10857,8 @@
       "slice": "BE-DOM",
       "resolution": {
         "merge": "ca2f2a81",
-        "status": "blocked",
-        "note": "Needs a packaged document reader, decoder or OCR model"
+        "note": "Needs a packaged document reader, decoder or OCR model",
+        "status": "blocked"
       }
     },
     {
@@ -10770,8 +10886,8 @@
       "slice": "BE-DOM",
       "resolution": {
         "merge": "ca2f2a81",
-        "status": "blocked",
-        "note": "Needs a packaged document reader, decoder or OCR model"
+        "note": "Needs a packaged document reader, decoder or OCR model",
+        "status": "blocked"
       }
     },
     {
@@ -12279,8 +12395,12 @@
       },
       "closeWhen": "Behaviour for slow or stale act requests is specified and matches the reference's at-most-once, no-late-landing guarantee.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-074",
@@ -12368,8 +12488,8 @@
       "slice": "BE-PLAT",
       "resolution": {
         "merge": "dfaec2d7",
-        "status": "blocked",
-        "note": "Needs the released identity; blocked by the side-by-side decision"
+        "note": "Needs the released identity; blocked by the side-by-side decision",
+        "status": "blocked"
       }
     },
     {
@@ -12482,8 +12602,12 @@
       },
       "closeWhen": "Logging out with a window open and a turn running leaves the same saved tabs and settled records as choosing Quit.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-081",
@@ -12696,8 +12820,8 @@
       "slice": "BE-PLAT",
       "resolution": {
         "merge": "dfaec2d7",
-        "status": "blocked",
-        "note": "Needs the released identity; blocked by the side-by-side decision"
+        "note": "Needs the released identity; blocked by the side-by-side decision",
+        "status": "blocked"
       }
     },
     {
@@ -12721,8 +12845,12 @@
       },
       "closeWhen": "Turning on Show Files from Other Apps in the AppImage writes Exec= the stable image path and works after the app quits.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-091",
@@ -12803,8 +12931,8 @@
       "slice": "BE-PLAT",
       "resolution": {
         "merge": "dfaec2d7",
-        "status": "blocked",
-        "note": "Needs the released identity; blocked by the side-by-side decision"
+        "note": "Needs the released identity; blocked by the side-by-side decision",
+        "status": "blocked"
       }
     },
     {
@@ -12832,8 +12960,8 @@
       "slice": "BE-PLAT",
       "resolution": {
         "merge": "dfaec2d7",
-        "status": "blocked",
-        "note": "Needs the released identity; blocked by the side-by-side decision"
+        "note": "Needs the released identity; blocked by the side-by-side decision",
+        "status": "blocked"
       }
     },
     {
@@ -12920,8 +13048,12 @@
       },
       "closeWhen": "A rebuild release folder carries checksums and a source-bound build record equivalent to the reference's.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-098",
@@ -12946,8 +13078,12 @@
       },
       "closeWhen": "Each shipped binary has its third-party license notices in the package.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-099",
@@ -12969,8 +13105,12 @@
       },
       "closeWhen": "The DEB installs `amplefile` safely and declares the dependencies and recommendations that the RPM does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-100",
@@ -13926,8 +14066,12 @@
       },
       "closeWhen": "cargo tests cover desktop exit with idle and busy Engines, and reattachment.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-135",
@@ -13954,8 +14098,12 @@
       },
       "closeWhen": "A verifier checks each built rebuild package's files, dependencies and scripts.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-136",
@@ -13978,8 +14126,12 @@
       },
       "closeWhen": "Tests cover a missing libsecret, a locked keyring and a save and read round trip on a private Secret Service.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-002",
@@ -14081,8 +14233,12 @@
       },
       "closeWhen": "Right-clicking a mounted drive offers Open in New Tab.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-016",
@@ -14158,8 +14314,12 @@
       },
       "closeWhen": "In a Standard Folder the toolbar has no Action button, or the difference is accepted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-024",
@@ -14181,8 +14341,12 @@
       },
       "closeWhen": "Action menu content matches 0.4.1, or the extra items are accepted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-025",
@@ -14205,8 +14369,12 @@
       },
       "closeWhen": "Toolbar controls match 0.4.1, or the extra button is accepted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-027",
@@ -14472,8 +14640,12 @@
       },
       "closeWhen": "Ctrl-double-clicking a folder opens it in a new tab.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-052",
@@ -14519,8 +14691,12 @@
       },
       "closeWhen": "A dotfile row is drawn at reduced opacity.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-055",
@@ -14543,8 +14719,12 @@
       },
       "closeWhen": "The View menu shows a check beside Show Hidden Files when on.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-056",
@@ -14620,8 +14800,12 @@
       },
       "closeWhen": "Empty Recents shows the 30-day wording.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-062",
@@ -15204,8 +15388,12 @@
       },
       "closeWhen": "Accepted as intended or unbound.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-090",
@@ -15228,8 +15416,12 @@
       },
       "closeWhen": "With items selected, Esc only deselects; a second Esc cancels the Cut.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-091",
@@ -15251,8 +15443,12 @@
       },
       "closeWhen": "Accepted as intended or unbound.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-092",
@@ -15275,8 +15471,12 @@
       },
       "closeWhen": "Accepted as intended (and listed in Shortcut Keys) or unbound.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-093",
@@ -15300,8 +15500,12 @@
       },
       "closeWhen": "One hit reads \"1 result\".",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-094",
@@ -15324,8 +15528,12 @@
       },
       "closeWhen": "The path bar shows \"Searching… N found\" while running and \"N+ items\" when stopped.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-097",
@@ -15347,8 +15555,12 @@
       },
       "closeWhen": "Pressing Stop during a search still shows Best Matches when they arrive.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-098",
@@ -15370,8 +15582,12 @@
       },
       "closeWhen": "Search results show the named columns.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-099",
@@ -15394,8 +15610,12 @@
       },
       "closeWhen": "All name matches list above all text matches across pages.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-104",
@@ -15417,8 +15637,12 @@
       },
       "closeWhen": "Searching ~/ with a Connected Folder inside shows the note and button.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-106",
@@ -15440,8 +15664,12 @@
       },
       "closeWhen": "An empty result shows the sentence.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-107",
@@ -15465,8 +15693,12 @@
       },
       "closeWhen": "Accepted as intended or limited to Best Matches.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-108",
@@ -15543,8 +15775,12 @@
       },
       "closeWhen": "A one-file copy shows no strip.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-113",
@@ -15567,8 +15803,12 @@
       },
       "closeWhen": "A long copy shows its current file name above the path bar.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-115",
@@ -15938,8 +16178,12 @@
       },
       "closeWhen": "The Stop tooltip reads 'Stop Worker (Ctrl+.)' and shows 'Stopping' while the stop settles",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-048",
@@ -16039,8 +16283,12 @@
       },
       "closeWhen": "Title menu entries show Question/Working/New Reply",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-052",
@@ -16223,8 +16471,12 @@
       },
       "closeWhen": "After clicking, the tooltip/label reads 'Copied Message'",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-070",
@@ -16246,8 +16498,12 @@
       },
       "closeWhen": "A new Chat shows the folder identity, and a missing Chat shows the unavailable message",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-071",
@@ -16301,8 +16557,12 @@
       },
       "closeWhen": "After sending, the button reads 'Answer Sent'; a recorded answer shows as a quote with Continue with Saved Answer",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-076",
@@ -16349,8 +16609,12 @@
       },
       "closeWhen": "A typed answer survives switching Chats, and the follow-on count shows",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-079",
@@ -16400,8 +16664,12 @@
       },
       "closeWhen": "Child rows appear in the parent turn's steps",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-081",
@@ -16423,8 +16691,12 @@
       },
       "closeWhen": "A native child shows commands and edits as step rows",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-082",
@@ -16533,8 +16805,12 @@
       },
       "closeWhen": "Goes away once Steer and Queue exist",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-086",
@@ -16611,8 +16887,12 @@
       },
       "closeWhen": "The restore message names what was restored or undone, and Undo behaves like the reference",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-092",
@@ -16692,8 +16972,12 @@
       },
       "closeWhen": "The card matches the reference wording and categories, or the difference is recorded as intended",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-095",
@@ -16934,8 +17218,12 @@
       },
       "closeWhen": "Related rows show file-type icons",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-115",
@@ -16984,8 +17272,12 @@
       },
       "closeWhen": "Undo and Reset disable when they would do nothing",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-117",
@@ -17173,8 +17465,12 @@
       },
       "closeWhen": "Wording matches the reference",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-128",
@@ -17252,8 +17548,12 @@
       },
       "closeWhen": "A failed Automations read shows an error with Try Again",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-131",
@@ -17275,8 +17575,12 @@
       },
       "closeWhen": "An item that can't be put back shows its note in Info",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-133",
@@ -17431,8 +17735,12 @@
       },
       "closeWhen": "The Message step uses the folder's live suggestions",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-139",
@@ -17478,8 +17786,12 @@
       },
       "closeWhen": "Confirm with the host that the gate gives the same result in both",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-SET-004",
@@ -17530,8 +17842,12 @@
       },
       "closeWhen": "Each Settings action that succeeds shows the same confirmation wording 0.4.1 shows.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-008",
@@ -17695,8 +18011,12 @@
       },
       "closeWhen": "An offered app update can be hidden, and the waiting state names the app.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-015",
@@ -17907,8 +18227,12 @@
       },
       "closeWhen": "Headings and fallback wording match.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-032",
@@ -17957,8 +18281,12 @@
       },
       "closeWhen": "Each Automation action shows its in-progress label.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-034",
@@ -18057,8 +18385,12 @@
       },
       "closeWhen": "The description matches.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-039",
@@ -18107,8 +18439,12 @@
       },
       "closeWhen": "A failed File Manager change shows its error on that row.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-041",
@@ -18496,8 +18832,12 @@
       },
       "closeWhen": "The chooser shows the AmpleFile lockup in its sidebar in light and dark themes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-069",
@@ -18876,8 +19216,12 @@
       },
       "closeWhen": "The chooser process exits shortly after its last dialog closes and is re-activated on the next request.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-093",
@@ -18963,8 +19307,12 @@
       },
       "closeWhen": "With default Appearance a selected row is solid #0a64d6 with white text while the list is focused and grey after clicking elsewhere.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-098",
@@ -18988,8 +19336,12 @@
       },
       "closeWhen": "Original palette surfaces sample to the released token values in both modes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-099",
@@ -19104,8 +19456,8 @@
       "slice": "FE-SET",
       "resolution": {
         "merge": "b76328ce",
-        "status": "blocked",
-        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md",
+        "status": "blocked"
       }
     },
     {
@@ -19133,8 +19485,8 @@
       "slice": "FE-SET",
       "resolution": {
         "merge": "b76328ce",
-        "status": "blocked",
-        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md",
+        "status": "blocked"
       }
     },
     {
@@ -19192,8 +19544,8 @@
       "slice": "FE-SET",
       "resolution": {
         "merge": "b76328ce",
-        "status": "blocked",
-        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md",
+        "status": "blocked"
       }
     },
     {
@@ -19221,8 +19573,8 @@
       "slice": "FE-SET",
       "resolution": {
         "merge": "b76328ce",
-        "status": "blocked",
-        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md",
+        "status": "blocked"
       }
     },
     {
@@ -19454,8 +19806,12 @@
       },
       "closeWhen": "In icon view, a tile's node reports its row and column position (grid or equivalent).",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-132",
@@ -19627,8 +19983,12 @@
       },
       "closeWhen": "Transcript nodes use product wording (or no prefix) instead of internal role strings.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-151",
@@ -19707,8 +20067,12 @@
       },
       "closeWhen": "The node is named 'Send Message' and is reported disabled when the message box is empty.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-156",
@@ -19821,8 +20185,12 @@
       },
       "closeWhen": "An error is published with assertive liveness (or an alert role), separately from polite notices.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-161",
@@ -21480,8 +21848,12 @@
       },
       "closeWhen": "The Rust messages name the field and match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-021",
@@ -21505,8 +21877,12 @@
       },
       "closeWhen": "Each refusal returns the 0.4.1 text, with newer-version kept apart from malformed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-022",
@@ -21531,8 +21907,12 @@
       },
       "closeWhen": "The Rust matcher gives the 0.4.1 answer for '/build', 'a[1].txt' and a 501st pattern.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-023",
@@ -21588,8 +21968,12 @@
       },
       "closeWhen": "Refusals name the item and the nested Connected Folder as 0.4.1 does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-025",
@@ -21700,8 +22084,12 @@
       },
       "closeWhen": "Portable files and new managed folders get the umask-default modes, or the difference is documented as intended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-029",
@@ -21725,8 +22113,12 @@
       },
       "closeWhen": "The behavior matches 0.4.1, or the stricter policy is recorded as an intended change.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-030",
@@ -21749,8 +22141,12 @@
       },
       "closeWhen": "The extra hidden name is documented, or matches the 0.4.1 set.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-031",
@@ -22099,8 +22495,12 @@
       },
       "closeWhen": "Emptying the Trash after another app trashed a file since the listing empties it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-058",
@@ -22122,8 +22522,12 @@
       },
       "closeWhen": "Listing an item whose Trash record is damaged reports it cannot be put back and why.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-059",
@@ -22146,8 +22550,12 @@
       },
       "closeWhen": "Move to Trash succeeds into an existing ~/.local/share/Trash created with mode 0755.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-060",
@@ -22169,8 +22577,12 @@
       },
       "closeWhen": "Moving a file with two hard links to another disk removes the original as 0.4.1 does (or the difference is documented).",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-061",
@@ -22246,8 +22658,12 @@
       },
       "closeWhen": "Both lanes accept the same selection sizes for Compress.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-084",
@@ -22299,8 +22715,12 @@
       },
       "closeWhen": "Each refusal names the affected paths and states that nothing was changed, as 0.4.1 does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-086",
@@ -22326,8 +22746,12 @@
       },
       "closeWhen": "Undo returns the specific refusal (with kept paths) and its History row reads 'Before undoing the Worker’s changes'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-087",
@@ -22438,8 +22862,12 @@
       },
       "closeWhen": "A text .log containing sparse NUL bytes returns its matching lines.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-091",
@@ -22572,8 +23000,8 @@
       "slice": "BE-DOM",
       "resolution": {
         "merge": "ca2f2a81",
-        "status": "blocked",
-        "note": "Needs a packaged document reader, decoder or OCR model"
+        "note": "Needs a packaged document reader, decoder or OCR model",
+        "status": "blocked"
       }
     },
     {
@@ -22679,8 +23107,12 @@
       },
       "closeWhen": "An index stopped at 50,000 files reports that bound in coverage.walk.stoppedBy.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-100",
@@ -22702,8 +23134,12 @@
       },
       "closeWhen": "Best Matches requests at most 8 hits.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-101",
@@ -22753,8 +23189,12 @@
       },
       "closeWhen": "The disabled reason matches 0.4.1's wording.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-127",
@@ -22806,8 +23246,12 @@
       },
       "closeWhen": "Each limit refusal names the specific limit and its value.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-129",
@@ -23089,8 +23533,12 @@
       },
       "closeWhen": "A job started by job_start records surface tool, and jobs.jsonl compacts past its bound.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "8ae0d3d8",
+        "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+      }
     },
     {
       "id": "BE-DOM-139",
@@ -23227,8 +23675,12 @@
       },
       "closeWhen": "Token comparison is constant-time.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-141",
@@ -23392,8 +23844,12 @@
       },
       "closeWhen": "Usage errors read as one AmpleFile sentence plus the help hint.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-147",
@@ -23583,8 +24039,12 @@
       },
       "closeWhen": "Each bound gives the 0.4.1 usage message at exit 2.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-154",
@@ -23757,8 +24217,12 @@
       },
       "closeWhen": "Excess concurrent commands receive a clear busy refusal or wait.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-160",
@@ -23928,8 +24392,12 @@
       },
       "closeWhen": "A second launch while the primary is busy is queued rather than failing.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-166",
@@ -24150,8 +24618,12 @@
       },
       "closeWhen": "Settings → File Manager can name the file manager AmpleFile replaces or waits on.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "BE-PLAT-174",
@@ -24176,8 +24648,12 @@
       },
       "closeWhen": "Folder-handler changes and queries go through the desktop's tools with the same fallbacks.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-175",
@@ -24339,8 +24815,12 @@
       },
       "closeWhen": "A profile reached through a symlinked or moved path still finds its provider keys.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-181",
@@ -24363,8 +24843,12 @@
       },
       "closeWhen": "A profile with an undecryptable image key shows the provider as needing its key again.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-182",
@@ -24418,8 +24902,8 @@
       "slice": "BE-PLAT",
       "resolution": {
         "merge": "dfaec2d7",
-        "status": "blocked",
-        "note": "Needs the released identity; blocked by the side-by-side decision"
+        "note": "Needs the released identity; blocked by the side-by-side decision",
+        "status": "blocked"
       }
     },
     {
@@ -24447,8 +24931,8 @@
       "slice": "BE-PLAT",
       "resolution": {
         "merge": "dfaec2d7",
-        "status": "blocked",
-        "note": "Needs the released identity; blocked by the side-by-side decision"
+        "note": "Needs the released identity; blocked by the side-by-side decision",
+        "status": "blocked"
       }
     },
     {
@@ -24476,8 +24960,8 @@
       "slice": "BE-PLAT",
       "resolution": {
         "merge": "dfaec2d7",
-        "status": "blocked",
-        "note": "Needs the released identity; blocked by the side-by-side decision"
+        "note": "Needs the released identity; blocked by the side-by-side decision",
+        "status": "blocked"
       }
     },
     {
@@ -24582,8 +25066,12 @@
       },
       "closeWhen": "Both packages recommend a Secret Service keyring.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-190",
@@ -24667,8 +25155,12 @@
       },
       "closeWhen": "The Rust names derive from one identity definition, checked against src/shared/product-identity.json.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-193",
@@ -24786,8 +25278,8 @@
       "slice": "BE-PLAT",
       "resolution": {
         "merge": "dfaec2d7",
-        "status": "blocked",
-        "note": "Needs the released identity; blocked by the side-by-side decision"
+        "note": "Needs the released identity; blocked by the side-by-side decision",
+        "status": "blocked"
       }
     },
     {
@@ -25399,8 +25891,12 @@
       },
       "closeWhen": "Tests cover the portal and settings sources for appearance.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-219",
@@ -25452,8 +25948,12 @@
       },
       "closeWhen": "Rust tests cover the target set, awkward names and large selections.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     }
   ]
 }

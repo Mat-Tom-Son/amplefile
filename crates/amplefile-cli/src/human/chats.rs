@@ -5,8 +5,6 @@ use std::fmt::Write;
 fn lifecycle(chat: &Value) -> &'static str {
     if chat["archivedAt"].is_string() {
         " (archived)"
-    } else if chat["snoozedUntil"].is_string() {
-        " (snoozed)"
     } else {
         ""
     }
@@ -33,10 +31,6 @@ pub(super) fn render(command: &str, data: &Value) -> String {
             "Renamed Chat [{id}] to \"{title}\" in {folder} (was \"{}\").",
             get(data, "priorTitle"),
         ),
-        "chat.snooze" => format!(
-            "Snoozed Chat {label} until {} in {folder}. Resume it with 'chat resume'.",
-            get(chat, "snoozedUntil"),
-        ),
         "chat.archive" => {
             format!("Archived Chat {label} in {folder}. Restore it with 'chat resume'.")
         }
@@ -44,8 +38,6 @@ pub(super) fn render(command: &str, data: &Value) -> String {
             let prior = &data["priorLifecycle"];
             let was = if prior["archivedAt"].is_string() {
                 " (was archived)".into()
-            } else if prior["snoozedUntil"].is_string() {
-                format!(" (was snoozed until {})", get(prior, "snoozedUntil"))
             } else {
                 String::new()
             };
@@ -116,7 +108,7 @@ pub(super) fn render(command: &str, data: &Value) -> String {
         "agent.stop" => stop(data),
         "chat.status" | "agent.status" => status(data),
         "chat.result" | "agent.result" => result(data),
-        "chats.list" | "chat.list" | "agent.list" => list(data),
+        "chats.list" | "agent.list" => list(data),
         "agent.overview" => overview(data),
         _ => format!("{command} completed."),
     }
@@ -262,7 +254,8 @@ fn status(data: &Value) -> String {
         };
         let _ = writeln!(
             text,
-            "\nQuestion {question}: {line}\nAnswer it with: amplefile-native {answer} --question {question} --answer \"<text>\" --json",
+            "\nQuestion {question}: {line}\nAnswer it with: {} {answer} --question {question} --answer \"<text>\" --json",
+            amplefile_core::identity::CLI_COMMAND,
         );
     } else if data["waitingForRuntimeAnswer"] == true {
         text.push_str("Answer the question in the Chat.\n");

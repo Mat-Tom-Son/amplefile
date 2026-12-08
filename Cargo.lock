@@ -227,6 +227,7 @@ dependencies = [
  "notify",
  "pdf-extract",
  "quick-xml 0.42.0",
+ "regex",
  "rtf-parser-tt",
  "rusqlite",
  "rustix 1.1.6",
@@ -298,6 +299,7 @@ dependencies = [
  "cbc",
  "chrono",
  "flate2",
+ "hmac",
  "icu_collator",
  "icu_locale_core",
  "image",
@@ -349,6 +351,7 @@ dependencies = [
 name = "amplefile-platform"
 version = "0.1.0"
 dependencies = [
+ "amplefile-core",
  "async-channel 2.5.0",
  "base64 0.22.1",
  "chrono",

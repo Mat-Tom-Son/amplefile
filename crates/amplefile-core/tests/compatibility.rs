@@ -77,12 +77,16 @@ fn hidden_metadata_aliases_and_links_are_never_exposed() -> io::Result<()> {
         ".DS_Store",
         "~$Word.docx",
         ".~lock.table#",
+        ".amplefile-copy-2bf3866c-79c6-4f38-bfe4-aa56840fa891",
     ] {
         mkdir(&root, name);
     }
     for hidden in [true, false] {
         assert!(list_folder(&root, hidden)?.is_empty());
     }
+    let ordinary = ".amplefile-copy-not-a-uuid";
+    fs::write(root.join(ordinary), b"ordinary hidden file")?;
+    assert_eq!(list_folder(&root, true)?[0].name, ordinary);
     symlink(root.join(".PI"), root.join("link"))?;
     assert!(list_folder(&root.join("link"), true).is_err());
     let state = tmp.path().join("state");
@@ -404,6 +408,10 @@ fn connect_refusals_name_the_released_filesystem_boundaries() -> io::Result<()> 
     let ordinary = mkdir(tmp.path(), "ordinary");
     let link = tmp.path().join("link");
     std::os::unix::fs::symlink(&ordinary, &link)?;
+    use std::os::unix::ffi::OsStrExt;
+    let reserved = mkdir(&ordinary, ".pi");
+    let unencodable = ordinary.join(std::ffi::OsStr::from_bytes(b"non-utf8-\xff"));
+    fs::create_dir(&unencodable)?;
     for (path, expected) in [
         (
             Path::new("/").to_path_buf(),
@@ -424,6 +432,14 @@ fn connect_refusals_name_the_released_filesystem_boundaries() -> io::Result<()> 
         (
             mkdir(&state, "inside"),
             "Linked folders cannot contain, or be contained by, AmpleFile application data. Choose a different folder.",
+        ),
+        (
+            reserved,
+            "Choose a content folder outside AmpleFile application data.",
+        ),
+        (
+            unencodable,
+            "Choose a content folder outside AmpleFile application data.",
         ),
     ] {
         assert_eq!(

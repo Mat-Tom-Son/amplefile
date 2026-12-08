@@ -184,9 +184,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         &(y + height / 2).to_string(),
         "click",
         "1",
-        "key",
-        "ctrl+l",
     ])?;
+    focus_composer()?;
     xd(&["type", "Shortcut sends once"])?;
     atspi::wait_for(&bus, "Send Message")?;
     let composer = accessibility.find(atspi::Role::Entry, "Message Worker")?;
@@ -238,7 +237,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || atspi::flat(&bus).is_ok_and(|nodes| !nodes.iter().any(|n| n.name == "Stop Worker")),
         "window observes the settled reply",
     )?;
-    xd(&["key", "ctrl+l", "type", "Focus still here"])?;
+    focus_composer()?;
+    xd(&["type", "Focus still here"])?;
     xd(&["key", "Return"])?;
     wait_until(
         || {
@@ -263,12 +263,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .iter()
             .any(|n| n.name == "Info" || n.name == "History")
     );
-    xd(&[
-        "key",
-        "ctrl+l",
-        "type",
-        "Wait across closed windows during Back",
-    ])?;
+    focus_composer()?;
+    xd(&["type", "Wait across closed windows during Back"])?;
     xd(&["key", "Return"])?;
     atspi::wait_for(&bus, "Stop Worker")?;
     tour::press_control(&bus, "Back to History")?;
@@ -277,12 +273,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         == "Wait across closed windows during Back"
         && !t.status.is_terminal()));
     fs::write(home.join("release-turn"), b"continue")?;
-    xd(&[
-        "key",
-        "ctrl+l",
-        "type",
-        "Start a separate Chat from History",
-    ])?;
+    focus_composer()?;
+    xd(&["type", "Start a separate Chat from History"])?;
     xd(&["key", "Return"])?;
     wait_until(
         || {

@@ -239,8 +239,8 @@ pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
             .get_mut(id)
             .ok_or_else(|| crate::invalid("The active job is missing."))?;
         if r["timeoutSeconds"]
-            .as_u64()
-            .is_some_and(|v| start.elapsed() >= Duration::from_secs(v))
+            .as_f64()
+            .is_some_and(|seconds| start.elapsed().as_secs_f64() >= seconds)
         {
             live.stop.get_or_insert(("timeout", Instant::now()));
         }

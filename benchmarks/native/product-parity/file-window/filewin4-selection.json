@@ -1,0 +1,1791 @@
+{
+  "before": {
+    "baselineBinarySha256": "41224c9d98e09740a14371e2d38d87703085e3700af7517ed29c4c76fb4a4193",
+    "baselineEngineSha256": "7e284a00667d6e192bdd825c67800261fd02c6562f273a9c9d94b6392fdf50a9",
+    "candidateBinarySha256": "1b721899f06bbe7fe09ae773acf7e032599bbe328edee7ae4acb5f44551a62d0",
+    "candidateEngineSha256": "eb274843fe5f8a15f53d47471674ba89b336b744953d1e2cf50e5ac5e20153cc",
+    "display": "1440x900 at 24-bit; each client 1280x800",
+    "manager": "Openbox",
+    "oracleSha256": "046f4a736523bdb8af51bc5ff50ca9c81fd6b62577d63b282d54b0a0aca9ea5c",
+    "pollMs": 8,
+    "trials": [
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 1,
+        "rowsMs": 542.006,
+        "selectedMs": 709.986,
+        "wheelMs": [61.034, 66.228, 57.813, 58.563, 65.493, 68.701, 75.482, 92.432, 94.622, 67.439, 101.467, 69.399],
+        "load1": 15.93
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 1,
+        "rowsMs": 944.241,
+        "selectedMs": 1240.17,
+        "wheelMs": [87.969, 78.572, 75.881, 110.926, 130.641, 102.646, 111.417, 109.93, 91.689, 112.602, 120.821, 100.94],
+        "load1": 17.05
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 2,
+        "rowsMs": 849.677,
+        "selectedMs": 1120.019,
+        "wheelMs": [73.99, 75.92, 60.066, 70.743, 67.0, 85.624, 67.823, 88.081, 94.615, 75.875, 69.432, 80.321],
+        "load1": 17.44
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 2,
+        "rowsMs": 841.368,
+        "selectedMs": 1132.719,
+        "wheelMs": [105.626, 93.444, 79.187, 116.3, 145.707, 82.576, 85.616, 86.803, 97.674, 82.33, 80.532, 104.712],
+        "load1": 17.19
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 3,
+        "rowsMs": 827.016,
+        "selectedMs": 1096.796,
+        "wheelMs": [129.093, 127.065, 123.775, 155.977, 114.617, 163.836, 112.652, 270.738, 105.879, 120.367, 108.052, 86.284],
+        "load1": 16.47
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 3,
+        "rowsMs": 681.913,
+        "selectedMs": 868.792,
+        "wheelMs": [87.029, 77.976, 70.014, 60.572, 79.637, 81.62, 80.38, 87.997, 102.097, 83.863, 76.076, 84.815],
+        "load1": 17.81
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 4,
+        "rowsMs": 684.451,
+        "selectedMs": 878.497,
+        "wheelMs": [67.458, 110.897, 77.115, 68.046, 76.804, 77.659, 89.246, 77.024, 96.322, 75.904, 74.108, 93.645],
+        "load1": 18.25
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 4,
+        "rowsMs": 774.608,
+        "selectedMs": 1071.844,
+        "wheelMs": [92.622, 94.728, 88.907, 126.28, 117.77, 81.687, 95.076, 70.573, 72.095, 86.016, 79.723, 84.941],
+        "load1": 18.55
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 5,
+        "rowsMs": 811.07,
+        "selectedMs": 1092.357,
+        "wheelMs": [84.459, 112.555, 77.857, 102.114, 108.631, 114.257, 152.455, 77.613, 151.998, 85.685, 103.9, 121.497],
+        "load1": 17.46
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 5,
+        "rowsMs": 774.862,
+        "selectedMs": 1059.468,
+        "wheelMs": [93.771, 91.174, 79.776, 86.498, 93.242, 88.428, 74.733, 85.335, 93.964, 93.561, 111.651, 121.28],
+        "load1": 17.9
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 6,
+        "rowsMs": 665.948,
+        "selectedMs": 864.613,
+        "wheelMs": [68.869, 74.291, 74.626, 75.095, 75.253, 66.864, 74.802, 70.208, 71.212, 68.848, 69.481, 73.749],
+        "load1": 18.49
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 6,
+        "rowsMs": 574.93,
+        "selectedMs": 737.398,
+        "wheelMs": [66.588, 68.017, 67.991, 66.674, 62.704, 67.969, 67.202, 66.508, 60.684, 68.197, 69.625, 66.102],
+        "load1": 18.28
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 1,
+        "rowsMs": 2040.412,
+        "selectedMs": 2297.135,
+        "wheelMs": [85.183, 100.066, 86.234, 78.512, 79.445, 96.161, 105.461, 103.492, 79.475, 78.283, 108.128, 98.057],
+        "load1": 16.55
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 1,
+        "rowsMs": 2180.679,
+        "selectedMs": 2364.651,
+        "wheelMs": [69.292, 86.838, 85.097, 89.926, 69.708, 77.703, 85.365, 106.557, 78.823, 77.594, 66.893, 101.126],
+        "load1": 15.36
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 2,
+        "rowsMs": 1907.599,
+        "selectedMs": 2155.74,
+        "wheelMs": [58.88, 58.861, 68.221, 78.199, 63.493, 77.854, 67.06, 69.025, 82.212, 100.373, 131.709, 82.064],
+        "load1": 15.43
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 2,
+        "rowsMs": 2051.52,
+        "selectedMs": 2288.551,
+        "wheelMs": [60.013, 103.404, 102.962, 58.939, 85.031, 70.471, 87.736, 97.123, 95.123, 92.347, 76.324, 82.281],
+        "load1": 15.47
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 3,
+        "rowsMs": 2528.904,
+        "selectedMs": 2731.416,
+        "wheelMs": [79.502, 67.278, 64.666, 66.688, 73.36, 80.272, 106.392, 72.922, 69.036, 77.449, 67.098, 69.53],
+        "load1": 16.33
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 3,
+        "rowsMs": 1774.77,
+        "selectedMs": 1940.125,
+        "wheelMs": [69.034, 60.451, 51.771, 49.28, 58.178, 58.666, 52.375, 51.736, 59.641, 57.434, 53.411, 50.981],
+        "load1": 16.61
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 4,
+        "rowsMs": 1689.336,
+        "selectedMs": 1935.743,
+        "wheelMs": [57.75, 67.089, 70.042, 59.442, 69.144, 67.982, 68.811, 60.864, 82.85, 67.354, 64.196, 79.935],
+        "load1": 15.85
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 4,
+        "rowsMs": 1821.843,
+        "selectedMs": 2035.203,
+        "wheelMs": [90.43, 66.689, 66.86, 67.023, 74.575, 60.262, 68.58, 77.541, 65.833, 114.912, 76.317, 85.494],
+        "load1": 14.25
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 5,
+        "rowsMs": 2027.199,
+        "selectedMs": 2215.761,
+        "wheelMs": [78.386, 75.742, 84.74, 125.907, 93.737, 92.652, 79.8, 99.547, 140.554, 164.022, 90.134, 72.216],
+        "load1": 17.37
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 5,
+        "rowsMs": 1946.569,
+        "selectedMs": 2105.219,
+        "wheelMs": [65.853, 67.281, 66.05, 76.351, 77.96, 78.417, 79.036, 80.631, 66.544, 49.185, 50.676, 59.051],
+        "load1": 18.27
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 6,
+        "rowsMs": 1872.856,
+        "selectedMs": 2072.816,
+        "wheelMs": [77.505, 62.381, 61.968, 70.966, 66.269, 100.669, 60.427, 88.832, 76.063, 77.199, 63.571, 94.354],
+        "load1": 16.47
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 6,
+        "rowsMs": 2034.628,
+        "selectedMs": 2295.44,
+        "wheelMs": [81.097, 88.357, 95.532, 67.116, 67.207, 58.188, 84.045, 100.765, 68.275, 103.51, 84.407, 79.928],
+        "load1": 14.88
+      }
+    ],
+    "version": 1,
+    "wheelClicksPerTrial": 12
+  },
+  "after": {
+    "baselineBinarySha256": "41224c9d98e09740a14371e2d38d87703085e3700af7517ed29c4c76fb4a4193",
+    "baselineEngineSha256": "7e284a00667d6e192bdd825c67800261fd02c6562f273a9c9d94b6392fdf50a9",
+    "candidateBinarySha256": "21a17b33728d0316e7e0ee57fb2b08065d703a445782b6be1084c03ba7445588",
+    "candidateEngineSha256": "eb274843fe5f8a15f53d47471674ba89b336b744953d1e2cf50e5ac5e20153cc",
+    "display": "1440x900 at 24-bit; each client 1280x800",
+    "manager": "Openbox",
+    "oracleSha256": "046f4a736523bdb8af51bc5ff50ca9c81fd6b62577d63b282d54b0a0aca9ea5c",
+    "pollMs": 8,
+    "trials": [
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 1,
+        "rowsMs": 487.066,
+        "selectedMs": 660.671,
+        "wheelMs": [66.725, 65.845, 64.026, 57.94, 75.47, 66.508, 65.999, 57.647, 67.501, 75.84, 68.931, 63.87],
+        "load1": 12.0
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 1,
+        "rowsMs": 646.089,
+        "selectedMs": 893.229,
+        "wheelMs": [98.898, 83.193, 87.292, 87.3, 81.558, 69.659, 88.495, 79.205, 97.818, 72.61, 61.198, 77.167],
+        "load1": 13.26
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 2,
+        "rowsMs": 836.56,
+        "selectedMs": 1172.695,
+        "wheelMs": [100.007, 78.76, 67.308, 83.773, 125.9, 73.906, 125.707, 84.93, 85.255, 86.204, 82.126, 87.793],
+        "load1": 13.63
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 2,
+        "rowsMs": 764.827,
+        "selectedMs": 1070.643,
+        "wheelMs": [66.03, 67.726, 74.592, 74.23, 78.606, 99.881, 84.009, 96.717, 80.168, 75.149, 71.676, 67.71],
+        "load1": 13.34
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 3,
+        "rowsMs": 692.353,
+        "selectedMs": 925.441,
+        "wheelMs": [97.833, 106.825, 75.897, 129.733, 95.247, 105.483, 168.349, 138.771, 137.046, 117.944, 96.994, 151.613],
+        "load1": 12.67
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 3,
+        "rowsMs": 740.504,
+        "selectedMs": 946.265,
+        "wheelMs": [84.937, 84.655, 85.896, 95.245, 117.615, 77.911, 119.092, 93.512, 110.774, 73.631, 82.236, 75.436],
+        "load1": 13.64
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 4,
+        "rowsMs": 680.071,
+        "selectedMs": 998.887,
+        "wheelMs": [104.885, 101.868, 88.121, 100.913, 95.152, 63.264, 68.473, 68.279, 66.204, 59.815, 78.425, 67.849],
+        "load1": 17.15
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 4,
+        "rowsMs": 725.903,
+        "selectedMs": 996.985,
+        "wheelMs": [93.831, 104.824, 81.031, 105.999, 140.933, 119.004, 143.369, 122.091, 99.376, 120.613, 128.793, 118.54],
+        "load1": 16.54
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 5,
+        "rowsMs": 798.129,
+        "selectedMs": 1083.864,
+        "wheelMs": [87.808, 104.187, 94.041, 101.796, 123.787, 105.804, 116.196, 86.064, 91.185, 103.313, 116.908, 87.035],
+        "load1": 17.38
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 5,
+        "rowsMs": 769.727,
+        "selectedMs": 1052.829,
+        "wheelMs": [120.438, 121.343, 75.915, 78.205, 69.376, 104.972, 114.211, 76.757, 95.647, 84.623, 76.266, 79.13],
+        "load1": 18.33
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 6,
+        "rowsMs": 652.543,
+        "selectedMs": 839.114,
+        "wheelMs": [61.744, 78.672, 67.519, 77.088, 64.317, 59.74, 74.847, 59.894, 66.709, 67.164, 67.938, 67.129],
+        "load1": 19.05
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 6,
+        "rowsMs": 680.848,
+        "selectedMs": 866.623,
+        "wheelMs": [58.792, 62.07, 62.625, 84.947, 57.819, 66.687, 60.083, 42.317, 57.555, 41.972, 68.231, 59.847],
+        "load1": 19.19
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 1,
+        "rowsMs": 1608.135,
+        "selectedMs": 1761.038,
+        "wheelMs": [57.464, 58.949, 68.802, 58.0, 58.478, 69.849, 66.268, 57.868, 59.624, 67.422, 61.876, 67.722],
+        "load1": 16.86
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 1,
+        "rowsMs": 1810.67,
+        "selectedMs": 2042.809,
+        "wheelMs": [49.347, 69.023, 81.394, 74.896, 75.894, 95.944, 75.265, 74.754, 85.775, 70.043, 60.838, 76.569],
+        "load1": 14.97
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 2,
+        "rowsMs": 1887.637,
+        "selectedMs": 2093.974,
+        "wheelMs": [60.652, 66.658, 59.053, 59.925, 61.797, 57.583, 57.541, 67.899, 67.131, 66.902, 58.603, 61.555],
+        "load1": 14.47
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 2,
+        "rowsMs": 1604.3,
+        "selectedMs": 1787.568,
+        "wheelMs": [58.801, 54.494, 65.766, 52.919, 70.106, 57.824, 49.335, 61.4, 60.8, 49.42, 50.665, 49.883],
+        "load1": 13.01
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 3,
+        "rowsMs": 1392.161,
+        "selectedMs": 1580.106,
+        "wheelMs": [42.228, 49.415, 50.132, 69.194, 96.497, 57.608, 66.549, 50.643, 58.317, 65.824, 59.84, 53.206],
+        "load1": 12.43
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 3,
+        "rowsMs": 1588.944,
+        "selectedMs": 1795.396,
+        "wheelMs": [66.254, 59.006, 59.784, 74.133, 69.648, 66.937, 59.549, 59.657, 68.249, 68.616, 65.783, 68.83],
+        "load1": 12.23
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 4,
+        "rowsMs": 1874.387,
+        "selectedMs": 2098.895,
+        "wheelMs": [78.373, 59.921, 75.063, 67.244, 68.566, 58.812, 74.37, 69.601, 67.05, 67.422, 68.11, 66.14],
+        "load1": 11.29
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 4,
+        "rowsMs": 2042.296,
+        "selectedMs": 2283.955,
+        "wheelMs": [71.056, 74.39, 81.537, 82.587, 75.159, 58.425, 68.002, 66.531, 66.562, 80.055, 85.188, 91.797],
+        "load1": 10.25
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 5,
+        "rowsMs": 2286.401,
+        "selectedMs": 2576.596,
+        "wheelMs": [85.536, 88.464, 80.799, 90.795, 94.048, 101.562, 117.831, 72.819, 66.182, 94.923, 105.391, 94.591],
+        "load1": 10.25
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 5,
+        "rowsMs": 1941.764,
+        "selectedMs": 2138.787,
+        "wheelMs": [77.012, 83.115, 67.605, 77.053, 74.867, 88.029, 66.693, 71.437, 68.635, 65.844, 85.172, 75.132],
+        "load1": 10.3
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 6,
+        "rowsMs": 1804.155,
+        "selectedMs": 2015.349,
+        "wheelMs": [57.418, 57.927, 73.913, 67.823, 81.718, 57.881, 52.684, 43.886, 49.513, 58.624, 49.1, 58.674],
+        "load1": 9.49
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 6,
+        "rowsMs": 1846.476,
+        "selectedMs": 2077.9,
+        "wheelMs": [57.274, 65.733, 66.803, 59.882, 81.109, 59.246, 76.88, 66.936, 66.965, 59.557, 65.696, 76.681],
+        "load1": 9.53
+      }
+    ],
+    "version": 1,
+    "wheelClicksPerTrial": 12
+  },
+  "tail": {
+    "baselineBinarySha256": "41224c9d98e09740a14371e2d38d87703085e3700af7517ed29c4c76fb4a4193",
+    "baselineEngineSha256": "7e284a00667d6e192bdd825c67800261fd02c6562f273a9c9d94b6392fdf50a9",
+    "candidateBinarySha256": "21a17b33728d0316e7e0ee57fb2b08065d703a445782b6be1084c03ba7445588",
+    "candidateEngineSha256": "eb274843fe5f8a15f53d47471674ba89b336b744953d1e2cf50e5ac5e20153cc",
+    "display": "1440x900 at 24-bit; each client 1280x800",
+    "manager": "Openbox",
+    "oracleSha256": "046f4a736523bdb8af51bc5ff50ca9c81fd6b62577d63b282d54b0a0aca9ea5c",
+    "pollMs": 8,
+    "trials": [
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 1,
+        "rowsMs": 8429.271,
+        "selectedMs": 8730.716,
+        "tailSelection": {
+          "selectionMs": [337.45, 412.043, 492.276, 417.29, 397.875, 462.698, 609.001, 650.539, 419.0, 433.096, 413.725, 346.369]
+        },
+        "load1": 17.02
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 1,
+        "rowsMs": 11417.767,
+        "selectedMs": 11860.197,
+        "tailSelection": {
+          "selectionMs": [370.61, 295.664, 305.093, 278.628, 314.965, 269.103, 321.797, 289.965, 262.186, 337.842, 307.815, 300.448]
+        },
+        "load1": 24.88
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 2,
+        "rowsMs": 2592.624,
+        "selectedMs": 2955.67,
+        "tailSelection": {
+          "selectionMs": [284.904, 298.051, 280.675, 233.349, 314.704, 276.306, 230.865, 235.518, 220.842, 226.764, 246.268, 244.948]
+        },
+        "load1": 27.87
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 2,
+        "rowsMs": 2390.173,
+        "selectedMs": 2625.581,
+        "tailSelection": {
+          "selectionMs": [288.542, 287.118, 374.071, 267.297, 351.904, 320.726, 248.539, 276.941, 328.842, 310.612, 298.835, 298.347]
+        },
+        "load1": 27.54
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 3,
+        "rowsMs": 2493.046,
+        "selectedMs": 2809.317,
+        "tailSelection": {
+          "selectionMs": [356.773, 292.271, 305.355, 273.292, 301.613, 320.369, 472.38, 337.736, 277.74, 251.47, 274.159, 239.316]
+        },
+        "load1": 26.31
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 3,
+        "rowsMs": 2835.312,
+        "selectedMs": 3089.664,
+        "tailSelection": {
+          "selectionMs": [218.007, 266.114, 203.976, 214.29, 236.189, 281.16, 229.712, 186.304, 223.109, 225.227, 252.029, 221.188]
+        },
+        "load1": 23.05
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 4,
+        "rowsMs": 2273.667,
+        "selectedMs": 2534.229,
+        "tailSelection": {
+          "selectionMs": [182.049, 191.125, 259.809, 231.006, 203.413, 177.096, 181.734, 192.825, 159.333, 169.476, 176.872, 156.477]
+        },
+        "load1": 21.67
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 4,
+        "rowsMs": 1879.236,
+        "selectedMs": 2068.296,
+        "tailSelection": {
+          "selectionMs": [235.305, 233.243, 216.502, 203.401, 227.49, 244.269, 220.517, 265.866, 230.87, 222.505, 209.551, 220.726]
+        },
+        "load1": 20.58
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 5,
+        "rowsMs": 2097.094,
+        "selectedMs": 2391.965,
+        "tailSelection": {
+          "selectionMs": [284.183, 287.422, 242.542, 221.347, 270.436, 257.275, 272.474, 303.083, 309.052, 260.267, 262.102, 285.061]
+        },
+        "load1": 18.57
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 5,
+        "rowsMs": 2642.812,
+        "selectedMs": 2938.792,
+        "tailSelection": {
+          "selectionMs": [261.155, 259.203, 260.724, 205.17, 271.684, 247.34, 236.069, 237.69, 218.434, 207.746, 309.078, 247.676]
+        },
+        "load1": 18.68
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 6,
+        "rowsMs": 2477.038,
+        "selectedMs": 2795.132,
+        "tailSelection": {
+          "selectionMs": [263.74, 289.637, 290.886, 253.226, 313.456, 276.936, 297.809, 221.792, 277.88, 280.862, 387.075, 246.77]
+        },
+        "load1": 19.19
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 6,
+        "rowsMs": 2904.261,
+        "selectedMs": 3234.911,
+        "tailSelection": {
+          "selectionMs": [332.344, 331.606, 317.924, 372.146, 280.469, 269.667, 256.037, 250.427, 295.952, 246.306, 342.327, 456.858]
+        },
+        "load1": 18.51
+      }
+    ],
+    "version": 1,
+    "tailSelectionsPerTrial": 12
+  },
+  "builds": {
+    "baseline": "d29ca9a1",
+    "before": "ed876059",
+    "after": "b04ea613",
+    "finalWindow": "0910e2ea",
+    "mergedBeforeReview": "904a12a5",
+    "historicalRepeat": "b04ea613",
+    "reviewBuild": "Review changes including the pulse, Worker routing and notice stack"
+  },
+  "profiling": {
+    "entries": 100000,
+    "inputs": 36,
+    "workload": "Up and Down alternated on the final two files",
+    "sampler": "gperftools UI-thread samples at 500 Hz",
+    "profiles": {
+      "baseline": {
+        "sampleIntervalMicroseconds": 2000,
+        "totalSamples": 5338,
+        "categories": {
+          "desktopMain": 3358,
+          "info": 1351,
+          "fileInfo": 1351,
+          "infoPathEquality": 1280,
+          "selection": 8
+        }
+      },
+      "candidate": {
+        "sampleIntervalMicroseconds": 2000,
+        "totalSamples": 5370,
+        "categories": {
+          "desktopMain": 2509,
+          "selection": 14,
+          "info": 22,
+          "fileInfo": 22,
+          "pathComparison": 2
+        }
+      }
+    }
+  },
+  "finalWindow": {
+    "firstAttempt": {
+      "baselineBinarySha256": "41224c9d98e09740a14371e2d38d87703085e3700af7517ed29c4c76fb4a4193",
+      "baselineEngineSha256": "7e284a00667d6e192bdd825c67800261fd02c6562f273a9c9d94b6392fdf50a9",
+      "candidateBinarySha256": "8577aa5cea12b59400241194989231cefb8bf4e504b816ca9013de6ccef0eb7f",
+      "candidateEngineSha256": "eb274843fe5f8a15f53d47471674ba89b336b744953d1e2cf50e5ac5e20153cc",
+      "display": "1440x900 at 24-bit; each client 1280x800",
+      "manager": "Openbox",
+      "oracleSha256": "046f4a736523bdb8af51bc5ff50ca9c81fd6b62577d63b282d54b0a0aca9ea5c",
+      "pollMs": 8,
+      "trials": [
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 1,
+          "rowsMs": 509.29,
+          "selectedMs": 720.503,
+          "wheelMs": [80.729, 61.636, 49.249, 59.24, 60.515, 67.573, 58.007, 49.451, 50.17, 52.302, 51.217, 49.304],
+          "load1": 6.53
+        },
+        {
+          "app": "rust",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 1,
+          "rowsMs": 690.639,
+          "selectedMs": 873.755,
+          "wheelMs": [57.529, 61.101, 65.876, 66.952, 74.809, 62.638, 58.098, 50.18, 57.91, 66.199, 77.77, 61.238],
+          "load1": 7.43
+        },
+        {
+          "app": "rust",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 2,
+          "rowsMs": 587.848,
+          "selectedMs": 822.382,
+          "wheelMs": [49.349, 58.743, 67.263, 52.132, 49.422, 59.98, 49.626, 66.435, 49.411, 51.008, 51.698, 49.261],
+          "load1": 7.07
+        },
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 2,
+          "rowsMs": 568.128,
+          "selectedMs": 776.554,
+          "wheelMs": [59.273, 49.367, 42.461, 57.872, 49.266, 50.148, 57.762, 50.161, 51.57, 66.063, 66.868, 60.022],
+          "load1": 6.91
+        },
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 3,
+          "rowsMs": 638.488,
+          "selectedMs": 886.923,
+          "wheelMs": [74.976, 67.885, 63.761, 66.649, 81.367, 85.117, 80.736, 58.82, 59.01, 59.56, 58.793, 69.376],
+          "load1": 6.6
+        },
+        {
+          "app": "rust",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 3,
+          "rowsMs": 674.194,
+          "selectedMs": 822.747,
+          "wheelMs": [58.289, 67.686, 60.295, 77.849, 58.378, 77.77, 61.585, 68.583, 59.211, 58.316, 70.899, 57.628],
+          "load1": 6.82
+        },
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 100000,
+          "pair": 1,
+          "rowsMs": 1770.491,
+          "selectedMs": 2004.042,
+          "wheelMs": [66.279, 60.36, 68.477, 74.104, 58.329, 67.262, 66.074, 60.826, 66.828, 57.693, 59.289, 57.975],
+          "load1": 7.31
+        },
+        {
+          "app": "rust",
+          "entries": 100000,
+          "error": "Timeout at visible file rows",
+          "pair": 1,
+          "load1": 9.06
+        },
+        {
+          "app": "rust",
+          "endKeyReachedLast": true,
+          "entries": 100000,
+          "pair": 2,
+          "rowsMs": 2009.335,
+          "selectedMs": 2185.801,
+          "wheelMs": [72.984, 89.068, 128.75, 101.126, 115.207, 126.12, 78.728, 94.169, 91.376, 93.065, 101.813, 134.287],
+          "load1": 19.81
+        },
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 100000,
+          "pair": 2,
+          "rowsMs": 2941.118,
+          "selectedMs": 3192.404,
+          "wheelMs": [119.353, 131.006, 199.647, 100.835, 97.396, 175.546, 87.726, 137.532, 133.428, 75.268, 87.764, 121.954],
+          "load1": 19.07
+        },
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 100000,
+          "pair": 3,
+          "rowsMs": 2544.377,
+          "selectedMs": 2785.779,
+          "wheelMs": [94.996, 104.102, 80.279, 78.207, 102.875, 79.788, 96.158, 103.104, 96.393, 79.548, 79.42, 95.433],
+          "load1": 18.89
+        }
+      ],
+      "version": 1,
+      "wheelClicksPerTrial": 12
+    },
+    "firstAttemptExitCode": 143,
+    "repeat": {
+      "baselineBinarySha256": "41224c9d98e09740a14371e2d38d87703085e3700af7517ed29c4c76fb4a4193",
+      "baselineEngineSha256": "7e284a00667d6e192bdd825c67800261fd02c6562f273a9c9d94b6392fdf50a9",
+      "candidateBinarySha256": "8577aa5cea12b59400241194989231cefb8bf4e504b816ca9013de6ccef0eb7f",
+      "candidateEngineSha256": "eb274843fe5f8a15f53d47471674ba89b336b744953d1e2cf50e5ac5e20153cc",
+      "display": "1440x900 at 24-bit; each client 1280x800",
+      "manager": "Openbox",
+      "oracleSha256": "046f4a736523bdb8af51bc5ff50ca9c81fd6b62577d63b282d54b0a0aca9ea5c",
+      "pollMs": 8,
+      "trials": [
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 1,
+          "rowsMs": 560.911,
+          "selectedMs": 758.992,
+          "wheelMs": [59.235, 74.434, 60.136, 67.563, 81.834, 75.462, 67.803, 78.175, 78.622, 74.648, 76.063, 76.91],
+          "load1": 13.42
+        },
+        {
+          "app": "rust",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 1,
+          "rowsMs": 724.73,
+          "selectedMs": 875.825,
+          "wheelMs": [58.938, 57.735, 57.978, 67.34, 67.186, 66.191, 67.111, 66.29, 67.114, 59.246, 76.012, 66.994],
+          "load1": 13.49
+        },
+        {
+          "app": "rust",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 2,
+          "rowsMs": 558.959,
+          "selectedMs": 758.732,
+          "wheelMs": [68.191, 76.906, 67.246, 71.518, 67.259, 57.698, 67.932, 67.942, 82.458, 66.153, 57.665, 66.439],
+          "load1": 12.89
+        },
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 2,
+          "rowsMs": 790.182,
+          "selectedMs": 1091.734,
+          "wheelMs": [75.425, 75.242, 68.08, 67.523, 59.876, 67.27, 67.983, 64.291, 87.692, 67.969, 57.975, 65.915],
+          "load1": 11.98
+        },
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 3,
+          "rowsMs": 583.513,
+          "selectedMs": 796.423,
+          "wheelMs": [57.73, 60.004, 58.716, 59.256, 50.461, 60.16, 65.841, 59.247, 90.499, 121.114, 106.437, 86.033],
+          "load1": 11.05
+        },
+        {
+          "app": "rust",
+          "endKeyReachedLast": true,
+          "entries": 10000,
+          "pair": 3,
+          "rowsMs": 708.235,
+          "selectedMs": 892.466,
+          "wheelMs": [95.123, 84.553, 101.68, 91.302, 67.98, 65.752, 57.633, 69.298, 73.414, 57.57, 76.772, 57.491],
+          "load1": 10.49
+        },
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 100000,
+          "pair": 1,
+          "rowsMs": 1578.714,
+          "selectedMs": 1857.685,
+          "wheelMs": [75.351, 58.078, 69.545, 51.291, 57.413, 50.537, 51.871, 49.95, 57.529, 49.111, 50.828, 58.755],
+          "load1": 10.2
+        },
+        {
+          "app": "rust",
+          "endKeyReachedLast": true,
+          "entries": 100000,
+          "pair": 1,
+          "rowsMs": 1640.416,
+          "selectedMs": 1841.318,
+          "wheelMs": [71.542, 61.058, 76.124, 117.526, 91.653, 82.823, 80.09, 74.585, 62.894, 100.812, 92.572, 83.026],
+          "load1": 9.62
+        },
+        {
+          "app": "rust",
+          "endKeyReachedLast": true,
+          "entries": 100000,
+          "pair": 2,
+          "rowsMs": 2408.964,
+          "selectedMs": 2663.537,
+          "wheelMs": [71.772, 93.729, 71.819, 68.879, 77.751, 85.942, 65.242, 80.225, 68.432, 76.37, 96.83, 103.786],
+          "load1": 9.39
+        },
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 100000,
+          "pair": 2,
+          "rowsMs": 2449.825,
+          "selectedMs": 2736.654,
+          "wheelMs": [85.516, 88.668, 105.315, 89.101, 86.706, 125.711, 103.473, 122.931, 82.39, 97.267, 87.429, 123.468],
+          "load1": 10.86
+        },
+        {
+          "app": "baseline",
+          "endKeyReachedLast": true,
+          "entries": 100000,
+          "pair": 3,
+          "rowsMs": 2161.097,
+          "selectedMs": 2379.212,
+          "wheelMs": [79.391, 97.735, 92.178, 113.901, 75.367, 92.297, 75.192, 79.048, 76.248, 105.321, 67.668, 67.483],
+          "load1": 12.74
+        },
+        {
+          "app": "rust",
+          "endKeyReachedLast": true,
+          "entries": 100000,
+          "pair": 3,
+          "rowsMs": 1871.806,
+          "selectedMs": 2044.9,
+          "wheelMs": [66.831, 61.32, 66.605, 69.21, 63.731, 64.307, 71.004, 68.217, 69.431, 74.455, 96.577, 85.899],
+          "load1": 15.39
+        }
+      ],
+      "version": 1,
+      "wheelClicksPerTrial": 12
+    }
+  },
+  "mergedBeforeReview": {
+    "baselineBinarySha256": "41224c9d98e09740a14371e2d38d87703085e3700af7517ed29c4c76fb4a4193",
+    "baselineEngineSha256": "7e284a00667d6e192bdd825c67800261fd02c6562f273a9c9d94b6392fdf50a9",
+    "candidateBinarySha256": "c5d197c1cb02d0b316f9fd8b99d5816562b062976f3a99e71eff3dccfab916fd",
+    "candidateEngineSha256": "e2e738e442443ee77a98ee469baa1ad9a94c3e40f49867c77fe9071b448c4349",
+    "display": "1440x900 at 24-bit; each client 1280x800",
+    "manager": "Openbox",
+    "oracleSha256": "046f4a736523bdb8af51bc5ff50ca9c81fd6b62577d63b282d54b0a0aca9ea5c",
+    "pollMs": 8,
+    "trials": [
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 1,
+        "rowsMs": 939.885,
+        "selectedMs": 1214.486,
+        "wheelMs": [98.623, 95.962, 85.023, 115.545, 100.51, 94.51, 94.355, 100.379, 109.935, 113.966, 109.792, 121.569],
+        "load1": 22.73
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 1,
+        "rowsMs": 1111.001,
+        "selectedMs": 1356.916,
+        "wheelMs": [108.851, 150.218, 110.197, 149.44, 90.672, 171.104, 129.587, 93.256, 179.275, 174.137, 119.035, 125.78],
+        "load1": 21.41
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 2,
+        "rowsMs": 1219.314,
+        "selectedMs": 1473.402,
+        "wheelMs": [100.042, 112.014, 114.615, 131.314, 107.052, 120.939, 82.858, 85.398, 110.026, 77.665, 103.2, 135.769],
+        "load1": 22.92
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 2,
+        "rowsMs": 977.033,
+        "selectedMs": 1358.909,
+        "wheelMs": [131.896, 121.004, 112.179, 121.134, 130.217, 127.094, 152.13, 132.907, 107.392, 123.67, 157.025, 154.148],
+        "load1": 21.55
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 3,
+        "rowsMs": 814.165,
+        "selectedMs": 1156.075,
+        "wheelMs": [111.034, 123.631, 76.492, 120.822, 123.822, 99.748, 198.103, 117.385, 118.561, 93.063, 159.732, 91.013],
+        "load1": 23.74
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 3,
+        "rowsMs": 741.237,
+        "selectedMs": 1041.864,
+        "wheelMs": [95.305, 69.446, 75.099, 93.101, 85.222, 110.751, 92.347, 108.78, 78.285, 77.447, 99.936, 86.468],
+        "load1": 24.97
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 4,
+        "rowsMs": 931.105,
+        "selectedMs": 1277.444,
+        "wheelMs": [121.294, 85.753, 122.744, 116.754, 132.385, 94.829, 174.483, 106.068, 170.685, 110.204, 166.777, 131.549],
+        "load1": 23.95
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 4,
+        "rowsMs": 844.748,
+        "selectedMs": 1091.333,
+        "wheelMs": [116.365, 104.258, 78.191, 98.446, 105.841, 90.114, 121.14, 100.115, 65.855, 79.745, 107.356, 94.453],
+        "load1": 23.95
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 5,
+        "rowsMs": 801.949,
+        "selectedMs": 1056.254,
+        "wheelMs": [66.335, 82.889, 77.091, 95.547, 68.044, 106.862, 92.885, 102.534, 67.932, 100.846, 69.954, 84.89],
+        "load1": 23.04
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 5,
+        "rowsMs": 900.745,
+        "selectedMs": 1091.316,
+        "wheelMs": [105.59, 86.622, 98.495, 124.662, 103.643, 121.122, 199.557, 68.592, 148.534, 92.373, 77.882, 93.114],
+        "load1": 22.15
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 6,
+        "rowsMs": 636.384,
+        "selectedMs": 906.736,
+        "wheelMs": [90.598, 108.739, 114.58, 104.039, 92.911, 66.478, 80.664, 80.996, 78.322, 79.179, 67.0, 65.998],
+        "load1": 24.06
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 10000,
+        "pair": 6,
+        "rowsMs": 741.772,
+        "selectedMs": 932.188,
+        "wheelMs": [67.808, 80.303, 84.186, 73.353, 79.791, 68.824, 57.937, 100.035, 95.746, 89.062, 97.008, 79.89],
+        "load1": 22.7
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 1,
+        "rowsMs": 2118.456,
+        "selectedMs": 2345.676,
+        "wheelMs": [84.196, 88.7, 66.019, 75.29, 81.14, 67.997, 101.625, 81.935, 78.77, 71.877, 77.405, 67.407],
+        "load1": 23.16
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 1,
+        "rowsMs": 2195.212,
+        "selectedMs": 2492.726,
+        "wheelMs": [76.683, 85.656, 76.977, 86.539, 78.665, 91.419, 79.672, 110.801, 88.833, 93.258, 107.001, 121.233],
+        "load1": 21.47
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 2,
+        "rowsMs": 2823.916,
+        "selectedMs": 3006.054,
+        "wheelMs": [90.538, 120.078, 98.884, 94.827, 86.977, 96.504, 103.224, 108.551, 102.395, 127.34, 116.178, 92.951],
+        "load1": 19.82
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 2,
+        "rowsMs": 2759.377,
+        "selectedMs": 3066.173,
+        "wheelMs": [92.663, 97.079, 134.386, 100.305, 91.191, 111.589, 139.381, 88.248, 123.82, 70.173, 96.598, 71.2],
+        "load1": 17.94
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 3,
+        "rowsMs": 2648.08,
+        "selectedMs": 2973.69,
+        "wheelMs": [127.122, 79.575, 76.53, 70.85, 73.738, 132.836, 97.592, 88.285, 73.612, 74.419, 70.1, 71.779],
+        "load1": 20.81
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 3,
+        "rowsMs": 2684.233,
+        "selectedMs": 2984.557,
+        "wheelMs": [105.697, 108.909, 81.394, 76.052, 73.864, 67.771, 60.14, 75.441, 67.349, 66.383, 84.651, 85.917],
+        "load1": 21.58
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 4,
+        "rowsMs": 2261.007,
+        "selectedMs": 2444.101,
+        "wheelMs": [78.774, 75.019, 86.569, 93.147, 108.341, 98.866, 107.64, 101.754, 89.242, 83.299, 84.08, 74.906],
+        "load1": 21.67
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 4,
+        "rowsMs": 2536.298,
+        "selectedMs": 2754.738,
+        "wheelMs": [122.451, 97.036, 103.162, 126.161, 159.758, 117.903, 130.366, 95.638, 157.541, 89.001, 136.807, 83.571],
+        "load1": 22.83
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 5,
+        "rowsMs": 2407.687,
+        "selectedMs": 2634.444,
+        "wheelMs": [96.383, 95.15, 103.39, 103.598, 166.626, 133.018, 151.546, 158.697, 169.691, 100.411, 101.995, 105.687],
+        "load1": 21.11
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 5,
+        "rowsMs": 3034.402,
+        "selectedMs": 3300.167,
+        "wheelMs": [79.427, 94.637, 116.083, 109.973, 158.461, 115.496, 120.29, 103.844, 130.703, 102.151, 95.121, 128.301],
+        "load1": 21.0
+      },
+      {
+        "app": "rust",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 6,
+        "rowsMs": 2983.91,
+        "selectedMs": 3246.112,
+        "wheelMs": [97.47, 159.41, 150.672, 103.489, 85.547, 98.358, 80.241, 111.739, 107.908, 103.603, 123.033, 109.314],
+        "load1": 23.7
+      },
+      {
+        "app": "baseline",
+        "endKeyReachedLast": true,
+        "entries": 100000,
+        "pair": 6,
+        "rowsMs": 2600.632,
+        "selectedMs": 2863.474,
+        "wheelMs": [109.749, 169.361, 103.536, 169.596, 99.032, 115.939, 102.672, 95.53, 111.097, 129.151, 98.724, 111.631],
+        "load1": 23.28
+      }
+    ],
+    "version": 1,
+    "wheelClicksPerTrial": 12
+  },
+  "historicalRepeat": {
+    "baselineBinarySha256": "41224c9d98e09740a14371e2d38d87703085e3700af7517ed29c4c76fb4a4193",
+    "baselineEngineSha256": "7e284a00667d6e192bdd825c67800261fd02c6562f273a9c9d94b6392fdf50a9",
+    "candidateBinarySha256": "21a17b33728d0316e7e0ee57fb2b08065d703a445782b6be1084c03ba7445588",
+    "candidateEngineSha256": "eb274843fe5f8a15f53d47471674ba89b336b744953d1e2cf50e5ac5e20153cc",
+    "display": "1440x900 at 24-bit; each client 1280x800",
+    "manager": "Openbox",
+    "oracleSha256": "046f4a736523bdb8af51bc5ff50ca9c81fd6b62577d63b282d54b0a0aca9ea5c",
+    "pollMs": 8,
+    "trials": [
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 1,
+        "load1": 8.09,
+        "rowsMs": 699.229,
+        "selectedMs": 878.92,
+        "wheelMs": [66.241, 57.475, 52.577, 50.77, 66.361, 49.447, 60.163, 73.244, 82.859, 84.112, 62.534, 79.027],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 1,
+        "load1": 7.93,
+        "rowsMs": 782.884,
+        "selectedMs": 993.49,
+        "wheelMs": [100.64, 74.579, 89.861, 85.64, 95.962, 90.835, 78.685, 79.62, 82.556, 67.016, 66.602, 68.644],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 2,
+        "load1": 8.95,
+        "rowsMs": 631.98,
+        "selectedMs": 824.657,
+        "wheelMs": [94.76, 68.304, 68.046, 68.099, 60.613, 59.833, 60.301, 69.526, 85.59, 75.435, 61.137, 77.222],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 2,
+        "load1": 9.1,
+        "rowsMs": 678.048,
+        "selectedMs": 865.972,
+        "wheelMs": [87.164, 71.327, 86.615, 66.27, 77.647, 81.428, 79.569, 90.784, 77.711, 87.208, 79.086, 57.575],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 3,
+        "load1": 8.78,
+        "rowsMs": 596.575,
+        "selectedMs": 780.025,
+        "wheelMs": [49.524, 57.566, 68.408, 77.767, 69.281, 59.853, 57.792, 77.996, 58.356, 77.392, 49.45, 57.83],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 3,
+        "load1": 8.34,
+        "rowsMs": 598.043,
+        "selectedMs": 769.159,
+        "wheelMs": [52.74, 78.019, 65.383, 60.906, 70.272, 69.565, 82.347, 57.789, 74.964, 68.722, 49.267, 57.521],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 4,
+        "load1": 8.71,
+        "rowsMs": 537.083,
+        "selectedMs": 732.054,
+        "wheelMs": [62.541, 67.385, 60.485, 41.349, 57.665, 57.844, 71.005, 62.655, 81.106, 58.3, 59.665, 61.296],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 4,
+        "load1": 8.25,
+        "rowsMs": 586.214,
+        "selectedMs": 790.842,
+        "wheelMs": [83.739, 76.383, 57.539, 81.435, 59.594, 79.191, 66.605, 64.523, 67.37, 57.702, 58.522, 68.38],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 5,
+        "load1": 8.06,
+        "rowsMs": 627.631,
+        "selectedMs": 772.962,
+        "wheelMs": [60.186, 59.169, 54.909, 69.048, 57.479, 50.958, 58.336, 59.247, 58.465, 57.657, 58.958, 58.912],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 5,
+        "load1": 7.73,
+        "rowsMs": 535.545,
+        "selectedMs": 686.875,
+        "wheelMs": [51.224, 49.494, 49.271, 49.985, 51.409, 58.354, 51.06, 49.529, 53.161, 57.893, 72.757, 58.959],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 6,
+        "load1": 7.08,
+        "rowsMs": 497.055,
+        "selectedMs": 688.48,
+        "wheelMs": [49.96, 51.266, 51.564, 49.545, 53.701, 50.842, 52.636, 53.031, 50.497, 49.203, 50.33, 58.442],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 6,
+        "load1": 7.88,
+        "rowsMs": 595.902,
+        "selectedMs": 735.608,
+        "wheelMs": [60.764, 53.245, 66.963, 49.406, 59.96, 57.92, 61.531, 85.181, 62.056, 69.555, 57.571, 67.852],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 1,
+        "load1": 7.44,
+        "rowsMs": 1818.226,
+        "selectedMs": 1991.431,
+        "wheelMs": [60.434, 68.044, 97.032, 74.76, 92.784, 60.06, 83.309, 67.137, 94.979, 90.216, 78.215, 58.944],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 1,
+        "load1": 7.84,
+        "rowsMs": 1702.281,
+        "selectedMs": 1916.788,
+        "wheelMs": [72.064, 61.715, 59.606, 49.881, 60.292, 57.364, 70.741, 63.446, 65.892, 67.492, 61.955, 60.693],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 2,
+        "load1": 8.06,
+        "rowsMs": 1910.006,
+        "selectedMs": 2144.991,
+        "wheelMs": [51.591, 55.504, 59.585, 49.862, 51.546, 50.567, 65.698, 57.84, 41.908, 50.224, 58.106, 93.614],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 2,
+        "load1": 7.9,
+        "rowsMs": 2062.516,
+        "selectedMs": 2336.028,
+        "wheelMs": [51.415, 49.48, 59.451, 58.958, 49.264, 49.475, 62.291, 59.39, 50.18, 70.078, 71.317, 80.261],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 3,
+        "load1": 8.58,
+        "rowsMs": 1851.63,
+        "selectedMs": 2038.142,
+        "wheelMs": [65.829, 69.336, 51.142, 65.657, 57.747, 77.587, 75.323, 73.516, 58.33, 65.912, 58.258, 49.673],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 3,
+        "load1": 8.45,
+        "rowsMs": 1871.752,
+        "selectedMs": 2061.326,
+        "wheelMs": [66.573, 69.894, 59.218, 68.138, 79.113, 75.484, 59.228, 58.816, 49.351, 59.542, 41.395, 51.359],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 4,
+        "load1": 9.53,
+        "rowsMs": 1893.891,
+        "selectedMs": 2127.049,
+        "wheelMs": [67.246, 66.539, 71.787, 66.079, 76.7, 67.654, 59.632, 67.827, 68.349, 60.577, 74.714, 58.567],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 4,
+        "load1": 8.9,
+        "rowsMs": 1711.513,
+        "selectedMs": 1928.003,
+        "wheelMs": [50.429, 49.483, 50.295, 60.352, 50.1, 51.409, 67.073, 50.405, 49.948, 50.033, 53.307, 52.84],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 5,
+        "load1": 8.22,
+        "rowsMs": 1842.424,
+        "selectedMs": 2030.834,
+        "wheelMs": [77.432, 76.321, 62.003, 57.954, 51.121, 57.421, 59.143, 67.353, 67.43, 66.056, 49.446, 60.953],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 5,
+        "load1": 9.16,
+        "rowsMs": 2018.168,
+        "selectedMs": 2157.962,
+        "wheelMs": [60.416, 52.305, 49.851, 57.607, 70.751, 61.427, 59.083, 84.666, 67.126, 60.447, 67.788, 65.971],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 6,
+        "load1": 8.45,
+        "rowsMs": 1774.475,
+        "selectedMs": 2053.588,
+        "wheelMs": [58.291, 83.898, 67.744, 66.129, 60.623, 66.643, 86.295, 66.253, 67.42, 87.228, 79.047, 74.314],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 6,
+        "load1": 7.99,
+        "rowsMs": 1807.446,
+        "selectedMs": 1958.798,
+        "wheelMs": [70.76, 66.629, 91.355, 100.016, 90.379, 58.219, 67.064, 58.029, 60.769, 66.787, 58.295, 51.314],
+        "endKeyReachedLast": true
+      }
+    ],
+    "version": 1,
+    "wheelClicksPerTrial": 12
+  },
+  "headSelectionProfile": {
+    "entries": 10000,
+    "inputsPerLaunch": 36,
+    "sampleIntervalMicroseconds": 2000,
+    "workload": "Alternating Up and Down between the first two files after the visible names were verified. Selection time ends at the rendered Info filename.",
+    "buildSha256": {
+      "baseline": "41224c9d98e09740a14371e2d38d87703085e3700af7517ed29c4c76fb4a4193",
+      "historical": "21a17b33728d0316e7e0ee57fb2b08065d703a445782b6be1084c03ba7445588",
+      "final": "2f53692783a3acf3ae01f782451a95e37d65efe7ffd10eb081a574f550a0b78d"
+    },
+    "profiles": [
+      {
+        "launch": "baseline",
+        "selectionMs": [60.256, 83.652, 59.92, 75.45, 49.827, 51.529, 51.894, 58.265, 74.134, 66.747, 49.713, 51.463, 75.174, 60.893, 68.25, 83.291, 99.645, 102.671, 148.125, 105.185, 67.401, 52.834, 59.442, 49.535, 94.206, 128.607, 131.081, 117.716, 49.951, 157.875, 117.396, 103.362, 86.723, 120.49, 106.631, 154.354],
+        "totalSamples": 5045,
+        "gpuiWindowDraw": 3309,
+        "categories": {
+          "desktopMain": 2852,
+          "info": 30,
+          "fileInfo": 30,
+          "selection": 16,
+          "infoPathEquality": 4
+        }
+      },
+      {
+        "launch": "historical",
+        "selectionMs": [156.188, 257.829, 137.384, 260.197, 262.002, 384.375, 276.081, 273.854, 350.982, 350.442, 232.213, 353.003, 338.541, 384.361, 374.889, 257.53, 343.5, 258.037, 306.23, 332.839, 284.353, 318.496, 305.636, 247.269, 292.907, 289.208, 255.723, 223.68, 239.032, 233.494, 227.881, 187.779, 209.193, 164.413, 181.234, 245.38],
+        "totalSamples": 10288,
+        "gpuiWindowDraw": 6506,
+        "categories": {
+          "desktopMain": 5131,
+          "info": 54,
+          "fileInfo": 54,
+          "selection": 24,
+          "pathComparison": 2
+        }
+      },
+      {
+        "launch": "final",
+        "selectionMs": [94.328, 258.539, 188.894, 150.088, 113.008, 83.037, 128.201, 253.496, 126.09, 58.375, 70.961, 101.318, 102.185, 75.53, 74.781, 66.021, 103.637, 60.793, 76.558, 49.757, 95.158, 63.181, 91.971, 66.203, 68.256, 95.721, 132.234, 108.548, 91.936, 133.539, 122.085, 118.483, 126.09, 115.97, 85.991, 112.384],
+        "totalSamples": 6076,
+        "gpuiWindowDraw": 3869,
+        "categories": {
+          "desktopMain": 3313,
+          "selection": 14,
+          "info": 35,
+          "fileInfo": 35
+        }
+      },
+      {
+        "launch": "historical-2",
+        "selectionMs": [61.589, 102.511, 67.501, 84.57, 180.035, 78.04, 82.945, 74.638, 83.208, 91.367, 101.405, 119.425, 85.858, 95.555, 75.507, 83.081, 95.42, 103.765, 143.877, 216.927, 195.26, 187.58, 188.767, 95.648, 121.92, 146.279, 162.574, 239.083, 214.191, 202.319, 156.374, 126.643, 122.677, 93.459, 189.208, 189.357],
+        "totalSamples": 6578,
+        "gpuiWindowDraw": 4226,
+        "categories": {
+          "desktopMain": 3505,
+          "selection": 30,
+          "info": 30,
+          "fileInfo": 30,
+          "pathComparison": 2
+        }
+      },
+      {
+        "launch": "baseline-2",
+        "selectionMs": [135.631, 347.146, 222.656, 243.96, 177.959, 94.438, 70.274, 117.584, 128.27, 101.369, 161.113, 119.346, 76.846, 89.187, 153.718, 264.143, 143.756, 203.031, 117.525, 102.851, 113.472, 179.731, 98.317, 174.56, 203.498, 60.184, 67.05, 214.883, 68.199, 92.931, 92.655, 128.67, 70.414, 118.578, 112.449, 199.899],
+        "totalSamples": 6978,
+        "gpuiWindowDraw": 4426,
+        "categories": {
+          "desktopMain": 3682,
+          "info": 32,
+          "fileInfo": 32,
+          "selection": 20
+        }
+      }
+    ]
+  },
+  "reviewBuild": {
+    "baselineBinarySha256": "41224c9d98e09740a14371e2d38d87703085e3700af7517ed29c4c76fb4a4193",
+    "baselineEngineSha256": "7e284a00667d6e192bdd825c67800261fd02c6562f273a9c9d94b6392fdf50a9",
+    "candidateBinarySha256": "2f53692783a3acf3ae01f782451a95e37d65efe7ffd10eb081a574f550a0b78d",
+    "candidateEngineSha256": "e2e738e442443ee77a98ee469baa1ad9a94c3e40f49867c77fe9071b448c4349",
+    "display": "1440x900 at 24-bit; each client 1280x800",
+    "manager": "Openbox",
+    "oracleSha256": "046f4a736523bdb8af51bc5ff50ca9c81fd6b62577d63b282d54b0a0aca9ea5c",
+    "pollMs": 8,
+    "trials": [
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 1,
+        "load1": 11.12,
+        "rowsMs": 680.826,
+        "selectedMs": 843.131,
+        "wheelMs": [70.775, 66.268, 62.22, 57.71, 67.682, 73.515, 70.634, 99.928, 62.544, 67.16, 79.18, 83.682],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 1,
+        "load1": 11.83,
+        "rowsMs": 711.323,
+        "selectedMs": 895.133,
+        "wheelMs": [78.26, 65.922, 69.288, 71.544, 70.36, 83.751, 109.367, 68.047, 77.334, 84.923, 69.416, 67.665],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 2,
+        "load1": 14.36,
+        "rowsMs": 1021.417,
+        "selectedMs": 1223.225,
+        "wheelMs": [153.896, 139.189, 109.46, 126.264, 102.496, 198.279, 101.486, 125.258, 144.867, 151.979, 107.026, 146.248],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 2,
+        "load1": 16.6,
+        "rowsMs": 883.365,
+        "selectedMs": 1183.89,
+        "wheelMs": [108.787, 132.792, 117.602, 175.056, 124.269, 97.475, 131.602, 138.219, 117.061, 94.934, 90.772, 103.212],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 3,
+        "load1": 16.85,
+        "rowsMs": 904.096,
+        "selectedMs": 1140.449,
+        "wheelMs": [77.481, 101.009, 95.97, 78.456, 77.909, 74.748, 67.358, 75.114, 83.906, 88.797, 87.915, 79.292],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 3,
+        "load1": 15.99,
+        "rowsMs": 774.954,
+        "selectedMs": 988.004,
+        "wheelMs": [115.0, 74.742, 79.416, 91.856, 101.054, 126.134, 95.621, 139.697, 67.624, 75.264, 78.617, 127.425],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 4,
+        "load1": 15.56,
+        "rowsMs": 1134.113,
+        "selectedMs": 1322.796,
+        "wheelMs": [92.599, 83.365, 92.768, 77.123, 90.682, 82.122, 101.172, 111.605, 106.199, 89.938, 79.136, 96.211],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 4,
+        "load1": 15.91,
+        "rowsMs": 1174.679,
+        "selectedMs": 1368.61,
+        "wheelMs": [119.747, 77.503, 96.2, 110.898, 116.983, 104.218, 175.421, 206.99, 118.817, 112.573, 130.279, 134.427],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 5,
+        "load1": 16.03,
+        "rowsMs": 927.894,
+        "selectedMs": 1235.398,
+        "wheelMs": [121.203, 174.154, 133.414, 192.416, 176.421, 172.967, 180.509, 214.185, 227.592, 200.371, 153.968, 173.124],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 5,
+        "load1": 16.71,
+        "rowsMs": 672.562,
+        "selectedMs": 926.006,
+        "wheelMs": [69.037, 116.696, 86.542, 97.13, 79.996, 72.818, 112.629, 113.406, 75.901, 90.664, 95.36, 66.443],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 10000,
+        "pair": 6,
+        "load1": 17.85,
+        "rowsMs": 1137.89,
+        "selectedMs": 1319.349,
+        "wheelMs": [81.907, 94.568, 59.844, 106.164, 102.405, 101.861, 78.049, 86.769, 72.984, 95.005, 74.837, 72.367],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 10000,
+        "pair": 6,
+        "load1": 16.64,
+        "rowsMs": 769.217,
+        "selectedMs": 1063.731,
+        "wheelMs": [69.366, 113.803, 73.735, 83.118, 92.897, 107.065, 122.391, 76.14, 141.408, 77.309, 79.4, 73.826],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 1,
+        "load1": 15.47,
+        "rowsMs": 2532.902,
+        "selectedMs": 2878.187,
+        "wheelMs": [107.275, 123.513, 78.531, 86.375, 81.523, 109.538, 120.319, 84.396, 79.59, 84.552, 92.241, 75.746],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 1,
+        "load1": 15.89,
+        "rowsMs": 3102.441,
+        "selectedMs": 3465.445,
+        "wheelMs": [102.942, 120.479, 94.905, 120.824, 106.878, 100.415, 92.137, 82.867, 69.02, 78.188, 124.681, 121.36],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 2,
+        "load1": 15.98,
+        "rowsMs": 2578.017,
+        "selectedMs": 2902.164,
+        "wheelMs": [122.744, 102.235, 82.054, 134.883, 175.773, 150.887, 99.485, 100.538, 78.527, 85.822, 109.938, 132.474],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 2,
+        "load1": 19.24,
+        "rowsMs": 2995.816,
+        "selectedMs": 3252.568,
+        "wheelMs": [86.254, 81.508, 85.511, 141.203, 149.587, 120.893, 161.374, 128.967, 105.159, 134.51, 198.41, 179.579],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 3,
+        "load1": 22.12,
+        "rowsMs": 2446.372,
+        "selectedMs": 2772.861,
+        "wheelMs": [106.654, 88.332, 94.05, 92.197, 103.715, 102.045, 140.542, 138.766, 125.366, 189.386, 168.111, 141.476],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 3,
+        "load1": 21.47,
+        "rowsMs": 2907.87,
+        "selectedMs": 3110.18,
+        "wheelMs": [172.06, 85.008, 152.301, 242.762, 148.247, 125.214, 179.041, 280.474, 168.566, 186.353, 160.773, 177.041],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 4,
+        "load1": 22.19,
+        "rowsMs": 3192.759,
+        "selectedMs": 3511.253,
+        "wheelMs": [97.347, 120.832, 139.767, 207.189, 107.672, 121.797, 128.225, 158.137, 131.412, 156.156, 129.051, 161.047],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 4,
+        "load1": 24.94,
+        "rowsMs": 2756.889,
+        "selectedMs": 3107.248,
+        "wheelMs": [121.154, 116.273, 155.549, 161.871, 114.006, 168.404, 121.164, 110.711, 125.298, 200.113, 125.197, 99.609],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 5,
+        "load1": 25.45,
+        "rowsMs": 2639.071,
+        "selectedMs": 2956.689,
+        "wheelMs": [113.995, 89.601, 103.566, 74.359, 69.424, 78.046, 80.075, 70.822, 143.825, 124.163, 132.496, 116.052],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 5,
+        "load1": 25.42,
+        "rowsMs": 2936.045,
+        "selectedMs": 3380.674,
+        "wheelMs": [91.892, 110.931, 132.939, 167.385, 117.881, 124.397, 77.565, 103.543, 83.978, 87.52, 84.251, 85.606],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "rust",
+        "entries": 100000,
+        "pair": 6,
+        "load1": 25.1,
+        "rowsMs": 2681.239,
+        "selectedMs": 2920.816,
+        "wheelMs": [95.896, 112.112, 107.059, 91.542, 81.022, 85.943, 78.331, 79.79, 108.811, 97.958, 92.596, 106.14],
+        "endKeyReachedLast": true
+      },
+      {
+        "app": "baseline",
+        "entries": 100000,
+        "pair": 6,
+        "load1": 24.03,
+        "rowsMs": 2808.433,
+        "selectedMs": 3018.356,
+        "wheelMs": [103.358, 123.388, 98.857, 113.347, 134.973, 97.134, 152.777, 120.815, 86.085, 97.191, 79.012, 94.787],
+        "endKeyReachedLast": true
+      }
+    ],
+    "version": 1,
+    "wheelClicksPerTrial": 12
+  }
+}

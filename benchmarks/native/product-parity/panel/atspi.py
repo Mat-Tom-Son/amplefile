@@ -129,15 +129,20 @@ elif scenario == "customize-closed":
         time.sleep(.1)
     else:
         raise AssertionError("Customize stayed open in the file window")
-elif scenario in {"find", "act", "open-chat", "open-place"}:
+elif scenario == "absent":
+    assert any(app.name == "amplefile-desktop" for app in at.Registry.getDesktop(0))
+    assert not any(node.name == sys.argv[2] for node in tree), sys.argv[2]
+elif scenario in {"find", "find-prefix", "act", "open-chat", "disabled", "open-place"}:
     label = f"{sys.argv[2]} — Test Folder" if scenario == "open-chat" else sys.argv[2]
     for _ in range(50):
         try:
             matches = [node for node in descendants(at.Registry.getDesktop(0))
-                        if (node.name.startswith(label) if scenario == "open-chat" else node.name == label)
+                       if (node.name.startswith(label) if scenario in {"open-chat", "find-prefix"} else node.name == label)
                         and (scenario != "open-place" or node.getRole() == at.ROLE_PUSH_BUTTON)]
             if len(matches) == 1:
-                if scenario != "find":
+                if scenario == "disabled":
+                    assert not matches[0].getState().contains(at.STATE_ENABLED)
+                elif scenario in {"act", "open-chat", "open-place"}:
                     assert matches[0].queryAction().doAction(0)
                 break
         except GLib.Error:

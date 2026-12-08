@@ -45,7 +45,6 @@ struct WindowAccessibility {
     adapter: Option<Adapter>,
     listening: bool,
     target: Option<WeakEntity<FileManager>>,
-    settings: Option<WeakEntity<crate::settings::Settings>>,
     components: super::semantics::ComponentActions,
     pending: Option<TreeUpdate>,
     updates: super::semantics::Updates,
@@ -90,7 +89,6 @@ impl Accessibility {
             adapter,
             listening: false,
             target: None,
-            settings: None,
             components: Default::default(),
             pending: None,
             updates: Default::default(),
@@ -119,13 +117,6 @@ impl Accessibility {
                         let _ = cx.update(action);
                         continue;
                     }
-                }
-                let settings = shared.borrow().settings.clone();
-                if let Some(settings) = settings {
-                    let _ = settings.update_in(cx, |settings, w, cx| {
-                        settings.accessibility_event(event, w, cx)
-                    });
-                    continue;
                 }
                 if matches!(event, Event::Deactivate) {
                     shared.borrow_mut().pending = None;
@@ -161,7 +152,7 @@ impl Accessibility {
     pub fn update(&self, view: &FileManager, cx: &Context<FileManager>) {
         let mut shared = self.0.borrow_mut();
         shared.target = Some(cx.weak_entity());
-        if shared.settings.is_some() || !shared.listening {
+        if !shared.listening {
             return;
         }
         let title = if view.agent {
@@ -192,23 +183,12 @@ impl Accessibility {
 }
 
 pub(super) fn file_window(body: impl IntoElement) -> impl IntoElement {
-    accessible_window(body, false)
-}
-
-pub(super) fn settings_window(body: impl IntoElement) -> impl IntoElement {
-    accessible_window(body, true)
-}
-
-fn accessible_window(body: impl IntoElement, settings: bool) -> impl IntoElement {
     super::semantics::WindowElement::new(body, move |body, w, cx| {
         let Some(shared) = window_accessibility(w) else {
             body.paint(w, cx);
             return;
         };
-        let capture = {
-            let state = shared.borrow();
-            state.pending.is_some() && state.settings.is_some() == settings
-        };
+        let capture = shared.borrow().pending.is_some();
         if !capture {
             body.paint(w, cx);
             return;
@@ -244,46 +224,6 @@ fn window_accessibility(w: &Window) -> Option<Rc<RefCell<WindowAccessibility>>> 
             .get(&w.window_handle().window_id())
             .and_then(Weak::upgrade)
     })
-}
-
-pub(super) fn set_settings(
-    w: &Window,
-    settings: Option<WeakEntity<crate::settings::Settings>>,
-    cx: &mut App,
-) {
-    let Some(shared) = window_accessibility(w) else {
-        return;
-    };
-    let mut shared = shared.borrow_mut();
-    if shared.settings == settings {
-        return;
-    }
-    shared.settings = settings;
-    shared.frame = Default::default();
-    shared.pending = None;
-    shared.components.clear();
-    if let Some(target) = shared.target.as_ref().and_then(WeakEntity::upgrade) {
-        cx.notify(target.entity_id());
-    }
-}
-
-pub(super) fn settings_publisher(w: &Window) -> Option<Accessibility> {
-    window_accessibility(w)
-        .filter(|window| window.borrow().settings.is_some())
-        .map(Accessibility)
-}
-
-impl Accessibility {
-    pub(super) fn prepare_settings(&self, update: impl FnOnce() -> TreeUpdate) {
-        let mut shared = self.0.borrow_mut();
-        if shared.listening {
-            let tree = update();
-            if shared.pending.as_ref() != Some(&tree) {
-                shared.revision = shared.revision.wrapping_add(1);
-                shared.pending = Some(tree);
-            }
-        }
-    }
 }
 
 #[cfg(target_os = "linux")]

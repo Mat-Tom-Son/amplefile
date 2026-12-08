@@ -25,8 +25,8 @@ use uuid::Uuid;
 
 #[derive(Parser)]
 #[command(
-    name = "amplefile-native",
-    bin_name = "amplefile-native",
+    name = amplefile_core::identity::CLI_COMMAND,
+    bin_name = amplefile_core::identity::CLI_COMMAND,
     disable_help_subcommand = true,
     about = "Work with files, Connected Folders, and Worker Chats in AmpleFile."
 )]
@@ -73,8 +73,8 @@ enum Action {
         path: Option<PathBuf>,
         #[arg(long)]
         cursor: Option<String>,
-        #[arg(long)]
-        limit: Option<usize>,
+        #[arg(long, allow_negative_numbers = true)]
+        limit: Option<String>,
         #[arg(long = "scope", default_value = "all", value_parser = ["all", "files", "chats"])]
         scope_kind: String,
     },
@@ -98,9 +98,6 @@ enum Action {
     Requests(Requests),
     #[command(subcommand)]
     Receipts(Receipts),
-    /// Ask a local AI coding harness about its connection.
-    #[command(subcommand)]
-    Harness(HarnessAction),
 }
 #[derive(Args)]
 struct OptionalScope {
@@ -226,7 +223,7 @@ enum Worker {
 }
 #[derive(Args)]
 struct Paging {
-    #[arg(long)]
+    #[arg(long, allow_negative_numbers = true, value_parser = arguments::page_limit)]
     limit: Option<usize>,
     #[arg(long)]
     cursor: Option<String>,
@@ -279,9 +276,9 @@ enum History {
         selected: FilePath,
         #[arg(long)]
         checkpoint: String,
-        #[arg(long)]
+        #[arg(long, allow_negative_numbers = true, value_parser = arguments::history_offset)]
         offset_bytes: Option<u64>,
-        #[arg(long)]
+        #[arg(long, allow_negative_numbers = true, value_parser = arguments::history_length)]
         length_bytes: Option<usize>,
         #[arg(long)]
         expected_sha256: Option<String>,
@@ -339,6 +336,7 @@ enum Chats {
 }
 #[derive(Subcommand)]
 enum Requests {
+    /// Preview addition. Update a live task’s checklist.
     Checklist(engine_operations::Checklist),
     List(ReceiptId),
     Show {
@@ -358,13 +356,6 @@ enum Receipts {
     },
 }
 
-#[derive(Subcommand)]
-enum HarnessAction {
-    Probe {
-        #[arg(long)]
-        harness: Harness,
-    },
-}
 fn invalid(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s)
 }
@@ -555,6 +546,10 @@ fn execute(cli: Action) -> io::Result<Output> {
             limit,
             scope_kind,
         } => {
+            let limit = limit
+                .as_deref()
+                .map(|value| arguments::search_limit(value, everywhere))
+                .transpose()?;
             if everywhere {
                 let id = receipt.get();
                 let data = client(&root)?.management(
@@ -590,15 +585,20 @@ fn execute(cli: Action) -> io::Result<Output> {
         }
         Action::Files(files) => {
             let (scope, act) = match files {
-                Files::Move { selected, to } => (
-                    selected.scope,
-                    FolderAct::Move {
-                        path: selected.path,
-                        to: to.filter(|path| !path.as_os_str().is_empty()).ok_or_else(|| {
-                            invalid("Provide --to <folder-in-connected-folder>.\nRun 'amplefile-native help' for usage.")
-                        })?,
-                    },
-                ),
+                Files::Move { selected, to } => {
+                    let to = to
+                        .filter(|path| !path.as_os_str().is_empty())
+                        .ok_or_else(|| {
+                            arguments::usage("Provide --to <folder-in-connected-folder>.")
+                        })?;
+                    (
+                        selected.scope,
+                        FolderAct::Move {
+                            path: selected.path,
+                            to,
+                        },
+                    )
+                }
                 Files::Delete(selected) => (
                     selected.scope,
                     FolderAct::Delete {
@@ -743,15 +743,60 @@ fn execute(cli: Action) -> io::Result<Output> {
                     ask_for,
                     produces,
                     accepts,
-                } => (
-                    scope,
-                    FolderAct::RoleSet(amplefile_core::RoleFields {
-                        purpose,
-                        ask_for,
-                        produces,
-                        accepts,
-                    }),
-                ),
+                } => {
+                    let multiline = |text: &str| {
+                        text.chars().any(|ch| {
+                            ch.is_control()
+                                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                        })
+                    };
+                    if purpose
+                        .as_ref()
+                        .is_some_and(|text| text.encode_utf16().count() > 280 || multiline(text))
+                    {
+                        return Err(invalid(
+                            "--purpose must be at most 280 characters and one line.",
+                        ));
+                    }
+                    for (flag, entries) in [
+                        ("--ask-for", &ask_for),
+                        ("--produces", &produces),
+                        ("--accepts", &accepts),
+                    ] {
+                        let Some(entries) = entries else {
+                            continue;
+                        };
+                        if entries.len() > 8 {
+                            return Err(invalid(&format!("{flag} can be given at most 8 times.")));
+                        }
+                        if entries
+                            .iter()
+                            .any(|entry| entry.encode_utf16().count() > 140 || multiline(entry))
+                        {
+                            return Err(invalid(&format!(
+                                "{flag} entries must each be at most 140 characters and one line."
+                            )));
+                        }
+                    }
+                    if purpose.is_none()
+                        && ask_for.is_none()
+                        && produces.is_none()
+                        && accepts.is_none()
+                    {
+                        return Err(invalid(
+                            "Provide at least one of --purpose <text>, --ask-for <text>, --produces <text>, --accepts <text>. Use 'connected-folders role clear' to remove the Role.",
+                        ));
+                    }
+                    (
+                        scope,
+                        FolderAct::RoleSet(amplefile_core::RoleFields {
+                            purpose,
+                            ask_for,
+                            produces,
+                            accepts,
+                        }),
+                    )
+                }
             };
             perform(&root, scope, act)
         }
@@ -822,9 +867,7 @@ fn execute(cli: Action) -> io::Result<Output> {
                 .request_id
                 .is_some_and(|id| id.to_string() == target)
             {
-                return Err(invalid(
-                    "--id must differ from --request-id.\nRun 'amplefile-native help' for usage.",
-                ));
+                return Err(arguments::usage("--id must differ from --request-id."));
             }
             let id = receipt.get();
             Ok(Output::act(
@@ -833,10 +876,6 @@ fn execute(cli: Action) -> io::Result<Output> {
                 client(&root)?.receipt(id, target)?,
             ))
         }
-        Action::Harness(HarnessAction::Probe { harness }) => Ok(Output::read(
-            "harness.probe",
-            json!(client(&root)?.probe(harness)?),
-        )),
     }
 }
 fn error_info(e: &io::Error) -> (&'static str, u8) {

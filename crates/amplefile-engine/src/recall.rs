@@ -21,12 +21,35 @@ struct Input {
     connected_folder: Option<String>,
     include_this_chat: bool,
 }
+fn count(value: u64, noun: &str) -> String {
+    let suffix = if value == 1 { "" } else { "s" };
+    format!("{value} {noun}{suffix}")
+}
+
+fn age(iso: Option<&str>) -> String {
+    let Some(time) = iso.and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok()) else {
+        return "unknown".into();
+    };
+    let time = time.to_utc();
+    let minutes = ((chrono::Utc::now() - time).num_seconds().max(0) as u64 + 30) / 60;
+    let relative = match minutes {
+        0..=1 => "just now".to_owned(),
+        2..=59 => format!("{} ago", count(minutes, "minute")),
+        60..=2879 => format!("{} ago", count((minutes + 30) / 60, "hour")),
+        2880..=86399 => format!("{} ago", count((minutes + 720) / 1440, "day")),
+        86400..=1051199 => format!("{} ago", count((minutes + 21600) / 43200, "month")),
+        _ => format!("{} ago", count((minutes + 262800) / 525600, "year")),
+    };
+    format!("{}, {relative}", time.date_naive())
+}
+
 fn pointer(h: RecallHit, prefix: &Path) -> Value {
     let excerpt = h.excerpt.chars().take(240).collect::<String>();
     let mut v = json!({
         "excerpt": excerpt,
         "at": h.location,
         "fresh": h.fresh,
+        "age": age(h.modified_at.as_deref().or(h.created_at.as_deref())),
         "matched": match (h.reasons.contains(&"semantic"),h.reasons.len(),h.strength) {(true,1,"weak")=>"meaning, possibly related",(true,1,_)=>"meaning",(true,_,_)=>"words and meaning",(_,_, "weak")=>"words, possibly related",_=>"words"}
     });
     if let Some(path) = h.path {
@@ -65,20 +88,81 @@ fn identity(f: &ConnectedFolder, prefix: Option<&Path>) -> Value {
     }
     v
 }
-fn coverage(v: &Value) -> String {
+fn coverage(v: &Value, empty: bool) -> String {
     if let Some(reason) = v["disabledReason"].as_str() {
         return reason.into();
     }
-    format!(
-        "Index state {}. Ranking {}. {}.",
-        v["state"].as_str().unwrap_or("unknown"),
-        v["ranking"].as_str().unwrap_or("unknown"),
-        if v["complete"] == true {
-            "Coverage complete"
-        } else {
-            "Coverage incomplete"
+    let mut notes = Vec::new();
+    if v["state"] == "not-indexed" {
+        notes.push("This Connected Folder has not been indexed yet; nothing here means unknown, not absent. Use grep or search now.".into());
+    } else {
+        let running = v["running"] == true;
+        let files = |status: &str| v["files"][status].as_u64().unwrap_or_default();
+        let partial = running || v["wordsComplete"] != true || files("pending") != 0;
+        let mut index = format!(
+            "Index {}: {} indexed",
+            if partial { "partial" } else { "up to date" },
+            count(files("indexed"), "file"),
+        );
+        let gaps = [
+            (
+                files("pending"),
+                if running {
+                    "still being read"
+                } else {
+                    "waiting to be indexed"
+                },
+            ),
+            (
+                files("not-downloaded"),
+                "not downloaded from a sync service (never read)",
+            ),
+            (
+                files("binary") + files("unsupported"),
+                "of a kind the index does not read",
+            ),
+            (files("too-large"), "too large"),
+            (files("unreadable"), "unreadable"),
+        ]
+        .into_iter()
+        .filter(|(n, _)| *n != 0)
+        .map(|(n, description)| format!("{n} {description}"))
+        .collect::<Vec<_>>();
+        if !gaps.is_empty() {
+            index.push_str(if partial { "; " } else { "; left out: " });
+            index.push_str(&gaps.join(", "));
         }
-    )
+        if running {
+            index.push_str("; catching up now");
+        }
+        index.push('.');
+        notes.push(index);
+        notes.push(
+            match v["ranking"].as_str() {
+                Some("hybrid") => "Smart Search matched words and meaning.",
+                Some("mixed") => {
+                    "Ranked by words and meaning where meaning is ready, by words elsewhere."
+                }
+                _ => "Smart Search matched words only.",
+            }
+            .into(),
+        );
+        let stale = v["staleHits"].as_u64().unwrap_or_default();
+        if stale > 0 {
+            let pronoun = if stale == 1 { "it" } else { "them" };
+            notes.push(format!(
+                "{} changed since indexed (fresh:false): read {pronoun} again.",
+                count(stale, "hit")
+            ));
+        }
+    }
+    if empty {
+        notes.push(
+            "No hits: that does not prove it is not here. Try other words, a wider path, or grep."
+                .into(),
+        );
+    }
+    notes.join(" ")
 }
 pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value> {
     let mut a: Input = serde_json::from_value(args.clone())?;
@@ -192,10 +276,11 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
     }
     if scope == "folder" {
         let result = amplefile_core::smart_search_scoped(base, root, q, &opts)?;
+        let coverage = coverage(&result.coverage, result.hits.is_empty());
         return Ok(json!({
             "query": q,
             "hits": result.hits.into_iter().map(|h|pointer(h,Path::new(""))).collect::<Vec<_>>(),
-            "coverage": coverage(&result.coverage)
+            "coverage": coverage
         }));
     }
     let mut refs = std::collections::BTreeMap::new();
@@ -295,52 +380,100 @@ fn agent_chats(
     include: bool,
     limit: usize,
 ) -> io::Result<Value> {
-    let root = base.join("management");
-    let mut hits = vec![];
-    let mut count = 0;
-    let terms = query
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .collect::<Vec<_>>();
-    let chats = amplefile_core::list_chats(&root)?;
-    for chat in chats
-        .into_iter()
-        .filter(|c| include || c.id != turn.request.chat_id)
-        .take(100)
-    {
-        let messages = amplefile_core::read_chat(&root, &chat.id)?;
-        for m in messages.into_iter().rev().take(1000).filter(|m| {
-            m.role != "system"
-                && m.details.get("requestId").and_then(Value::as_str) != turn.request_id.as_deref()
-                && m.details.get("turnId").and_then(Value::as_str)
-                    != Some(turn.request.id.to_string().as_str())
-        }) {
-            count += 1;
-            let text = m.content.to_lowercase();
-            let score = terms.iter().filter(|t| text.contains(*t)).count();
-            if score > 0 {
-                hits.push((
-                    score,
-                    m.created_at.clone(),
-                    json!({
-                        "chat": chat.title,
-                        "conversationId": chat.id,
-                        "messageId": m.id,
-                        "role": m.role,
-                        "written": m.created_at,
-                        "fresh": true,
-                        "matched": "words",
-                        "excerpt": m.content.chars().take(240).collect::<String>()
-                    }),
-                ))
-            }
-        }
+    let from = (include && turn.user_message_persisted).then(|| crate::stamp(turn.started_at_ms));
+    let result = amplefile_core::smart_search_agent_chats(
+        base,
+        query,
+        limit,
+        Some(amplefile_core::ChatExclusion {
+            conversation_id: &turn.request.chat_id,
+            from: from.as_deref(),
+        }),
+    )?;
+    let coverage = &result.coverage;
+    if let Some(reason) = coverage["disabledReason"].as_str() {
+        return Ok(json!({"query": query, "scope": "my-chats", "hits": [], "coverage": reason}));
     }
-    hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    Ok(json!({
-        "query": query,
-        "scope": "my-chats",
-        "hits": hits.into_iter().take(limit).map(|v|v.2).collect::<Vec<_>>(),
-        "coverage": format!("Lexical search of {count} available messages from up to 100 Agent Chats and 1,000 recent messages per Chat. The current request was excluded.")
-    }))
+    let mut notes = Vec::new();
+    if coverage["state"] == "not-indexed" {
+        notes.push("Your own earlier Chats have not been indexed yet; nothing here means unknown, not absent. Search again shortly.".to_owned());
+    } else {
+        let count = coverage["chatMessages"].as_u64().unwrap_or_default();
+        let messages = if count == 1 { "message" } else { "messages" };
+        let status = match (
+            coverage["wordsComplete"] == true,
+            coverage["running"] == true,
+        ) {
+            (true, false) => "indexed, up to date.",
+            (true, true) => {
+                "indexed; the index is catching up now, so a very recent change may be missing."
+            }
+            (false, false) => "indexed so far; the index is partial.",
+            (false, true) => "indexed so far; the index is partial and catching up now.",
+        };
+        notes.push(format!(
+            "Searched your own earlier Chats on this computer: {count} {messages} {status}"
+        ));
+        notes.push(if from.is_some() {
+            "This Chat is searched, except the request you are answering now."
+        } else if include {
+            "The Chat you are in is left out because the start of the current request is unknown."
+        } else {
+            "The Chat you are in is left out (includeThisChat true searches it)."
+        }.to_owned());
+        notes.push(
+            if coverage["ranking"] == "hybrid" {
+                "Smart Search matched words and meaning."
+            } else {
+                "Smart Search matched words only."
+            }
+            .to_owned(),
+        );
+        notes.push("Deleted Chats are not searched.".to_owned());
+    }
+    if result.hits.is_empty() {
+        notes.push("No hits: that does not prove it was never said. Try other words.".to_owned());
+    }
+    let hits = result
+        .hits
+        .into_iter()
+        .map(|hit| pointer(hit, Path::new("")))
+        .collect::<Vec<_>>();
+    Ok(json!({"query": query, "scope": "my-chats", "hits": hits, "coverage": notes.join(" ")}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn worker_coverage_explains_omitted_files_stale_hits_and_empty_results() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("profile");
+        let root = fixture.path().join("work");
+        fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        fs::write(root.join("memo.txt"), "Cobalt archive")?;
+        fs::write(root.join("recording.mp3"), [0, 1, 2])?;
+        fs::File::create(root.join("large.txt"))?.set_len(8 * 1024 * 1024)?;
+        amplefile_core::set_smart_search_enabled(&state, &folder, true)?;
+        amplefile_core::refresh_smart_search(&state, &folder)?;
+        fs::write(root.join("memo.txt"), "Material edited after indexing")?;
+        let stale = amplefile_core::smart_search(&state, &folder, "cobalt", 8)?;
+        let text = coverage(&stale.coverage, stale.hits.is_empty());
+        assert!(text.contains("1 file indexed"), "{text}");
+        assert!(
+            text.contains("1 of a kind the index does not read"),
+            "{text}"
+        );
+        assert!(text.contains("1 too large"), "{text}");
+        assert!(text.contains("1 hit changed since indexed"), "{text}");
+        let missing = amplefile_core::smart_search(&state, &folder, "gannet", 8)?;
+        assert!(
+            coverage(&missing.coverage, missing.hits.is_empty())
+                .contains("that does not prove it is not here")
+        );
+        Ok(())
+    }
 }

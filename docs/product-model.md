@@ -574,10 +574,20 @@ other surface.
       folder inside one: the window opens a nested Connected Folder as
       itself, and a request that names it through its parent is refused.
   - **Compress and Extract:** Compress writes the archive beside the items
-    under a hidden working name, at any size (with the 64-bit zip records a
-    large archive needs) and with each item's Unix mode, and stores a link
-    as a link; it refuses to start, and stops, when the disk would keep less
-    than 256 MB free. **Extract** works as Finder's Archive Utility does: a
+    under a hidden working name, with the 64-bit ZIP records a large archive
+    needs and with each item's Unix mode, and stores a link as a link. Compress
+    and Extract support ZIP central directories up to 256 MiB, with the entry
+    count limited by that directory size. Compress refuses to start, and stops,
+    when the disk would keep less than 256 MB free. Compress applies
+    Extract's entry-path rules before writing the archive. For a path with a
+    backslash, Compress shows “The selected item has a path that cannot be
+    extracted.” When a person directly selects a path with a backslash in a
+    Connected Folder, the folder path check shows “Choose a content path
+    inside this Connected Folder.” For an archive path that starts with a
+    drive-letter prefix such as `a:b`, Compress shows “An archive entry would
+    land outside its folder. Nothing was extracted.” For an archive path over
+    4,096 bytes or 128 components, it shows “Archive entry path is too long.”
+    **Extract** works as Finder's Archive Utility does: a
     `.zip`, `.tar`, `.tar.gz`, or `.tgz` whose whole content is one file or
     one folder, of any name, gives that item beside it, so Compress then
     Extract gives the item back; an archive of several items gives a new
@@ -950,17 +960,21 @@ The message box in Info keeps its draft and staged file references with the
 tab and folder where they were entered, until a Chat takes the message.
 A failed AI status check or closing **Connect Your AI** leaves the draft in Info.
 
-A Chat is **Active**, **Snoozed** (deferred until a future local time, when it
-returns to Active), or **Archived** (kept as reference). Snoozing or archiving
-never deletes or rewrites the transcript; the state is an append-only
-lifecycle event in the Chat's portable `.amplefile/conversations/` log. A
-snoozed or archived Chat can be opened for reading and shows **Resume Now**
-or **Restore**; it must be resumed before another message can be sent.
-Lifecycle changes are unavailable while its turn or compaction is active. A
+A Chat is **Active** or **Archived**. An archived Chat opens for reading
+with **Restore** in place of the composer. Restore it before sending another
+message. The sidebar Chats filter switches
+between **All Chats** and Chats for the current Connected Folder. Archived
+Chats are hidden by default and available with **Show Archived**. Each file
+window remembers its filter.
+
+Archive and Restore append lifecycle events to the Chat's portable
+`.amplefile/conversations/` log and preserve its transcript.
+Older transcripts may carry `snoozedUntil`, which is ignored.
+Lifecycle changes are unavailable while the Chat's turn or compaction is active. A
 deleted Chat's transcript moves to Recently Deleted and can be restored from
 there; the delete refuses while the Chat has a running turn or unfinished
 request work. A copy of a Chat starts a new Chat in the same Connected Folder
-with that Chat's history as of its last finished reply. When a copied or moved Chat has no local Engine session, its next turn includes the settled portable transcript. Snooze, archive, resume, rename, copy, and delete are act verbs
+with that Chat's history as of its last finished reply. When a copied or moved Chat has no local Engine session, its next turn includes the settled portable transcript. Archive, resume, rename, copy, and delete are act verbs
 ([the act ledger](act-ledger.md#chats)).
 
 When a Worker reply mentions a file, the Chat checks its path in the Connected Folder.
@@ -1422,8 +1436,8 @@ on the CLI, with the same receipts and the same named limits.
 - A request from the `amplefile` command coexists with the running app and
   never opens or steals focus from the window. Adding the command to
   Terminal is reversible and never edits shell profile files.
-- **Needs you** means an agent asked a question or a snooze came due, never
-  an action waiting for approval. Questions appear inside their owning Chats.
+- **Needs you** lists questions waiting for the person's answer. Questions
+  appear inside their owning Chats.
 
 ## Product rails
 

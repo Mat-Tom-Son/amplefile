@@ -55,6 +55,10 @@ const requests = [
   ["folder and broken link in an ordinary folder", { kind: "folder", name: "Archive", selection: { files: 1, folders: 1 } }],
   ["two selected folders including a folder link", { kind: "folder-link", name: "Link to Project", selection: { files: 0, folders: 2 }, connected: true }],
   ["mixed selection", { kind: "folder", name: "New Project", selection: { files: 1, folders: 2 }, connected: true }],
+  ["folders only in a Connected Folder", { kind: "folder", name: "Projects", selection: { files: 0, folders: 3 }, connected: true }],
+  ["folders only in an ordinary folder", { kind: "folder", name: "Projects", selection: { files: 0, folders: 2 } }],
+  ["folder without a file clipboard in a Connected Folder", { kind: "folder", name: "Subfolder", connected: true, connect: true }],
+  ["ordinary tar archive", { kind: "file", name: "Archive.tar" }],
   ["selection containing a nested Connected Folder", { kind: "folder", name: "External Project", selection: { files: 2, folders: 1 }, locked: true, connected: true }],
   ["ordinary folder background", { context: "background", kind: "folder", name: "", paste: true, connect: true }],
   ["Connected Folder root background", { context: "background", kind: "folder", name: "", connected: true }],
@@ -95,3 +99,54 @@ const table = requests.map(([name, supplied]) => {
   return { name, request, expected };
 });
 writeFileSync(new URL("menu-contract.json", import.meta.url), JSON.stringify(table, null, 2) + "\n");
+
+// The tagged Electron roles supply these captions and default accelerators on
+// Linux. Check the order and overrides against the tagged application menu.
+const editRoles = {
+  undo: ["Undo", "Ctrl+Z"],
+  redo: ["Redo", "Ctrl+Shift+Z"],
+  cut: ["Cut", "Ctrl+X"],
+  copy: ["Copy", "Ctrl+C"],
+  paste: ["Paste", "Ctrl+V"],
+  pasteAndMatchStyle: ["Paste and Match Style", ""],
+  delete: ["Delete", ""],
+  selectAll: ["Select All", "Ctrl+A"],
+};
+const buildMenu = functionSource(read("desktop/src/main.ts"), "buildApplicationSubmenuTemplate");
+const edit = runInNewContext(
+  stripTypeScriptTypes(buildMenu) + '\nbuildApplicationSubmenuTemplate("edit", {})',
+  { process: { platform: "linux" }, macEditMenuAdditions: () => [] },
+).map(item => {
+  if (item.type === "separator") return null;
+  const [label, shortcut] = editRoles[item.role];
+  return [label, item.accelerator === "Shift+Control+V" ? "Ctrl+Shift+V" : shortcut];
+});
+writeFileSync(new URL("edit-menu-contract.json", import.meta.url), JSON.stringify(edit, null, 2) + "\n");
+
+// The folder tab entry point always disables Reopen Closed Tab. The Browser
+// has its own recently closed tabs and does not use this request.
+if (!openContext.includes("hasOthers, hasRight, canReopen: false")) {
+  throw new Error("Check the release folder tab menu flags");
+}
+const tabItems = read("desktop/src/tab-context-menu.ts")
+  .match(/^export function nativeTabMenuItems\([^]*?^}/m)[0];
+const tabMenu = runInNewContext(stripTypeScriptTypes(tabItems.replace(/^export /, "")) + "\nnativeTabMenuItems");
+const tabs = [[false, false], [true, false], [true, true]].map(([hasOthers, hasRight]) => ({
+  hasOthers, hasRight, expected: tabMenu({ tab: { hasOthers, hasRight, canReopen: false } }),
+}));
+writeFileSync(new URL("tab-menu-contract.json", import.meta.url), JSON.stringify(tabs, null, 2) + "\n");
+
+// A mounted drive uses the same released place-navigation menu as a folder
+// segment. Check that the drive row still routes its context menu there.
+if (!fileWindow.includes("onPlaceTabMenu={menus.openPlaceTabMenu}") ||
+    !read(view + "FileManagerSidebar.tsx").includes("openProps={(row) => newTabProps(row.location,") ||
+    !openContext.includes('openInNewTab: true, openInNewWindow: typeof target !== "string"')) {
+  throw new Error("Check the release drive navigation menu entry point");
+}
+const placeItems = functionSource(
+  read("desktop/src/connected-folder-context-menu.ts").replace(/^export /gm, ""),
+  "nativeConnectedFolderMenuItems",
+);
+const placeMenu = runInNewContext(stripTypeScriptTypes(placeItems) + "\nnativeConnectedFolderMenuItems");
+const drive = placeMenu({ actions: { manage: false, openInNewTab: true, openInNewWindow: true } }, "linux");
+writeFileSync(new URL("drive-menu-contract.json", import.meta.url), JSON.stringify(drive.map(item => item.label), null, 2) + "\n");

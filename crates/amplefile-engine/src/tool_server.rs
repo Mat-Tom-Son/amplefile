@@ -150,9 +150,9 @@ impl ToolServer {
                     "service":{"type":"boolean","description":"Keep a server or watcher alive independently of request completion. It still stops on quit and blocks deletion while running. Stop it explicitly when no longer needed; its exit does not wake a turn."},
                     "name":{"type":"string","maxLength":200,"description":"A short label the person sees, for example \"Export the video\". Defaults to the command."},
                     "cwd":{"type":"string","description":"Folder to run in: relative to this Chat's folder, or absolute. Defaults to this Chat's folder."},
-                    "timeout":{"type":"integer","minimum":1,"description":"Maximum lifetime of the entire command in seconds, not the call's return delay (use wait for that). No limit by default; interactive jobs need time for model/tool round trips."},
-                    "wait":{"type":"integer","minimum":0,"maximum":600,"description":"Seconds to wait before returning, for early output or an exit. Defaults to 3; 0 returns at once."},
-                    "until":{"type":"string","description":"A regular expression; return as soon as a line of output matches it, for example \"ready|listening on\"."}
+                    "timeout":{"type":"number","exclusiveMinimum":0,"description":"Maximum lifetime of the entire command in seconds, not the call's return delay (use wait for that). No limit by default; interactive jobs need time for model/tool round trips."},
+                    "wait":{"type":"number","minimum":0,"description":"Seconds to wait before returning, for early output or an exit. Defaults to 3; 0 returns at once."},
+                    "until":{"type":"string","description":"A pattern (JavaScript regular expression); return as soon as a line of output matches it, for example \"ready|listening on\"."}
                 }),
                 &["command"],
             ),
@@ -171,9 +171,8 @@ impl ToolServer {
                         "maximum": 2000
                     },
                     "wait": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 600
+                        "type": "number",
+                        "minimum": 0
                     },
                     "until": text
                 }),
@@ -311,7 +310,6 @@ impl ToolServer {
                 | "checklist"
                 | "worktree"
                 | "job_input"
-                | "job_start"
         ) || name == "job_output" && data.get("job").is_some()
         {
             args.extend(["--task".into(), self.task.to_string()]);
@@ -325,7 +323,6 @@ impl ToolServer {
                 | "checklist"
                 | "worktree"
                 | "job_input"
-                | "job_start"
                 | "job_stop"
         ) {
             args.extend(["--request-id".into(), id.to_string()]);
@@ -334,10 +331,6 @@ impl ToolServer {
             args.extend(["--parent-task".into(), self.task.to_string()]);
         }
         for (key, val) in data {
-            if name == "job_start" && matches!(key.as_str(), "wait" | "until") {
-                continue;
-            }
-
             let flag = match key.as_str() {
                 "options" => "option",
                 "files" => "file",
@@ -438,6 +431,7 @@ impl ToolServer {
                 | "orchestrator_capabilities"
                 | "task_cancel"
                 | "task_status"
+                | "job_start"
         ) || name == "job_output" && args.get("job").is_none()
             || amplefile_computer::catalog()
                 .iter()
@@ -475,12 +469,6 @@ impl ToolServer {
         )
     }
     fn invoke(&self, name: &str, args: &Value, id: Uuid) -> io::Result<Value> {
-        // Validate before the act sends any command to a shell.
-        let pattern = if name == "job_start" {
-            crate::jobs::output_pattern(args["until"].as_str())?
-        } else {
-            None
-        };
         let dir = self
             .host
             .parent()
@@ -517,29 +505,12 @@ impl ToolServer {
         let success = child.wait()?.success();
         let stdout = stdout?;
         let text = if stdout.is_empty() { stderr? } else { stdout };
-        if matches!(name, "job_start" | "job_stop") && success {
+        if name == "job_stop" && success {
             let data: Value = serde_json::from_str(&text)?;
             let job = data["data"]["job"]["jobId"]
                 .as_str()
                 .ok_or_else(|| invalid("The CLI did not return a job id."))?;
-            let mut follow = json!({
-                "job": job,
-                "wait": if name == "job_start" { args["wait"].as_u64().unwrap_or(3) } else { 0 }
-            });
-            if pattern.is_some() {
-                follow["until"] = args["until"].clone();
-            }
-            let output = self.invoke("job_output", &follow, id)?;
-            if name == "job_stop" || output["isError"] == true {
-                return Ok(output);
-            }
-            let data: Value =
-                serde_json::from_str(output["content"][0]["text"].as_str().unwrap_or(""))?;
-            return Ok(crate::job_tool_reply::started(
-                &data["data"],
-                &args["wait"],
-                pattern.as_ref(),
-            ));
+            return self.invoke("job_output", &json!({"job": job, "wait": 0}), id);
         }
         Ok(json!({"content":[{"type":"text","text":text}],"isError":!success}))
     }

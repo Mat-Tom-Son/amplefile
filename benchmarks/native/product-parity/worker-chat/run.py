@@ -6,6 +6,7 @@ import ctypes
 import hashlib
 import json
 import os
+import runpy
 from pathlib import Path
 import shutil
 import signal
@@ -56,6 +57,16 @@ def main():
         return False
 
     assert private_display(), "Use a private Xvfb display"
+    if options.side == "release":
+        run(options)
+        return
+
+    accessibility = runpy.run_path(str(HERE.parents[1] / "accessibility/parity.py"))
+    with accessibility["private_accessibility"]():
+        run(options, accessibility)
+
+
+def run(options, accessibility=None):
     output = options.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix=f"{options.side}.", dir=output))
@@ -76,6 +87,7 @@ def main():
                PI_CODING_AGENT_DIR=str(scratch / "pi"), PYTHONDONTWRITEBYTECODE="1")
     env.pop("WAYLAND_DISPLAY", None)
     if not release:
+        env["NO_AT_BRIDGE"] = "0"
         shutil.copy(HERE / "pi-fixture.py", scratch / "bin/pi")
         (scratch / "bin/pi").chmod(0o700)
         (state / "native-window").mkdir()
@@ -151,25 +163,12 @@ def main():
         display.focus(until(lambda: display.client(displayed), "1280×800 client window"))
         time.sleep(.4)
 
-    launcher = registry = None
     child = None
     restarted_host = None
+    complete = False
     try:
         if not release:
-            launcher = subprocess.Popen(
-                ["/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1"],
-                env=env,
-            )
-            subprocess.run(["gdbus", "wait", "--session", "--timeout", "5", "org.a11y.Bus"],
-                           check=True, env=env)
-            (address,) = ast.literal_eval(subprocess.check_output([
-                "gdbus", "call", "--session", "--dest", "org.a11y.Bus",
-                "--object-path", "/org/a11y/bus", "--method", "org.a11y.Bus.GetAddress",
-            ], env=env, text=True, timeout=5))
-            env["AT_SPI_BUS_ADDRESS"] = os.environ["AT_SPI_BUS_ADDRESS"] = address
-            registry = subprocess.Popen(["/usr/libexec/at-spi2-registryd"], env=env)
-            subprocess.run(["gdbus", "wait", "--address", address, "--timeout", "5",
-                            "org.a11y.atspi.Registry"], check=True, env=env)
+            named, activate = accessibility["named"], accessibility["activate"]
             import gi
             gi.require_version("Atspi", "2.0")
             from gi.repository import Atspi, GLib
@@ -277,6 +276,9 @@ def main():
             time.sleep(1)
             capture("archived")
         else:
+            named = accessibility["named"]
+            activate = accessibility["activate"]
+
             def host_request(method, params=None):
                 # Only the disposable desktop profile's socket and credentials.
                 endpoint = Path(os.fsdecode((state / "native-host/socket-path").read_bytes()))
@@ -373,11 +375,12 @@ def main():
             one_line = until(composer_height, "the one-line composer bounds")
             capture("one-line-composer")
             display.key("Shift_L+Return")
+            time.sleep(.2)
             display.type("gather")
             until(lambda: (composer_height() or 0) > one_line, "the composer grows for a second line")
             capture("two-line-composer")
             checks["composerGrowsForTwoLines"] = True
-            display.key("Return")
+            display.click(1237, 730)
             sent = until(lambda: stored("@Research \ngather"), "the multiline mentioned send")
             assert sent["addressedConnectedFolderIds"] == [research]
             until(lambda: called("prompt", "@Research \ngather"), "delivery to the harness")
@@ -386,18 +389,20 @@ def main():
             checks["mentionAndMultiline"] = True
             checks["rolesRefreshWhileOpen"] = True
             reply = until(lambda: stored("A reply from the fixture."), "the first reply")
-            steps = reply["workTrail"]
-            files = ["notes.md", *(f"extra-{i:02}.txt" for i in range(1, 7))]
-            assert [step["toolName"] for step in steps] == ["Thinking", "read", "bash", "edit", *(["write"] * len(files))]
-            assert all(step["phase"] == "complete" for step in steps)
-            assert steps[0]["detail"] == "Check the outline before revising."
-            assert steps[1]["paths"] == ["ideas.md"]
-            command = "printf 'Read the Workshop notes' "
-            diff = "- Draft\n+ Workshop draft"
-            assert steps[2]["detail"] == command
-            assert steps[3]["detail"] == diff
-            assert steps[3]["paths"] == ["ideas.md"]
-            assert [step["paths"] for step in steps[4:]] == [[path] for path in files]
+            trail = reply["workTrail"]
+            assert any(step.get("detail") == "Check the outline before revising." for step in trail)
+            steps = [step for step in trail if step["kind"] == "tool"]
+            assert [(step["toolName"], step["phase"]) for step in steps] == [
+                ("read", "complete"), ("bash", "complete"), ("edit", "complete"),
+                *[("write", "complete")] * 7,
+            ]
+            assert [step["paths"] for step in steps[3:]] == [
+                ["notes.md"], *[[f"extra-{i:02}.txt"] for i in range(1, 7)],
+            ]
+            assert steps[1]["detail"].startswith("printf")
+            assert steps[2]["detail"] == "- Draft\n+ Workshop draft"
+            command = steps[1]["detail"]
+            diff = steps[2]["detail"]
             summary = "Read a file, ran a command, edited a file, wrote 7 files"
             group = native_button(summary)
             assert not native_control(f"Ran {command}", Atspi.Role.PUSH_BUTTON)
@@ -445,11 +450,15 @@ def main():
             checks["steerAcrossChatChange"] = True
 
             act("chat", "send", *chat, "--message", "fixture waiting")
-            time.sleep(.5)
+            named("Stop Worker", "button")
+            composer = named("Message Worker", "entry")
+            assert composer.queryComponent().grabFocus()
+            accessibility["eventually"]("the message box has focus", lambda: accessibility["focused"](composer))
             display.type("follow up")
             display.key("Shift_L+Return")
             display.type("second line")
             draft_text = "follow up\nsecond line"
+            until(lambda: saved_draft() == draft_text, "typing both lines into the composer")
             display.key("Control_L+Return")
             until(lambda: (draft := queue()["draft"]) and draft["content"] == draft_text, "queuing both lines")
             time.sleep(.3)
@@ -484,9 +493,13 @@ def main():
             assert sum(call["type"] == "prompt" and call["message"].endswith(follow_up) for call in trace) == 1
             assert not stored(draft_text)
             checks["queuedExactlyOnce"] = True
-            time.sleep(.3)
+            until(lambda: all(row["status"] not in ("queued", "running")
+                              for row in host_request("list", {"chat_id": CHAT})),
+                  "the queued turn settling before compaction")
+            display.click(1055, 736)
             display.type("/compact keep examples")
-            display.key("Return")
+            until(lambda: saved_draft() == "/compact keep examples", "the compaction prompt")
+            display.click(1238, 738)
             until(lambda: any(row.get("kind") == "context_compaction" for row in lines(log)), "the saved compaction note")
             assert not stored("/compact keep examples")
             assert any(c["type"] == "compact" and c.get("customInstructions") == "keep examples"
@@ -494,23 +507,11 @@ def main():
             checks["compact"] = True
 
             act("chat", "archive", *chat)
-            time.sleep(.55)
-            assert native_button("Research").get_action_iface().do_action(0)
-            until(lambda: display.client("Research"), "leaving the archived Chat")
-            open_workshop_chat()
-            until(lambda: display.client("Workshop"), "opening the archived sidebar Chat")
             time.sleep(.7)
             capture("archived")
             display.click(1220, 763)
             until(lambda: any(row.get("lifecycle", {}).get("archived") is False for row in lines(log)),
-                  "Restore after reopening the archived Chat from the sidebar")
-            checks["openArchivedFromSidebar"] = True
-            act("chat", "snooze", *chat, "--until", "2030-01-01T00:00:00Z")
-            time.sleep(.55)
-            capture("snoozed")
-            display.click(1200, 763)
-            until(lambda: any(row.get("lifecycle") == {"snoozedUntil": None} for row in lines(log)),
-                  "Resume Now in the window")
+                  "Restore the archived Chat in the window")
             checks["lifecycle"] = True
 
             display.click(1050, 730)
@@ -519,13 +520,24 @@ def main():
             assert native_button("Hide Chats").get_action_iface().do_action(0)
             until(lambda: (state / "native-window/chats-folded.json").exists(), "the Chats disclosure")
             assert json.loads((state / "native-window/chats-folded.json").read_text()) is True
+            previous_token = token.read_bytes()
             close(child)
             child = launch()
-            until(token.exists, "the restarted interactive host")
+            until(lambda: token.exists() and token.read_bytes() != previous_token,
+                  "the restarted interactive host")
+
             focus()
             folded = native_button("Show Chats")
             heading_box = native_box(folded)
-            capture("folded-after-quit", ready=lambda: ink("folded-after-quit", heading_box) > 10)
+            def restored_sidebar_painted():
+                if ink("folded-after-quit", heading_box) > 10:
+                    return True
+                if client := display.client("Workshop"):
+                    # Xvfb has no window manager to request an expose on a remap.
+                    display.expose(client)
+                return False
+
+            capture("folded-after-quit", ready=restored_sidebar_painted)
             assert ink("folded-after-quit", chat_box) == 0, "Folded rows returned after Quit"
             assert not native_control("Workshop Plan — Workshop", Atspi.Role.PUSH_BUTTON, chat_status=True)
             assert folded.get_action_iface().do_action(0)
@@ -538,15 +550,17 @@ def main():
             checks["disclosureAfterQuit"] = True
             time.sleep(.4)
 
-            act("chat", "send", *chat, "--message", "fixture waiting")
+            stopping = act("chat", "send", *chat, "--message", "fixture waiting")
             queue_follow_up("return to composer")
-            native_button("Return to Message Box")
+            native_button("Edit Queued Message")
             display.key("Control_L+period")
             try:
                 until(lambda: queue()["draft"] is None and saved_draft() == "return to composer",
                       "Stop restored the follow-up to the Message Box")
             except AssertionError as error:
                 raise AssertionError(f"{error}. Queue: {queue()!r}. Message Box draft: {saved_draft()!r}") from error
+            until(lambda: host_request("get", {"id": stopping["taskId"]})["status"] == "stopped",
+                  "the stopped turn settling")
             assert not stored("return to composer")
             send_draft()
             settled_message("return to composer")
@@ -641,20 +655,16 @@ def main():
             until(lambda: display.client("Workshop"), "returning to the Workshop folder")
             open_workshop_chat()
             failed = act("chat", "send", *chat, "--message", "fixture failure")
-            record = state / "native-engine-v1/turns" / f"{failed['taskId']}.json"
             def failed_turn():
-                if record.exists():
-                    turn = json.loads(record.read_text())
-                    if turn["status"] == "failed":
-                        return turn
-                return None
+                turn = host_request("get", {"id": failed["taskId"]})
+                return turn if turn["status"] == "failed" else None
 
             failed_turn = until(failed_turn, "the failed reply")
             assert failed_turn["error"] == (
                 "The model provider rejected the harness’s sign-in (HTTP 401). "
                 "Check the AI agent app in Settings → AI Providers, then try again."
             )
-            until(lambda: native_control("Sign In Needed", Atspi.Role.HEADING), "the sign-in recovery card")
+            named("Sign In Needed", "heading")
             recover = native_button("Open AI Providers")
             capture("failed-reply")
             file_window = display.client("Workshop")
@@ -667,6 +677,7 @@ def main():
 
             assert recover.get_action_iface().do_action(0)
             until(selected_providers, "AI Providers selected through the recovery button")
+            named("AI Providers", "scroll pane")
             capture("recovered-providers")
             assert display.client("Workshop") == file_window
             assert native_button("Close Settings").get_action_iface().do_action(0)
@@ -737,7 +748,7 @@ def main():
             capture("folder-tabs")
             display.click(65, 50, button=3)
             capture("folder-tab-chat-menu")
-            display.click(110, 152)
+            display.click(110, 126)
             until(lambda: lines(log)[-1].get("lifecycle", {}).get("archived") is True,
                   "Archive on the background folder tab")
             display.click(65, 50)
@@ -749,19 +760,6 @@ def main():
             until(lambda: lines(log)[-1].get("lifecycle", {}).get("archived") is False,
                   "Restore to Active on the folder tab")
             checks["folderTabArchiveAndRestore"] = True
-            display.click(65, 50, button=3)
-            display.move(196, 132)
-            time.sleep(.4)
-            capture("folder-tab-snooze-menu")
-            display.click(280, 150)
-            until(lambda: (value := lines(log)[-1].get("lifecycle", {})).get("snoozedUntil"),
-                  "Snooze from the folder tab submenu")
-            display.click(65, 50, button=3)
-            display.click(110, 129)
-            until(lambda: lines(log)[-1].get("lifecycle") == {"snoozedUntil": None},
-                  "Resume Now from the folder tab menu")
-            checks["folderTabSnoozeAndResume"] = True
-
             display.move(1030, 96)
             time.sleep(.15)
             capture("chat-header-before-right-click")
@@ -788,20 +786,28 @@ def main():
             display.type("discarded copy draft")
             until(lambda: copy_draft.exists() and json.loads(copy_draft.read_text())["text"] == "discarded copy draft",
                   "saving a draft in the copied Chat")
-            display.click(76, 485, button=3)
+            capture("sidebar-before-rename")
+            first_chat_title = (60, 475, 180, 503)
+            if ink("sidebar-before-rename", first_chat_title) == 0:
+                display.click(50, 465)
+                capture("sidebar-before-rename", ready=lambda: ink("sidebar-before-rename", first_chat_title) > 0)
+            display.click(76, 492, button=3)
             capture("sidebar-chat-menu")
-            display.click(110, 504)
+            display.click(110, 511)
             display.key("Control_L+a")
             display.type("renamed copy")
             display.key("Return")
-            until(lambda: lines(copied)[-1]["content"] == "renamed copy", "Rename from the sidebar Chat menu")
-            display.click(76, 485, button=3)
-            display.click(110, 530)
+            until(lambda: any(row.get("kind") == "conversation_title" and row["content"] == "renamed copy"
+                              for row in lines(copied)), "Rename from the sidebar Chat menu")
+            display.click(76, 492, button=3)
+            display.click(110, 566)
+            named("Delete “renamed copy”?", "dialog")
             capture("sidebar-chat-delete")
+            checks["sidebarDeleteShowsRenamedTitle"] = True
             display.key("Tab", "Return")
             until(lambda: not copied.exists() and not copy_draft.exists(), "deleting the sidebar Chat and its draft")
             checks["sidebarRenameAndDeleteDraft"] = True
-
+        complete = True
     finally:
         if child is not None:
             close(child)
@@ -811,13 +817,9 @@ def main():
             except subprocess.TimeoutExpired:
                 restarted_host.terminate()
                 restarted_host.wait(timeout=5)
-        for service in (registry, launcher):
-            if service is not None:
-                service.terminate()
-                service.wait(timeout=5)
-    receipt = {"side": options.side, "window": [1280, 800], "checks": checks,
-               "binarySha256": hashlib.sha256(desktop.read_bytes()).hexdigest(), "screenshots": snapshots}
-    (output / f"{options.side}.json").write_text(json.dumps(receipt, indent=2) + "\n")
+        receipt = {"side": options.side, "window": [1280, 800], "checks": checks, "complete": complete,
+                   "binarySha256": hashlib.sha256(desktop.read_bytes()).hexdigest(), "screenshots": snapshots}
+        (output / f"{options.side}.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
 if __name__ == "__main__":

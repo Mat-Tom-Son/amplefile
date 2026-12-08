@@ -1,5 +1,5 @@
 //! The Node and npm used by managed JavaScript harnesses. Keep this runtime
-//! in the preview profile so setup and launches need no system Node or npm.
+//! beside the packaged Engine or in the standalone preview profile.
 use super::{Operation, install, private_dir};
 use crate::invalid;
 use rustix::fs::{FlockOperation, flock};
@@ -35,19 +35,38 @@ fn root(state: &Path) -> PathBuf {
 }
 
 pub(crate) fn bin(state: &Path) -> Option<PathBuf> {
-    runtime_bin(&root(state))
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| packaged_bin(&exe))
+        .or_else(|| runtime_bin(&root(state)))
+}
+
+fn packaged_bin(exe: &Path) -> Option<PathBuf> {
+    let root = exe.parent()?.join("node-runtime");
+    let bin = root.join("bin");
+    let npm = bin.join("npm").symlink_metadata().ok()?;
+    (npm.is_file()
+        && npm.permissions().mode() & 0o111 != 0
+        && root.join(NPM_CLI).is_file()
+        && root.join("LICENSE-npm").is_file()
+        && complete(&root, &bin))
+    .then_some(bin)
 }
 
 fn runtime_bin(root: &Path) -> Option<PathBuf> {
     let bin = root.join("bin");
-    let node = bin.join("node").symlink_metadata().ok()?;
-    (root.canonicalize().ok()? == root
-        && node.is_file()
-        && node.permissions().mode() & 0o111 != 0
+    (complete(root, &bin) && bin.join("npm").canonicalize().ok()? == root.join(NPM_CLI))
+        .then_some(bin)
+}
+
+fn complete(root: &Path, bin: &Path) -> bool {
+    root.canonicalize().is_ok_and(|canonical| canonical == root)
+        && bin
+            .join("node")
+            .symlink_metadata()
+            .is_ok_and(|node| node.is_file() && node.permissions().mode() & 0o111 != 0)
         && root.join("LICENSE").is_file()
         && root.join("lib/node_modules/npm/package.json").is_file()
-        && bin.join("npm").canonicalize().ok()? == root.join(NPM_CLI))
-    .then_some(bin)
 }
 
 pub(crate) fn prepend(bin: &Path, path: &OsStr) -> io::Result<OsString> {

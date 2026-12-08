@@ -871,6 +871,17 @@ pub(super) fn peer(mode: &str) {
                         "turn/started",
                         json!({"threadId":"reviewer","turn":{"id":"child-turn"}}),
                     );
+                    for item in [
+                        json!({"type":"commandExecution","id":"child-command","command":"printf 'Check the figures'"}),
+                        json!({"type":"fileChange","id":"child-edit","changes":[
+                            {"path":"figures.txt","diff":"- draft figures\n+ verified figures"}
+                        ]}),
+                    ] {
+                        note(
+                            "item/completed",
+                            json!({"threadId":"reviewer","turnId":"child-turn","item":item}),
+                        );
+                    }
                     let answer = human(json!({
                         "jsonrpc": "2.0",
                         "id": 701,
@@ -1032,7 +1043,7 @@ pub(super) fn peer(mode: &str) {
                     );
                 }
                 if prompt.starts_with("finish on signal") || prompt == "fail on signal" {
-                    let deadline = Instant::now() + Duration::from_secs(5);
+                    let deadline = Instant::now() + super::fixture_timeout();
                     while !Path::new("finish-turn").exists() {
                         assert!(Instant::now() < deadline, "Missing release signal");
                         std::thread::sleep(Duration::from_millis(5));

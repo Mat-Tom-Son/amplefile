@@ -79,7 +79,12 @@ pub(super) fn exercise_stop() {
                 json!({"kind":"shared_screen"}),
             )
             .unwrap();
-        serde_json::from_str::<Value>(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+        let text = reply["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.starts_with("Found ") || text.starts_with("No roots"),
+            "{text}"
+        );
+        reply["structuredContent"].clone()
     };
     let automations = amplefile_engine::Automations::open(&state, engine.clone()).unwrap();
     for owner_kind in ["worker", "agent", "automation"] {
@@ -103,7 +108,7 @@ pub(super) fn exercise_stop() {
             let run = automations.run(Uuid::new_v4(), "cli", id).unwrap();
             assert_eq!(run["outcome"], "accepted");
             let run_id = run["runId"].as_str().unwrap();
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let deadline = Instant::now() + super::fixture_timeout();
             let task = loop {
                 if let Some(turn) = engine
                     .list(None)
@@ -149,7 +154,7 @@ pub(super) fn exercise_stop() {
                 .unwrap();
             });
             let stopping = dir.join("helper-stopping");
-            let deadline = Instant::now() + Duration::from_secs(3);
+            let deadline = Instant::now() + super::fixture_timeout();
             while !stopping.is_file() {
                 assert!(Instant::now() < deadline, "helper did not receive SIGTERM");
                 thread::sleep(Duration::from_millis(10));
@@ -217,7 +222,12 @@ pub(super) fn exercise_stop() {
         let reply = engine
             .harness_tool(id, Uuid::new_v4(), "find_roots".into(), args)
             .unwrap();
-        serde_json::from_str::<Value>(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+        let text = reply["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.starts_with("Found ") || text.starts_with("No roots"),
+            "{text}"
+        );
+        reply["structuredContent"].clone()
     };
     let shared = find(json!({}));
     assert_eq!(shared["roots"][0]["kind"], "shared_screen");
@@ -227,7 +237,7 @@ pub(super) fn exercise_stop() {
     );
     assert_eq!(shared_roots(&engine, id)["totalMatches"], 1);
     fs::write(work.join("finish-turn"), []).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + super::fixture_timeout();
     while !dir.join("helper-ending").is_file() {
         assert!(
             Instant::now() < deadline,
@@ -247,7 +257,7 @@ pub(super) fn exercise_stop() {
             TurnStatus::Succeeded
         );
     });
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + super::fixture_timeout();
     loop {
         let share = &engine.computer_controls().status()["computerSession"];
         assert_eq!(
@@ -263,6 +273,8 @@ pub(super) fn exercise_stop() {
     fs::write(dir.join("release-helper"), []).unwrap();
     engine
         .while_chat_settled(&folder.id, "a different Chat", || Ok(()))
+        .unwrap()
+        .finish()
         .unwrap();
     assert_eq!(
         engine.computer_controls().status()["computerSession"]["state"],
@@ -277,6 +289,8 @@ pub(super) fn exercise_stop() {
             );
             amplefile_core::delete_chat(&state, &folder, chat, &Uuid::new_v4().to_string())
         })
+        .unwrap()
+        .finish()
         .unwrap();
     assert!(amplefile_core::chat_summary(&folder.root, chat).is_err());
     let controls = engine.computer_controls();
@@ -295,6 +309,57 @@ pub(super) fn exercise_stop() {
     controls.close("next-share-session");
     fs::remove_file(dir.join("release-helper")).unwrap();
     fs::remove_file(dir.join("helper-stopping")).unwrap();
+    fs::remove_file(work.join("finish-turn")).unwrap();
+    fs::remove_file(dir.join("helper-ending")).unwrap();
+    let mut request = request(&work, Harness::Codex, "finish on signal");
+    request.chat_id = "agent-share-delete".into();
+    let chat = request.chat_id.clone();
+    let agent = engine.start_agent(request, "popover", None).unwrap();
+    let id = agent.request.id;
+    wait(&engine, id, |record| record.reply == "Hel");
+    engine.computer_controls().start_sharing().unwrap();
+    assert_eq!(shared_roots(&engine, id)["totalMatches"], 1);
+    fs::write(agent.request.cwd.join("finish-turn"), []).unwrap();
+    background_fixture_gate("helper-ending");
+    // The existing release-end marker allows the helper to finish releasing input.
+    let deadline = Instant::now() + super::fixture_timeout();
+    while engine.computer_controls().status()["computerSession"]["controlInUse"] == true {
+        assert!(
+            Instant::now() < deadline,
+            "Agent screen lease did not settle"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    wait(&engine, id, |record| record.status == TurnStatus::Succeeded);
+    assert_eq!(
+        engine.computer_controls().status()["computerSession"]["state"],
+        "active"
+    );
+    engine
+        .while_chat_settled(&folder.id, &chat, || Ok(()))
+        .unwrap()
+        .finish()
+        .unwrap();
+    assert_eq!(
+        engine.computer_controls().status()["computerSession"]["state"],
+        "active"
+    );
+    fs::write(dir.join("release-helper"), []).unwrap();
+    engine
+        .while_agent_chat_settled(&chat, || {
+            assert_eq!(
+                engine.computer_controls().status()["computerSession"]["state"],
+                "idle"
+            );
+            amplefile_core::delete_agent_chat(&state, &chat, &Uuid::new_v4().to_string())
+        })
+        .unwrap()
+        .finish()
+        .unwrap();
+    assert!(amplefile_core::chat_summary(&state.join("management"), &chat).is_err());
+    fs::remove_file(dir.join("release-helper")).unwrap();
+    fs::remove_file(dir.join("helper-stopping")).unwrap();
+
     fs::write(dir.join("hold-chooser"), []).unwrap();
     thread::scope(|scope| {
         let controls = engine.computer_controls();

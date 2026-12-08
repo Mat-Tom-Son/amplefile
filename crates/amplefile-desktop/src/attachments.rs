@@ -187,7 +187,8 @@ impl FileManager {
         if refs.items.is_empty() {
             return None;
         }
-        let mut block = div().flex().flex_col().gap(px(3.));
+        use crate::semantics::Description;
+        use accesskit::Role;
         let mut chips = div().w_full().flex().flex_wrap().gap(px(3.));
         for (i, path) in refs.items.iter().enumerate() {
             let target = path.clone();
@@ -197,25 +198,32 @@ impl FileManager {
                 places::folder_name(Path::new(path))
             };
             chips = chips.child(
-                Button::new(("remove-reference", i))
-                    .accessible_as(accesskit::Role::Button, format!("Remove {label}"))
-                    .compact()
-                    .label(format!("{label} ×"))
-                    .tooltip(path.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.remove_chat_reference(&target, cx);
-                    })),
+                Description::new(("attachment", i), Role::ListItem, label.clone()).wrap(
+                    Button::new(("remove-reference", i))
+                        .accessible_as(Role::Button, format!("Remove {label}"))
+                        .compact()
+                        .label(format!("{label} ×"))
+                        .tooltip(path.clone())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.remove_chat_reference(&target, cx);
+                        })),
+                ),
             );
         }
-        block = block.child(
-            crate::semantics::Description::new(
-                "attached-references",
-                accesskit::Role::Group,
-                "Attachments",
-            )
-            .wrap(chips),
-        );
-        Some(block.bg(rgb(Color::Panel)))
+        Some(
+            div().bg(rgb(Color::Panel)).child(
+                Description::new(
+                    "attached-references",
+                    Role::List,
+                    if self.agent {
+                        "Attachments"
+                    } else {
+                        "Attached files"
+                    },
+                )
+                .wrap(chips),
+            ),
+        )
     }
 }
 

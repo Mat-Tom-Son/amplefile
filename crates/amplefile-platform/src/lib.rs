@@ -18,6 +18,7 @@ pub use user_directories::linux_user_directories;
 mod open_target;
 pub mod system_trash;
 pub mod terminal;
+pub mod unix_socket;
 pub use open_target::OpenTarget;
 
 pub fn checked_name(name: &OsStr) -> io::Result<()> {
@@ -226,6 +227,13 @@ pub mod linux_notifications;
 pub mod linux_power;
 #[cfg(target_os = "linux")]
 mod window_buttons;
-pub use appearance_device::{DeviceAppearance, device_appearance};
+pub use appearance_device::DeviceAppearance;
+#[cfg(target_os = "macos")]
+pub use appearance_device::device_appearance;
+#[cfg(target_os = "linux")]
+pub use appearance_device::{kde_window_buttons, watch_device_appearance};
 #[cfg(target_os = "linux")]
 pub use window_buttons::{WindowButton, WindowButtons};
+
+/// Side-by-side preview profile, command and installation identities.
+pub use amplefile_core::identity;

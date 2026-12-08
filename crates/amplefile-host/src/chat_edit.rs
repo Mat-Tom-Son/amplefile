@@ -1,6 +1,6 @@
 use crate::Server;
 use amplefile_core::{ChatMessage, ConnectedFolder, append_chat_message_pinned, chat_summary};
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -17,7 +17,6 @@ pub enum ChatEdit {
     Delete(String),
     Archive(String),
     Resume(String),
-    Snooze { chat: String, until: String },
 }
 impl ChatEdit {
     pub fn name(&self) -> &'static str {
@@ -27,7 +26,6 @@ impl ChatEdit {
             Self::Rename { .. } => "chat.rename",
             Self::Archive(_) => "chat.archive",
             Self::Resume(_) => "chat.resume",
-            Self::Snooze { .. } => "chat.snooze",
         }
     }
 }
@@ -48,20 +46,18 @@ impl Server {
         folder: &ConnectedFolder,
         edit: ChatEdit,
     ) -> io::Result<Value> {
-        let _reservation = self
+        let reservation = self
             .work_fence
             .write()
             .map_err(|_| io::Error::other("Chat reservation unavailable"))?;
         let chat = match &edit {
             ChatEdit::Create => Uuid::new_v4().to_string(),
             ChatEdit::Rename { chat, .. }
-            | ChatEdit::Snooze { chat, .. }
             | ChatEdit::Delete(chat)
             | ChatEdit::Archive(chat)
             | ChatEdit::Resume(chat) => chat.clone(),
         };
         let archiving = matches!(edit, ChatEdit::Archive(_));
-        let invalid = |msg: &'static str| io::Error::new(io::ErrorKind::InvalidInput, msg);
         let mut result = json!({});
         let mut event = ChatMessage::turn(
             id.to_string(),
@@ -86,7 +82,7 @@ impl Server {
                 ));
             }
             if matches!(edit, ChatEdit::Delete(_)) {
-                return self.engine.while_chat_settled(&folder.id, &chat, || {
+                let change = self.engine.while_chat_settled(&folder.id, &chat, || {
                     let result =
                         amplefile_core::delete_chat(&self.root, folder, &chat, &id.to_string())?;
                     if result["recentlyDeleted"]["sourceRemoval"].is_null()
@@ -98,6 +94,8 @@ impl Server {
                     }
                     Ok(result)
                 });
+                drop(reservation);
+                return change?.finish();
             }
             match edit {
                 ChatEdit::Rename { title, .. } => {
@@ -108,10 +106,9 @@ impl Server {
                 }
                 edit => {
                     let (lifecycle, content) = match edit {
-                        ChatEdit::Archive(_) if prior.archived_at.is_none() => (
-                            json!({"archived":true,"snoozedUntil":null}),
-                            "Chat archived.".into(),
-                        ),
+                        ChatEdit::Archive(_) if prior.archived_at.is_none() => {
+                            (json!({"archived":true}), "Chat archived.".into())
+                        }
                         ChatEdit::Archive(_) => {
                             return Err(io::Error::new(
                                 io::ErrorKind::WouldBlock,
@@ -121,42 +118,18 @@ impl Server {
                         ChatEdit::Resume(_) if prior.archived_at.is_some() => {
                             (json!({"archived":false}), "Chat restored.".into())
                         }
-                        ChatEdit::Resume(_) if prior.snoozed_until.is_some() => {
-                            (json!({"snoozedUntil":null}), "Chat snooze cleared.".into())
-                        }
                         ChatEdit::Resume(_) => {
                             return Err(io::Error::new(
                                 io::ErrorKind::WouldBlock,
                                 "This Chat is already active.",
                             ));
                         }
-                        ChatEdit::Snooze { until, .. } => {
-                            let time = DateTime::parse_from_rfc3339(&until)
-                                .map_err(|_| invalid("Snooze time is invalid."))?;
-                            if time <= Utc::now() {
-                                return Err(invalid("Choose a future snooze time."));
-                            }
-                            if prior.archived_at.is_some() {
-                                return Err(io::Error::new(
-                                    io::ErrorKind::WouldBlock,
-                                    "Unarchive this Chat before snoozing it.",
-                                ));
-                            }
-                            let until = time
-                                .with_timezone(&Utc)
-                                .to_rfc3339_opts(SecondsFormat::Millis, true);
-                            (
-                                json!({"snoozedUntil":until}),
-                                format!("Chat snoozed until {until}."),
-                            )
-                        }
                         _ => unreachable!(),
                     };
                     event.content = content;
                     event.kind = Some("conversation_lifecycle".into());
                     event.details.insert("lifecycle".into(), lifecycle);
-                    result["priorLifecycle"] =
-                        json!({"archivedAt":prior.archived_at,"snoozedUntil":prior.snoozed_until});
+                    result["priorLifecycle"] = json!({"archivedAt":prior.archived_at});
                 }
             }
         }
@@ -164,12 +137,13 @@ impl Server {
             self.engine
                 .revoke_computer_sharing(Some(&folder.id), Some(&chat))
         });
-        let appended = append_chat_message_pinned(&folder.root, &folder.id, &chat, &event);
+        let edited = append_chat_message_pinned(&folder.root, &folder.id, &chat, &event)
+            .and_then(|()| chat_summary(&folder.root, &chat));
+        drop(reservation);
         if let Some(stop) = stop {
             stop();
         }
-        appended?;
-        result["conversation"] = json!(chat_summary(&folder.root, &chat)?);
+        result["conversation"] = json!(edited?);
         Ok(result)
     }
 }
@@ -226,11 +200,11 @@ impl Server {
     }
 
     pub(crate) fn delete_agent_chat(&self, id: Uuid, chat: &str) -> io::Result<Value> {
-        let _reservation = self
+        let reservation = self
             .work_fence
             .write()
             .map_err(|_| io::Error::other("Chat reservation unavailable"))?;
-        self.engine.while_agent_chat_settled(chat, || {
+        let change = self.engine.while_agent_chat_settled(chat, || {
             let result = amplefile_core::delete_agent_chat(&self.root, chat, &id.to_string())?;
             if result["recentlyDeleted"]["sourceRemoval"].is_null()
                 && let Err(error) =
@@ -240,6 +214,8 @@ impl Server {
                 eprintln!("Could not remove the deleted Chat's draft: {error}");
             }
             Ok(result)
-        })
+        });
+        drop(reservation);
+        change?.finish()
     }
 }

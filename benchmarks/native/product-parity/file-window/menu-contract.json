@@ -1130,6 +1130,282 @@
     ]
   },
   {
+    "name": "folders only in a Connected Folder",
+    "request": {
+      "context": "item",
+      "kind": "folder",
+      "name": "Projects",
+      "selection": {
+        "files": 0,
+        "folders": 3
+      },
+      "connected": true
+    },
+    "expected": [
+      {
+        "type": "item",
+        "label": "Copy Paths",
+        "command": "copy-path"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Copy 3 Items",
+        "command": "copy"
+      },
+      {
+        "type": "item",
+        "label": "Cut 3 Items",
+        "command": "cut"
+      },
+      {
+        "type": "item",
+        "label": "Duplicate",
+        "command": "duplicate"
+      },
+      {
+        "type": "item",
+        "label": "Compress 3 Items",
+        "command": "compress"
+      },
+      {
+        "type": "item",
+        "label": "New Folder with Selection (3 Items)",
+        "command": "new-folder-with-selection"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Delete 3 Folders",
+        "command": "delete"
+      }
+    ]
+  },
+  {
+    "name": "folders only in an ordinary folder",
+    "request": {
+      "context": "item",
+      "kind": "folder",
+      "name": "Projects",
+      "selection": {
+        "files": 0,
+        "folders": 2
+      }
+    },
+    "expected": [
+      {
+        "type": "item",
+        "label": "Copy Paths",
+        "command": "copy-path"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Copy 2 Items",
+        "command": "copy"
+      },
+      {
+        "type": "item",
+        "label": "Cut 2 Items",
+        "command": "cut"
+      },
+      {
+        "type": "item",
+        "label": "Duplicate",
+        "command": "duplicate"
+      },
+      {
+        "type": "item",
+        "label": "Compress 2 Items",
+        "command": "compress"
+      },
+      {
+        "type": "item",
+        "label": "New Folder with Selection (2 Items)",
+        "command": "new-folder-with-selection"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Move to Trash",
+        "command": "delete"
+      }
+    ]
+  },
+  {
+    "name": "folder without a file clipboard in a Connected Folder",
+    "request": {
+      "context": "item",
+      "kind": "folder",
+      "name": "Subfolder",
+      "connected": true,
+      "connect": true
+    },
+    "expected": [
+      {
+        "type": "item",
+        "label": "Open Folder",
+        "command": "open"
+      },
+      {
+        "type": "item",
+        "label": "Open in New Tab",
+        "command": "open-in-new-tab"
+      },
+      {
+        "type": "item",
+        "label": "Open in New Window",
+        "command": "open-in-new-window"
+      },
+      {
+        "type": "item",
+        "label": "Open Terminal Here",
+        "command": "open-terminal"
+      },
+      {
+        "type": "item",
+        "label": "Copy Folder Path",
+        "command": "copy-path"
+      },
+      {
+        "type": "item",
+        "label": "Get Info",
+        "command": "get-info"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Copy “Subfolder”",
+        "command": "copy"
+      },
+      {
+        "type": "item",
+        "label": "Cut “Subfolder”",
+        "command": "cut"
+      },
+      {
+        "type": "item",
+        "label": "Duplicate",
+        "command": "duplicate"
+      },
+      {
+        "type": "item",
+        "label": "Compress “Subfolder”",
+        "command": "compress"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "New Folder Here…",
+        "command": "new-folder"
+      },
+      {
+        "type": "item",
+        "label": "Refresh",
+        "command": "refresh"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Connect This Folder",
+        "command": "give-worker"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Rename…",
+        "command": "rename"
+      },
+      {
+        "type": "item",
+        "label": "Delete Folder",
+        "command": "delete"
+      }
+    ]
+  },
+  {
+    "name": "ordinary tar archive",
+    "request": {
+      "context": "item",
+      "kind": "file",
+      "name": "Archive.tar"
+    },
+    "expected": [
+      {
+        "type": "item",
+        "label": "Open With",
+        "command": "open-with"
+      },
+      {
+        "type": "item",
+        "label": "Copy File Path",
+        "command": "copy-path"
+      },
+      {
+        "type": "item",
+        "label": "Get Info",
+        "command": "get-info"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Copy “Archive.tar”",
+        "command": "copy"
+      },
+      {
+        "type": "item",
+        "label": "Cut “Archive.tar”",
+        "command": "cut"
+      },
+      {
+        "type": "item",
+        "label": "Duplicate",
+        "command": "duplicate"
+      },
+      {
+        "type": "item",
+        "label": "Compress “Archive.tar”",
+        "command": "compress"
+      },
+      {
+        "type": "item",
+        "label": "Extract “Archive.tar”",
+        "command": "extract"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Rename…",
+        "command": "rename"
+      },
+      {
+        "type": "item",
+        "label": "Move to Trash",
+        "command": "delete"
+      }
+    ]
+  },
+  {
     "name": "selection containing a nested Connected Folder",
     "request": {
       "context": "item",

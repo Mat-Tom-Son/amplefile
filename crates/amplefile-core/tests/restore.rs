@@ -74,7 +74,11 @@ fn corrupt_blob_busy_destination_and_uncaptured_current_bytes_change_nothing() -
     let outside = temp.path().join("outside");
     fs::write(&outside, "mine")?;
     symlink(&outside, root.join("a/link"))?;
-    assert!(restore_checkpoint(&state, &f, &entry.safety_checkpoint_id).is_err());
+    let error = restore_checkpoint(&state, &f, &entry.safety_checkpoint_id).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Restore refused: current content cannot be recovered: a/link (symbolic_link). No files were changed."
+    );
     assert_eq!(fs::read_link(root.join("a/link"))?, outside);
     fs::write(root.join("one"), "saved")?;
     let cp = save_checkpoint(&state, &f, None)?.checkpoint;
@@ -101,5 +105,105 @@ fn corrupt_blob_busy_destination_and_uncaptured_current_bytes_change_nothing() -
     assert!(restore_checkpoint(&state, &f, &renamed.safety_checkpoint_id).is_err());
     assert_eq!(fs::read(root.join("one"))?, b"occupied");
     assert_eq!(fs::read(root.join("two"))?, b"live");
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn full_restore_stages_in_history_when_content_shares_its_mount() -> io::Result<()> {
+    use notify::{
+        Config, EventKind, RecommendedWatcher, RecursiveMode, Watcher, event::CreateKind,
+    };
+    use std::sync::mpsc;
+
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("root");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    fs::write(root.join("note"), "before")?;
+    let cp = save_checkpoint(&state, &folder, None)?.checkpoint;
+    fs::write(root.join("note"), "after")?;
+    let history_path = fs::read_dir(state.join("state/connected-folders"))?
+        .next()
+        .expect("Connected Folder state")?
+        .path()
+        .join("history");
+    let (tx, rx) = mpsc::channel();
+    let mut watcher = RecommendedWatcher::new(tx, Config::default()).map_err(io::Error::other)?;
+    watcher
+        .watch(&root, RecursiveMode::NonRecursive)
+        .map_err(io::Error::other)?;
+    watcher
+        .watch(&history_path, RecursiveMode::NonRecursive)
+        .map_err(io::Error::other)?;
+    restore_checkpoint(&state, &folder, &cp.checkpoint_id)?;
+    // An event emitted on the same watcher after the restore fences earlier
+    // native events without assuming a particular wake or polling delay.
+    let barrier = root.join("restore-done");
+    fs::create_dir(&barrier)?;
+    let mut saw_history_stage = false;
+    loop {
+        let event = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .map_err(io::Error::other)?
+            .map_err(io::Error::other)?;
+        if let EventKind::Create(CreateKind::Folder) = event.kind {
+            for path in event.paths {
+                if path == barrier {
+                    assert!(saw_history_stage);
+                    assert_eq!(fs::read(root.join("note"))?, b"before");
+                    assert!(
+                        fs::read_dir(history_path.join("restore-staging"))?
+                            .next()
+                            .is_none()
+                    );
+                    return Ok(());
+                }
+                assert!(!path.starts_with(&root), "unexpected staging path {path:?}");
+                saw_history_stage |= path == history_path.join("restore-staging");
+            }
+        }
+    }
+}
+
+#[test]
+fn restore_names_folder_collisions_nested_owners_and_unavailable_versions() -> io::Result<()> {
+    let fixture = tempdir()?;
+    let state = fixture.path().join("profile");
+    let root = fixture.path().join("work");
+    fs::create_dir_all(root.join("child"))?;
+    let folder = Registry::connect(&state, &root)?;
+    fs::write(root.join("note"), b"saved")?;
+    fs::write(root.join("child/shared"), b"saved child")?;
+    let checkpoint = save_checkpoint(&state, &folder, None)?
+        .checkpoint
+        .checkpoint_id;
+    fs::remove_file(root.join("note"))?;
+    fs::create_dir(root.join("note"))?;
+    assert_eq!(
+        restore_checkpoint(&state, &folder, &checkpoint)
+            .unwrap_err()
+            .to_string(),
+        "Cannot restore file over folder: note"
+    );
+    let Err(unavailable) =
+        amplefile_core::restore_file_version(&state, &folder, Path::new("note"), &"0".repeat(64))
+    else {
+        panic!("an unavailable version was accepted");
+    };
+    assert_eq!(
+        unavailable.to_string(),
+        "This version is unavailable for the selected file. Refresh Version History and choose a listed version."
+    );
+    Registry::connect(&state, &root.join("child"))?;
+    fs::write(root.join("child/shared"), b"later child")?;
+    let error = restore_checkpoint(&state, &folder, &checkpoint).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Restore refused: child/shared belongs to or contains another registered Connected Folder. No files were changed."
+    );
+    assert_eq!(fs::read(root.join("child/shared"))?, b"later child");
+    assert!(root.join("note").is_dir());
     Ok(())
 }

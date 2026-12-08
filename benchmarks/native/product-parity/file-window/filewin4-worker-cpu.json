@@ -1,0 +1,51 @@
+{
+  "baselineRevision": "904a12a5",
+  "baselineSha256": "c5d197c1cb02d0b316f9fd8b99d5816562b062976f3a99e71eff3dccfab916fd",
+  "candidateSha256": "58a289bb14c4e8b27a832e5901e0b03f6b2ef229ef734181bcba1f5f51983571",
+  "environment": "1100x740 private Xvfb file window, lavapipe, identical nested Connected Folder fixture",
+  "measurement": "Desktop process user and system ticks over six seconds with a nested Worker blocked at the local fixture gate. A full core is 100%. No input or screenshot polling during the timed interval.",
+  "trials": [
+    {
+      "launch": "before-1",
+      "elapsedSeconds": 6.000185279001016,
+      "desktopCpuSeconds": 9.129999999999999,
+      "desktopCpuPercent": 152.1619679304315,
+      "oneMinuteLoad": 13.45
+    },
+    {
+      "launch": "after-1",
+      "elapsedSeconds": 6.00017970900808,
+      "desktopCpuSeconds": 1.1999999999999997,
+      "desktopCpuPercent": 19.999400987914374,
+      "oneMinuteLoad": 15.55
+    },
+    {
+      "launch": "after-2",
+      "elapsedSeconds": 6.0004601669934345,
+      "desktopCpuSeconds": 1.17,
+      "desktopCpuPercent": 19.498504571962442,
+      "oneMinuteLoad": 12.56
+    },
+    {
+      "launch": "before-2",
+      "elapsedSeconds": 6.000425190999522,
+      "desktopCpuSeconds": 9.190000000000001,
+      "desktopCpuPercent": 153.15581325444666,
+      "oneMinuteLoad": 12.03
+    },
+    {
+      "launch": "before-3",
+      "elapsedSeconds": 6.0001934739993885,
+      "desktopCpuSeconds": 9.28,
+      "desktopCpuPercent": 154.6616794977192,
+      "oneMinuteLoad": 10.06
+    },
+    {
+      "launch": "after-3",
+      "elapsedSeconds": 6.0001694099919405,
+      "desktopCpuSeconds": 1.1500000000000004,
+      "desktopCpuPercent": 19.16612551113861,
+      "oneMinuteLoad": 9.58
+    }
+  ]
+}

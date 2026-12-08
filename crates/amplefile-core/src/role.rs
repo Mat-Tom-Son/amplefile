@@ -8,7 +8,17 @@ use crate::{
 use rustix::fs::{self, AtFlags, FlockOperation};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{io, os::fd::OwnedFd, path::Path, time::SystemTime};
+use std::{
+    io::{self, Read},
+    os::fd::OwnedFd,
+    path::Path,
+    time::SystemTime,
+};
+
+const PURPOSE_LIMIT: usize = 280;
+const ENTRY_LIMIT: usize = 140;
+const LIST_LIMIT: usize = 8;
+const FILE_LIMIT: usize = 32 * 1024;
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,74 +40,127 @@ pub struct Role {
     pub fields: RoleFields,
     pub updated_at: String,
 }
-fn line(s: &str, max: usize, strict: bool) -> io::Result<String> {
-    let s = s
+fn invalid_role_input(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn line(value: &str) -> String {
+    value
         .split(|c: char| c.is_ascii_control() || c.is_whitespace() || c == '\u{feff}')
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
-        .join(" ");
-    if strict && s.encode_utf16().count() > max {
-        return Err(invalid(&format!(
-            "Use at most {max} characters for this Role field."
+        .join(" ")
+}
+
+fn truncate(value: String, max: usize) -> String {
+    let mut units = 0;
+    let cut = value.char_indices().find_map(|(index, ch)| {
+        units += ch.len_utf16();
+        (units > max).then_some(index)
+    });
+    if let Some(cut) = cut {
+        value[..cut].trim_end().to_owned()
+    } else {
+        value
+    }
+}
+
+fn clean_list(values: Vec<String>, label: &str, strict: bool) -> io::Result<Option<Vec<String>>> {
+    let mut out = Vec::new();
+    for value in values {
+        let mut value = line(&value);
+        if strict && value.encode_utf16().count() > ENTRY_LIMIT {
+            return Err(invalid_role_input(format!(
+                "Each {} entry must be {ENTRY_LIMIT} characters or fewer.",
+                label.to_lowercase()
+            )));
+        }
+        if !strict {
+            value = truncate(value, ENTRY_LIMIT);
+        }
+        if !value.is_empty() && !out.contains(&value) {
+            out.push(value);
+        }
+    }
+    if strict && out.len() > LIST_LIMIT {
+        return Err(invalid_role_input(format!(
+            "{label} can hold at most {LIST_LIMIT} entries."
         )));
     }
-    let mut n = 0;
-    Ok(s.chars()
-        .take_while(|c| {
-            n += c.len_utf16();
-            n <= max
-        })
-        .collect::<String>()
-        .trim_end()
-        .to_owned())
-}
-fn clean_list(values: Vec<String>, strict: bool) -> io::Result<Option<Vec<String>>> {
-    let mut out = vec![];
-    for s in values {
-        let s = line(&s, 140, strict)?;
-        if !s.is_empty() && !out.contains(&s) {
-            out.push(s);
-        }
-    }
-    if strict && out.len() > 8 {
-        return Err(invalid("Each Role list can have at most eight entries."));
-    }
-    out.truncate(8);
+    out.truncate(LIST_LIMIT);
     Ok((!out.is_empty()).then_some(out))
 }
+
 impl RoleFields {
     fn apply(&mut self, input: RoleFields, strict: bool) -> io::Result<()> {
-        if let Some(s) = input.purpose {
-            let s = line(&s, 280, strict)?;
-            self.purpose = (!s.is_empty()).then_some(s);
+        if let Some(value) = input.purpose {
+            let mut value = line(&value);
+            if strict && value.encode_utf16().count() > PURPOSE_LIMIT {
+                return Err(invalid_role_input(format!(
+                    "The purpose must be {PURPOSE_LIMIT} characters or fewer."
+                )));
+            }
+            if !strict {
+                value = truncate(value, PURPOSE_LIMIT);
+            }
+            self.purpose = (!value.is_empty()).then_some(value);
         }
-        for (dest, edit) in [
-            (&mut self.ask_for, input.ask_for),
-            (&mut self.produces, input.produces),
-            (&mut self.accepts, input.accepts),
+        for (dest, edit, label) in [
+            (&mut self.ask_for, input.ask_for, "Ask for"),
+            (&mut self.produces, input.produces, "Produces"),
+            (&mut self.accepts, input.accepts, "Accepts"),
         ] {
             if let Some(items) = edit {
-                *dest = clean_list(items, strict)?;
+                *dest = clean_list(items, label, strict)?;
             }
         }
         Ok(())
     }
 }
+
 fn stored(dir: &OwnedFd) -> io::Result<(bool, Option<Role>)> {
-    let Some(v) = optional(json_at::<Value>(dir, "role.json", 32 * 1024))? else {
+    let conflict = |message| io::Error::new(io::ErrorKind::AlreadyExists, message);
+    let unreadable = || {
+        conflict(
+            "This folder's Role file cannot be replaced safely (it is not a plain file AmpleFile can read). Move it aside in Finder to set a Role.",
+        )
+    };
+    let malformed = || {
+        conflict(
+            "This folder's Role file (.amplefile/role.json) is malformed. Repair it or move it aside in Finder before setting a Role.",
+        )
+    };
+    let Some(file) = optional(file_at(dir, "role.json")).map_err(|_| unreadable())? else {
         return Ok((false, None));
     };
-    if v["version"] != 1 {
-        return Err(invalid("This Role has an unsupported version."));
+    let mut bytes = Vec::new();
+    file.take(FILE_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| unreadable())?;
+    if bytes.len() > FILE_LIMIT {
+        return Err(unreadable());
+    }
+    let v: Value = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
+    let version = v["version"]
+        .as_f64()
+        .filter(|v| *v >= 1.0 && v.fract() == 0.0)
+        .ok_or_else(malformed)?;
+    if version > 1.0 {
+        return Err(conflict(
+            "This folder's Role was written by a newer version of AmpleFile, so this version will not change it. Update AmpleFile to edit it.",
+        ));
     }
     if ["purpose", "askFor", "produces", "accepts"]
         .iter()
         .any(|k| v.get(*k).is_some_and(Value::is_null))
     {
-        return Err(invalid("The folder's Role file contains an invalid field."));
+        return Err(malformed());
     }
     let mut fields = RoleFields::default();
-    fields.apply(serde_json::from_value(v.clone())?, false)?;
+    fields.apply(
+        serde_json::from_value(v.clone()).map_err(|_| malformed())?,
+        false,
+    )?;
     let date = v["updatedAt"]
         .as_str()
         .filter(|t| chrono::DateTime::parse_from_rfc3339(t).is_ok())

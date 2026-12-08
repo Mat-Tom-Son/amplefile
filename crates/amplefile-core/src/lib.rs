@@ -9,7 +9,7 @@ mod registry;
 mod size;
 
 pub use chats::{
-    ChatLifecycle, ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_title,
+    ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_title,
     append_chat_message_pinned, chat_summary, list_chats, read_chat, valid_chat_id,
 };
 pub use folder::{
@@ -23,6 +23,8 @@ pub use registry::{
 
 #[cfg(target_os = "linux")]
 pub use checkpoint::ImagePublication;
+
+pub use checkpoint::{IgnoreUpdate, set_ignored};
 
 pub use checkpoint::{
     FileVersion, RestoredFile, SavedCheckpoint, current_version_hash, list_file_versions,
@@ -47,8 +49,9 @@ pub use folder::path_reserved as is_reserved_path;
 pub use registry::assert_plain_path;
 
 pub use checkpoint::{
-    TurnCheckpointCoverage, TurnFileChanges, checkpoint_changed_files, checkpoint_created_files,
-    finish_turn_checkpoint, start_turn_checkpoint, start_turn_checkpoint_with_coverage,
+    TurnCheckpointCoverage, TurnFileChanges, capture_turn_checkpoint, checkpoint_changed_files,
+    checkpoint_created_files, finish_turn_checkpoint, start_turn_checkpoint,
+    start_turn_checkpoint_with_coverage, turn_checkpoint_changes,
 };
 
 pub use checkpoint::{
@@ -64,11 +67,11 @@ pub use checkpoint::{
 };
 
 pub use checkpoint::{
-    AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase, IndexProgress,
-    RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus,
-    folder_suggestion_context, order_across_hits, refresh_smart_search, related_files,
-    set_smart_search_enabled, smart_search, smart_search_attention, smart_search_everywhere,
-    smart_search_scoped, smart_search_status,
+    AcrossRecallResult, ChatExclusion, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase,
+    IndexProgress, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
+    SmartSearchStatus, folder_suggestion_context, order_across_hits, refresh_smart_search,
+    related_files, set_smart_search_enabled, smart_search, smart_search_agent_chats,
+    smart_search_attention, smart_search_everywhere, smart_search_scoped, smart_search_status,
 };
 
 mod instructions;
@@ -102,8 +105,9 @@ pub use appearance::{
 
 pub use checkpoint::{
     ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
-    TransferAnswer, TransferConflict, TransferReview, execute_transfer, recover_pending_transfers,
-    review_transfer, transfer_settled_folders,
+    TransferAnswer, TransferConflict, TransferReview, execute_transfer,
+    execute_transfer_with_progress, recover_pending_transfers, review_transfer,
+    transfer_settled_folders,
 };
 
 pub use checkpoint::{
@@ -125,3 +129,8 @@ mod accent_roles;
 pub use accent_roles::{
     AccentRoles, connected_folder_accent_meets_contrast_targets, mix_color, resolve_accent_roles,
 };
+
+/// Side-by-side preview profile, command and installation identities.
+pub mod identity {
+    include!(concat!(env!("OUT_DIR"), "/product_identity.rs"));
+}

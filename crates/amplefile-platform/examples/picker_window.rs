@@ -86,9 +86,8 @@ fn main() -> std::io::Result<()> {
     let config = root.join("config/xdg-desktop-portal");
     fs::create_dir_all(&config)?;
     fs::write(config.join("portals.conf"), "[preferred]\ndefault=none\n")?;
-    let service = LinuxFileManager::open(&bin, &root.join("state"), |_| {})?;
+    let service = LinuxFileManager::open(&bin, &root.join("state"))?;
     service.set(Setting::FilePicker, true)?;
-    service.set(Setting::ShowFiles, true)?;
     drop(service);
     fs::copy(
         config.join("portals.conf"),
@@ -258,89 +257,6 @@ fn main() -> std::io::Result<()> {
             }
             println!("PASS real XDG {method} through native GPUI, response {code}.");
         }
-        let secondary = root.join("another folder");
-        fs::create_dir(&secondary)?;
-        let second = secondary.join("other.txt");
-        fs::write(&second, "selected in second window")?;
-        let selected = [folder.join("selected.txt"), second];
-        let uris = selected
-            .iter()
-            .map(|p| {
-                url::Url::from_file_path(p)
-                    .map(|url| url.to_string())
-                    .map_err(|_| fail("Invalid fixture file URI."))
-            })
-            .collect::<io::Result<Vec<_>>>()?;
-        // Trigger activation with no pre-existing desktop or FileManager1 owner.
-        let manager = Proxy::new(
-            &conn,
-            "org.freedesktop.FileManager1",
-            "/org/freedesktop/FileManager1",
-            "org.freedesktop.FileManager1",
-        )
-        .map_err(io::Error::other)?;
-        let _: () = manager
-            .call("ShowItems", &(uris, ""))
-            .map_err(io::Error::other)?;
-        let until = Instant::now() + Duration::from_secs(20);
-        loop {
-            let visible = Command::new("xdotool")
-                .args(["search", "--onlyvisible", "--class", "amplefile"])
-                .output()?;
-            if String::from_utf8_lossy(&visible.stdout).lines().count() >= 2 {
-                break;
-            }
-            if Instant::now() >= until {
-                return Err(fail("FileManager1 did not present two native windows."));
-            }
-            std::thread::sleep(Duration::from_millis(120));
-        }
-        std::thread::sleep(Duration::from_millis(800));
-        let quit = Command::new(&bin).arg("--quit").status()?;
-        if !quit.success() {
-            return Err(fail("Could not save the two native test windows."));
-        }
-        let until = Instant::now() + Duration::from_secs(8);
-        loop {
-            let mut found = Vec::new();
-            for e in fs::read_dir(root.join("state/native-window"))?.flatten() {
-                if !e.file_name().to_string_lossy().starts_with("tabs") {
-                    continue;
-                }
-                let Ok(t) = fs::read(e.path()).and_then(|b| {
-                    serde_json::from_slice::<serde_json::Value>(&b).map_err(io::Error::other)
-                }) else {
-                    continue;
-                };
-                if let Some(tab) = t["active"].as_u64().and_then(|i| t["tabs"].get(i as usize)) {
-                    let dir = serde_json::from_value::<Vec<u8>>(tab["location"].clone()).ok();
-                    let paths =
-                        serde_json::from_value::<Vec<Vec<u8>>>(tab["view"]["selected"].clone())
-                            .unwrap_or_default();
-                    for p in &selected {
-                        use std::os::unix::ffi::OsStrExt;
-                        let bytes = p.as_os_str().as_bytes();
-                        if dir.as_deref() == p.parent().map(|d| d.as_os_str().as_bytes())
-                            && paths.iter().any(|v| v == bytes)
-                        {
-                            found.push(p.clone());
-                        }
-                    }
-                }
-            }
-            if selected.iter().all(|p| found.contains(p)) {
-                break;
-            }
-            if Instant::now() >= until {
-                return Err(io::Error::other(format!(
-                    "GPUI did not save exact FileManager1 selections in both windows: {found:?}"
-                )));
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        println!(
-            "PASS FileManager1 activated the native desktop and selected the two requested files in separate windows."
-        );
         Ok(())
     })();
     let _ = front.kill();

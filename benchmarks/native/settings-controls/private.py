@@ -216,22 +216,12 @@ try:
     mime.write_text(original)
     tab("File Manager");on("Choose Files in Other Apps")
     open_folders="Open Folders with This Preview"
-    def handler_description(expected):
-        def described():
-            # Toggling replaces the accessible control with one whose action
-            # reverses the new state, so look up the live node each time.
-            if control:=node(open_folders, Atspi.Role.TOGGLE_BUTTON):
-                control.clear_cache_single()
-                value=control.get_description()
-                assert value==expected,(value,expected)
-                return True
-        eventually(described,expected)
-    handler_description("Folders open with Studio Files now.")
+    on("Folders open with Studio Files now.")
     press(open_folders)
-    handler_description("Turning this off gives folders back to Studio Files.")
+    on("Turning this off gives folders back to Studio Files.")
     assert "com.amplefile.desktop.rust-development.desktop" in mime.read_text()
     press(open_folders)
-    handler_description("Folders open with Studio Files now.")
+    on("Folders open with Studio Files now.")
     assert mime.read_text()==original
     capture(dialog,"file-manager");passed("File Manager named the current and previous folder handler, then restored the exact private MIME associations")
     tab("Appearance")

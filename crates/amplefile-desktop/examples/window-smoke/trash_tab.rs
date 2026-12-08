@@ -2,6 +2,7 @@
 use super::*;
 use amplefile_host::{HostClient, WindowAction};
 use amplefile_platform::system_trash::Listing;
+use zbus::{blocking::Proxy, zvariant::OwnedObjectPath};
 
 fn title(w: &str, name: &str) -> Result<()> {
     wait_until(
@@ -30,6 +31,29 @@ fn listing(host: &HostClient) -> Result<Listing> {
     Ok(serde_json::from_value(
         host.window_action(WindowAction::ListTrash)?,
     )?)
+}
+fn visible_items(bus: &zbus::blocking::Connection) -> Result<Vec<atspi::Item>> {
+    let tree = atspi::flat(bus)?;
+    let list = tree
+        .iter()
+        .find(|node| node.name == "Trash contents")
+        .ok_or("Trash list is not visible")?;
+    let proxy = Proxy::new(
+        bus,
+        list.bus.as_str(),
+        list.path.as_str(),
+        "org.a11y.atspi.Accessible",
+    )?;
+    let children: Vec<(String, OwnedObjectPath)> = proxy.call("GetChildren", &())?;
+    children
+        .into_iter()
+        .map(|(bus, path)| {
+            tree.iter()
+                .find(|node| node.bus == bus && node.path == path)
+                .cloned()
+                .ok_or_else(|| "Trash row is not visible".into())
+        })
+        .collect()
 }
 fn only_owned(host: &HostClient, originals: &[PathBuf]) -> Result<()> {
     let entries = listing(host)?;
@@ -200,18 +224,24 @@ pub fn scenario(ev: &Path) -> Result<()> {
         || app.0.try_wait().is_ok_and(|s| s.is_some()),
         "Quit for Trash restoration",
     )?;
+    wait_until(
+        || atspi::flat(&bus).is_ok_and(|tree| tree.len() == 1),
+        "the closed window to leave the private accessibility tree",
+    )?;
+    tour::set_accessibility_enabled(false)?;
     app.0 = start("amplefile-desktop")?.spawn()?;
     let id = named("Trash")?;
     xd(&["windowactivate", "--sync", &id])?;
+    tour::set_accessibility_enabled(true)?;
     rows(&filtered, true)?;
     atspi::wait_for(&bus, "Put Back")?;
     xd(&["key", "ctrl+Tab"])?;
     rows(&both, false)?;
     xd(&["key", "ctrl+w"])?;
     rows(&filtered, false)?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     title(&id, "Documents")?;
-    xd(&["key", "alt+Right"])?;
+    xd(&["key", "ctrl+bracketright"])?;
     title(&id, "Trash")?;
     wait_until(
         || HostClient::connect(&state).is_ok(),
@@ -319,6 +349,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         },
         "an independent second native file window",
     )?;
+    assert_eq!(xd(&["getwindowname", &other])?, "Documents — AmpleFile");
     xd(&["windowactivate", "--sync", &other])?;
     // Keyboard commands are routed to the front window; Trash stays in place.
     title(&id, "Trash")?;

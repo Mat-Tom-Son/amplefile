@@ -71,7 +71,7 @@ pub(super) fn options(
         is_resizable: false,
         is_minimizable: false,
         window_min_size: Some(bounds.size),
-        app_id: Some("com.amplefile.desktop.rust-development".into()),
+        app_id: Some(amplefile_core::identity::APP_ID.into()),
         ..Default::default()
     }
 }

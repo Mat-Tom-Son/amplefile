@@ -65,6 +65,7 @@ pub(crate) struct MenuButton {
     builder: Rc<Builder>,
     caption: Option<SharedString>,
     dropdowns: Option<Dropdowns>,
+    preserve_command_focus: bool,
 }
 
 impl MenuButton {
@@ -80,6 +81,7 @@ impl MenuButton {
             builder: Rc::new(builder),
             caption: Some("⋯".into()),
             dropdowns: None,
+            preserve_command_focus: false,
         }
     }
 
@@ -98,6 +100,7 @@ impl MenuButton {
             builder: Rc::new(builder),
             caption: Some(caption.into()),
             dropdowns: None,
+            preserve_command_focus: false,
         }
     }
 
@@ -117,6 +120,7 @@ impl MenuButton {
             builder: Rc::new(builder),
             caption: Some(format!("{selected}  ⌄").into()),
             dropdowns: None,
+            preserve_command_focus: false,
         }
     }
 
@@ -133,11 +137,17 @@ impl MenuButton {
             builder: Rc::new(builder),
             caption: None,
             dropdowns: None,
+            preserve_command_focus: false,
         }
     }
 
     pub(crate) fn in_dropdowns(mut self, dropdowns: &Dropdowns) -> Self {
         self.dropdowns = Some(dropdowns.clone());
+        self
+    }
+
+    pub(crate) fn preserve_command_focus(mut self) -> Self {
+        self.preserve_command_focus = true;
         self
     }
 }
@@ -151,7 +161,7 @@ impl RenderOnce for MenuButton {
             .use_keyed_state(
                 SharedString::from(format!("menu-trigger:{:?}", self.id)),
                 cx,
-                |_, cx| cx.focus_handle(),
+                |_, cx| cx.focus_handle().tab_stop(true),
             )
             .read(cx)
             .clone();
@@ -188,7 +198,13 @@ impl RenderOnce for MenuButton {
                 ))
             })
             .track_focus(&trigger)
-            .tab_stop(true)
+            .when(self.preserve_command_focus, |button| {
+                button.capture_any_mouse_down(|event, w, _| {
+                    if event.button == MouseButton::Left {
+                        w.prevent_default();
+                    }
+                })
+            })
             .when(open, |d| {
                 d.bg(crate::appearance::rgb(
                     crate::appearance::theme::Color::ButtonHover,

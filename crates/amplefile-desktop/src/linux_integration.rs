@@ -1,34 +1,23 @@
 use super::*;
 use crate::appearance::theme::Color;
-use amplefile_platform::linux_file_manager::{LinuxFileManager, Setting};
+use amplefile_platform::linux_file_manager::{
+    LinuxFileManager, Setting, ShowFiles, ShowFilesState,
+};
 use gpui::Global;
+use serde::Deserialize as _;
 pub struct Service(pub Result<LinuxFileManager, String>);
 impl Global for Service {}
 pub fn start(state: PathBuf, cx: &mut App) {
-    let (tx, rx) = async_channel::unbounded();
     let init = cx.background_executor().spawn(async move {
         let launcher = match amplefile_platform::appimage::image_for_current_binary() {
             Some(image) => image,
             None => std::env::current_exe()?,
         };
-        LinuxFileManager::open(&launcher, &state, move |targets| {
-            let _ = tx.try_send(targets);
-        })
+        LinuxFileManager::open(&launcher, &state)
     });
     cx.spawn(async move |cx| {
         let service = init.await.map_err(|e| e.to_string());
         let _ = cx.update(|cx| cx.set_global(Service(service)));
-    })
-    .detach();
-    cx.spawn(async move |cx| {
-        while let Ok(targets) = rx.recv().await {
-            if cx
-                .update(|cx| crate::window_book::receive_targets(targets, cx))
-                .is_err()
-            {
-                break;
-            }
-        }
     })
     .detach();
 }
@@ -46,13 +35,7 @@ pub(super) struct Row {
     description: &'static str,
 }
 
-pub(super) const ROWS: [Row; 3] = [
-    Row {
-        setting: Setting::ShowFiles,
-        label: "Preview File Reveal",
-        key: "showFiles",
-        description: "Apps that address this preview can ask it to show a file in its folder.",
-    },
+pub(super) const ROWS: [Row; 2] = [
     Row {
         setting: Setting::OpenFolders,
         label: "Open Folders with This Preview",
@@ -70,45 +53,18 @@ pub(super) const ROWS: [Row; 3] = [
 impl Row {
     pub fn disabled(&self, data: &serde_json::Value) -> bool {
         match self.setting {
-            Setting::ShowFiles => data["showFilesState"].as_str().is_some_and(|state| {
-                state == "Elsewhere"
-                    || (!data["showFiles"].as_bool().unwrap_or(false)
-                        && state.starts_with("Unavailable"))
-            }),
             Setting::OpenFolders => data["openFoldersAvailable"] == false,
             Setting::FilePicker => data["filePickerAvailable"] == false,
         }
     }
 
-    fn warning(&self, data: &serde_json::Value) -> bool {
-        self.disabled(data)
-            || (matches!(self.setting, Setting::ShowFiles)
-                && data["showFilesState"]
-                    .as_str()
-                    .is_some_and(|state| state == "Elsewhere" || state.starts_with("Unavailable")))
-    }
-
     pub fn detail(&self, data: &serde_json::Value) -> Option<String> {
         match self.setting {
-            Setting::ShowFiles => {
-                let state = data["showFilesState"].as_str()?;
-                Some(
-                    match state {
-                        "Ready" => "The preview service is answering.",
-                        "Waiting for the current file manager to close" => {
-                            "The preview service is waiting for its bus name."
-                        }
-                        "Elsewhere" => "The preview service belongs to another installation.",
-                        "Off" => "Off.",
-                        _ => "The preview service can’t answer right now.",
-                    }
-                    .into(),
-                )
-            }
             Setting::OpenFolders if self.disabled(data) => {
+                let reason = "This desktop doesn't let AmpleFile change how folders open.";
                 Some(data["folderHandlerName"].as_str().map_or_else(
-                    || "The preview’s folder-handler setting is unavailable.".into(),
-                    |name| format!("Folders open with {name} now."),
+                    || reason.into(),
+                    |name| format!("{reason} Folders open with {name} now."),
                 ))
             }
             Setting::OpenFolders if data[self.key] == true => {
@@ -132,6 +88,81 @@ impl Row {
             Setting::FilePicker => None,
         }
     }
+}
+
+fn show_files_row(status: ShowFiles) -> impl IntoElement {
+    use ShowFilesState::*;
+    const LABEL: &str = "Show Files from Other Apps";
+    const DESCRIPTION: &str = "When an app, such as your browser's downloads list, asks to show a file in its folder, AmpleFile opens the folder with the file selected, starting if it isn't running.";
+    let other = status.replaced.or(status.custom).or(status.system);
+    let checked = !matches!(&status.state, Off | Elsewhere(_));
+    let warning = matches!(&status.state, Unavailable | Elsewhere(_));
+    let detail = match status.state {
+        Off => other.map_or_else(|| "Off.".into(), |name| format!("Off: {name} shows them.")),
+        Answering => {
+            let give_back = other.map_or_else(String::new, |name| {
+                format!(" Turning this off gives them back to {name}.")
+            });
+            format!("AmpleFile is answering.{give_back}")
+        }
+        Starting => "AmpleFile is getting ready to answer.".into(),
+        Waiting(owner) => {
+            let owner = owner.as_deref().unwrap_or("Another file manager");
+            format!("{owner} is answering for now. AmpleFile takes over when it closes.")
+        }
+        Elsewhere(path) => format!("Set up for another copy of AmpleFile ({}).", path.display()),
+        Unavailable => "AmpleFile can't answer right now.".into(),
+    };
+    let release_note = "Change this setting in the released AmpleFile.";
+    let state = if checked { "On" } else { "Off" };
+    crate::semantics::Description::new("show-files-settings", accesskit::Role::Group, LABEL).wrap(
+        gpui::div()
+            .p_3()
+            .flex()
+            .gap_3()
+            .items_center()
+            .child(
+                gpui::div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .min_w_0()
+                    .flex_1()
+                    .child(
+                        gpui::div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(LABEL),
+                    )
+                    .child(crate::semantics::text(
+                        "show-files-description",
+                        DESCRIPTION,
+                        crate::settings::note(DESCRIPTION),
+                    ))
+                    .child(
+                        crate::semantics::Description::new(
+                            "show-files-detail",
+                            accesskit::Role::Status,
+                            detail.clone(),
+                        )
+                        .properties(|node| node.set_live(accesskit::Live::Polite))
+                        .wrap(
+                            crate::settings::note(detail).when(warning, |line| {
+                                line.text_color(crate::appearance::rgb(Color::DangerText))
+                            }),
+                        ),
+                    )
+                    .child(crate::semantics::text(
+                        "show-files-release-note",
+                        release_note,
+                        crate::settings::note(release_note),
+                    )),
+            )
+            .child(crate::semantics::text(
+                "show-files-state",
+                state,
+                gpui::div().child(state),
+            )),
+    )
 }
 #[derive(Default)]
 pub(super) struct Feedback {
@@ -210,6 +241,11 @@ pub fn render(
         .child("Choose how other apps can use this preview.")
         .child(crate::settings::settings_heading("Other Apps"));
     let mut card = crate::settings::settings_card();
+    if let Some(status) = settings.data.get("showFiles")
+        && let Ok(status) = ShowFiles::deserialize(status)
+    {
+        card = card.child(show_files_row(status));
+    }
     for (index, row) in ROWS.iter().enumerate() {
         let label = row.label;
         let description = row.description;
@@ -219,7 +255,6 @@ pub fn render(
                 && settings.file_manager_feedback.picker_changed)
                 .then(|| "Your choice takes effect at your next sign-in.".into())
         });
-        let accessible_description = detail.as_deref().unwrap_or(description).to_owned();
         let mut text = div()
             .flex()
             .flex_col()
@@ -230,10 +265,14 @@ pub fn render(
             .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(label))
             .child(crate::settings::note(description));
         if let Some(d) = detail {
-            let warning = row.warning(&settings.data);
-            text = text.child(crate::settings::note(d).when(warning, |line| {
-                line.text_color(crate::appearance::rgb(Color::DangerText))
-            }));
+            let warning = row.disabled(&settings.data);
+            text = text.child(crate::semantics::text(
+                ("file-manager-detail", index),
+                d.clone(),
+                crate::settings::note(d).when(warning, |line| {
+                    line.text_color(crate::appearance::rgb(Color::DangerText))
+                }),
+            ));
         }
         if let Some((failed, error)) = &settings.file_manager_feedback.error
             && *failed == index
@@ -276,7 +315,7 @@ pub fn render(
                         .accessible_as(accesskit::Role::Switch, label)
                         .accessible_properties(move |node| {
                             node.set_toggled(enabled.into());
-                            node.set_description(accessible_description);
+                            node.set_description(description);
                         })
                         .on_click(
                             cx.listener(move |this, _, _, cx| change(this, index, !enabled, cx)),

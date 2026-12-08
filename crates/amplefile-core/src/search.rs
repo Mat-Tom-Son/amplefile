@@ -209,7 +209,7 @@ fn name_page(
     scope: &Scope,
     walk: &mut NameWalk,
     needle: &str,
-    rules: &Gitignore,
+    rules: &IgnoreRules,
     results: &mut Vec<NameMatch>,
     mut visited: usize,
 ) -> io::Result<NameCoverage> {
@@ -351,14 +351,12 @@ fn next_batch(dir: &OwnedFd, frame: &mut Frame) -> io::Result<u64> {
     frame.batch = heap.into_sorted_vec().into();
     Ok(unreadable)
 }
-fn ignored(scope: &Scope, path: &Path, rules: &Gitignore) -> bool {
+fn ignored(scope: &Scope, path: &Path, rules: &IgnoreRules) -> bool {
     scope.contains(path).is_err()
         || path
             .components()
             .any(|c| c.as_os_str().to_str().is_some_and(always_hidden))
-        || rules
-            .matched_path_or_any_parents(scope.path.join(path), true)
-            .is_ignore()
+        || rules.ignores(path)
 }
 fn row(path: &str, name: &str, meta: &Metadata) -> io::Result<NameMatch> {
     Ok(NameMatch {
@@ -458,6 +456,7 @@ pub fn search_standard_folder(
         nested,
         nested_ids,
         folder_state: None,
+        agent_chats: false,
         id: "standard-folder".into(),
     };
     run_search(scope, query, options, Some(&owners), true, false)
@@ -506,15 +505,13 @@ fn run_search(
     let patterns = scope
         .folder_state
         .as_ref()
-        .map(|f| optional(json_at::<serde_json::Value>(f, "ignore.json", 1024 * 1024)))
+        .map(|dir| read_patterns(dir, false))
         .transpose()?
-        .flatten();
-    let rules = if let Some(f) = scope.folder_state.as_ref() {
-        configured_rules(f, &scope.path)?
+        .unwrap_or_default();
+    let rules = if plain {
+        IgnoreRules::default()
     } else {
-        GitignoreBuilder::new(&scope.path)
-            .build()
-            .map_err(io::Error::other)?
+        IgnoreRules::new(&patterns)?
     };
     if !selected.as_os_str().is_empty() {
         relative(selected)?;

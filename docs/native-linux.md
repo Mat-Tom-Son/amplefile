@@ -17,9 +17,23 @@ GPUI prefers native Wayland when `WAYLAND_DISPLAY` is set. The released Linux ap
 
 ## Package and install
 
-The local package tools take a bundle produced by `local_candidate`. `local_rpm` writes the Fedora RPM. `local_linux_package` creates a DEB or AppImage using the tools documented with the package checks. Keep a local build's complete bundle and companion helpers together. The RPM and DEB declare a Mesa Vulkan driver for software rendering, XDG Desktop Portal and libsecret. GNOME Keyring is a recommended Secret Service implementation. The packages recommend Tesseract and English language data for offline OCR. The document reader can still index supported embedded text without OCR. [Build and package verification](../benchmarks/native/packages/README.md)
+The local package tools take a bundle produced by `local_candidate`. `local_rpm` writes the Fedora RPM. `local_linux_package` creates a DEB or AppImage using the tools documented with the package checks. Pass the Linux 0.4.1 Engine directory to `local_candidate` so it stages the
+pinned Node and npm distribution with its licenses. Assembly also collects
+the locked Rust dependency notices from Cargo's offline cache. Keep a local
+build's complete bundle and companion helpers together. The RPM and DEB declare a Mesa Vulkan driver for software rendering, XDG Desktop Portal and libsecret. GNOME Keyring is a recommended Secret Service implementation. The packages recommend Tesseract and English language data for offline OCR. The document reader can still index supported embedded text without OCR. [Build and package verification](../benchmarks/native/packages/README.md)
 
-Install a local RPM on a machine or package-test root you intend to use for the preview. On a Fedora desktop, open **AmpleFile Rust Development** from the launcher. Launch an AppImage from a stable path and use **Settings → Command Line** to add its preview command to Terminal. File Reveal and the chooser register the stable AppImage launcher for later activation. Settings → File Manager offers the preview's desktop integrations. Package installation leaves existing folder defaults and the released launcher in place.
+On the target DEB distribution, build the Rust binaries and run the DEB
+builder there so `dpkg-shlibdeps` can resolve their ABI requirements from
+that distribution's package database. The DEB owns its executable
+`/usr/bin/amplefile-native` script. It forwards arguments to the preview CLI.
+
+Inspect each package with `verify-linux.py` before using it. From a clean
+checkout at the bundle's recorded revision, assemble an offline handoff
+with `packaging/native/record-linux-release.py BUNDLE NEW_DIRECTORY ARTIFACT...`.
+It verifies each installer and writes the source archive, build and source
+records, and `SHA256SUMS`. Run `sha256sum -c SHA256SUMS` inside that directory.
+
+Install a local RPM on a machine or package-test root you intend to use for the preview. On a Fedora desktop, open **AmpleFile Rust Development** from the launcher. Launch an AppImage from a stable path and use **Settings → Command Line** to add its preview command to Terminal. The chooser registers the stable AppImage launcher for later activation. Settings → File Manager offers the preview's desktop integrations. Package installation leaves existing folder defaults and the released launcher in place.
 
 Before uninstalling the preview package or removing its AppImage, turn off its integrations and remove its Terminal link in Settings. Removing a package does not clean up those per-user desktop registrations and links. Application state and ordinary Connected Folder files remain on disk.
 

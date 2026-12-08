@@ -86,7 +86,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+v"])?;
     label_position(&id, evidence, &["before", "pasting"], None)?;
     label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     click_label_in(
         &id,
         evidence,

@@ -87,6 +87,8 @@ pub struct TransferAnswer {
     pub skipped: Vec<Value>,
     pub merged: Vec<PathBuf>,
     pub not_removed: Vec<PathBuf>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recently_deleted: Vec<Value>,
     pub partly_removed: Vec<Value>,
     pub left_in_target: Vec<PathBuf>,
     pub failed: Option<Value>,
@@ -384,6 +386,11 @@ struct Unit {
     existing: Option<Pin>,
     target_tree: Option<Vec<u8>>,
 }
+impl Unit {
+    fn release_after_copy(&self) -> bool {
+        !self.same_mount && self.source_owner.is_some() && self.source_owner != self.target_owner
+    }
+}
 #[derive(Default)]
 struct Placement {
     units: Vec<Unit>,
@@ -533,6 +540,8 @@ struct Staged {
     path: PathBuf,
     stamp: Vec<u8>,
     moved: Option<transfer::Transfer>,
+    deferred_departure: Option<Vec<u8>>,
+    released: bool,
     placed: bool,
     journal: Option<Note>,
     landed: Option<PathBuf>,
@@ -545,6 +554,7 @@ impl Staged {
         cut: bool,
         receipt: &str,
         generated: bool,
+        progress: Option<&FileOperation>,
     ) -> io::Result<Self> {
         let src = Endpoint::new(state, reg, &unit.source, cut)?;
         let dest = Endpoint::new(state, reg, &unit.target, unit.existing.is_some())?;
@@ -578,22 +588,41 @@ impl Staged {
         } else {
             None
         };
-        let moved = if cut {
+        let mut deferred_departure = None;
+        let moved = if cut && unit.release_after_copy() {
+            let copy = transfer::prepare_verified_copy_with_progress(
+                &src.dir, &src.name, &stage.dir, c"item", progress,
+            );
+            let (source_stamp, copy_stamp) = match copy {
+                Ok(stamps) => stamps,
+                Err(error) => {
+                    if let Some(note) = &journal {
+                        note.finish()?;
+                    }
+                    return Err(error);
+                }
+            };
+            check()?;
+            if let Some(note) = &mut journal {
+                note.copied(&copy_stamp)?;
+            }
+            deferred_departure = Some(source_stamp);
+            None
+        } else if cut {
             stage.preserve = true;
             match transfer::move_witnessed(
-                &src.dir,
-                &src.name,
-                &stage.dir,
-                c"item",
+                state,
+                (&src.dir, &src.name),
+                (&stage.dir, c"item"),
                 check,
                 || {
                     src.check()?;
                     dest.check()
                 },
-                |side, stamp| match &mut journal {
+                (progress, |side, stamp| match &mut journal {
                     Some(note) => note.cross(side, stamp),
                     None => Err(invalid("The archive cannot be placed across a mount.")),
-                },
+                }),
             ) {
                 Ok(v) => Some(v),
                 Err(err) => {
@@ -617,6 +646,7 @@ impl Staged {
                 allow_top_link: true,
                 preserve_whole_tree: false,
                 destination: (crate::portable::device(&pin), pin.st_ino),
+                progress,
             };
             copy_tree(&policy, &src.dir, &src.name, &stage.dir, c"item", 0)?;
             check()?;
@@ -630,6 +660,8 @@ impl Staged {
             path,
             stamp,
             moved,
+            deferred_departure,
+            released: false,
             placed: false,
             journal,
             landed: None,
@@ -670,10 +702,18 @@ impl Staged {
                 }
                 Ok(())
             };
-            let back = move_checked(&self.stage.dir, c"item", &src.dir, &src.name, check, || {
-                src.check()?;
-                dest.check()
-            })?;
+            let back = move_checked(
+                state,
+                &self.stage.dir,
+                c"item",
+                &src.dir,
+                &src.name,
+                check,
+                || {
+                    src.check()?;
+                    dest.check()
+                },
+            )?;
             if !back.original_removed {
                 return Err(invalid("The staged copy is still needed."));
             }
@@ -715,6 +755,8 @@ impl Staged {
                     relative,
                     receipt,
                     Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
+                    None,
+                    || Ok(()),
                 )?;
                 let mut record = r.recovery;
                 record["recovery"] = record["kind"].take();
@@ -791,10 +833,103 @@ impl Staged {
             }
         }
         fs::fsync(&dest.dir)?;
+        if let Some(source_stamp) = &self.deferred_departure {
+            let departure =
+                self.release_connected_source(state, reg, receipt, &written, source_stamp);
+            let movement = json!({"from": self.unit.source, "to": written});
+            match departure {
+                Ok(removed) => {
+                    answer.restore_points.push(json!({
+                        "connectedFolderId": self.unit.source_owner,
+                        "checkpointId": removed.safety_checkpoint_id,
+                    }));
+                    let recovery = &removed.recovery;
+                    if recovery["kind"] == "recently-deleted" {
+                        answer.recently_deleted.push(json!({
+                            "path": removed.path,
+                            "entryId": recovery["entryId"],
+                            "restoreBy": recovery["restoreBy"],
+                        }));
+                    }
+                    if removed.deleted {
+                        self.released = true;
+                        answer.moves.push(movement);
+                    } else if recovery["sourceRemoval"] == "partial" {
+                        answer.partial = true;
+                        answer.moves.push(movement);
+                        answer.partly_removed.push(json!({
+                            "path": self.unit.source,
+                            "error": recovery["note"],
+                            "retained": recovery["retainedOriginal"],
+                        }));
+                    } else {
+                        answer.partial = true;
+                        answer.copies.push(movement);
+                        answer.not_removed.push(self.unit.source.clone());
+                    }
+                }
+                Err(error) => {
+                    answer.copies.push(movement);
+                    answer.not_removed.push(self.unit.source.clone());
+                    if let Some(note) = &self.journal {
+                        note.finish()?;
+                    }
+                    return Err(error);
+                }
+            }
+        }
         if let Some(note) = &self.journal {
             note.finish()?
         }
         Ok(())
+    }
+
+    fn release_connected_source(
+        &self,
+        state: &Path,
+        reg: &Registry,
+        receipt: &str,
+        landed: &Path,
+        source_stamp: &[u8],
+    ) -> io::Result<DeletedEntry> {
+        let source = Endpoint::new(state, reg, &self.unit.source, true)?;
+        let destination = Endpoint::new(state, reg, landed, false)?;
+        source.check()?;
+        check_dir(&source.dir, self.unit.source_parent)?;
+        let copy_pin = Pin::get(&destination.dir, &destination.name)?;
+        let check_copy = || {
+            destination.check()?;
+            check_dir(&destination.dir, self.unit.target_parent)?;
+            copy_pin.same_entry(&destination.dir, &destination.name)?;
+            if fingerprint(&destination.dir, &destination.name)? != self.stamp {
+                return Err(invalid(
+                    "The destination copy changed. The original stays where it was.",
+                ));
+            }
+            Ok(())
+        };
+        check_copy()?;
+        let owner = source
+            .scope
+            .as_ref()
+            .ok_or_else(|| invalid("The source Connected Folder changed."))?;
+        if self.unit.source_owner.as_deref() != Some(&owner.id) {
+            return Err(invalid("The source Connected Folder changed."));
+        }
+        let path = source
+            .path
+            .strip_prefix(&owner.path)
+            .map_err(io::Error::other)?;
+        let pin = self.unit.source_pin;
+        super::super::recovery::delete_pinned(
+            state,
+            reg.select(&owner.id)?,
+            path,
+            receipt,
+            Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
+            Some(source_stamp),
+            check_copy,
+        )
     }
 }
 fn plan_transfer(
@@ -877,10 +1012,10 @@ pub fn transfer_settled_folders(
     }
     Ok(ids.into_iter().collect())
 }
-fn capture_departures(
+fn capture_departures<'a>(
     state: &Path,
     reg: &Registry,
-    units: &[Unit],
+    units: impl IntoIterator<Item = &'a Unit>,
     answer: &mut TransferAnswer,
 ) -> io::Result<()> {
     let mut leaving: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -950,7 +1085,7 @@ fn staged_arrivals(staged: &[Staged]) -> Vec<Arrival> {
             Some(Arrival::from_unit(
                 &s.unit,
                 s.landed.as_ref()?,
-                s.moved.as_ref().is_some_and(|m| m.original_removed),
+                s.released || s.moved.as_ref().is_some_and(|m| m.original_removed),
             ))
         })
         .collect()
@@ -1027,7 +1162,26 @@ pub fn execute_transfer(
     receipt: &str,
     dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
 ) -> io::Result<TransferAnswer> {
-    execute(state, review, policy, receipt, None, dispose_plain)
+    execute(state, review, policy, receipt, None, None, dispose_plain)
+}
+
+pub fn execute_transfer_with_progress(
+    state: &Path,
+    review: &TransferReview,
+    policy: &ConflictPolicy,
+    receipt: &str,
+    progress: &FileOperation,
+    dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
+) -> io::Result<TransferAnswer> {
+    execute(
+        state,
+        review,
+        policy,
+        receipt,
+        None,
+        Some(progress),
+        dispose_plain,
+    )
 }
 fn execute(
     state: &Path,
@@ -1035,6 +1189,7 @@ fn execute(
     policy: &ConflictPolicy,
     receipt: &str,
     generated: Option<&str>,
+    progress: Option<&FileOperation>,
     mut dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
 ) -> io::Result<TransferAnswer> {
     let lease = root_dir(state)?;
@@ -1072,15 +1227,38 @@ fn execute(
     if units.is_empty() && merged.is_empty() {
         return Ok(answer);
     }
+    if let Some(progress) = progress {
+        let total_bytes = units.iter().try_fold(0u64, |total, unit| {
+            if cut && unit.same_mount || unit.source_pin.kind() == "link" {
+                Some(total)
+            } else if unit.source_pin.kind() == "file" {
+                total.checked_add(unit.source_pin.len as u64)
+            } else {
+                None
+            }
+        });
+        progress.update(|status| {
+            status.stage = if cut { "moving" } else { "copying" }.into();
+            status.total_items = Some(units.len() as u64);
+            status.total_bytes = total_bytes;
+            status.current = units.first().map(|unit| transfer_name(&unit.source));
+        })?;
+    }
     if cut && generated.is_none() {
-        capture_departures(state, &reg, &units, &mut answer)?;
+        capture_departures(
+            state,
+            &reg,
+            units.iter().filter(|unit| !unit.release_after_copy()),
+            &mut answer,
+        )?;
     }
     // Most desktop moves are a rename on one mount. Preserve the original
     // inode atomically, with no staging, byte walk or recovery journal.
     if cut && units.iter().all(|u| u.existing.is_none() && u.same_mount) {
         let mut arrivals = Vec::new();
-        for u in &units {
+        for (index, u) in units.iter().enumerate() {
             let result = (|| -> io::Result<PathBuf> {
+                begin_unit(progress, index, &u.source)?;
                 let source = Endpoint::new(state, &reg, &u.source, true)?;
                 let to = Endpoint::new(state, &reg, &u.target, false)?;
                 source.check()?;
@@ -1094,13 +1272,12 @@ fn execute(
                     source.check()?;
                     to.check()?;
                     u.source_pin.same_entry(&source.dir, &source.name)?;
-                    match fs::renameat_with(
-                        &source.dir,
-                        source.name.as_c_str(),
-                        &to.dir,
-                        available.as_str(),
-                        RenameFlags::NOREPLACE,
-                    ) {
+                    let name = CString::new(available.as_str())?;
+                    match rename_exclusive(state, &source.dir, &source.name, &to.dir, &name, || {
+                        source.check()?;
+                        to.check()?;
+                        u.source_pin.same_entry(&source.dir, &source.name)
+                    }) {
                         Ok(()) => {
                             let path = to
                                 .path
@@ -1114,8 +1291,8 @@ fn execute(
                             fs::fsync(&to.dir)?;
                             return Ok(path);
                         }
-                        Err(rustix::io::Errno::EXIST) => continue,
-                        Err(e) => return Err(e.into()),
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                        Err(e) => return Err(e),
                     }
                 }
                 Err(invalid("The destination kept changing."))
@@ -1126,19 +1303,24 @@ fn execute(
                 break;
             }
         }
-        if answer.failed.is_none()
-            && let Err(e) = finish_merges(state, &reg, merged, true, &mut answer)
-        {
-            answer.partial = true;
-            answer.failed = Some(json!({"error":e.to_string()}));
-        }
-        finish_arrivals(state, &reg, &arrivals, &mut answer);
+        finish_direct_move(state, &reg, &arrivals, merged, progress, &mut answer);
         return Ok(answer);
     }
     let mut staged = Vec::new();
-    for unit in units {
+    for (index, unit) in units.into_iter().enumerate() {
         let path = unit.source.clone();
-        match Staged::make(state, &reg, unit, cut, receipt, generated.is_some()) {
+        let ready = begin_unit(progress, index, &path).and_then(|()| {
+            Staged::make(
+                state,
+                &reg,
+                unit,
+                cut,
+                receipt,
+                generated.is_some(),
+                progress,
+            )
+        });
+        match ready {
             Ok(v) => staged.push(v),
             Err(e) => {
                 answer.failed = Some(json!({"path":path,"error":e.to_string()}));
@@ -1146,11 +1328,59 @@ fn execute(
             }
         }
     }
+    if publish_staged(
+        state,
+        &reg,
+        receipt,
+        progress,
+        &mut staged,
+        &mut dispose_plain,
+        &mut answer,
+    ) && let Err(e) = finish_merges(state, &reg, merged, cut, &mut answer)
+    {
+        answer.partial = true;
+        answer.failed = Some(json!({"error":e.to_string()}));
+    }
+    finish_arrivals(state, &reg, &staged_arrivals(&staged), &mut answer);
+    Ok(answer)
+}
+
+fn finish_direct_move(
+    state: &Path,
+    registry: &Registry,
+    arrivals: &[Arrival],
+    merged: Vec<(PathBuf, PathBuf, Pin)>,
+    progress: Option<&FileOperation>,
+    answer: &mut TransferAnswer,
+) {
+    if answer.failed.is_none() {
+        // The last rename has landed. A late Stop cannot undo those effects
+        // or bypass cleanup of the merged source folders.
+        if let Some(progress) = progress {
+            progress.finish_completed_items(arrivals.len());
+        }
+        if let Err(error) = finish_merges(state, registry, merged, true, answer) {
+            answer.partial = true;
+            answer.failed = Some(json!({"error":error.to_string()}));
+        }
+    }
+    finish_arrivals(state, registry, arrivals, answer);
+}
+
+fn publish_staged(
+    state: &Path,
+    reg: &Registry,
+    receipt: &str,
+    progress: Option<&FileOperation>,
+    staged: &mut [Staged],
+    dispose_plain: &mut impl FnMut(&Path, u64, u64) -> io::Result<String>,
+    answer: &mut TransferAnswer,
+) -> bool {
     if answer.failed.is_none() {
         // Complete every copy and verify every prior occupant before disposing of any replacement.
-        for s in &staged {
+        for s in staged.iter() {
             if let Some(pin) = s.unit.existing {
-                let result = Endpoint::new(state, &reg, &s.unit.target, true).and_then(|e| {
+                let result = Endpoint::new(state, reg, &s.unit.target, true).and_then(|e| {
                     e.check()?;
                     check_dir(&e.dir, s.unit.target_parent)?;
                     if s.unit.target_tree.as_ref() != Some(&fingerprint(&e.dir, &e.name)?) {
@@ -1165,10 +1395,19 @@ fn execute(
             }
         }
     }
+    if answer.failed.is_none()
+        && let Some(progress) = progress
+        && let Err(error) = progress.update(|status| {
+            status.stage = "finishing".into();
+            status.items_done = staged.len() as u64;
+        })
+    {
+        answer.failed = Some(json!({"error":error.to_string()}));
+    }
     if answer.failed.is_none() {
         staged.sort_by_key(|s| s.unit.existing.is_some());
-        for s in &mut staged {
-            if let Err(e) = s.commit(state, &reg, receipt, &mut dispose_plain, &mut answer) {
+        for s in staged.iter_mut() {
+            if let Err(e) = s.commit(state, reg, receipt, dispose_plain, answer) {
                 answer.failed = Some(json!({"path":s.unit.target,"error":e.to_string()}));
                 break;
             }
@@ -1176,21 +1415,32 @@ fn execute(
     }
     if answer.failed.is_some() {
         for s in staged.iter_mut().rev().filter(|s| !s.placed) {
-            if s.put_back(state, &reg).is_err() {
+            if s.put_back(state, reg).is_err() {
                 s.stage.preserve = true;
                 answer.left_in_target.push(s.path.clone());
             }
         }
         answer.partial = true;
-        finish_arrivals(state, &reg, &staged_arrivals(&staged), &mut answer);
-        return Ok(answer);
+        return false;
     }
-    if let Err(e) = finish_merges(state, &reg, merged, cut, &mut answer) {
-        answer.partial = true;
-        answer.failed = Some(json!({"error":e.to_string()}));
+    true
+}
+
+fn transfer_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn begin_unit(progress: Option<&FileOperation>, done: usize, path: &Path) -> io::Result<()> {
+    if let Some(progress) = progress {
+        progress.update(|status| {
+            status.items_done = done as u64;
+            status.current = Some(transfer_name(path));
+        })?;
     }
-    finish_arrivals(state, &reg, &staged_arrivals(&staged), &mut answer);
-    Ok(answer)
+    Ok(())
 }
 
 /// A file-window inverse has one exact destination. Keep the same departure
@@ -1280,3 +1530,149 @@ fn finish_merges(
 #[path = "archive.rs"]
 mod archive;
 pub use archive::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs as disk;
+
+    #[test]
+    fn stop_before_publication_rolls_back_the_staged_move() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let state = temp.path().join("state");
+        let source_dir = temp.path().join("source");
+        let target_dir = temp.path().join("target");
+        for folder in [&state, &source_dir, &target_dir] {
+            disk::create_dir(folder)?;
+        }
+        let source = source_dir.join("notes");
+        let target = target_dir.join("notes");
+        disk::write(&source, "incoming")?;
+        disk::write(&target, "original")?;
+
+        let receipt = uuid::Uuid::new_v4().to_string();
+        let registry = Registry::load(&state)?;
+        let review = review_transfer(&state, std::slice::from_ref(&source), &target_dir, true)?;
+        let policy = ConflictPolicy {
+            apply: Some(ConflictChoice::Replace),
+            ..Default::default()
+        };
+        let (plan, cut) = plan_transfer(&state, &registry, &review, &policy)?;
+        let progress = FileOperation::default();
+        let mut staged = plan
+            .units
+            .into_iter()
+            .map(|unit| {
+                Staged::make(
+                    &state,
+                    &registry,
+                    unit,
+                    cut,
+                    &receipt,
+                    false,
+                    Some(&progress),
+                )
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        assert_eq!(staged.len(), 1);
+        assert!(!source.exists());
+        assert_eq!(disk::read_to_string(&staged[0].path)?, "incoming");
+        assert_eq!(disk::read_to_string(&target)?, "original");
+        let journals = state.join("native-transfer-recovery");
+        let notes = disk::read_dir(&journals)?.collect::<io::Result<Vec<_>>>()?;
+        assert_eq!(notes.len(), 1);
+        let record: Value = serde_json::from_reader(disk::File::open(notes[0].path())?)?;
+        assert_eq!(record["receipt"], receipt);
+        assert_eq!(record["source"], json!(&source));
+        assert_eq!(record["target"], json!(&target));
+
+        assert!(progress.stop());
+        let mut answer = TransferAnswer::default();
+        assert!(!publish_staged(
+            &state,
+            &registry,
+            &receipt,
+            Some(&progress),
+            &mut staged,
+            &mut |_, _, _| panic!("a stopped transfer cannot dispose of the original target"),
+            &mut answer,
+        ));
+        drop(staged);
+        assert!(answer.partial);
+        assert_eq!(
+            answer.failed.expect("stop reported")["error"],
+            "File operation stopped."
+        );
+        assert!(answer.written.is_empty() && answer.moves.is_empty());
+        assert!(answer.left_in_target.is_empty());
+        assert!(progress.status().stopping);
+        assert_eq!(disk::read_to_string(source)?, "incoming");
+        assert_eq!(disk::read_to_string(target)?, "original");
+        assert_eq!(disk::read_dir(target_dir)?.count(), 1);
+        assert!(disk::read_dir(journals)?.next().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn stop_after_the_last_direct_move_preserves_the_answer_and_finishes_the_merge()
+    -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let state = temp.path().join("state");
+        let source = temp.path().join("source/Project");
+        let destination = temp.path().join("target");
+        let target = destination.join("Project");
+        for folder in [&state, &source, &target] {
+            disk::create_dir_all(folder)?;
+        }
+        disk::write(source.join("notes"), "incoming")?;
+        disk::write(target.join("existing"), "original")?;
+        let registry = Registry::load(&state)?;
+        let review = review_transfer(&state, std::slice::from_ref(&source), &destination, true)?;
+        let policy = ConflictPolicy {
+            apply: Some(ConflictChoice::Merge),
+            ..Default::default()
+        };
+        let (plan, cut) = plan_transfer(&state, &registry, &review, &policy)?;
+        assert!(cut);
+        assert_eq!(plan.units.len(), 1);
+        let unit = &plan.units[0];
+        assert!(unit.same_mount && unit.existing.is_none());
+        let progress = FileOperation::default();
+        begin_unit(Some(&progress), 0, &unit.source)?;
+        disk::rename(&unit.source, &unit.target)?;
+        let arrivals = [Arrival::from_unit(unit, &unit.target, true)];
+        let mut answer = TransferAnswer {
+            written: vec![unit.target.clone()],
+            moves: vec![json!({"from":unit.source,"to":unit.target})],
+            ..Default::default()
+        };
+
+        assert!(progress.stop());
+        finish_direct_move(
+            &state,
+            &registry,
+            &arrivals,
+            plan.merged,
+            Some(&progress),
+            &mut answer,
+        );
+
+        assert!(!source.exists());
+        assert_eq!(disk::read_to_string(target.join("notes"))?, "incoming");
+        assert_eq!(disk::read_to_string(target.join("existing"))?, "original");
+        assert_eq!(answer.written, [target.join("notes")]);
+        assert_eq!(
+            answer.moves,
+            [json!({"from":source.join("notes"),"to":target.join("notes")})]
+        );
+        assert_eq!(answer.merged, [target]);
+        assert!(!answer.partial && answer.failed.is_none());
+        let status = progress.status();
+        assert_eq!(
+            (status.stage.as_str(), status.items_done, status.stopping),
+            ("finishing", 1, false)
+        );
+        assert!(!progress.stop());
+        Ok(())
+    }
+}

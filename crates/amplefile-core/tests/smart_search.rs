@@ -31,10 +31,11 @@ fn words_index_reads_changes_and_respects_ownership_and_live_exclusions() -> io:
         ),
     )?;
     assert!(!smart_search_status(&state, &folder)?.enabled);
-    assert!(
-        smart_search(&state, &folder, "vaccination", 10)?
-            .hits
-            .is_empty()
+    let disabled = smart_search(&state, &folder, "vaccination", 10)?;
+    assert!(disabled.hits.is_empty());
+    assert_eq!(
+        disabled.coverage["disabledReason"],
+        "Smart Search is off for this Connected Folder."
     );
     set_smart_search_enabled(&state, &folder, true)?;
     let s = refresh_smart_search(&state, &folder)?;
@@ -92,6 +93,38 @@ fn words_index_reads_changes_and_respects_ownership_and_live_exclusions() -> io:
     );
     set_smart_search_enabled(&state, &folder, false)?;
     assert!(smart_search(&state, &folder, "rabies", 10)?.hits.is_empty());
+    Ok(())
+}
+
+#[test]
+fn ranked_search_from_the_folder_root_honors_the_window_limit() -> io::Result<()> {
+    use amplefile_core::{RecallOptions, smart_search_scoped};
+
+    let fixture = tempfile::tempdir()?;
+    let state = fixture.path().join("profile");
+    let root = fixture.path().join("work");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    for number in 0..12 {
+        fs::write(
+            root.join(format!("note-{number:02}.txt")),
+            format!("Kingfisher report section {number}."),
+        )?;
+    }
+    set_smart_search_enabled(&state, &folder, true)?;
+    refresh_smart_search(&state, &folder)?;
+    let global = smart_search(&state, &folder, "kingfisher", 12)?;
+    assert_eq!(global.hits.len(), 12);
+    let options = RecallOptions {
+        limit: 8,
+        path: Some(std::path::PathBuf::new()),
+        ..Default::default()
+    };
+    let at_root = smart_search_scoped(&state, &folder, "kingfisher", &options)?;
+    assert_eq!(
+        at_root.hits.iter().map(|h| &h.path).collect::<Vec<_>>(),
+        global.hits[..8].iter().map(|h| &h.path).collect::<Vec<_>>()
+    );
     Ok(())
 }
 
@@ -873,5 +906,246 @@ fn chat_index_reuses_bounded_prefixes_and_reports_partial_coverage() -> io::Resu
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn released_ignore_rules_control_live_and_ranked_results_up_to_the_500_rule_limit() -> io::Result<()>
+{
+    use amplefile_core::{SearchOptions, search_files};
+
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("work");
+    fs::create_dir_all(root.join("nested/build"))?;
+    let folder = Registry::connect(&state, &root)?;
+    set_smart_search_enabled(&state, &folder, true)?;
+    fs::write(root.join("last.txt"), "albatross retained")?;
+    amplefile_core::save_checkpoint(&state, &folder, None)?;
+    let folder_state = fs::read_dir(state.join("state/connected-folders"))?
+        .next()
+        .expect("Connected Folder state")?
+        .path();
+    let mut patterns = vec!["/build".to_owned(), "a[1].txt".to_owned()];
+    patterns.extend((0..498).map(|i| format!("never-{i}")));
+    patterns.push("last.txt".into());
+    fs::write(
+        folder_state.join("ignore.json"),
+        serde_json::to_vec(&serde_json::json!({"version": 1, "patterns": patterns}))?,
+    )?;
+    for (name, text) in [
+        ("nested/build/generated.txt", "albatross generated"),
+        ("a[1].txt", "albatross bracket"),
+        ("a1.txt", "albatross note"),
+        ("last.txt", "albatross retained"),
+    ] {
+        fs::write(root.join(name), text)?;
+    }
+
+    let page = search_files(&state, &folder, "albatross", &SearchOptions::default())?;
+    let mut paths: Vec<_> = page.files.iter().map(|row| row.path.as_str()).collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["a1.txt", "last.txt"]);
+
+    refresh_smart_search(&state, &folder)?;
+    let recall = smart_search(&state, &folder, "albatross", 10)?;
+    let mut paths: Vec<_> = recall
+        .hits
+        .iter()
+        .filter_map(|hit| hit.path.as_deref())
+        .collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["a1.txt", "last.txt"]);
+    Ok(())
+}
+
+#[test]
+fn agent_index_tracks_chat_changes_and_excludes_the_live_request_before_ranking() -> io::Result<()>
+{
+    use amplefile_core::{
+        ChatExclusion, SmartSearchService, append_agent_chat_message, delete_agent_chat,
+        smart_search_agent_chats,
+    };
+    use std::time::{Duration, Instant};
+
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    fs::create_dir(&state)?;
+    let indexer = SmartSearchService::start_with_power(&state, || false)?;
+    let add = |chat, id: &str, text: &str, after| {
+        append_agent_chat_message(
+            &state,
+            chat,
+            &ChatMessage::turn(
+                id.into(),
+                "user",
+                text.into(),
+                if after {
+                    1_800_000_000_000
+                } else {
+                    1_700_000_000_000
+                },
+            ),
+        )
+    };
+    add(
+        "Earlier",
+        "archived",
+        "The iridescent kingfisher appeared",
+        false,
+    )?;
+    add(
+        "Current",
+        "past",
+        "An iridescent dragonfly flew overhead",
+        false,
+    )?;
+    add(
+        "Current",
+        "current",
+        "Is an iridescent moth nocturnal?",
+        true,
+    )?;
+    // No Connected Folder is opted in. The first Agent recall builds the
+    // separate Chat cache when global Smart Search is enabled.
+    let first = smart_search_agent_chats(&state, "iridescent", 10, None)?;
+    assert_eq!(first.coverage["chatMessages"], 3);
+    assert_eq!(first.hits.len(), 3);
+
+    let worker = temp.path().join("Studio");
+    fs::create_dir(&worker)?;
+    let folder = Registry::connect(&state, &worker)?;
+    set_smart_search_enabled(&state, &folder, true)?;
+    append_chat_message_pinned(
+        &worker,
+        &folder.id,
+        "worker-chat",
+        &ChatMessage::turn(
+            "worker".into(),
+            "user",
+            "Iridescent starlings".into(),
+            1_700_000_000_000,
+        ),
+    )?;
+
+    refresh_smart_search(&state, &folder)?;
+    let all = smart_search_agent_chats(&state, "iridescent", 10, None)?;
+    assert_eq!(all.hits.len(), 3);
+    assert!(
+        all.hits
+            .iter()
+            .all(|h| h.conversation_id.as_deref() != Some("worker-chat"))
+    );
+    let search = |from| {
+        smart_search_agent_chats(
+            &state,
+            "iridescent",
+            10,
+            Some(ChatExclusion {
+                conversation_id: "Current",
+                from,
+            }),
+        )
+    };
+    assert_eq!(
+        search(None)?.hits[0].message_id.as_deref(),
+        Some("archived")
+    );
+    let hits = search(Some("2027-01-15T08:00:00.000Z"))?.hits;
+    assert_eq!(hits.len(), 2);
+    assert!(
+        !hits
+            .iter()
+            .any(|hit| hit.message_id.as_deref() == Some("current"))
+    );
+
+    delete_agent_chat(&state, "Earlier", "agent-index-journey")?;
+    add(
+        "Follow-up",
+        "new",
+        "An iridescent shell was recovered",
+        true,
+    )?;
+    {
+        // Observe the background writer without triggering a recall refresh.
+        let db = rusqlite::Connection::open_with_flags(
+            state.join("state/amplefile-agent/index/index.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(io::Error::other)?;
+        db.busy_timeout(Duration::from_secs(2))
+            .map_err(io::Error::other)?;
+        let deadline = Instant::now() + Duration::from_secs(12);
+        loop {
+            let ready: bool = db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM chat_messages WHERE message_id='new')
+                     AND NOT EXISTS(SELECT 1 FROM chat_messages WHERE message_id='archived')",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(io::Error::other)?;
+            if ready {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Agent Chat changes were not indexed"
+            );
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+    let hits = search(None)?.hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].message_id.as_deref(), Some("new"));
+    indexer.shutdown();
+    amplefile_core::set_smart_search_master(&state, false)?;
+    assert!(
+        !state
+            .join("state/amplefile-agent/index/index.sqlite")
+            .exists()
+    );
+    assert!(search(None)?.hits.is_empty());
+    Ok(())
+}
+
+#[test]
+fn recall_reports_the_actual_files_bound_in_the_index_walk() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("Workshop");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let source = root.join("seed.txt");
+    let incoming = temp.path().join("incoming");
+    fs::create_dir(&incoming)?;
+    fs::write(&source, b"common index fixture")?;
+    for number in 0..50_000 {
+        fs::hard_link(&source, incoming.join(format!("{number}.txt")))?;
+    }
+    set_smart_search_enabled(&state, &folder, true)?;
+    assert_eq!(refresh_smart_search(&state, &folder)?.files, Some(1));
+
+    // Model a previously indexed tree using the live entry's recorded identity.
+    // The test exercises the complete 50,001-file walk without 50,000 fsyncs
+    // for duplicate content that the normal second pass already has.
+    let folder_state = fs::read_dir(state.join("state/connected-folders"))?
+        .next()
+        .expect("Connected Folder state")?
+        .path();
+    let index = rusqlite::Connection::open(folder_state.join("index/index.sqlite"))
+        .map_err(io::Error::other)?;
+    index.execute_batch(
+        "WITH RECURSIVE paths(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM paths WHERE i < 49999)
+         INSERT INTO files(path,size,mtime_ms,identity,sha256,status,indexed_at,reader_version)
+         SELECT 'incoming/' || i || '.txt',size,mtime_ms,identity,sha256,status,indexed_at,reader_version
+         FROM paths JOIN files ON files.path='seed.txt';",
+    ).map_err(io::Error::other)?;
+    drop(index);
+    fs::rename(&incoming, root.join("incoming"))?;
+    refresh_smart_search(&state, &folder)?;
+    let result = smart_search(&state, &folder, "fixture", 1)?;
+    assert_eq!(result.coverage["walk"]["stoppedBy"], "files");
+    assert_eq!(result.coverage["walk"]["complete"], false);
     Ok(())
 }

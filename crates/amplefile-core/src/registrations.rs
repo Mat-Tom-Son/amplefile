@@ -124,6 +124,14 @@ fn recover_rename(state: &Path, lease: &OwnedFd) -> io::Result<()> {
 }
 pub fn recover_folder_edits(state: &Path) -> io::Result<()> {
     let lease = locked(state)?;
+    if let Err(error) = crate::checkpoint::exclusive_rename::recover(state) {
+        eprintln!("AmpleFile could not recover rename placeholders: {error}");
+    }
+    for folder in registry_data(state)?.1.connected_folders {
+        if let Err(error) = crate::checkpoint::restore_recovery::recover(state, &lease, &folder) {
+            eprintln!("AmpleFile could not recover an interrupted History restore: {error}");
+        }
+    }
     crate::managed_recovery::recover(state, &lease);
     Ok(())
 }
@@ -302,13 +310,18 @@ pub fn unregister_folder(state: &Path, folder: &ConnectedFolder) -> io::Result<b
     Ok(finish_unregistration(state, &lease, &intent).is_err())
 }
 
-fn cleanup_cache(lease: &OwnedFd, root: &Path, transaction: &str) -> io::Result<()> {
+fn cleanup_cache(
+    state: &Path,
+    lease: &OwnedFd,
+    folder: &ConnectedFolder,
+    transaction: &str,
+) -> io::Result<()> {
     let Some(bucket) =
         optional(child_dir(lease, "state").and_then(|s| child_dir(&s, "connected-folders")))?
     else {
         return Ok(());
     };
-    let key = crate::connect::state_key(root);
+    let key = crate::connect::state_key(&folder.root);
     let claim = format!(".{transaction}");
     let before = optional(child_dir(&bucket, &key))?;
     let staged = optional(child_dir(&bucket, &claim))?;
@@ -345,6 +358,8 @@ fn cleanup_cache(lease: &OwnedFd, root: &Path, transaction: &str) -> io::Result<
         }
         Ok(())
     };
+    check()?;
+    crate::checkpoint::restore_recovery::recover_cache(state, folder, &held)?;
     check()?;
     crate::checkpoint::clear_stage(&held)?;
     check()?;
@@ -388,7 +403,8 @@ fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::R
     {
         return Err(invalid("Invalid pending disconnect."));
     }
-    cleanup_cache(lease, &f.root, transaction)?;
+    crate::checkpoint::restore_recovery::recover_content(state, f)?;
+    cleanup_cache(state, lease, f, transaction)?;
     crate::appearance::retire(lease, &f.id)?;
     registry["connectedFolders"]
         .as_array_mut()
