@@ -738,10 +738,9 @@ fn active_parent_owns_acts_and_child_across_host_restart() -> io::Result<()> {
     assert_eq!(persisted_child["taskId"], child_task);
     assert_eq!(persisted_child["parentTaskId"], task);
     assert_eq!(persisted_child["state"], "done");
-    assert_eq!(
-        request["request"]["actions"].as_array().unwrap().len(),
-        actions.len()
-    );
+    assert!(request["request"].get("actions").is_none());
+    let persisted_status = profile.success(&["agent", "status", "--task", task])?;
+    assert_eq!(persisted_status["actions"].as_array(), Some(actions));
 
     let replay_after_restart = cli_error(profile.cli(&send)?, 5, "conflict");
     assert_eq!(replay_after_restart, repeated);
