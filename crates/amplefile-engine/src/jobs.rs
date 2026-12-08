@@ -30,6 +30,62 @@ use std::{
 };
 #[path = "job_process.rs"]
 mod process;
+const COMPACT_BYTES: u64 = 8 * 1024 * 1024;
+const JOURNAL: &str = "jobs.jsonl";
+const PREVIOUS_JOURNAL: &str = "jobs.1.jsonl";
+
+fn open_journal(path: &Path, previous: &Path) -> io::Result<Option<File>> {
+    match File::open(path) {
+        Ok(file) => return Ok(Some(file)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let mut prior = match File::open(previous) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let dir = path
+        .parent()
+        .ok_or_else(|| invalid("Missing job journal directory."))?;
+    let mut recovered = tempfile::NamedTempFile::new_in(dir)?;
+    io::copy(&mut prior, &mut recovered)?;
+    recovered.as_file().sync_all()?;
+    recovered.persist(path)?;
+    File::open(dir)?.sync_all()?;
+    File::open(path).map(Some)
+}
+
+fn read_records(path: &Path, previous: &Path) -> io::Result<HashMap<String, Value>> {
+    let Some(file) = open_journal(path, previous)? else {
+        return Ok(HashMap::new());
+    };
+    let mut records = HashMap::new();
+    for row in crate::journal::read_rows(file) {
+        let row = row?;
+        if row["schema"] == "amplefile.job.v1"
+            && let Some(id) = row["jobId"].as_str().filter(|id| valid_id(id))
+        {
+            records.insert(id.to_owned(), row);
+        }
+    }
+    Ok(records)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum JobSurface {
+    Cli,
+    Tool,
+}
+impl JobSurface {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Cli => "cli",
+            Self::Tool => "tool",
+        }
+    }
+}
+
 fn alive(v: &Value) -> bool {
     matches!(v["state"].as_str(), Some("running" | "accepted"))
 }
@@ -51,6 +107,7 @@ struct State {
     live: HashMap<String, Live>,
     closing: bool,
     revision: u64,
+    next_compaction_at: u64,
 }
 pub(crate) struct Jobs {
     dir: PathBuf,
@@ -68,18 +125,10 @@ impl Jobs {
                 .mode(0o700)
                 .create(d)?;
         }
-        let mut state = State::default();
-        let path = dir.join("jobs.jsonl");
-        if path.exists() {
-            for row in crate::journal::read_rows(File::open(path)?) {
-                let v = row?;
-                if v["schema"] == "amplefile.job.v1"
-                    && let Some(id) = v["jobId"].as_str().filter(|id| valid_id(id))
-                {
-                    state.records.insert(id.to_owned(), v);
-                }
-            }
-        }
+        let state = State {
+            records: read_records(&dir.join(JOURNAL), &dir.join(PREVIOUS_JOURNAL))?,
+            ..Default::default()
+        };
         let s = Self {
             dir,
             acts,
@@ -117,13 +166,59 @@ impl Jobs {
             .create(true)
             .append(true)
             .mode(0o600)
-            .open(self.dir.join("jobs.jsonl"))?;
+            .open(self.dir.join(JOURNAL))?;
         serde_json::to_writer(&f, v)?;
         f.write_all(b"\n")?;
         f.sync_all()?;
         st.records.insert(id.into(), v.clone());
         self.signal(st);
+        if f.metadata()
+            .is_ok_and(|info| info.len() > COMPACT_BYTES.max(st.next_compaction_at))
+        {
+            match self.compact(st) {
+                Ok(size) => {
+                    // If the latest records alone exceed 8 MiB, wait for another
+                    // 8 MiB of append churn before rewriting them again.
+                    st.next_compaction_at = if size > COMPACT_BYTES {
+                        size.saturating_add(COMPACT_BYTES)
+                    } else {
+                        COMPACT_BYTES
+                    };
+                }
+                Err(error) => eprintln!("Could not compact the background job journal: {error}"),
+            }
+        }
         Ok(())
+    }
+
+    fn compact(&self, st: &State) -> io::Result<u64> {
+        let mut rows = st.records.values().collect::<Vec<_>>();
+        rows.sort_unstable_by(|a, b| {
+            a["updatedAt"]
+                .as_str()
+                .cmp(&b["updatedAt"].as_str())
+                .then_with(|| a["jobId"].as_str().cmp(&b["jobId"].as_str()))
+        });
+        let mut replacement = tempfile::NamedTempFile::new_in(&self.dir)?;
+        {
+            let mut writer = io::BufWriter::new(replacement.as_file_mut());
+            for row in rows {
+                serde_json::to_writer(&mut writer, row)?;
+                writer.write_all(b"\n")?;
+            }
+            writer.flush()?;
+        }
+        replacement.as_file().sync_all()?;
+        let size = replacement.as_file().metadata()?.len();
+        let path = self.dir.join(JOURNAL);
+        // Keep the live name available across both publication steps.
+        let staging = tempfile::tempdir_in(&self.dir)?;
+        let previous = staging.path().join(PREVIOUS_JOURNAL);
+        fs::hard_link(&path, &previous)?;
+        fs::rename(previous, self.dir.join(PREVIOUS_JOURNAL))?;
+        replacement.persist(&path)?;
+        File::open(&self.dir)?.sync_all()?;
+        Ok(size)
     }
     fn signal(&self, st: &mut State) {
         st.revision = st.revision.wrapping_add(1);
@@ -164,7 +259,7 @@ impl Jobs {
         op: EngineOperation,
     ) -> io::Result<Value> {
         match op {
-            EngineOperation::JobStart { .. } => self.start(e, receipt, owner, &op),
+            EngineOperation::JobStart { .. } => self.start(e, receipt, owner, &op, JobSurface::Cli),
             EngineOperation::Jobs {
                 conversation,
                 running,
@@ -287,12 +382,13 @@ impl Jobs {
             _ => Err(invalid("Unknown job operation.")),
         }
     }
-    fn start(
+    pub(super) fn start(
         &self,
         e: &Engine,
         receipt: Uuid,
         owner: Option<&str>,
         op: &EngineOperation,
+        surface: JobSurface,
     ) -> io::Result<Value> {
         let EngineOperation::JobStart {
             task,
@@ -393,7 +489,7 @@ impl Jobs {
             "name": name,
             "command": command,
             "cwd": cwd,
-            "surface": "cli",
+            "surface": surface.label(),
             "state": "accepted",
             "createdAt": at,
             "updatedAt": at,
@@ -631,5 +727,51 @@ impl Jobs {
         remove(&path, false)?;
         File::open(&self.dir)?.sync_all()?;
         Ok(ids.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn compaction_keeps_latest_records_and_can_read_previous_generation() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let dir = fixture.path().to_owned();
+        let job = "job-20261208000000-12345678";
+        let mut prior = json!({
+            "schema": "amplefile.job.v1",
+            "jobId": job,
+            "state": "running",
+            "surface": "tool",
+            "command": "x".repeat(512 * 1024),
+        });
+        let mut journal = File::create(dir.join(JOURNAL))?;
+        for _ in 0..17 {
+            serde_json::to_writer(&mut journal, &prior)?;
+            journal.write_all(b"\n")?;
+        }
+        journal.sync_all()?;
+        drop(journal);
+
+        let jobs = Jobs {
+            dir: dir.clone(),
+            acts: dir.join("acts"),
+            state: Mutex::new(State::default()),
+            changed: Condvar::new(),
+        };
+        prior["state"] = "succeeded".into();
+        jobs.save(&mut lock(&jobs.state), &prior)?;
+        let live = dir.join(JOURNAL);
+        let previous = dir.join(PREVIOUS_JOURNAL);
+        assert!(fs::metadata(&live)?.len() < COMPACT_BYTES);
+        assert!(fs::metadata(&previous)?.len() > COMPACT_BYTES);
+        assert_eq!(read_records(&live, &previous)?[job], prior);
+        fs::remove_file(&live)?;
+        assert_eq!(read_records(&live, &previous)?[job], prior);
+        assert!(live.is_file());
+        assert_ne!(fs::metadata(&live)?.ino(), fs::metadata(&previous)?.ino());
+        Ok(())
     }
 }
