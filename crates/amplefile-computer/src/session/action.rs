@@ -192,6 +192,7 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
         .filter(|a| !a.is_empty() && a.len() <= 20)
         .ok_or_else(|| bad("Supply 1 to 20 actions."))?;
     let mut previous: Option<Value> = None;
+    let mut focused = false;
     let mut steps = Vec::new();
     for a in actions {
         let kind = field(a, "action", 32)?;
@@ -208,9 +209,39 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
         ) {
             return Err(bad("Unsupported UI action."));
         }
-        let target = if let Some(r) = a.get("ref") {
-            let n = cap.node(r.as_str().ok_or_else(|| bad("Invalid element."))?)?;
-            json!({"ref":n.wire})
+        let click = matches!(kind, "click" | "press");
+        if kind == "press" && a.get("ref").is_none() {
+            return Err(bad("press requires an actionable ref."));
+        }
+        let focus_input =
+            focused && a.get("ref").is_none() && matches!(kind, "typeText" | "keypress");
+        let target = if focus_input {
+            let (width, height) = cap
+                .image_size
+                .ok_or_else(|| bad("Focused keyboard input requires an image-bearing state."))?;
+            json!({"x":width/2,"y":height/2})
+        } else if let Some(r) = a.get("ref") {
+            let id = r.as_str().ok_or_else(|| bad("Invalid element."))?;
+            let index = cap.node_index(id)?;
+            let n = &cap.nodes[index];
+            if click {
+                focused |= n.can_focus
+                    || cap.nodes[index..n.end].iter().any(|candidate| {
+                        candidate.text_input || candidate.role.to_lowercase().contains("text")
+                    });
+            }
+            if click && n.text_input {
+                let center = |coordinate, size| {
+                    n.rect[coordinate]
+                        .as_f64()
+                        .zip(n.rect[size].as_f64())
+                        .filter(|(_, size)| *size > 0.0)
+                        .map(|(coordinate, size)| coordinate + size / 2.0)
+                };
+                point(cap, &json!({"x":center("x", "w"),"y":center("y", "h")}))?
+            } else {
+                json!({"ref":n.wire})
+            }
         } else if a.get("x").is_some() || a.get("y").is_some() {
             point(cap, a)?
         } else if kind == "drag" {
@@ -222,7 +253,7 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
                 point(cap, v)?;
             }
             point(cap, &path[0])?
-        } else if matches!(kind, "typeText" | "keypress" | "scroll") {
+        } else if kind == "scroll" {
             previous.clone().ok_or_else(|| {
                 bad("Choose an observed element or a preceding click in this batch.")
             })?
@@ -231,7 +262,7 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
                 "An observed control or image-relative point is required.",
             ));
         };
-        if matches!(kind, "press" | "setText") && target["ref"].is_null() {
+        if kind == "setText" && target["ref"].is_null() {
             return Err(bad("This action requires an observed control."));
         }
         if matches!(kind, "setText" | "typeText")
@@ -268,10 +299,11 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
             }
         }
         if kind == "click" {
+            focused |= target.get("x").is_some();
             previous = Some(target.clone());
         }
         #[cfg(target_os = "linux")]
-        let policy = if kind == "keypress" || (kind == "click" && target.get("x").is_some()) {
+        let policy = if focus_input || kind == "keypress" || (click && target.get("x").is_some()) {
             "foreground"
         } else {
             "background"

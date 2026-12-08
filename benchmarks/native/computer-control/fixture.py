@@ -30,6 +30,8 @@ def save(_button):
     suffix = f" ({save_count})" if inactive_test else ""
     outcome.set_text("Saved " + entry.get_text() + suffix)
 button.connect("clicked", save)
+if os.environ.get("AMPLEFILE_TEST_CARET_X11") == "1":
+    entry.connect("activate", save)
 box.add(button)
 outcome = Gtk.Label(label="Waiting for Save")
 box.add(outcome)

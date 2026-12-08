@@ -27,6 +27,8 @@ pub(super) struct Node {
     pub(super) focused: bool,
     pub(super) truncated: bool,
     pub(super) scroll_extent: Option<(u64, u64)>,
+    pub(super) text_input: bool,
+    pub(super) can_focus: bool,
     actionable: bool,
 }
 #[derive(Clone)]
@@ -400,6 +402,8 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
         scroll_extent: v["scrollExtent"]["seen"]
             .as_u64()
             .zip(v["scrollExtent"]["total"].as_u64()),
+        text_input: v["isTextInput"] == true,
+        can_focus: v["canFocus"] == true,
         actionable: ["canPress", "canFocus", "canSetValue", "pictureOnly"]
             .iter()
             .any(|flag| v[*flag] == true)
@@ -494,6 +498,13 @@ impl Node {
     }
 }
 impl Capture {
+    pub(super) fn node_index(&self, id: &str) -> Result<usize> {
+        self.nodes
+            .iter()
+            .position(|node| node.id == id)
+            .ok_or_else(|| bad("This element belongs to another observation."))
+    }
+
     pub(super) fn note_after_action(&mut self, response: &mut Value, reference: Option<&str>) {
         if let Some(target) = reference.and_then(|id| self.node(id).ok()) {
             let key = note::region_key(note::region_ancestor(&self.nodes, target));
@@ -587,10 +598,7 @@ impl Capture {
     }
 
     pub(super) fn node(&self, id: &str) -> Result<&Node> {
-        self.nodes
-            .iter()
-            .find(|n| n.id == id)
-            .ok_or_else(|| bad("This element belongs to another observation."))
+        Ok(&self.nodes[self.node_index(id)?])
     }
 
     pub(super) fn search_has_actionable_match(&self, result: &Value) -> bool {

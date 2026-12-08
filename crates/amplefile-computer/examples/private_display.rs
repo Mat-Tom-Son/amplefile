@@ -232,6 +232,42 @@ fn main() -> io::Result<()> {
         .any(|v| v["type"] == "image"
             && v["mimeType"] == "image/png"
             && v["data"].as_str().unwrap_or("").len() > 100));
+    if std::env::var_os("AMPLEFILE_TEST_CARET_X11").is_some() {
+        let state = shot["structuredContent"]["stateId"].as_str().unwrap();
+        let title = search(state, "Document title")?;
+        let inserted = call(
+            "first",
+            "act_ui",
+            json!({"stateId":state,"actions":[
+                {"action":"setText","ref":title,"text":"iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"},
+                {"action":"click","ref":title},
+                {"action":"typeText","text":"abc"}
+            ]}),
+        )?;
+        let state = inserted["stateId"].as_str().unwrap();
+        let title = search(state, "Document title")?;
+        let details = call("first", "inspect_ui", json!({"stateId":state,"ref":title}))?;
+        let value = details["result"]["value"].as_str().unwrap();
+        let (left, right) = value.split_once("abc").unwrap();
+        assert!(!left.is_empty() && !right.is_empty(), "{value}");
+        let shot = call("first", "observe_ui", json!({"root":root,"mode":"visual"}))?;
+        let state = shot["stateId"].as_str().unwrap();
+        let rect = &details["result"]["rect"];
+        let x = rect["x"].as_f64().unwrap() + rect["w"].as_f64().unwrap() / 2.0;
+        let y = rect["y"].as_f64().unwrap() + rect["h"].as_f64().unwrap() / 2.0;
+        call(
+            "first",
+            "act_ui",
+            json!({"stateId":state,"actions":[
+                {"action":"click","x":x,"y":y},
+                {"action":"keypress","keys":["Return"]}
+            ],"expect":{"text":format!("Saved {value}"),"timeoutMs":1500}}),
+        )?;
+        println!("PASS a ref click places the caret and Return follows the focused field.");
+        c.close("first");
+        c.close("second");
+        return Ok(());
+    }
     let inactive_x11 = std::env::var_os("AMPLEFILE_TEST_INACTIVE_X11").is_some();
     if inactive_x11 {
         let before = call(
