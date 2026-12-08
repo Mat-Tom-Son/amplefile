@@ -1,11 +1,11 @@
 //! A job belongs to the accepting turn. The journal is written before spawn and
 //! before settling its request. Restart never dispatches a job or a model turn.
 use crate::{
+    stamp,
     Engine, EngineOperation, Uuid, invalid, job_output, lock, now,
     requests::Graph,
     store::{self, Store},
 };
-use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Value, json};
 pub(super) fn output_pattern(until: Option<&str>) -> io::Result<Option<regex::Regex>> {
     until
@@ -22,7 +22,7 @@ pub(super) fn output_pattern(until: Option<&str>) -> io::Result<Option<regex::Re
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
-    io::{self, BufRead, BufReader, Write},
+    io::{self, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{Condvar, Mutex},
@@ -30,11 +30,6 @@ use std::{
 };
 #[path = "job_process.rs"]
 mod process;
-pub(crate) fn stamp(ms: u64) -> String {
-    DateTime::<Utc>::from_timestamp_millis(ms as i64)
-        .unwrap_or(DateTime::UNIX_EPOCH)
-        .to_rfc3339_opts(SecondsFormat::Millis, true)
-}
 fn alive(v: &Value) -> bool {
     matches!(v["state"].as_str(), Some("running" | "accepted"))
 }
@@ -76,9 +71,9 @@ impl Jobs {
         let mut state = State::default();
         let path = dir.join("jobs.jsonl");
         if path.exists() {
-            for line in BufReader::new(File::open(path)?).lines() {
-                if let Ok(v) = serde_json::from_str::<Value>(&line?)
-                    && v["schema"] == "amplefile.job.v1"
+            for row in crate::journal::read_rows(File::open(path)?) {
+                let v = row?;
+                if v["schema"] == "amplefile.job.v1"
                     && let Some(id) = v["jobId"].as_str().filter(|id| valid_id(id))
                 {
                     state.records.insert(id.to_owned(), v);

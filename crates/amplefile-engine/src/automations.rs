@@ -2,13 +2,14 @@
 //! receipt before its effect; interrupted runs can only be started again by a
 //! new act. Folder, Chat and History work uses the same domain services as CLI.
 use crate::{
+    stamp,
     Engine, Harness, Uuid,
     automation_declaration::{check_at_horizon, digest, field, normalize, normalize_stored},
     automation_watch::{self, Snapshot},
     invalid, lock, now, store,
 };
 use amplefile_core::{ConnectedFolder, Registry};
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::DateTime;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
@@ -61,11 +62,6 @@ mod authority;
 #[path = "automation_watch_contract.rs"]
 mod watch_contract;
 
-fn stamp(ms: u64) -> String {
-    DateTime::<Utc>::from_timestamp_millis(ms as i64)
-        .unwrap_or(DateTime::UNIX_EPOCH)
-        .to_rfc3339_opts(SecondsFormat::Millis, true)
-}
 fn at_occurrence(id: &str, sum: &str, slot: &str, run: &str, ms: u64) -> Value {
     use sha2::{Digest, Sha256};
     let hash = format!("{:x}", Sha256::digest(format!("{id}\0{sum}\0{slot}")));

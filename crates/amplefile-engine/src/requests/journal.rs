@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
     fs::{self, File, OpenOptions},
-    io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::Path,
 };
@@ -48,16 +48,9 @@ impl Graph {
         ] {
             for suffix in [".1.jsonl", ".jsonl"] {
                 let path = g.base.join(format!("{journal}{suffix}"));
-                let file = match File::open(path) {
-                    Ok(f) => f,
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                    Err(e) => return Err(e),
-                };
-                for line in BufReader::new(file).lines() {
-                    let line = line?;
-                    if let Ok(v) = serde_json::from_str::<Value>(&line)
-                        && v[key].as_str().is_some_and(|s| safe_id(s, kind))
-                    {
+                for row in crate::journal::open_rows(&path)? {
+                    let v = row?;
+                    if v[key].as_str().is_some_and(|s| safe_id(s, kind)) {
                         if key == "requestId" {
                             g.index(v)?
                         } else {

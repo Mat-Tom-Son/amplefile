@@ -2,10 +2,11 @@
 //! A short-lived transaction file makes changes spanning two append logs atomic
 //! to the Engine and recoverable across process death. Recovery never dispatches.
 use crate::{
+    stamp,
     TurnRecord, TurnStatus, Uuid, invalid, now,
     store::{self, Store},
 };
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -28,11 +29,6 @@ fn same_task(v: &Value, task: Uuid) -> bool {
     v["taskId"]
         .as_str()
         .is_some_and(|s| Uuid::parse_str(s) == Ok(task))
-}
-fn stamp(ms: u64) -> String {
-    DateTime::<Utc>::from_timestamp_millis(ms as i64)
-        .unwrap_or(DateTime::UNIX_EPOCH)
-        .to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 fn id(prefix: &str, key: Uuid) -> String {
     // Numbered tool receipts from the same turn share the first UUID group.

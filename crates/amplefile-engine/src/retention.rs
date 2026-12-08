@@ -1,6 +1,6 @@
 //! The released retention window is 30 days. A family waits for its last
 //! member and background job. Pending purges only resume their original IDs.
-use crate::{Engine, invalid, jobs::stamp, lock, now, store};
+use crate::{Engine, invalid, stamp, lock, now, store};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,

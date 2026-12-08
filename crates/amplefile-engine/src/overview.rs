@@ -1,13 +1,13 @@
 //! On-demand deterministic overview. Headlines contain product labels and
 //! public Chat titles. Prompt text, job output and question bodies stay in the
 //! records named by the item's references.
-use crate::{Engine, TurnStatus, invalid, jobs::stamp, lock, now, store};
+use crate::{Engine, TurnStatus, invalid, stamp, lock, now, store};
 use amplefile_core::Registry;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     fs::File,
-    io::{self, BufRead, BufReader},
+    io,
     path::Path,
 };
 
@@ -18,15 +18,8 @@ fn field<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 fn journal(path: &Path, mut f: impl FnMut(Value)) -> io::Result<()> {
-    let file = match File::open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    for row in BufReader::new(file).lines() {
-        if let Ok(v) = serde_json::from_str(&row?) {
-            f(v);
-        }
+    for row in crate::journal::open_rows(path)? {
+        f(row?);
     }
     Ok(())
 }

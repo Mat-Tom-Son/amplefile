@@ -1,6 +1,6 @@
 //! The installed desktop's machine-local turn journal remains readable across
 //! an upgrade or rollback. The portable Chat is the complete text authority.
-use crate::{TurnRecord, TurnStatus, jobs::stamp, lock};
+use crate::{TurnRecord, TurnStatus, stamp, lock};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -211,10 +211,9 @@ impl Journal {
             return Ok(latest);
         }
         let _reading = lock(&self.compact_after);
-        for line in BufReader::new(File::open(&self.path)?).lines() {
-            let line = line?;
-            if let Ok(record) = serde_json::from_str::<Value>(&line)
-                && record["schema"] == "amplefile.turn.v1"
+        for row in crate::journal::read_rows(File::open(&self.path)?) {
+            let record = row?;
+            if record["schema"] == "amplefile.turn.v1"
                 && let Some(id) = record["turnId"].as_str().filter(|id| ids.contains(id))
             {
                 latest.insert(id.to_owned(), record);

@@ -4,6 +4,7 @@ use super::transfer::Endpoint;
 #[path = "transfer_recovery.rs"]
 mod recovery_notes;
 use super::*;
+use crate::portable::directory_identity as dir_pin;
 use recovery_notes::Note;
 pub use recovery_notes::{InterruptedTransfer, recover_pending_transfers};
 use serde_json::{Value, json};
@@ -170,10 +171,6 @@ fn directory(parent: &OwnedFd, n: &CStr) -> io::Result<OwnedFd> {
         return Err(invalid("A mounted subtree cannot be merged or replaced."));
     }
     Ok(d)
-}
-fn dir_pin(dir: &OwnedFd) -> io::Result<(u64, u64)> {
-    let s = fs::fstat(dir)?;
-    Ok((crate::portable::device(&s), s.st_ino))
 }
 fn check_dir(dir: &OwnedFd, expected: (u64, u64)) -> io::Result<()> {
     if dir_pin(dir)? != expected {

@@ -76,11 +76,8 @@ struct Pin {
     ino: u64,
 }
 fn pin(dir: &OwnedFd) -> io::Result<Pin> {
-    let stat = fs::fstat(dir)?;
-    Ok(Pin {
-        dev: device(&stat),
-        ino: stat.st_ino,
-    })
+    let (dev, ino) = directory_identity(dir)?;
+    Ok(Pin { dev, ino })
 }
 #[derive(Serialize, Deserialize)]
 struct Change {
