@@ -52,14 +52,19 @@ fn managed_content_moves_between_volumes_with_its_identity_and_history() -> io::
         return Ok(());
     }
 
-    let state = tempfile::tempdir()?;
+    let executable = env::current_exe()?;
+    let test_output = executable
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing Cargo test output directory."))?;
+    let state = tempfile::tempdir_in(test_output)?;
     let second = env::var_os("AMPLEFILE_TEST_SECOND_VOLUME").unwrap_or_else(|| "/dev/shm".into());
     let storage = tempfile::tempdir_in(second)?;
     if fs::metadata(storage.path())?.dev() == fs::metadata(state.path())?.dev() {
-        eprintln!("Set AMPLEFILE_TEST_SECOND_VOLUME to a writable second filesystem.");
-        return Ok(());
+        return Err(io::Error::other(
+            "Set AMPLEFILE_TEST_SECOND_VOLUME to a writable second filesystem.",
+        ));
     }
-    let status = Command::new(env::current_exe()?)
+    let status = Command::new(executable)
         .args([
             "--exact",
             "managed_content_moves_between_volumes_with_its_identity_and_history",
