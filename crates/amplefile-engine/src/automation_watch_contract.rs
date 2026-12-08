@@ -357,7 +357,7 @@ fn removing_either_connected_folder_waits_for_a_files_hop_to_publish() -> io::Re
         }
 
         let blocked = service
-            .while_folder_idle(&b.id, || {
+            .while_folder_idle(&b.id, || -> io::Result<()> {
                 panic!("a live files hop must hold the destination");
             })
             .unwrap_err();
