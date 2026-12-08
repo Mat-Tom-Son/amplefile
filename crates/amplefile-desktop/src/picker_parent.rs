@@ -1,5 +1,5 @@
 //! Attach a portal dialog to its requesting application's exported window.
-use gpui::{BackgroundExecutor, Window};
+use gpui::{Context, Window};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
@@ -97,17 +97,18 @@ impl Drop for WaylandParent {
 }
 pub(super) const APP_ID: &str = "com.amplefile.desktop.rust-development";
 
-pub(super) fn x11(
+pub(super) fn x11<V: 'static>(
     window: &mut Window,
     identifier: &str,
     modal: bool,
-    executor: &BackgroundExecutor,
+    cx: &mut Context<V>,
 ) {
     use x11rb::{
         connection::Connection,
-        protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode},
+        protocol::xproto::{AtomEnum, ConnectionExt as _, MapState, PropMode},
         wrapper::ConnectionExt as _,
     };
+
     let Some(id) = identifier.strip_prefix("x11:") else {
         return;
     };
@@ -118,84 +119,101 @@ pub(super) fn x11(
     let Ok(parent) = u32::from_str_radix(id, 16) else {
         return;
     };
-    if parent == 0 {
-        return;
-    }
     let Ok((connection, screen)) = x11rb::connect(None) else {
         return;
     };
-    // GPUI 0.2.2 does not expose its X11Window's raw handle. Give just
-    // this newly created window a unique WM_CLASS until its XID is found.
-    let tag = format!("amplefile-picker-{}", uuid::Uuid::new_v4());
-    window.set_app_id(&tag);
-    let root = connection.setup().roots[screen].root;
-    let mut queue = std::collections::VecDeque::from([root]);
-    let mut seen = 0;
-    let child = loop {
-        let Some(id) = queue.pop_front() else {
-            break None;
-        };
-        seen += 1;
-        if seen > 4096 {
-            break None;
-        }
-        if let Ok(c) =
-            connection.get_property(false, id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 40)
-            && let Ok(v) = c.reply()
-            && v.value
-                .split(|&b| b == 0)
-                .any(|name| name == tag.as_bytes())
-        {
-            break Some(id);
-        }
-        if let Ok(c) = connection.query_tree(id)
-            && let Ok(tree) = c.reply()
-        {
-            queue.extend(tree.children);
-        }
-    };
-    window.set_app_id(APP_ID);
-    let Some(child) = child.filter(|c| *c != parent) else {
-        return;
-    };
-    if !connection
-        .get_window_attributes(parent)
-        .is_ok_and(|c| c.reply().is_ok())
+    if parent == 0
+        || !connection
+            .get_window_attributes(parent)
+            .is_ok_and(|cookie| cookie.reply().is_ok())
     {
         return;
     }
-    if let Ok(cookie) = connection.change_property32(
-        PropMode::REPLACE,
-        child,
-        AtomEnum::WM_TRANSIENT_FOR,
-        AtomEnum::WINDOW,
-        &[parent],
-    ) {
-        let _ = cookie.check();
-    }
-    let _ = connection.flush();
-    if modal {
+
+    // GPUI 0.2.2 does not expose its X11Window's raw handle. Keep a unique
+    // WM_CLASS until the X server returns the XID, including during reparenting.
+    let tag = format!("amplefile-picker-{}", uuid::Uuid::new_v4());
+    window.set_app_id(&tag);
+    let root = connection.setup().roots[screen].root;
+    let executor = cx.background_executor().clone();
+    cx.spawn_in(window, async move |_, cx| {
         let timer = executor.clone();
-        executor
+        let attached = executor
             .spawn(async move {
-                // A window manager may map the transient after GPUI's first paint.
                 for _ in 0..20 {
-                    let present = connection
-                        .get_window_attributes(child)
-                        .ok()
-                        .and_then(|cookie| cookie.reply().ok());
-                    match present.map(|attributes| attributes.map_state) {
-                        Some(x11rb::protocol::xproto::MapState::VIEWABLE) => {
-                            request_modal(&connection, root, child);
-                            break;
-                        }
-                        Some(_) => timer.timer(std::time::Duration::from_millis(25)).await,
-                        None => break,
+                    if let Some(child) =
+                        tagged_window(&connection, root, &tag).filter(|id| *id != parent)
+                    {
+                        let cookie = connection
+                            .change_property32(
+                                PropMode::REPLACE,
+                                child,
+                                AtomEnum::WM_TRANSIENT_FOR,
+                                AtomEnum::WINDOW,
+                                &[parent],
+                            )
+                            .ok()?;
+                        cookie.check().ok()?;
+                        return Some((connection, child));
                     }
+                    timer.timer(std::time::Duration::from_millis(25)).await;
                 }
+                None
             })
-            .detach();
+            .await;
+        let _ = cx.update(|w, _| w.set_app_id(APP_ID));
+
+        if modal && let Some((connection, child)) = attached {
+            let timer = executor.clone();
+            executor
+                .spawn(async move {
+                    for _ in 0..20 {
+                        let present = connection
+                            .get_window_attributes(child)
+                            .ok()
+                            .and_then(|cookie| cookie.reply().ok());
+                        match present.map(|attributes| attributes.map_state) {
+                            Some(MapState::VIEWABLE) => {
+                                request_modal(&connection, root, child);
+                                break;
+                            }
+                            Some(_) => timer.timer(std::time::Duration::from_millis(25)).await,
+                            None => break,
+                        }
+                    }
+                })
+                .await;
+        }
+    })
+    .detach();
+}
+
+fn tagged_window(
+    connection: &x11rb::rust_connection::RustConnection,
+    root: u32,
+    tag: &str,
+) -> Option<u32> {
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
+    let mut queue = std::collections::VecDeque::from([root]);
+    for _ in 0..4096 {
+        let id = queue.pop_front()?;
+        if let Ok(cookie) =
+            connection.get_property(false, id, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 40)
+            && let Ok(property) = cookie.reply()
+            && property
+                .value
+                .split(|&byte| byte == 0)
+                .any(|name| name == tag.as_bytes())
+        {
+            return Some(id);
+        }
+        if let Ok(cookie) = connection.query_tree(id)
+            && let Ok(tree) = cookie.reply()
+        {
+            queue.extend(tree.children);
+        }
     }
+    None
 }
 
 fn request_modal(connection: &x11rb::rust_connection::RustConnection, root: u32, child: u32) {
