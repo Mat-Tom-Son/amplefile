@@ -4,8 +4,16 @@ set -euo pipefail
 if [[ ${1:-} != --inside-private-display ]]; then
     pilot=${AMPLEFILE_WINDOW_PILOT:-$(dirname "$0")/target/release/amplefile-window-pilot}
     [[ -x "$pilot" ]] || { echo "Build the release-mode window pilot first." >&2; exit 2; }
-    exec dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1440x900x24' \
+    profile=$(mktemp -d)
+    trap 'rm -rf -- "$profile"' EXIT
+    mkdir -m 700 "$profile"/{home,config,data,cache,runtime}
+    export HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data"
+    export XDG_CACHE_HOME="$profile/cache" XDG_RUNTIME_DIR="$profile/runtime"
+    export XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory
+    unset WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS AT_SPI_BUS_ADDRESS
+    dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1440x900x24' \
         "$0" --inside-private-display "$pilot" "$@"
+    exit
 fi
 shift
 # Validate the inner entry point too. Never start a WM on the user's desktop.
