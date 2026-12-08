@@ -228,7 +228,10 @@ def run(work, bins, action):
         "windows": [{"id": "primary", "bounds": [0, 0, 1280, 800], "maximized": False}],
         "front": "primary",
     }))
-    (fixtures / "claude").symlink_to(bins / "examples/window-smoke")
+    peer = Path(__file__).with_name("suggestion-peer.py").resolve() if action == "templates" else (
+        bins / "examples/window-smoke"
+    )
+    (fixtures / "claude").symlink_to(peer)
     source = folder / "notes.txt"
     source.write_text("Original project notes.\n")
     inbox = folder / "Inbox"
@@ -253,10 +256,30 @@ def run(work, bins, action):
             wait_for((profile / "native-host/cli-session").is_file, "the Engine's CLI session")
             registration = cli("connected-folders", "register", "--path", str(folder))
             scope = registration["connectedFolder"]["id"]
+            if action == "templates":
+                cli("connected-folders", "worker", "model", "--connected-folder", scope,
+                    "--provider", "claude", "--model", "smoke-model")
             subprocess.run([bins / "amplefile-desktop", folder],
                            env=env, check=True, timeout=10)
             win = wait_window("Projects")
             front(win)
+            if action == "templates":
+                click(1063, 67)
+                subprocess.run(["import", "-window", "root", work / "recommendations-before.png"],
+                               check=True)
+                wait_for((home / "template-response").exists, "the model's template recommendations")
+                time.sleep(0.7)
+                subprocess.run(["import", "-window", "root", work / "recommendations.png"], check=True)
+                click(1246, 407)
+                store = profile / "automations/automations.json"
+                expected = f"automation-ready-weekly-tidy-{scope}"
+                def enabled():
+                    if store.exists():
+                        return any(row["declaration"]["id"] == expected and row["health"] == "enabled"
+                                   for row in json.loads(store.read_text())["automations"])
+                wait_for(enabled, "the first recommended Automation to be Weekly Tidy-Up")
+                print(json.dumps({"firstRecommendation": "weekly-tidy", "windowSwitchEnabled": True}))
+                return
             def start_worker():
                 started = cli("chat", "send", "--connected-folder", scope, "--new", "--harness",
                               "claude", "--model", "smoke-model", "--message",
