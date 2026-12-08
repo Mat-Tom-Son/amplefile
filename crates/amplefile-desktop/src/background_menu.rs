@@ -133,7 +133,21 @@ fn make_menu(
     let copy_path = path.clone();
     let info = view.clone();
     let add = view.clone();
+    let add_path = path.clone();
+    let tab = view.clone();
+    let tab_path = path.clone();
+    let window_path = path.clone();
     let menu = menu
+        .item(
+            PopupMenuItem::new("Open in New Tab").on_click(move |_, _, cx| {
+                let _ = tab.update(cx, |_, cx| cx.emit(tabs::TabEvent::Open(tab_path.clone())));
+            }),
+        )
+        .item(
+            PopupMenuItem::new("Open in New Window").on_click(move |_, _, cx| {
+                crate::window_book::new(window_path.clone(), cx);
+            }),
+        )
         .item(
             PopupMenuItem::new("Open Terminal Here").on_click(move |_, w, cx| {
                 let _ = terminal.update(cx, |this, cx| {
@@ -165,13 +179,17 @@ fn make_menu(
     let menu = menu
         .item(
             PopupMenuItem::new("Add Files Here…").on_click(move |_, w, cx| {
-                let _ = add.update(cx, |this, cx| this.add_files_here(path.clone(), w, cx));
+                let _ = add.update(cx, |this, cx| this.add_files_here(add_path.clone(), w, cx));
             }),
         )
         .menu("Refresh", Box::new(Refresh));
     if connect {
         menu.separator()
-            .menu("Connect This Folder", Box::new(ConnectFolder))
+            .item(
+                PopupMenuItem::new("Connect This Folder").on_click(move |_, w, cx| {
+                    let _ = view.update(cx, |this, cx| this.connect_at(path.clone(), w, cx));
+                }),
+            )
     } else {
         menu
     }

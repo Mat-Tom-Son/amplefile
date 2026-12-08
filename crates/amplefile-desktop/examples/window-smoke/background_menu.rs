@@ -57,6 +57,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let menu_position = |words| label_position(&id, evidence, words, Some((366, 426, 720, 740)));
     open_background()?;
     let labels: &[&[&str]] = &[
+        &["Open", "in", "New", "Tab"],
+        &["Open", "in", "New", "Window"],
         &["Open", "Terminal", "Here"],
         &["Copy", "Folder", "Path"],
         &["Get", "Info"],
@@ -133,12 +135,37 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     open_background()?;
     menu_position(&["New", "Folder", "Here"])?;
     capture(&id, evidence, "connected.png")?;
+    xd(&["key", "Escape"])?;
+    click_label_in(
+        &id,
+        evidence,
+        &["Created"],
+        None,
+        Some((230, 119, 510, 210)),
+        "1",
+    )?;
+    xd(&["key", "ctrl+Down"])?;
+    wait_until(
+        || xd(&["getwindowname", &id]).is_ok_and(|s| s == "Created — AmpleFile"),
+        "subfolder inside a Connected Folder",
+    )?;
+    open_background()?;
+    click(&["Connect", "This", "Folder"])?;
+    let nested = ordinary.join("Created");
+    wait_until(
+        || {
+            amplefile_core::Registry::load(&profile)
+                .is_ok_and(|r| r.folders().iter().any(|f| f.root == nested))
+        },
+        "nested Connected Folder registration",
+    )?;
     fs::write(
         evidence.join("background-menu.json"),
         serde_json::to_vec_pretty(&json!({
             "standardFolderMenu": true,
             "ordinaryFolderMenu": true,
             "connectedFolderMenu": true,
+            "nestedFolderConnectedFromItsBackground": true,
             "entryGetInfo": true,
             "emptyStateCreatesFolder": true,
             "pasteHereCopiedTheFile": true,

@@ -2,6 +2,7 @@
   "standardFolderMenu": true,
   "ordinaryFolderMenu": true,
   "connectedFolderMenu": true,
+  "nestedFolderConnectedFromItsBackground": true,
   "entryGetInfo": true,
   "emptyStateCreatesFolder": true,
   "pasteHereCopiedTheFile": true,
