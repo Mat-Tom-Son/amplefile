@@ -1,6 +1,6 @@
 use super::{history::Edit, history_model::HistoryRow, *};
 use crate::{
-    appearance::rgb,
+    appearance::{rgb, theme::Color},
     controls::Button,
     views::{ACTIVE, BLUE, CONTROL, caption, column, icon, row},
 };
@@ -254,7 +254,7 @@ impl FileManager {
 
 fn attention_dot(status: Option<&str>) -> AnyElement {
     let color = match status {
-        Some("Question" | "Needs Your Answer") => 0x69ce90,
+        Some("Question" | "Needs Your Answer") => Color::SuccessText,
         _ => BLUE,
     };
     let dot = div().size(px(6.)).rounded_full().flex_shrink_0().when(

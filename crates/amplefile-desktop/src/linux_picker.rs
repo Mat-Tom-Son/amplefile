@@ -3,12 +3,13 @@
 //! receives the selected URIs.
 #[path = "picker_parent.rs"]
 mod picker_parent;
+use crate::appearance::theme::Color;
 use crate::controls::Button;
 use crate::controls::ControlFeedback;
 use amplefile_platform::linux_file_manager::picker::{self, Event, Mode, Request, Selection};
 use gpui::{
     Application, Bounds, Context, Entity, Window, WindowBounds, WindowOptions, div, prelude::*, px,
-    rgb, size, uniform_list,
+    size, uniform_list,
 };
 use gpui_component::{
     Root,
@@ -235,7 +236,7 @@ impl Render for Dialog {
                             .items_center()
                             .gap_2()
                             .rounded_sm()
-                            .map(|d| if chosen { d.filled_feedback(rgb(0x354b69)) } else { d.control_feedback() })
+                            .map(|d| if chosen { d.filled_feedback(crate::appearance::rgb(Color::SelectedOutline)) } else { d.control_feedback() })
                             .child(if dir { "▸" } else { " " })
                             .child(name.clone())
                             .on_click(cx.listener(move |this, e: &gpui::ClickEvent, w, cx| {
@@ -321,8 +322,8 @@ impl Render for Dialog {
             .flex_col()
             .gap_2()
             .p_3()
-            .bg(rgb(0x222326))
-            .text_color(rgb(0xe9e9ed))
+            .bg(gpui::rgb(0x222326))
+            .text_color(crate::appearance::rgb(Color::Text))
             .child(
                 div()
                     .flex()

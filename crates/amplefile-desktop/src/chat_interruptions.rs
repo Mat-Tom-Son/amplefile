@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::{appearance::rgb, controls::Button, views::caption};
 use amplefile_engine::{TurnRecord, TurnStatus};
 use gpui::{Div, div};
@@ -223,7 +224,7 @@ impl FileManager {
             .gap(px(6.))
             .p(px(10.))
             .rounded(px(8.))
-            .bg(rgb(0x2e2e33))
+            .bg(rgb(Color::Button))
             .child(div().child(recovery.heading))
             .when_some(recovery.detail, |card, detail| card.child(caption(detail)))
             .when_some(recovery.action.filter(|_| available), |card, action| {

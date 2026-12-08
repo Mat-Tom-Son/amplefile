@@ -3,9 +3,9 @@
 mod bus;
 mod config;
 mod desktop_entry;
+mod legacy;
 pub mod open_with;
 pub mod picker;
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 pub use bus::OpenTarget;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -15,10 +15,13 @@ use std::{
 };
 use zbus::blocking::Connection;
 pub const DESKTOP_ID: &str = "com.amplefile.desktop.rust-development.desktop";
-const NAME: &str = "org.freedesktop.FileManager1";
-const PICKER: &str = "org.freedesktop.impl.portal.desktop.amplefile";
+pub const FILE_REVEAL_BUS: &str = "com.amplefile.desktop.rust-development.FileManager1";
+pub const PICKER_BUS: &str = "org.freedesktop.impl.portal.desktop.amplefile_native";
+const RELEASE_PICKER_ID: &str = "amplefile";
+const PICKER_ID: &str = "amplefile-native";
+const RELEASE_DESKTOP_ID: &str = "amplefile-desktop.desktop";
 const CHOOSER: &str = "org.freedesktop.impl.portal.FileChooser";
-const MARK: &str = "# Written by AmpleFile";
+const MARK: &str = "# com.amplefile.desktop.rust-development FileManager1\n";
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Setting {
     ShowFiles,
@@ -31,10 +34,13 @@ pub struct Status {
     pub show_files: bool,
     pub show_files_state: String,
     pub open_folders: bool,
+    pub open_folders_available: bool,
     pub folder_handler: Option<String>,
     pub folder_handler_name: Option<String>,
     pub previous_folder_handler_name: Option<String>,
     pub file_picker: bool,
+    pub file_picker_available: bool,
+    pub file_picker_behind_release: bool,
 }
 struct Inner {
     launcher: PathBuf,
@@ -77,6 +83,20 @@ impl LinuxFileManager {
             service: Mutex::default(),
             changing: Mutex::default(),
         }));
+        for cleanup in [
+            legacy::file_manager(&this.0.paths.data, &this.0.launcher),
+            legacy::picker(&this.0.paths, &this.0.launcher),
+        ] {
+            match cleanup {
+                Ok(true) => {
+                    let _ = bus::reload();
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    eprintln!("Could not clean up a legacy preview integration entry: {error}")
+                }
+            }
+        }
         if this.show_on()? {
             let _ = this.connect();
         }
@@ -86,7 +106,7 @@ impl LinuxFileManager {
         self.0
             .paths
             .data
-            .join("dbus-1/services/org.freedesktop.FileManager1.service")
+            .join(format!("dbus-1/services/{FILE_REVEAL_BUS}.service"))
     }
     fn show_on(&self) -> io::Result<bool> {
         let Some(body) = config::read(&self.activation(), 128 * 1024)? else {
@@ -110,6 +130,11 @@ impl LinuxFileManager {
     }
     pub fn status(&self) -> io::Result<Status> {
         let on = self.show_on()?;
+        let activation = config::read(&self.activation(), 128 * 1024)?
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        let owned = activation
+            .as_deref()
+            .is_some_and(|body| body.starts_with(MARK));
         let show_files_state = if on {
             match self.connect() {
                 Err(e) => format!("Unavailable: {e}"),
@@ -122,6 +147,10 @@ impl LinuxFileManager {
                     }
                 }
             }
+        } else if activation.is_some() && !owned {
+            "Unavailable: another installation owns the preview service.".into()
+        } else if owned {
+            "Elsewhere".into()
         } else {
             "Off".into()
         };
@@ -139,14 +168,19 @@ impl LinuxFileManager {
         } else {
             None
         };
+        let picker = self.0.paths.picker_status()?;
         Ok(Status {
             show_files: on,
             show_files_state,
             open_folders,
+            open_folders_available: open_folders
+                || self.0.paths.can_set_folder_default(handler.as_deref())?,
             folder_handler_name,
             previous_folder_handler_name,
             folder_handler: handler,
-            file_picker: self.0.paths.picker_enabled()?,
+            file_picker: picker.enabled,
+            file_picker_available: picker.available,
+            file_picker_behind_release: picker.behind_release,
         })
     }
     pub fn set(&self, setting: Setting, enabled: bool) -> io::Result<Status> {
@@ -154,38 +188,34 @@ impl LinuxFileManager {
         let _file = self.0.paths.lock()?;
         match setting {
             Setting::OpenFolders => self.0.paths.folder(enabled)?,
-            Setting::FilePicker => self.0.paths.picker(enabled, &self.0.launcher)?,
+            Setting::FilePicker => {
+                if !enabled {
+                    legacy::picker(&self.0.paths, &self.0.launcher)?;
+                }
+                self.0.paths.picker(enabled, &self.0.launcher)?;
+            }
             Setting::ShowFiles => {
                 let path = self.activation();
                 let old = config::read(&path, 128 * 1024)?;
-                let text = old.as_ref().map(|v| String::from_utf8_lossy(v));
-                let ours = text.as_ref().is_some_and(|v| v.starts_with(MARK));
-                let original = if ours {
-                    text.as_deref()
-                        .and_then(|v| {
-                            v.lines()
-                                .find_map(|l| l.strip_prefix("# amplefile-replaced: "))
-                        })
-                        .map(|v| STANDARD.decode(v.trim()).map_err(problem))
-                        .transpose()?
-                } else {
-                    old
-                };
                 if enabled {
-                    let replaced = original
-                        .map(|b| format!("# amplefile-replaced: {}\n", STANDARD.encode(b)))
-                        .unwrap_or_default();
-                    config::write(&path,format!("{MARK} for Settings → File Manager → Show Files from Other Apps.\n# Turning that off restores the previous service.\n{replaced}[D-BUS Service]\nName={NAME}\nExec={}\n",quote(&self.0.launcher)?).as_bytes())?;
+                    if old.is_some() && !self.show_on()? {
+                        return Err(problem(
+                            "Another installation owns the preview File Reveal entry.",
+                        ));
+                    }
+                    let body = format!(
+                        "{MARK}[D-BUS Service]\nName={FILE_REVEAL_BUS}\nExec={}\n",
+                        quote(&self.0.launcher)?
+                    );
+                    config::write(&path, body.as_bytes())?;
                     let _ = self.connect();
                 } else {
-                    if ours && self.show_on()? {
-                        match original {
-                            Some(bytes) => config::write(&path, &bytes)?,
-                            None => fs::remove_file(path)?,
-                        }
+                    legacy::file_manager(&self.0.paths.data, &self.0.launcher)?;
+                    if self.show_on()? {
+                        fs::remove_file(path)?;
                     }
                     if let Some(conn) = self.0.service.lock().map_err(problem)?.take() {
-                        let _ = conn.release_name(NAME);
+                        let _ = conn.release_name(FILE_REVEAL_BUS);
                     }
                 }
                 let _ = bus::reload();

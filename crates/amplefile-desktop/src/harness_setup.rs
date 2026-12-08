@@ -1,5 +1,6 @@
 //! Settings and the tour share the harness actions. Each code field is bound to a
 //! particular vendor operation. The Engine owns the operation across windows.
+use crate::appearance::theme::Color;
 use super::*;
 use amplefile_engine::{
     Harness, HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState,
@@ -9,6 +10,23 @@ use std::{
     collections::{HashMap, HashSet},
     time::Duration,
 };
+#[derive(Default)]
+struct TerminalCommand {
+    action: Option<SetupAction>,
+    text: Option<String>,
+    expanded: bool,
+    copied: bool,
+    opened: bool,
+}
+fn uses_terminal(harness: Harness, action: SetupAction) -> bool {
+    matches!(
+        (harness, action),
+        (
+            Harness::ClaudeCode,
+            SetupAction::Install | SetupAction::SignIn | SetupAction::Update
+        ) | (Harness::Pi | Harness::Copilot, SetupAction::SignIn)
+    )
+}
 pub(crate) struct Controls {
     pub(crate) states: HashMap<Harness, SetupState>,
     pub(crate) submitting: HashSet<Harness>,
@@ -18,6 +36,7 @@ pub(crate) struct Controls {
     pub(crate) updates: HashMap<Harness, HarnessUpdate>,
     pub(crate) other_open: bool,
     pub(super) refresh_on_return: bool,
+    terminal: HashMap<Harness, TerminalCommand>,
     checking: bool,
     check_generation: u64,
 }
@@ -58,6 +77,7 @@ impl Controls {
             updates: HashMap::new(),
             other_open: false,
             refresh_on_return: false,
+            terminal: HashMap::new(),
             checking: false,
             check_generation: 0,
         }
@@ -236,11 +256,80 @@ pub(crate) trait ProviderSurface: Sized + 'static {
         })
         .detach();
     }
+    fn terminal_command(
+        &mut self,
+        h: Harness,
+        action: SetupAction,
+        copy: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let terminal = self.provider_controls_mut().terminal.entry(h).or_default();
+        if terminal.action != Some(action) {
+            *terminal = TerminalCommand {
+                action: Some(action),
+                ..Default::default()
+            };
+        }
+        if !copy {
+            terminal.expanded = !terminal.expanded;
+            if !terminal.expanded {
+                cx.notify();
+                return;
+            }
+        }
+        let state = self.provider_state().to_owned();
+        let read = cx
+            .background_executor()
+            .spawn(async move { HostClient::launch(&state)?.terminal_setup_command(h, action) });
+        cx.spawn(async move |this, cx| {
+            let result = read.await;
+            let _ = this.update(cx, |s, cx| {
+                let Some(terminal) = s.provider_controls_mut().terminal.get_mut(&h) else {
+                    return;
+                };
+                if terminal.action != Some(action) {
+                    return;
+                }
+                match result {
+                    Ok(text) => {
+                        if copy {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+                            terminal.copied = true;
+                        }
+                        terminal.text = Some(text);
+                    }
+                    Err(error) => s.provider_error(Some(error.to_string())),
+                }
+                cx.notify();
+            });
+            if copy {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1800))
+                    .await;
+                let _ = this.update(cx, |s, cx| {
+                    if let Some(terminal) = s.provider_controls_mut().terminal.get_mut(&h)
+                        && terminal.action == Some(action)
+                    {
+                        terminal.copied = false;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+        cx.notify();
+    }
     fn request_setup(&mut self, h: Harness, request: SetupRequest, cx: &mut Context<Self>) {
         if !self.provider_controls_mut().submitting.insert(h) {
             return;
         }
         self.provider_error(None);
+        let action = match request {
+            SetupRequest::Install => Some(SetupAction::Install),
+            SetupRequest::SignIn => Some(SetupAction::SignIn),
+            SetupRequest::Update { .. } => Some(SetupAction::Update),
+            _ => None,
+        };
         let state = self.provider_state().to_owned();
         let call = cx
             .background_executor()
@@ -257,6 +346,12 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                         this.read_setup_states(cx);
                     }
                     Ok(None) => {
+                        if let Some(action) = action.filter(|a| uses_terminal(h, *a)) {
+                            let terminal =
+                                this.provider_controls_mut().terminal.entry(h).or_default();
+                            terminal.action = Some(action);
+                            terminal.opened = true;
+                        }
                         let mut current = this.provider_controls().states.clone();
                         current.remove(&h);
                         this.replace_setup_states(current, cx);
@@ -368,13 +463,64 @@ pub(crate) trait ProviderSurface: Sized + 'static {
             actions,
             self.compact_providers(),
         );
+        if let Some((_, action)) = primary_action(models).filter(|(_, a)| uses_terminal(h, *a)) {
+            let terminal = self
+                .provider_controls()
+                .terminal
+                .get(&h)
+                .filter(|saved| saved.action == Some(action));
+            result = result.child(
+                row()
+                    .gap_2()
+                    .child(
+                        Button::new(("copy-terminal-command", h as usize))
+                            .compact()
+                            .label(if terminal.is_some_and(|saved| saved.copied) {
+                                "Copied"
+                            } else {
+                                "Copy"
+                            })
+                            .tooltip(format!("Copy {} Command", h.label()))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.terminal_command(h, action, true, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new(("show-terminal-command", h as usize))
+                            .compact()
+                            .ghost()
+                            .label(if terminal.is_some_and(|saved| saved.expanded) {
+                                "Hide Command"
+                            } else {
+                                "Show Command"
+                            })
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.terminal_command(h, action, false, cx)
+                            })),
+                    ),
+            );
+            if let Some(terminal) = terminal {
+                if terminal.opened {
+                    result = result.child(note("Continue in Terminal."));
+                }
+                if terminal.expanded
+                    && let Some(text) = &terminal.text
+                {
+                    result = result.child(
+                        div()
+                            .font_family(crate::appearance::code_family())
+                            .child(text.clone()),
+                    );
+                }
+            }
+        }
         if let Some(op) = active.filter(|op| op.phase == SetupPhase::Code) {
             let id = op.id;
             let code = &self.provider_controls().codes[&h];
             result = result.child(
                 col()
                     .gap(px(4.))
-                    .child(note("Code or full URL from the sign-in page"))
+                    .child(note("Code or full URL from the Antigravity sign-in page"))
                     .child(
                         row()
                             .child(div().flex_1().min_w_0().child(Input::new(code)))
@@ -394,13 +540,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                 SetupAction::SignIn => "Sign-in did not complete. Try again.",
                 SetupAction::Update => "The update failed. Try again.",
             };
-            result = result.child(note(message).text_color(rgb(
-                if crate::appearance::is_light() {
-                    0x9b312d
-                } else {
-                    0xffa39f
-                },
-            )));
+            result = result.child(note(message).text_color(rgb(Color::DangerText)));
         }
         if update.is_some_and(|u| u.error.is_some()) {
             result = result.child(note("Couldn’t check for an update."));
@@ -427,6 +567,9 @@ pub(crate) trait ProviderSurface: Sized + 'static {
             .filter(|op| op.phase != SetupPhase::Failed)
         {
             return match (op.action, op.phase) {
+                (SetupAction::Update, SetupPhase::Waiting) => {
+                    format!("Waiting to Update {}…", model.status.harness.label())
+                }
                 (_, SetupPhase::Waiting) => "Waiting for active work".into(),
                 (SetupAction::SignIn, _) => "Signing in…".into(),
                 (action, _) => {
@@ -543,7 +686,7 @@ fn provider_row_layout(
         return col()
             .gap_0()
             .border_b_1()
-            .border_color(rgb(0x37373c))
+            .border_color(crate::appearance::rgb(Color::Border))
             .child(
                 row()
                     .gap(px(7.))
@@ -560,7 +703,7 @@ fn provider_row_layout(
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_color(rgb(0xaaaab4))
+                            .text_color(crate::appearance::rgb(Color::TextMuted))
                             .text_size(px(12.))
                             .child(short.to_owned()),
                     )
@@ -568,7 +711,7 @@ fn provider_row_layout(
                         div()
                             .flex_shrink_0()
                             .text_size(px(12.))
-                            .text_color(rgb(if ready { 0x86ca9e } else { 0xaaaab4 }))
+                            .text_color(rgb(if ready { Color::SuccessText } else { Color::TextMuted }))
                             .child(status),
                     )
                     .child(actions.min_w(px(76.)).justify_end()),
@@ -580,7 +723,7 @@ fn provider_row_layout(
         .py(px(9.))
         .line_height(px(crate::appearance::text_size() + 4.))
         .border_b_1()
-        .border_color(rgb(0x37373c))
+        .border_color(crate::appearance::rgb(Color::Border))
         .child(
             row()
                 .gap(px(12.))
@@ -605,11 +748,7 @@ fn provider_row_layout(
                         .flex_shrink_0()
                         .text_size(px(crate::appearance::text_size() - 1.))
                         .when(ready, |v| {
-                            v.text_color(rgb(if crate::appearance::is_light() {
-                                0x216941
-                            } else {
-                                0x86ca9e
-                            }))
+                            v.text_color(rgb(Color::SuccessText))
                         }),
                 )
                 .child(actions.min_w(px(96.)).justify_end()),

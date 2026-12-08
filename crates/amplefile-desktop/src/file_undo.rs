@@ -57,6 +57,17 @@ impl Stacks {
     pub fn external_restore(&mut self, result: Option<&Value>, consumed: Option<Uuid>, redo: bool) {
         self.pending = self.pending.saturating_sub(1);
         if let Some(next) = result.and_then(Change::from_result) {
+            if result.is_some_and(|value| value["retry"] == true) {
+                if let Some(token) = consumed
+                    && let Some(previous) = self
+                        .undo
+                        .iter_mut()
+                        .find(|change| change.token == Some(token))
+                {
+                    *previous = next;
+                }
+                return;
+            }
             if redo {
                 if let Some(token) = consumed {
                     self.undo.retain(|change| change.token != Some(token));

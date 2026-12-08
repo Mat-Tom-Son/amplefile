@@ -162,6 +162,12 @@ pub use recovery::{
     with_put_back_checkpoint,
 };
 
+#[cfg(target_os = "linux")]
+#[path = "image_publication.rs"]
+mod image_publication;
+#[cfg(target_os = "linux")]
+pub use image_publication::ImagePublication;
+
 #[path = "entries.rs"]
 mod entries;
 pub(crate) use entries::{Stage, discard_duplicate, fingerprint, prepare_verified_copy};
@@ -1152,9 +1158,10 @@ fn checkpoint_file_delta(
 #[path = "smart_search.rs"]
 mod smart_search;
 pub use smart_search::{
-    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
-    SmartSearchStatus, folder_suggestion_context, refresh_smart_search, set_smart_search_enabled, smart_search,
-    related_files, smart_search_everywhere, smart_search_scoped, smart_search_status,
+    AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, RecallGroup, RecallHit,
+    RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus, folder_suggestion_context,
+    refresh_smart_search, related_files, set_smart_search_enabled, smart_search,
+    smart_search_attention, smart_search_everywhere, smart_search_scoped, smart_search_status,
 };
 
 #[path = "recents.rs"]

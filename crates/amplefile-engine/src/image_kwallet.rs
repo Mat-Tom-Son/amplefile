@@ -1,10 +1,12 @@
-//! Electron's Linux v11 provider can read KWallet on KDE. Use that same
-//! read-only D-Bus contract for the two known AmpleFile safe-storage entries.
+//! KWallet stores native preview credentials in their own folder. The
+//! released safe-storage entries are read only when importing old data.
 use std::{io, time::Duration};
 use zbus::blocking::{Proxy, connection::Builder};
 use zeroize::Zeroizing;
 
 const APPLICATION: &str = "AmpleFile";
+const PREVIEW: &str = "AmpleFile Native Preview";
+const PREVIEW_FOLDER: &str = "AmpleFile Native Preview Image Providers";
 const INTERFACE: &str = "org.kde.KWallet";
 const WALLETS: [(&str, &str); 3] = [
     ("org.kde.kwalletd6", "/modules/kwalletd6"),
@@ -18,6 +20,73 @@ const ENTRIES: [(&str, &str); 2] = [
 
 pub(super) fn with_passwords<T>(
     mut decode: impl FnMut(&str) -> Option<T>,
+) -> io::Result<Option<T>> {
+    with_wallet(APPLICATION, |wallet, handle| {
+        for (folder, key) in ENTRIES {
+            let arguments = (handle, folder, key, APPLICATION);
+            if wallet.call::<_, _, bool>("hasEntry", &arguments)? {
+                let password =
+                    Zeroizing::new(wallet.call::<_, _, String>("readPassword", &arguments)?);
+                if !password.is_empty()
+                    && let Some(result) = decode(&password)
+                {
+                    return Ok(Some(result));
+                }
+            }
+        }
+        Ok(None)
+    })
+}
+
+pub(super) fn read(account: &str) -> io::Result<Option<String>> {
+    with_wallet(PREVIEW, |wallet, handle| {
+        let args = (handle, PREVIEW_FOLDER, account, PREVIEW);
+        if wallet.call::<_, _, bool>("hasEntry", &args)? {
+            wallet
+                .call("readPassword", &args)
+                .map(|key| Some(Some(key)))
+        } else {
+            Ok(Some(None))
+        }
+    })?
+    .ok_or_else(unavailable)
+}
+
+pub(super) fn write(account: &str, value: Option<&str>) -> io::Result<()> {
+    let stored = with_wallet(PREVIEW, |wallet, handle| {
+        let folder = (handle, PREVIEW_FOLDER, PREVIEW);
+        let entry = (handle, PREVIEW_FOLDER, account, PREVIEW);
+        if let Some(value) = value {
+            if !wallet.call::<_, _, bool>("hasFolder", &folder)?
+                && !wallet.call::<_, _, bool>("createFolder", &folder)?
+                && !wallet.call::<_, _, bool>("hasFolder", &folder)?
+            {
+                return Ok(Some(false));
+            }
+            wallet
+                .call::<_, _, i32>(
+                    "writePassword",
+                    &(handle, PREVIEW_FOLDER, account, value, PREVIEW),
+                )
+                .map(|status| Some(status == 0))
+        } else if wallet.call::<_, _, bool>("hasEntry", &entry)? {
+            wallet
+                .call::<_, _, i32>("removeEntry", &entry)
+                .map(|status| Some(status == 0))
+        } else {
+            Ok(Some(true))
+        }
+    })?;
+    if stored == Some(true) {
+        Ok(())
+    } else {
+        Err(unavailable())
+    }
+}
+
+fn with_wallet<T>(
+    application: &str,
+    mut operation: impl FnMut(&Proxy<'_>, i32) -> zbus::Result<Option<T>>,
 ) -> io::Result<Option<T>> {
     let connection = Builder::session()
         .and_then(|builder| builder.method_timeout(Duration::from_secs(30)).build())
@@ -52,7 +121,7 @@ pub(super) fn with_passwords<T>(
             continue;
         }
         let result = Proxy::new(&connection, destination, path, INTERFACE)
-            .and_then(|wallet| visit_wallet(&wallet, &mut decode));
+            .and_then(|wallet| visit_wallet(&wallet, application, &mut operation));
         match result {
             Ok(Some(result)) => return Ok(Some(result)),
             Ok(None) => {}
@@ -68,7 +137,8 @@ fn unavailable() -> io::Error {
 
 fn visit_wallet<T>(
     wallet: &Proxy<'_>,
-    decode: &mut impl FnMut(&str) -> Option<T>,
+    application: &str,
+    operation: &mut impl FnMut(&Proxy<'_>, i32) -> zbus::Result<Option<T>>,
 ) -> zbus::Result<Option<T>> {
     if !wallet.call::<_, _, bool>("isEnabled", &())? {
         return Ok(None);
@@ -77,27 +147,12 @@ fn visit_wallet<T>(
     if name.is_empty() {
         return Ok(None);
     }
-    let handle: i32 = wallet.call("open", &(&name, 0_i64, APPLICATION))?;
+    let handle: i32 = wallet.call("open", &(&name, 0_i64, application))?;
     if handle < 0 {
         return Ok(None);
     }
-    let result = (|| {
-        for (folder, key) in ENTRIES {
-            let arguments = (handle, folder, key, APPLICATION);
-            if wallet.call::<_, _, bool>("hasEntry", &arguments)? {
-                let password =
-                    Zeroizing::new(wallet.call::<_, _, String>("readPassword", &arguments)?);
-                if !password.is_empty()
-                    && let Some(result) = decode(&password)
-                {
-                    return Ok(Some(result));
-                }
-            }
-        }
-        Ok(None)
-    })();
-    // Release our handle without forcing the wallet closed for other apps.
-    let _: zbus::Result<i32> = wallet.call("close", &(handle, false, APPLICATION));
+    let result = operation(wallet, handle);
+    let _: zbus::Result<i32> = wallet.call("close", &(handle, false, application));
     result
 }
 
@@ -200,6 +255,7 @@ mod tests {
 
     struct FixtureWallet {
         chromium_entry: bool,
+        preview: Option<std::collections::HashMap<String, String>>,
     }
 
     #[zbus::interface(name = "org.kde.KWallet")]
@@ -216,7 +272,8 @@ mod tests {
 
         #[zbus(name = "open")]
         fn open(&self, name: &str, window: i64, application: &str) -> i32 {
-            if (name, window, application) == ("test-wallet", 0, "AmpleFile") {
+            if name == "test-wallet" && window == 0 && matches!(application, APPLICATION | PREVIEW)
+            {
                 42
             } else {
                 -1
@@ -225,7 +282,12 @@ mod tests {
 
         #[zbus(name = "hasEntry")]
         fn has_entry(&self, handle: i32, folder: &str, key: &str, application: &str) -> bool {
-            (handle, application) == (42, "AmpleFile") && ENTRIES.contains(&(folder, key))
+            (handle, application) == (42, APPLICATION) && ENTRIES.contains(&(folder, key))
+                || self.has_folder(handle, folder, application)
+                    && self
+                        .preview
+                        .as_ref()
+                        .is_some_and(|entries| entries.contains_key(key))
         }
 
         #[zbus(name = "readPassword")]
@@ -233,11 +295,55 @@ mod tests {
             if !self.has_entry(handle, folder, key, application) {
                 return String::new();
             }
+            if application == PREVIEW {
+                return self
+                    .preview
+                    .as_ref()
+                    .and_then(|entries| entries.get(key))
+                    .cloned()
+                    .unwrap_or_default();
+            }
             if (folder == "Chromium Keys") == self.chromium_entry {
                 "AAECAwQFBgcICQoLDA0ODw==".to_owned()
             } else {
                 "different-fixture-password".to_owned()
             }
+        }
+
+        #[zbus(name = "hasFolder")]
+        fn has_folder(&self, handle: i32, folder: &str, application: &str) -> bool {
+            (handle, folder, application) == (42, PREVIEW_FOLDER, PREVIEW) && self.preview.is_some()
+        }
+
+        #[zbus(name = "createFolder")]
+        fn create_folder(&mut self, handle: i32, folder: &str, application: &str) -> bool {
+            assert_eq!((handle, folder, application), (42, PREVIEW_FOLDER, PREVIEW));
+            self.preview = Some(Default::default());
+            true
+        }
+
+        #[zbus(name = "writePassword")]
+        fn write_password(
+            &mut self,
+            handle: i32,
+            folder: &str,
+            key: &str,
+            value: &str,
+            application: &str,
+        ) -> i32 {
+            assert!(self.has_folder(handle, folder, application));
+            self.preview
+                .as_mut()
+                .unwrap()
+                .insert(key.into(), value.into());
+            0
+        }
+
+        #[zbus(name = "removeEntry")]
+        fn remove_entry(&mut self, handle: i32, folder: &str, key: &str, application: &str) -> i32 {
+            assert!(self.has_folder(handle, folder, application));
+            self.preview.as_mut().unwrap().remove(key);
+            0
         }
 
         #[zbus(name = "close")]
@@ -315,6 +421,7 @@ mod tests {
                 path,
                 FixtureWallet {
                     chromium_entry: index != 0,
+                    preview: None,
                 },
             )
             .unwrap()
@@ -324,19 +431,53 @@ mod tests {
             crate::Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
         let recovered = engine.key_for_picture("google").unwrap().unwrap();
         assert_eq!(recovered.as_str(), "af-synthetic-release-key", "{name}");
-        // No Secret Service exists in the fixture bus. The key must survive the
-        // failed native save in memory, even after the wallet disappears.
-        assert!(
-            !state
-                .join("native-engine-v1/image-key-google.json")
-                .exists()
+        assert!(matches!(
+            super::super::slot(&state, "google").unwrap(),
+            Some(super::super::Slot::KWallet)
+        ));
+        engine
+            .set_image_provider_key("openai", Some("preview-only-fixture-key"))
+            .unwrap();
+        engine.shutdown();
+        drop(engine);
+
+        // Reopen the same state with no Secret Service or in-memory credentials.
+        let engine =
+            crate::Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
+        assert_eq!(
+            engine.key_for_picture("openai").unwrap().unwrap().as_str(),
+            "preview-only-fixture-key"
         );
-        service.release_name(name).unwrap();
-        drop(service);
         assert_eq!(
             engine.key_for_picture("google").unwrap().unwrap().as_str(),
             "af-synthetic-release-key"
         );
+        engine
+            .set_image_provider_key("openai", Some("updated-fixture-key"))
+            .unwrap();
+        assert_eq!(
+            engine.key_for_picture("openai").unwrap().unwrap().as_str(),
+            "updated-fixture-key"
+        );
+        engine.set_image_provider_key("google", None).unwrap();
+        assert!(engine.key_for_picture("google").unwrap().is_none());
+        assert_eq!(
+            read(&super::super::account(&state, "google")).unwrap(),
+            None
+        );
+        assert!(
+            with_passwords(|key| (key == "AAECAwQFBgcICQoLDA0ODw==").then_some(()))
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            !engine
+                .image_settings()
+                .unwrap()
+                .to_string()
+                .contains("updated-fixture-key")
+        );
         engine.shutdown();
+        service.release_name(name).unwrap();
     }
 }

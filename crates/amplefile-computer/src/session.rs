@@ -68,6 +68,12 @@ struct Data {
 }
 impl Service {
     pub fn close(&self, key: &str) {
+        self.end(key, false);
+    }
+    pub fn cancel(&self, key: &str) {
+        self.end(key, true);
+    }
+    fn end(&self, key: &str, _cancel: bool) {
         let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(live) = s.live.remove(key) {
             live.stop.send_replace(true);
@@ -75,7 +81,7 @@ impl Service {
         s.revoked.remove(key);
         drop(s);
         #[cfg(target_os = "linux")]
-        self.sharing.release(key, false);
+        self.sharing.release(key, _cancel);
         #[cfg(target_os = "macos")]
         self.mac.release(key);
     }
@@ -191,36 +197,55 @@ impl Service {
         if let Some(reply) = self.sharing.route(key, name, &args, &live.stop)? {
             return Ok(reply);
         }
-        let mut result=runtime()?.block_on(async {
+        let result=runtime()?.block_on(async {
             let mut stop=live.stop.subscribe();
             if *stop.borrow(){return Err(bad("Computer Control stopped."));}
             tokio::select!{biased;
                 _=stop.changed()=>Err(bad("Computer Control stopped. Observe again before issuing more input.")),
                 v=tokio::time::timeout(Duration::from_secs(if name=="wait_for"||name=="act_ui"{100}else{35}),self.execute(&live,name,&args))=>v.map_err(|_| io::Error::new(io::ErrorKind::TimedOut,"Computer Control timed out."))?,
             }
-        })?;
+        });
         #[cfg(target_os = "linux")]
-        if name == "find_roots"
+        let result = if name == "find_roots"
             && args.get("kind").is_none()
             && self.sharing.matching(&args)
             && self.sharing.summary()["state"] == "active"
         {
             let mut query = args.clone();
             query["kind"] = "shared_screen".into();
-            if let Some(screen) = self.sharing.route(key, name, &query, &live.stop)? {
-                let mut list: Value =
-                    serde_json::from_str(result["content"][0]["text"].as_str().unwrap_or("{}"))?;
-                let extra: Value =
-                    serde_json::from_str(screen["content"][0]["text"].as_str().unwrap_or("{}"))?;
-                if let Some(row) = extra["roots"].as_array().and_then(|a| a.first()) {
-                    if let Some(rows) = list["roots"].as_array_mut() {
-                        rows.insert(0, row.clone());
+            match self.sharing.route(key, name, &query, &live.stop) {
+                Ok(Some(screen)) => {
+                    let extra: Value = serde_json::from_str(
+                        screen["content"][0]["text"].as_str().unwrap_or("{}"),
+                    )?;
+                    if let Some(row) = extra["roots"].as_array().and_then(|rows| rows.first()) {
+                        let (mut list, notice) = match result {
+                            Ok(native) => (serde_json::from_str(native["content"][0]["text"].as_str().unwrap_or("{}"))?, None),
+                            Err(_) if !*live.stop.borrow() => (json!({"roots":[],"totalMatches":0}),
+                                Some("Application accessibility roots are unavailable. The explicitly shared screen remains available as a visual target.")),
+                            Err(e) => return Err(e),
+                        };
+                        if let Some(rows) = list["roots"].as_array_mut() {
+                            rows.insert(0, row.clone());
+                        }
+                        list["totalMatches"] =
+                            (list["totalMatches"].as_u64().unwrap_or(0) + 1).into();
+                        if let Some(notice) = notice {
+                            list["detail"] = json!(notice);
+                        }
+                        Ok(output(list, None))
+                    } else {
+                        result
                     }
-                    list["totalMatches"] = (list["totalMatches"].as_u64().unwrap_or(0) + 1).into();
-                    result["content"][0]["text"] = list.to_string().into();
                 }
+                Ok(None) => result,
+                Err(_) if !*live.stop.borrow() && result.is_ok() => result,
+                Err(error) => Err(error),
             }
-        }
+        } else {
+            result
+        };
+        let mut result = result?;
         live.outputs
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -275,11 +300,27 @@ impl Service {
                 let result = platform::wait_for(&s.native, &condition)
                     .await
                     .map_err(io::Error::other)?;
-                if result["found"] != true {
-                    return Ok(output(result, None));
+                let headline = if result["found"] == true {
+                    if condition["gone"] == true {
+                        "Condition disappeared.".into()
+                    } else {
+                        "Condition appeared.".into()
+                    }
+                } else if result["complete"] == false {
+                    "Could not confirm the condition: part of the window could not be read, or it is larger than the scan limit. Check the observation below.".into()
+                } else {
+                    format!(
+                        "Timed out after {}ms waiting for condition.",
+                        condition["timeoutMs"]
+                    )
+                };
+                let mut observed = data
+                    .observe(&s.native, &cap.root, "semantic", self.epoch(cap.root.pid))
+                    .await?;
+                if let Some(text) = observed["content"][0]["text"].as_str() {
+                    observed["content"][0]["text"] = format!("{headline}\n{text}").into();
                 }
-                data.observe(&s.native, &cap.root, "semantic", self.epoch(cap.root.pid))
-                    .await
+                Ok(observed)
             }
             "act_ui" => {
                 let ops = action::steps(&cap, args)?;
@@ -298,7 +339,21 @@ impl Service {
                     if *s.stop.borrow() {
                         return Err(bad("The person took over."));
                     }
-                    match platform::act(&s.native, &op).await {
+                    let result = platform::act(&s.native, &op).await;
+                    #[cfg(target_os = "linux")]
+                    let result = if op["policy"] == "background"
+                        && result
+                            .as_ref()
+                            .is_err_and(|e| e.code == crate::ErrorCode::ForegroundRequired)
+                        && !*s.stop.borrow()
+                    {
+                        let mut op = op;
+                        op["policy"] = "foreground".into();
+                        platform::act(&s.native, &op).await
+                    } else {
+                        result
+                    };
+                    match result {
                         Ok(v) => {
                             let failed = v["outcome"] == "didnt";
                             results.push(v);

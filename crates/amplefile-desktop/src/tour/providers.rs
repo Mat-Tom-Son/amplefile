@@ -1,4 +1,5 @@
 //! Inline provider setup and Worker Model selection use the same Engine and control implementations as Settings.
+use crate::appearance::theme::Color;
 use super::*;
 use crate::controls::ControlFeedback;
 impl FileManager {
@@ -135,9 +136,9 @@ impl FileManager {
                 .min_w_0()
                 .justify_between()
                 .items_center()
-                .filled_feedback(rgb(0x303035))
+                .filled_feedback(crate::appearance::rgb(Color::Card))
                 .border_1()
-                .border_color(rgb(0x45454a))
+                .border_color(crate::appearance::rgb(Color::Border))
                 .rounded(px(6.))
                 .h(px(28.))
                 .px(px(9.))
@@ -168,8 +169,8 @@ impl FileManager {
                         .p(px(5.))
                         .rounded(px(7.))
                         .border_1()
-                        .border_color(rgb(0x47474d))
-                        .bg(rgb(0x242428))
+                        .border_color(crate::appearance::rgb(Color::Border))
+                        .bg(crate::appearance::rgb(Color::Stripe))
                         .child(Input::new(field).small())
                         .child(models::options(
                             &ready,
@@ -185,7 +186,7 @@ impl FileManager {
             .flex()
             .flex_col()
             .border_1()
-            .border_color(rgb(0x37373c))
+            .border_color(crate::appearance::rgb(Color::Border))
             .rounded(px(9.))
             .overflow_hidden();
         let mut ordered = catalog
@@ -203,7 +204,7 @@ impl FileManager {
                     .px(px(11.))
                     .py(px(5.))
                     .text_size(px(12.))
-                    .text_color(rgb(0xaaaab4))
+                    .text_color(crate::appearance::rgb(Color::TextMuted))
                     .control_feedback()
                     .child(if self.provider_controls().other_open {
                         "⌄   Other AI Agent Apps"

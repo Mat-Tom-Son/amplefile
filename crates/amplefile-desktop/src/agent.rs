@@ -11,7 +11,7 @@ use amplefile_host::HostClient;
 use gpui::Global;
 pub(super) use history::{Edit as HistoryEdit, History};
 pub const SCOPE: &str = "amplefile-agent";
-actions!(management, [OpenAgent]);
+actions!(management, [OpenAgent, ToggleAgent]);
 struct AgentHandle(gpui::AnyWindowHandle, gpui::WeakEntity<FileManager>);
 impl Global for AgentHandle {}
 pub fn bind(cx: &mut App) {
@@ -38,6 +38,22 @@ pub fn bind(cx: &mut App) {
     .detach();
 }
 
+pub(super) fn dismiss(origin: gpui::AnyWindowHandle, cx: &mut App) -> bool {
+    let Some(view) = cx
+        .try_global::<AgentHandle>()
+        .filter(|handle| handle.0 == origin)
+        .map(|handle| handle.1.clone())
+    else {
+        return false;
+    };
+    origin
+        .update(cx, |_, w, cx| {
+            view.update(cx, |agent, cx| agent.dismiss_agent(w, cx))
+                .is_ok()
+        })
+        .unwrap_or(false)
+}
+
 pub fn toggle(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
     toggle_at(state, anchor, None, cx);
 }
@@ -53,14 +69,7 @@ fn toggle_at(
     cx: &mut App,
 ) {
     if let Some(handle) = cx.try_global::<AgentHandle>().map(|h| h.0)
-        && handle
-            .update(cx, |_, w, cx| {
-                if let Some(AgentHandle(_, view)) = cx.try_global::<AgentHandle>() {
-                    let view = view.clone();
-                    let _ = view.update(cx, |this, cx| this.dismiss_agent(w, cx));
-                }
-            })
-            .is_ok()
+        && dismiss(handle, cx)
     {
         return;
     }

@@ -10,6 +10,7 @@ mod command_page;
 mod deleted_page;
 #[path = "harness_setup.rs"]
 pub(crate) mod harness_setup;
+use crate::appearance::theme::Color;
 use crate::controls::Button;
 use harness_setup::ProviderSurface;
 #[path = "settings_images.rs"]
@@ -23,16 +24,17 @@ mod search_page;
 #[path = "settings_shell.rs"]
 mod shell;
 use super::*;
-use crate::appearance::rgb;
+use crate::appearance::{rgb, theme};
 use amplefile_engine::{HarnessModels, HarnessReadiness, ModelChoice};
 use amplefile_host::{ComputerControlAction, HostClient, ManagementAct, Surface};
+#[path = "settings_connect_ai.rs"]
+mod connect_ai;
+pub(super) use connect_ai::open as connect_your_ai;
 #[path = "settings_computer.rs"]
 mod computer;
 use gpui::{Div, FontWeight, div};
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{Disableable, Sizable};
-use gpui_component::{
-    input::{Input, InputEvent, InputState},
-};
 use serde_json::Value;
 actions!(settings, [OpenSettings, ShowShortcuts, AboutAmpleFile]);
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
@@ -82,15 +84,18 @@ impl Page {
         }
     }
 }
-pub(super) struct Settings {
+pub(crate) struct Settings {
     access: accessibility::SettingsTree,
     setup: harness_setup::Controls,
     navigation: shell::Navigation,
     icon_credits: bool,
     limits_open: bool,
+    sharing_action: Option<ComputerControlAction>,
     automation_selected: Option<String>,
+    automation_list_focus: FocusHandle,
     automation_folder: Option<String>,
     automation_stopping: Option<bool>,
+    automation_change: Option<AutomationChange>,
     automation_expanded: std::collections::HashSet<String>,
     show_outside_skill: bool,
     retention_field: Entity<InputState>,
@@ -99,9 +104,14 @@ pub(super) struct Settings {
     style: appearance_page::Controls,
     focus: FocusHandle,
     pub(super) state: PathBuf,
+    #[cfg(target_os = "linux")]
+    pub(super) file_manager_feedback: crate::linux_integration::Feedback,
     folder: Option<ConnectedFolder>,
     pub(super) page: Page,
     model_row: Option<usize>,
+    model_destination: Option<String>,
+    model_destination_focused: bool,
+    model_destination_focus: FocusHandle,
     model_rows: Vec<model_page::ModelRow>,
     filter: Entity<InputState>,
     catalog: Vec<HarnessModels>,
@@ -109,8 +119,11 @@ pub(super) struct Settings {
     pub(super) busy: bool,
     pub(super) version: u64,
     pub(super) error: Option<String>,
+    pub(super) notice: Option<String>,
     pub(super) read_failed: bool,
     pub(super) search_details: std::collections::BTreeSet<String>,
+    search_attention: std::collections::HashMap<String, search_page::Attention>,
+    search_technical: std::collections::BTreeSet<String>,
 }
 fn col() -> Div {
     div().flex().flex_col().gap(px(9.))
@@ -124,8 +137,8 @@ pub(super) fn settings_card() -> Div {
         .w_full()
         .rounded(px(9.))
         .border_1()
-        .border_color(rgb(0x37373c))
-        .bg(rgb(0x28282d))
+        .border_color(rgb(Color::Border))
+        .bg(rgb(Color::Card))
 }
 pub(super) fn settings_action(
     id: impl Into<gpui::ElementId>,
@@ -135,14 +148,10 @@ pub(super) fn settings_action(
         .xsmall()
         .min_w(px(96.))
         .h(px(27.))
-        .rounded(px(6.))
-        .bg(rgb(if crate::appearance::is_light() {
-            0x44444c
-        } else {
-            0x3d3d42
-        }))
+        .rounded(theme::CONTROL_RADIUS)
+        .bg(rgb(Color::Button))
         .border_1()
-        .border_color(rgb(0x37373c))
+        .border_color(rgb(Color::Border))
         .child(
             div()
                 .line_height(px(16.))
@@ -150,6 +159,13 @@ pub(super) fn settings_action(
                 .child(label.into()),
         )
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AutomationChange {
+    Enable,
+    Disable,
+    Delete,
+}
+
 pub(super) fn settings_heading(label: impl Into<gpui::SharedString>) -> Div {
     div()
         .font_weight(FontWeight::SEMIBOLD)
@@ -157,7 +173,7 @@ pub(super) fn settings_heading(label: impl Into<gpui::SharedString>) -> Div {
         .child(label.into())
 }
 pub(super) fn note(s: impl Into<gpui::SharedString>) -> Div {
-    div().text_color(rgb(0xaaaab2)).child(s.into())
+    div().text_color(rgb(Color::TextMuted)).child(s.into())
 }
 fn harness_status(readiness: HarnessReadiness) -> &'static str {
     match readiness {
@@ -171,14 +187,22 @@ fn harness_status(readiness: HarnessReadiness) -> &'static str {
 impl Settings {
     pub(super) fn load(&mut self, page: Page, refresh: bool, cx: &mut Context<Self>) {
         self.automation_stopping = None;
-        let same_providers = self.page == Page::Providers && page == Page::Providers;
+        self.automation_change = None;
+        let keep_data = self.page == page && matches!(page, Page::Providers | Page::Automations);
         if refresh || page != Page::Providers {
             self.setup.refresh_on_return = false;
         }
+        self.sharing_action = None;
         self.model_row = None;
+        if page != Page::Models {
+            self.model_destination = None;
+        }
         if self.page != page {
+            self.notice = None;
             self.navigation.body.set_offset(gpui::Point::default());
             self.search_details.clear();
+            self.search_attention.clear();
+            self.search_technical.clear();
         }
         self.read_failed = false;
         self.retention_loaded = None;
@@ -186,7 +210,7 @@ impl Settings {
         self.version += 1;
         let version = self.version;
         self.error = None;
-        if !same_providers {
+        if !keep_data {
             self.data = Value::Null;
         }
         self.busy = matches!(
@@ -279,7 +303,7 @@ impl Settings {
                     }
                     Err(e) => {
                         this.read_failed = true;
-                        this.error = Some(e.to_string());
+                        this.error = Some(format!("Couldn’t read {} settings. {e}", page.label()));
                     }
                 }
                 this.refresh_returned_accounts(cx);
@@ -293,6 +317,15 @@ impl Settings {
         operation: impl FnOnce(HostClient) -> std::io::Result<()> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
+        self.change_with_notice(operation, None, cx);
+    }
+
+    pub(super) fn change_with_notice(
+        &mut self,
+        operation: impl FnOnce(HostClient) -> std::io::Result<()> + Send + 'static,
+        notice: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy {
             return;
         }
@@ -300,6 +333,7 @@ impl Settings {
         let state = self.state.clone();
         self.busy = true;
         self.error = None;
+        self.notice = None;
         let search_changed = self.page == Page::Search;
         let model_changed = matches!(self.page, Page::Models | Page::Providers);
         let recovery_changed = self.page == Page::RecentlyDeleted;
@@ -313,7 +347,9 @@ impl Settings {
         });
         cx.spawn(async move |this, cx| {
             let result = work.await;
-            if model_changed && result.is_ok() { let _ = cx.update(crate::models::changed); }
+            if model_changed && result.is_ok() {
+                let _ = cx.update(crate::models::changed);
+            }
             if search_changed && result.is_ok() {
                 let _ = cx.update(crate::smart_search::changed);
             }
@@ -325,10 +361,15 @@ impl Settings {
                 if this.version != version {
                     return;
                 }
+                this.sharing_action = None;
                 this.busy = false;
                 this.automation_stopping = None;
+                this.automation_change = None;
                 match result {
-                    Ok(_) => this.load(this.page, false, cx),
+                    Ok(_) => {
+                        this.notice = notice;
+                        this.load(this.page, false, cx);
+                    }
                     Err(e) => {
                         this.error = Some(e.to_string());
                         cx.notify()
@@ -340,13 +381,49 @@ impl Settings {
         cx.notify()
     }
     fn act(&mut self, act: ManagementAct, cx: &mut Context<Self>) {
-        self.change(
+        if self.busy {
+            return;
+        }
+        self.automation_change = match &act {
+            ManagementAct::EnableListedAutomation { .. }
+            | ManagementAct::SetAutomationEnabled { enabled: true, .. } => {
+                Some(AutomationChange::Enable)
+            }
+            ManagementAct::SetAutomationEnabled { enabled: false, .. } => {
+                Some(AutomationChange::Disable)
+            }
+            ManagementAct::DeleteAutomation { .. } => Some(AutomationChange::Delete),
+            _ => None,
+        };
+        let notice = match &act {
+            ManagementAct::EnableListedAutomation { .. }
+            | ManagementAct::SetAutomationEnabled { enabled: true, .. } => {
+                Some("Automation turned on".to_owned())
+            }
+            ManagementAct::SetAutomationEnabled { enabled: false, .. } => {
+                Some("Automation turned off".to_owned())
+            }
+            ManagementAct::SetRetention { .. } | ManagementAct::SetContinuations { .. } => {
+                Some("Saved".to_owned())
+            }
+            ManagementAct::InstallCommandLine { targets } => targets.first().map(|id| {
+                let name = if id == "claude" {
+                    "Claude Code"
+                } else {
+                    "Codex"
+                };
+                format!("{name} can use AmpleFile now.")
+            }),
+            _ => None,
+        };
+        self.change_with_notice(
             move |h| {
                 h.management(Uuid::new_v4(), act, Surface::MainWindow)
                     .map(|_| ())
             },
+            notice,
             cx,
-        )
+        );
     }
     fn providers(&self, cx: &Context<Self>) -> Div {
         let mut section = col().gap(px(8.)).child(
@@ -401,7 +478,7 @@ impl Render for Settings {
             self.reload_presets();
         }
         self.access.update(self, w, cx);
-        let width = f32::from(w.viewport_size().width);
+        let width = (f32::from(w.viewport_size().width) - 48.).min(theme::SETTINGS_WIDTH);
         let narrow = width < 700.;
         self.update_navigation_layout(w, cx);
         let nav = self.navigation(narrow, cx);
@@ -413,7 +490,7 @@ impl Render for Settings {
             Page::Appearance => self.appearance(cx),
             Page::Search => search_page::render(self, cx),
             Page::CommandLine => self.command_line(cx),
-            Page::Automations => self.automations(cx),
+            Page::Automations => self.automations(width - if narrow { 48. } else { 244. }, cx),
             #[cfg(target_os = "linux")]
             Page::FileManager => crate::linux_integration::render(self, cx),
             Page::RecentlyDeleted => self.recently_deleted(w, cx),
@@ -427,8 +504,12 @@ impl Render for Settings {
             inner
                 .with_animation(
                     ("settings-page-enter", self.page as usize),
-                    gpui::Animation::new(std::time::Duration::from_millis(150)),
-                    |page, progress| page.opacity(progress),
+                    crate::motion::settings_page(),
+                    |page, progress| {
+                        page.relative()
+                            .top(px(4. * (1. - progress)))
+                            .opacity(progress)
+                    },
                 )
                 .into_any_element()
         };
@@ -437,8 +518,9 @@ impl Render for Settings {
             .size_full()
             .flex()
             .when(narrow, |d| d.flex_col())
-            .bg(rgb(0x19191d))
-            .text_color(rgb(0xf1f1f3))
+            .bg(rgb(Color::Panel))
+            .rounded(theme::DIALOG_RADIUS)
+            .text_color(rgb(Color::Text))
             .text_size(px(crate::appearance::text_size()))
             .font_family(crate::appearance::interface_family())
             .track_focus(&self.focus)
@@ -448,99 +530,228 @@ impl Render for Settings {
                         s.focus.focus(w);
                         cx.notify();
                     } else {
-                        w.remove_window();
+                        crate::dialog::close(w, cx);
                     }
                     cx.stop_propagation();
                 }
             }))
-            .on_action(|_: &crate::tabs::CloseTab, w, _| w.remove_window())
+            .on_action(|_: &crate::tabs::CloseTab, w, cx| crate::dialog::close(w, cx))
             .child(nav)
             .child(content)
     }
 }
 pub fn open(state: PathBuf, folder: Option<ConnectedFolder>, page: Page, cx: &mut App) {
-    let opts = WindowOptions {
-        kind: gpui::WindowKind::Floating,
-        app_id: Some("com.amplefile.desktop.rust-development".into()),
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(880.), px(640.)),
-            cx,
-        ))),
-        ..Default::default()
-    };
-    if let Err(e) = cx.open_window(opts, move |w, cx| {
-        w.set_window_title("Settings — AmpleFile");
-        let view = cx.new(|cx| {
-            let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search Models"));
-            cx.subscribe(&input, |_, _, e, cx| {
-                if matches!(e, InputEvent::Change) {
-                    cx.notify()
-                }
-            })
-            .detach();
-            let retention_field = cx.new(|cx| InputState::new(w, cx).placeholder("1–365"));
-            cx.subscribe(&retention_field, |_, _, event, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify()
-                }
-            })
-            .detach();
-            let focus = cx.focus_handle();
-            let mut view = Settings {
-                access: accessibility::SettingsTree::new(w, cx),
-                navigation: shell::Navigation::new(cx),
-                icon_credits: false,
-                setup: harness_setup::Controls::new(w, cx),
-                limits_open: false,
-                automation_selected: None,
-                automation_folder: None,
-                automation_stopping: None,
-                automation_expanded: Default::default(),
-                show_outside_skill: false,
-                retention_field,
-                retention_loaded: None,
-                images: images::Controls::new(w, cx),
-                style: appearance_page::Controls::new(&state, w, cx),
-                focus,
-                state,
-                model_row: None,
-                model_rows: vec![],
-                folder,
-                page,
-                filter: input,
-                catalog: vec![],
-                data: Value::Null,
-                busy: false,
-                version: 0,
-                error: None,
-                read_failed: false,
-                search_details: Default::default(),
-            };
-            cx.observe_global::<crate::smart_search::SearchPreferencesChanged>(
-                |s: &mut Settings, cx| {
-                    if s.page == Page::Search && !s.busy {
-                        s.load(Page::Search, false, cx);
-                    }
-                },
-            )
-            .detach();
-            cx.observe_window_activation(w, |settings, w, cx| {
-                if w.is_window_active() {
-                    crate::appearance::refresh_saved(&settings.state, cx);
-                    crate::appearance::refresh_device(cx);
-                    if settings.page == Page::Providers {
-                        settings.setup.refresh_on_return = true;
-                        settings.refresh_returned_accounts(cx);
-                    }
-                }
-            })
-            .detach();
-            view.select_page(page, w, cx);
-            view
+    open_destination(state, folder, page, None, cx);
+}
+
+pub fn open_destination(
+    state: PathBuf,
+    folder: Option<ConnectedFolder>,
+    page: Page,
+    model_scope: Option<String>,
+    cx: &mut App,
+) {
+    let active = cx.active_window();
+    open_from(active, state, folder, page, model_scope, cx);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SettingsWindow<H> {
+    File(H),
+    Restore,
+}
+
+fn settings_window<H>(requesting: Option<H>, front: Option<H>) -> SettingsWindow<H> {
+    requesting
+        .or(front)
+        .map_or(SettingsWindow::Restore, SettingsWindow::File)
+}
+
+pub(super) fn open_from(
+    active: Option<gpui::AnyWindowHandle>,
+    state: PathBuf,
+    folder: Option<ConnectedFolder>,
+    page: Page,
+    model_scope: Option<String>,
+    cx: &mut App,
+) {
+    with_file_window(active, cx, move |w, cx| {
+        open_in(state, folder, page, model_scope, w, cx);
+    });
+}
+
+pub(super) fn connect_from_agent(w: &Window, cx: &mut App) {
+    with_file_window(Some(w.window_handle()), cx, |w, cx| {
+        if let Ok(tabs) = Root::read(w, cx)
+            .view()
+            .clone()
+            .downcast::<crate::tabs::FileTabs>()
+            && let Some(view) = tabs.read(cx).front_view()
+        {
+            view.update(cx, |owner, cx| connect_your_ai(owner, w, cx));
+        }
+    });
+}
+
+fn with_file_window(
+    active: Option<gpui::AnyWindowHandle>,
+    cx: &mut App,
+    open: impl FnOnce(&mut Window, &mut App) + 'static,
+) {
+    // Dispatch after the originating control finishes updating its view.
+    cx.defer(move |cx| {
+        let requesting_file_window = active.filter(|handle| {
+            handle
+                .update(cx, |_, w, cx| crate::dialog::can_show(w, cx))
+                .unwrap_or(false)
         });
-        cx.new(|cx| Root::new(view, w, cx))
-    }) {
-        eprintln!("Could not open Settings: {e}")
+        let target =
+            match settings_window(requesting_file_window, crate::window_book::front_window(cx)) {
+                SettingsWindow::File(window) => Some(window),
+                SettingsWindow::Restore => crate::window_book::ensure_front_window(cx),
+            };
+        if let Some(window) = target {
+            let opened = window
+                .update(cx, |_, w, cx| {
+                    if crate::dialog::can_show(w, cx) {
+                        w.activate_window();
+                        open(w, cx);
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
+            if opened && let Some(origin) = active.filter(|origin| *origin != window) {
+                crate::agent::dismiss(origin, cx);
+            }
+        }
+    });
+}
+
+fn open_in(
+    state: PathBuf,
+    folder: Option<ConnectedFolder>,
+    page: Page,
+    model_scope: Option<String>,
+    w: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(view) = crate::dialog::settings(w, cx) {
+        view.update(cx, |s, cx| {
+            s.folder = folder;
+            s.select_page(page, w, cx);
+            s.model_destination = model_scope;
+            s.model_destination_focused = false;
+        });
+        return;
+    }
+    let view = cx.new(|cx| {
+        let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search Models"));
+        cx.subscribe(&input, |_, _, e, cx| {
+            if matches!(e, InputEvent::Change) {
+                cx.notify()
+            }
+        })
+        .detach();
+        let retention_field = cx.new(|cx| InputState::new(w, cx).placeholder("1–365"));
+        cx.subscribe(&retention_field, |_, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify()
+            }
+        })
+        .detach();
+        let focus = cx.focus_handle();
+        let view = Settings {
+            access: accessibility::SettingsTree::default(),
+            navigation: shell::Navigation::new(cx),
+            icon_credits: false,
+            setup: harness_setup::Controls::new(w, cx),
+            limits_open: false,
+            sharing_action: None,
+            automation_selected: None,
+            automation_list_focus: cx.focus_handle(),
+            automation_folder: None,
+            automation_stopping: None,
+            automation_change: None,
+            automation_expanded: Default::default(),
+            show_outside_skill: false,
+            retention_field,
+            retention_loaded: None,
+            images: images::Controls::new(w, cx),
+            style: appearance_page::Controls::new(&state, w, cx),
+            focus,
+            state,
+            model_row: None,
+            model_destination: None,
+            model_destination_focused: false,
+            model_destination_focus: cx.focus_handle(),
+            model_rows: vec![],
+            #[cfg(target_os = "linux")]
+            file_manager_feedback: Default::default(),
+            folder,
+            page,
+            filter: input,
+            catalog: vec![],
+            data: Value::Null,
+            busy: false,
+            version: 0,
+            error: None,
+            notice: None,
+            read_failed: false,
+            search_details: Default::default(),
+            search_attention: Default::default(),
+            search_technical: Default::default(),
+        };
+        cx.observe_global::<crate::smart_search::SearchPreferencesChanged>(
+            |s: &mut Settings, cx| {
+                if s.page == Page::Search && !s.busy {
+                    s.load(Page::Search, false, cx);
+                }
+            },
+        )
+        .detach();
+        cx.observe_window_activation(w, |settings, w, cx| {
+            if w.is_window_active() {
+                crate::appearance::refresh_saved(&settings.state, cx);
+                crate::appearance::refresh_device(cx);
+                if settings.page == Page::Providers {
+                    settings.setup.refresh_on_return = true;
+                    settings.refresh_returned_accounts(cx);
+                }
+            }
+        })
+        .detach();
+        view
+    });
+    crate::dialog::FileDialog::new("Settings", {
+        let view = view.clone();
+        move || view.clone()
+    })
+    .surface(theme::SETTINGS_WIDTH, theme::SETTINGS_HEIGHT)
+    .settings(view.clone())
+    .show(w, cx);
+    w.defer(cx, move |w, cx| {
+        view.update(cx, |s, cx| {
+            s.select_page(page, w, cx);
+            s.model_destination = model_scope;
+            s.model_destination_focused = false;
+        });
+    });
+}
+
+#[cfg(test)]
+#[path = "settings_string_contract.rs"]
+mod string_contract;
+
+#[cfg(test)]
+mod window_tests {
+    use super::{SettingsWindow, settings_window};
+
+    #[test]
+    fn settings_prefers_its_file_window_then_the_front_or_restored_file_window() {
+        assert_eq!(settings_window(Some(1), Some(2)), SettingsWindow::File(1));
+        assert_eq!(settings_window(None, Some(2)), SettingsWindow::File(2));
+        assert_eq!(settings_window::<u8>(None, None), SettingsWindow::Restore);
     }
 }

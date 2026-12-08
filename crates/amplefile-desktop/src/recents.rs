@@ -63,7 +63,6 @@ impl FileManager {
             .collect::<Vec<_>>();
         self.loading = true;
         self.error = None;
-        self.measured = None;
         let work = cx.background_executor().spawn(async move {
             let registry = amplefile_core::Registry::load(&state)?;
             Ok::<_, std::io::Error>((
@@ -81,8 +80,9 @@ impl FileManager {
                 match result {
                     Ok((mut entries, folders)) => {
                         this.sort.apply(&mut entries, this.descending);
+                        this.entry_icons.clear();
                         this.entries = entries;
-                        this.folders = folders;
+                        this.replace_folders(folders);
                         this.selected
                             .retain(|p| this.entries.iter().any(|e| e.path == *p));
                         this.cursor = this

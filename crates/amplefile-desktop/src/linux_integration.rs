@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use amplefile_platform::linux_file_manager::{LinuxFileManager, OpenTarget, Setting};
 use gpui::Global;
 pub struct Service(pub Result<LinuxFileManager, String>);
@@ -44,15 +45,15 @@ pub(super) struct Row {
 pub(super) const ROWS: [Row; 3] = [
     Row {
         setting: Setting::ShowFiles,
-        label: "Show Files from Other Apps",
+        label: "Preview File Reveal",
         key: "showFiles",
-        description: "When another app asks to show a file, open its folder in AmpleFile with the file selected.",
+        description: "Apps that address this preview can ask it to show a file in its folder.",
     },
     Row {
         setting: Setting::OpenFolders,
-        label: "Open Folders with AmpleFile",
+        label: "Open Folders with This Preview",
         key: "openFolders",
-        description: "Folders you open from the desktop and other apps open in AmpleFile.",
+        description: "Folders you open from the desktop and other apps open in this preview.",
     },
     Row {
         setting: Setting::FilePicker,
@@ -63,44 +64,128 @@ pub(super) const ROWS: [Row; 3] = [
 ];
 
 impl Row {
+    pub fn disabled(&self, data: &serde_json::Value) -> bool {
+        match self.setting {
+            Setting::ShowFiles => data["showFilesState"].as_str().is_some_and(|state| {
+                state == "Elsewhere"
+                    || (!data["showFiles"].as_bool().unwrap_or(false)
+                        && state.starts_with("Unavailable"))
+            }),
+            Setting::OpenFolders => data["openFoldersAvailable"] == false,
+            Setting::FilePicker => data["filePickerAvailable"] == false,
+        }
+    }
+
+    fn warning(&self, data: &serde_json::Value) -> bool {
+        self.disabled(data)
+            || (matches!(self.setting, Setting::ShowFiles)
+                && data["showFilesState"]
+                    .as_str()
+                    .is_some_and(|state| state == "Elsewhere" || state.starts_with("Unavailable")))
+    }
+
     pub fn detail(&self, data: &serde_json::Value) -> Option<String> {
         match self.setting {
             Setting::ShowFiles => {
-                data["showFilesState"]
-                    .as_str()
-                    .filter(|s| *s != "Off")
-                    .map(|s| {
-                        if s == "Ready" {
-                            "AmpleFile is answering.".into()
-                        } else {
-                            s.into()
+                let state = data["showFilesState"].as_str()?;
+                Some(
+                    match state {
+                        "Ready" => "The preview service is answering.",
+                        "Waiting for the current file manager to close" => {
+                            "The preview service is waiting for its bus name."
                         }
-                    })
+                        "Elsewhere" => "The preview service belongs to another installation.",
+                        "Off" => "Off.",
+                        _ => "The preview service can’t answer right now.",
+                    }
+                    .into(),
+                )
+            }
+            Setting::OpenFolders if self.disabled(data) => {
+                Some(data["folderHandlerName"].as_str().map_or_else(
+                    || "The preview’s folder-handler setting is unavailable.".into(),
+                    |name| format!("Folders open with {name} now."),
+                ))
             }
             Setting::OpenFolders if data[self.key] == true => {
                 let previous = data["previousFolderHandlerName"]
                     .as_str()
-                    .unwrap_or("your desktop’s default");
+                    .unwrap_or("your desktop's default");
                 Some(format!(
                     "Turning this off gives folders back to {previous}."
                 ))
             }
-            Setting::OpenFolders => Some(
-                data["folderHandlerName"]
-                    .as_str()
-                    .map(|name| format!("Folders open with {name} now."))
-                    .unwrap_or_else(|| {
-                        if data["folderHandler"].is_string() {
-                            "The desktop’s folder handler could not be identified.".into()
-                        } else {
-                            "No app is set to open folders now.".into()
-                        }
-                    }),
-            ),
-            Setting::FilePicker => Some("Changes take effect at your next sign-in.".into()),
+            Setting::OpenFolders => Some(data["folderHandlerName"].as_str().map_or_else(
+                || "No app is set to open folders now.".into(),
+                |name| format!("Folders open with {name} now."),
+            )),
+            Setting::FilePicker if self.disabled(data) => {
+                Some("Another installation owns the preview picker entry.".into())
+            }
+            Setting::FilePicker if data["filePickerBehindRelease"] == true => {
+                Some("The released AmpleFile has priority in the desktop picker.".into())
+            }
+            Setting::FilePicker => None,
         }
     }
 }
+#[derive(Default)]
+pub(super) struct Feedback {
+    pub error: Option<(usize, String)>,
+    picker_changed: bool,
+}
+
+pub(super) fn change(
+    settings: &mut crate::settings::Settings,
+    index: usize,
+    enabled: bool,
+    cx: &mut Context<crate::settings::Settings>,
+) {
+    let Some(row) = ROWS.get(index) else { return };
+    if settings.busy || row.disabled(&settings.data) {
+        return;
+    }
+    let version = settings.version;
+    let setting = row.setting;
+    let manager = service(cx);
+    let work = cx.background_executor().spawn(async move {
+        let manager = match manager {
+            Ok(manager) => manager,
+            Err(error) => return (None, Some(error.to_string())),
+        };
+        match manager.set(setting, enabled) {
+            Ok(status) => (Some(status), None),
+            Err(error) => (manager.status().ok(), Some(error.to_string())),
+        }
+    });
+    settings.busy = true;
+    settings.notice = None;
+    settings.file_manager_feedback.error = None;
+    cx.spawn(async move |view, cx| {
+        let (status, error) = work.await;
+        let _ = view.update(cx, |s, cx| {
+            if s.version != version {
+                return;
+            }
+            s.busy = false;
+            if let Some(status) = status.and_then(|status| serde_json::to_value(status).ok()) {
+                s.data = status;
+            }
+            if let Some(error) = error {
+                s.file_manager_feedback.error = Some((index, error));
+            } else if matches!(setting, Setting::FilePicker) {
+                s.file_manager_feedback.picker_changed = true;
+            } else {
+                let state = if enabled { "on" } else { "off" };
+                s.notice = Some(format!("{}: {state}", ROWS[index].label));
+            }
+            cx.notify();
+        });
+    })
+    .detach();
+    cx.notify();
+}
+
 pub fn render(
     settings: &crate::settings::Settings,
     cx: &Context<crate::settings::Settings>,
@@ -114,16 +199,22 @@ pub fn render(
             "File Manager settings are unavailable."
         });
     }
-    let mut block=div().flex().flex_col().gap_2()
-        .child("Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.")
+    let mut block = div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child("Choose how other apps can use this preview.")
         .child(crate::settings::settings_heading("Other Apps"));
     let mut card = crate::settings::settings_card();
     for (index, row) in ROWS.iter().enumerate() {
         let label = row.label;
-        let setting = row.setting;
         let description = row.description;
         let enabled = settings.data[row.key] == true;
-        let detail = row.detail(&settings.data);
+        let detail = row.detail(&settings.data).or_else(|| {
+            (matches!(row.setting, Setting::FilePicker)
+                && settings.file_manager_feedback.picker_changed)
+                .then(|| "Your choice takes effect at your next sign-in.".into())
+        });
         let mut text = div()
             .flex()
             .flex_col()
@@ -134,7 +225,18 @@ pub fn render(
             .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(label))
             .child(crate::settings::note(description));
         if let Some(d) = detail {
-            text = text.child(crate::settings::note(d));
+            let warning = row.warning(&settings.data);
+            text = text.child(crate::settings::note(d).when(warning, |line| {
+                line.text_color(crate::appearance::rgb(Color::DangerText))
+            }));
+        }
+        if let Some((failed, error)) = &settings.file_manager_feedback.error
+            && *failed == index
+        {
+            text = text.child(
+                crate::settings::note(error.clone())
+                    .text_color(crate::appearance::rgb(Color::DangerText)),
+            );
         }
         card = card.child(
             div()
@@ -151,11 +253,8 @@ pub fn render(
                     )
                     .w(px(120.))
                     .flex_shrink_0()
-                    .disabled(settings.busy)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let manager = service(cx);
-                        this.change(move |_| manager?.set(setting, !enabled).map(|_| ()), cx)
-                    })),
+                    .disabled(settings.busy || row.disabled(&settings.data))
+                    .on_click(cx.listener(move |this, _, _, cx| change(this, index, !enabled, cx))),
                 ),
         );
     }

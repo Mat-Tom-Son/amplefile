@@ -40,11 +40,15 @@ The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected 
 
 ### AI Providers and AI Models
 
-Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
+Settings opens over its file window. The AmpleFile Agent brings its file window to the front or restores the saved file window. **Set Up AI…** opens **Connect Your AI** there and can save the shared Worker Model using the first model reported by a ready AI agent app. Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
 
 An explicitly selected copy of a 0.4.1 profile can import image-provider keys
 using Secret Service or KWallet. Normal side-by-side use stores new keys in
 the preview’s own keyring service. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+
+The Linux Settings comparison records the preview and release at the same
+window size, including the modal file dialogs and live watched-folder state.
+[Settings screenshots and checks](../benchmarks/native/product-parity/settings/README.md)
 
 ### File window and Worker Chats
 
@@ -52,7 +56,7 @@ Drag the sidebar or panel edge to resize it. Double-click restores its default w
 
 In the bottom path bar, click a segment to copy its absolute path. Double-click a folder to open it, or use its context menu to open it in a new tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) accepts folder and file paths. Tab completes a suggested path. Enter opens a folder or reveals a file.
 
-Right-click the folder background to open a terminal, copy the folder path, show Info, create a folder, paste files, refresh, or connect the folder. **Paste Here** appears when the file clipboard holds a selection. An empty folder also offers **New Folder…** beside its empty-state message.
+Rename and New Connected Folder open in the file window with the Name field focused. In a Connected Folder, New Folder creates an untitled folder and opens Rename. Deleting a selection that includes a folder inside a Connected Folder asks for confirmation and explains History and Recently Deleted. Transfers ask about one name conflict at a time before writing, with a choice that applies to the remaining conflicts. Right-click the folder background to open a terminal, copy the folder path, show Info, create a folder, paste files, refresh, or connect the folder. **Paste Here** appears when the file clipboard holds a selection. An empty folder also offers **New Folder…** beside its empty-state message.
 
 On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected file with the chosen application.
 
@@ -70,7 +74,15 @@ Keyboard navigation in the transcript takes Home, End, Page Up and Page Down. [W
 
 Drag across a reply to select text. The message’s Copy action copies its original Markdown. Click a filename in a Worker paragraph, list, quote or table cell to reveal the file and keep the Chat open. Inline code can name a file. Fenced code stays literal. Its Copy button copies just the code, including indentation and line breaks. AmpleFile checks that the target still belongs to the Connected Folder and is unambiguous when clicked. [Chat layout and file links](../benchmarks/native/product-parity/chat-layout/README.md)
 
-The Engine requests full filesystem access for first and resumed Codex turns and keeps MCP questions enabled. For Claude Code, it negotiates `bypassPermissions` with the installed CLI before sending the prompt. If settings disable bypass, it tries Auto and then Default. The Worker can present a tool confirmation when the active policy requires it. [Installed CLI permission checks](../benchmarks/native/engine/worker-permissions/run.py)
+The Engine requests full filesystem access for first and resumed Codex turns. It declines Codex command, file and MCP approval requests in-band. For Claude Code, it negotiates `bypassPermissions` with the installed CLI before sending the prompt. If settings disable bypass, it tries Auto and then Default. Claude Code permission requests receive a decline with guidance to use `chat ask`. Active Copilot and Antigravity Chats use ACP’s per-call grant in full-access mode. The Engine selects an offered `allow_once` option only for the active session. Live harness questions still appear in their owning Chat. [Installed CLI permission checks](../benchmarks/native/engine/worker-permissions/run.py)
+
+Workers receive the release’s operations, scratch, Role and tool feedback guides, using the preview’s `amplefile-native` command. The AmpleFile Agent receives its own operations guide, including the Computer Control setup pointer. The native standing instructions travel as a harness appendix where supported. System-prompt transport varies by adapter.
+
+The Engine adds the host clock, task and request identities and the applicable History checkpoint before the user's message. A Worker sees the Roles of its directly nested Connected Folders and the Workers named by the composer. Delegation identifies the parent with an opaque handle and carries the assignment and report instruction. The AmpleFile Agent receives the current registry. An accepted answer identifies its question in the new turn’s context. The portable transcript stores the actual message.
+
+An imported Chat, or a Chat whose saved vendor session no longer corresponds to its transcript, continues by sending settled portable user and assistant messages to a fresh harness session. The replay budget is 8 MiB of serialized message records. A Chat above that budget asks the person to start a new Chat. Lower-level transport and selected model context limits can still apply. Worker and AmpleFile Agent attachments keep their explicit references, and selected small UTF-8 files share a 64 KiB inline text budget.
+
+Compact Chat checks the stored model selection and uses its saved session. Pi accepts custom compaction instructions. ACP sessions compact only when their loaded command list offers `/compact`.
 
 Once a Worker reply is saved, the selected provider can name the Chat in a separate request. The sidebar and open Chat share that title. The sidebar Chat Actions menu offers **Rename…** and **Delete…**. A folder tab showing a Chat also offers **Make a Copy**. A manual title takes precedence if the provider answers later.
 
@@ -124,13 +136,15 @@ ends that preview session.
 
 ### Tour and folder settings
 
-The first file window offers a tour. **Settings → About → Take the Tour** reopens it over the file manager. The tour walks through making or connecting a folder. Its AI Agent Apps step shows provider readiness, offers the same setup actions as Settings, and lets the person search and save the Worker Model without leaving the tour.
+The first file window offers a tour. **Settings → About → Take the Tour** reopens it over the file manager. The tour walks through making or connecting a folder. Its AI Agent Apps step shows provider readiness, offers the same setup actions as Settings, and lets the person search and save the Worker Model without leaving the tour. The Browser step follows the deferred Browser pane.
 
-In **Settings → Automations**, select a Connected Folder to filter its Automations. Open a run to see its steps and their results. **Edit with AmpleFile Agent** prepares a draft you can review before sending.
+In **Settings → Automations**, select a Connected Folder to filter its Automations. Folder-change Automations show the watched path, extensions, watch state, pending follow-up, and catch-up found in recent runs. Open a run to see its steps and their results. **Edit with AmpleFile Agent** prepares a draft you can review before sending.
 
-Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. Once enabled, the same button opens the folder’s Smart Search controls in Customize, including **Read Text in Pictures and Scans**. **Settings → Search** shows the status of each enabled folder and controls indexing across this computer. On Linux, **Settings → File Manager** names the current default folder handler and the previous app AmpleFile can restore.
+In **Customize Connected Folder**, edit the Name, search the release’s icon catalog, and choose a color from the presets or enter a custom hex value. The preview uses the window’s folder artwork. **Appearance Options** imports and exports version-1 appearance proposals, including the version-2 color identity. The Worker section offers a model override and saves Instructions when you leave the field or press Command+Return on Mac (Ctrl+Return on Linux). An unreadable Role shows its error and can be re-read in place.
 
-For an indexed file, **Related** in Info shows matching files from that Connected Folder. Selecting a result opens its folder and selects the file. **History** shows checkpoints for the folder and versions for a selected file. After a Worker changes files, its receipt can reveal them. **Done** clears the receipt and the markers on affected files and folders. [Inspector checks](../benchmarks/native/product-parity/inspector/checks.json)
+Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. Once enabled, the same tile opens the folder’s Smart Search controls in Customize. The section shows the index phase, Pause or Resume when applicable, the known counts, and **Read Text in Pictures and Scans**. **Settings → Search** shows the status of each enabled folder and controls indexing across this computer. Details can list the files needing attention and reveal one in the file window. On Linux, **Settings → File Manager** names the current default folder handler and the previous app the preview can restore. File Reveal and the file picker have preview-specific service identities. The folder default control is unavailable while the released AmpleFile owns that setting. When both pickers are enabled, the release keeps priority and each app can turn off its own picker. On startup or when turned off, the preview removes shared entries left by older preview builds once their markers and launch commands identify them.
+
+For an indexed file, **Related** in Info shows matching files from that Connected Folder. Selecting a result opens its folder and selects the file. **History** shows the newest 50 checkpoints for the folder and versions for a selected file. A Connected Folder file’s **Version History** menu entry opens its saved versions. Compare a saved version with the current file or another saved version, inspect the line changes, or open Technical Details. Saved Text, Current Text, and Raw Difference scroll in their own views. Escape and Alt+Left return from Compare to the version list. Version History, Compare, and Restore publish their controls to the window’s accessibility tree. Restoring from that dialog confirms first, then offers Undo. After a Worker changes files, its receipt can reveal them. **Done** clears the receipt and the markers on affected files and folders. [Inspector checks](../benchmarks/native/product-parity/inspector/checks.json) · [Panel parity checks](../benchmarks/native/product-parity/panel/README.md)
 
 ## Source map
 
@@ -191,6 +205,16 @@ env -u WAYLAND_DISPLAY AMPLEFILE_TEST_X11_FOCUS="$(command -v xdotool)" \
 
 The separate `vendor_loopback` Engine example exercises real installed provider executables against scripted local model peers. Pass `--product-bin /absolute/path/to/target/release` to include Claude Code's call through the native MCP server and CLI. Its output identifies which vendors actually ran.
 
+## Computer Control on Linux
+
+The person chooses the monitor in the desktop's Wayland chooser. Stop on a controlling turn, screen lock and a sleep notification revoke the grant. A new turn needs a new share. A malformed action or an ordinary helper refusal leaves the grant active. The model uses the current image's pixel coordinates and follows successful actions with their successor image. The tool catalog only offers a Shared Screen root in Wayland sessions. [Wayland qualification](../benchmarks/native/computer-control/wayland-parity.json)
+
+Application observations show a folded outline with up to 150 rendered nodes. On X11, explicit physical clicks and keypresses can activate their observed window. A coordinate action requires an image from that observation. Desktop setup status ages to Last Check Passed after five minutes.
+
+X11 pairs a native window and its accessibility root only when each is the other's unambiguous match in the same process. Ambiguous roots can still use accessibility controls. This protects screenshots and coordinate input from going to another window with the same title.
+
+Computer Control tools refuse fields outside their advertised schema so a misspelled target field cannot change how an action is interpreted. **Take Over** in Settings → Computer Control revokes the selected turn's control and makes that turn's previous references unusable. The rest of its Chat can continue.
+
 ## Build a complete local Fedora bundle
 
 The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The separate document reader and embedding worker link upstream native libraries. The desktop discovers both helpers and the pinned Granite model beside the Engine. System Tesseract and its English language data support offline OCR. The RPM and DEB declare libsecret for image-provider secure storage. Fedora package dependencies also include the Vulkan loader and XDG desktop utilities.
@@ -229,6 +253,6 @@ A private Sway/Xwayland session rendered on the Radeon 740M. Two runs per app se
 
 ### External coding harnesses and pictures
 
-The Engine gives each accepted harness turn a scoped connection to its product tools. A Worker can ask for a picture, add a verified Chat image to its Connected Folder, and show the resulting file. The direct OpenAI and Google image providers use machine-local OS credential storage. AI Providers manages the keys and AI Models holds the machine-wide image model choice. The installed CLI has no credential-management verbs. [Harness inventories](../benchmarks/native/engine/linux-harness-tools.json) · [Pi tool invocation](../benchmarks/native/engine/linux-pi-mcp.json) · [Picture round trip](../benchmarks/native/accessibility/picture-roundtrip.json)
+The Engine gives each accepted harness turn a scoped connection to its product tools. Pi registers the catalog through a built-in extension attached only to that turn. The installed CLI remains available to the Worker's shell. [Pi tool registration and execution](../benchmarks/native/engine/pi-native-tools/receipt.json) A Worker can ask for a picture, add a verified Chat image to its Connected Folder, and show the resulting file. The direct OpenAI and Google image providers use machine-local OS credential storage. AI Providers manages the keys and AI Models holds the machine-wide image model choice. The installed CLI has no credential-management verbs. [Harness inventories](../benchmarks/native/engine/linux-harness-tools.json) · [Pi tool invocation](../benchmarks/native/engine/linux-pi-mcp.json) · [Picture round trip](../benchmarks/native/accessibility/picture-roundtrip.json)
 
 The private RPM upgrade and AppImage continuation have their own reproducible paths. The platform package checks and Apple-silicon build instructions live with their evidence. [Native package verification](../benchmarks/native/packages/README.md)

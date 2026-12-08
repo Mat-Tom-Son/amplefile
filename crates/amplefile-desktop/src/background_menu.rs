@@ -47,11 +47,11 @@ impl BackgroundMenu {
 
 impl FileManager {
     pub(super) fn new_folder_here(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.special.is_some() || self.edits.busy || crate::dialog::active(w, cx) {
+            return;
+        }
         self.name(
-            file_actions::NameAction::Create {
-                parent: self.path.clone(),
-                dir: true,
-            },
+            file_actions::NameAction::Create { parent: self.path.clone() },
             w,
             cx,
         );

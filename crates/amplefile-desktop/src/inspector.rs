@@ -143,7 +143,8 @@ impl FileManager {
             .child(header(
                 item.name.clone(),
                 "In the Trash".into(),
-                glyph(item.directory, false, 36.).into_any_element(),
+                super::views::entry_glyph(Path::new(&item.name), item.directory, 36.)
+                    .into_any_element(),
                 false,
             ))
             .child(details)
@@ -169,7 +170,11 @@ impl FileManager {
         {
             list = list.child(
                 card_row(i > 0)
-                    .child(glyph(entry.kind == EntryKind::Folder, false, 18.))
+                    .child(super::views::entry_glyph(
+                        &entry.path,
+                        entry.kind == EntryKind::Folder,
+                        18.,
+                    ))
                     .child(div().flex_1().truncate().child(entry.name.clone()))
                     .children(entry.size_bytes.map(|n| caption(bytes(n)).flex_shrink_0())),
             );
@@ -202,7 +207,7 @@ impl FileManager {
         let thumbnail = self.thumbnail(entry, cx);
         let preview = thumbnail.is_some();
         let image = thumbnail.map_or_else(
-            || glyph(is_folder, false, 38.).into_any_element(),
+            || super::views::entry_glyph(&entry.path, is_folder, 38.).into_any_element(),
             |image| {
                 gpui::img(image)
                     .w_full()
@@ -227,7 +232,7 @@ impl FileManager {
                 card_row(count > 0)
                     .justify_between()
                     .child(caption(*label).flex_shrink_0())
-                    .child(value(label, text.clone(), width,cx)),
+                    .child(value(label, text.clone(), width, cx)),
             );
             count += 1;
         }
@@ -239,17 +244,20 @@ impl FileManager {
                     .child(self.size_value(&entry.path, cx)),
             );
             count += 1;
-            if let Some((_, Measurement::Ready(size))) =
-                self.measured.as_ref().filter(|(p, _)| p == &entry.path)
-            {
+            if let Some(Measurement::Ready(size)) = self.measurement(&entry.path) {
                 rows = rows.child(
                     card_row(true)
                         .justify_between()
                         .child(caption("Contains"))
                         .child(value(
                             "Contains",
-                            places::item_count(size.items as usize),
-                            width,cx,
+                            format!(
+                                "{}{}",
+                                if size.complete { "" } else { "More than " },
+                                places::item_count(size.items as usize)
+                            ),
+                            width,
+                            cx,
                         )),
                 );
             }
@@ -264,7 +272,7 @@ impl FileManager {
                 card_row(count > 0)
                     .justify_between()
                     .child(caption(*label).flex_shrink_0())
-                    .child(value(label, text.clone(), width,cx)),
+                    .child(value(label, text.clone(), width, cx)),
             );
             count += 1;
         }
@@ -284,7 +292,7 @@ impl FileManager {
                     card_row(i > 0)
                         .id(("related-file", i))
                         .control_feedback()
-                        .child(glyph(false, false, 18.))
+                        .child(super::views::entry_glyph(path, false, 18.))
                         .child(
                             column()
                                 .flex_1()
@@ -304,20 +312,28 @@ impl FileManager {
     }
 
     pub(super) fn size_value(&self, path: &Path, cx: &Context<Self>) -> gpui::AnyElement {
-        let measurement = self
-            .measured
-            .as_ref()
-            .filter(|(p, _)| p == path)
-            .map(|(_, v)| v);
+        let measurement = self.measurement(path);
         let tip = match measurement {
             Some(Measurement::Calculating) => return caption("Calculating…").into_any_element(),
             Some(Measurement::Ready(size)) => {
-                return caption(format!(
+                let value = caption(format!(
                     "{}{}",
                     if size.complete { "" } else { "At least " },
                     bytes(size.bytes)
-                ))
-                .into_any_element();
+                ));
+                if size.complete {
+                    return value.into_any_element();
+                }
+                let reason = match size.stopped_by {
+                    Some("time-limit") => "The time limit was reached.",
+                    Some("item-limit") => "The item limit was reached.",
+                    _ if size.other_volumes > 0 => "Folders on other disks were skipped.",
+                    _ => "Some items couldn’t be read.",
+                };
+                return value
+                    .id("partial-size")
+                    .tooltip(move |w, cx| Tooltip::new(reason).build(w, cx))
+                    .into_any_element();
             }
             Some(Measurement::Failed(message)) => Some(message.clone()),
             None => None,
@@ -328,16 +344,21 @@ impl FileManager {
             "Calculate Size"
         };
         let path = path.to_owned();
-        div()
-            .id("measure-folder")
-            .control_feedback()
-            .rounded(px(4.))
-            .text_color(rgb(BLUE))
-            .child(label)
-            .when_some(tip, |v, msg| {
-                v.tooltip(move |w, cx| Tooltip::new(msg.clone()).build(w, cx))
-            })
-            .on_click(cx.listener(move |this, _, _, cx| this.measure(path.clone(), cx)))
+        row()
+            .gap(px(5.))
+            .children(tip.is_some().then(|| caption("Couldn’t measure")))
+            .child(
+                div()
+                    .id("measure-folder")
+                    .control_feedback()
+                    .rounded(px(4.))
+                    .text_color(rgb(BLUE))
+                    .child(label)
+                    .when_some(tip, |v, msg| {
+                        v.tooltip(move |w, cx| Tooltip::new(msg.clone()).build(w, cx))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.measure(path.clone(), cx))),
+            )
             .into_any_element()
     }
 
@@ -487,5 +508,222 @@ impl FileManager {
             );
         }
         list.child(rows)
+    }
+}
+
+impl FileManager {
+    pub(crate) fn can_connect_here(&self) -> bool {
+        self.path.parent().is_some()
+            && !self
+                .drives
+                .rows
+                .iter()
+                .any(|drive| drive.mount_point.as_ref() == Some(&self.path))
+    }
+
+    pub(crate) fn setup_ai_needed(&self) -> bool {
+        self.extras.worker_configured == Some(false)
+    }
+
+    pub(crate) fn read_worker_setup(&mut self, cx: &mut Context<Self>) {
+        if self.agent {
+            return;
+        }
+        let state = self.state.clone();
+        let work = cx.background_executor().spawn(async move {
+            let host = amplefile_host::HostClient::launch(&state)?;
+            let catalog = host.model_catalog(false)?;
+            Ok::<_, std::io::Error>(
+                host.model_preferences()?
+                    .resolve(None, None, &catalog)
+                    .is_ok(),
+            )
+        });
+        cx.spawn(async move |view, cx| {
+            let configured = work.await.unwrap_or(false);
+            let _ = view.update(cx, |view, cx| {
+                view.extras.worker_configured = Some(configured);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn open_panel_ai_setup(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        crate::settings::connect_your_ai(self, w, cx);
+    }
+
+    pub(super) fn connect_card(&self, cx: &Context<Self>) -> Option<Div> {
+        if self.folder.is_some() || self.agent || self.special.is_some() || self.loading {
+            return None;
+        }
+        let connectable = self.can_connect_here();
+        let setup = self.setup_ai_needed();
+        if !connectable && !setup {
+            return None;
+        }
+        let explanation = if connectable {
+            "Connect this folder to add a Worker and History."
+        } else {
+            "Set up an AI agent app to message Workers."
+        };
+        Some(
+            card()
+                .mx(px(16.))
+                .p(px(12.))
+                .gap(px(10.))
+                .items_center()
+                .child(caption(explanation).text_center().max_w(px(175.)))
+                .child(
+                    row()
+                        .justify_center()
+                        .flex_wrap()
+                        .gap(px(7.))
+                        .when(connectable, |row| {
+                            row.child(
+                                Button::new("connect")
+                                    .label("Connect This Folder")
+                                    .compact()
+                                    .primary()
+                                    .relative()
+                                    .children(self.tour.mark(tour::Step::Connect, cx))
+                                    .on_click(cx.listener(|view, _, w, cx| view.connect(w, cx))),
+                            )
+                        })
+                        .when(setup, |row| {
+                            row.child(
+                                Button::new("setup-unconnected-ai")
+                                    .label("Set Up AI…")
+                                    .compact()
+                                    .on_click(cx.listener(|view, _, w, cx| {
+                                        view.open_panel_ai_setup(w, cx)
+                                    })),
+                            )
+                        }),
+                ),
+        )
+    }
+
+    pub(super) fn setup_offer_card(&self, cx: &Context<Self>) -> Div {
+        card()
+            .mx(px(12.))
+            .mt(px(12.))
+            .p(px(12.))
+            .gap(px(8.))
+            .child("Set Up This Folder")
+            .child(caption(
+                "Your Worker can look this folder over, organize it, and give it a look that fits.",
+            ))
+            .child(
+                row()
+                    .gap(px(8.))
+                    .child(
+                        Button::new("setup-worker")
+                            .compact()
+                            .primary()
+                            .label("Set Up for Me")
+                            .on_click(cx.listener(|v, _, w, cx| v.answer_setup(true, w, cx))),
+                    )
+                    .child(
+                        Button::new("dismiss-worker-setup")
+                            .compact()
+                            .label("No Thanks")
+                            .on_click(cx.listener(|v, _, w, cx| v.answer_setup(false, w, cx))),
+                    ),
+            )
+    }
+
+    pub(super) fn smart_search_tile(&self, cx: &Context<Self>) -> Button {
+        let phase = crate::panel_search::Phase::for_status(
+            self.smart.status.as_ref(),
+            self.smart.error.is_some(),
+        );
+        Button::new("smart-search")
+            .flex_1()
+            .h(px(52.))
+            .compact()
+            .tooltip(phase.tile())
+            .child(
+                column()
+                    .items_center()
+                    .gap(px(2.))
+                    .child(phase.mark())
+                    .child(caption(phase.tile())),
+            )
+            .on_click(cx.listener(|view, _, _, cx| view.open_smart_search(cx)))
+    }
+
+    pub(super) fn inspector_tabs(&self, width: f32, thumb: f32, cx: &Context<Self>) -> Div {
+        let segment = (width - 4.) * 0.5;
+        let tabs = row()
+            .relative()
+            .w(px(width))
+            .h(px(29.))
+            .bg(rgb(CONTROL))
+            .rounded(px(7.))
+            .p(px(2.))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(2. + segment * thumb))
+                    .top(px(2.))
+                    .bottom(px(2.))
+                    .w(px(segment))
+                    .rounded(px(5.))
+                    .bg(rgb(ACTIVE)),
+            );
+        [("Info", false), ("History", true)]
+            .into_iter()
+            .fold(tabs, |tabs, (label, history)| {
+                let focus = &self.inspector_focus[usize::from(history)];
+                let selected = history == (self.chat.tab == PanelTab::History);
+                tabs.child(
+                    row()
+                        .id(label)
+                        .relative()
+                        .track_focus(focus)
+                        .tab_stop(selected)
+                        .flex_1()
+                        .h_full()
+                        .justify_center()
+                        .rounded(px(5.))
+                        .when(!selected, |tab| tab.control_feedback())
+                        .focus(|tab| tab.border_1().border_color(rgb(BLUE)))
+                        .children(
+                            history
+                                .then(|| self.tour.mark(tour::Step::History, cx))
+                                .flatten(),
+                        )
+                        .child(label)
+                        .on_click(cx.listener(move |view, _, w, cx| {
+                            view.focus_inspector_tab(history, w, cx)
+                        }))
+                        .on_key_down(cx.listener(
+                            move |view, event: &gpui::KeyDownEvent, w, cx| {
+                                if event.keystroke.modifiers.modified() {
+                                    return;
+                                }
+                                match event.keystroke.key.as_str() {
+                                    "left" | "right" => view.focus_inspector_tab(!history, w, cx),
+                                    "home" => view.focus_inspector_tab(false, w, cx),
+                                    "end" => view.focus_inspector_tab(true, w, cx),
+                                    "enter" | "space" => view.focus_inspector_tab(history, w, cx),
+                                    _ => return,
+                                }
+                                cx.stop_propagation();
+                            },
+                        )),
+                )
+            })
+    }
+
+    pub(crate) fn focus_inspector_tab(
+        &mut self,
+        history: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_folder_panel(history, w, cx);
+        self.inspector_focus[usize::from(history)].focus(w);
     }
 }

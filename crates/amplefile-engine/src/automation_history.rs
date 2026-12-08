@@ -30,12 +30,20 @@ impl Automations {
         }
         let mut receipts = VecDeque::new();
         let mut truncated = false;
+        let mut last_catch_up = Value::Null;
         let damaged = self.visit_receipts(Some(id), |row| {
             if receipts.len() == 500 {
                 receipts.pop_front();
                 truncated = true;
             }
             let mut projected = receipt::project(&row);
+            if row["scope"] == "run"
+                && row["outcome"] == "accepted"
+                && projected["cause"]["catchUp"].is_object()
+            {
+                last_catch_up = projected["cause"]["catchUp"].clone();
+                last_catch_up["at"] = row["at"].clone();
+            }
             if let Some(items) = projected["placeholders"].as_array() {
                 projected["filledNames"] = json!(
                     items
@@ -51,6 +59,7 @@ impl Automations {
             receipts.push_back(projected);
         })?;
         cache.history = history(receipts, truncated, damaged);
+        cache.history["lastCatchUp"] = last_catch_up;
         cache.key = Some(key);
         Ok(cache.history.clone())
     }

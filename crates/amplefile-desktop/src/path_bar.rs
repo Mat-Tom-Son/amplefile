@@ -1,5 +1,6 @@
 //! The path bar belongs to the folder tab. Each segment carries the absolute
 //! path it copies, even when several ancestors are displayed as an ellipsis.
+use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
 use crate::controls::ControlFeedback;
@@ -145,7 +146,7 @@ impl FileManager {
             .tab_index(0)
             .border_1()
             .border_color(gpui::transparent_black())
-            .focus(|s| s.border_color(rgb(0x55adff)))
+            .focus(|s| s.border_color(rgb(Color::AccentText)))
             .size(px(22.))
             .flex_shrink_0()
             .rounded(px(4.))
@@ -157,7 +158,7 @@ impl FileManager {
                 svg()
                     .path("folder-open")
                     .size(px(15.))
-                    .text_color(rgb(0xaaaab4)),
+                    .text_color(rgb(Color::TextMuted)),
             )
             .tooltip(|w, cx| Tooltip::new("Go to Folder…").build(w, cx))
             .on_click(cx.listener(|v, _, w, cx| v.open_path_sheet(w, cx)));
@@ -197,7 +198,7 @@ impl FileManager {
                         .path("forward")
                         .size(px(9.))
                         .flex_shrink_0()
-                        .text_color(rgb(0xaaaab4)),
+                        .text_color(rgb(Color::TextMuted)),
                 );
             }
             let crumb = div()
@@ -205,7 +206,7 @@ impl FileManager {
                 .tab_index(0)
                 .border_1()
                 .border_color(gpui::transparent_black())
-                .focus(|s| s.border_color(rgb(0x55adff)))
+                .focus(|s| s.border_color(rgb(Color::AccentText)))
                 .rounded(px(3.))
                 .px(px(3.))
                 .max_w(px(if width < 360. && i + 1 < count {
@@ -285,7 +286,7 @@ impl FileManager {
             .px(px(6.))
             .map(|bar| crate::views::with_separator(bar, gpui_component::Placement::Top))
             .text_size(px(11.))
-            .text_color(rgb(0xaaaab4))
+            .text_color(rgb(Color::TextMuted))
             .child(start)
             .child(trail)
             .when(!self.loading && self.error.is_none(), |d| {

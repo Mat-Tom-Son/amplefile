@@ -105,7 +105,7 @@ fn select_if_available(wire: &mut Wire, mode: &str) -> io::Result<bool> {
         let event = wire.next(Some(deadline))?;
         let response = &event["response"];
         if event["type"] == "control_request" {
-            wire.interaction(&event)?;
+            wire.decline_server_request(&event)?;
             continue;
         }
         if event["type"] == "control_response" && response["request_id"] == id {

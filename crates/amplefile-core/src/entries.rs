@@ -501,9 +501,15 @@ pub(super) fn bounded_fingerprint(
     Ok(hash.finalize().to_vec())
 }
 
-struct NewParents {
+pub(super) struct NewParents {
     created: Vec<(OwnedFd, String, u64, u64)>,
     keep: bool,
+}
+#[cfg(target_os = "linux")]
+impl NewParents {
+    pub(super) fn keep(&mut self) {
+        self.keep = true;
+    }
 }
 impl Drop for NewParents {
     fn drop(&mut self) {
@@ -520,7 +526,7 @@ impl Drop for NewParents {
         }
     }
 }
-fn target_folder(scope: &Scope, to: &Path) -> io::Result<(OwnedFd, NewParents)> {
+pub(super) fn target_folder(scope: &Scope, to: &Path) -> io::Result<(OwnedFd, NewParents)> {
     scope.contains(to)?;
     let mut new = NewParents {
         created: vec![],

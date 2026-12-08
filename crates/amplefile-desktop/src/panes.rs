@@ -1,4 +1,5 @@
 //! File-window divider preferences. A drag previews locally until release.
+use crate::appearance::theme::Color;
 use super::*;
 use gpui::{KeyDownEvent, MouseButton, div};
 use serde::{Deserialize, Serialize};
@@ -185,7 +186,7 @@ impl FileManager {
             .id(pane.label())
             .group("pane-divider")
             .flex().justify_center()
-            .child(div().w(px(2.)).h_full().group_hover("pane-divider", |s| s.bg(crate::appearance::rgb(0xaaaab4))))
+            .child(div().w(px(2.)).h_full().group_hover("pane-divider", |s| s.bg(crate::appearance::rgb(Color::TextMuted))))
             .absolute()
             .top_0()
             .bottom_0()
@@ -198,7 +199,7 @@ impl FileManager {
             .cursor_col_resize()
             .tab_index(0)
             .track_focus(self.panes.focus(pane))
-            .focus(|s| s.border_1().border_color(crate::appearance::rgb(0x55adff)))
+            .focus(|s| s.border_1().border_color(crate::appearance::rgb(Color::AccentText)))
             .on_key_down(cx.listener(move |v, e, w, cx| v.divider_key(pane, e, w, cx)))
             .on_mouse_down(
                 MouseButton::Left,

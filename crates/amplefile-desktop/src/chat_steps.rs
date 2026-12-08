@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::{appearance::rgb, controls::Button, views::caption};
 use amplefile_core::ChatMessage;
 use amplefile_engine::TurnRecord;
@@ -218,7 +219,7 @@ impl FileManager {
                         div()
                             .p(px(6.))
                             .rounded(px(5.))
-                            .bg(rgb(0x2e2e33))
+                            .bg(rgb(Color::Button))
                             .font_family(crate::appearance::code_family())
                             .text_size(px(12.))
                             .child(detail.to_owned()),

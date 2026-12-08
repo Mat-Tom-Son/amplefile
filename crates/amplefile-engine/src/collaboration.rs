@@ -88,6 +88,7 @@ impl Engine {
         let mut children = Vec::new();
         let mut agent_aborted = false;
         for task in tasks {
+            self.inner.computer.cancel(&task.to_string());
             if let Some(active) = state.active.get_mut(&task) {
                 active.asking = false;
                 active.cancelled.store(true, Ordering::Release);
@@ -429,11 +430,7 @@ impl Engine {
         let original_id = r["owner"]["connectedFolderId"].as_str();
         let request = TurnRequest {
             id: receipt,
-            prompt: format!(
-                "{}\n\nAnswer: {}",
-                q["text"].as_str().unwrap_or("Question"),
-                text
-            ),
+            prompt: text.to_owned(),
             ..original.request
         };
         self.start_with_identity(

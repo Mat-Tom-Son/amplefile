@@ -82,7 +82,10 @@ impl EngineOperation {
 impl crate::Harness {
     /// Commands implemented by the installed adapter's compaction protocol.
     pub fn offers_compaction(self) -> bool {
-        matches!(self, Self::ClaudeCode | Self::Codex | Self::Pi)
+        matches!(
+            self,
+            Self::ClaudeCode | Self::Codex | Self::Pi | Self::Copilot | Self::Antigravity
+        )
     }
 }
 impl Engine {
@@ -104,15 +107,14 @@ impl Engine {
             .max_by_key(|r| r.started_at_ms)
             .ok_or_else(|| crate::invalid("No saved harness session for this Chat."))?;
         let mut req = last.request;
-        let custom = instructions.unwrap_or("").trim();
-        if matches!(req.harness, crate::Harness::Codex) && !custom.is_empty() {
-            return Err(crate::invalid(
-                "Codex does not accept custom compaction instructions.",
-            ));
+        if let Some(model) = self.saved_model(owner, Some(chat))? {
+            req.harness = model.id;
+            req.model = Some(model.model);
         }
-        if !req.harness.offers_compaction() {
+        let custom = instructions.unwrap_or("").trim();
+        if req.harness != crate::Harness::Pi && !custom.is_empty() {
             return Err(crate::invalid(
-                "This ACP adapter has no verified compaction command.",
+                "This harness takes no compaction instructions. Compact the Chat without instructions.",
             ));
         }
         req.id = receipt;

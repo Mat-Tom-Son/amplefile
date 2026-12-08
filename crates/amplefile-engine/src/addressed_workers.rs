@@ -1,6 +1,6 @@
 use amplefile_core::Registry;
 use serde::Serialize;
-use std::{collections::BTreeSet, io, path::Path};
+use std::{collections::BTreeSet, io};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -9,18 +9,17 @@ pub(crate) struct Worker {
     name: String,
 }
 
-pub(crate) fn resolve(state: &Path, scope: &str, addressed: &[String]) -> io::Result<Vec<Worker>> {
-    if addressed.is_empty() {
-        return Ok(Vec::new());
-    }
-    let registry = Registry::load(state)?;
+pub(crate) fn resolve(
+    registry: &Registry,
+    scope: Option<&str>,
+    addressed: &[String],
+) -> Vec<Worker> {
     let ids: BTreeSet<_> = addressed
         .iter()
         .map(|id| id.trim())
-        .filter(|id| *id != scope)
+        .filter(|id| Some(*id) != scope)
         .collect();
-    Ok(ids
-        .into_iter()
+    ids.into_iter()
         .filter_map(|id| {
             let folder = registry.folders().iter().find(|f| f.id == id)?;
             Some(Worker {
@@ -29,25 +28,25 @@ pub(crate) fn resolve(state: &Path, scope: &str, addressed: &[String]) -> io::Re
             })
         })
         .take(8)
-        .collect())
+        .collect()
 }
 
 pub(crate) fn context(
-    state: &Path,
-    scope: &str,
+    registry: &Registry,
+    scope: Option<&str>,
     addressed: &[String],
 ) -> io::Result<Option<String>> {
-    let resolved = resolve(state, scope, addressed)?;
+    let resolved = resolve(registry, scope, addressed);
     if resolved.is_empty() {
         return Ok(None);
     }
-    let assignment = if scope == "amplefile-agent" {
-        "Send each its part with chat send --connected-folder <connectedFolderId> --new --parent-task <this request's task id>, then follow with chat wait --parent-task <this request's task id>. Write each assignment self-contained."
-    } else {
+    let guidance = if scope.is_some() {
         "Give each its part with chat handoff --to-connected-folder <connectedFolderId> and a self-contained message, follow with chat wait --parent-task <this request's task id>, and include what they report in your reply. Do the parts nobody was addressed for yourself."
+    } else {
+        "Send each its part with chat send --connected-folder <connectedFolderId> --new --parent-task <this request's task id>, then follow with chat wait --parent-task <this request's task id>. Write each assignment self-contained."
     };
     Ok(Some(format!(
-        "The person addressed these Workers with @ in this message (host-resolved):\n{}\n{assignment}",
+        "The person addressed these Workers with @ in this message (host-resolved):\n{}\n{guidance}",
         serde_json::to_string_pretty(&resolved)?,
     )))
 }
@@ -68,21 +67,22 @@ mod tests {
                 Registry::connect(&state, &path)
             })
             .collect::<io::Result<Vec<_>>>()?;
-        let source = &folders[0].id;
+        let registry = Registry::load(&state)?;
+        let source = Some(folders[0].id.as_str());
         let unknown = "space-0000000000000000".to_owned();
-        assert!(resolve(&state, source, &[source.clone(), unknown.clone()])?.is_empty());
+        assert!(resolve(&registry, source, &[folders[0].id.clone(), unknown.clone()]).is_empty());
 
         let other = &folders[1];
         let resolved = resolve(
-            &state,
+            &registry,
             source,
             &[
                 other.id.clone(),
                 unknown.clone(),
-                source.clone(),
+                folders[0].id.clone(),
                 format!(" {} ", other.id),
             ],
-        )?;
+        );
         assert_eq!(resolved.len(), 1);
         assert_eq!(resolved[0].connected_folder_id, other.id);
         assert_eq!(resolved[0].name, other.name);
@@ -98,7 +98,7 @@ mod tests {
             .map(|folder| folder.id.as_str())
             .collect::<Vec<_>>();
         expected.sort_unstable();
-        let resolved = resolve(&state, source, &ids)?;
+        let resolved = resolve(&registry, source, &ids);
         assert_eq!(
             resolved
                 .iter()

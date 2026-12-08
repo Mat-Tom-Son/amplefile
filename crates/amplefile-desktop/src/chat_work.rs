@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::{appearance::rgb, controls::Button, views::caption};
 use amplefile_engine::{WorkFile, WorkPlacement};
 use amplefile_host::HostClient;
@@ -55,7 +56,7 @@ impl FileManager {
             .mb(px(6.))
             .p(px(9.))
             .rounded(px(8.))
-            .bg(rgb(0x29292d))
+            .bg(rgb(Color::Stripe))
             .children(
                 self.agent
                     .then(|| agent_placement_labels(work))

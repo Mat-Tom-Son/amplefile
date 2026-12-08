@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::{appearance::rgb, controls::ControlFeedback};
 use gpui::{Div, EntityInputHandler, div};
 use gpui_component::input::{Escape, IndentInline, MoveDown, MoveUp};
@@ -431,9 +432,9 @@ impl FileManager {
                 .flex_col()
                 .p(px(4.))
                 .rounded(px(9.))
-                .bg(rgb(0x2e2e33))
+                .bg(rgb(Color::Button))
                 .border_1()
-                .border_color(rgb(0x46464c))
+                .border_color(rgb(Color::ButtonHover))
                 .children(options.enumerate().map(|(index, worker)| {
                     let purpose = self
                         .chat
@@ -451,12 +452,12 @@ impl FileManager {
                         .pr(px(8.))
                         .rounded(px(6.))
                         .control_feedback()
-                        .when(index == selected, |row| row.bg(rgb(0x46464c)))
+                        .when(index == selected, |row| row.bg(rgb(Color::ButtonHover)))
                         .child(
                             gpui::svg()
                                 .path("folder")
                                 .size(px(14.))
-                                .text_color(rgb(0xaaaab4))
+                                .text_color(rgb(Color::TextMuted))
                                 .flex_shrink_0(),
                         )
                         .child(

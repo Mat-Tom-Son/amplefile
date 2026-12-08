@@ -2,7 +2,7 @@
 //! selection cannot redirect an in-flight restore or its Undo.
 use super::*;
 use amplefile_host::{HostClient, WindowAction};
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Datelike, Days, Local, NaiveDate};
 use std::io;
 
 #[derive(Clone, Hash, Eq, PartialEq)]
@@ -60,20 +60,32 @@ fn title(raw: &str) -> String {
 }
 fn when(value: &str) -> String {
     DateTime::parse_from_rfc3339(value)
-        .map(|t| {
-            let local = t.with_timezone(&Local);
-            let today = Local::now().date_naive();
-            let day = if local.date_naive() == today {
-                "Today".into()
-            } else if Some(local.date_naive()) == today.pred_opt() {
-                "Yesterday".into()
-            } else {
-                local.format("%b %-d, %Y").to_string()
-            };
-            format!("{day} at {}", local.format("%-I:%M %p"))
-        })
-        .unwrap_or_else(|_| value.to_owned())
+        .map(|time| date_label(time.with_timezone(&Local), Local::now().date_naive()))
+        .unwrap_or_default()
 }
+
+fn date_label(local: DateTime<Local>, today: NaiveDate) -> String {
+    let date = local.date_naive();
+    let monday =
+        today.checked_sub_days(Days::new(u64::from(today.weekday().num_days_from_monday())));
+    let time = local.format("%-I:%M %p");
+    if date >= today {
+        format!("Today at {time}")
+    } else if Some(date) == today.pred_opt() {
+        format!("Yesterday at {time}")
+    } else if monday.is_some_and(|monday| date >= monday) {
+        format!("{} at {time}", local.format("%A"))
+    } else {
+        local
+            .format(if date.year() == today.year() {
+                "%b %-d"
+            } else {
+                "%b %-d, %Y"
+            })
+            .to_string()
+    }
+}
+
 pub(super) fn read(
     state: &Path,
     folder: &ConnectedFolder,
@@ -108,30 +120,32 @@ pub(super) fn read(
             })
             .collect());
     }
-    Ok(amplefile_core::list_checkpoints(state, &folder.root)?
-        .into_iter()
-        .map(|c| {
-            let title = title(c.label.as_deref().unwrap_or(&c.reason));
-            Row {
-                label: if title.starts_with("Before ") {
-                    "Undo"
-                } else {
-                    "Restore"
-                },
-                title,
-                detail: format!(
-                    "{} · {} {}",
-                    when(&c.created_at),
-                    c.file_count,
-                    if c.file_count == 1 { "file" } else { "files" }
-                ),
-                restore: Some(Restore::Folder {
-                    scope: folder.id.clone(),
-                    checkpoint: c.checkpoint_id,
-                }),
-            }
-        })
-        .collect())
+    Ok(
+        amplefile_core::list_recent_checkpoints(state, &folder.root, 50)?
+            .into_iter()
+            .map(|c| {
+                let title = title(c.label.as_deref().unwrap_or(&c.reason));
+                Row {
+                    label: if title.starts_with("Before ") {
+                        "Undo"
+                    } else {
+                        "Restore"
+                    },
+                    title,
+                    detail: format!(
+                        "{} · {} {}",
+                        when(&c.created_at),
+                        c.file_count,
+                        if c.file_count == 1 { "file" } else { "files" }
+                    ),
+                    restore: Some(Restore::Folder {
+                        scope: folder.id.clone(),
+                        checkpoint: c.checkpoint_id,
+                    }),
+                }
+            })
+            .collect(),
+    )
 }
 impl FileManager {
     pub(super) fn restore_history(&mut self, target: Restore, w: &Window, cx: &mut Context<Self>) {
@@ -420,6 +434,54 @@ impl FileManager {
         } else if let Some(parent) = path.parent().map(Path::to_path_buf) {
             self.reveal_on_load = Some(path);
             self.go(parent, window, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone as _;
+
+    #[test]
+    fn folder_history_keeps_the_newest_fifty_checkpoints() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("folder");
+        let state = directory.path().join("state");
+        std::fs::create_dir(&root)?;
+        let folder = amplefile_core::Registry::connect(&state, &root)?;
+        for i in 0..53 {
+            std::fs::write(root.join("revision.txt"), i.to_string())?;
+            amplefile_core::save_checkpoint(&state, &folder, Some(&format!("Revision {i:02}")))?;
+        }
+        let rows = read(&state, &folder, None)?;
+        let recorded = amplefile_core::list_checkpoints(&state, &root)?;
+        assert_eq!(rows.len(), 50);
+        assert_eq!(
+            rows.last().map(|row| &row.title),
+            recorded[49].label.as_ref()
+        );
+        assert!(rows.iter().any(|row| row.title == "Revision 52"));
+        Ok(())
+    }
+
+    #[test]
+    fn history_dates_follow_the_release_calendar_week() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        for ((year, month, day), expected) in [
+            ((2026, 12, 10), "Today at 3:18 PM"),
+            ((2026, 12, 9), "Yesterday at 3:18 PM"),
+            ((2026, 12, 7), "Monday at 3:18 PM"),
+            ((2026, 12, 6), "Dec 6"),
+            ((2025, 12, 1), "Dec 1, 2025"),
+        ] {
+            assert_eq!(
+                date_label(
+                    Local.with_ymd_and_hms(year, month, day, 15, 18, 0).unwrap(),
+                    today
+                ),
+                expected
+            );
         }
     }
 }

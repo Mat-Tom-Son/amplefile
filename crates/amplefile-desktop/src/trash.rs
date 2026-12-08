@@ -296,7 +296,7 @@ impl FileManager {
                                 Some(purge_notice(&result, empty, listing.total_items));
                         }
                         v.trash.list = Some(listing);
-                        v.folders = folders;
+                        v.replace_folders(folders);
                     }
                     Err(e) => {
                         v.trash.list = None;

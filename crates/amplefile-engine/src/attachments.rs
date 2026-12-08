@@ -231,6 +231,9 @@ pub(crate) fn context(e: &Engine, r: &TurnRecord) -> io::Result<(String, Vec<Pic
     let mut pictures = vec![];
     let mut bytes = 0;
     let mut text_left = 64 * 1024;
+    let registry = (!r.is_agent)
+        .then(|| amplefile_core::Registry::load(&e.inner.store.base))
+        .transpose()?;
     let can_see = |h: Harness, model: Option<&String>| {
         let cache = crate::lock(&e.inner.catalog);
         cache
@@ -250,27 +253,24 @@ pub(crate) fn context(e: &Engine, r: &TurnRecord) -> io::Result<(String, Vec<Pic
         let mut row = a.reference();
         if a.kind == "file" {
             let path = r.request.cwd.join(&a.target);
-            if !r.is_agent
-                && amplefile_core::Registry::load(&e.inner.store.base)?
-                    .context(&path)
-                    .map(|f| &f.id)
-                    != r.connected_folder_id.as_ref()
+            if let Some(registry) = &registry
+                && registry.context(&path).map(|f| &f.id) != r.connected_folder_id.as_ref()
             {
                 return Err(invalid(
                     "An attached item moved to another Connected Folder.",
                 ));
             }
             let file = opened(&path)?;
-            if image_file(&a.name) && can_see(r.request.harness, r.request.model.as_ref()) {
-                match picture(file) {
-                    Ok(p) if bytes + p.data.len() <= 4 * 1024 * 1024 => {
+            if image_file(&a.name) {
+                match can_see(r.request.harness, r.request.model.as_ref()).then(|| picture(file)) {
+                    Some(Ok(p)) if bytes + p.data.len() <= 4 * 1024 * 1024 => {
                         bytes += p.data.len();
                         pictures.push(p);
                         row["imageIndex"] = json!(pictures.len());
                     }
                     _ => row["admission"] = "path_only_reference".into(),
                 }
-            } else if r.is_agent && a.size_bytes <= text_left as u64 && a.size_bytes > 0 {
+            } else if a.size_bytes <= text_left as u64 && a.size_bytes > 0 {
                 let mut data = vec![];
                 file.take(text_left as u64 + 1).read_to_end(&mut data)?;
                 if data.len() <= text_left

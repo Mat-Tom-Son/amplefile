@@ -1,5 +1,5 @@
 use super::*;
-use crate::appearance::rgb;
+use crate::appearance::{rgb, theme::Color};
 
 impl FileManager {
     pub(crate) fn agent_chat_title(&self) -> String {
@@ -115,7 +115,7 @@ impl FileManager {
     pub(crate) fn render_agent(&mut self, w: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         use crate::{
             controls::Button,
-            views::{INSPECT, TEXT, caption, column},
+            views::{caption, column},
         };
 
         let pane = column()
@@ -137,11 +137,11 @@ impl FileManager {
             .on_action(
                 cx.listener(|this, _: &crate::tabs::CloseTab, w, cx| this.dismiss_agent(w, cx)),
             )
-            .on_action(cx.listener(|this, _: &OpenAgent, w, cx| this.dismiss_agent(w, cx)))
+            .on_action(cx.listener(|this, _: &ToggleAgent, w, cx| this.dismiss_agent(w, cx)))
             .on_action(cx.listener(|this, _: &StopWorker, w, cx| this.stop(w, cx)))
             .size_full()
-            .bg(rgb(INSPECT))
-            .text_color(rgb(TEXT))
+            .bg(rgb(Color::Panel))
+            .text_color(rgb(Color::Text))
             .font_family(crate::appearance::interface_family())
             .text_size(px(crate::appearance::text_size()))
             .child(self.agent_header(cx));
@@ -207,7 +207,7 @@ impl FileManager {
                             .justify_center()
                             .border_2()
                             .border_color(rgb(crate::views::BLUE))
-                            .bg(rgb(INSPECT))
+                            .bg(rgb(Color::Panel))
                             .child(
                                 column()
                                     .items_center()

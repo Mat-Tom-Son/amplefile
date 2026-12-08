@@ -1,0 +1,190 @@
+//! Original file-manager values from the shared 0.4.1 Finder stylesheet.
+use gpui::{Pixels, Rgba, px, rgb};
+
+pub const ACCENT: u32 = 0x0a64d6;
+pub const ON_ACCENT: u32 = 0xffffff;
+pub const DIALOG_RADIUS: Pixels = px(12.);
+pub const CONTROL_RADIUS: Pixels = px(8.);
+pub const SETTINGS_WIDTH: f32 = 880.;
+pub const SETTINGS_HEIGHT: f32 = 640.;
+
+/// Semantic roles shared by the file manager, Settings, and window dialogs.
+#[derive(Clone, Copy)]
+pub enum Color {
+    Window,
+    Sidebar,
+    Panel,
+    Card,
+    Chrome,
+    Stripe,
+    Text,
+    TextMuted,
+    Border,
+    Button,
+    ButtonHover,
+    ScrollbarThumb,
+    AccentText,
+    ActiveSelection,
+    SelectedSurface,
+    SelectedOutline,
+    SwitchOn,
+    DangerText,
+    SuccessText,
+    WarningText,
+    DiffAdded,
+    DiffRemoved,
+    DiffGap,
+    QuoteBorder,
+    ProseRule,
+    DocumentPaper,
+    DocumentRule,
+    DocumentInk,
+    BrandManila,
+    BrandSignal,
+    PreviewWorkshop,
+    PreviewGarden,
+}
+
+pub const LIGHT_DEVICE_ACCENT: u32 = 0x0b6fd6;
+pub const DARK_DEVICE_ACCENT: u32 = 0x1ea0ff;
+pub const QUOTE_BORDER: u32 = 0x487ca7;
+pub const PROSE_RULE: u32 = 0x424247;
+pub const DARK_WARNING_TEXT: u32 = 0xe7a43c;
+pub const LIGHT_WARNING_TEXT: u32 = 0x875500;
+
+pub const FOLDER_DEFAULT_COLORS: [u32; 12] = [
+    0x60646c, 0xce2c31, 0xcc4e00, 0xab6400, 0x5c7c2e, 0x1a7f37, 0x0e7490, 0x0d74ce, 0x6550b9,
+    0x953ea3, 0xc2298a, 0x815e46,
+];
+
+pub const CONNECTED_FOLDER_ART: (u32, u32, u32) = (0xef6586, 0xffc5d0, 0xf685a0);
+pub const FOLDER_ART: (u32, u32, u32) = (0x368acf, 0xacddff, 0x67b6ef);
+pub const DOCUMENT_PAPER: u32 = 0xf2f3fa;
+pub const DOCUMENT_RULE: u32 = 0xc2c5d3;
+pub const DOCUMENT_INK: u32 = 0x787b91;
+pub const BRAND_MANILA: u32 = 0xeec165;
+pub const BRAND_SIGNAL: u32 = 0x376ec5;
+pub const PREVIEW_WORKSHOP: u32 = 0xb897d7;
+pub const PREVIEW_GARDEN: u32 = 0x76b39a;
+pub const PREVIEW_SYSTEM_ACCENT: u32 = 0x1976da;
+pub const FOLDER_SYMBOL_INK: u32 = 0xb64161;
+pub const FOLDER_SYMBOL_SHADE: u32 = 0x100016;
+
+#[derive(Clone, Copy)]
+pub(super) struct Original {
+    pub window: u32,
+    pub sidebar: u32,
+    pub panel: u32,
+    pub card: u32,
+    pub text: u32,
+    pub secondary: u32,
+    pub border: u32,
+    pub button: u32,
+    pub button_hover: u32,
+    pub stripe: u32,
+    pub chrome: u32,
+    pub scrollbar_thumb: u32,
+    pub accent_text: u32,
+    pub selected_surface: u32,
+    pub selected_outline: u32,
+    pub switch_on: u32,
+    pub diff_added: u32,
+    pub diff_removed: u32,
+    pub diff_gap: u32,
+    pub danger_text: u32,
+    pub success_text: u32,
+}
+
+pub(super) const DARK: Original = Original {
+    window: 0x1e1e21,
+    sidebar: 0x28282c,
+    panel: 0x19191c,
+    card: 0x28282c,
+    text: 0xf1f1f4,
+    secondary: 0xadadb4,
+    border: 0x323235,
+    button: 0x3c3c41,
+    button_hover: 0x47474c,
+    stripe: 0x262629,
+    chrome: 0x23292a,
+    scrollbar_thumb: 0x515158,
+    accent_text: 0x4c9bff,
+    selected_surface: 0x3d546b,
+    selected_outline: 0x354b69,
+    switch_on: 0x3486d8,
+    diff_added: 0x214734,
+    diff_removed: 0x572c35,
+    diff_gap: 0x344359,
+    danger_text: 0xffa39f,
+    success_text: 0x86ca9e,
+};
+pub(super) const LIGHT: Original = Original {
+    window: 0xffffff,
+    sidebar: 0xf1f1f4,
+    panel: 0xf5f5f7,
+    card: 0xffffff,
+    text: 0x1d1d1f,
+    secondary: 0x5d5d62,
+    border: 0xeaeaec,
+    button: 0xffffff,
+    button_hover: 0xf6f6f8,
+    stripe: 0xf6f6f8,
+    chrome: 0xf1f1f4,
+    scrollbar_thumb: 0xc7cbd1,
+    accent_text: ACCENT,
+    selected_surface: 0xc6dcf2,
+    selected_outline: 0xa5c3e5,
+    switch_on: 0x3486d8,
+    diff_added: 0xe0f3e7,
+    diff_removed: 0xfce4e9,
+    diff_gap: 0xe6edf7,
+    danger_text: 0x9c2033,
+    success_text: 0x216941,
+};
+
+pub fn modal_backdrop(light: bool, high_contrast: bool) -> Rgba {
+    Rgba {
+        a: if high_contrast {
+            0.50
+        } else if light {
+            0.18
+        } else {
+            0.36
+        },
+        ..rgb(0)
+    }
+}
+
+pub fn tour_backdrop(light: bool) -> Rgba {
+    Rgba {
+        a: if light { 163. / 255. } else { 199. / 255. },
+        ..rgb(0)
+    }
+}
+
+pub const FOLDER_COLOR_PRESETS: [(&str, u32); 24] = [
+    ("Slate", 0x64748b),
+    ("Stone", 0xa8a29e),
+    ("Sand", 0xd6a46b),
+    ("Cocoa", 0xa47551),
+    ("Rose", 0xf43f5e),
+    ("Coral", 0xfb7185),
+    ("Orange", 0xf97316),
+    ("Amber", 0xf59e0b),
+    ("Yellow", 0xeab308),
+    ("Lime", 0x84cc16),
+    ("Sage", 0x84a98c),
+    ("Green", 0x22c55e),
+    ("Forest", 0x15803d),
+    ("Mint", 0x6ee7b7),
+    ("Teal", 0x14b8a6),
+    ("Cyan", 0x06b6d4),
+    ("Sky", 0x38bdf8),
+    ("Blue", 0x3b82f6),
+    ("Indigo", 0x6366f1),
+    ("Violet", 0x8b5cf6),
+    ("Lavender", 0xc4b5fd),
+    ("Plum", 0xa855f7),
+    ("Pink", 0xf472b6),
+    ("Fuchsia", 0xd946ef),
+];

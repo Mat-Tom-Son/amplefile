@@ -10,6 +10,7 @@ pub struct SelectedInfo {
     pub selection_refs: Vec<(String, amplefile_core::EntryKind)>,
     pub count: Option<usize>,
     pub rows: Vec<(&'static str, String)>,
+    sizes: HashMap<PathBuf, Measurement>,
 }
 pub enum Measurement {
     Calculating,
@@ -32,22 +33,34 @@ fn read(
     path: &Path,
     folder: Option<&ConnectedFolder>,
     hidden: bool,
+    standard: &[(PathBuf, String, &'static str)],
 ) -> std::io::Result<SelectedInfo> {
     let md = std::fs::symlink_metadata(path)?;
     let mut rows = Vec::new();
     if let Some(parent) = path.parent() {
-        let where_text = folder
-            .and_then(|f| {
-                parent.strip_prefix(&f.root).ok().map(|relative| {
-                    std::iter::once(f.name.clone())
+        let connected = folder
+            .map(|f| (&f.root, &f.name))
+            .filter(|(root, _)| parent.starts_with(root));
+        let base = connected.or_else(|| {
+            standard
+                .iter()
+                .filter(|(root, _, _)| parent.starts_with(root))
+                .max_by_key(|(root, _, _)| root.components().count())
+                .map(|(root, label, _)| (root, label))
+        });
+        let where_text = base
+            .and_then(|(root, label)| {
+                let relative = parent.strip_prefix(root).ok()?;
+                Some(
+                    std::iter::once(label.clone())
                         .chain(
                             relative
                                 .components()
-                                .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+                                .map(|part| part.as_os_str().to_string_lossy().into_owned()),
                         )
                         .collect::<Vec<_>>()
-                        .join(" › ")
-                })
+                        .join(" › "),
+                )
             })
             .unwrap_or_else(|| parent.to_string_lossy().into_owned());
         rows.push(("Where", where_text));
@@ -158,6 +171,7 @@ fn read(
         generation: 0,
         related_ticket: 0,
         related: Vec::new(),
+        sizes: HashMap::new(),
     })
 }
 impl FileManager {
@@ -290,7 +304,11 @@ impl FileManager {
         self.item_info.kind = None;
         let path = match self.selected.len() {
             1 => self.selected.first().cloned(),
-            0 if self.special.is_none() && self.folder.as_ref().is_some_and(|f| f.root != self.path) => {
+            0 if self.special.is_none()
+                && !self.agent
+                && self.can_connect_here()
+                && self.folder.as_ref().is_none_or(|f| f.root != self.path) =>
+            {
                 Some(self.path.clone())
             }
             _ => None,
@@ -299,6 +317,7 @@ impl FileManager {
             return;
         };
         let folder = self.folder.clone();
+        let standard = self.standard.clone();
         let hidden = self.hidden;
         let generation = self.item_info.generation;
         cx.spawn(async move |this, cx| {
@@ -311,13 +330,21 @@ impl FileManager {
             {
                 return;
             }
+            let measured = path.clone();
             let rows = cx
                 .background_executor()
-                .spawn(async move { read(&path, folder.as_ref(), hidden) })
+                .spawn(async move { read(&measured, folder.as_ref(), hidden, &standard) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.item_info.generation == generation {
                     let details = rows.unwrap_or_default();
+                    if details.count.is_some()
+                        && this.panel
+                        && this.chat.tab == crate::chat::PanelTab::Info
+                        && this.measurement(&path).is_none()
+                    {
+                        this.measure(path, cx);
+                    }
                     this.item_info.count = details.count;
                     this.item_info.kind = details.kind;
                     this.item_info.rows = details.rows;
@@ -329,15 +356,26 @@ impl FileManager {
     }
 }
 impl FileManager {
+    pub(super) fn measurement(&self, path: &Path) -> Option<&Measurement> {
+        self.item_info.sizes.get(path)
+    }
+
     pub(super) fn measure(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self
-            .measured
-            .as_ref()
-            .is_some_and(|(p, s)| p == &path && !matches!(s, Measurement::Failed(_)))
+            .measurement(&path)
+            .is_some_and(|measurement| !matches!(measurement, Measurement::Failed(_)))
         {
             return;
         }
-        self.measured = Some((path.clone(), Measurement::Calculating));
+        let sizes = &mut self.item_info.sizes;
+        if sizes.len() >= 128
+            && let Some(old) = sizes.iter().find_map(|(path, result)| {
+                (!matches!(result, Measurement::Calculating)).then(|| path.clone())
+            })
+        {
+            sizes.remove(&old);
+        }
+        sizes.insert(path.clone(), Measurement::Calculating);
         let measured = path.clone();
         let work = cx
             .background_executor()
@@ -345,16 +383,14 @@ impl FileManager {
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                if this.measured.as_ref().is_some_and(|(p, _)| p == &path) {
-                    this.measured = Some((
-                        path,
-                        result.map_or_else(
-                            |e| Measurement::Failed(e.to_string()),
-                            Measurement::Ready,
-                        ),
-                    ));
-                    cx.notify();
-                }
+                this.item_info.sizes.insert(
+                    path,
+                    result.map_or_else(
+                        |error| Measurement::Failed(error.to_string()),
+                        Measurement::Ready,
+                    ),
+                );
+                cx.notify();
             });
         })
         .detach();
@@ -368,6 +404,23 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
     #[test]
+    fn where_uses_the_deepest_standard_place_for_nested_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let documents = temp.path().join("Documents");
+        let notes = documents.join("Notes");
+        fs::create_dir_all(&notes).unwrap();
+        let file = notes.join("welcome.txt");
+        fs::write(&file, "Hello").unwrap();
+        let standard = [
+            (temp.path().to_owned(), "Home".into(), "home"),
+            (documents, "Documents".into(), "documents"),
+        ];
+        assert_eq!(
+            read(&file, None, false, &standard).unwrap().rows[0],
+            ("Where", "Documents › Notes".into())
+        );
+    }
+    #[test]
     fn info_distinguishes_folder_contents_and_live_and_missing_link_targets() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
@@ -375,8 +428,8 @@ mod tests {
         fs::write(root.join(".hidden"), "hidden").unwrap();
         symlink("note.txt", root.join("link")).unwrap();
         symlink("lost.txt", root.join("missing")).unwrap();
-        assert_eq!(read(root, None, false).unwrap().count, Some(3));
-        let live = read(&root.join("link"), None, false).unwrap();
+        assert_eq!(read(root, None, false, &[]).unwrap().count, Some(3));
+        let live = read(&root.join("link"), None, false, &[]).unwrap();
         assert_eq!(live.kind.as_deref(), Some("Link to Plain text"));
         assert!(
             live.rows
@@ -384,7 +437,7 @@ mod tests {
                 .any(|(label, value)| *label == "Size" && value == "5 B")
         );
         assert!(
-            read(&root.join("missing"), None, false)
+            read(&root.join("missing"), None, false, &[])
                 .unwrap()
                 .rows
                 .iter()

@@ -5,6 +5,12 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        if let Some(path) = path.strip_prefix("file-artwork/") {
+            return Ok(crate::file_icons::file_artwork(path));
+        }
+        if path.starts_with("connected-folder-icons/") {
+            return Ok(crate::connected_folder_icons::asset(path).map(Cow::Owned));
+        }
         let bytes: &'static [u8] = match path {
             "icons/window-close.svg" => include_bytes!("../assets/close.svg"),
             "icons/window-minimize.svg" => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 11h10v1H3z"/></svg>"#,

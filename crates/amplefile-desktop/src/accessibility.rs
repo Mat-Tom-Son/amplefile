@@ -1,6 +1,8 @@
 //! Per-window semantic tree for the native file manager. Accessibility actions
 //! are dispatched to the same FileManager methods as pointer and key input.
 use super::*;
+#[path = "version_history_accessibility.rs"]
+mod version_history_accessibility;
 use accesskit::{
     Action, ActionData, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
 };
@@ -42,6 +44,8 @@ enum Target {
     TrashRetry,
     ShowPutBack,
     GoToPath,
+    ConnectFromInfo,
+    SetUpPanelAi,
     Crumb(PathBuf),
     PathField,
     CompletePath(PathBuf),
@@ -69,6 +73,8 @@ enum Target {
     ResumeAgentDraft,
     Info,
     History,
+    OpenVersionHistory(PathBuf),
+    VersionHistory(gpui::EntityId, version_history_accessibility::Control),
     Restore(crate::history_panel::Restore),
     UndoRestore(crate::history_panel::Restore),
     MoreHistory,
@@ -131,6 +137,7 @@ struct WindowAccessibility {
     needs_layout: bool,
     listening: bool,
     target: Option<WeakEntity<FileManager>>,
+    settings: Option<WeakEntity<crate::settings::Settings>>,
     actions: HashMap<NodeId, Target>,
 }
 thread_local! {
@@ -172,6 +179,7 @@ impl Accessibility {
             needs_layout: false,
             listening: false,
             target: None,
+            settings: None,
             actions: HashMap::new(),
         }));
         WINDOWS.with(|w| {
@@ -183,6 +191,13 @@ impl Accessibility {
         cx.spawn_in(window, async move |_, cx| {
             while let Ok(event) = recv.recv().await {
                 let Some(shared) = weak.upgrade() else { break };
+                let settings = shared.borrow().settings.clone();
+                if let Some(settings) = settings {
+                    let _ = settings.update_in(cx, |settings, w, cx| {
+                        settings.accessibility_event(event, w, cx)
+                    });
+                    continue;
+                }
                 if matches!(event, Event::Deactivate) {
                     let mut state = shared.borrow_mut();
                     state.listening = false;
@@ -274,6 +289,9 @@ impl Accessibility {
     pub fn update(&self, view: &FileManager, w: &Window, cx: &Context<FileManager>) {
         let mut shared = self.0.borrow_mut();
         shared.target = Some(cx.weak_entity());
+        if shared.settings.is_some() {
+            return;
+        }
         let WindowAccessibility {
             adapter,
             actions,
@@ -290,6 +308,47 @@ impl Accessibility {
             bounds.retain(|id, _| actions.contains_key(id));
             tree
         });
+    }
+}
+
+fn window_accessibility(w: &Window) -> Option<Rc<RefCell<WindowAccessibility>>> {
+    WINDOWS.with(|windows| {
+        windows
+            .borrow()
+            .get(&w.window_handle().window_id())
+            .and_then(Weak::upgrade)
+    })
+}
+
+pub(super) fn set_settings(
+    w: &Window,
+    settings: Option<WeakEntity<crate::settings::Settings>>,
+    cx: &mut App,
+) {
+    let Some(shared) = window_accessibility(w) else {
+        return;
+    };
+    let mut shared = shared.borrow_mut();
+    if shared.settings == settings {
+        return;
+    }
+    shared.settings = settings;
+    if let Some(target) = shared.target.as_ref().and_then(WeakEntity::upgrade) {
+        cx.notify(target.entity_id());
+    }
+}
+
+pub(super) fn settings_publisher(w: &Window) -> Option<Accessibility> {
+    window_accessibility(w)
+        .filter(|window| window.borrow().settings.is_some())
+        .map(Accessibility)
+}
+
+impl Accessibility {
+    pub(super) fn publish_settings(&self, w: &Window, update: impl FnOnce() -> TreeUpdate) {
+        if let Some(adapter) = self.0.borrow_mut().adapter.as_mut() {
+            publish(adapter, w, update);
+        }
     }
 }
 pub(super) fn publish(adapter: &mut Adapter, w: &Window, update: impl FnOnce() -> TreeUpdate) {
@@ -446,6 +505,16 @@ fn build(
     } else {
         format!("{} — AmpleFile", v.place_name())
     });
+    if let Some((owner, history, title)) = crate::dialog::current_history(w, cx) {
+        version_history_accessibility::dialog(owner, history, title, &mut t, &mut root, cx);
+        t.rows.push((ROOT, root));
+        return TreeUpdate {
+            nodes: t.rows,
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: t.focus,
+        };
+    }
     if let Some(sheet) = v.path_sheet.as_ref().and_then(WeakEntity::upgrade) {
         let sheet = sheet.read(cx);
         let mut dialog = Node::new(Role::Dialog);
@@ -463,9 +532,9 @@ fn build(
         t.rows.push((ROOT, root));
         return TreeUpdate { nodes: t.rows, tree: Some(TreeInfo::new(ROOT)), tree_id: TreeId::ROOT, focus: t.focus };
     }
-    if let Some(step)=v.visible_tour() {
-        let (title,body)=v.tour.copy(step);
-        let mut tutorial=Node::new(Role::Dialog);
+    if let Some(step) = v.visible_tour() {
+        let (title, body) = v.tour_copy(step);
+        let mut tutorial = Node::new(Role::Dialog);
         tutorial.set_label(title);
         t.text(&mut tutorial,("tour-progress",step),v.tour.progress(step));
         t.text(&mut tutorial,("tour-copy",step),body);
@@ -622,11 +691,15 @@ fn build(
             t.button(&mut root, format!("Copy {}", segment.path.display()), Target::Crumb(segment.path));
         }
         t.button(&mut root, "Search", Target::Search);
-        t.button(
+        let (id, mut panel) = t.node(
             &mut root,
-            if v.panel { "Hide panel" } else { "Show panel" },
+            Role::Button,
+            if v.panel { "Hide Panel" } else { "Show Panel" },
             Target::Panel,
+            &[Action::Click],
         );
+        panel.set_toggled(v.panel.into());
+        t.rows.push((id, panel));
         if v.search.open {
             t.input(
                 &mut root,
@@ -849,6 +922,13 @@ fn build(
             };
         }
     }
+    if let Some(path) = version_history_accessibility::selected_file(v) {
+        t.button(
+            &mut root,
+            "Version History",
+            Target::OpenVersionHistory(path.to_owned()),
+        );
+    }
     if v.agent || v.panel {
         if let Some(child)=v.selected_child().filter(|_|v.chat.tab==chat::PanelTab::Chat){
             t.button(&mut root,format!("Back to {}",v.parent_chat_title(child)),Target::ChatBack);
@@ -866,11 +946,54 @@ fn build(
                 t.text(&mut root, "open-chat-title", chat.title.clone());
             }
         } else if !v.agent && v.folder.is_some() {
-            t.button(&mut root, "Info", Target::Info);
-            t.button(&mut root, "History", Target::History);
+            let tabs_id = id("inspector-tabs");
+            let mut tabs = Node::new(Role::TabList);
+            tabs.set_label("Panel");
+            for (label, target, active) in [
+                ("Info", Target::Info, v.chat.tab == chat::PanelTab::Info),
+                (
+                    "History",
+                    Target::History,
+                    v.chat.tab == chat::PanelTab::History,
+                ),
+            ] {
+                let (id, mut tab) = t.node(
+                    &mut tabs,
+                    Role::Tab,
+                    label,
+                    target,
+                    &[Action::Click, Action::Focus],
+                );
+                tab.set_selected(active);
+                if v.inspector_focus[usize::from(label == "History")].is_focused(w) {
+                    t.focus = id;
+                }
+                t.rows.push((id, tab));
+            }
+            root.push_child(tabs_id);
+            t.rows.push((tabs_id, tabs));
         }
         match v.chat.tab {
             chat::PanelTab::Info => {
+                if !v.agent && v.special.is_none() && v.folder.is_none() && !v.loading {
+                    if v.can_connect_here() {
+                        t.text(
+                            &mut root,
+                            "connect-info",
+                            "Connect this folder to add a Worker and History.",
+                        );
+                        t.button(&mut root, "Connect This Folder", Target::ConnectFromInfo);
+                    } else if v.setup_ai_needed() {
+                        t.text(
+                            &mut root,
+                            "connect-info",
+                            "Set up an AI agent app to message Workers.",
+                        );
+                    }
+                    if v.setup_ai_needed() {
+                        t.button(&mut root, "Set Up AI…", Target::SetUpPanelAi);
+                    }
+                }
                 if !v.agent && v.special.is_none() && v.folder.is_some() && !v.chat.has_message {
                     for label in v.suggested_requests() {
                         t.button(&mut root,label.clone(),Target::SuggestedRequest(v.path.clone(),label));
@@ -898,7 +1021,11 @@ fn build(
                     && v.folder.as_ref().is_some_and(|f| f.root == v.path)
                     && let Some(index) = v.smart.status.as_ref().filter(|s| s.master_enabled)
                 {
-                    t.button(&mut root, if index.enabled { "Smart Search Settings" } else { "Turn On Smart Search for This Folder" }, Target::SmartSearch);
+                    let phase = crate::panel_search::Phase::for_status(
+                        Some(index),
+                        v.smart.error.is_some(),
+                    );
+                    t.button(&mut root, phase.tile(), Target::SmartSearch);
                 }
                 if v.extras.setup_offer && !v.agent && v.folder.is_some() {
                     t.button(&mut root, "Set Up for Me", Target::FolderSetup(true));
@@ -940,13 +1067,33 @@ fn build(
                     let entry = v.selected.first().and_then(|path| v.entries.iter().find(|e| e.path==*path));
                     let label=entry.map_or_else(||v.place_name(),|e|e.name.clone());
                     t.text(&mut root, "inspector", label);
-                    for (k,value) in &v.item_info.rows {t.text(&mut root,("item-info",k), format!("{k}, {value}"));}
-                    if entry.is_none_or(|e|e.kind==amplefile_core::EntryKind::Folder) {
-                        let path=entry.map_or(&v.path, |e| &e.path);
-                        match v.measured.as_ref().filter(|(p,_)|p==path).map(|(_,m)|m) {
-                            Some(item_info::Measurement::Ready(size)) => t.text(&mut root,"folder-size",format!("{}, {}",places::bytes(size.bytes),places::item_count(size.items as usize))),
-                            Some(item_info::Measurement::Calculating) => t.text(&mut root,"folder-size","Calculating…"),
-                            other => t.button(&mut root, if other.is_some() {"Try Again"} else {"Calculate Size"}, Target::MeasureFolder(path.clone())),
+                    for (k, value) in &v.item_info.rows {
+                        t.text(&mut root, ("item-info", k), format!("{k}, {value}"));
+                    }
+                    if entry.is_none_or(|e| e.kind == amplefile_core::EntryKind::Folder) {
+                        let path = entry.map_or(&v.path, |e| &e.path);
+                        match v.measurement(path) {
+                            Some(item_info::Measurement::Ready(size)) => t.text(
+                                &mut root,
+                                "folder-size",
+                                format!(
+                                    "{}, {}",
+                                    places::bytes(size.bytes),
+                                    places::item_count(size.items as usize)
+                                ),
+                            ),
+                            Some(item_info::Measurement::Calculating) => {
+                                t.text(&mut root, "folder-size", "Calculating…")
+                            }
+                            other => t.button(
+                                &mut root,
+                                if other.is_some() {
+                                    "Try Again"
+                                } else {
+                                    "Calculate Size"
+                                },
+                                Target::MeasureFolder(path.clone()),
+                            ),
                         }
                     }
                 }
@@ -1267,6 +1414,16 @@ fn act(
     w: &mut Window,
     cx: &mut Context<FileManager>,
 ) {
+    if let Target::VersionHistory(owner, control) = target {
+        // Restore and Undo read the file view's shared job state.
+        w.defer(cx, move |w, cx| {
+            version_history_accessibility::act(owner, control, w, cx)
+        });
+        return;
+    }
+    if crate::dialog::current_history(w, cx).is_some() {
+        return;
+    }
     match target {
         Target::Tour(step,action)=>v.tour_command(step,action,w,cx),
         Target::TourModel(h,model)=>v.tour_choose_model(amplefile_engine::ModelChoice{id:h,model,thinking:None},cx),
@@ -1427,9 +1584,21 @@ fn act(
         Target::Child(chat) => v.open_chat(chat, w, cx),
         Target::Branch(folder, chat) => v.toggle_branch(&folder, &chat, cx),
         Target::FoldChats => v.toggle_sidebar_chats(cx),
-        Target::ShowChats=>{v.extras.branches.show_all=!v.extras.branches.show_all;cx.notify();}
-        Target::Info => v.show_folder_panel(false, w, cx),
-        Target::History => v.show_history(cx),
+        Target::ShowChats => {
+            v.extras.branches.show_all = !v.extras.branches.show_all;
+            cx.notify();
+        }
+        Target::Info => v.focus_inspector_tab(false, w, cx),
+        Target::History => v.focus_inspector_tab(true, w, cx),
+        Target::OpenVersionHistory(path) => {
+            if version_history_accessibility::selected_file(v) == Some(path.as_path()) {
+                v.open_version_history(&path, w, cx);
+            }
+        }
+        Target::VersionHistory(_, _) => {}
+
+        Target::ConnectFromInfo => v.connect(w, cx),
+        Target::SetUpPanelAi => v.open_panel_ai_setup(w, cx),
         Target::Restore(action) | Target::UndoRestore(action) => v.restore_history(action, w, cx),
         Target::ReceiptFile(path) => {
             if v.chat.tab==chat::PanelTab::History && v.chat.worker_changes.as_ref().is_some_and(|r|r.files().take(4).any(|(p,verb)|p==path && verb!="Removed")) {
@@ -1491,11 +1660,7 @@ fn act(
         Target::ModelMenu => v.show_models(false, w, cx),
         Target::ShowContext => {v.chat.models.context_open=!v.chat.models.context_open;v.chat.models.open=false;cx.notify();},
         Target::CompactChat => v.compact_current_chat(None, None, w, cx),
-        Target::ComposerSettings(providers) => {
-            v.chat.models.open=false;
-            settings::open(v.state.clone(),v.folder.clone(),if providers.is_some() { settings::Page::Providers } else { settings::Page::Models },cx);
-            cx.notify();
-        }
+        Target::ComposerSettings(providers) => v.open_composer_settings(providers.is_some(), w, cx),
         Target::ModelDefault => v.choose_model(None, cx),
         Target::Model(id, model, thinking) => v.choose_model(
             Some(amplefile_engine::ModelChoice {

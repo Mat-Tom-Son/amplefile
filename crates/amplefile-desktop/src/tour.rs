@@ -2,7 +2,6 @@
 mod providers;
 mod render;
 use super::*;
-use crate::appearance::rgb;
 use crate::settings::harness_setup::{self, ProviderSurface};
 use amplefile_engine::{
     Harness, HarnessModels, ModelChoice, SetupAction, SetupPhase, SetupRequest,
@@ -276,6 +275,17 @@ impl Guide {
     }
 }
 impl FileManager {
+    pub(super) fn tour_copy(&self, step: Step) -> (&'static str, String) {
+        if step == Chats && self.extras.chats.is_empty() {
+            (
+                "Chats",
+                "Your Chats will appear here when you message a Worker.".into(),
+            )
+        } else {
+            self.tour.copy(step)
+        }
+    }
+
     pub fn visible_tour(&self) -> Option<Step> {
         self.tour.step.filter(|_| !self.tour.creating)
     }
@@ -389,7 +399,7 @@ impl FileManager {
         if self.tour.step.is_none() && !s.done && owner.is_none() && w.is_window_active() {
             self.begin_tour(w, cx);
         }
-        if self.tour.creating && self.edits.action.is_none() && !self.edits.busy {
+        if self.tour.creating && !self.edits.is_open() && !self.edits.busy {
             self.tour.creating = false;
             if let Some(f) = self.folder.as_ref() {
                 self.tour.target = Some(f.root.clone());
@@ -478,8 +488,9 @@ impl FileManager {
                                 }
                                 v.tour_step(Open, w, cx);
                             }
-                            Err(e) => {
-                                v.tour.error = Some(e.to_string());
+                            Err(_) => {
+                                v.tour.error =
+                                    Some("AmpleFile couldn’t make the folder in Documents.".into());
                                 cx.notify();
                             }
                         }
@@ -515,8 +526,8 @@ impl FileManager {
                                 v.go(p[0].clone(), w, cx);
                                 v.tour_step(Connect, w, cx);
                             }
-                            Ok(Err(e)) => {
-                                v.tour.error = Some(e.to_string());
+                            Ok(Err(_)) => {
+                                v.tour.error = Some("AmpleFile couldn’t open that folder.".into());
                                 cx.notify();
                             }
                             _ => {}

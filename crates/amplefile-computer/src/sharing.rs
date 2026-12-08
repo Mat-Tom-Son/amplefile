@@ -1,6 +1,6 @@
 //! The window alone starts the portal chooser. Only a live turn that owns the
 //! current lease can consume the selected monitor or its latest observation.
-use crate::transport::Transport;
+use crate::transport::{HelperRefusal, Transport};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
 use std::{
@@ -20,9 +20,19 @@ struct State {
     owner: Option<String>,
     lease: Option<String>,
     root: Option<String>,
-    observed: Option<(String, String, bool)>,
+    observed: Option<Observation>,
     busy: bool,
 }
+type Point = (f64, f64);
+
+#[derive(Clone)]
+struct Observation {
+    id: String,
+    wire_id: String,
+    input: bool,
+    point: Option<Point>,
+}
+
 #[derive(Default)]
 pub(crate) struct Sharing {
     state: Mutex<State>,
@@ -32,6 +42,16 @@ fn data(v: Value) -> Value {
     json!({"content":[{"type":"text","text":v.to_string()}],"isError":false})
 }
 impl Sharing {
+    pub fn owner(&self) -> Option<Uuid> {
+        self.state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .owner
+            .as_deref()?
+            .parse()
+            .ok()
+    }
+
     pub fn summary(&self) -> Value {
         let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if s.wire.as_ref().is_some_and(|p| !p.alive()) {
@@ -163,7 +183,7 @@ impl Sharing {
         if *stop.borrow() {
             return Err(fail("This turn has ended."));
         }
-        let (w, target, mut lease, root, observed) = {
+        let (w, target, mut lease, root, observed, actions) = {
             let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
             let Some(target) = s.target.clone() else {
                 if find {
@@ -180,20 +200,37 @@ impl Sharing {
             if !find
                 && (s.owner.as_deref() != Some(key)
                     || observe && q["root"].as_str() != s.root.as_deref()
-                    || stored && q["stateId"].as_str() != s.observed.as_ref().map(|o| o.0.as_str()))
+                    || stored
+                        && q["stateId"].as_str() != s.observed.as_ref().map(|o| o.id.as_str()))
             {
                 return Err(fail(
-                    "This shared-screen reference has expired or belongs to another Chat.",
+                    "Shared-screen state is unavailable. Find the current shared screen and observe it again.",
                 ));
             }
             if observe && q["mode"] == "semantic" {
-                return Err(fail("The shared screen has a visual image. Choose a window for its accessibility outline."));
+                return Err(fail("A shared screen is visual-only. Use visual or fused observation; no accessibility identity has been established."));
             }
             if stored && tool != "act_ui" {
                 return Err(fail(
-                    "The shared screen supports visual observation and coordinate input.",
+                    "This shared screen has no semantic UI tree. Inspect its image and use pixel coordinates with act_ui.",
                 ));
             }
+            let actions = if stored {
+                let prior = s
+                    .observed
+                    .as_ref()
+                    .ok_or_else(|| fail("Observe the selected screen first."))?;
+                if !prior.input {
+                    return Err(fail("This shared screen is capture-only. Its input permission or coordinate mapping is unavailable."));
+                }
+                Some(shared_actions(q, prior.point)?)
+            } else {
+                None
+            };
+            let wire = s
+                .wire
+                .clone()
+                .ok_or_else(|| fail("Screen sharing has ended."))?;
             let root = s
                 .root
                 .get_or_insert_with(|| format!("@rshare-{}", Uuid::new_v4().simple()))
@@ -201,11 +238,12 @@ impl Sharing {
             s.owner = Some(key.into());
             s.busy = true;
             (
-                s.wire.clone().unwrap(),
+                wire,
                 target,
                 s.lease.clone(),
                 root,
                 s.observed.clone(),
+                actions,
             )
         };
         let result = (|| {
@@ -227,23 +265,27 @@ impl Sharing {
             }
             if find {
                 let row = json!({"ref":root,"kind":"shared_screen","title":"Shared screen"});
-                return Ok((data(json!({"roots":[row],"totalMatches":1})), observed));
+                return Ok((Ok(data(json!({"roots":[row],"totalMatches":1}))), observed));
             }
-            let r = if observe {
-                w.call("observe", json!({"lease":lease}))?
-            } else {
-                let (_, prior, input) = observed
-                    .as_ref()
-                    .ok_or_else(|| fail("Observe the selected screen first."))?;
-                if !input {
-                    return Err(fail("Only capture was granted for this screen."));
-                }
-                let actions = shared_actions(q)?;
-                w.call(
-                    "act",
-                    json!({"lease":lease,"observation":prior,"actions":actions}),
-                )?
-            };
+            let (r, point) =
+                if let (Some((actions, point)), Some(prior)) = (actions, observed.as_ref()) {
+                    match w.call(
+                        "act",
+                        json!({"lease":lease,"observation":prior.wire_id,"actions":actions}),
+                    ) {
+                        Ok(reply) => (reply, point),
+                        Err(error)
+                            if error
+                                .get_ref()
+                                .is_some_and(|source| source.is::<HelperRefusal>()) =>
+                        {
+                            return Ok((Err(error), None));
+                        }
+                        Err(error) => return Err(error),
+                    }
+                } else {
+                    (w.call("observe", json!({"lease":lease}))?, None)
+                };
             let frame = &r["frame"];
             let width = frame["width"].as_u64().filter(|n| (1..=4096).contains(n));
             let height = frame["height"].as_u64().filter(|n| (1..=4096).contains(n));
@@ -272,14 +314,31 @@ impl Sharing {
                 .ok_or_else(|| fail("Invalid shared-screen observation."))?;
             let input = r["inputAvailable"].as_bool().unwrap_or(false);
             let id = format!("state-share-{}", Uuid::new_v4().simple());
-            let mut shown = data(
-                json!({"stateId":id,"root":root,"frame":frame,"kind":"shared_screen","inputAvailable":input,"inputSent":r["inputSent"],"actionCount":r["actionCount"]}),
-            );
-            shown["content"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!({"type":"image","mimeType":"image/png","data":png}));
-            Ok((shown, Some((id, wire_id.into(), input))))
+            let detail = json!({"stateId":id,"root":root,"frame":frame,"kind":"shared_screen",
+                "coordinateSpace":"shared-screen-image-pixels","inputAvailable":input,
+                "inputSent":r["inputSent"],"actionCount":r["actionCount"]});
+            let introduction = if observe {
+                "Shared-screen observation."
+            } else {
+                "Input sent; verify the result in this image."
+            };
+            let controls = if input {
+                "Keyboard input affects the desktop's focused application."
+            } else {
+                "Capture only; input is unavailable."
+            };
+            let text = format!("{introduction} State {id}. Coordinates are relative to this {} × {} image. {controls}", frame["width"], frame["height"]);
+            let shown = json!({"content":[{"type":"text","text":text},
+                {"type":"image","mimeType":"image/png","data":png}],"structuredContent":detail,"isError":false});
+            Ok((
+                Ok(shown),
+                Some(Observation {
+                    id,
+                    wire_id: wire_id.into(),
+                    input,
+                    point,
+                }),
+            ))
         })();
         let (answer, observation) = match result {
             Ok(v) => v,
@@ -300,52 +359,102 @@ impl Sharing {
         s.lease = lease;
         s.busy = false;
         s.observed = observation;
-        Ok(Some(answer))
+        answer.map(Some)
     }
 }
-fn shared_actions(q: &Value) -> io::Result<Vec<Value>> {
+fn shared_actions(q: &Value, mut point: Option<Point>) -> io::Result<(Vec<Value>, Option<Point>)> {
     if q.get("expect").is_some() {
         return Err(fail(
-            "Use the successor image to check shared-screen input.",
+            "A visual-only screen cannot verify a semantic expect condition. Inspect the successor image to verify the outcome.",
         ));
     }
     let actions = q["actions"]
         .as_array()
         .filter(|v| (1..=20).contains(&v.len()))
-        .ok_or_else(|| fail("Supply 1 to 20 shared-screen actions."))?;
-    let mut out = Vec::new();
-    let mut point = None;
+        .ok_or_else(|| fail("Use 1 to 20 actions."))?;
+    let coordinates = |v: &Value| {
+        v["x"]
+            .as_f64()
+            .zip(v["y"].as_f64())
+            .ok_or_else(|| fail("A shared-screen action needs image coordinates."))
+    };
+    let mut out = Vec::with_capacity(actions.len());
     for item in actions {
-        let mut action = item.clone();
-        if action.get("ref").is_some() {
-            return Err(fail("A shared-screen action needs image coordinates."));
+        if item.get("ref").is_some() || matches!(item["action"].as_str(), Some("press" | "setText"))
+        {
+            return Err(fail(
+                "Shared-screen actions require pixel coordinates, not accessibility refs.",
+            ));
         }
-        match action["action"].as_str() {
-            Some("click" | "moveMouse") => {
-                point = Some((action["x"].clone(), action["y"].clone()));
-                if let Some(count) = action.as_object_mut().and_then(|v| v.remove("clickCount")) {
-                    action["count"] = count;
+        let action = match item["action"].as_str() {
+            Some(kind @ ("click" | "moveMouse")) => {
+                let (x, y) = coordinates(item)?;
+                point = Some((x, y));
+                let mut action = json!({"action":kind,"x":x,"y":y});
+                if kind == "click" {
+                    if let Some(button) = item.get("button") {
+                        if !matches!(button.as_str(), Some("left" | "middle" | "right")) {
+                            return Err(fail("Unknown mouse button."));
+                        }
+                        action["button"] = button.clone();
+                    }
+                    if let Some(count) = item.get("clickCount") {
+                        if !count.as_u64().is_some_and(|n| (1..=3).contains(&n)) {
+                            return Err(fail("Invalid click count."));
+                        }
+                        action["count"] = count.clone();
+                    }
                 }
+                action
             }
             Some("scroll") => {
-                if action.get("x").is_none() {
-                    let (x, y) = point
-                        .as_ref()
-                        .ok_or_else(|| fail("Choose a point before scrolling."))?;
-                    action["x"] = x.clone();
-                    action["y"] = y.clone();
-                }
+                let (x, y) = point.ok_or_else(|| {
+                    fail("Move or click at the intended location before scrolling a shared screen.")
+                })?;
+                let delta = |name| -> io::Result<f64> {
+                    item.get(name).map_or(Ok(0.0), |v| {
+                        v.as_f64().ok_or_else(|| fail("Invalid scroll distance."))
+                    })
+                };
+                json!({"action":"scroll","x":x,"y":y,"scrollX":delta("scrollX")?,"scrollY":delta("scrollY")?})
             }
             Some("drag") => {
-                point = action["path"]
+                let path = item["path"]
                     .as_array()
-                    .and_then(|v| v.last())
-                    .map(|v| (v["x"].clone(), v["y"].clone()));
+                    .filter(|path| (2..=128).contains(&path.len()))
+                    .ok_or_else(|| fail("Supply a shared-screen drag path."))?;
+                let path = path
+                    .iter()
+                    .map(|item| {
+                        let (x, y) = coordinates(item)?;
+                        point = Some((x, y));
+                        Ok(json!({"x":x,"y":y}))
+                    })
+                    .collect::<io::Result<Vec<_>>>()?;
+                json!({"action":"drag","path":path})
             }
-            Some("typeText" | "keypress") => {}
-            _ => return Err(fail("This shared-screen action is unavailable.")),
-        }
+            Some("typeText") => {
+                let text = item["text"]
+                    .as_str()
+                    .filter(|s| s.len() <= 32_768)
+                    .ok_or_else(|| fail("Text exceeds the action limit."))?;
+                json!({"action":"typeText","text":text})
+            }
+            Some("keypress") => {
+                let keys = item["keys"]
+                    .as_array()
+                    .filter(|keys| {
+                        (1..=12).contains(&keys.len()) && keys.iter().all(Value::is_string)
+                    })
+                    .ok_or_else(|| fail("Invalid key sequence."))?;
+                json!({"action":"keypress","keys":keys})
+            }
+            _ => return Err(fail("Unsupported shared-screen action.")),
+        };
         out.push(action);
     }
-    Ok(out)
+    if serde_json::to_vec(&out)?.len() > 64_000 {
+        return Err(fail("Desktop input exceeds the operation limit."));
+    }
+    Ok((out, point))
 }

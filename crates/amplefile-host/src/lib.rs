@@ -257,6 +257,13 @@ impl HostClient {
     ) -> io::Result<Vec<amplefile_engine::HarnessUpdate>> {
         self.call(Command::HarnessUpdates { refresh })
     }
+    pub fn terminal_setup_command(
+        &self,
+        harness: amplefile_engine::Harness,
+        action: amplefile_engine::SetupAction,
+    ) -> io::Result<String> {
+        self.call(Command::TerminalSetupCommand { harness, action })
+    }
     pub fn harness_setup_states(
         &self,
     ) -> io::Result<Vec<(amplefile_engine::Harness, amplefile_engine::SetupState)>> {
@@ -705,6 +712,7 @@ impl Server {
             Command::Management{id,surface,act,parent}=>self.perform_attributed(id,act.name(),surface,parent.as_deref(),|_|self.management(id,surface,act)),
             Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},Surface::Cli,||self.request_read(&cwd,target.as_deref())),
             Command::HarnessUpdates{refresh} => Response::from_result(Ok(self.engine.harness_updates(refresh))),
+            Command::TerminalSetupCommand { harness, action } => Response::from_result(self.engine.terminal_setup_command(harness, action)),
             Command::HarnessSetupStates => Response::from_result(Ok(amplefile_engine::Harness::ALL.into_iter().filter_map(|h| self.engine.setup_state(h).map(|s|(h,s))).collect::<Vec<_>>())),
             Command::HarnessSetup{harness,request} => Response::from_result(self.engine.setup(harness,request)),
             Command::Catalog{refresh}=>Response::from_result(Ok(self.engine.model_catalog(refresh))),

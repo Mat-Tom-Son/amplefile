@@ -84,10 +84,12 @@ impl FileManager {
                     Err(error) => {
                         this.chat.error = Some(error.to_string());
                         if error.kind() == std::io::ErrorKind::NotConnected {
-                            crate::settings::open(
+                            crate::settings::open_from(
+                                Some(w.window_handle()),
                                 this.state.clone(),
                                 None,
                                 crate::settings::Page::Providers,
+                                None,
                                 cx,
                             );
                         }

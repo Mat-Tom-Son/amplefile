@@ -81,10 +81,15 @@ def main():
     snapshots = []
     checks = {}
 
-    def capture(name, crop=None):
+    def capture(name, crop=None, ready=None):
         path = output / f"{options.side}-{name}.png"
         flags = ["-crop", crop] if crop else []
-        subprocess.run(["import", "-window", "root", *flags, str(path)], check=True, env=env)
+
+        def paint():
+            subprocess.run(["import", "-window", "root", *flags, str(path)], check=True, env=env)
+            return ready is None or ready()
+
+        until(paint, f"{name} to paint")
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         snapshots.append({"name": path.name, "sha256": digest})
         return digest
@@ -257,7 +262,9 @@ def main():
             display.key("Escape")
             time.sleep(.2)
             capture("workers-dismissed")
-            menu_color = lambda rgb: rgb == (46, 46, 51)
+            # Sample the unselected row fill. The shared theme owns its color.
+            menu_fill = frame("roles-after").getpixel((220, 145))
+            menu_color = lambda rgb: rgb == menu_fill
             assert ink("roles-after", (0, 0, 255, 170), menu_color) > 1000
             assert ink("workers-dismissed", (990, 530, 1245, 700), menu_color) < 100
             display.key("Control_L+a", "BackSpace")
@@ -339,7 +346,7 @@ def main():
             assert not stored(draft_text)
             # The label and both lines sit inside the transcript bubble, left of Edit.
             assert ink_bands("queued", (1122, 603, 1200, 674)) >= 3
-            display.click(1227, 665)
+            display.click(1227, 679)
             until(lambda: queue()["draft"] is None, "Edit returning the full bubble to the Message Box")
             display.key("Control_L+Return")
             until(lambda: (draft := queue()["draft"]) and draft["content"] == draft_text, "requeuing the full bubble")
@@ -401,10 +408,11 @@ def main():
             until(token.exists, "the restarted interactive host")
             focus()
             time.sleep(1)
-            capture("folded-after-quit")
+            capture("folded-after-quit", ready=lambda: ink("folded-after-quit", (26, 408, 65, 433)) > 10)
             assert ink("folded-after-quit", (46, 441, 140, 477)) == 0, "Folded rows returned after Quit"
             display.click(50, 416)
-            assert json.loads((state / "native-window/chats-folded.json").read_text()) is False
+            until(lambda: json.loads((state / "native-window/chats-folded.json").read_text()) is False,
+                  "the reopened Chats disclosure")
             display.click(80, 449)
             display.key("Return")
             until(lambda: stored("draft through quit"), "the draft after relaunch")
@@ -474,7 +482,7 @@ def main():
             assert attachment["attachments"][0]["sourcePath"] == "Material/notes.txt"
             time.sleep(.6)
             capture("sent-attachment")
-            display.click(1222, 527)
+            display.click(1222, 542)
             until(lambda: display.client("Material"), "the sent attachment opening its containing folder")
             checks["sentAttachmentChipOpens"] = True
             display.click(75, 295)
@@ -493,12 +501,23 @@ def main():
             time.sleep(.4)
             capture("failed-reply")
             assert ink_bands("failed-reply", (1000, 612, 1205, 670)) == 2
+            file_window = display.client("Workshop")
             display.click(1070, 656)
-            settings = until(lambda: display.client("Settings", (850, 620)), "AI Providers recovery opening Settings")
-            checks["failedReplyRecoveryAction"] = bool(settings)
-            display.focus(settings)
+            time.sleep(.6)
+            capture("recovered-providers")
+            assert display.client("Workshop") == file_window
+            pane_heading = (420, 84, 720, 128)
+            recovered = frame("recovered-providers").crop(pane_heading).tobytes()
+            assert recovered != frame("failed-reply").crop(pane_heading).tobytes()
             display.key("Escape")
-            focus()
+            display.key("Control_L+comma")
+            time.sleep(.35)
+            display.click(284, 161)
+            time.sleep(.6)
+            capture("providers-from-settings")
+            assert recovered == frame("providers-from-settings").crop(pane_heading).tobytes()
+            display.key("Escape")
+            checks["failedReplyRecoveryAction"] = True
 
             old_version = queue()["version"]
             assert old_version["revision"] > 1
@@ -591,7 +610,8 @@ def main():
             capture("chat-header-before-right-click")
             display.click(1030, 96, button=3)
             capture("chat-header-after-right-click")
-            header_area = (990, 115, 1260, 250)
+            # The click can focus the title button. A menu would paint below it.
+            header_area = (990, 118, 1260, 250)
             assert (frame("chat-header-before-right-click").crop(header_area).tobytes()
                     == frame("chat-header-after-right-click").crop(header_area).tobytes())
             checks["noChatHeaderContextMenu"] = True
@@ -620,7 +640,8 @@ def main():
             until(lambda: lines(copied)[-1]["content"] == "renamed copy", "Rename from the sidebar Chat menu")
             display.click(76, 485, button=3)
             display.click(110, 530)
-            display.key("Return")
+            capture("sidebar-chat-delete")
+            display.key("Tab", "Return")
             until(lambda: not copied.exists() and not copy_draft.exists(), "deleting the sidebar Chat and its draft")
             checks["sidebarRenameAndDeleteDraft"] = True
 

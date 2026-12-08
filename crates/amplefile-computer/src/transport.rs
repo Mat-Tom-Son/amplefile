@@ -20,6 +20,15 @@ pub(crate) struct Transport {
     child: Mutex<Child>,
     wire: Mutex<(ChildStdin, mpsc::Receiver<io::Result<Value>>)>,
 }
+#[derive(Debug)]
+pub(crate) struct HelperRefusal(String);
+
+impl std::fmt::Display for HelperRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for HelperRefusal {}
 const MAX_LINE: usize = 40 * 1024 * 1024;
 fn invalid(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, s)
@@ -63,8 +72,14 @@ impl Transport {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        let input = child.stdin.take().unwrap();
-        let output = child.stdout.take().unwrap();
+        let input = child
+            .stdin
+            .take()
+            .ok_or_else(|| invalid("Missing Wayland helper input."))?;
+        let output = child
+            .stdout
+            .take()
+            .ok_or_else(|| invalid("Missing Wayland helper output."))?;
         let (tx, rx) = mpsc::sync_channel(1);
         thread::spawn(move || {
             let mut reader = BufReader::new(output);
@@ -129,7 +144,7 @@ impl Transport {
             return Err(invalid("Unexpected Wayland helper response."));
         }
         if let Some(reason) = value["error"].as_str() {
-            return Err(io::Error::other(reason.to_owned()));
+            return Err(io::Error::other(HelperRefusal(reason.to_owned())));
         }
         value
             .get("result")

@@ -38,8 +38,7 @@ impl Engine {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => return Err(e),
             };
-            if r.picture_child
-                || r.connected_folder_id
+            if r.connected_folder_id
                     .as_deref()
                     .unwrap_or("amplefile-agent")
                     != edge.folder
@@ -62,15 +61,18 @@ impl Engine {
                     },
                 }
             };
-            let title = r
-                .request
-                .prompt
-                .lines()
-                .find(|s| !s.trim().is_empty())
-                .unwrap_or("Subagent")
-                .chars()
-                .take(80)
-                .collect();
+            let title = if r.picture_child {
+                "Picture".to_owned()
+            } else {
+                r.request
+                    .prompt
+                    .lines()
+                    .find(|s| !s.trim().is_empty())
+                    .unwrap_or("Subagent")
+                    .chars()
+                    .take(80)
+                    .collect()
+            };
             let row = ChildChat {
                 folder: edge.folder,
                 parent: edge.parent,
