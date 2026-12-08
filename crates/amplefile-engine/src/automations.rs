@@ -217,13 +217,45 @@ impl Automations {
                 }
             }
         }
-        for (_, mut r) in unfinished {
-            r["outcome"] = "interrupted".into();
-            r["detail"] = "AmpleFile exited before this run settled.".into();
-            svc.append(r)?;
-        }
+        svc.recover_interrupted_runs(unfinished)?;
         svc.attach_observer();
         Ok(svc)
+    }
+    fn recover_interrupted_runs(&self, unfinished: BTreeMap<String, Value>) -> io::Result<()> {
+        let mut state = lock(&self.inner.state);
+        for mut run in unfinished.into_values() {
+            // The accepted receipt is durable before the schedule claim. Consume
+            // that slot before recording interruption so it can never be replayed.
+            if let Some(id) = run["automationId"].as_str()
+                && record(&state.file, id)
+                    .is_ok_and(|row| row["health"] == "enabled" && row["digest"] == run["digest"])
+            {
+                self.claim_slot(&mut state, id, &run)?;
+            }
+            run["outcome"] = "interrupted".into();
+            run["detail"] = "AmpleFile exited before this run settled.".into();
+            self.append(run)?;
+        }
+        let mut changed = false;
+        for row in state.file["automations"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+        {
+            if let Some(occurrence) = row.get_mut("atOccurrence")
+                && occurrence["finishedAt"].is_null()
+                && let Some(id) = occurrence["runId"].as_str()
+                && let Ok(run) = self.run_status(id)
+                && run["outcome"] != "accepted"
+            {
+                occurrence["finishedAt"] = run["at"].clone();
+                changed = true;
+            }
+        }
+        if changed {
+            self.save(&state.file)?;
+        }
+        Ok(())
     }
     fn ensure_operational(&self) -> io::Result<()> {
         if let Some(reason) = &self.inner.damage_reason {

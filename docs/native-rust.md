@@ -150,6 +150,7 @@ A partial result marks the Automation run as Partly Done. The Worker's report su
 A manual run requested while the same Automation is active records its own skipped run.
 An unavailable model pin prevents the run from starting. Settings identifies the step that needs a model.
 Turning on a one-time Automation requires a future occurrence within the ten-year horizon.
+At startup, an accepted scheduled run consumes its recorded slot and settles as interrupted. AmpleFile does not replay its steps.
 The Automation receipt journal rotates after 16 MiB once the runs in that segment settle.
 Settings lists Automation proposals up to 64 MiB and identifies missing Connected Folders or invalid one-time dates before Turn On.
 A damaged Automation authority file disables Automations. Settings shows the reason with Try Again and Limits, and command-line Automation requests that need the store report it as unavailable. The file stays in place and the other host services remain available.

@@ -3605,6 +3605,18 @@ fn automation_suite() {
     drop(svc);
     drop(e);
     let journal = state.join("automations/receipts.jsonl");
+    // Rewind to a crash just after the scheduled run's accepted receipt was
+    // written, before the schedule claim and before the first hop.
+    let journal_before_claim = fs::read_to_string(&journal)
+        .unwrap()
+        .lines()
+        .filter(|line| {
+            let row: Value = serde_json::from_str(line).unwrap();
+            row["runId"] != claim || (row["scope"] == "run" && row["outcome"] == "accepted")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&journal, format!("{journal_before_claim}\n")).unwrap();
     let mut resume = run;
     resume["runId"] = "run-interrupted".into();
     resume["outcome"] = "accepted".into();
@@ -3630,19 +3642,21 @@ fn automation_suite() {
         s.run_status("run-interrupted").unwrap()["outcome"],
         "interrupted"
     );
+    assert_eq!(s.run_status(&claim).unwrap()["outcome"], "interrupted");
+    let recovered = s.show("automation-onetime1").unwrap();
+    assert_eq!(recovered["health"], "completed");
+    assert_eq!(recovered["atOccurrence"]["runId"], claim);
+    assert!(recovered["atOccurrence"]["finishedAt"].is_string());
     s.tick().unwrap();
+    let recovered_receipts = s.receipts(Some("automation-onetime1")).unwrap();
     assert_eq!(
-        s.show("automation-onetime1").unwrap()["atOccurrence"]["runId"],
-        claim
-    );
-    assert_eq!(
-        s.receipts(Some("automation-onetime1"))
-            .unwrap()
+        recovered_receipts
             .iter()
             .filter(|r| r["scope"] == "run" && r["outcome"] == "accepted")
             .count(),
         1
     );
+    assert!(recovered_receipts.iter().all(|r| r["scope"] != "hop"));
     let removal = "automation-removal01";
     let mut uses_b = decl;
     uses_b["id"] = removal.into();
