@@ -282,6 +282,7 @@ The three application binaries run independently of Electron, Chromium, Node and
 ```sh
 cargo build --release --locked --workspace
 cargo build --release --locked --manifest-path native/linux-wayland/Cargo.toml --target-dir target --bin amplefile-wayland
+cargo test --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 3
 cargo build --release --locked -p amplefile-core --features document-reader --bin amplefile-document-reader
 cargo build --release --locked -p amplefile-core --features llama-cpp-2 --bin amplefile-index-worker
 cargo build --release --locked -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
