@@ -1,11 +1,18 @@
 use super::*;
 use chrono::{DateTime, Local};
-fn date(value: &Value) -> String {
+fn date(value: &Value, pattern: &str) -> String {
     value
         .as_str()
         .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-        .map(|d| d.with_timezone(&Local).format("%b %-d, %Y").to_string())
+        .map(|d| d.with_timezone(&Local).format(pattern).to_string())
         .unwrap_or_default()
+}
+fn deleted_size(bytes: u64) -> String {
+    if bytes >= 1 << 30 {
+        format!("{:.1} GB", (bytes as f64 * 10. / (1u64 << 30) as f64).round() / 10.)
+    } else {
+        crate::places::bytes(bytes)
+    }
 }
 fn details(e: &Value) -> Vec<String> {
     let mut lines = vec![];
@@ -17,7 +24,7 @@ fn details(e: &Value) -> Vec<String> {
     } else {
         match e["kind"].as_str() {
             Some("connected-folder") => "Connected Folder",
-            Some("directory") => "Folder",
+            Some("folder" | "directory") => "Folder",
             Some("symlink") => "Link",
             _ => "File",
         }
@@ -28,27 +35,18 @@ fn details(e: &Value) -> Vec<String> {
         .unwrap_or("this computer");
     let mut line = format!("{kind} from {origin}");
     if let Some(bytes) = e["sizeBytes"].as_u64() {
-        let (v, unit) = if bytes >= 1 << 30 {
-            (bytes as f64 / (1u64 << 30) as f64, "GB")
-        } else if bytes >= 1 << 20 {
-            (bytes as f64 / (1u64 << 20) as f64, "MB")
-        } else if bytes >= 1024 {
-            (bytes as f64 / 1024., "KB")
-        } else {
-            (bytes as f64, "bytes")
-        };
         let estimate = if e["sizeApproximate"] == true {
             "at least "
         } else {
             ""
         };
-        line.push_str(&format!(" · {estimate}{v:.1} {unit}"));
+        line.push_str(&format!(" · {estimate}{}", deleted_size(bytes)));
     }
     lines.push(line);
     if !e["deletedAt"].is_null() {
-        let mut line = format!("Deleted {}", date(&e["deletedAt"]));
+        let mut line = format!("Deleted {}", date(&e["deletedAt"], "%b %-d, %-I:%M %p"));
         if e["held"].is_null() && !e["restoreBy"].is_null() {
-            line.push_str(&format!(" · Kept until {}", date(&e["restoreBy"])))
+            line.push_str(&format!(" · Kept until {}", date(&e["restoreBy"], "%b %-d")))
         }
         lines.push(line);
     }
@@ -56,11 +54,24 @@ fn details(e: &Value) -> Vec<String> {
         let names = skipped
             .iter()
             .take(3)
-            .filter_map(|f| f["path"].as_str())
+            .filter_map(|f| {
+                let path = f["path"].as_str()?;
+                let reason = match f["reason"].as_str() {
+                    Some("too_large") => "too large",
+                    Some("symbolic_link") => "a link",
+                    Some("excluded") => "kept out of History",
+                    Some("not_downloaded") => "not downloaded",
+                    _ => "unreadable",
+                };
+                Some(format!("{path} ({reason})"))
+            })
             .collect::<Vec<_>>()
             .join(", ");
+        let more = if skipped.len() > 3 {
+            format!(", and {} more", skipped.len() - 3)
+        } else { String::new() };
         lines.push(format!(
-            "History could not keep {} {}. {names}",
+            "History could not keep a copy of {} {}: {names}{more}.",
             skipped.len(),
             if skipped.len() == 1 { "file" } else { "files" }
         ));
@@ -92,7 +103,7 @@ impl Settings {
         let mut body = settings_card().p(px(14.)).gap(px(9.)).child(
             row()
                 .flex_wrap()
-                .child("Keep Deleted Items For")
+                .child("Keep Deleted Items")
                 .child(
                     div()
                         .relative()
@@ -115,7 +126,7 @@ impl Settings {
                 .collect::<Vec<_>>()
                 .join(", ");
             body = body.child(note(format!(
-                "Some recovery records could not be read. {ids}"
+                "Some items could not be read. ({ids})"
             )));
         }
         let entries = self.data["entries"]
@@ -123,7 +134,7 @@ impl Settings {
             .map(Vec::as_slice)
             .unwrap_or_default();
         if entries.is_empty() {
-            return body.child(note("Nothing here."));
+            return body.child(note("No recently deleted items."));
         }
         for (i, e) in entries.iter().enumerate() {
             let Some(id) = e["id"].as_str().map(str::to_owned) else {
@@ -204,5 +215,29 @@ impl Settings {
                 let _=this.update(w,|s,cx|s.act(ManagementAct::DeleteReviewedItem{id,review},cx));
             }
         }).detach()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_metadata_for_a_deleted_folder_preserves_units_time_and_origin() {
+        let removed = Local::now();
+        let data = serde_json::json!({
+            "kind": "folder", "connectedFolderName": "Examples",
+            "sizeBytes": 10500, "sizeApproximate": true,
+            "deletedAt": removed.to_rfc3339(), "restoreBy": removed.to_rfc3339(),
+            "uncovered": [{"path":"readme.txt","reason":"excluded"}],
+        });
+        let lines = details(&data);
+        assert_eq!(lines[0], "Folder from Examples · at least 10 KB");
+        assert_eq!(lines[1], format!("Deleted {} · Kept until {}",
+            removed.format("%b %-d, %-I:%M %p"), removed.format("%b %-d")));
+        assert_eq!(lines[2], "History could not keep a copy of 1 file: readme.txt (kept out of History).");
+        assert_eq!(deleted_size(38), "38 B");
+        assert_eq!(deleted_size(1536), "1.5 KB");
+        assert_eq!(deleted_size(1 << 30), "1.0 GB");
     }
 }
