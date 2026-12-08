@@ -182,6 +182,9 @@ fn message(error: &clap::Error, words: &[std::borrow::Cow<'_, str>]) -> io::Erro
         ErrorKind::ValueValidation if flag == "--timeout" && name.ends_with(" wait") => {
             invalid(wait::INVALID_SECONDS)
         }
+        ErrorKind::ValueValidation if flag == "--wait" && name == "jobs output" => {
+            usage(INVALID_JOB_WAIT)
+        }
         ErrorKind::ValueValidation if flag == "--request-id" => {
             invalid("--request-id must be a UUID, such as one uuidgen prints.")
         }
@@ -290,9 +293,19 @@ pub(super) fn job_limit(value: &str) -> Result<u64, NumberBound> {
     bounded(value, "--limit", 1, MAX_SAFE_INTEGER)
 }
 
-pub(super) fn messages(value: &str) -> Result<usize, NumberBound> {
+const INVALID_JOB_WAIT: &str = "--wait must be a number of seconds, 0 or more.";
+
+pub(super) fn job_wait(value: &str) -> Result<f64, &'static str> {
+    cli_number(value)
+        .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+        .ok_or(INVALID_JOB_WAIT)
+}
+
+fn cli_number(value: &str) -> Option<f64> {
     let value = value.trim();
-    let number = if let Some(digits) = value
+    if value.is_empty() {
+        Some(0.0)
+    } else if let Some(digits) = value
         .strip_prefix("0x")
         .or_else(|| value.strip_prefix("0X"))
     {
@@ -309,8 +322,11 @@ pub(super) fn messages(value: &str) -> Result<usize, NumberBound> {
         u32::from_str_radix(digits, 2).ok().map(f64::from)
     } else {
         value.parse::<f64>().ok()
-    };
-    number
+    }
+}
+
+pub(super) fn messages(value: &str) -> Result<usize, NumberBound> {
+    cli_number(value)
         .filter(|number| (1.0..=100_000.0).contains(number) && number.fract() == 0.0)
         .map(|number| number as usize)
         .ok_or(NumberBound {

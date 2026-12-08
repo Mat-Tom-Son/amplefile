@@ -2100,6 +2100,40 @@ fn host_death_after_act_admission_names_the_receipt_to_recover() -> io::Result<(
         "--command",
         "sleep 5",
     ])?;
+    let job_id = field(&job["job"], "jobId");
+    let started = Instant::now();
+    let output = profile.success(&[
+        "jobs",
+        "output",
+        "--connected-folder",
+        owner,
+        "--job",
+        job_id,
+        "--wait",
+        "0.25",
+    ])?;
+    assert_eq!(output["job"]["state"], "running");
+    assert!(started.elapsed() >= Duration::from_millis(225));
+    let invalid = cli_error(
+        profile.cli(&[
+            "jobs",
+            "output",
+            "--connected-folder",
+            owner,
+            "--job",
+            job_id,
+            "--wait",
+            "-0.25",
+        ])?,
+        2,
+        "usage",
+    );
+    assert_eq!(
+        invalid["error"]["message"],
+        "--wait must be a number of seconds, 0 or more.\nRun 'amplefile-native help' for usage."
+    );
+    assert!(invalid.get("receiptId").is_none());
+
     let receipt = Uuid::new_v4().to_string();
     let cli = profile
         .command(env!("CARGO_BIN_EXE_amplefile"))
@@ -2109,7 +2143,7 @@ fn host_death_after_act_admission_names_the_receipt_to_recover() -> io::Result<(
             "--connected-folder",
             owner,
             "--job",
-            field(&job["job"], "jobId"),
+            job_id,
             "--wait",
             "10",
             "--request-id",

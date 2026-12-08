@@ -70,6 +70,9 @@ selects the oldest 50 rows in its window.
 These commands are preview-only. The shipped 0.4.1 CLI uses its original command set.
 
 - `requests checklist --task <id> --items <json>` updates the live task's
+`jobs output --wait <seconds>` accepts fractional seconds and caps the wait
+at ten minutes.
+
   checklist. Each item has `text` and a `status` of `todo`, `doing`, or
   `done`. Use the task's Connected Folder scope for a Worker.
 - `harness probe --harness <id>` asks the local coding harness about its
