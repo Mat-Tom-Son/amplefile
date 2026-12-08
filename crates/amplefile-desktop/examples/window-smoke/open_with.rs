@@ -55,6 +55,7 @@ impl Picker {
 }
 
 pub fn scenario(evidence: &Path) -> Result<()> {
+    let accessibility = atspi::Session::start()?;
     let home = evidence.join("home");
     let profile = evidence.join("profile");
     let files = home.join("PDF Fixtures");
@@ -170,29 +171,30 @@ fi
         "PDF fixture window",
     )?;
     xd(&["windowfocus", &id])?;
-    let (x, y) = label_position(&id, evidence, &["Estimate.pdf"], None)?;
-    // The file stays in the same row throughout this fixture. Reuse its
-    // position after the picker, when selection changes the text contrast.
     let click_file = |button| {
+        let file = accessibility.find(atspi::Role::ListItem, "Estimate.pdf")?;
+        let (x, y, width, height) = file.screen_bounds(&accessibility.bus)?;
         xd(&[
             "mousemove",
-            "--window",
-            &id,
-            &x.to_string(),
-            &y.to_string(),
+            &(x + width.min(100) / 2).to_string(),
+            &(y + height / 2).to_string(),
             "click",
             button,
         ])
     };
     click_file("3")?;
-    let menu = Some((x + 7, y + 7, x + 172, y + 284));
-    let (_, open) = label_position_excluding_suffix(&id, evidence, &["Open"], menu, Some("With"))?;
-    let (_, with) = label_position(&id, evidence, &["Open", "With"], menu)?;
-    let (_, path) = label_position(&id, evidence, &["Copy", "File", "Path"], menu)?;
-    let (_, info) = label_position(&id, evidence, &["Get", "Info"], menu)?;
+    let menu_y = |label| -> Result<i32> {
+        let node = accessibility.find(atspi::Role::MenuItem, label)?;
+        let (_, y, _, _) = node.screen_bounds(&accessibility.bus)?;
+        Ok(y)
+    };
+    let open = menu_y("Open")?;
+    let with = menu_y("Open With")?;
+    let path = menu_y("Copy File Path")?;
+    let info = menu_y("Get Info")?;
     assert!(open < with && with < path && path < info);
     assert!(!trace.exists(), "building the file menu started a lookup");
-    click_label(&id, evidence, &["Open", "With"], None)?;
+    accessibility.activate(atspi::Role::MenuItem, "Open With")?;
     let (_, default_y) = label_position(&id, evidence, &["Default", "Viewer", "(Default)"], None)?;
     let (_, chosen_y) = label_position(&id, evidence, &["Chosen", "Viewer"], None)?;
     let (_, other_y) = label_position(&id, evidence, &["Other", "Application"], None)?;
@@ -205,7 +207,7 @@ fi
         "selected PDF delivered to chosen desktop entry",
     )?;
     click_file("3")?;
-    click_label(&id, evidence, &["Open", "With"], None)?;
+    accessibility.activate(atspi::Role::MenuItem, "Open With")?;
     label_position(&id, evidence, &["Other", "Application"], None)?;
     assert_eq!(
         fs::read_to_string(&trace)?
@@ -227,7 +229,7 @@ fi
         fs::read_to_string(&app)?.replace("Chosen Viewer", "Updated Viewer"),
     )?;
     click_file("3")?;
-    click_label(&id, evidence, &["Open", "With"], None)?;
+    accessibility.activate(atspi::Role::MenuItem, "Open With")?;
     label_position(&id, evidence, &["Updated", "Viewer"], None)?;
     assert_eq!(
         fs::read_to_string(&trace)?
@@ -241,12 +243,7 @@ fi
     click_file("1")?;
     xd(&["key", "ctrl+a"])?;
     click_file("3")?;
-    label_position(
-        &id,
-        evidence,
-        &["Copy", "Paths"],
-        Some((313, 139, 435, 200)),
-    )?;
+    accessibility.find(atspi::Role::MenuItem, "Copy Paths")?;
     capture(&id, evidence, "multi-selection.png")?;
     let menu_words = crate::window_words(&id, evidence)?;
     for label in ["Open With", "Get Info", "Rename"] {
