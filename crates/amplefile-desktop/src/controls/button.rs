@@ -2,7 +2,6 @@
 //! owns focus, disabling, selection, press handling, tooltips and popovers.
 use crate::semantics::{Click, Description};
 use accesskit::{Role, Toggled};
-use std::rc::Rc;
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement, Interactivity,
     IntoElement, ParentElement, RenderOnce, SharedString, StyleRefinement, Styled, Window, div,
@@ -13,6 +12,9 @@ use gpui_component::{
     button::{Button as KitButton, ButtonRounded, ButtonVariant, ButtonVariants},
     menu::DropdownMenu,
 };
+use std::rc::Rc;
+
+type NodeProperties = Box<dyn FnOnce(&mut accesskit::Node)>;
 
 #[derive(IntoElement)]
 pub(crate) struct Button {
@@ -20,6 +22,7 @@ pub(crate) struct Button {
     id: ElementId,
     click: Option<Click>,
     semantics: Option<(Role, Option<SharedString>)>,
+    accessible_properties: Option<NodeProperties>,
     focus: Option<FocusHandle>,
     label: Option<SharedString>,
     children: Vec<AnyElement>,
@@ -35,6 +38,7 @@ impl Button {
             id,
             click: None,
             semantics: None,
+            accessible_properties: None,
             focus: None,
             label: None,
             children: Vec::new(),
@@ -52,6 +56,13 @@ impl Button {
     }
     pub fn accessible_as(mut self, role: Role, label: impl Into<SharedString>) -> Self {
         self.semantics = Some((role, Some(label.into())));
+        self
+    }
+    pub fn accessible_properties(
+        mut self,
+        properties: impl FnOnce(&mut accesskit::Node) + 'static,
+    ) -> Self {
+        self.accessible_properties = Some(Box::new(properties));
         self
     }
     pub fn accessible_focus(mut self, focus: FocusHandle) -> Self {
@@ -146,6 +157,9 @@ impl RenderOnce for Button {
                         node.set_toggled(Toggled::from(self.kit.is_selected()));
                     } else if matches!(role, Role::ListBoxOption | Role::Tab) {
                         node.set_selected(self.kit.is_selected());
+                    }
+                    if let Some(properties) = self.accessible_properties.take() {
+                        properties(node);
                     }
                 });
             if !self.disabled {

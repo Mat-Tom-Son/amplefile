@@ -76,7 +76,7 @@ impl FileDialog {
             on_dismiss: None,
             on_back: None,
             history: None,
-            width: 420.,
+            width: 480.,
         }
     }
 

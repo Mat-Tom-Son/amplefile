@@ -227,7 +227,7 @@ impl FileManager {
             }
         }));
     }
-    fn merge_turns(&mut self, turns: Vec<TurnRecord>, cx: &mut Context<Self>) {
+    pub(super) fn merge_turns(&mut self, turns: Vec<TurnRecord>, cx: &mut Context<Self>) {
         let mut changed = false;
         let mut settled = false;
         for turn in turns {
@@ -249,6 +249,7 @@ impl FileManager {
                     && old.interaction == turn.interaction
                     && old.tools == turn.tools
                     && old.can_steer == turn.can_steer
+                    && old.advertised_compaction == turn.advertised_compaction
                     && old.file_changes.as_ref().map(|x| &x.after_checkpoint_id)
                         == turn.file_changes.as_ref().map(|x| &x.after_checkpoint_id)
                 {

@@ -1,6 +1,6 @@
 //! Read the durable authority record as a unit. If it is damaged, keep it
 //! intact and leave the rest of the host available.
-use super::{digest, millis, normalize};
+use super::{digest, millis, normalize_stored};
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -113,7 +113,7 @@ fn retired(declaration: &Value) -> bool {
 }
 
 fn validate_record(row: &Value) -> Result<(), String> {
-    let declaration = normalize(row["declaration"].clone())
+    let declaration = normalize_stored(row["declaration"].clone())
         .map_err(|e| format!("its declaration is invalid ({e})"))?;
     let sum = digest(&declaration).map_err(|e| e.to_string())?;
     if row["digest"] != sum {

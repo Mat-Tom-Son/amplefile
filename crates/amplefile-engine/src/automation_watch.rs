@@ -74,6 +74,11 @@ pub(crate) fn snapshot(
         .as_str()
         .ok_or_else(|| invalid("Missing watch path."))?;
     relative(root, true)?;
+    if amplefile_core::is_reserved_path(Path::new(root)) {
+        return Err(invalid(
+            "A selector cannot enter hidden AmpleFile or Pi configuration.",
+        ));
+    }
     let registry = Registry::load(state)?;
     if registry.select(&folder.id)?.root != folder.root
         || amplefile_core::read_identity(&folder.root)?.is_none_or(|m| m.id != folder.id)
@@ -110,7 +115,8 @@ pub(crate) fn snapshot(
                 .file_name()
                 .to_str()
                 .map_err(|_| invalid("An Automation cannot represent a filename."))?;
-            if matches!(name, "." | ".." | ".amplefile" | ".pi")
+            if matches!(name, "." | "..")
+                || amplefile_core::is_reserved_path(Path::new(name))
                 || name.starts_with("~$")
                 || (offset.as_os_str().is_empty() && name.starts_with('.'))
             {

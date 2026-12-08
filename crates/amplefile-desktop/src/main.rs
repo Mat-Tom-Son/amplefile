@@ -430,6 +430,12 @@ impl FileManager {
                             .position(|entry| this.selected.contains(&entry.path));
                         this.anchor = this.cursor;
                         this.restore_tab(window, cx);
+                        if this.chat.return_to_history
+                            && this.chat.tab == chat::PanelTab::Info
+                            && this.folder.is_some()
+                        {
+                            this.show_history(cx);
+                        }
                         if let Some(item) = this.reveal_on_load.take()
                             && let Some(index) = this.entries.iter().position(|e| e.path == item)
                         {

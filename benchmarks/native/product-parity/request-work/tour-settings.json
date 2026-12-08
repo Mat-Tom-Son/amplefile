@@ -1,0 +1,16 @@
+{
+  "finding": "FE-PANEL-137",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "settings": {
+      "visible": [
+        "change the Worker Model"
+      ],
+      "sha256": "c54756ec4c02b96f4561b0b2e68ffe8a90bd3f409d5b2fca19b545272cf32e5e"
+    }
+  },
+  "settingsShortcutAbsent": true
+}

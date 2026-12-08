@@ -447,7 +447,7 @@ impl FileManager {
             div()
                 .absolute()
                 .inset_0()
-                .bg(gpui::rgba(0x00000070))
+                .bg(crate::appearance::theme::quick_look_backdrop())
                 .occlude()
                 .child(
                     crate::semantics::Description::new(

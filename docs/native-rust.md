@@ -92,11 +92,13 @@ window size, including the modal file dialogs and live watched-folder state.
 
 ### File window and Worker Chats
 
-Drag the sidebar or panel edge to resize it. Double-click restores its default width. A focused divider also takes Left, Right, Shift with either arrow, Home, End and Enter. The app remembers the widths on this computer.
+Drag the sidebar or panel edge to resize it. Double-click restores its default width. A focused divider also takes Left, Right, Shift with either arrow, Home, End and Enter. The app remembers the widths on this computer. The window keeps the selected Info or History view when changing Connected Folders and when restoring its tabs.
+
+Info measures a selected folder automatically. Sizes are remembered for the current session. A partial measurement explains what it could count, and a failed measurement offers **Try Again**. [Info window checks](../benchmarks/native/product-parity/request-work/README.md)
 
 The **Standard Folders** heading opens the folder picker from its **+**. Added folders are saved in the preview profile. **Remove from Sidebar** returns tabs showing that folder to Home and leaves the folder and its files in place. The **Connected Folders** heading offers **New Connected Folder…** and **Connect Folder…**. A parent Connected Folder has a caret for its nested rows. Opening a nested Connected Folder reveals its parents.
 
-Search starts in the folder shown and remembers the scope in each tab. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. **Best Matches** appears above ordinary results when Smart Search has ranked hits.
+Search starts in the folder shown and remembers the scope in each tab. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. **Best Matches** appears above ordinary results when Smart Search has ranked hits. Select a file result to see it in Info. History shows versions for a file in the current Connected Folder. Double-click or press Return to open a result.
 
 In the bottom path bar, click a segment to copy its absolute path. Double-click a folder to open it, or use its context menu to open it in a new tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) accepts folder and file paths. Tab completes a suggested path. Enter opens a folder or reveals a file.
 
@@ -104,7 +106,12 @@ Rename and New Connected Folder open in the file window with the Name field focu
 
 On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected file with the chosen application.
 
-An open Worker Chat shows its title, conversation and message box. Back returns to the Info or History view it opened from. The folder message box keeps its own draft while the Chat is open. The Chat title switches to another Chat in the same Connected Folder.
+An open Worker Chat shows its title, conversation and message box. Back returns to the Info or History view it opened from. The folder message box keeps its own draft while the Chat is open. The Chat title switches to another Chat in the same Connected Folder. Home, End, Page Up and Page Down move through the focused transcript. **Latest** returns to the newest reply after scrolling back.
+
+The transcript shows the request’s Work progress, including its checklist,
+delegated Workers and selected result files. When delegated results are ready
+for a manual follow-up, **Continue with Saved Results** starts the next turn
+of the same request. [Delegated request window journey](../benchmarks/native/product-parity/request-work/README.md)
 
 Type `@` to address other Workers. Nested Connected Folders come first, followed by containing folders and the remaining Workers. A Worker's Role purpose appears beneath its name and updates when the Role changes. Use the arrow keys to move through the choices, Return or Tab to insert one, and Escape to close the list. The originating Worker receives the named destinations and hands off the relevant parts. Shift+Return inserts a line break.
 
@@ -280,6 +287,12 @@ The separate `vendor_loopback` Engine example exercises real installed provider 
 
 The person chooses the monitor in the desktop's Wayland chooser. Stop on a controlling turn, screen lock and a sleep notification revoke the grant. A new turn needs a new share. A malformed action or an ordinary helper refusal leaves the grant active. The model uses the current image's pixel coordinates and follows successful actions with their successor image. The tool catalog only offers a Shared Screen root in Wayland sessions. [Wayland qualification](../benchmarks/native/computer-control/wayland-parity.json)
 
+Run the Wayland helper's lock, sleep, wake, and grant-revocation tests alongside the workspace checks:
+
+```sh
+cargo test --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 3
+```
+
 Application observations show a folded outline with up to 150 rendered nodes. On X11, explicit physical clicks and keypresses can activate their observed window. A coordinate action requires an image from that observation. Desktop setup status ages to Last Check Passed after five minutes.
 
 X11 pairs a native window and its accessibility root only when each is the other's unambiguous match in the same process. Ambiguous roots can still use accessibility controls. This protects screenshots and coordinate input from going to another window with the same title.
@@ -321,6 +334,10 @@ Renaming or moving a file within its Connected Folder works while a Worker turn 
 
 
 **Delete Connected Folder…** moves a managed folder and its machine-local History into Recently Deleted. Across filesystems, AmpleFile stages and verifies the whole folder before publishing it. If the original changes before publication, the transfer is refused. If the original changes after publication or release is interrupted, AmpleFile keeps and reports the remaining original material. Settings → Recently Deleted restores the folder and its History under its portable identity. Disconnecting or deleting a Connected Folder clears its machine-local appearance. [Managed folder recovery checks](../benchmarks/native/product-parity/folder-actions/README.md)
+
+A managed transfer that cannot settle stays on hold. Engine startup makes one attempt at each saved transfer. In **Settings → Recently Deleted**, choose **Try Again** after the required volumes are available. The entry stays protected from permanent deletion while the transfer is unresolved.
+
+Cross-filesystem Cut operations intentionally record their transfer state in the preview. After an interruption, the Engine uses those records to reconcile the transfer and holds an interrupted transfer when the saved identities cannot be verified.
 
 On an explicitly selected profile copy, startup can finish a pending 0.4.1 managed deletion when the claimed folder still matches its durable identity and is inside the managed base.
 In the AmpleFile Agent's **Chats** menu, **Delete Chat** moves the open Chat to Recently Deleted. Restoring puts the transcript back under its original Chat id.

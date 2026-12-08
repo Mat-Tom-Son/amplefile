@@ -213,6 +213,19 @@ impl FileManager {
         if self.special.is_some() {
             return self.recents_info();
         }
+        if let Some((path, kind)) = self.search.inspected_path() {
+            return self.entry_info(
+                &FileEntry {
+                    name: places::folder_name(path),
+                    path: path.to_owned(),
+                    kind,
+                    size_bytes: None,
+                    modified: None,
+                },
+                width,
+                cx,
+            );
+        }
         if self.selected.len() > 1 {
             return self.selection_info();
         }
@@ -456,12 +469,21 @@ impl FileManager {
                     if !current.prompt.is_empty() {
                         steps = steps
                             .child(caption("Assignment"))
-                            .child(current.prompt.clone());
+                            .child(crate::semantics::text(
+                                "native-assignment",
+                                current.prompt.clone(),
+                                div().child(current.prompt.clone()),
+                            ));
                     }
                     for step in &current.steps {
-                        steps = steps
-                            .child(caption(step.title.clone()))
-                            .child(step.text.clone());
+                        steps =
+                            steps
+                                .child(caption(step.title.clone()))
+                                .child(crate::semantics::text(
+                                    SharedString::from(format!("native-step-{}", step.id)),
+                                    format!("{}, {}", step.title, step.text),
+                                    div().child(step.text.clone()),
+                                ));
                     }
                     if current.steps.is_empty() {
                         steps = steps.child(caption("No steps recorded yet."));
@@ -477,9 +499,7 @@ impl FileManager {
                     .child(steps)
                     .children(self.interaction_form(window, cx));
             } else {
-                view = view
-                    .child(self.transcript(window, cx))
-                    .children(self.question_cards(cx));
+                view = view.child(self.transcript(window, cx));
             }
             return view.child(div().px(px(12.)).py(px(8.)).child(caption(if depth {
                 "Follow up in the original Chat."
@@ -506,10 +526,6 @@ impl FileManager {
                 view = view
                     .children(self.child_links(cx))
                     .child(frame.page.apply(self.transcript(window, cx)));
-                view = view.children(self.work_progress(cx));
-                if let Some(cards) = self.question_cards(cx) {
-                    view = view.child(cards);
-                }
             }
             PanelTab::History => {
                 view = view.child(frame.page.apply(self.history_contents(cx)));

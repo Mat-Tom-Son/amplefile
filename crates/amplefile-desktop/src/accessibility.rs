@@ -32,7 +32,6 @@ enum Target {
     SetUpPanelAi,
     ChatBack,
     AgentChats,
-    AgentResultFile(String, String),
     RetryAgent,
     RemoveChatReference(String),
     AgentChat(String),
@@ -50,9 +49,7 @@ enum Target {
     MoreHistory,
     RetryHistory,
     RelatedFile(PathBuf),
-    MeasureFolder(PathBuf),
     RemoveInfoReference(String),
-    QuestionOption(String, String),
     OpenPicture(String),
     FolderPicture(String, bool),
     FolderSetup(bool),
@@ -60,8 +57,6 @@ enum Target {
     AutomationList(PathBuf),
     FolderAutomation(PathBuf, String),
     SmartSearch,
-    QuestionInput(String),
-    AnswerQuestion(String),
     ModelMenu,
     ModelFilter,
     Model(amplefile_engine::Harness, String, Option<String>),
@@ -97,8 +92,6 @@ impl accesskit::DeactivationHandler for Events {
 
 struct WindowAccessibility {
     adapter: Option<Adapter>,
-    bounds: HashMap<NodeId, accesskit::Rect>,
-    needs_layout: bool,
     listening: bool,
     target: Option<WeakEntity<FileManager>>,
     settings: Option<WeakEntity<crate::settings::Settings>>,
@@ -173,8 +166,6 @@ impl Accessibility {
         let (adapter, recv) = platform(window);
         let shared = Rc::new(RefCell::new(WindowAccessibility {
             adapter,
-            bounds: Default::default(),
-            needs_layout: false,
             listening: false,
             target: None,
             settings: None,
@@ -216,7 +207,6 @@ impl Accessibility {
                     state.actions.clear();
                     state.components.clear();
                     state.pending = None;
-                    state.bounds.clear();
                     state.legacy_inputs.clear();
                     continue;
                 }
@@ -271,52 +261,6 @@ impl Accessibility {
             px((row.y1 / scale) as f32),
         ))
     }
-    pub fn question_input_bounds(
-        &self,
-        question: &str,
-        cx: &Context<FileManager>,
-    ) -> Option<gpui::AnyElement> {
-        self.control_bounds(|| Target::QuestionInput(question.to_owned()), cx)
-    }
-    fn control_bounds(
-        &self,
-        target: impl FnOnce() -> Target,
-        cx: &Context<FileManager>,
-    ) -> Option<gpui::AnyElement> {
-        if !self.0.borrow().listening {
-            return None;
-        }
-        let key = id(target());
-        let shared = Rc::downgrade(&self.0);
-        let view = cx.entity_id();
-        Some(
-            gpui::canvas(
-                move |b, w, _| {
-                    let Some(shared) = shared.upgrade() else {
-                        return;
-                    };
-                    let mut state = shared.borrow_mut();
-                    let scale = w.scale_factor() as f64;
-                    let x = f32::from(b.origin.x) as f64 * scale;
-                    let y = f32::from(b.origin.y) as f64 * scale;
-                    let rect = accesskit::Rect::new(
-                        x,
-                        y,
-                        x + f32::from(b.size.width) as f64 * scale,
-                        y + f32::from(b.size.height) as f64 * scale,
-                    );
-                    if state.bounds.insert(key, rect) != Some(rect) && !state.needs_layout {
-                        state.needs_layout = true;
-                        w.on_next_frame(move |_, app| app.notify(view));
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .inset_0()
-            .into_any_element(),
-        )
-    }
     pub fn update(&self, view: &FileManager, w: &Window, cx: &Context<FileManager>) {
         let mut shared = self.0.borrow_mut();
         shared.target = Some(cx.weak_entity());
@@ -331,7 +275,6 @@ impl Accessibility {
             history: crate::dialog::current_history(w, cx).is_some(),
         };
         if !shared.legacy_dirty
-            && !shared.needs_layout
             && shared.pending.is_some()
             && !state.history
             && shared.legacy.as_ref() == Some(&state)
@@ -348,16 +291,12 @@ impl Accessibility {
         shared.revision = shared.revision.wrapping_add(1);
         let WindowAccessibility {
             actions,
-            bounds,
-            needs_layout,
             pending,
             legacy_inputs,
             ..
         } = &mut *shared;
-        *needs_layout = false;
         legacy_inputs.clear();
-        let tree = build(view, w, cx, actions, bounds, legacy_inputs);
-        bounds.retain(|id, _| actions.contains_key(id));
+        let tree = build(view, w, cx, actions, legacy_inputs);
         *pending = Some(tree);
     }
 }
@@ -484,7 +423,6 @@ pub(super) fn publish(adapter: &mut Adapter, w: &Window, update: impl FnOnce() -
 struct Contents<'a> {
     rows: Vec<(NodeId, Node)>,
     actions: &'a mut HashMap<NodeId, Target>,
-    bounds: &'a HashMap<NodeId, accesskit::Rect>,
     focus: NodeId,
     inputs: &'a mut Vec<LegacyInput>,
 }
@@ -505,9 +443,6 @@ impl Contents<'_> {
         let key = id(&target);
         let mut node = Node::new(role);
         node.set_label(label.into());
-        if let Some(rect) = self.bounds.get(&key) {
-            node.set_bounds(*rect);
-        }
         for &a in actions {
             node.add_action(a)
         }
@@ -591,14 +526,12 @@ fn build(
     w: &Window,
     cx: &App,
     actions: &mut HashMap<NodeId, Target>,
-    bounds: &HashMap<NodeId, accesskit::Rect>,
     inputs: &mut Vec<LegacyInput>,
 ) -> TreeUpdate {
     actions.clear();
     let mut t = Contents {
         rows: vec![],
         actions,
-        bounds,
         focus: ROOT,
         inputs,
     };
@@ -839,24 +772,6 @@ fn build(
             );
             t.text(&mut root, "open-child-title", child.title.clone());
             t.text(&mut root, "open-child-status", v.child_meta(child));
-            if let Some((task, id)) = &child.native {
-                if let Some(n) = v
-                    .chat
-                    .turns
-                    .iter()
-                    .find(|t| t.request.id == *task)
-                    .and_then(|t| t.native_children.iter().find(|n| &n.id == id))
-                {
-                    t.text(&mut root, "native-assignment", n.prompt.clone());
-                    for step in &n.steps {
-                        t.text(
-                            &mut root,
-                            ("native-step", &step.id),
-                            format!("{}: {}", step.title, step.text),
-                        );
-                    }
-                }
-            }
         } else if !v.agent && v.chat.tab == chat::PanelTab::Chat {
             t.button(&mut root, v.back_label(), Target::ChatBack);
             if let Some(chat) = v.chat.chats.iter().find(|c| c.id == v.chat.id) {
@@ -974,6 +889,11 @@ fn build(
                         "inspector",
                         "Recents. Files changed in the last 30 days",
                     );
+                } else if let Some((path, _)) = v.search.inspected_path() {
+                    t.text(&mut root, "inspector", places::folder_name(path));
+                    for (key, value) in &v.item_info.rows {
+                        t.text(&mut root, ("item-info", key), format!("{key}, {value}"));
+                    }
                 } else if v.selected.len() > 1 {
                     t.text(
                         &mut root,
@@ -1005,32 +925,6 @@ fn build(
                     t.text(&mut root, "inspector", label);
                     for (k, value) in &v.item_info.rows {
                         t.text(&mut root, ("item-info", k), format!("{k}, {value}"));
-                    }
-                    if entry.is_none_or(|e| e.kind == amplefile_core::EntryKind::Folder) {
-                        let path = entry.map_or(&v.path, |e| &e.path);
-                        match v.measurement(path) {
-                            Some(item_info::Measurement::Ready(size)) => t.text(
-                                &mut root,
-                                "folder-size",
-                                format!(
-                                    "{}, {}",
-                                    places::bytes(size.bytes),
-                                    places::item_count(size.items as usize)
-                                ),
-                            ),
-                            Some(item_info::Measurement::Calculating) => {
-                                t.text(&mut root, "folder-size", "Calculating…")
-                            }
-                            other => t.button(
-                                &mut root,
-                                if other.is_some() {
-                                    "Try Again"
-                                } else {
-                                    "Calculate Size"
-                                },
-                                Target::MeasureFolder(path.clone()),
-                            ),
-                        }
                     }
                 }
                 if !v.item_info.related.is_empty() {
@@ -1112,28 +1006,6 @@ fn build(
                     }
                 }
                 if v.selected_child().is_none_or(|c| c.native.is_none()) {
-                    for question in &v.chat.questions.rows {
-                        let id = &question.question_id;
-                        t.text(&mut root, ("person-question", id), question.text.clone());
-                        for option in &question.options {
-                            t.button(
-                                &mut root,
-                                option.clone(),
-                                Target::QuestionOption(id.clone(), option.clone()),
-                            );
-                        }
-                        if let Some(input) = v.chat.questions.inputs.get(id) {
-                            t.input(
-                                &mut root,
-                                &format!("Your answer to {}", question.text),
-                                Target::QuestionInput(id.clone()),
-                                input,
-                                w,
-                                cx,
-                            );
-                            t.button(&mut root, "Send Answer", Target::AnswerQuestion(id.clone()));
-                        }
-                    }
                     let mut image_ids = std::collections::HashSet::new();
                     use crate::transcript::Line;
                     for line in v.chat.transcript.visible_lines() {
@@ -1164,34 +1036,6 @@ fn build(
                         }
                     }
                 }
-            }
-        }
-        if v.agent
-            && let Some(work) = &v.chat.questions.work
-        {
-            for (index, label) in crate::chat_work::agent_placement_labels(work)
-                .into_iter()
-                .enumerate()
-            {
-                t.text(&mut root, ("agent-placement", index), label);
-            }
-            if !work.children.is_empty() {
-                t.text(&mut root, "agent-delegated-work", "Delegated Work");
-                for (index, child) in work.children.iter().enumerate() {
-                    t.text(
-                        &mut root,
-                        ("agent-work-child", index),
-                        format!("{} · {}", child.title, child.label),
-                    );
-                }
-            }
-            for file in &work.files {
-                let title = places::folder_name(Path::new(&file.path));
-                t.button(
-                    &mut root,
-                    title,
-                    Target::AgentResultFile(file.connected_folder_id.clone(), file.path.clone()),
-                );
             }
         }
         if (v.agent || v.folder.is_some()) && v.chat.child.is_none() {
@@ -1418,22 +1262,6 @@ fn act(
         Target::SmartSearch => v.open_smart_search(cx),
         Target::ChatBack => v.chat_back(w, cx),
         Target::AgentChats => v.toggle_agent_chats(w, cx),
-        Target::AgentResultFile(folder, path) => {
-            if let Some(file) = v
-                .chat
-                .questions
-                .work
-                .as_ref()
-                .and_then(|work| {
-                    work.files
-                        .iter()
-                        .find(|file| file.connected_folder_id == folder && file.path == path)
-                })
-                .cloned()
-            {
-                v.open_work_file(file, cx);
-            }
-        }
         Target::RetryAgent => v.load_agent(w, cx),
         Target::RemoveChatReference(path) => v.remove_chat_reference(&path, cx),
         Target::ResumeAgentDraft => v.new_agent_chat(w, cx),
@@ -1485,12 +1313,6 @@ fn act(
                 v.remove_info_reference(&path, cx);
             }
         }
-        Target::MeasureFolder(path) => {
-            let current = v.selected.first().unwrap_or(&v.path);
-            if v.chat.tab == chat::PanelTab::Info && v.selected.len() <= 1 && current == &path {
-                v.measure(path, cx);
-            }
-        }
         Target::MoreHistory => v.toggle_history(cx),
         Target::FolderPicture(id, reveal) => v.folder_picture(id, reveal, w, cx),
         Target::SuggestedRequest(path, label) => {
@@ -1521,25 +1343,6 @@ fn act(
         }
         Target::FolderSetup(send) => v.answer_setup(send, w, cx),
         Target::OpenPicture(id) => v.open_chat_picture(id, cx),
-        Target::QuestionOption(id, answer) => v.answer_person_question(&id, answer, cx),
-        Target::AnswerQuestion(id) => {
-            if let Some(input) = v.chat.questions.inputs.get(&id) {
-                v.answer_person_question(&id, input.read(cx).value().to_string(), cx);
-            }
-        }
-        Target::QuestionInput(id) => {
-            if let Some(input) = v.chat.questions.inputs.get(&id) {
-                input.update(cx, |s, cx| {
-                    if let (Action::SetValue, Some(ActionData::Value(value))) =
-                        (req.action, req.data)
-                    {
-                        s.set_value(String::from(value), w, cx);
-                    }
-                    s.focus(w, cx);
-                });
-                cx.notify();
-            }
-        }
         Target::ModelMenu => v.show_models(false, w, cx),
         Target::ShowContext => {
             v.chat.models.context_open = !v.chat.models.context_open;

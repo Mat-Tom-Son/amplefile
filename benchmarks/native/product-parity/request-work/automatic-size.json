@@ -1,0 +1,18 @@
+{
+  "finding": "FE-PANEL-099",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "automatic-size": {
+      "visible": [
+        "Size",
+        "2.0 KB",
+        "Contains",
+        "1 item"
+      ],
+      "sha256": "7d0def800e154da497035536965d991e4b855d594948895ed0b321a10266cb38"
+    }
+  }
+}

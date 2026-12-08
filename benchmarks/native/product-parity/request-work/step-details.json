@@ -1,0 +1,35 @@
+{
+  "finding": "FE-PANEL-062",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "folded-steps": {
+      "visible": [
+        "Read a file, ran a command"
+      ],
+      "sha256": "22c2c8a701b6d5a2257ddf515145a3597b386d9358973b5079d3fe2a4ad24f47"
+    },
+    "expanded-steps": {
+      "visible": [
+        "Read ideas.md"
+      ],
+      "sha256": "1cc96a595d9233abc5a028fab6dbae916c67350259098189dde3d7c6762efed6"
+    },
+    "recorded-command": {
+      "visible": [
+        "Recorded Command",
+        "Read the Workshop notes"
+      ],
+      "sha256": "008f06afcb7c82109b6ce7e55ca670afbb3530d559c36ed59c22947695e70de4"
+    },
+    "captured-edit": {
+      "visible": [
+        "Captured when this edit completed",
+        "Workshop draft"
+      ],
+      "sha256": "742adeeb58ad6ed1ef9c21484be220b79c1e3d9145bc5c369c8461b148c7bfae"
+    }
+  }
+}

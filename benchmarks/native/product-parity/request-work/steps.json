@@ -1,0 +1,21 @@
+{
+  "finding": "FE-PANEL-061",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "folded-steps": {
+      "visible": [
+        "Read a file, ran a command"
+      ],
+      "sha256": "cf2dc31a5f9f5dbf5191561f7cef3e69e9b7447ef1e4eb61e7a90303597e9b09"
+    },
+    "expanded-steps": {
+      "visible": [
+        "Read ideas.md"
+      ],
+      "sha256": "41633add886e761ffcd64339992998ac8193cad2709518db9784961c63489665"
+    }
+  }
+}

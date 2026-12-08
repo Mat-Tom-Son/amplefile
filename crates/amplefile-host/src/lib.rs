@@ -60,7 +60,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -68,6 +68,37 @@ use std::{
 };
 use uuid::Uuid;
 use wire::{Command, Request, Response};
+
+pub fn normalize_cli_request_id(value: &str) -> Result<Uuid, &'static str> {
+    let value = value.trim().to_ascii_lowercase();
+    value
+        .parse::<Uuid>()
+        .ok()
+        .filter(|id| {
+            id.hyphenated().to_string() == value
+                && matches!(value.as_bytes()[14], b'1'..=b'8')
+                && matches!(value.as_bytes()[19], b'8' | b'9' | b'a' | b'b')
+        })
+        .ok_or("--request-id must be a UUID.")
+}
+
+pub fn normalize_receipt_target(value: &str) -> Result<String, &'static str> {
+    let value = value.trim();
+    if let Ok(id) = normalize_cli_request_id(value) {
+        return Ok(id.to_string());
+    }
+    if value.len() <= 256
+        && !value.chars().any(char::is_control)
+        && let Some((prefix @ ("settings" | "work-ui"), suffix)) = value.split_once(':')
+        && !suffix.is_empty()
+    {
+        return Ok(match normalize_cli_request_id(suffix) {
+            Ok(id) => format!("{prefix}:{id}"),
+            Err(_) => value.to_owned(),
+        });
+    }
+    Err("Provide a UUID or a Settings or Work UI receipt id of up to 256 bytes.")
+}
 
 fn spawn_engine(mut command: Process, binary: &Path) -> io::Result<()> {
     let mut child = command.spawn().map_err(|error| {
@@ -82,35 +113,96 @@ fn spawn_engine(mut command: Process, binary: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn start_desktop_engine(mut command: Process, binary: PathBuf, root: PathBuf) -> io::Result<()> {
-    // One interactive profile is owned by a desktop process. Only the
-    // startup thread probes the shell. Callers use the normal host readiness
-    // deadline, and listing ordinary folders never needs the Engine.
-    static STARTING: AtomicBool = AtomicBool::new(false);
-    if STARTING.swap(true, Ordering::AcqRel) {
-        return Ok(());
-    }
-    struct Starting;
-    impl Drop for Starting {
-        fn drop(&mut self) {
-            STARTING.store(false, Ordering::Release);
-        }
-    }
-    let starting = Starting;
-    thread::Builder::new()
-        .name("AmpleFile Engine startup".into())
-        .spawn(move || {
-            let _starting = starting;
-            if HostClient::connect(&root).is_err() {
-                login_environment::apply(&mut command);
-                if let Err(error) = spawn_engine(command, &binary)
-                    .and_then(|()| HostClient::wait_for_engine(&root).map(|_| ()))
-                {
-                    eprintln!("Could not start the AmpleFile Engine: {error}");
-                }
+type EngineStartResult = Result<HostClient, (io::ErrorKind, String)>;
+
+#[derive(Default)]
+struct EngineStart {
+    result: Mutex<Option<EngineStartResult>>,
+    finished: Condvar,
+}
+
+impl EngineStart {
+    fn wait(&self, root: &Path) -> io::Result<HostClient> {
+        let failure = {
+            let result = self
+                .result
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let completed = self
+                .finished
+                .wait_while(result, |result| result.is_none())
+                .unwrap_or_else(|error| error.into_inner());
+            match completed.as_ref() {
+                Some(Ok(client)) => return Ok(client.clone()),
+                Some(Err((kind, message))) => io::Error::new(*kind, message.clone()),
+                None => io::Error::other("AmpleFile Engine startup did not report a result."),
             }
-        })?;
-    Ok(())
+        };
+        // The Engine may have become ready as the shared attempt timed out.
+        HostClient::connect(root).or(Err(failure))
+    }
+}
+
+struct EngineStartGuard<'a> {
+    starting: &'a Mutex<Option<Arc<EngineStart>>>,
+    start: &'a EngineStart,
+    result: Option<EngineStartResult>,
+}
+
+impl Drop for EngineStartGuard<'_> {
+    fn drop(&mut self) {
+        let result = self.result.take().unwrap_or_else(|| {
+            Err((
+                io::ErrorKind::Other,
+                "AmpleFile Engine startup was interrupted.".into(),
+            ))
+        });
+        *self
+            .start
+            .result
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(result);
+        *self
+            .starting
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = None;
+        self.start.finished.notify_all();
+    }
+}
+
+fn start_desktop_engine(
+    mut command: Process,
+    binary: &Path,
+    root: &Path,
+) -> io::Result<HostClient> {
+    // One desktop process owns one interactive profile. Concurrent calls
+    // keep the same attempt alive until each has received its result.
+    static STARTING: Mutex<Option<Arc<EngineStart>>> = Mutex::new(None);
+    let mut current = STARTING.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(start) = current.as_ref().cloned() {
+        drop(current);
+        return start.wait(root);
+    }
+    let start = Arc::new(EngineStart::default());
+    let mut guard = EngineStartGuard {
+        starting: &STARTING,
+        start: &start,
+        result: None,
+    };
+    *current = Some(start.clone());
+    drop(current);
+    let result = HostClient::connect(root).or_else(|_| {
+        login_environment::apply(&mut command);
+        spawn_engine(command, binary)?;
+        HostClient::wait_for_engine(root)
+    });
+    guard.result = Some(
+        result
+            .as_ref()
+            .cloned()
+            .map_err(|error| (error.kind(), error.to_string())),
+    );
+    result
 }
 
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
@@ -238,9 +330,6 @@ impl HostClient {
     }
     /// Called by a desktop session; command-line writes only use connect.
     pub fn launch(root: &Path) -> io::Result<Self> {
-        if let Ok(client) = Self::connect(root) {
-            return Ok(client);
-        }
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -249,22 +338,24 @@ impl HostClient {
         let profile = root.canonicalize()?;
         let mut command = Process::new(&binary);
         let interactive = desktop_lifetime::owns(&profile);
+        if !interactive && let Ok(client) = Self::connect(&profile) {
+            return Ok(client);
+        }
         command
             .arg(if interactive {
                 "--desktop-state-root"
             } else {
                 "--state-root"
             })
-            .arg(profile)
+            .arg(&profile)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(0);
         if interactive {
-            start_desktop_engine(command, binary, root.to_owned())?;
-        } else {
-            spawn_engine(command, &binary)?;
+            return start_desktop_engine(command, &binary, &profile);
         }
+        spawn_engine(command, &binary)?;
         Self::wait_for_engine(root)
     }
     fn wait_for_engine(root: &Path) -> io::Result<Self> {
@@ -897,6 +988,8 @@ impl Server {
                 Ok(serde_json::json!({"id":folder.id,"name":folder.name,"connectedFolderRoot":folder.root}))
             }),
             Command::Receipt{id,target}=>self.perform(id,"receipts.show",Surface::Cli,||{
+                let target = normalize_receipt_target(&target)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
                 Ok(self.ledger.lock().map_err(|_|io::Error::other("Receipt journal unavailable"))?.lookup(&target))
             }),
             Command::Shutdown=>{
@@ -1207,6 +1300,70 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
 #[cfg(test)]
 mod transport_tests {
     use super::*;
+
+    #[test]
+    fn startup_panic_releases_waiters_and_clears_the_attempt() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let start = Arc::new(EngineStart::default());
+        let starting = Mutex::new(Some(start.clone()));
+        let panic = std::panic::catch_unwind(|| {
+            let _guard = EngineStartGuard {
+                starting: &starting,
+                start: &start,
+                result: None,
+            };
+            panic!("interrupted Engine startup fixture");
+        });
+        assert!(panic.is_err());
+        assert!(starting.lock().unwrap().is_none());
+        assert!(start.result.lock().unwrap().is_some());
+        let error = start
+            .wait(root.path())
+            .err()
+            .expect("the Engine never started");
+        assert_eq!(
+            error.to_string(),
+            "AmpleFile Engine startup was interrupted."
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn startup_waiter_connects_to_an_engine_that_became_ready_after_failure() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let state = state_directory(root.path())?;
+        private_directory(&state)?;
+        let (endpoint, listener) = Endpoint::listen(&state)?;
+        endpoint.publish(&state)?;
+        publish_token(&state, "session")?;
+        let start = EngineStart {
+            result: Mutex::new(Some(Err((io::ErrorKind::TimedOut, "not ready".into())))),
+            ..EngineStart::default()
+        };
+        let profile = root.path().to_owned();
+        let waiter = thread::spawn(move || start.wait(&profile));
+        listener.set_nonblocking(true)?;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let (mut stream, _) = loop {
+            match listener.accept() {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                result => break result?,
+            }
+        };
+        stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+        let request: Request = wire::read(&mut stream)?;
+        assert!(matches!(request.command, Command::Ping));
+        wire::write(&mut stream, &Response::from_result(Ok(())))?;
+        waiter.join().expect("the startup waiter panicked")?;
+        assert_eq!(
+            listener.accept().err().unwrap().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        endpoint.remove(&state);
+        Ok(())
+    }
 
     #[test]
     fn non_act_timeout_reports_the_id_sent_to_the_engine() -> io::Result<()> {

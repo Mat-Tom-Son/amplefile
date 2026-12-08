@@ -318,7 +318,8 @@ mod tests {
             "iconName": "coffee", "bannerPreset": "ember", "css": "discard me",
             "bannerFraming": {"x": 42, "y": 38.5, "zoom": 1.25},
         });
-        let value = proposal(&folder, &input, u32::from_str_radix("faabba", 16).unwrap()).unwrap();
+        let fallback = u32::from_str_radix("faabba", 16).unwrap();
+        let value = proposal(&folder, &input, fallback).unwrap();
         assert_eq!(
             export_name(&folder.name),
             "field-notes-appearance.connected-folder.json"
@@ -327,5 +328,17 @@ mod tests {
             value,
             include_bytes!("../tests/fixtures/linux-0.4.1-appearance-export.json")
         );
+        for (input, expected) in [
+            (
+                json!({"iconName": "coffee"}),
+                &include_bytes!("../tests/fixtures/linux-0.4.1-appearance-export-icon.json")[..],
+            ),
+            (
+                json!({"bannerPreset": "ember"}),
+                &include_bytes!("../tests/fixtures/linux-0.4.1-appearance-export-banner.json")[..],
+            ),
+        ] {
+            assert_eq!(proposal(&folder, &input, fallback).unwrap(), expected);
+        }
     }
 }

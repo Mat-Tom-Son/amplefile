@@ -1790,5 +1790,97 @@
     "merge": "a604dd1c",
     "status": "blocked",
     "note": "Browser pane: declared scope cut"
+  },
+  "FE-PANEL-073": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-057": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-040": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-047": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-053": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-054": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-059": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-061": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-062": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-068": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-083": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-074": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-076": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-095": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-099": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-100": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-101": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-102": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-104": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-119": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-133": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "FE-PANEL-137": {
+    "merge": "9585a53c",
+    "note": "Panel and Worker Chat parity, second pass"
+  },
+  "BE-DOM-062": {
+    "merge": "4a5030b5",
+    "note": "Intentional cross-filesystem Cut journal documented"
   }
 }

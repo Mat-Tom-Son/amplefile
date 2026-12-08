@@ -278,6 +278,17 @@ impl FileSearch {
     pub(super) fn can_resume(&self) -> bool {
         self.stopped && !self.pages.pending.is_empty()
     }
+
+    pub(super) fn inspected_path(&self) -> Option<(&Path, amplefile_core::EntryKind)> {
+        if !self.open {
+            return None;
+        }
+        match self.chosen.as_ref()? {
+            HitTarget::File(path) => Some((path, amplefile_core::EntryKind::File)),
+            HitTarget::Folder(path) => Some((path, amplefile_core::EntryKind::Folder)),
+            HitTarget::Chat { .. } => None,
+        }
+    }
 }
 impl FileManager {
     pub(super) fn search_results(&self, cx: &Context<Self>) -> Div {
@@ -393,6 +404,7 @@ impl FileManager {
                                     HitTarget::Chat { .. } => None,
                                 };
                                 let view = cx.weak_entity();
+                                let generation = this.search.generation;
                                 let active = this.search.chosen.as_ref() == Some(&target);
                                 let row = row()
                                     .id(("hit", i))
@@ -400,7 +412,7 @@ impl FileManager {
                                     .gap(px(9.))
                                     .px(px(12.))
                                     .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
-                                    .when(this.search.chosen.as_ref() == Some(&target), |d| {
+                                    .when(active, |d| {
                                         d.bg(gpui::rgb(crate::appearance::selection_color(true)))
                                             .text_color(gpui::rgb(
                                                 crate::appearance::selection_text(),
@@ -423,7 +435,10 @@ impl FileManager {
                                 let row = Description::new(
                                     (
                                         "search-hit",
-                                        crate::accessibility::id((&target, &hit.title, i)).0,
+                                        crate::accessibility::id((
+                                            generation, &target, &hit.title, i,
+                                        ))
+                                        .0,
                                     ),
                                     Role::ListBoxOption,
                                     hit.title.clone(),
@@ -434,8 +449,16 @@ impl FileManager {
                                 })
                                 .press(
                                     row,
-                                    cx.listener(move |this, _, w, cx| {
-                                        this.open_search_result(target.clone(), w, cx);
+                                    cx.listener(move |this, event: &gpui::ClickEvent, w, cx| {
+                                        if this.search.generation != generation || !this.search.open
+                                        {
+                                            return;
+                                        }
+                                        if event.click_count() > 1 || chat {
+                                            this.open_search_result(target.clone(), w, cx);
+                                        } else {
+                                            this.select_search_result(target.clone(), cx);
+                                        }
                                     }),
                                 );
                                 match menu_target {
@@ -522,13 +545,29 @@ impl FileManager {
             .and_then(|current| hits.clone().position(|hit| &hit.target == current))
             .map_or(0, |i| i + 1);
         if let Some(next) = hits.nth(index) {
-            self.search.chosen = Some(next.target.clone());
+            self.select_search_result(next.target.clone(), cx);
             self.search.scroll.scroll_to_item(
                 index + self.search.ranked_header_rows(),
                 gpui::ScrollStrategy::Bottom,
             );
             cx.notify();
         }
+    }
+
+    fn select_search_result(&mut self, target: HitTarget, cx: &mut Context<Self>) {
+        if self.search.chosen.as_ref() == Some(&target) {
+            return;
+        }
+        self.search.chosen = Some(target);
+        self.refresh_search_inspector(cx);
+    }
+
+    fn refresh_search_inspector(&mut self, cx: &mut Context<Self>) {
+        self.refresh_item_info(cx);
+        if self.chat.tab == crate::chat::PanelTab::History {
+            self.show_history(cx);
+        }
+        cx.notify();
     }
 
     pub(super) fn open_search_result(
@@ -553,7 +592,11 @@ impl FileManager {
             return;
         }
         if self.search.open {
+            let was_inspecting = self.search.chosen.is_some();
             self.search.close(w, cx);
+            if was_inspecting {
+                self.refresh_search_inspector(cx);
+            }
             if self.is_trash() {
                 self.trash.filter("");
             }
@@ -583,12 +626,15 @@ impl FileManager {
         }
         let query = self.search.input.read(cx).value().trim().to_owned();
         if !resume {
+            let was_inspecting = self.search.chosen.take().is_some();
             self.search.generation += 1;
             self.search.hits.clear();
             self.search.ranked.clear();
             self.search.pages = Default::default();
-            self.search.chosen = None;
             self.search.scroll = Default::default();
+            if was_inspecting {
+                self.refresh_search_inspector(cx);
+            }
         }
         self.search.stopped = false;
         self.search.running = !query.is_empty();

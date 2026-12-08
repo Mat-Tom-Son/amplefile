@@ -61,6 +61,7 @@ impl Prepare {
             original_stamp,
             copy_stamp,
             incoming: self.incoming,
+            release_started: Cell::new(false),
         };
         fs::fsync(&self.stage.dir)?;
         if let Err(error) = step(Step::CopyPrepared) {
@@ -93,12 +94,17 @@ fn collect_records(state: &Path, lease: &OwnedFd) -> io::Result<()> {
         .ok()
         .flatten()
         .and_then(|change| change.cross.map(|copy| copy.stage_name));
+    let deferred = deferred(lease)?
+        .into_iter()
+        .filter_map(|(_, change)| change.cross.map(|copy| copy.stage_name))
+        .collect::<std::collections::HashSet<_>>();
     for item in fs::Dir::read_from(&records)? {
         let item = item?;
         let Ok(name) = item.file_name().to_str() else {
             continue;
         };
         if active.as_deref() == Some(name)
+            || deferred.contains(name)
             || !name
                 .strip_prefix(".amplefile-copy-")
                 .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())

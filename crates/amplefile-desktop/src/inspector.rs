@@ -317,15 +317,24 @@ impl FileManager {
     pub(super) fn size_value(&self, path: &Path, cx: &Context<Self>) -> gpui::AnyElement {
         let measurement = self.measurement(path);
         let tip = match measurement {
-            Some(Measurement::Calculating) => return caption("Calculating…").into_any_element(),
+            Some(Measurement::Calculating) => {
+                return semantics::text(
+                    "folder-size",
+                    "Size, Calculating…",
+                    caption("Calculating…"),
+                )
+                .into_any_element();
+            }
             Some(Measurement::Ready(size)) => {
-                let value = caption(format!(
+                let text = format!(
                     "{}{}",
                     if size.complete { "" } else { "At least " },
                     bytes(size.bytes)
-                ));
+                );
+                let value = caption(text.clone());
                 if size.complete {
-                    return value.into_any_element();
+                    return semantics::text("folder-size", format!("Size, {text}"), value)
+                        .into_any_element();
                 }
                 let reason = match size.stopped_by {
                     Some("time-limit") => "The time limit was reached.",
@@ -333,9 +342,13 @@ impl FileManager {
                     _ if size.other_volumes > 0 => "Folders on other disks were skipped.",
                     _ => "Some items couldn’t be read.",
                 };
-                return value
-                    .id("partial-size")
-                    .tooltip(move |w, cx| Tooltip::new(reason).build(w, cx))
+                return Description::new("folder-size", Role::Label, format!("Size, {text}"))
+                    .properties(|node| node.set_description(reason))
+                    .wrap(
+                        value
+                            .id("partial-size")
+                            .tooltip(move |w, cx| Tooltip::new(reason).build(w, cx)),
+                    )
                     .into_any_element();
             }
             Some(Measurement::Failed(message)) => Some(message.clone()),
@@ -349,18 +362,26 @@ impl FileManager {
         let path = path.to_owned();
         row()
             .gap(px(5.))
-            .children(tip.is_some().then(|| caption("Couldn’t measure")))
+            .children(tip.is_some().then(|| {
+                semantics::text(
+                    "folder-size",
+                    "Couldn’t measure",
+                    caption("Couldn’t measure"),
+                )
+            }))
             .child(
-                div()
-                    .id("measure-folder")
-                    .control_feedback()
-                    .rounded(px(4.))
-                    .text_color(rgb(BLUE))
-                    .child(label)
-                    .when_some(tip, |v, msg| {
-                        v.tooltip(move |w, cx| Tooltip::new(msg.clone()).build(w, cx))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.measure(path.clone(), cx))),
+                Description::new("measure-folder", Role::Button, label).press(
+                    div()
+                        .id("measure-folder")
+                        .control_feedback()
+                        .rounded(px(4.))
+                        .text_color(rgb(BLUE))
+                        .child(label)
+                        .when_some(tip, |v, msg| {
+                            v.tooltip(move |w, cx| Tooltip::new(msg.clone()).build(w, cx))
+                        }),
+                    cx.listener(move |this, _, _, cx| this.measure(path.clone(), cx)),
+                ),
             )
             .into_any_element()
     }

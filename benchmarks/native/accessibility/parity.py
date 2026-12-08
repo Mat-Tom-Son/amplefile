@@ -396,6 +396,7 @@ def file_window(exe, folder, scratch):
             eventually("Create Folder enabled", lambda: create.getState().contains(at.STATE_SENSITIVE))
             activate(create)
             eventually("new folder exists", lambda: (folder / "Via AT-SPI").is_dir())
+            (folder / "Via AT-SPI" / "Measurement fixture.bin").write_bytes(bytes(3072))
 
             activate(named("Search", "button"))
             search = named(f"Search {folder.name}", "entry")
@@ -405,7 +406,12 @@ def file_window(exe, folder, scratch):
             hit = named("Parity note.txt", "list item", results, description="Parity note.txt")
             assert hit.description
             assert search.queryEditableText().setTextContents("Via AT-SPI")
-            activate(named("Via AT-SPI", "list item", results))
+            result = named("Via AT-SPI", "list item", results)
+            activate(result)
+            eventually("search hit is selected", lambda: selected(result))
+            named("Size, 3.0 KB", "label")
+            assert search.queryComponent().grabFocus()
+            key("Return")
             named("Via AT-SPI — AmpleFile", "frame")
             print("Window menu, title-bar buttons, tabs, New Folder, and Search passed")
 
