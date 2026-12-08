@@ -983,7 +983,10 @@ fn main() {
             agent::toggle(agent_state.clone(), None, cx)
         });
         let new_path = home.clone();
-        cx.on_action(move |_: &NewWindow, cx| window_book::new(new_path.clone(), cx));
+        cx.on_action(move |_: &NewWindow, cx| {
+            let path = window_book::front_folder_path(cx).unwrap_or_else(|| new_path.clone());
+            window_book::new(path, cx);
+        });
         let quit_state = state.clone();
         cx.on_action(move |_: &Quit, cx| {
             window_book::before_quit(cx);

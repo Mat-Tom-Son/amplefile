@@ -405,6 +405,14 @@ pub fn front_folder(cx: &App) -> Option<ConnectedFolder> {
         .front_folder(cx)
 }
 
+pub(super) fn front_folder_path(cx: &App) -> Option<PathBuf> {
+    let book = cx.try_global::<Book>()?;
+    let tabs = book.active.get(&book.saved.front)?.tabs.upgrade()?;
+    let view = tabs.read(cx).front_view()?;
+    let view = view.read(cx);
+    view.special.is_none().then(|| view.path.clone())
+}
+
 pub(super) fn front_window(cx: &App) -> Option<AnyWindowHandle> {
     let book = cx.try_global::<Book>()?;
     book.active.get(&book.saved.front).map(|entry| entry.handle)
