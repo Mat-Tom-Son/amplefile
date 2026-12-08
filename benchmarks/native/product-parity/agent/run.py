@@ -620,7 +620,17 @@ def main():
             agent_pid = retry_process.pid
             window = until(agent_window, "the Agent launched with its Engine absent")
             x11.focus(window)
-            accessible("Try Again")
+            try:
+                accessible("Try Again")
+            except AssertionError:
+                capture(window, "unavailable-failure")
+                print("Reopened Agent accessibility tree:", flush=True)
+                for node in accessibility_nodes():
+                    try:
+                        print(node.get_process_id(), node.get_role_name(), node.get_name(), flush=True)
+                    except GLib.Error:
+                        continue
+                raise
             time.sleep(.4)
             capture(window, "unavailable")
             os.link(desktop.with_name("amplefile-engine"), retry_dir / "amplefile-engine")
