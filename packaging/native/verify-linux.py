@@ -54,6 +54,9 @@ def unpack_rpm(artifact, root):
     name, homepage, packager = capture("rpm", "-qp", "--qf", "%{NAME}\n%{URL}\n%{PACKAGER}", artifact).splitlines()
     ensure(name == NAME and homepage == "https://amplefile.com" and packager == "Mat-Tom-Son",
            "The RPM identifies a different application.")
+    license_terms = set(capture("rpm", "-qp", "--qf", "%{LICENSE}", artifact).split(" AND "))
+    requires(license_terms, {"Artistic-2.0", "MIT", "Apache-2.0", "ISC", "Unicode-3.0"},
+             "RPM license terms")
     requires(
         names(capture("rpm", "-qp", "--requires", artifact).splitlines()),
         COMMON_REQUIRES | {"vulkan-loader", "libsecret"}, "RPM dependencies",

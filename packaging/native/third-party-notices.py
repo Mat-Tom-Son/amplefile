@@ -2,12 +2,16 @@
 """Collect the distributed notices of the locked Linux preview dependencies."""
 
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = "x86_64-unknown-linux-gnu"
+MIT_PERMISSION = (ROOT / "LICENSE").read_text().split("Permission is hereby granted", 1)[1]
+# Upstream MIT notices for packages published without a root license or authors.
+MIT_COPYRIGHTS = json.loads(Path(__file__).with_name("mit-copyrights.json").read_bytes())
 
 
 def packages(manifest):
@@ -29,6 +33,21 @@ def notices(package):
     return sorted(files)
 
 
+def missing_mit_notice(package):
+    if "MIT" not in re.findall(r"[A-Za-z0-9.-]+", package["license"] or ""):
+        return None
+    version = f'{package["name"]}@{package["version"]}'
+    pinned = MIT_COPYRIGHTS.get(version)
+    if pinned:
+        copyright = pinned["copyright"]
+    else:
+        authors = [author.split(" <", 1)[0] for author in package["authors"]]
+        if not authors:
+            raise SystemExit(f"Missing MIT copyright attribution for {version}")
+        copyright = "Copyright (c) " + ", ".join(authors)
+    return f"{copyright}\n\nPermission is hereby granted{MIT_PERMISSION}"
+
+
 def main():
     man = ("Cargo.toml", "native/linux-wayland/Cargo.toml")
     all_packages = {p["id"]: p for m in man for p in packages(ROOT / m)}
@@ -41,8 +60,14 @@ def main():
         print(f'License: {package["license"] or package["license_file"]}')
         if not (package["license"] or package["license_file"]):
             raise SystemExit(f'Unknown license for {package["id"]}')
-        for path in notices(package):
-            print(f"\n{path.name}\n")
+        files = notices(package)
+        if not files and (notice := missing_mit_notice(package)):
+            print(f"\nMIT License\n\n{notice}")
+        # llama-cpp-sys distributes the upstream C/C++ library as well as Rust bindings.
+        if package["name"] == "llama-cpp-sys-2":
+            files.append(Path(package["manifest_path"]).parent / "llama.cpp/LICENSE")
+        for path in files:
+            print(f"\n{path.relative_to(Path(package['manifest_path']).parent)}\n")
             print(path.read_text(errors="replace"))
 
 
