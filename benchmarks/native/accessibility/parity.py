@@ -14,12 +14,14 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 import pyatspi as at
 from gi.repository import Gio, GLib
 
 ROOT = Path(__file__).resolve().parents[3]
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
+PICKER_REQUEST = PORTAL_PATH + "/request/parity/choose"
 PICKER_BUS = "org.freedesktop.impl.portal.desktop.amplefile_native"
 PICKER_INTERFACE = "org.freedesktop.impl.portal.FileChooser"
 observed_frame = False
@@ -1073,8 +1075,9 @@ def portal_appearance(bus):
     return mode
 
 
-def portal_frontend():
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+def portal_frontend(bus=None):
+    if bus is None:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     request = bus.call_sync(
         "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
         "RequestName", GLib.Variant("(su)", ("org.freedesktop.portal.Desktop", 4)),
@@ -1084,8 +1087,8 @@ def portal_frontend():
     return bus
 
 
-def ask_portal(options, title="Choose a File", method="OpenFile", parent=""):
-    bus = portal_frontend()
+def ask_portal(options, title="Choose a File", method="OpenFile", parent="", bus=None):
+    bus = portal_frontend(bus)
     result = []
 
     def finished(bus, pending, _):
@@ -1097,7 +1100,7 @@ def ask_portal(options, title="Choose a File", method="OpenFile", parent=""):
     bus.call(
         PICKER_BUS, PORTAL_PATH, PICKER_INTERFACE, method,
         GLib.Variant("(osssa{sv})", (
-            PORTAL_PATH + "/request/parity/choose", "org.example.ATWalk", parent, title, options,
+            PICKER_REQUEST, "org.example.ATWalk", parent, title, options,
         )), None, Gio.DBusCallFlags.NONE, 20000, None, finished, None,
     )
 
@@ -1121,6 +1124,75 @@ def chooser_backend(exe, scratch):
             "ListNames", None, None, Gio.DBusCallFlags.NONE, 2000, None,
         ).unpack()[0])
         yield backend
+
+
+def chooser_activation(exe, folder, scratch):
+    # A separate service directory limits auto-activation to this sandbox.
+    services = scratch / "portal-services"
+    services.mkdir()
+    command = exe.replace("\\", "\\\\").replace('"', '\\"')
+    (services / f"{PICKER_BUS}.service").write_text(
+        f'[D-BUS Service]\nName={PICKER_BUS}\nExec="{command}" --file-picker-portal\n'
+    )
+    config = scratch / "portal-bus.conf"
+    config.write_text(f"""<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:abstract=amplefile-picker-test-{os.getpid()}</listen>
+  <servicedir>{escape(str(services))}</servicedir>
+  <policy context="default">
+    <allow send_destination="*"/>
+    <allow receive_sender="*"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+""")
+    with process("dbus-daemon", f"--config-file={config}", "--nofork", "--print-address=1",
+                 stdout=subprocess.PIPE, text=True) as daemon:
+        bus = Gio.DBusConnection.new_for_address_sync(
+            daemon.stdout.readline().strip(),
+            Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+            None, None,
+        )
+        try:
+            def owner():
+                return bus.call_sync(
+                    "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                    "GetNameOwner", GLib.Variant("(s)", (PICKER_BUS,)), None,
+                    Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
+                ).unpack()[0]
+
+            def idle():
+                return not bus.call_sync(
+                    "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                    "NameHasOwner", GLib.Variant("(s)", (PICKER_BUS,)), None,
+                    Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
+                ).unpack()[0]
+
+            options = {"current_folder": GLib.Variant("ay", os.fsencode(folder) + b"\0")}
+            processes = []
+            for title in ("First Activated Chooser", "Second Activated Chooser"):
+                assert idle()
+                reply = ask_portal(options, title, bus=bus)
+                name = eventually("D-Bus activated the chooser", owner)
+                pid = bus.call_sync(
+                    "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                    "GetConnectionUnixProcessID", GLib.Variant("(s)", (name,)), None,
+                    Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
+                ).unpack()[0]
+                processes.append(pid)
+                focus_window(title)
+                bus.call_sync(
+                    name, PICKER_REQUEST, "org.freedesktop.impl.portal.Request", "Close",
+                    None, None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None,
+                )
+                assert eventually("activated chooser cancelled", reply)[0][0] == 1
+                eventually("idle chooser exited and released its bus name", lambda:
+                           idle() and not Path(f"/proc/{pid}").exists(), timeout=8)
+            assert processes[0] != processes[1], processes
+        finally:
+            bus.close_sync(None)
 
 
 def chooser(exe, folder, scratch):
@@ -1355,7 +1427,8 @@ def chooser(exe, folder, scratch):
         assert not any(empty.iterdir())
         assert backend.wait(timeout=8) == 0
 
-    print("Portal chooser first-map identity, sidebar, filters, choices, Save Escape, Replace confirmation, and idle exit passed")
+    chooser_activation(exe, folder, scratch)
+    print("Portal chooser first-map identity, both X11 modal settings, sidebar, filters, choices, Save Escape, Replace confirmation, and D-Bus reactivation passed")
 
 
 def chooser_keys(exe, folder, scratch):
