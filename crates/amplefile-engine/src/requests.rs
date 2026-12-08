@@ -1651,6 +1651,8 @@ fn reconcile_released_request(
 }
 
 fn compact_journal(path: &Path, records: &BTreeMap<String, Value>) -> io::Result<u64> {
+    // Only readable, validated records enter the maps. Compaction drops
+    // unparseable lines from the active generation.
     let directory = path
         .parent()
         .ok_or_else(|| invalid("Missing request journal directory."))?;
@@ -1740,6 +1742,7 @@ mod journal_tests {
             ),
         )?;
         let mut graph = Graph::open(&store, None)?;
+        fs::write(base.join("requests.jsonl"), b"unparseable request line\n")?;
         let large_content = "a".repeat(350_000);
         for revision in 0..25 {
             graph.commit(Changes {
@@ -1757,6 +1760,7 @@ mod journal_tests {
         for name in ["requests.jsonl", "questions.jsonl"] {
             assert!(fs::metadata(base.join(name))?.len() < 1_000_000);
         }
+        assert!(!fs::read_to_string(base.join("requests.jsonl"))?.contains("unparseable request line"));
         drop(graph);
         let reopened = Graph::open(&store, None)?;
         assert_eq!(reopened.records.len(), 2);

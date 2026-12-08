@@ -40,6 +40,9 @@ and reports the turns it stopped or whether the work had already ended.
   Folder turn with no parent creates its own root. Records live under the state
   root (`requests/`), survive restart, are reconciled against the turn journal,
   and are never replayed. `agent status` reads its projection from this store.
+  The Rust preview compacts the active request and question journals past
+  8 MiB. Compaction keeps the latest readable record for each identity and
+  drops lines that failed to parse.
   Turn acceptance, conflict rules, History checkpoints, and kernel task records
   stay where they are, and Connected Folder transcripts carry none of it.
 - **Connected Folder turns get their own context.** Every Connected Folder
