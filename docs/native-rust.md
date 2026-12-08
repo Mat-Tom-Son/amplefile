@@ -438,6 +438,11 @@ and the transfer result names the recovery entry. The preview leaves an
 original in place when cross-volume verification cannot preserve ownership,
 extended attributes, flags or hard-link identity.
 
+The preview reserves `.amplefile-copy-<UUID>` for private transfer staging.
+File listings and search omit these names even with Show Hidden Files, so
+incomplete transfers and recovery stages cannot be selected as ordinary
+content. Other hidden names with that prefix follow the ordinary visibility rule.
+
 Cross-filesystem Cut operations intentionally record their transfer state in the preview. After an interruption, the Engine uses those records to reconcile the transfer and holds an interrupted transfer when the saved identities cannot be verified.
 
 On an explicitly selected profile copy, startup can finish a pending 0.4.1 managed deletion when the claimed folder still matches its durable identity and is inside the managed base.

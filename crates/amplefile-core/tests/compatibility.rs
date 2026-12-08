@@ -77,12 +77,16 @@ fn hidden_metadata_aliases_and_links_are_never_exposed() -> io::Result<()> {
         ".DS_Store",
         "~$Word.docx",
         ".~lock.table#",
+        ".amplefile-copy-2bf3866c-79c6-4f38-bfe4-aa56840fa891",
     ] {
         mkdir(&root, name);
     }
     for hidden in [true, false] {
         assert!(list_folder(&root, hidden)?.is_empty());
     }
+    let ordinary = ".amplefile-copy-not-a-uuid";
+    fs::write(root.join(ordinary), b"ordinary hidden file")?;
+    assert_eq!(list_folder(&root, true)?[0].name, ordinary);
     symlink(root.join(".PI"), root.join("link"))?;
     assert!(list_folder(&root.join("link"), true).is_err());
     let state = tmp.path().join("state");
