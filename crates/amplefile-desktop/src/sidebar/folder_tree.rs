@@ -45,7 +45,7 @@ pub(crate) struct FolderRow {
 }
 
 impl FolderTree {
-    pub(super) fn parent_indices(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn parent_indices(&self) -> impl Iterator<Item = usize> + '_ {
         self.rows
             .iter()
             .enumerate()
