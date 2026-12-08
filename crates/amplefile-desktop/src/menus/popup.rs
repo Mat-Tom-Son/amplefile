@@ -369,8 +369,9 @@ impl Focusable for PopupMenu {
 impl Render for PopupMenu {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let node = self.node_id();
-        let outer =
-            Description::new("popup-menu", Role::Menu, self.label.clone()).identified_by(node);
+        let outer = Description::new("popup-menu", Role::Menu, self.label.clone())
+            .identified_by(node)
+            .focused_with(self.focus.clone());
         let outer = if let Some((parent, _)) = &self.parent {
             if let Some(parent) = parent.upgrade() {
                 outer.with_parent(parent.read(cx).node_id())
@@ -489,6 +490,15 @@ impl Render for PopupMenu {
                     .track_focus(focus)
                     .focus(|row| row.bg(rgb(Color::ButtonHover)))
                     .hover(|row| row.bg(rgb(Color::ButtonHover)))
+                    .on_hover(cx.listener(move |menu, hovered, _, cx| {
+                        if *hovered {
+                            let branch = submenu.then_some(i);
+                            if menu.open != branch {
+                                menu.open = branch;
+                                cx.notify();
+                            }
+                        }
+                    }))
                     .on_click(move |event, w, cx| click(event, w, cx));
             }
             if let Row::Submenu(_, _, bounds) = entry {
