@@ -67,6 +67,7 @@ pub use requests::{ChatWork, WorkFile, WorkerChatActivity};
 mod store;
 mod tool_catalog;
 mod tool_server;
+mod turn_context;
 mod turn_journal;
 mod usage;
 use requests::Admission;
@@ -520,13 +521,14 @@ impl Engine {
             ),
             _ => ("system", None),
         };
-        let addressed_connected_folder_ids = if let Some(scope) = &connected_folder_id {
-            addressed_workers::resolve(&self.inner.store.base, scope, addressed)?
+        let addressed_connected_folder_ids = if addressed.is_empty() {
+            Vec::new()
+        } else {
+            let registry = amplefile_core::Registry::load(&self.inner.store.base)?;
+            addressed_workers::resolve(&registry, connected_folder_id.as_deref(), addressed)
                 .into_iter()
                 .map(|worker| worker.connected_folder_id)
                 .collect()
-        } else {
-            vec![]
         };
         let mut record = TurnRecord {
             addressed_connected_folder_ids,
@@ -591,7 +593,13 @@ impl Engine {
         match self.spawn_work("amplefile-turn".into(), move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let history = engine.inner.store.capture_before(&accepted);
-                let outcome = process::run(&engine, &accepted, &binary, &cancelled);
+                let outcome = process::run(
+                    &engine,
+                    &accepted,
+                    &binary,
+                    &cancelled,
+                    history.as_ref().map(|(_, checkpoint)| checkpoint.as_str()),
+                );
                 if let Some((folder, before)) = history {
                     match amplefile_core::finish_turn_checkpoint(
                         &engine.inner.store.base,

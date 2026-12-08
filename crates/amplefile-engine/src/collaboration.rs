@@ -376,11 +376,7 @@ impl Engine {
         let original_id = r["owner"]["connectedFolderId"].as_str();
         let request = TurnRequest {
             id: receipt,
-            prompt: format!(
-                "{}\n\nAnswer: {}",
-                q["text"].as_str().unwrap_or("Question"),
-                text
-            ),
+            prompt: text.to_owned(),
             ..original.request
         };
         self.start_with_identity(

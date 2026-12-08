@@ -33,6 +33,7 @@ fn peer(mode: &str) {
     let mut held_turn = String::new();
     let mut experimental = false;
     let mut claude_mode = String::from("default");
+    let mut standing = String::new();
     loop {
         let mut line = String::new();
         if io::stdin().read_line(&mut line).unwrap() == 0 {
@@ -252,10 +253,12 @@ fn peer(mode: &str) {
                 json!({"data":[{"id":"fast","displayName":"Fast","isDefault":true},{"id":"deep","displayName":"Deep","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}],"defaultReasoningEffort":"low"}]}),
             ),
             Some("thread/start" | "thread/fork") => {
+                standing = params["developerInstructions"].as_str().unwrap_or_default().into();
                 session = Uuid::new_v4().to_string();
                 response(id, json!({"thread":{"id":session},"model":"fixture"}));
             }
             Some("thread/resume") => {
+                standing = params["developerInstructions"].as_str().unwrap_or_default().into();
                 session = params["threadId"].as_str().unwrap().into();
                 response(id, json!({"thread":{"id":session},"model":"fixture"}));
             }
@@ -290,6 +293,52 @@ fn peer(mode: &str) {
                 let turn = Uuid::new_v4().to_string();
                 let input = params["input"][0]["text"].as_str().unwrap();
                 let prompt = input.rsplit("\n\n").next().unwrap();
+                if matches!(prompt, "inspect Worker context" | "inspect Agent context" | "inspect delegated context" | "metric continuation") {
+                    assert!(input.starts_with("Host environment at the start of this turn (host-owned): local time "), "{input}");
+                    let expected: Value = serde_json::from_slice(&fs::read("context-fixture.json").unwrap()).unwrap();
+                    assert!(standing.contains("## Observing the result of your work"));
+                    assert!(!standing.contains("browser_read"));
+                    assert!(!standing.contains("`amplefile "));
+                    if prompt == "inspect Agent context" {
+                        assert!(standing.starts_with("You are the AmpleFile Agent in AmpleFile"));
+                        for section in ["See", "Receipts, not gates", "Act", "Long commands", "Automations", "Delegate and follow up", "Attached material", "Report", "Inventory", "Place and organize material"] {
+                            assert!(standing.contains(&format!("## {section}")), "{section}");
+                        }
+                        assert!(standing.contains("Settings → Computer Control"));
+                        assert!(input.contains("Current AmpleFile profile snapshot"));
+                        assert!(input.contains(expected["unrelated"].as_str().unwrap()));
+                        assert!(input.contains("rolePurpose"));
+                        assert!(input.contains("parentConnectedFolderId"));
+                    } else {
+                        assert!(standing.starts_with("You are this Connected Folder's Worker in AmpleFile"));
+                        for snippet in ["## Working with AmpleFile", "### This turn", "### Report, ask, answer, hand off", "### Long commands", "### Stay inside this Connected Folder", "### Work in this Connected Folder", "### Finish", "new task subfolder named with this turn's task id", "--append", "Route by Role", "Keep your own Role true", "set-up-connected-folder.md"] {
+                            assert!(standing.contains(snippet), "{snippet}");
+                        }
+                        let checkpoint = input.split_once("History capture before this turn (host-owned):\n").unwrap().1.lines().next().unwrap();
+                        let checkpoint: Value = serde_json::from_str(checkpoint).unwrap();
+                        let summaries = amplefile_core::list_checkpoints(
+                            Path::new(expected["state"].as_str().unwrap()),
+                            &env::current_dir().unwrap(),
+                        ).unwrap();
+                        assert!(summaries.iter().any(|row| checkpoint["checkpointId"] == row.checkpoint_id));
+                        assert!(!input.contains(expected["unrelated"].as_str().unwrap()));
+                        if prompt == "inspect Worker context" {
+                            assert!(input.contains(expected["nested"].as_str().unwrap()));
+                            assert!(input.contains("Nested control fixture"));
+                            assert!(input.contains("The person addressed these Workers with @"));
+                        }
+                        if prompt == "inspect delegated context" {
+                            assert!(input.contains("Another request delegated this work. Refer to it as parent-"));
+                            assert!(input.contains("Your assignment is the message in this turn."));
+                            assert!(input.contains("report back with chat report"));
+                            assert!(input.contains("chat ask --to parent"));
+                            assert!(!input.contains(expected["parent"].as_str().unwrap()));
+                        }
+                        if prompt == "metric continuation" {
+                            assert!(input.contains(&format!("This turn continues question {}", expected["question"].as_str().unwrap())));
+                        }
+                    }
+                }
                 if prompt == "carry history" {
                     assert!(input.contains("Earlier messages from this Chat"));
                     assert!(input.contains(r#""role":"assistant""#));
@@ -886,10 +935,12 @@ fn main() {
         Some("acp" | "--acp") => peer("acp"),
         Some("native-child-protocols") => child_protocol_suite(),
         Some("product-tools") => product_tools(),
+        Some("turn-context") => turn_context_suite(),
         Some("runtime-permissions") => runtime_permissions(),
         Some("runtime-permissions-private") => runtime_permissions_private(),
         _ => {
             runtime_permissions();
+            turn_context_suite();
             product_tools();
             child_protocol_suite();
             suite();
@@ -909,6 +960,61 @@ fn main() {
             automation_suite();
         }
     }
+}
+
+fn turn_context_suite() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = temp.path().join("state");
+    let work = temp.path().join("parent");
+    let nested_path = work.join("nested");
+    let unrelated_path = temp.path().join("unrelated");
+    fs::create_dir_all(&nested_path).unwrap();
+    fs::create_dir(&unrelated_path).unwrap();
+    let owner = amplefile_core::Registry::connect(&state, &work).unwrap();
+    let nested = amplefile_core::Registry::connect(&state, &nested_path).unwrap();
+    let unrelated = amplefile_core::Registry::connect(&state, &unrelated_path).unwrap();
+    amplefile_core::change_role(&nested, Some(amplefile_core::RoleFields {
+        purpose: Some("Nested control fixture".into()),
+        ..Default::default()
+    })).unwrap();
+    let engine = Engine::open_with_programs(&state, HashMap::from([(Harness::Codex, env::current_exe().unwrap())])).unwrap();
+    let worker = request(&work, Harness::Codex, "inspect Worker context");
+    let worker_id = worker.id;
+    let fixture = json!({"state":state,"nested":nested.id,"unrelated":unrelated.id,"parent":worker_id});
+    let write = |cwd: &Path, data: &Value| fs::write(cwd.join("context-fixture.json"), data.to_string()).unwrap();
+    write(&work, &fixture);
+    write(&nested_path, &fixture);
+    fs::create_dir(state.join("management")).unwrap();
+    write(&state.join("management"), &fixture);
+    engine.start_worker_message(worker, &owner.id, "main-window", None, &[], &[nested.id.clone()]).unwrap();
+    let finish = |id| {
+        let done = wait(&engine, id, |r| r.status.is_terminal());
+        assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
+    };
+    finish(worker_id);
+    let agent = engine.start_agent(request(&work, Harness::Codex, "inspect Agent context"), "popover", None).unwrap();
+    finish(agent.request.id);
+    let parent = engine.start_worker(request(&work, Harness::Codex, "wait"), &owner.id).unwrap();
+    let child = request(&nested_path, Harness::Codex, "inspect delegated context");
+    let mut fixture = fixture;
+    fixture["parent"] = json!(parent.request.id);
+    write(&nested_path, &fixture);
+    let id = child.id;
+    engine.start_worker_from(child, &nested.id, "system", Some(parent.request.id)).unwrap();
+    finish(id);
+    engine.stop(parent.request.id).unwrap();
+    wait(&engine, parent.request.id, |r| r.status.is_terminal());
+
+    let question_turn = engine.start_worker(request(&work, Harness::Codex, "wait"), &owner.id).unwrap();
+    let asked = engine.ask(Uuid::new_v4(), Some(&owner.id), question_turn.request.id, "Which units?", &[], "person").unwrap();
+    let question = asked["questionId"].as_str().unwrap();
+    fixture["question"] = json!(question);
+    write(&work, &fixture);
+    let answer = engine.answer(Uuid::new_v4(), Some(&owner.id), question, "metric continuation").unwrap();
+    finish(answer.request.id);
+    assert!(!amplefile_core::read_chat(&work, &answer.request.chat_id).unwrap()
+        .iter().any(|m| m.content.contains("Host environment at the start")));
+    println!("PASS Worker and Agent guides, host-owned context, scoped Role routing, delegation and durable answer context on the provider wire.");
 }
 
 fn runtime_permissions() {
