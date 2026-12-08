@@ -353,6 +353,11 @@ pub fn front_folder(cx: &App) -> Option<ConnectedFolder> {
         .front_folder(cx)
 }
 
+pub(super) fn front_window(cx: &App) -> Option<AnyWindowHandle> {
+    let book = cx.try_global::<Book>()?;
+    book.active.get(&book.saved.front).map(|entry| entry.handle)
+}
+
 
 pub(super) fn replay_tour(cx:&mut App) {
     if cx.try_global::<Book>().is_none(){return;}

@@ -48,7 +48,7 @@ fn close() -> Button {
                 .text_color(rgb(0xaaaab2)),
         )
         .tooltip("Close Settings")
-        .on_click(|_, w, _| w.remove_window())
+        .on_click(|_, w, cx| crate::dialog::close(w, cx))
 }
 impl Settings {
     pub(super) fn select_page(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
@@ -281,7 +281,7 @@ impl Settings {
         page
     }
     pub(super) fn take_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        w.remove_window();
+        crate::dialog::close(w, cx);
         cx.defer(crate::window_book::replay_tour);
     }
     pub(super) fn about(&self, cx: &Context<Self>) -> Div {

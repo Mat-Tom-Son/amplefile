@@ -33,6 +33,8 @@ pub struct FileDialog {
     input: Option<Entity<InputState>>,
     confirm: Option<(SharedString, ButtonVariant, AcceptFn)>,
     on_close: Option<Box<dyn FnOnce(&mut App)>>,
+    settings: Option<Entity<crate::settings::Settings>>,
+    surface: Option<(f32, Option<f32>)>,
 }
 
 impl FileDialog {
@@ -46,11 +48,28 @@ impl FileDialog {
             input: None,
             confirm: None,
             on_close: None,
+            settings: None,
+            surface: None,
         }
     }
 
     pub fn select_input(mut self, input: Entity<InputState>) -> Self {
         self.input = Some(input);
+        self
+    }
+
+    pub fn surface(mut self, width: f32, height: f32) -> Self {
+        self.surface = Some((width, Some(height)));
+        self
+    }
+
+    pub fn custom_sheet(mut self, width: f32) -> Self {
+        self.surface = Some((width, None));
+        self
+    }
+
+    pub fn settings(mut self, view: Entity<crate::settings::Settings>) -> Self {
+        self.settings = Some(view);
         self
     }
 
@@ -97,6 +116,7 @@ impl FileDialog {
                     entrance: DialogEntrance::new(),
                     focus_cancel,
                 });
+                dialogs.update_accessibility(w, cx);
                 cx.notify();
             })
         });
@@ -129,6 +149,19 @@ pub fn active(w: &Window, cx: &App) -> bool {
     layer(w, cx).is_some_and(|layer| !layer.read(cx).stack.is_empty())
 }
 
+pub fn settings(w: &Window, cx: &App) -> Option<Entity<crate::settings::Settings>> {
+    layer(w, cx)?
+        .read(cx)
+        .stack
+        .iter()
+        .rev()
+        .find_map(|entry| entry.dialog.settings.clone())
+}
+
+pub fn can_show(w: &Window, cx: &App) -> bool {
+    layer(w, cx).is_some()
+}
+
 pub fn close(w: &mut Window, cx: &mut App) {
     if let Some(layer) = layer(w, cx) {
         layer.update(cx, |layer, cx| layer.pop(w, cx));
@@ -136,6 +169,16 @@ pub fn close(w: &mut Window, cx: &mut App) {
 }
 
 impl DialogLayer {
+    fn update_accessibility(&self, w: &Window, cx: &mut App) {
+        crate::accessibility::set_settings(
+            w,
+            self.stack
+                .last()
+                .and_then(|entry| entry.dialog.settings.as_ref().map(Entity::downgrade)),
+            cx,
+        );
+    }
+
     fn is_top(&self, scope: &FocusHandle) -> bool {
         self.stack.last().is_some_and(|entry| &entry.focus == scope)
     }
@@ -157,6 +200,7 @@ impl DialogLayer {
 
     fn pop(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(entry) = self.stack.pop() {
+            self.update_accessibility(w, cx);
             // A context menu's focus handle might already have left the tree.
             // Restore a surviving child, or the owning tab / parent dialog.
             let restore = entry
@@ -234,8 +278,8 @@ impl Render for DialogLayer {
                         }
                     }),
                 );
-            let width = (w.viewport_size().width - px(32.))
-                .min(px(480.))
+            let width = (w.viewport_size().width - px(48.))
+                .min(px(dialog.surface.map_or(480., |(width, _)| width)))
                 .max(px(1.));
             let top = w.viewport_size().height / 10. + px(30. * fraction + i as f32 * 16.);
             let mut card = v_flex()
@@ -245,15 +289,29 @@ impl Render for DialogLayer {
                 .tab_group()
                 .occlude()
                 .w(width)
-                .max_h(w.viewport_size().height - top - px(16.))
-                .min_h(px(96.))
-                .mt(top)
-                .p(px(24.))
-                .gap(px(16.))
-                .bg(cx.theme().background)
-                .border_1()
-                .border_color(cx.theme().border)
-                .rounded(cx.theme().radius_lg)
+                .when_some(dialog.surface, |card, (_, height)| {
+                    let maximum = w.viewport_size().height - px(48.);
+                    card.max_h(maximum)
+                        .when_some(height, |card, height| card.h(px(height).min(maximum)))
+                })
+                .when(dialog.surface.is_none(), |card| {
+                    card.max_h(w.viewport_size().height - top - px(16.))
+                        .min_h(px(96.))
+                        .mt(top)
+                        .p(px(24.))
+                        .gap(px(16.))
+                        .bg(cx.theme().background)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .child(
+                            div()
+                                .font_semibold()
+                                .line_height(relative(1.))
+                                .child(dialog.title.clone()),
+                        )
+                })
+                .rounded(px(12.))
+                .overflow_hidden()
                 .shadow_xl()
                 .on_action(cx.listener(|s, _: &NextControl, w, cx| {
                     s.focus_control(Window::focus_next, w, cx);
@@ -266,20 +324,18 @@ impl Render for DialogLayer {
                 .on_action(cx.listener(|s, _: &Dismiss, w, cx| {
                     s.pop(w, cx);
                     cx.stop_propagation();
-                }))
-                .child(
-                    div()
-                        .font_semibold()
-                        .line_height(relative(1.))
-                        .child(dialog.title.clone()),
-                )
-                .child(
+                }));
+            card = if dialog.surface.is_some() {
+                card.child((dialog.content)())
+            } else {
+                card.child(
                     v_flex()
                         .id(("dialog-body", i))
                         .min_h_0()
                         .overflow_y_scroll()
                         .child((dialog.content)()),
-                );
+                )
+            };
             if let Some((label, variant, accept)) = &dialog.confirm {
                 let danger = *variant == ButtonVariant::Danger;
                 let scope = focused.clone();
@@ -323,7 +379,7 @@ impl Render for DialogLayer {
                                     .on_click(move |_, w, cx| submit(w, cx)),
                             ),
                     );
-            } else {
+            } else if dialog.surface.is_none() {
                 card = card.child(
                     IconButton::new("close")
                         .absolute()
@@ -341,7 +397,8 @@ impl Render for DialogLayer {
                     .inset_0()
                     .flex()
                     .justify_center()
-                    .items_start()
+                    .when(dialog.surface.is_some(), |d| d.items_center())
+                    .when(dialog.surface.is_none(), |d| d.items_start())
                     .opacity(fraction)
                     .child(backdrop)
                     .child(card),

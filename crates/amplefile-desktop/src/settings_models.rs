@@ -234,8 +234,62 @@ impl Settings {
                     })
                     .child(name),
             );
+            let target =
+                ready && self.model_destination.is_some() && self.model_destination == model.scope;
             let controls = columns
                 .controls()
+                .id(("model-destination", i))
+                .when(target, |row| {
+                    let focus = &self.model_destination_focus;
+                    row.relative()
+                        .track_focus(focus)
+                        .rounded(px(7.))
+                        .focus(|style| style.border_1().border_color(rgb(0x55adff)))
+                        .on_key_down(cx.listener(move |s, event: &gpui::KeyDownEvent, w, cx| {
+                            if s.model_destination_focus.is_focused(w)
+                                && matches!(event.keystroke.key.as_ref(), "enter" | "space")
+                            {
+                                s.open_model_row(i, true, w, cx);
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .when(!self.model_destination_focused, |row| {
+                            let view = cx.weak_entity();
+                            let destination = self.model_destination.clone();
+                            row.child(
+                                gpui::canvas(
+                                    move |bounds, w, _| {
+                                        w.on_next_frame(move |w, cx| {
+                                            let _ = view.update(cx, |s, cx| {
+                                                if s.page != Page::Models
+                                                    || s.model_destination != destination
+                                                    || s.model_destination_focused
+                                                {
+                                                    return;
+                                                }
+                                                let scroll = &s.navigation.body;
+                                                let mut offset = scroll.offset();
+                                                let viewport = scroll.bounds();
+                                                if bounds.top() < viewport.top()
+                                                    || bounds.bottom() > viewport.bottom()
+                                                {
+                                                    offset.y +=
+                                                        viewport.center().y - bounds.center().y;
+                                                    scroll.set_offset(offset);
+                                                }
+                                                s.model_destination_focus.focus(w);
+                                                s.model_destination_focused = true;
+                                                cx.notify();
+                                            });
+                                        });
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .inset_0(),
+                            )
+                        })
+                })
                 .child(picker)
                 .when(model.overridden, |r| {
                     r.child(

@@ -1,4 +1,4 @@
-//! Settings is a separate GPUI window with its own platform accessibility tree.
+//! Settings publishes its controls through the owning file window’s accessibility adapter.
 use super::*;
 use crate::accessibility::{self as platform, Event};
 use crate::appearance::{self, Palette};
@@ -113,7 +113,7 @@ impl Control {
         }
         match self {
             Self::Retention | Self::CopyNotice(_) => (),
-            Self::Close => w.remove_window(),
+            Self::Close => crate::dialog::close(w, cx),
             Self::Page(p) => s.select_page(p, w, cx),
             Self::TakeTour => s.take_tour(w,cx),
             Self::IconCredits => {
@@ -279,40 +279,28 @@ impl Control {
         }
     }
 }
+#[derive(Default)]
 pub(super) struct SettingsTree {
-    adapter: RefCell<Option<platform::Adapter>>,
     actions: RefCell<HashMap<NodeId, Control>>,
     input_bounds: std::rc::Rc<RefCell<HashMap<gpui::EntityId, accesskit::Rect>>>,
 }
-impl SettingsTree {
-    pub(super) fn new(w: &Window, cx: &mut Context<Settings>) -> Self {
-        let (adapter, events) = platform::platform(w);
-        cx.spawn_in(w, async move |view, cx| {
-            while let Ok(event) = events.recv().await {
-                if view
-                    .update_in(cx, |s, w, cx| match event {
-                        Event::Activate => cx.notify(),
-                        Event::Deactivate => s.access.actions.borrow_mut().clear(),
-                        Event::Act(req) => {
-                            let action = s.access.actions.borrow().get(&req.target_node).cloned();
-                            if let Some(action) = action {
-                                action.apply(req, s, w, cx);
-                            }
-                        }
-                    })
-                    .is_err()
-                {
-                    break;
+
+impl Settings {
+    pub(crate) fn accessibility_event(&mut self, event: Event, w: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            Event::Activate => cx.notify(),
+            Event::Deactivate => self.access.actions.borrow_mut().clear(),
+            Event::Act(req) => {
+                let action = self.access.actions.borrow().get(&req.target_node).cloned();
+                if let Some(action) = action {
+                    action.apply(req, self, w, cx);
                 }
             }
-        })
-        .detach();
-        Self {
-            adapter: RefCell::new(adapter),
-            actions: Default::default(),
-            input_bounds: Default::default(),
         }
     }
+}
+
+impl SettingsTree {
     pub(super) fn input_bounds(
         &self,
         input: &Entity<InputState>,
@@ -343,9 +331,8 @@ impl SettingsTree {
         .into_any_element()
     }
     pub(super) fn update(&self, s: &Settings, w: &Window, cx: &App) {
-        let mut adapter = self.adapter.borrow_mut();
-        if let Some(adapter) = adapter.as_mut() {
-            platform::publish(adapter, w, || {
+        if let Some(adapter) = platform::settings_publisher(w) {
+            adapter.publish_settings(w, || {
                 let mut actions = self.actions.borrow_mut();
                 actions.clear();
                 let root = NodeId(1);

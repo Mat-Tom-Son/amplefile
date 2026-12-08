@@ -82,7 +82,7 @@ impl Page {
         }
     }
 }
-pub(super) struct Settings {
+pub(crate) struct Settings {
     access: accessibility::SettingsTree,
     setup: harness_setup::Controls,
     navigation: shell::Navigation,
@@ -102,6 +102,9 @@ pub(super) struct Settings {
     folder: Option<ConnectedFolder>,
     pub(super) page: Page,
     model_row: Option<usize>,
+    model_destination: Option<String>,
+    model_destination_focused: bool,
+    model_destination_focus: FocusHandle,
     model_rows: Vec<model_page::ModelRow>,
     filter: Entity<InputState>,
     catalog: Vec<HarnessModels>,
@@ -176,6 +179,9 @@ impl Settings {
             self.setup.refresh_on_return = false;
         }
         self.model_row = None;
+        if page != Page::Models {
+            self.model_destination = None;
+        }
         if self.page != page {
             self.navigation.body.set_offset(gpui::Point::default());
             self.search_details.clear();
@@ -313,7 +319,9 @@ impl Settings {
         });
         cx.spawn(async move |this, cx| {
             let result = work.await;
-            if model_changed && result.is_ok() { let _ = cx.update(crate::models::changed); }
+            if model_changed && result.is_ok() {
+                let _ = cx.update(crate::models::changed);
+            }
             if search_changed && result.is_ok() {
                 let _ = cx.update(crate::smart_search::changed);
             }
@@ -401,7 +409,7 @@ impl Render for Settings {
             self.reload_presets();
         }
         self.access.update(self, w, cx);
-        let width = f32::from(w.viewport_size().width);
+        let width = (f32::from(w.viewport_size().width) - 48.).min(880.);
         let narrow = width < 700.;
         self.update_navigation_layout(w, cx);
         let nav = self.navigation(narrow, cx);
@@ -448,99 +456,149 @@ impl Render for Settings {
                         s.focus.focus(w);
                         cx.notify();
                     } else {
-                        w.remove_window();
+                        crate::dialog::close(w, cx);
                     }
                     cx.stop_propagation();
                 }
             }))
-            .on_action(|_: &crate::tabs::CloseTab, w, _| w.remove_window())
+            .on_action(|_: &crate::tabs::CloseTab, w, cx| crate::dialog::close(w, cx))
             .child(nav)
             .child(content)
     }
 }
 pub fn open(state: PathBuf, folder: Option<ConnectedFolder>, page: Page, cx: &mut App) {
-    let opts = WindowOptions {
-        kind: gpui::WindowKind::Floating,
-        app_id: Some("com.amplefile.desktop.rust-development".into()),
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(880.), px(640.)),
-            cx,
-        ))),
-        ..Default::default()
-    };
-    if let Err(e) = cx.open_window(opts, move |w, cx| {
-        w.set_window_title("Settings — AmpleFile");
-        let view = cx.new(|cx| {
-            let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search Models"));
-            cx.subscribe(&input, |_, _, e, cx| {
-                if matches!(e, InputEvent::Change) {
-                    cx.notify()
-                }
-            })
-            .detach();
-            let retention_field = cx.new(|cx| InputState::new(w, cx).placeholder("1–365"));
-            cx.subscribe(&retention_field, |_, _, event, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify()
-                }
-            })
-            .detach();
-            let focus = cx.focus_handle();
-            let mut view = Settings {
-                access: accessibility::SettingsTree::new(w, cx),
-                navigation: shell::Navigation::new(cx),
-                icon_credits: false,
-                setup: harness_setup::Controls::new(w, cx),
-                limits_open: false,
-                automation_selected: None,
-                automation_folder: None,
-                automation_stopping: None,
-                automation_expanded: Default::default(),
-                show_outside_skill: false,
-                retention_field,
-                retention_loaded: None,
-                images: images::Controls::new(w, cx),
-                style: appearance_page::Controls::new(&state, w, cx),
-                focus,
-                state,
-                model_row: None,
-                model_rows: vec![],
-                folder,
-                page,
-                filter: input,
-                catalog: vec![],
-                data: Value::Null,
-                busy: false,
-                version: 0,
-                error: None,
-                read_failed: false,
-                search_details: Default::default(),
-            };
-            cx.observe_global::<crate::smart_search::SearchPreferencesChanged>(
-                |s: &mut Settings, cx| {
-                    if s.page == Page::Search && !s.busy {
-                        s.load(Page::Search, false, cx);
-                    }
-                },
-            )
-            .detach();
-            cx.observe_window_activation(w, |settings, w, cx| {
-                if w.is_window_active() {
-                    crate::appearance::refresh_saved(&settings.state, cx);
-                    crate::appearance::refresh_device(cx);
-                    if settings.page == Page::Providers {
-                        settings.setup.refresh_on_return = true;
-                        settings.refresh_returned_accounts(cx);
-                    }
-                }
-            })
-            .detach();
-            view.select_page(page, w, cx);
-            view
+    open_destination(state, folder, page, None, cx);
+}
+
+pub fn open_destination(
+    state: PathBuf,
+    folder: Option<ConnectedFolder>,
+    page: Page,
+    model_scope: Option<String>,
+    cx: &mut App,
+) {
+    let active = cx.active_window();
+    let front = crate::window_book::front_window(cx);
+    // Dispatch after the originating control finishes updating its view.
+    cx.defer(move |cx| {
+        let mut candidates = [active, front].into_iter().flatten();
+        let mut window = candidates.find(|handle| {
+            handle
+                .update(cx, |_, w, cx| crate::dialog::can_show(w, cx))
+                .unwrap_or(false)
         });
-        cx.new(|cx| Root::new(view, w, cx))
-    }) {
-        eprintln!("Could not open Settings: {e}")
+        if window.is_none() {
+            let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+            crate::window_book::new(home, cx);
+            window = crate::window_book::front_window(cx);
+        }
+        if let Some(window) = window {
+            let _ = window.update(cx, |_, w, cx| {
+                open_in(state, folder, page, model_scope, w, cx)
+            });
+        }
+    });
+}
+
+fn open_in(
+    state: PathBuf,
+    folder: Option<ConnectedFolder>,
+    page: Page,
+    model_scope: Option<String>,
+    w: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(view) = crate::dialog::settings(w, cx) {
+        view.update(cx, |s, cx| {
+            s.folder = folder;
+            s.select_page(page, w, cx);
+            s.model_destination = model_scope;
+            s.model_destination_focused = false;
+        });
+        return;
     }
+    let view = cx.new(|cx| {
+        let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search Models"));
+        cx.subscribe(&input, |_, _, e, cx| {
+            if matches!(e, InputEvent::Change) {
+                cx.notify()
+            }
+        })
+        .detach();
+        let retention_field = cx.new(|cx| InputState::new(w, cx).placeholder("1–365"));
+        cx.subscribe(&retention_field, |_, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify()
+            }
+        })
+        .detach();
+        let focus = cx.focus_handle();
+        let view = Settings {
+            access: accessibility::SettingsTree::default(),
+            navigation: shell::Navigation::new(cx),
+            icon_credits: false,
+            setup: harness_setup::Controls::new(w, cx),
+            limits_open: false,
+            automation_selected: None,
+            automation_folder: None,
+            automation_stopping: None,
+            automation_expanded: Default::default(),
+            show_outside_skill: false,
+            retention_field,
+            retention_loaded: None,
+            images: images::Controls::new(w, cx),
+            style: appearance_page::Controls::new(&state, w, cx),
+            focus,
+            state,
+            model_row: None,
+            model_destination: None,
+            model_destination_focused: false,
+            model_destination_focus: cx.focus_handle(),
+            model_rows: vec![],
+            folder,
+            page,
+            filter: input,
+            catalog: vec![],
+            data: Value::Null,
+            busy: false,
+            version: 0,
+            error: None,
+            read_failed: false,
+            search_details: Default::default(),
+        };
+        cx.observe_global::<crate::smart_search::SearchPreferencesChanged>(
+            |s: &mut Settings, cx| {
+                if s.page == Page::Search && !s.busy {
+                    s.load(Page::Search, false, cx);
+                }
+            },
+        )
+        .detach();
+        cx.observe_window_activation(w, |settings, w, cx| {
+            if w.is_window_active() {
+                crate::appearance::refresh_saved(&settings.state, cx);
+                crate::appearance::refresh_device(cx);
+                if settings.page == Page::Providers {
+                    settings.setup.refresh_on_return = true;
+                    settings.refresh_returned_accounts(cx);
+                }
+            }
+        })
+        .detach();
+        view
+    });
+    crate::dialog::FileDialog::new("Settings", {
+        let view = view.clone();
+        move || view.clone()
+    })
+    .surface(880., 640.)
+    .settings(view.clone())
+    .show(w, cx);
+    w.defer(cx, move |w, cx| {
+        view.update(cx, |s, cx| {
+            s.select_page(page, w, cx);
+            s.model_destination = model_scope;
+            s.model_destination_focused = false;
+        });
+    });
 }

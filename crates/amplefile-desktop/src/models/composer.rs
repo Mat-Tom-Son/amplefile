@@ -133,7 +133,12 @@ impl FileManager {
                 } else {
                     settings::Page::Models
                 };
-                settings::open(self.state.clone(), self.folder.clone(), page, cx);
+                let scope = if page == settings::Page::Models {
+                    self.folder.as_ref().map(|folder| folder.id.clone())
+                } else {
+                    None
+                };
+                settings::open_destination(self.state.clone(), self.folder.clone(), page, scope, cx);
                 cx.notify();
             }
         }

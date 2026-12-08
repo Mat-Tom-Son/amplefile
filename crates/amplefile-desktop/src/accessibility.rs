@@ -117,6 +117,7 @@ struct WindowAccessibility {
     needs_layout: bool,
     listening: bool,
     target: Option<WeakEntity<FileManager>>,
+    settings: Option<WeakEntity<crate::settings::Settings>>,
     actions: HashMap<NodeId, Target>,
 }
 thread_local! {
@@ -158,6 +159,7 @@ impl Accessibility {
             needs_layout: false,
             listening: false,
             target: None,
+            settings: None,
             actions: HashMap::new(),
         }));
         WINDOWS.with(|w| {
@@ -169,6 +171,13 @@ impl Accessibility {
         cx.spawn_in(window, async move |_, cx| {
             while let Ok(event) = recv.recv().await {
                 let Some(shared) = weak.upgrade() else { break };
+                let settings = shared.borrow().settings.clone();
+                if let Some(settings) = settings {
+                    let _ = settings.update_in(cx, |settings, w, cx| {
+                        settings.accessibility_event(event, w, cx)
+                    });
+                    continue;
+                }
                 if matches!(event, Event::Deactivate) {
                     let mut state = shared.borrow_mut();
                     state.listening = false;
@@ -260,6 +269,9 @@ impl Accessibility {
     pub fn update(&self, view: &FileManager, w: &Window, cx: &Context<FileManager>) {
         let mut shared = self.0.borrow_mut();
         shared.target = Some(cx.weak_entity());
+        if shared.settings.is_some() {
+            return;
+        }
         let WindowAccessibility {
             adapter,
             actions,
@@ -276,6 +288,42 @@ impl Accessibility {
             bounds.retain(|id, _| actions.contains_key(id));
             tree
         });
+    }
+}
+
+fn window_accessibility(w: &Window) -> Option<Rc<RefCell<WindowAccessibility>>> {
+    WINDOWS.with(|windows| {
+        windows.borrow().get(&w.window_handle().window_id()).and_then(Weak::upgrade)
+    })
+}
+
+pub(super) fn set_settings(
+    w: &Window,
+    settings: Option<WeakEntity<crate::settings::Settings>>,
+    cx: &mut App,
+) {
+    let Some(shared) = window_accessibility(w) else { return };
+    let mut shared = shared.borrow_mut();
+    if shared.settings == settings {
+        return;
+    }
+    shared.settings = settings;
+    if let Some(target) = shared.target.as_ref().and_then(WeakEntity::upgrade) {
+        cx.notify(target.entity_id());
+    }
+}
+
+pub(super) fn settings_publisher(w: &Window) -> Option<Accessibility> {
+    window_accessibility(w)
+        .filter(|window| window.borrow().settings.is_some())
+        .map(Accessibility)
+}
+
+impl Accessibility {
+    pub(super) fn publish_settings(&self, w: &Window, update: impl FnOnce() -> TreeUpdate) {
+        if let Some(adapter) = self.0.borrow_mut().adapter.as_mut() {
+            publish(adapter, w, update);
+        }
     }
 }
 pub(super) fn publish(adapter: &mut Adapter, w: &Window, update: impl FnOnce() -> TreeUpdate) {
@@ -1167,7 +1215,12 @@ fn act(
         Target::CompactChat => v.compact_current_chat(cx),
         Target::ComposerSettings(providers) => {
             v.chat.models.open=false;
-            settings::open(v.state.clone(),v.folder.clone(),if providers.is_some() { settings::Page::Providers } else { settings::Page::Models },cx);
+            let (page, scope) = if providers.is_some() {
+                (settings::Page::Providers, None)
+            } else {
+                (settings::Page::Models, v.folder.as_ref().map(|folder| folder.id.clone()))
+            };
+            settings::open_destination(v.state.clone(), v.folder.clone(), page, scope, cx);
             cx.notify();
         }
         Target::ModelDefault => v.choose_model(None, cx),
