@@ -13,11 +13,15 @@ use gpui_component::{
 };
 use std::rc::Rc;
 
-actions!(file_dialog, [Dismiss, Accept, NextControl, PreviousControl]);
+actions!(
+    file_dialog,
+    [Dismiss, Back, Accept, NextControl, PreviousControl]
+);
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", Dismiss, Some("FileDialog")),
+        KeyBinding::new("alt-left", Back, Some("FileDialog")),
         KeyBinding::new("enter", Accept, Some("FileDialog")),
         KeyBinding::new("enter", Dismiss, Some("DialogCancel")),
         KeyBinding::new("tab", NextControl, Some("FileDialog")),
@@ -35,6 +39,7 @@ pub struct FileDialog {
     confirm: Option<(SharedString, ButtonVariant, AcceptFn)>,
     on_close: Option<Box<dyn FnOnce(&mut App)>>,
     on_dismiss: Option<DismissFn>,
+    on_back: Option<DismissFn>,
     width: f32,
 }
 
@@ -50,6 +55,7 @@ impl FileDialog {
             confirm: None,
             on_close: None,
             on_dismiss: None,
+            on_back: None,
             width: 480.,
         }
     }
@@ -61,6 +67,11 @@ impl FileDialog {
 
     pub fn on_dismiss(mut self, dismiss: impl Fn(&mut Window, &mut App) -> bool + 'static) -> Self {
         self.on_dismiss = Some(Box::new(dismiss));
+        self
+    }
+
+    pub fn on_back(mut self, back: impl Fn(&mut Window, &mut App) -> bool + 'static) -> Self {
+        self.on_back = Some(Box::new(back));
         self
     }
 
@@ -197,6 +208,22 @@ impl DialogLayer {
             self.pop(w, cx);
         }
     }
+
+    fn back(&self, w: &mut Window, cx: &mut App) -> bool {
+        let Some(entry) = self.stack.last() else {
+            return false;
+        };
+        if entry
+            .dialog
+            .on_back
+            .as_ref()
+            .is_some_and(|back| back(w, cx))
+        {
+            entry.focus.focus(w);
+            return true;
+        }
+        false
+    }
 }
 
 impl Render for DialogLayer {
@@ -272,7 +299,13 @@ impl Render for DialogLayer {
                     cx.stop_propagation();
                 }))
                 .on_action(cx.listener(|s, _: &Dismiss, w, cx| {
-                    s.dismiss(w, cx);
+                    if !s.back(w, cx) {
+                        s.dismiss(w, cx);
+                    }
+                    cx.stop_propagation();
+                }))
+                .on_action(cx.listener(|s, _: &Back, w, cx| {
+                    s.back(w, cx);
                     cx.stop_propagation();
                 }))
                 .child(

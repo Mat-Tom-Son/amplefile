@@ -72,8 +72,10 @@ impl FileManager {
             view
         });
         let content = dialog.clone();
+        let back = dialog.clone();
         FileDialog::new("Version History", move || content.clone())
             .width(680.)
+            .on_back(move |_, cx| back.update(cx, |view, cx| view.back_to_versions(cx)))
             .on_dismiss(move |_, cx| !dialog.read(cx).busy)
             .show(w, cx);
     }
@@ -169,11 +171,14 @@ impl VersionHistory {
         .detach();
     }
 
-    fn back_to_versions(&mut self, cx: &mut Context<Self>) {
+    fn back_to_versions(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.comparison_version.take().is_none() {
+            return false;
+        }
         self.comparison_ticket += 1;
-        self.comparison_version = None;
         self.comparison_result = None;
         cx.notify();
+        true
     }
 
     fn comparison_view(&self, version: &FileVersion, cx: &Context<Self>) -> Div {
@@ -191,7 +196,9 @@ impl VersionHistory {
             .child(
                 Button::new("back-to-versions")
                     .label("Back to Versions")
-                    .on_click(cx.listener(|view, _, _, cx| view.back_to_versions(cx))),
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.back_to_versions(cx);
+                    })),
             )
             .child(
                 div()
