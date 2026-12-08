@@ -116,7 +116,9 @@ AI Providers asks for the key again and keeps the old ciphertext in
 `.unreadable-…` files. Keys entered or removed in the preview apply to its
 own service. If another Settings window replaces or removes an image-provider
 key, the older editor offers Reload. The Engine checks the saved credential's
-revision before applying either a save or a removal. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+revision before applying either a save or a removal. The complete Linux Engine tests run this
+qualification on a private D-Bus session with Xvfb, GNOME Keyring,
+`secret-tool`, and OpenSSL. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
 
 The Linux Settings comparison records the preview and release at the same
 window size, including the modal file dialogs and live watched-folder state.
