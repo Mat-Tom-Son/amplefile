@@ -436,17 +436,25 @@ def drives(exe, folder, scratch):
     volume = mount / "AT-SPI Drive"
     volume.mkdir(parents=True)
     (volume / "Disposable drive file.txt").touch()
+    worker = volume / "Drive Worker"
+    worker.mkdir()
     state = scratch / "drive-mounted"
     fixture = ROOT / "benchmarks/native/accessibility/drive-commands.py"
+    commands = scratch / "commands"
+    commands.mkdir()
+    peer = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
+    (commands / "pi").symlink_to(peer)
     command = [
         "bwrap", "--unshare-user", "--die-with-parent", "--ro-bind", "/", "/",
         "--dev-bind", "/dev", "/dev", "--bind", str(scratch), str(scratch),
-        "--ro-bind", str(mount), "/mnt", "--setenv", "AMPLEFILE_TEST_DRIVE", str(state),
+        "--bind", str(mount), "/mnt", "--setenv", "AMPLEFILE_TEST_DRIVE", str(state),
+        "--setenv", "AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1",
+        "--setenv", "AMPLEFILE_WORK_JOURNEY", "1",
+        "--setenv", "PATH", f"{commands}:{os.environ['PATH']}",
     ]
     for utility in ("lsblk", "udisksctl", "gio"):
         command.extend(["--ro-bind", str(fixture), f"/usr/bin/{utility}"])
-    command.append(exe)
-    with process(*command, str(folder), stderr=(scratch / "desktop.log").open("w")):
+    with process(*command, exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1100, 740))
             group = named("Drives", "panel", named("Sidebar", "landmark"))
@@ -455,17 +463,35 @@ def drives(exe, folder, scratch):
             eventually("mount command reached the disposable volume", state.is_file)
             named("AT-SPI Drive — AmpleFile", "frame")
             named("Disposable drive file.txt", "list item")
+            cli(exe, "connected-folders", "register", "--path", f"/mnt/{volume.name}/{worker.name}",
+                prefix=command)
+            scope = ("--connected-folder", worker.name)
+            cli(exe, "connected-folders", "worker", "model", *scope,
+                "--provider", "pi", "--model", "fixture/chat-fixture", prefix=command)
+            task = cli(exe, "chat", "send", *scope, "--new", "--message", "Hold the drive.",
+                       prefix=command)["data"]["taskId"]
+            gates = scratch / "home" / "peer"
+            eventually("Worker on the mounted volume is running", (gates / f"{worker.name}-entered").is_file)
             drive = named("AT-SPI Drive", "button", group)
             eject = named("Eject AT-SPI Drive", "button", group)
             assert eject.parent == drive.parent
+            with announcements() as heard:
+                activate(eject)
+                refusal = f"{worker.name}’s Worker is working. Wait for it to finish, or stop it, before ejecting “{volume.name}”."
+                named(refusal, "notification")
+                heard(refusal, 2)
+            assert state.is_file()
+            (gates / f"{worker.name}-release").touch()
+            cli(exe, "chat", "wait", *scope, "--task", task, "--timeout", "10", prefix=command)
+            eject = named("Eject AT-SPI Drive", "button", group)
             activate(eject)
             eventually("eject command reached the mounted volume", lambda: not state.exists())
             named("Mount AT-SPI Drive", "button", group)
             eventually("eject returned the file window to Home", lambda:
                        not any(n.name == "Disposable drive file.txt" for n in tree()))
-            print("Drives, Mount and Eject passed through AT-SPI and the private OS command fixture")
+            print("Mount, the busy Worker refusal, and Eject passed through AT-SPI and the private drive fixture")
         finally:
-            subprocess.run([*command, "--quit"], timeout=8, check=False)
+            subprocess.run([*command, exe, "--quit"], timeout=8, check=False)
 
 
 def tile_color(node, x_offset=4, y_offset=4):
