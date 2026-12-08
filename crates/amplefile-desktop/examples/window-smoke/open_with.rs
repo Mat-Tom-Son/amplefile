@@ -256,7 +256,13 @@ printf 'Fixture\n'
         Some((313, 139, 435, 200)),
     )?;
     capture(&id, evidence, "multi-selection.png")?;
-    assert!(!crate::window_words(&id, evidence)?.contains("Open With"));
+    let menu_words = crate::window_words(&id, evidence)?;
+    for label in ["Open With", "Get Info", "Rename"] {
+        assert!(
+            !menu_words.contains(label),
+            "{label} appeared for several selected items"
+        );
+    }
     fs::write(
         evidence.join("open-with.json"),
         serde_json::to_vec_pretty(&json!({
@@ -266,6 +272,7 @@ printf 'Fixture\n'
             "desktopEntryEditsInvalidateCache": true,
             "singleFileMenuOrder": true,
             "openWithAbsentForMultiSelection": true,
+            "getInfoAndRenameAbsentForMultiSelection": true,
             "menuOrder": ["Default Viewer (Default)", "Chosen Viewer", "Other Application…"],
             "chosenApplicationReceivedSelectedPdf": true,
             "portalPickedDesktopEntryReceivedSelectedPdf": true

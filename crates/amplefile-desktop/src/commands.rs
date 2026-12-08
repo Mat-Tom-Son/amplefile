@@ -179,26 +179,47 @@ pub fn entry_menu(
         return menu;
     };
     let folder = kind == EntryKind::Folder;
-    let menu = menu.action_context(owner.read(cx).focus.clone());
-    #[cfg(not(target_os = "linux"))]
-    let menu = place_menu(menu, view.clone(), path.clone(), folder);
-    #[cfg(target_os = "linux")]
-    let menu = if folder {
-        place_menu(menu, view.clone(), path.clone(), true)
+    let state = owner.read(cx);
+    let multiple = state.selected.contains(&path) && state.selected.len() > 1;
+    let can_attach = |target: &Path| {
+        state.special.is_none()
+            && state.folder.as_ref().is_some_and(|current| {
+                state
+                    .version_history_folder(target)
+                    .is_some_and(|folder| current.id == folder.id)
+            })
+    };
+    let attach = if multiple {
+        state
+            .entries
+            .iter()
+            .filter(|entry| {
+                entry.kind == EntryKind::File
+                    && state.selected.contains(&entry.path)
+                    && can_attach(&entry.path)
+            })
+            .count()
+            == state.selected.len()
     } else {
-        let link = kind == EntryKind::Symlink;
-        let selection = &owner.read(cx).selected;
-        let several = selection.contains(&path) && selection.len() > 1;
-        if several {
-            let targets: Vec<_> = selection.iter().cloned().collect();
-            menu.item(PopupMenuItem::new("Copy Paths").on_click(move |_, _, cx| {
-                let paths = targets
-                    .iter()
-                    .map(|path| path.to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                cx.write_to_clipboard(ClipboardItem::new_string(paths));
-            }))
+        kind == EntryKind::File && can_attach(&path)
+    };
+    let menu = menu.action_context(state.focus.clone());
+    let menu = if multiple {
+        let targets: Vec<_> = state.selected.iter().cloned().collect();
+        menu.item(PopupMenuItem::new("Copy Paths").on_click(move |_, _, cx| {
+            let paths = targets
+                .iter()
+                .map(|path| path.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("\n");
+            cx.write_to_clipboard(ClipboardItem::new_string(paths));
+        }))
+    } else {
+        #[cfg(not(target_os = "linux"))]
+        let menu = place_menu(menu, view.clone(), path.clone(), folder);
+        #[cfg(target_os = "linux")]
+        let menu = if folder {
+            place_menu(menu, view.clone(), path.clone(), true)
         } else {
             let menu = menu.item(place_item(
                 file_open_label(&path),
@@ -212,7 +233,7 @@ pub fn entry_menu(
                 menu
             };
             menu.item(place_item(
-                if link {
+                if kind == EntryKind::Symlink {
                     "Copy Link Path"
                 } else {
                     "Copy File Path"
@@ -221,17 +242,17 @@ pub fn entry_menu(
                 path.clone(),
                 PlaceAction::CopyPath,
             ))
-        }
+        };
+        let info = view.clone();
+        let info_path = path.clone();
+        menu.item(
+            PopupMenuItem::new("Get Info")
+                .action(Box::new(GetInfo))
+                .on_click(move |_, w, cx| {
+                    let _ = info.update(cx, |this, cx| this.menu_info(Some(&info_path), w, cx));
+                }),
+        )
     };
-    let info = view.clone();
-    let info_path = path.clone();
-    let menu = menu.item(
-        PopupMenuItem::new("Get Info")
-            .action(Box::new(GetInfo))
-            .on_click(move |_, w, cx| {
-                let _ = info.update(cx, |this, cx| this.menu_info(Some(&info_path), w, cx));
-            }),
-    );
     use EntryAction::*;
     let add = |menu: PopupMenu, label: &'static str, action| {
         let view = view.clone();
@@ -253,7 +274,7 @@ pub fn entry_menu(
                     Extract => this.extract(target.clone(), w, cx),
                     Attach => {
                         this.panel = true;
-                        this.drop_worker_files(vec![target.clone()], cx);
+                        this.drop_worker_files(selected, cx);
                     }
                     VersionHistory => this.open_version_history(&target, w, cx),
                     Rename => this.name(
@@ -270,26 +291,19 @@ pub fn entry_menu(
     for (label, action) in [("Copy", Copy), ("Cut", Cut), ("Compress", Compress)] {
         menu = add(menu, label, action);
     }
-    if !folder && is_archive(&path) {
+    if !multiple && !folder && is_archive(&path) {
         menu = add(menu, "Extract", Extract);
     }
-    let view_state = owner.read(cx);
-    let multiple = view_state.selected.contains(&path) && view_state.selected.len() > 1;
-    if kind == EntryKind::File
-        && !multiple
-        && let Some(folder) = view_state.version_history_folder(&path)
-    {
-        if view_state.special.is_none()
-            && view_state
-                .folder
-                .as_ref()
-                .is_some_and(|current| current.id == folder.id)
-        {
-            menu = add(menu, "Attach to Chat", Attach);
-        }
+    if attach {
+        menu = add(menu, "Attach to Chat", Attach);
+    }
+    if kind == EntryKind::File && !multiple && state.version_history_folder(&path).is_some() {
         menu = add(menu, "Version History", VersionHistory);
     }
-    let menu = add(menu.separator(), "Rename…", Rename);
+    let mut menu = menu.separator();
+    if !multiple {
+        menu = add(menu, "Rename…", Rename);
+    }
     add(menu, "Move to Trash", Trash)
 }
 

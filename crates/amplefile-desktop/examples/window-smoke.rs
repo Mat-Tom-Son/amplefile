@@ -900,34 +900,22 @@ fn scenario(evidence: &Path) -> Result<()> {
         "1",
     ])?;
     label_position(&id, evidence, &["DESIGN.md"], Some((1000, 245, 1235, 416)))?;
-    let (composer_x, composer_y) =
-        label_position(&id, evidence, &["Work", "on", "this", "file"], composer_region)?;
+    label_position(
+        &id,
+        evidence,
+        &["Work", "on", "this", "file"],
+        composer_region,
+    )?;
     xd(&[
         "mousemove",
         "--window",
         &id,
         &file_x.to_string(),
         &file_y.to_string(),
-        "mousedown",
-        "1",
-        "sleep",
-        "0.12",
-        "mousemove_relative",
-        "--",
-        "20",
-        "2",
-        "sleep",
-        "0.12",
-        "mousemove",
-        "--window",
-        &id,
-        &composer_x.to_string(),
-        &composer_y.to_string(),
-        "sleep",
-        "0.15",
-        "mouseup",
-        "1",
+        "click",
+        "3",
     ])?;
+    click_label(&id, evidence, &["Attach", "to", "Chat"], None)?;
     thread::sleep(Duration::from_millis(180));
     capture(&id, evidence, "attached-file.png")?;
     label_position(&id, evidence, &["DESIGN.md"], Some((975, 651, 1230, 713)))?;
@@ -1281,7 +1269,7 @@ fn main() -> Result<()> {
             args.next().ok_or("Missing notice evidence directory")?,
         ));
     }
-    #[cfg(target_os="linux")]
+    #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--tray-display")) {
         return tray::scenario(&PathBuf::from(
             args.next().ok_or("Missing evidence directory")?,
@@ -1297,7 +1285,7 @@ fn main() -> Result<()> {
             args.next().ok_or("Missing evidence folder")?,
         ));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(target_os="linux")]
     if mode.as_deref() == Some(OsStr::new("--rich-links-display")) {
         return rich_links::scenario(&PathBuf::from(args.next().ok_or("Missing file link evidence directory")?));
     }
