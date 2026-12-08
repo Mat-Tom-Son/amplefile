@@ -149,7 +149,7 @@ pub(super) fn automation_suite() {
             if r["outcome"] != "accepted" {
                 return r;
             }
-            assert!(start.elapsed() < Duration::from_secs(15));
+            assert!(start.elapsed() < super::fixture_timeout());
             std::thread::sleep(Duration::from_millis(15));
         }
     }
@@ -240,7 +240,7 @@ pub(super) fn automation_suite() {
     )
     .unwrap();
     let active = svc.run(Uuid::new_v4(), "cli", partial_id).unwrap();
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = Instant::now() + super::fixture_timeout();
     let turn =
         loop {
             if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
@@ -293,7 +293,7 @@ pub(super) fn automation_suite() {
         {
             break turn;
         }
-        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(start.elapsed() < super::fixture_timeout());
         std::thread::sleep(Duration::from_millis(15));
     };
     e.ask(
@@ -374,7 +374,7 @@ pub(super) fn automation_suite() {
     assert!(!svc.has_unsettled_work(&a.id));
     let another = svc.run(Uuid::new_v4(), "cli", id).unwrap();
     let held = another["runId"].as_str().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + super::fixture_timeout();
     let active_task = loop {
         if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
             turn.status == TurnStatus::Running
@@ -647,7 +647,7 @@ pub(super) fn automation_suite() {
     let active = svc
         .run(Uuid::new_v4(), "cli", "automation-mover001")
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + super::fixture_timeout();
     let task =
         loop {
             if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
@@ -833,7 +833,7 @@ pub(super) fn automation_suite() {
     .unwrap();
     let running = s.run(Uuid::new_v4(), "cli", removal).unwrap();
     let run_id = running["runId"].as_str().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + super::fixture_timeout();
     loop {
         let waiting = e.list(None).unwrap().into_iter().any(|turn| {
             turn.status == TurnStatus::Running

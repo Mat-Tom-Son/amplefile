@@ -52,8 +52,8 @@ fn provider_name(id: &str) -> io::Result<&'static str> {
     }
 }
 fn configured(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
-    match image_keyring::slot(state, provider)? {
-        Some(slot) => Ok((!matches!(slot, image_keyring::Slot::Removed), false)),
+    match image_keyring::configured(state, provider)? {
+        Some(status) => Ok(status),
         None => crate::image_key_migration::status(state, provider),
     }
 }
@@ -213,6 +213,11 @@ impl Engine {
             return Ok(false);
         }
         image_keyring::set(base, provider, key)?;
+        if key.is_some()
+            && let Err(error) = crate::image_key_migration::supersede(base, provider)
+        {
+            eprintln!("Could not mark old copied image-provider records as superseded: {error}");
+        }
         lock(&self.inner.image_keys).remove(provider);
         Ok(true)
     }
@@ -675,6 +680,49 @@ pub(crate) mod tests {
             b"synthetic encrypted legacy data"
         );
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn image_keys_use_a_private_gnome_keyring() -> io::Result<()> {
+        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../benchmarks/native/engine/qualify-image-keyring.sh");
+        let result = std::process::Command::new("/bin/bash")
+            .arg(script)
+            .arg("--v11-fixture")
+            .arg(std::env::current_exe()?)
+            .output()?;
+        assert!(
+            result.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "started before the private driver seeds the Safe Storage password"]
+    fn unseeded_release_key_stays_on_disk() {
+        image_keyring::assert_private_test_bus();
+        let fixture =
+            std::path::PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
+        let state = fixture.join("profile").canonicalize().unwrap();
+        let secure = state.join("secure-settings");
+        fs::create_dir(&secure).unwrap();
+        let record = secure.join("google.bin");
+        let cipher = fs::read(state.join("record.bin")).unwrap();
+        fs::write(&record, &cipher).unwrap();
+        assert_eq!(configured(&state, "google").unwrap(), (false, false));
+        assert!(
+            crate::image_key_migration::read(&state, "google")
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(fs::read(&record).unwrap(), cipher);
+        assert_eq!(fs::read_dir(&secure).unwrap().count(), 1);
+        fs::remove_dir_all(secure).unwrap();
+    }
+
     #[test]
     #[ignore = "requires a fresh private D-Bus session and disposable unlocked GNOME keyring"]
     fn private_keyring_and_selection() {
@@ -732,8 +780,35 @@ pub(crate) mod tests {
         engine.set_image_provider_key("google", None).unwrap();
         assert_eq!(fs::read(secure.join("google.bin.bak")).unwrap(), fixture);
         assert!(engine.key_for_picture("google").unwrap().is_none());
+        // A correctly shaped ciphertext with the wrong key requires re-entry.
+        let mut unreadable = b"v11".to_vec();
+        unreadable.extend_from_slice(&[0; 16]);
+        fs::write(secure.join("openai.bin"), &unreadable).unwrap();
+        let status = engine.image_settings().unwrap();
+        assert_eq!(status["providers"][1]["configured"], false);
+        assert_eq!(status["providers"][1]["requiresReentry"], true);
+        assert!(!secure.join("openai.bin").exists());
+        let held = fs::read_dir(&secure)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("openai.bin.unreadable-")
+            })
+            .unwrap();
+        assert_eq!(fs::read(&held).unwrap(), unreadable);
+        assert_eq!(
+            engine.image_settings().unwrap()["providers"][1]["requiresReentry"],
+            true
+        );
         let key = format!("af-synthetic-{}", crate::Uuid::new_v4());
         engine.set_image_provider_key("openai", Some(&key)).unwrap();
+        assert!(!held.exists());
+        let mut superseded = held.into_os_string();
+        superseded.push(".superseded");
+        assert_eq!(fs::read(superseded).unwrap(), unreadable);
         assert_eq!(
             image_keyring::get(&engine.inner.store.base, "openai")
                 .unwrap()
@@ -744,6 +819,7 @@ pub(crate) mod tests {
         let settings = engine.image_settings().unwrap();
         assert!(!settings.to_string().contains(&key));
         assert_eq!(settings["automatic"]["id"], "gpt-image-2");
+        assert_eq!(settings["providers"][1]["requiresReentry"], false);
         engine
             .set_image_model(Some(ImageModelChoice {
                 provider: "openai".into(),
@@ -765,6 +841,86 @@ pub(crate) mod tests {
                 .unwrap()
                 .contains(&key)
         );
+        // The stable account is carried by the profile; the outside path can change.
+        engine
+            .set_image_provider_key("google", Some("move-fixture"))
+            .unwrap();
         engine.shutdown();
+        drop(engine);
+        let moved = home.join("moved");
+        let alias = home.join("alias");
+        fs::rename(&state, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &alias).unwrap();
+        for path in [&moved, &alias] {
+            assert_eq!(
+                image_keyring::get(path, "google")
+                    .unwrap()
+                    .as_deref()
+                    .map(String::as_str),
+                Some("move-fixture")
+            );
+        }
+        let copy_profile = |name| {
+            let copy = home.join(name);
+            assert!(
+                std::process::Command::new("/usr/bin/cp")
+                    .args(["-a", "--"])
+                    .arg(&moved)
+                    .arg(&copy)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            copy
+        };
+        let assert_original = || {
+            assert_eq!(
+                image_keyring::get(&moved, "google")
+                    .unwrap()
+                    .unwrap()
+                    .as_str(),
+                "move-fixture"
+            );
+        };
+        let removed = copy_profile("copied-profile-removed");
+        let copy_engine =
+            Engine::open_with_programs(&removed, std::collections::HashMap::new()).unwrap();
+        let settings = copy_engine.image_settings().unwrap();
+        let google = &settings["providers"][0];
+        assert_eq!(google["id"], "google");
+        assert_eq!(google["configured"], false);
+        assert_eq!(google["requiresReentry"], true);
+        assert!(copy_engine.key_for_picture("google").unwrap().is_none());
+        copy_engine.set_image_provider_key("google", None).unwrap();
+        copy_engine.shutdown();
+        assert_original();
+
+        let copy = copy_profile("copied-profile-saved");
+        let copy_engine =
+            Engine::open_with_programs(&copy, std::collections::HashMap::new()).unwrap();
+        copy_engine
+            .set_image_provider_key("google", Some("copy-fixture"))
+            .unwrap();
+        assert_eq!(
+            copy_engine
+                .key_for_picture("google")
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            "copy-fixture"
+        );
+        assert_original();
+        copy_engine.set_image_provider_key("google", None).unwrap();
+        assert!(copy_engine.key_for_picture("google").unwrap().is_none());
+        copy_engine.shutdown();
+        assert_original();
+        image_keyring::set(&moved, "google", None).unwrap();
+        fs::rename(&moved, &state).unwrap();
+
+        // The driver locks the collection after this subprocess exits.
+        if std::env::var("AMPLEFILE_TEST_RELEASED_KWALLET").as_deref() != Ok("kwallet6") {
+            image_keyring::set(&state, "openai", Some("lock-fixture")).unwrap();
+            fs::remove_file(image_keyring::marker(&state, "google")).unwrap();
+        }
     }
 }

@@ -6,7 +6,7 @@ use clap::{
 };
 use std::{error::Error, ffi::OsString, fmt, io};
 
-pub(super) const USAGE_HINT: &str = "\nRun 'amplefile-native help' for usage.";
+pub(super) use amplefile_core::identity::USAGE_HINT;
 
 pub fn usage(message: impl std::fmt::Display) -> io::Error {
     invalid(&format!("{message}{USAGE_HINT}"))

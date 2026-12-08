@@ -85,7 +85,7 @@ fn inhibit_sleep() -> io::Result<OwnedFd> {
             "Inhibit",
             &(
                 "sleep",
-                "AmpleFile Rust Development",
+                crate::identity::PROFILE,
                 "AmpleFile is working on a task",
                 "block",
             ),
@@ -224,7 +224,7 @@ mod tests {
                 (what, who, why, mode),
                 (
                     "sleep",
-                    "AmpleFile Rust Development",
+                    crate::identity::PROFILE,
                     "AmpleFile is working on a task",
                     "block",
                 )

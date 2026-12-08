@@ -1,6 +1,9 @@
 //! Create local DEB and type 2 AppImage candidates from the same verified payload as the RPM.
 #[path = "package/linux.rs"]
 mod linux;
+use amplefile_core::identity::{
+    CLI_PATH, INSTALL_PREFIX, INSTALLED_CLI, INSTALLED_DESKTOP, PACKAGE as NAME, PROFILE,
+};
 use linux::{Bundle, ID, Result, checked, put};
 use sha2::{Digest, Sha256};
 use std::{
@@ -9,13 +12,12 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-const NAME: &str = "amplefile-native-local";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
     // Resolve linked library versions against the target distribution's own
     // package database. Tesseract and libsecret are loaded dynamically.
-    put(&work.join("debian/control"), b"Source: amplefile-native-local\nSection: utils\nPriority: optional\nMaintainer: Mat-Tom-Son <development@localhost>\nStandards-Version: 4.7.0\n\nPackage: amplefile-native-local\nArchitecture: amd64\nDescription: Local AmpleFile development build\n")?;
+    put(&work.join("debian/control"), format!("Source: {NAME}\nSection: utils\nPriority: optional\nMaintainer: Mat-Tom-Son <development@localhost>\nStandards-Version: 4.7.0\n\nPackage: {NAME}\nArchitecture: amd64\nDescription: Local AmpleFile development build\n").as_bytes())?;
     let mut scan = Command::new("dpkg-shlibdeps");
     scan.current_dir(work).arg("-O");
     for name in [
@@ -25,8 +27,13 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
         "amplefile-document-reader",
         "amplefile-index-worker",
         "amplefile-wayland",
+        "node-runtime/bin/node",
     ] {
-        scan.arg("-e").arg(stage.join("opt").join(NAME).join(name));
+        scan.arg("-e").arg(
+            stage
+                .join(INSTALL_PREFIX.trim_start_matches('/'))
+                .join(name),
+        );
     }
     let scanned = scan.output()?;
     if !scanned.status.success() {
@@ -56,11 +63,20 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
         }
     }
     let control = format!(
-        "Package: {NAME}\nVersion: {VERSION}-1+{id}\nArchitecture: amd64\nMaintainer: Mat-Tom-Son <development@localhost>\nSection: utils\nPriority: optional\nDepends: {}\nRecommends: poppler-utils, udisks2, gnome-keyring, libtesseract5, tesseract-ocr-eng\nHomepage: https://amplefile.com\nDescription: AmpleFile Rust Development file manager\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
+        "Package: {NAME}\nVersion: {VERSION}-1+{id}\nArchitecture: amd64\nMaintainer: Mat-Tom-Son <development@localhost>\nSection: utils\nPriority: optional\nDepends: {}\nRecommends: poppler-utils, udisks2, gnome-keyring, libtesseract5, tesseract-ocr-eng\nHomepage: https://amplefile.com\nDescription: {PROFILE} file manager\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
         depends.join(", ")
     );
 
     put(&stage.join("DEBIAN/control"), control.as_bytes())?;
+    // The package manager owns the preview command and removes it with the DEB.
+    // It never needs a maintainer script that changes the system's CLI or MIME defaults.
+    let command = stage.join(CLI_PATH.trim_start_matches('/'));
+    fs::remove_file(&command)?;
+    fs::write(
+        &command,
+        format!("#!/bin/sh\nexec {INSTALLED_CLI} \"$@\"\n"),
+    )?;
+    fs::set_permissions(command, fs::Permissions::from_mode(0o755))?;
     checked(
         Command::new("dpkg-deb")
             .args(["--root-owner-group", "-Zzstd", "-z7", "--build"])
@@ -79,10 +95,8 @@ fn appimage(stage: &Path, work: &Path, artifact: &Path, runtime: &Path) -> Resul
     }
     let desktop = format!("{ID}.desktop");
     let original = stage.join("usr/share/applications").join(&desktop);
-    let entry = fs::read_to_string(&original)?.replace(
-        "Exec=/opt/amplefile-native-local/amplefile-desktop",
-        "Exec=AppRun",
-    );
+    let entry =
+        fs::read_to_string(&original)?.replace(&format!("Exec={INSTALLED_DESKTOP}"), "Exec=AppRun");
     fs::write(&original, entry)?;
     symlink(
         Path::new("usr/share/applications").join(&desktop),
@@ -95,15 +109,13 @@ fn appimage(stage: &Path, work: &Path, artifact: &Path, runtime: &Path) -> Resul
     )?;
     symlink(&icon, stage.join(".DirIcon"))?;
     symlink(
-        "opt/amplefile-native-local/amplefile-desktop",
+        INSTALLED_DESKTOP.trim_start_matches('/'),
         stage.join("AppRun"),
     )?;
     // In an AppDir, the global /usr and /opt of the running machine are outside the mount.
-    fs::remove_file(stage.join("usr/bin/amplefile-native"))?;
-    symlink(
-        "../../opt/amplefile-native-local/amplefile",
-        stage.join("usr/bin/amplefile-native"),
-    )?;
+    let alias = stage.join(CLI_PATH.trim_start_matches('/'));
+    fs::remove_file(&alias)?;
+    symlink(format!("../..{INSTALLED_CLI}"), alias)?;
     let image = work.join("app.squashfs");
     checked(Command::new("mksquashfs").arg(stage).arg(&image).args([
         "-noappend",

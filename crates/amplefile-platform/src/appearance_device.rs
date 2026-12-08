@@ -186,10 +186,13 @@ mod linux {
         use super::*;
         use zbus::zvariant::Str;
 
+        /// One portal setting: group, key and value.
+        type Entry = (&'static str, &'static str, OwnedValue);
+
         #[test]
         fn preferences_parse_portal_color_contrast_and_motion() {
             let text = |value: &str| OwnedValue::from(Str::from(value));
-            let cases: &[(_, &[(&str, &str, OwnedValue)], _)] = &[
+            let cases: &[(_, &[Entry], _)] = &[
                 ("unset", &[], (false, false, None)),
                 (
                     "dark, high contrast, reduced motion",

@@ -232,7 +232,8 @@ impl Ledger {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 format!(
-                    "This act request id was already executed{ran}, so it was not run again. 'amplefile-native receipts show --id {id}' shows its receipt; send the command with a new --request-id to run it again."
+                    "This act request id was already executed{ran}, so it was not run again. ''{} receipts show --id {id}' shows its receipt; send the command with a new --request-id to run it again.",
+                    amplefile_core::identity::CLI_COMMAND
                 ),
             ));
         }

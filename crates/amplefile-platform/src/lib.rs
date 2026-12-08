@@ -234,3 +234,6 @@ pub use appearance_device::device_appearance;
 pub use appearance_device::{kde_window_buttons, watch_device_appearance};
 #[cfg(target_os = "linux")]
 pub use window_buttons::{WindowButton, WindowButtons};
+
+/// Side-by-side preview profile, command and installation identities.
+pub use amplefile_core::identity;

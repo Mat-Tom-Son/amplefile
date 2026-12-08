@@ -215,10 +215,10 @@ impl Engine {
                 .recursive(true)
                 .mode(0o700)
                 .create(&private_bin)?;
-            let command = private_bin.join("amplefile-native");
+            let command = private_bin.join(amplefile_core::identity::CLI_COMMAND);
             if fs::read_link(&command).ok().as_deref() != Some(&cli) {
                 let staging = tempfile::tempdir_in(&private_bin)?;
-                let link = staging.path().join("amplefile-native");
+                let link = staging.path().join(amplefile_core::identity::CLI_COMMAND);
                 std::os::unix::fs::symlink(&cli, &link)?;
                 fs::rename(link, &command)?;
             }

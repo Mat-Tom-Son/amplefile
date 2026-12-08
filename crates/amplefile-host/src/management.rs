@@ -389,7 +389,7 @@ impl Server {
                     )?));
                 }
                 drop(read);
-                let _fence = self
+                let fence = self
                     .work_fence
                     .write()
                     .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
@@ -404,11 +404,13 @@ impl Server {
                         .ok_or_else(|| {
                             io::Error::new(io::ErrorKind::InvalidData, "Invalid deleted Chat.")
                         })?;
-                    return self.engine.while_agent_chat_settled(chat, || {
+                    let change = self.engine.while_agent_chat_settled(chat, || {
                         Ok(json!(amplefile_core::restore_recently_deleted(
                             &self.root, &id
                         )?))
                     });
+                    drop(fence);
+                    return change?.finish();
                 }
                 let folder = entry["connectedFolderId"]
                     .as_str()

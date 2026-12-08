@@ -249,7 +249,7 @@ fn management_feedback(act: &ManagementAct) -> Option<String> {
         ManagementAct::StopAutomation { .. } => "Stopping run",
         ManagementAct::SetRetention { .. } | ManagementAct::SetContinuations { .. } => "Saved",
         ManagementAct::InstallCommandLine { targets } => {
-            let command = "amplefile-native";
+            let command = amplefile_core::identity::CLI_COMMAND;
             let product = "AmpleFile";
             return Some(targets.first().map_or_else(
                 || format!("{command} is in Terminal. Open a new window to use it."),
@@ -264,7 +264,7 @@ fn management_feedback(act: &ManagementAct) -> Option<String> {
             ));
         }
         ManagementAct::RemoveCommandLine { target } => {
-            let command = "amplefile-native";
+            let command = amplefile_core::identity::CLI_COMMAND;
             return Some(target.as_deref().map_or_else(
                 || format!("{command} was removed from Terminal."),
                 |id| {

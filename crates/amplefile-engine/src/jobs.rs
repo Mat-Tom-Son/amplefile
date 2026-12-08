@@ -75,13 +75,13 @@ fn read_records(path: &Path, previous: &Path) -> io::Result<HashMap<String, Valu
 #[derive(Clone, Copy)]
 pub(super) enum JobSurface {
     Cli,
-    Tool,
+    Tool { fractional_timeout: Option<f64> },
 }
 impl JobSurface {
     fn label(self) -> &'static str {
         match self {
             Self::Cli => "cli",
-            Self::Tool => "tool",
+            Self::Tool { .. } => "tool",
         }
     }
 }
@@ -409,7 +409,12 @@ impl Jobs {
         let actor = lock(&e.inner.state);
         let mut st = lock(&self.state);
         let identity = self.acts.join(receipt.to_string());
-        let claim = json!([owner, op]);
+        let (claim, timeout) = match surface {
+            JobSurface::Tool {
+                fractional_timeout: Some(seconds),
+            } => (json!([owner, op, seconds]), json!(seconds)),
+            _ => (json!([owner, op]), json!(timeout)),
+        };
         if identity.exists() {
             let pin: Value = serde_json::from_reader(File::open(identity)?)?;
             if pin["claim"] != claim {
@@ -441,7 +446,10 @@ impl Jobs {
                 command.len().div_ceil(1024)
             )));
         }
-        if command.trim().is_empty() || command.contains('\0') || timeout == &Some(0) {
+        if command.trim().is_empty()
+            || command.contains('\0')
+            || timeout.as_f64().is_some_and(|value| value <= 0.0)
+        {
             return Err(invalid("Invalid background job command or timeout."));
         }
         let name = name.clone().unwrap_or_else(|| {

@@ -197,6 +197,17 @@ impl Drain {
                         "The harness did not report that its background work ended.",
                     ));
                 }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe
+                    ) =>
+                {
+                    return Err(io::Error::new(
+                        error.kind(),
+                        "The harness disconnected before confirming that its background work ended.",
+                    ));
+                }
                 Err(error) => return Err(error),
             }
         }

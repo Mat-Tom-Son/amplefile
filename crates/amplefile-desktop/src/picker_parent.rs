@@ -107,7 +107,7 @@ impl Drop for WaylandParent {
         let _ = self.connection.flush();
     }
 }
-pub(super) const APP_ID: &str = "com.amplefile.desktop.rust-development";
+pub(super) use amplefile_core::identity::APP_ID;
 
 pub(super) struct X11Parent {
     connection: RustConnection,
