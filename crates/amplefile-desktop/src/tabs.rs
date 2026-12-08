@@ -900,22 +900,12 @@ impl FileManager {
         let Some(saved) = self.restoring.take() else {
             return;
         };
-        let wanted: BTreeSet<_> = saved
+        self.selected = saved
             .selected
             .into_iter()
             .map(|b| PathBuf::from(std::ffi::OsString::from_vec(b)))
             .collect();
-        self.selected = self
-            .entries
-            .iter()
-            .filter(|f| wanted.contains(&f.path))
-            .map(|f| f.path.clone())
-            .collect();
-        self.cursor = self
-            .entries
-            .iter()
-            .position(|f| self.selected.contains(&f.path));
-        self.anchor = self.cursor;
+        self.reconcile_listing_selection();
         self.refresh_item_info(cx);
         if let Some(panel) = saved.panel {
             self.panel = panel;

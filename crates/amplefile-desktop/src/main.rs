@@ -437,21 +437,12 @@ impl FileManager {
                         this.descending = snapshot.view.descending;
                         this.chat.chats = snapshot.chats;
                         this.error = snapshot.warning;
-                        this.refresh_item_info(cx);
-                        if !this.selected.is_empty() {
-                            this.selected = this
-                                .entries
-                                .iter()
-                                .filter(|e| this.selected.contains(&e.path))
-                                .map(|e| e.path.clone())
-                                .collect();
+                        if this.restoring.is_some() {
+                            this.restore_tab(window, cx);
+                        } else {
+                            this.reconcile_listing_selection();
+                            this.refresh_item_info(cx);
                         }
-                        this.cursor = this
-                            .entries
-                            .iter()
-                            .position(|entry| this.selected.contains(&entry.path));
-                        this.anchor = this.cursor;
-                        this.restore_tab(window, cx);
                         if this.chat.return_to_history
                             && this.chat.tab == chat::PanelTab::Info
                             && this.folder.is_some()

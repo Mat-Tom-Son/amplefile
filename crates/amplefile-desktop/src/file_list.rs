@@ -57,6 +57,32 @@ impl FileManager {
 }
 
 impl FileManager {
+    pub(in crate::views) fn single_selected_entry(&self) -> Option<&FileEntry> {
+        let path = self.selected.first().filter(|_| self.selected.len() == 1)?;
+        self.cursor
+            .and_then(|index| self.entries.get(index))
+            .filter(|entry| entry.path == *path)
+            .or_else(|| self.entries.iter().find(|entry| entry.path == *path))
+    }
+
+    pub(crate) fn reconcile_listing_selection(&mut self) {
+        self.cursor = None;
+        if !self.selected.is_empty() {
+            let mut retained = BTreeSet::new();
+            for (index, entry) in self.entries.iter().enumerate() {
+                if self.selected.contains(&entry.path) {
+                    self.cursor.get_or_insert(index);
+                    retained.insert(entry.path.clone());
+                    if retained.len() == self.selected.len() {
+                        break;
+                    }
+                }
+            }
+            self.selected = retained;
+        }
+        self.anchor = self.cursor;
+    }
+
     pub fn columns(&self, window: &Window) -> usize {
         if self.mode == ViewMode::List {
             return 1;

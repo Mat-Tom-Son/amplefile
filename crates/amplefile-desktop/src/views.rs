@@ -253,13 +253,7 @@ impl FileManager {
         if self.selected.len() > 1 {
             return self.selection_info();
         }
-        if let Some(path) = self.selected.first()
-            && let Some(entry) = self
-                .entries
-                .iter()
-                .find(|entry| entry.path == *path)
-                .cloned()
-        {
+        if let Some(entry) = self.single_selected_entry().cloned() {
             return self.entry_info(&entry, width, cx);
         }
         let connected = self
