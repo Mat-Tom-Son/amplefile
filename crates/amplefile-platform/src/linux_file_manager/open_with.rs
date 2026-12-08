@@ -437,9 +437,18 @@ pub fn discovery_locations() -> Vec<(PathBuf, bool)> {
 
 pub fn applications_for_mime(mime: &str) -> Vec<Application> {
     let desktop = Desktop::current();
-    let (default, apps) = associated(&desktop, mime.to_owned());
-    let mut apps: Vec<_> = apps
-        .iter()
+    let mut apps = application_entries(&desktop, mime);
+    resolve_icons(&desktop, &mut apps);
+    apps
+}
+
+pub fn application_entries_for_mime(mime: &str) -> Vec<Application> {
+    application_entries(&Desktop::current(), mime)
+}
+
+fn application_entries(desktop: &Desktop, mime: &str) -> Vec<Application> {
+    let (default, apps) = associated(desktop, mime.to_owned());
+    apps.iter()
         .map(|app| {
             let mut label = app.name.clone();
             if apps.iter().filter(|other| other.name == app.name).count() > 1 {
@@ -466,9 +475,7 @@ pub fn applications_for_mime(mime: &str) -> Vec<Application> {
                 entry: app.path.clone(),
             }
         })
-        .collect();
-    resolve_icons(&desktop, &mut apps);
-    apps
+        .collect()
 }
 
 pub fn resume_icon_resolution(apps: &mut std::sync::Arc<[Application]>) {
