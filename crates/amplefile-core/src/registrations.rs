@@ -127,6 +127,35 @@ pub fn recover_folder_edits(state: &Path) -> io::Result<()> {
     crate::managed_recovery::recover(state, &lease);
     Ok(())
 }
+
+/// Refresh both timestamps after an act changed a registered folder's contents.
+/// The effect has already happened, so callers treat this as maintenance.
+pub fn touch_connected_folder(state: &Path, folder: &ConnectedFolder) -> io::Result<()> {
+    let lease = locked(state)?;
+    let (mut raw, _) = registry_data(state)?;
+    let index = registered_index(&raw, folder)?;
+    let (metadata, _, previous) = pinned(folder)?;
+    let time = now();
+    if raw["connectedFolders"][index]["updatedAt"] == time && previous["updatedAt"] == time {
+        return Ok(());
+    }
+    let mut updated = previous.clone();
+    updated["updatedAt"] = json!(time);
+    atomic_json(&metadata, MANIFEST, &updated, true)?;
+    raw["connectedFolders"][index]["updatedAt"] = json!(time);
+    if let Err(error) = atomic_json(&lease, REGISTRY, &raw, true) {
+        // An error after rename can leave the registry published. Only roll
+        // back the portable time if the registry still has its previous value.
+        if registry_data(state)
+            .is_ok_and(|(stored, _)| stored["connectedFolders"][index]["updatedAt"] != time)
+            && json_at::<Value>(&metadata, MANIFEST, 1024 * 1024).is_ok_and(|live| live == updated)
+        {
+            let _ = atomic_json(&metadata, MANIFEST, &previous, true);
+        }
+        return Err(error);
+    }
+    Ok(())
+}
 pub fn rename_connected_folder(
     state: &Path,
     folder: &ConnectedFolder,
@@ -229,6 +258,7 @@ pub fn create_managed_folder(state: &Path, label: &str) -> io::Result<ConnectedF
             .unwrap()
             .push(json!(f));
         atomic_json(&lease, REGISTRY, &raw, true)?;
+        let _ = crate::appearance::give_starting_accent(state, &lease, &f.id);
         return Ok(f);
     }
     Err(invalid("Choose a different Connected Folder name."))
@@ -328,7 +358,10 @@ fn preserve_intent(intent: &Value) -> bool {
         && intent["managedBase"].is_null()
         && intent["managedRootIdentity"].is_null()
         && intent["managedRootClaimed"] == false
-        && intent["phase"] == "requested"
+        && matches!(
+            intent["phase"].as_str(),
+            Some("requested" | "app-state-removed")
+        )
 }
 fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::Result<()> {
     let (mut registry, data) = registry_data(state)?;

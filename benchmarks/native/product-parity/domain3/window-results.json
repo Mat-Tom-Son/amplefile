@@ -1,0 +1,30 @@
+{
+  "display": [
+    1280,
+    800
+  ],
+  "session": "private Xvfb and D-Bus",
+  "linux041": {
+    "release": true,
+    "configurationCopied": true,
+    "identityOmitted": true
+  },
+  "preview": {
+    "release": false,
+    "configurationCopied": true,
+    "identityOmitted": true,
+    "distinctRegisteredAccents": 12,
+    "windowRenameRefreshedPortableAndRegistryTimes": true
+  },
+  "previewRole": {
+    "fieldConflict": true,
+    "clearedOnlyProduces": true,
+    "renamePreservedForeignFields": true
+  },
+  "previewRecentlyDeleted": {
+    "historyRestored": 2,
+    "rowReceipts": 4,
+    "restoredDuringWorker": true,
+    "directDeleteNow": true
+  }
+}

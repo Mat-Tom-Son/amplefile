@@ -122,7 +122,7 @@ fn collect_one(state: &Path, lease: &OwnedFd, records: &OwnedFd, name: &str) -> 
     let note = json_at::<Cleanup>(records, name, 128 * 1024)?;
     let parent = match note.area {
         Area::Incoming => incoming(lease)?,
-        Area::Managed(base) if std::fs::canonicalize(managed_base(state)?)? == base => {
+        Area::Managed(base) if base == std::fs::canonicalize(managed_base(state)?)? => {
             root_dir_no_link(&base)?
         }
         Area::Managed(_) => return Err(invalid("The managed-content directory is elsewhere.")),

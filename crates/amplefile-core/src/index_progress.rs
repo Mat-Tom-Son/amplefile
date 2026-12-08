@@ -1,5 +1,4 @@
-//! Desktop-only snapshots of a refresh. The index transaction remains the
-//! source of committed counts. Only the holder of the refresh lease writes.
+//! Desktop-only snapshots of a refresh. Committed index rows supply the counts. Only the holder of the refresh lease writes.
 use super::*;
 use std::time::Instant;
 
@@ -54,6 +53,7 @@ pub(super) struct Pass<'a> {
     record: &'a OwnedFd,
     snapshot: IndexProgress,
     started: Instant,
+    initial: usize,
     published: Instant,
 }
 
@@ -64,6 +64,7 @@ impl<'a> Pass<'a> {
             record,
             snapshot: IndexProgress::new(IndexPhase::Checking, None),
             started: now,
+            initial: 0,
             published: now,
         };
         pass.publish();
@@ -71,7 +72,13 @@ impl<'a> Pass<'a> {
     }
 
     pub(super) fn phase(&mut self, phase: IndexPhase, total: Option<usize>) {
+        self.phase_at(phase, total, 0);
+    }
+
+    pub(super) fn phase_at(&mut self, phase: IndexPhase, total: Option<usize>, done: usize) {
         self.snapshot = IndexProgress::new(phase, total);
+        self.snapshot.done = done;
+        self.initial = done;
         self.started = Instant::now();
         self.publish();
     }
@@ -83,8 +90,9 @@ impl<'a> Pass<'a> {
         self.snapshot.done = done;
         self.snapshot.seconds_left = self.snapshot.total.and_then(|total| {
             let elapsed = self.started.elapsed().as_secs_f64();
-            (done > 0 && done < total && elapsed >= 2.0)
-                .then(|| (elapsed * (total - done) as f64 / done as f64).ceil() as u64)
+            let processed = done.saturating_sub(self.initial);
+            (processed > 0 && done < total && elapsed >= 2.0)
+                .then(|| (elapsed * (total - done) as f64 / processed as f64).ceil() as u64)
         });
         self.publish();
     }

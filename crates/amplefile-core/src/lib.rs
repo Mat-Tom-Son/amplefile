@@ -66,9 +66,9 @@ pub use checkpoint::{
 pub use checkpoint::{
     AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase, IndexProgress,
     RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus,
-    folder_suggestion_context, refresh_smart_search, related_files, set_smart_search_enabled,
-    smart_search, smart_search_attention, smart_search_everywhere, smart_search_scoped,
-    smart_search_status,
+    folder_suggestion_context, order_across_hits, refresh_smart_search, related_files,
+    set_smart_search_enabled, smart_search, smart_search_attention, smart_search_everywhere,
+    smart_search_scoped, smart_search_status,
 };
 
 mod instructions;
@@ -81,7 +81,7 @@ pub use checkpoint::{exact_chat_files, list_recents, resolve_chat_file_links};
 mod registrations;
 pub use registrations::{
     create_managed_folder, disconnect_linked_folder, recover_folder_edits, rename_connected_folder,
-    unregister_folder,
+    touch_connected_folder, unregister_folder,
 };
 
 pub use checkpoint::{
@@ -96,7 +96,7 @@ pub use managed_recovery::{
 mod appearance;
 pub mod folder_icons;
 pub use appearance::{
-    accent, appearance_ref, normalize_appearance, read_appearance, read_appearances,
+    accent, appearance_ref, folder_accent, normalize_appearance, read_appearance, read_appearances,
     update_appearance,
 };
 

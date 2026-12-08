@@ -220,20 +220,29 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
             not_indexed.push(reference);
             continue;
         }
-        refs.insert(f.id.clone(), (reference, Vec::new()));
+        refs.insert(f.id.clone(), (reference, prefix));
         for h in result.hits {
-            hits.push((h.score, f.id.clone(), pointer(h, prefix)))
+            hits.push((f.id.clone(), h))
         }
     }
-    hits.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    for (_, fid, hit) in hits.into_iter().take(limit) {
-        if let Some(group) = refs.get_mut(&fid) {
-            group.1.push(hit)
+    amplefile_core::order_across_hits(&mut hits, limit);
+    let mut grouped: Vec<(Value, Vec<Value>)> = Vec::new();
+    for (id, hit) in hits {
+        let Some((reference, prefix)) = refs.get(&id) else {
+            continue;
+        };
+        let hit = pointer(hit, prefix);
+        if let Some((_, hits)) = grouped
+            .iter_mut()
+            .find(|(folder, _)| folder["connectedFolder"] == id)
+        {
+            hits.push(hit);
+        } else {
+            grouped.push((reference.clone(), vec![hit]));
         }
     }
-    let groups = refs
-        .into_values()
-        .filter(|(_, hits)| !hits.is_empty())
+    let groups = grouped
+        .into_iter()
         .map(|(mut f, hits)| {
             f["hits"] = json!(hits);
             f

@@ -287,7 +287,6 @@ fn copy_metadata(source: &File, dest: &File, preserve_whole_tree: bool) -> io::R
 struct CopyPolicy<'a> {
     source_owner: Option<&'a Scope>,
     allow_top_link: bool,
-    omit_reserved: bool,
     preserve_whole_tree: bool,
     destination: (u64, u64),
 }
@@ -412,13 +411,7 @@ fn copy_tree(
                     continue;
                 }
                 if !policy.preserve_whole_tree
-                    && child.to_str().is_ok_and(|s| {
-                        if policy.omit_reserved {
-                            path_reserved(Path::new(s))
-                        } else {
-                            folded(s) == ".amplefile"
-                        }
-                    })
+                    && child.to_str().is_ok_and(|s| folded(s) == ".amplefile")
                 {
                     continue;
                 }
@@ -758,7 +751,6 @@ fn copy_batch<T>(
     let policy = CopyPolicy {
         source_owner: sources.owner(),
         allow_top_link: plain,
-        omit_reserved: plain,
         preserve_whole_tree: false,
         destination: (crate::portable::device(&pinned), pinned.st_ino),
     };

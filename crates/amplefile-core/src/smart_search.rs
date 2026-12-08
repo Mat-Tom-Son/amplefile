@@ -11,8 +11,8 @@ mod reader;
 #[path = "semantic.rs"]
 mod semantic;
 pub use rank::{
-    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, related_files,
-    smart_search, smart_search_everywhere, smart_search_scoped,
+    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, order_across_hits,
+    related_files, smart_search, smart_search_everywhere, smart_search_scoped,
 };
 #[path = "search_settings.rs"]
 mod settings;
@@ -59,17 +59,7 @@ fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
             .cloned()
             .ok_or_else(|| invalid("Malformed Smart Search preferences."));
     }
-    let mut rows = v
-        .as_object()
-        .cloned()
-        .ok_or_else(|| invalid("Malformed Smart Search preferences."))?;
-    rows.retain(|id, row| {
-        !(id != "amplefile-agent"
-            && row["mode"] == "on"
-            && row["pictures"] != false
-            && row["dirty"] == true)
-    });
-    Ok(rows)
+    Ok(Default::default())
 }
 fn mode(scope: &Scope) -> io::Result<String> {
     let root = scope._state_lease.as_ref().unwrap();
@@ -206,6 +196,9 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
         let tx = db.unchecked_transaction().map_err(sql)?;
         tx.execute_batch(SCHEMA).map_err(sql)?;
         tx.commit().map_err(sql)?;
+    } else if version == 0 && refresh_in_progress(scope)? {
+        // The writer creates the SQLite file before it commits the first schema.
+        return Ok(None);
     } else if version != 16 {
         return Err(invalid(
             "This version of the Smart Search index is not supported.",

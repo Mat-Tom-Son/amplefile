@@ -3,7 +3,7 @@ use std::{
     ffi::CStr,
     fs::File,
     io::{self, Read},
-    os::fd::OwnedFd,
+    os::fd::{AsFd, OwnedFd},
     path::Path,
 };
 
@@ -167,18 +167,18 @@ pub(crate) fn device(st: &rustix::fs::Stat) -> u64 {
         st.st_dev
     }
 }
-pub(crate) fn same_mount(parent: &OwnedFd, child: &OwnedFd) -> io::Result<bool> {
+pub(crate) fn same_mount(parent: impl AsFd, child: impl AsFd) -> io::Result<bool> {
     #[cfg(target_os = "linux")]
     {
         use rustix::fs::{AtFlags, StatxFlags, statx};
-        let id = |fd: &OwnedFd| -> io::Result<u64> {
+        let id = |fd: std::os::fd::BorrowedFd<'_>| -> io::Result<u64> {
             let status = statx(fd, "", AtFlags::EMPTY_PATH, StatxFlags::MNT_ID)?;
             if !StatxFlags::from_bits_retain(status.stx_mask).contains(StatxFlags::MNT_ID) {
                 return Err(invalid("The filesystem cannot verify its mount identity."));
             }
             Ok(status.stx_mnt_id)
         };
-        Ok(id(parent)? == id(child)?)
+        Ok(id(parent.as_fd())? == id(child.as_fd())?)
     }
     #[cfg(not(target_os = "linux"))]
     {
