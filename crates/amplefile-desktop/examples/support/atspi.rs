@@ -14,6 +14,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[repr(u32)]
 pub(crate) enum Role {
     CheckBox = 7,
+    ColumnHeader = 10,
     ComboBox = 11,
     Dialog = 16,
     Label = 29,

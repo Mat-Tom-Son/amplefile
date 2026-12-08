@@ -184,7 +184,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     only_owned(&host, &[notes.clone(), budget.clone()])?;
     xd(&["key", "ctrl+a"])?;
     rows(&both, true)?;
-    press("Name")?;
+    accessibility.activate(atspi::Role::ColumnHeader, "Name")?;
     xd(&["key", "ctrl+f"])?;
     xd(&["type", "budget"])?;
     rows(&filtered, false)?;
