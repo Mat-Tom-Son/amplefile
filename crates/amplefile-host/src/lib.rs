@@ -5,6 +5,7 @@ pub use agent_submission::{AgentDraft, AgentSendReply, AgentSubmission, agent_su
 mod appearance;
 mod chat_edit;
 mod chat_queue;
+mod cli_input;
 pub use chat_queue::{ChatQueue, QueueEdit, QueueVersion, QueuedMessage, queue_event};
 mod desktop_lifetime;
 pub use desktop_lifetime::own_desktop_session;
@@ -15,7 +16,9 @@ mod person_questions;
 pub use appearance::AppearanceAct;
 pub use chat_edit::{ChatEdit, desktop_chat_draft_path};
 pub use person_questions::PersonQuestion;
+mod endpoint;
 mod folder_act;
+pub use cli_input::{ActText, CliFile, InputPath};
 pub use conversation::{ConversationAct, Selection};
 mod history;
 mod window;
@@ -34,6 +37,7 @@ mod automation_proposals;
 mod automation_settings;
 mod ledger;
 mod lineage;
+mod login_environment;
 mod management;
 mod receipt_journal;
 mod suggestions;
@@ -44,13 +48,13 @@ pub use suggestions::FolderSuggestions;
 pub use wire::{ReceiptError, Surface};
 
 use amplefile_engine::{Engine, TurnRecord, TurnRequest};
+use endpoint::{Endpoint, private_directory, state_directory};
 use serde::de::DeserializeOwned;
-use sha2::{Digest, Sha256};
 use std::{
     fs, io,
     os::unix::{
-        fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
+        fs::{DirBuilderExt, OpenOptionsExt},
+        net::UnixStream,
         process::CommandExt,
     },
     path::{Path, PathBuf},
@@ -65,54 +69,95 @@ use std::{
 use uuid::Uuid;
 use wire::{Command, Request, Response};
 
-const IO_TIMEOUT: Duration = Duration::from_secs(15);
-
-fn private_directory(path: &Path) -> io::Result<()> {
-    match fs::DirBuilder::new().mode(0o700).create(path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(e),
-    }
-    let meta = fs::symlink_metadata(path)?;
-    if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!(
-                "Engine state needs a private directory owned by this user: {}",
-                path.display()
-            ),
-        ));
-    }
+fn spawn_engine(mut command: Process, binary: &Path) -> io::Result<()> {
+    let mut child = command.spawn().map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("Could not start {}: {error}", binary.display()),
+        )
+    })?;
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
     Ok(())
 }
 
-struct Endpoint {
-    state: PathBuf,
-    socket: PathBuf,
-}
-impl Endpoint {
-    fn for_root(root: &Path) -> io::Result<Self> {
-        let root = root.canonicalize()?;
-        let hash = format!("{:x}", Sha256::digest(root.as_os_str().as_encoded_bytes()));
-        // Unix socket paths are limited to 104 bytes on macOS. The app profile
-        // and the person's home directory can each be much longer than that.
-        let sockets = PathBuf::from(format!("/tmp/amplefile-rust-{}", unsafe {
-            libc::geteuid()
-        }));
-        Ok(Self {
-            state: root.join("native-host"),
-            socket: sockets.join(format!("{}.sock", &hash[..40])),
-        })
+fn start_desktop_engine(mut command: Process, binary: PathBuf, root: PathBuf) -> io::Result<()> {
+    // One interactive profile is owned by a desktop process. Only the
+    // startup thread probes the shell. Callers use the normal host readiness
+    // deadline, and listing ordinary folders never needs the Engine.
+    static STARTING: AtomicBool = AtomicBool::new(false);
+    if STARTING.swap(true, Ordering::AcqRel) {
+        return Ok(());
     }
-    fn token(&self, name: &str) -> io::Result<String> {
-        let token = fs::read_to_string(self.state.join(name))?;
-        if token.len() != 64 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Invalid Engine session",
-            ));
+    struct Starting;
+    impl Drop for Starting {
+        fn drop(&mut self) {
+            STARTING.store(false, Ordering::Release);
         }
-        Ok(token)
+    }
+    let starting = Starting;
+    thread::Builder::new()
+        .name("AmpleFile Engine startup".into())
+        .spawn(move || {
+            let _starting = starting;
+            if HostClient::connect(&root).is_err() {
+                login_environment::apply(&mut command);
+                if let Err(error) = spawn_engine(command, &binary)
+                    .and_then(|()| HostClient::wait_for_engine(&root).map(|_| ()))
+                {
+                    eprintln!("Could not start the AmpleFile Engine: {error}");
+                }
+            }
+        })?;
+    Ok(())
+}
+
+const IO_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Debug)]
+pub struct CliTransportTimeout(String);
+
+impl std::fmt::Display for CliTransportTimeout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CliTransportTimeout {}
+
+fn cli_transport_error(
+    error: io::Error,
+    timeout: Duration,
+    request_id: Uuid,
+    receipt: Option<Uuid>,
+) -> io::Error {
+    let timeout_ms = timeout.as_millis();
+    let hint = |id| format!("'amplefile-native receipts show --id {id}' tells whether it ran.");
+    match (error.kind(), receipt) {
+        (io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut, Some(id)) => io::Error::new(
+            io::ErrorKind::TimedOut,
+            CliTransportTimeout(format!(
+                "AmpleFile did not answer act {id} within {timeout_ms} ms. {}",
+                hint(id)
+            )),
+        ),
+        (io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset, Some(id)) => {
+            io::Error::new(
+                io::ErrorKind::NotConnected,
+                format!(
+                    "AmpleFile disconnected before answering act {id}. {}",
+                    hint(id)
+                ),
+            )
+        }
+        (io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut, None) => io::Error::new(
+            io::ErrorKind::TimedOut,
+            CliTransportTimeout(format!(
+                "AmpleFile did not answer CLI request {request_id} within {timeout_ms} ms. Open AmpleFile and check for a dialog, then try again."
+            )),
+        ),
+        _ => error,
     }
 }
 
@@ -120,7 +165,8 @@ impl Endpoint {
 pub struct HostClient {
     parent: Option<String>,
     receipt_warning: Option<fn()>,
-    socket: PathBuf,
+    cli_timeout: Option<Duration>,
+    socket: Endpoint,
     token: String,
 }
 impl HostClient {
@@ -138,7 +184,13 @@ impl HostClient {
         Self::attach(root, "session")
     }
     pub fn connect_cli(root: &Path) -> io::Result<Self> {
-        Self::attach(root, "cli-session")
+        Self::connect_cli_with_timeout(root, Duration::from_secs(1800))
+    }
+    pub fn connect_cli_with_timeout(root: &Path, timeout: Duration) -> io::Result<Self> {
+        let mut client = Self::client_for(root, "cli-session")?;
+        client.cli_timeout = Some(timeout);
+        client.call::<()>(Command::Ping)?;
+        Ok(client)
     }
     /// A vendor's MCP process may call tools for its one live turn.
     pub fn for_harness(root: &Path, token: &str) -> io::Result<Self> {
@@ -149,10 +201,11 @@ impl HostClient {
             ));
         }
         Ok(Self {
-            socket: Endpoint::for_root(root)?.socket,
+            socket: Endpoint::locate(&state_directory(root)?)?,
             token: token.to_owned(),
             parent: None,
             receipt_warning: None,
+            cli_timeout: None,
         })
     }
     fn attach(root: &Path, name: &str) -> io::Result<Self> {
@@ -161,13 +214,21 @@ impl HostClient {
         Ok(client)
     }
     fn client_for(root: &Path, name: &str) -> io::Result<Self> {
-        let endpoint = Endpoint::for_root(root)?;
-        let token = endpoint.token(name)?;
+        let state = state_directory(root)?;
+        let endpoint = Endpoint::locate(&state)?;
+        let token = fs::read_to_string(state.join(name))?;
+        if token.len() != 64 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid Engine session",
+            ));
+        }
         Ok(Self {
-            socket: endpoint.socket,
+            socket: endpoint,
             token,
             parent: None,
             receipt_warning: None,
+            cli_timeout: None,
         })
     }
     /// File windows are disposable on Linux. The Engine keeps an explicitly
@@ -186,8 +247,10 @@ impl HostClient {
             .create(root)?;
         let binary = std::env::current_exe()?.with_file_name("amplefile-engine");
         let profile = root.canonicalize()?;
-        let mut child = Process::new(&binary)
-            .arg(if desktop_lifetime::owns(&profile) {
+        let mut command = Process::new(&binary);
+        let interactive = desktop_lifetime::owns(&profile);
+        command
+            .arg(if interactive {
                 "--desktop-state-root"
             } else {
                 "--state-root"
@@ -196,18 +259,15 @@ impl HostClient {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .map_err(|e| {
-                io::Error::new(
-                    e.kind(),
-                    format!("Could not start {}: {e}", binary.display()),
-                )
-            })?;
-        // Reap the child if this window is still alive when the app quits.
-        thread::spawn(move || {
-            let _ = child.wait();
-        });
+            .process_group(0);
+        if interactive {
+            start_desktop_engine(command, binary, root.to_owned())?;
+        } else {
+            spawn_engine(command, &binary)?;
+        }
+        Self::wait_for_engine(root)
+    }
+    fn wait_for_engine(root: &Path) -> io::Result<Self> {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             match Self::connect(root) {
@@ -223,7 +283,7 @@ impl HostClient {
         }
     }
     fn call<T: DeserializeOwned>(&self, command: Command) -> io::Result<T> {
-        let mut stream = UnixStream::connect(&self.socket)?;
+        let mut stream = self.socket.connect()?;
         if !matches!(
             &command,
             Command::WindowAction {
@@ -234,20 +294,32 @@ impl HostClient {
             let timeout = if matches!(&command, Command::DesktopBackgrounded { .. }) {
                 Duration::from_millis(600)
             } else {
-                Duration::from_secs(120)
+                self.cli_timeout.unwrap_or(Duration::from_secs(120))
             };
             stream.set_read_timeout(Some(timeout))?;
         }
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
+        let receipt = command.cli_receipt_id();
+        let request_id = self
+            .cli_timeout
+            .map(|_| receipt.unwrap_or_else(Uuid::new_v4));
         wire::write(
             &mut stream,
             &Request {
                 version: wire::VERSION,
                 token: self.token.clone(),
+                request_id,
                 command,
             },
         )?;
-        let response = wire::read::<Response>(&mut stream)?;
+        let response = wire::read::<Response>(&mut stream).map_err(|error| {
+            match self.cli_timeout.zip(request_id) {
+                Some((timeout, request_id)) => {
+                    cli_transport_error(error, timeout, request_id, receipt)
+                }
+                None => error,
+            }
+        })?;
         if matches!(response, Response::ValueWithReceiptWarning(_))
             && let Some(handler) = self.receipt_warning
         {
@@ -703,7 +775,15 @@ impl Server {
             Command::AnswerInteraction{turn,interaction,answers}=>Response::from_result(self.engine.answer_interaction(turn,&interaction,answers)),
             Command::ChildChats{folders}=>Response::from_result(self.engine.child_chats(&folders)),
             Command::ListAgent=>Response::from_result(self.engine.list(None).map(|all|all.into_iter().filter(|r|r.is_agent).collect::<Vec<_>>())),
-            Command::Conversation{id,selector,mut act,surface,reader,parent}=>self.perform_attributed(id,act.name(selector.is_none()),surface,parent.as_deref().or(reader.as_deref()),|task|{
+            Command::Conversation{id,selector,mut act,surface,reader,parent}=>{
+                let name = act.name(selector.is_none());
+                if act.has_text_file()
+                    && let Err(response) = ledger::preflight(&self.ledger, id, name, surface, || act.resolve_text_files())
+                {
+                    return response;
+                }
+                self.perform_attributed(id,name,surface,parent.as_deref().or(reader.as_deref()),|task|{
+
                 match &mut act {
                     ConversationAct::Send { parent, .. } if task.is_some() => *parent = task,
                     ConversationAct::Copy { agent_parent, .. } if task.is_some() => *agent_parent = task,
@@ -724,7 +804,8 @@ impl Server {
                     self.engine.note_child_read(&task.to_string(), &child, result)?;
                 }
                 Ok(data)
-            }),
+            })
+            },
             Command::HarnessTool {id, task, name, arguments} => {
                 if name.is_empty() || name.len()>96 || !name.bytes().all(|b|b.is_ascii_lowercase() || b.is_ascii_digit() || b==b'_') {
                     return Response::from_result::<()>(Err(io::Error::new(io::ErrorKind::InvalidInput, "Unknown harness tool.")));
@@ -974,9 +1055,8 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         .recursive(true)
         .mode(0o700)
         .create(root)?;
-    let endpoint = Endpoint::for_root(root)?;
-    private_directory(&endpoint.state)?;
-    private_directory(endpoint.socket.parent().unwrap())?;
+    let state = state_directory(root)?;
+    private_directory(&state)?;
     let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -984,20 +1064,14 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         .write(true)
         .custom_flags(libc::O_NOFOLLOW)
         .mode(0o600)
-        .open(endpoint.state.join("owner.lock"))?;
+        .open(state.join("owner.lock"))?;
     match lock.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => return Ok(()),
         Err(fs::TryLockError::Error(e)) => return Err(e),
     }
-    if let Ok(meta) = fs::symlink_metadata(&endpoint.socket) {
-        if !meta.file_type().is_socket() {
-            return Err(io::Error::other("Engine socket path is occupied"));
-        }
-        fs::remove_file(&endpoint.socket)?;
-    }
-    let listener = UnixListener::bind(&endpoint.socket)?;
-    fs::set_permissions(&endpoint.socket, fs::Permissions::from_mode(0o600))?;
+    let (endpoint, listener) = Endpoint::listen(&state)?;
+    endpoint.publish(&state)?;
     amplefile_core::recover_folder_edits(root)?;
     amplefile_core::recover_archive_work(root)?;
     for item in amplefile_core::recover_pending_transfers(root)? {
@@ -1024,9 +1098,9 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     let receipts = cli_dir.join("receipts");
     private_directory(&receipts)?;
     let mut ledger = Ledger::open(&receipts)?;
-    ledger.import_prior(&endpoint.state)?;
-    let token = publish_token(&endpoint.state, "session")?;
-    let cli_token = publish_token(&endpoint.state, "cli-session")?;
+    ledger.import_prior(&state)?;
+    let token = publish_token(&state, "session")?;
+    let cli_token = publish_token(&state, "cli-session")?;
     let server = Arc::new(Server {
         chat_queues: Default::default(),
         file_operations: Default::default(),
@@ -1069,7 +1143,7 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         .spawn(move || owner.scheduler.run_retention(&owner))?;
     if let Some(lease) = desktop_lease.clone() {
         let owner = Arc::downgrade(&server);
-        let socket = endpoint.socket.clone();
+        let socket = endpoint.clone();
         thread::Builder::new()
             .name("amplefile-desktop-lifetime".into())
             .spawn(move || {
@@ -1090,12 +1164,12 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
                     continue;
                 }
                 let owner = Arc::clone(&server);
-                let wake = endpoint.socket.clone();
+                let wake = endpoint.clone();
                 thread::spawn(move || {
                     let _ = owner.handle(stream);
                     owner.peers.fetch_sub(1, Ordering::AcqRel);
                     if owner.quitting.load(Ordering::Acquire) {
-                        let _ = UnixStream::connect(wake);
+                        let _ = wake.connect();
                     }
                 });
             }
@@ -1117,11 +1191,50 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     index.shutdown();
     server.automations.shutdown();
     server.engine.shutdown();
-    let _ = fs::remove_file(endpoint.state.join("session"));
-    let _ = fs::remove_file(endpoint.state.join("cli-session"));
-    let _ = fs::remove_file(endpoint.socket);
+    let _ = fs::remove_file(state.join("session"));
+    let _ = fs::remove_file(state.join("cli-session"));
+    endpoint.remove(&state);
     drop(server);
     drop(lock);
     drop(desktop_lease);
     accepted
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+
+    #[test]
+    fn non_act_timeout_reports_the_id_sent_to_the_engine() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let state = state_directory(root.path())?;
+        private_directory(&state)?;
+        let (endpoint, listener) = Endpoint::listen(&state)?;
+        endpoint.publish(&state)?;
+        publish_token(&state, "cli-session")?;
+        let (release, hold) = std::sync::mpsc::channel::<()>();
+        let request = thread::spawn(move || -> io::Result<Uuid> {
+            let (mut stream, _) = listener.accept()?;
+            let request: Request = wire::read(&mut stream)?;
+            assert!(matches!(request.command, Command::Ping));
+            let _ = hold.recv();
+            request
+                .request_id
+                .ok_or_else(|| io::Error::other("Missing request id."))
+        });
+        let error = HostClient::connect_cli_with_timeout(root.path(), Duration::from_millis(100))
+            .err()
+            .expect("The server did not respond.");
+        drop(release);
+        let id = request.join().expect("The test server panicked.")?;
+        endpoint.remove(&state);
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "AmpleFile did not answer CLI request {id} within 100 ms. Open AmpleFile and check for a dialog, then try again."
+            )
+        );
+        Ok(())
+    }
 }

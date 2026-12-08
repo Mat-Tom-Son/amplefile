@@ -12,6 +12,8 @@ pub const VERSION: u8 = 1;
 pub struct Request {
     pub version: u8,
     pub token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<Uuid>,
     pub command: Command,
 }
 #[derive(Serialize, Deserialize)]
@@ -236,6 +238,19 @@ pub enum Command {
     Shutdown,
 }
 impl Command {
+    pub fn cli_receipt_id(&self) -> Option<Uuid> {
+        match self {
+            Self::EngineOperation { id, .. }
+            | Self::Management { id, .. }
+            | Self::Receipt { id, .. }
+            | Self::Requests { id, .. }
+            | Self::Register { id, .. }
+            | Self::FolderAct { id, .. }
+            | Self::Conversation { id, .. } => Some(*id),
+            _ => None,
+        }
+    }
+
     pub fn available_to_cli(&self) -> bool {
         if let Self::Management { act, .. } = self
             && act.window_only()
@@ -390,5 +405,22 @@ impl Surface {
             Self::Popover => "popover",
             Self::MainWindow => "main-window",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_an_oversized_frame_before_reading_any_body() {
+        // Supplying only the header distinguishes the frame limit from an EOF
+        // encountered while trying to allocate and read the advertised body.
+        let wire = ((MAX_FRAME + 1) as u32).to_be_bytes();
+        let error = read::<Response>(wire.as_slice())
+            .err()
+            .expect("Oversized frame accepted");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(error.to_string(), "Engine message is too large");
     }
 }

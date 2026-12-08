@@ -87,11 +87,6 @@ env = {
 }
 log = (out / "host.log").open("w")
 host = subprocess.Popen([engine, "--state-root", state], env=env, stdout=log, stderr=log)
-sock = (
-    f"/tmp/amplefile-rust-{os.getuid()}/"
-    + hashlib.sha256(os.fsencode(state)).hexdigest()[:40]
-    + ".sock"
-)
 
 
 def call(m, p=None):
@@ -103,7 +98,12 @@ def call(m, p=None):
     ).encode()
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(20)
-        s.connect(sock)
+        endpoint = Path(os.fsdecode((state / "native-host/socket-path").read_bytes()))
+        fd = os.open(endpoint.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            s.connect(f"/proc/self/fd/{fd}/{endpoint.name}")
+        finally:
+            os.close(fd)
         s.sendall(struct.pack(">I", len(req)) + req)
         with s.makefile("rb") as f:
             r = json.loads(f.read(struct.unpack(">I", f.read(4))[0]))
@@ -118,7 +118,7 @@ def uid():
 
 try:
     for _ in range(300):
-        if os.path.exists(sock) and (state / "native-host/session").exists():
+        if (state / "native-host/socket-path").is_file() and (state / "native-host/session").exists():
             break
         time.sleep(0.02)
     rows = []

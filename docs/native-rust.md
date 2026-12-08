@@ -1,6 +1,6 @@
 # Native Rust development
 
-The native candidate uses a GPUI window, an AmpleFile Engine written in Rust, and a Rust CLI. The development profile defaults to **AmpleFile Rust Development** in the platform configuration directory. The current Mac and Linux releases remain the compatibility references. Their source and fixtures stay available in this checkout while the candidate is under development.
+The native candidate uses a GPUI window, an AmpleFile Engine written in Rust, and a Rust CLI. The development profile defaults to **AmpleFile Rust Development** in the platform configuration directory. The preview keeps its own profile, package, desktop id, command and outside-agent Skill alongside the release. Linux parity is measured against 0.4.1. The in-app Browser pane is deferred. The Electron source and its fixtures remain in this checkout as the Linux reference.
 
 In a Connected Folder, Info uses the saved Worker model to suggest up to four requests and matching ready-made Automations. It considers the visible folder’s items, short text excerpts allowed by its ignore rules, recent Chat titles and requests, its Role and Worker instructions. Selecting a suggested request sends it to a new Worker Chat. Enabling an Automation creates its normal declaration. Existing Automations remain available when the model recommends other templates. A folder without a usable model offers the standard requests and templates.
 
@@ -26,6 +26,17 @@ target/debug/amplefile connected-folders list --json
 
 The window starts the Engine for that profile. Closing the last file window on Linux releases the window process and keeps the Engine available. The first close that leaves no AmpleFile windows shows **AmpleFile is still running** through the desktop notification service, including on desktops without a visible tray. Opening AmpleFile again brings back a window and reattaches to that Engine. File → Quit ends the session. After a crash, the Engine finishes accepted work and then exits when idle. [Last-window notice checks](../benchmarks/native/product-parity/still-running/README.md) [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. CLI acts use a request UUID and leave a receipt. `amplefile-native receipts show --id` looks up an act in the current preview profile. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
 
+
+Pass a path or a local file URI to the desktop to open it in the front
+window. When a launch names several files in one folder, the folder opens once
+with the first file selected. Each additional folder opens a new window, up to
+eight folders per launch.
+`--new-window` opens a separate file window, `--agent` opens the AmpleFile
+Agent, and `--quit` closes the preview and its Engine. On graphical launches,
+the Engine can find tools configured by the user's login shell. Set
+`AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1` to use the inherited environment.
+[Isolated window check](../benchmarks/native/product-parity/launch-paths.md)
+
 An outside agent can pass `--parent-task` to attribute a supported command to a live turn. `chat send` links its new request to that turn. The parent and child records survive a restart, and `agent status` reports how recorded acts placed attached files. See the [CLI parent-task run](../benchmarks/native/product-parity/compat/parent-task.md).
 
 A Worker accepts files dropped onto its message box. Each file appears in the draft and can be removed before sending.
@@ -44,7 +55,9 @@ Settings opens over its file window. The AmpleFile Agent brings its file window 
 
 An explicitly selected copy of a 0.4.1 profile can import image-provider keys
 using Secret Service or KWallet. Normal side-by-side use stores new keys in
-the preview’s own keyring service. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+the preview’s own keyring service. Returning to the release uses the keys you
+saved in the release. Keys entered or removed in the preview apply to its
+own service. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
 
 The Linux Settings comparison records the preview and release at the same
 window size, including the modal file dialogs and live watched-folder state.
@@ -244,6 +257,8 @@ Computer Control tools refuse fields outside their advertised schema so a misspe
 
 ## Build a complete local Fedora bundle
 
+See the [Linux package and installation guide](native-linux.md) for prerequisites and the side-by-side identities.
+
 The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The separate document reader and embedding worker link upstream native libraries. The desktop discovers both helpers and the pinned Granite model beside the Engine. System Tesseract and its English language data support offline OCR. The RPM and DEB declare libsecret for image-provider secure storage. Fedora package dependencies also include the Vulkan loader and XDG desktop utilities.
 
 ```sh
@@ -255,9 +270,9 @@ cargo build --release --locked -p amplefile-host --example local_candidate --exa
 target/release/examples/local_candidate target/release /opt/AmpleFile/resources/index-model out/native
 ```
 
-The last command prints the immutable bundle directory. Launch its `amplefile-desktop` with an ordinary directory argument. To build a local Fedora RPM, pass that bundle directory and an output directory to `target/release/examples/local_rpm`. The development package installs to `/opt/amplefile-native-local`, supplies `/usr/bin/amplefile-native`, and has its own desktop identity and profile. Two native preview revisions have been installed and upgraded with Fedora RPM in an isolated package root. The upgraded desktop completed a file-writing Worker turn and reopened the released profile. Supply a higher positive revision after the output directory to build an RPM upgrade. [RPM verification](../benchmarks/native/linux-rpm.json)
+The last command prints the immutable bundle directory. Launch its `amplefile-desktop` with an ordinary directory argument. To build a local Fedora RPM, pass that bundle directory and an output directory to `target/release/examples/local_rpm`. The development package installs to `/opt/amplefile-native-local`, supplies `/usr/bin/amplefile-native`, and has its own desktop identity and profile. Two native preview revisions have been installed and upgraded with Fedora RPM in an isolated package root. A historical upgrade fixture ran a file-writing Worker turn against a disposable copy of a released profile. Supply a higher positive revision after the output directory to build an RPM upgrade. [RPM verification](../benchmarks/native/linux-rpm.json)
 
-The same released Linux profile has completed an actual release → Rust → release journey including Worker and task recovery. Lexical and hybrid search have separate accuracy and timing receipts on the released evaluation corpus. [Profile qualification](../benchmarks/native/profile/README.md) · [Smart Search](../benchmarks/native/search/README.md) · [Native screenshot](../benchmarks/native/window/reference/native.png)
+A historical disposable profile fixture completed a release → Rust → release journey including Worker and task recovery. Lexical and hybrid search have separate accuracy and timing receipts on the released evaluation corpus. [Profile qualification](../benchmarks/native/profile/README.md) · [Smart Search](../benchmarks/native/search/README.md) · [Native screenshot](../benchmarks/native/window/reference/native.png)
 
 The Linux CLI comparison checks 66 released read, refusal and mutation responses, including file bytes, Automation copy counts and Chat archive, snooze and resume. The window also observes replies submitted by the installed CLI. A person can answer a durable question from either window showing its Worker Chat, with one continuation. [CLI contracts](../benchmarks/native/contracts/README.md) · [Window journeys](../benchmarks/native/window/journeys/receipt.json) · [Two-window questions](../benchmarks/native/window/person-questions/receipt.json)
 

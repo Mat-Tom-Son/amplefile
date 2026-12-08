@@ -1,0 +1,10 @@
+{
+  "scenario": "A jobs.output request outlives the previous 120-second IPC deadline",
+  "command": "jobs.output",
+  "waitSeconds": 300,
+  "jobSleepSeconds": 125,
+  "elapsedSeconds": 125.01,
+  "outputVerified": true,
+  "receiptState": "ok",
+  "exitCode": 0
+}

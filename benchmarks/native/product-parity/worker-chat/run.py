@@ -213,8 +213,7 @@ def main():
         else:
             def host_request(method, params=None):
                 # Only the disposable desktop profile's socket and credentials.
-                digest = hashlib.sha256(os.fsencode(state)).hexdigest()[:40]
-                endpoint = f"/tmp/amplefile-rust-{os.geteuid()}/{digest}.sock"
+                endpoint = Path(os.fsdecode((state / "native-host/socket-path").read_bytes()))
                 token = (state / "native-host/session").read_text()
                 request = {"version": 1, "token": token, "command": {"method": method}}
                 if params is not None:
@@ -222,7 +221,11 @@ def main():
                 payload = json.dumps(request).encode()
                 with socket.socket(socket.AF_UNIX) as connection:
                     connection.settimeout(3)
-                    connection.connect(endpoint)
+                    fd = os.open(endpoint.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+                    try:
+                        connection.connect(f"/proc/self/fd/{fd}/{endpoint.name}")
+                    finally:
+                        os.close(fd)
                     connection.sendall(len(payload).to_bytes(4, "big") + payload)
                     with connection.makefile("rb") as reply:
                         size = int.from_bytes(reply.read(4), "big")

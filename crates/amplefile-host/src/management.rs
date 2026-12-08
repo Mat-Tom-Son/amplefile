@@ -221,7 +221,8 @@ impl Scheduler {
                     .unwrap_or_else(|p| p.into_inner());
                 drop(guard);
                 if !host.quitting.load(Ordering::Acquire)
-                    && !host.desktop_detached.load(Ordering::Acquire)
+                    && (!host.desktop_detached.load(Ordering::Acquire)
+                        || host.desktop_background.retained())
                     && let Ok(_work) = host.engine.begin_work()
                     && let Err(e) = host.automations.tick()
                 {

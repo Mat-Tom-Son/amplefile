@@ -4,7 +4,7 @@ The Fedora 44 machine has the released AmpleFile 0.4.1 RPM installed. The candid
 
 ## Fedora RPM
 
-The [RPM receipt](../linux-rpm.json) identifies the source commit, both package revisions, the candidate manifest, byte size and SHA-256. The package contains the GPUI window, Engine, CLI, document reader, embedding worker, model and licenses. Its isolated RPM database contained the host's dependency records. The first candidate opened the release-created fixture. A real `rpm -U` upgraded the application in the same root. Package digest verification, a scriptlet inspection and the post-upgrade `rpm -V --noscripts` passed. The installed files matched every size and digest in the bundle manifest.
+The [RPM receipt](../linux-rpm.json) identifies the source commit, both package revisions, the candidate manifest, byte size and SHA-256. The package contains the GPUI window, Engine, CLI, document reader, embedding worker, model, AmpleFile license, and model license. See the bundle manifest for the packaged files. Its isolated RPM database contained the host's dependency records. The first candidate opened the release-created fixture. A real `rpm -U` upgraded the application in the same root. Package digest verification, a scriptlet inspection and the post-upgrade `rpm -V --noscripts` passed. The installed files matched every size and digest in the bundle manifest.
 
 | Phase | Evidence |
 | --- | --- |

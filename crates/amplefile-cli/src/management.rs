@@ -4,8 +4,6 @@ use clap::{Args, Subcommand};
 use std::{
     io,
     path::{Path, PathBuf},
-    thread,
-    time::{Duration, Instant},
 };
 use uuid::Uuid;
 #[derive(Args)]
@@ -49,14 +47,14 @@ pub enum Automations {
         #[command(flatten)]
         target: AutomationId,
         #[arg(long)]
-        run: Option<String>,
+        run: String,
     },
     Wait {
         #[arg(long)]
         automation: String,
         #[arg(long)]
         run: String,
-        #[arg(long, default_value_t = 300)]
+        #[arg(long, default_value_t = super::wait::DEFAULT_SECONDS, value_parser = super::wait::seconds)]
         timeout: u64,
     },
     Receipts {
@@ -152,7 +150,9 @@ fn perform_for(
     Ok(Output::act(
         name,
         id,
-        client(root)?.with_parent(parent).management(id, act, Surface::Cli)?,
+        client(root)?
+            .with_parent(parent)
+            .management(id, act, Surface::Cli)?,
     ))
 }
 pub fn recently_deleted(root: &Path, action: RecentlyDeleted) -> io::Result<Output> {
@@ -184,7 +184,9 @@ pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
             a.receipt,
             ManagementAct::ShowAutomation { id: a.automation },
         ),
-        Automations::Enable { proposal, receipt, .. } => (
+        Automations::Enable {
+            proposal, receipt, ..
+        } => (
             receipt,
             ManagementAct::EnableAutomation {
                 proposal: std::path::absolute(proposal)?,
@@ -204,7 +206,9 @@ pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
             a.receipt,
             ManagementAct::DisableAutomation { id: a.automation },
         ),
-        Automations::Run(AttributedAutomation { target: a, .. }) => (a.receipt, ManagementAct::RunAutomation { id: a.automation }),
+        Automations::Run(AttributedAutomation { target: a, .. }) => {
+            (a.receipt, ManagementAct::RunAutomation { id: a.automation })
+        }
         Automations::Stop(AttributedAutomation { target: a, .. }) => (
             a.receipt,
             ManagementAct::StopAutomation { id: a.automation },
@@ -213,7 +217,7 @@ pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
             target.receipt,
             ManagementAct::AutomationStatus {
                 id: target.automation,
-                run,
+                run: Some(run),
             },
         ),
         Automations::Receipts {
@@ -229,8 +233,7 @@ pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
             timeout,
         } => {
             let host = client(root)?;
-            let start = Instant::now();
-            let timeout = Duration::from_secs(timeout);
+            let wait = super::wait::Wait::new("automations", timeout);
             loop {
                 let receipt = Uuid::new_v4();
                 let value = host.management(
@@ -249,15 +252,7 @@ pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
                     }
                     return Ok(output);
                 }
-                if start.elapsed() >= timeout {
-                    return Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        "Timed out waiting for the Automation.",
-                    ));
-                }
-                thread::sleep(
-                    Duration::from_millis(250).min(timeout.saturating_sub(start.elapsed())),
-                );
+                wait.pause()?;
             }
         }
     };

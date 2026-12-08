@@ -1,13 +1,17 @@
 use super::*;
 use crate::appearance::theme::Color;
-use amplefile_platform::linux_file_manager::{LinuxFileManager, OpenTarget, Setting};
+use amplefile_platform::linux_file_manager::{LinuxFileManager, Setting};
 use gpui::Global;
 pub struct Service(pub Result<LinuxFileManager, String>);
 impl Global for Service {}
 pub fn start(state: PathBuf, cx: &mut App) {
     let (tx, rx) = async_channel::unbounded();
     let init = cx.background_executor().spawn(async move {
-        LinuxFileManager::open(&std::env::current_exe()?, &state, move |targets| {
+        let launcher = match amplefile_platform::appimage::image_for_current_binary() {
+            Some(image) => image,
+            None => std::env::current_exe()?,
+        };
+        LinuxFileManager::open(&launcher, &state, move |targets| {
             let _ = tx.try_send(targets);
         })
     });
@@ -307,12 +311,4 @@ pub(super) fn observe(
         }
     })
     .detach();
-}
-pub(super) fn reveal(
-    target: OpenTarget,
-    tabs: &mut crate::tabs::FileTabs,
-    w: &mut Window,
-    cx: &mut Context<crate::tabs::FileTabs>,
-) {
-    tabs.handed_target(target.folder, target.selected, w, cx)
 }

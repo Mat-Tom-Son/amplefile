@@ -13,6 +13,42 @@ Recently Deleted are in [the act ledger](act-ledger.md); completion across
 turns is governed by
 [the collaboration contract](collaboration-contract.md#completion-delivery-and-recovery).
 
+
+## Rust preview
+
+Use `amplefile-native` with the Rust preview running. The preview and the
+release have independent commands, profiles, desktop identities, and
+outside-agent Skills. In existing scripts, change the command explicitly for
+work you want to do in the preview, and resolve the Connected Folder in that
+profile first. The release command `amplefile` keeps addressing the release.
+
+The Rust CLI reads its Connected Folder registry locally for `context` and
+`connected-folders list`. For acts it connects to the Engine over a local Unix
+socket. The Engine writes an owner-only `native-host/cli-session` token under
+the preview profile and accepts only the CLI command allowlist on that token.
+The window uses its own token. On Linux, the preview can keep the Engine and
+its CLI session alive after the last file window closes. Quit ends that
+session. The file broker and `act-token.json` protocol
+described below are part of the Electron release. The preview uses the same
+request UUID and receipt model, including recovery with
+`amplefile-native receipts show --id <uuid> --json`.
+
+The preview's `connected-folders worker model --provider` names an AI agent
+app such as `pi` or `codex`. For Pi, pass its provider and model together
+in `--model`, for example `--provider pi --model anthropic/<model-id>`.
+The release's provider argument names Pi's model provider directly.
+
+For file-backed collaboration inputs, give `chat report --summary-file`,
+`chat ask --question-file` or `chat answer --answer-file` a path relative to
+the calling directory or an absolute path. Agent questions and answers take
+the same file flags. Each text file is bounded at 4 MiB. Use
+`chat report --data @result.json` for JSON data up to 16 MiB. The host
+reads the summary, question or answer before admitting the act, so an
+unreadable or invalid text file leaves no receipt. The host reads
+`--data @file` after admitting the report and verifying the live task. A
+data-file failure on that report has a rejected receipt.
+[Native CLI build and installation](native-linux.md) · [Paired CLI checks](../benchmarks/native/contracts/README.md)
+
 ## What the AmpleFile Agent is
 
 The AmpleFile Agent is one conversation scope above all Connected Folders,

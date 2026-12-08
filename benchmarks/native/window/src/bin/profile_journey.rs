@@ -108,6 +108,15 @@ impl App {
             .env("AMPLEFILE_CLI_STATE_DIR", &state)
             .env("PI_CODING_AGENT_DIR", self.root.join("pi"))
             .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1");
+        let flags_bin = self.root.join("flags-bin");
+        if flags_bin.is_dir() {
+            cmd.env(
+                "PATH",
+                format!("{}:/usr/local/bin:/usr/bin:/bin", flags_bin.display()),
+            )
+            .env("AMPLEFILE_TEST_PI_GATES", &self.root)
+            .env("npm_config_offline", "true");
+        }
         if env::var("AMPLEFILE_BENCH_LIVE_CODEX").as_deref() == Ok("ram-only") {
             cmd.env(
                 "PATH",
@@ -198,6 +207,10 @@ fn main() -> Result<()> {
     let engine_score = matches!(mode.to_str(), Some("release-engine" | "native-engine"));
     let chats = matches!(mode.to_str(), Some("release-chats" | "native-chats"));
     let mutate = matches!(mode.to_str(), Some("release-mutate" | "native-mutate"));
+    let cli_flags = matches!(
+        mode.to_str(),
+        Some("release-cli-flags" | "native-cli-flags")
+    );
     let contract = matches!(mode.to_str(), Some("release-contract" | "native-contract"));
     let two_windows = matches!(mode.to_str(), Some("release-idle-two" | "native-idle-two"));
     let idle = two_windows || matches!(mode.to_str(), Some("release-idle" | "native-idle"));
@@ -215,6 +228,7 @@ fn main() -> Result<()> {
                 | "release-idle"
                 | "release-idle-two"
                 | "release-contract"
+                | "release-cli-flags"
                 | "release-mutate"
         )
     );
@@ -229,6 +243,7 @@ fn main() -> Result<()> {
             || chats
             || mutate
             || contract
+            || cli_flags
             || idle
             || release
             || turn
@@ -238,11 +253,6 @@ fn main() -> Result<()> {
     )?;
     ensure(!output.exists(), "Choose a new receipt.")?;
     let root = profile.canonicalize()?;
-    let seed: Value = serde_json::from_slice(&fs::read(root.join("fixture.json"))?)?;
-    ensure(
-        seed["schema"] == "amplefile.linux-installed-fixture.v1" && seed["complete"] == true,
-        "Supply a completed disposable release fixture.",
-    )?;
     let mut app = App {
         root: root.clone(),
         // Some packaged formats select the CLI from its symlink name.
@@ -251,6 +261,17 @@ fn main() -> Result<()> {
         release,
         observations: vec![],
     };
+    if cli_flags {
+        fs::create_dir_all(root.join("Linux test folder"))?;
+        contracts::install_flags_fixture(&root)?;
+        let _window = app.open()?;
+        return contracts::run_flags(&app, output);
+    }
+    let seed: Value = serde_json::from_slice(&fs::read(root.join("fixture.json"))?)?;
+    ensure(
+        seed["schema"] == "amplefile.linux-installed-fixture.v1" && seed["complete"] == true,
+        "Supply a completed disposable release fixture.",
+    )?;
     if mcp {
         return engine::qualify_tools(&mut app, &seed, output);
     }

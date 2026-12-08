@@ -7,19 +7,53 @@ use std::{
 };
 
 pub fn image_for_current_binary() -> Option<PathBuf> {
-    let mount = PathBuf::from(env::var_os("APPDIR")?).canonicalize().ok()?;
-    let image = PathBuf::from(env::var_os("APPIMAGE")?)
-        .canonicalize()
-        .ok()?;
-    let exe = env::current_exe().ok()?;
-    (exe.parent()? == mount.join("opt/amplefile-native-local") && image.is_file()).then_some(image)
+    stable_image(
+        &env::current_exe().ok()?,
+        Path::new(&env::var_os("APPDIR")?),
+        Path::new(&env::var_os("APPIMAGE")?),
+    )
+}
+
+fn stable_image(executable: &Path, appdir: &Path, image: &Path) -> Option<PathBuf> {
+    let mount = appdir.canonicalize().ok()?;
+    let image = image.canonicalize().ok()?;
+    (executable.parent()? == mount.join("opt/amplefile-native-local") && image.is_file())
+        .then_some(image)
 }
 
 pub fn invoked_as_cli() -> bool {
-    env::var_os("ARGV0")
-        .as_deref()
-        .and_then(|value| Path::new(value).file_name())
-        .is_some_and(|name| {
-            name == OsStr::new("amplefile") || name == OsStr::new("amplefile-native")
-        })
+    env::var_os("ARGV0").as_deref().is_some_and(cli_alias)
+}
+
+fn cli_alias(argv0: &OsStr) -> bool {
+    Path::new(argv0)
+        .file_name()
+        .is_some_and(|name| name == "amplefile" || name == "amplefile-native")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stable_image_requires_the_preview_bundle_and_preserves_alias_dispatch() -> std::io::Result<()>
+    {
+        let fixture = tempfile::tempdir()?;
+        let fixture_path = fixture.path().canonicalize()?;
+        let mount = fixture_path.join("mount");
+        let bundle = mount.join("opt/amplefile-native-local");
+        std::fs::create_dir_all(&bundle)?;
+        let installed = fixture_path.join("AmpleFile Preview.AppImage");
+        std::fs::write(&installed, "AppImage fixture")?;
+        let link = fixture_path.join("amplefile-native");
+        std::os::unix::fs::symlink(&installed, &link)?;
+        let executable = bundle.join("amplefile-desktop");
+        assert_eq!(stable_image(&executable, &mount, &link), Some(installed));
+        assert!(stable_image(&fixture_path.join("amplefile-desktop"), &mount, &link).is_none());
+        assert!(stable_image(&executable, &mount, &fixture_path).is_none());
+        assert!(cli_alias(link.as_os_str()));
+        assert!(!cli_alias(executable.as_os_str()));
+        assert!(!cli_alias(OsStr::new("AmpleFile Preview.AppImage")));
+        Ok(())
+    }
 }

@@ -2,8 +2,8 @@
 
 @AGENTS.md
 
-`AGENTS.md` is the canonical contributor contract for every harness. Start with
-its First visit section. Keep this entrypoint thin; edit shared policy there.
+`AGENTS.md` is the canonical contributor contract for every harness. Use
+its “Start here” section. Edit shared policy in `AGENTS.md`.
 
 Project Skills in `.claude/skills/` are tracked symlinks to `.agents/skills/`.
 Edit the canonical source, never a Claude-only copy. Other `.claude/` files

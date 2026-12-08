@@ -6,6 +6,24 @@ AmpleFile is a local-first desktop application. It does not use an AmpleFile acc
 
 This document describes the behavior of the open-source AmpleFile application. AI agent apps (Claude Code, Codex, Antigravity, GitHub Copilot, Pi), model providers, GitHub, package hosts, cloud-sync software, and third-party Skills or Extensions have their own privacy terms.
 
+
+## Rust preview on Linux
+
+The preview keeps the Connected Folder registry, requests, receipts and Engine
+state in its own **AmpleFile Rust Development** profile. Its CLI exchanges
+requests and responses over a local Unix socket. Image-provider keys are kept
+under the preview's service in the system credential store. Changes to folder
+defaults and chooser settings are made only when enabled in Settings.
+
+The Linux Trash view reads system Trash entries and their `.trashinfo` records
+for the original location and deletion date used by Put Back. These records
+stay on the computer. Linux Computer Control can read screen pixels and
+accessibility data and send input when the user enables it and the desktop
+session grants the required access. A Worker can share what its tools return
+with its model provider as part of the turn. The Rust preview has no in-app
+Browser pane. The Electron browser and secure-storage details below describe
+the release. [Native Computer Control](docs/native-rust.md#computer-control-on-linux)
+
 ## What stays on this computer
 
 By default, AmpleFile stores:
