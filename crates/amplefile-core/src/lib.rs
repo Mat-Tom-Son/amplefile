@@ -75,7 +75,7 @@ mod role;
 pub use instructions::{set_worker_instructions, worker_instructions};
 pub use role::{Role, RoleFields, change_role, edit_role, read_role, read_role_checked};
 
-pub use checkpoint::{list_recents, resolve_chat_file_links};
+pub use checkpoint::{exact_chat_files, list_recents, resolve_chat_file_links};
 
 mod registrations;
 pub use registrations::{

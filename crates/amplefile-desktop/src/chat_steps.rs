@@ -2,7 +2,7 @@ use super::*;
 use crate::appearance::theme::Color;
 use crate::{appearance::rgb, controls::Button, views::caption};
 use amplefile_core::ChatMessage;
-use amplefile_engine::TurnRecord;
+use amplefile_engine::{TurnRecord, WorkFile};
 use gpui::{Div, SharedString, div};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,8 +20,8 @@ impl Action {
         match name.to_ascii_lowercase().as_str() {
             "read" | "read_file" => Self::Read,
             "write" | "write_file" => Self::Write,
-            "edit" | "filechange" | "apply_patch" | "multiedit" => Self::Edit,
-            "bash" | "commandexecution" | "shell" | "executing" => Self::Command,
+            "edit" | "filechange" | "file change" | "apply_patch" | "multiedit" => Self::Edit,
+            "bash" | "command" | "commandexecution" | "shell" | "executing" => Self::Command,
             "grep" | "find" | "search" | "websearch" | "glob" => Self::Search,
             _ => Self::Other,
         }
@@ -54,27 +54,37 @@ struct Step<'a> {
     detail: Option<&'a str>,
     status: &'a str,
     reasoning: bool,
+    duration_ms: Option<u64>,
+    paths: Vec<&'a str>,
 }
 
 impl Step<'_> {
-    fn recorded_file(&self) -> Option<&str> {
-        if !matches!(Action::from_tool(self.name), Action::Read | Action::Write) {
+    fn recorded_path(&self) -> Option<&str> {
+        if self.paths.len() == 1 {
+            return self.paths.first().copied();
+        }
+        if !self.paths.is_empty()
+            || !matches!(Action::from_tool(self.name), Action::Read | Action::Write)
+        {
             return None;
         }
-        let path = self.detail?.trim();
-        path.rsplit(['/', '\\'])
-            .next()
-            .filter(|name| !name.is_empty() && !name.contains('\n'))
+        self.detail
+            .filter(|path| !path.is_empty() && !path.contains('\n'))
+    }
+
+    fn recorded_file(&self) -> Option<&str> {
+        Path::new(self.recorded_path()?).file_name()?.to_str()
     }
 
     fn words(&self) -> String {
         if self.reasoning {
             return if self.status == "running" {
-                "Thinking…"
+                "Thinking…".into()
+            } else if let Some(ms) = self.duration_ms {
+                format!("Thought for {}s", ms.div_ceil(1000).max(1))
             } else {
-                "Thought"
-            }
-            .into();
+                "Thought".into()
+            };
         }
         let action = Action::from_tool(self.name);
         let running = matches!(self.status, "running" | "start" | "delta");
@@ -82,6 +92,8 @@ impl Step<'_> {
             let verb = match (action, running) {
                 (Action::Read, true) => "Reading",
                 (Action::Read, false) => "Read",
+                (Action::Edit, true) => "Editing",
+                (Action::Edit, false) => "Edited",
                 (_, true) => "Writing",
                 (_, false) => "Wrote",
             };
@@ -146,6 +158,42 @@ fn summary(steps: &[Step<'_>]) -> String {
 }
 
 impl FileManager {
+    pub(super) fn native_steps(
+        &self,
+        chat: &str,
+        activity: &[amplefile_engine::ChildStep],
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        if activity.is_empty() {
+            return None;
+        }
+        let mut trail = crate::views::column().gap(px(5.));
+        for row in activity {
+            let key = format!("{chat}-{}", row.id);
+            match row.title.as_str() {
+                "Command" | "File Change" | "Read" | "Thinking" | "Tool" => {
+                    let step = Step {
+                        name: &row.title,
+                        detail: Some(&row.text),
+                        status: "complete",
+                        reasoning: row.title == "Thinking",
+                        duration_ms: None,
+                        paths: Vec::new(),
+                    };
+                    trail = trail.children(self.step_rows(&key, &[step], false, cx));
+                }
+                _ => {
+                    trail = trail.child(crate::semantics::text(
+                        SharedString::from(key),
+                        row.text.clone(),
+                        div().child(row.text.clone()),
+                    ));
+                }
+            }
+        }
+        Some(trail)
+    }
+
     pub(super) fn saved_steps(&self, message: &ChatMessage, cx: &Context<Self>) -> Option<Div> {
         let rows = message.details.get("workTrail")?.as_array()?;
         let steps = rows
@@ -165,6 +213,13 @@ impl FileManager {
                         .or_else(|| (kind == "thinking").then(|| row["text"].as_str()).flatten()),
                     status: row["phase"].as_str().unwrap_or("complete"),
                     reasoning: kind == "thinking",
+                    duration_ms: row["durationMs"].as_u64(),
+                    paths: row["paths"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|v| v.as_str())
+                        .collect(),
                 })
             })
             .collect::<Vec<_>>();
@@ -186,6 +241,8 @@ impl FileManager {
                 detail: tool.detail.as_deref(),
                 status: &tool.status,
                 reasoning: tool.name == "Thinking",
+                duration_ms: tool.duration_ms,
+                paths: tool.paths.iter().map(String::as_str).collect(),
             })
             .collect::<Vec<_>>();
         self.step_rows(
@@ -208,7 +265,8 @@ impl FileManager {
         }
         let key = format!("{message}-steps");
         let expanded = self.chat.expanded_steps.contains(&key);
-        let grouped = !running && steps.len() > 1;
+        let tool_steps = steps.iter().filter(|step| !step.reasoning).count();
+        let grouped = !running && tool_steps > 1;
         let mut list = div().flex().flex_col().gap(px(3.));
         if grouped {
             let label = format!("{}  {}", if expanded { "⌄" } else { "›" }, summary(steps));
@@ -216,19 +274,61 @@ impl FileManager {
                 Button::new(SharedString::from(key.clone()))
                     .compact()
                     .ghost()
+                    .w_full()
+                    .min_w_0()
+                    .justify_start()
                     .accessible_as(accesskit::Role::Button, summary(steps))
                     .accessible_properties(move |node| node.set_expanded(expanded))
-                    .child(caption(label).truncate())
+                    .child(caption(label).min_w_0().truncate())
                     .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
             );
         }
-        if grouped && !expanded {
-            return Some(list);
-        }
         for (index, step) in steps.iter().enumerate() {
+            if grouped && !expanded && !step.reasoning {
+                continue;
+            }
             let key = format!("{message}-step-{index}");
             let label = step.words();
-            if let Some(detail) = step.detail.filter(|_| step.recorded_file().is_none()) {
+            let detail = step
+                .detail
+                .filter(|detail| !detail.is_empty() && step.recorded_path() != Some(*detail));
+            let folder = self.folder.as_ref();
+            let files = step
+                .paths
+                .iter()
+                .copied()
+                .chain(step.recorded_path().filter(|_| step.paths.is_empty()))
+                .filter_map(|path| rooted_work_file(folder?, path));
+            let mut file_links = div().flex().flex_wrap().gap(px(4.));
+            let mut has_links = false;
+            for (index, file) in files.enumerate() {
+                has_links = true;
+                let path = Path::new(&file.path);
+                let title = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(&file.path);
+                let title = if detail.is_none() && step.recorded_path().is_some() {
+                    label.clone()
+                } else {
+                    title.to_owned()
+                };
+                file_links = file_links.child(
+                    Button::new((SharedString::from(key.clone()), index))
+                        .label(title)
+                        .ghost()
+                        .compact()
+                        .accessible()
+                        .tooltip(folder.map_or_else(
+                            || file.path.clone(),
+                            |folder| folder.root.join(path).display().to_string(),
+                        ))
+                        .on_click(
+                            cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)),
+                        ),
+                );
+            }
+            if let Some(detail) = detail {
                 let open = self.chat.expanded_steps.contains(&key);
                 list = list.child(
                     Button::new(SharedString::from(key.clone()))
@@ -270,12 +370,15 @@ impl FileManager {
                             )),
                     );
                 }
-            } else {
+            } else if !has_links || step.recorded_path().is_none() {
                 list = list.child(crate::semantics::text(
                     SharedString::from(key),
                     label.clone(),
                     caption(label),
                 ));
+            }
+            if has_links {
+                list = list.child(file_links);
             }
         }
         Some(list)
@@ -286,5 +389,165 @@ impl FileManager {
             self.chat.expanded_steps.insert(key.into());
         }
         cx.notify();
+    }
+}
+
+fn rooted_work_file(folder: &ConnectedFolder, path: &str) -> Option<WorkFile> {
+    use std::path::Component;
+    let path = Path::new(path);
+    let path = if path.is_absolute() {
+        path.strip_prefix(&folder.root).ok()?
+    } else {
+        path
+    };
+    let mut relative = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::Normal(name) => relative.push(name),
+            Component::CurDir => (),
+            _ => return None,
+        }
+    }
+    (!relative.as_os_str().is_empty()).then(|| WorkFile {
+        connected_folder_id: folder.id.clone(),
+        connected_folder_name: folder.name.clone(),
+        path: relative.to_string_lossy().into_owned(),
+    })
+}
+
+pub(super) struct ReplyFile {
+    file: WorkFile,
+    action: Action,
+}
+
+impl FileManager {
+    pub(super) fn reply_files(&mut self, index: usize, cx: &mut Context<Self>) -> Option<Div> {
+        let folder = self.folder.as_ref()?;
+        let message = self.chat.messages.get(index)?;
+        let trail = message.details.get("workTrail")?.as_array()?;
+        let id = message.id.clone();
+        if !self.chat.reply_files.contains_key(&id) {
+            let mut files: Vec<ReplyFile> = Vec::new();
+            for row in trail {
+                if row["phase"] != "complete" {
+                    continue;
+                }
+                let action = Action::from_tool(row["toolName"].as_str().unwrap_or_default());
+                if !matches!(action, Action::Write | Action::Edit) {
+                    continue;
+                }
+                let paths = row["paths"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|value| value.as_str())
+                    .chain(
+                        row["detail"]
+                            .as_str()
+                            .filter(|_| action == Action::Write && row["paths"].is_null()),
+                    );
+                for file in paths.filter_map(|path| rooted_work_file(folder, path)) {
+                    if let Some(previous) = files
+                        .iter_mut()
+                        .find(|previous| previous.file.path == file.path)
+                    {
+                        if action == Action::Write {
+                            previous.action = action;
+                        }
+                        continue;
+                    }
+                    if files.len() < 128 {
+                        files.push(ReplyFile { file, action });
+                    }
+                }
+            }
+            self.chat.reply_files.insert(id.clone(), Vec::new());
+            if !files.is_empty() {
+                let folder = folder.clone();
+                let state = self.state.clone();
+                let generation = self.chat.generation;
+                let work = cx.background_executor().spawn(async move {
+                    let paths = files
+                        .iter()
+                        .map(|entry| entry.file.path.clone())
+                        .collect::<Vec<_>>();
+                    let available = amplefile_core::exact_chat_files(&state, &folder, &paths)
+                        .unwrap_or_default();
+                    files.retain(|entry| available.contains(&entry.file.path));
+                    files
+                });
+                cx.spawn(async move |v, cx| {
+                    let files = work.await;
+                    let _ = v.update(cx, |v, cx| {
+                        if v.chat.generation == generation {
+                            v.chat.reply_files.insert(id, files);
+                            cx.notify();
+                        }
+                    });
+                })
+                .detach();
+            }
+            return None;
+        }
+        let files = self.chat.reply_files.get(&id)?;
+        if files.is_empty() {
+            return None;
+        }
+        let key = format!("{id}-reply-files");
+        let all = self.chat.expanded_steps.contains(&key);
+        let label = if all { "Show Less" } else { "Show All" };
+        Some(
+            crate::views::column()
+                .gap(px(4.))
+                .child(caption("Files from this reply"))
+                .children(
+                    files
+                        .iter()
+                        .take(if all { files.len() } else { 5 })
+                        .enumerate()
+                        .map(|(i, entry)| {
+                            let file = entry.file.clone();
+                            let path = Path::new(&file.path);
+                            let name = path
+                                .file_name()
+                                .and_then(|name| name.to_str())
+                                .unwrap_or(&file.path);
+                            let action = if entry.action == Action::Write {
+                                "Saved"
+                            } else {
+                                "Edited"
+                            };
+                            Button::new((SharedString::from(key.clone()), i))
+                                .ghost()
+                                .compact()
+                                .accessible_as(
+                                    accesskit::Role::Button,
+                                    format!("{action} {name}, {}", file.connected_folder_name),
+                                )
+                                .tooltip(folder.root.join(path).display().to_string())
+                                .child(
+                                    caption(format!(
+                                        "{action} {name} · {}",
+                                        file.connected_folder_name
+                                    ))
+                                    .truncate(),
+                                )
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    v.open_work_file(file.clone(), cx)
+                                }))
+                        }),
+                )
+                .when(files.len() > 5, |list| {
+                    list.child(
+                        Button::new(SharedString::from(key.clone()))
+                            .compact()
+                            .ghost()
+                            .label(label)
+                            .accessible()
+                            .accessible_properties(move |node| node.set_expanded(all))
+                            .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
+                    )
+                }),
+        )
     }
 }

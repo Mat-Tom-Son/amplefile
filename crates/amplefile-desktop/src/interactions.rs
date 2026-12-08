@@ -19,6 +19,7 @@ pub struct AnswerForm {
     ask: Interaction,
     fields: Vec<Field>,
     sending: bool,
+    sent: bool,
     error: Option<String>,
 }
 struct Field {
@@ -38,8 +39,12 @@ impl AnswerForm {
             .map(|q| Field {
                 selected: BTreeSet::new(),
                 input: q.allow_text.then(|| {
-                    let input =
-                        cx.new(|cx| InputState::new(window, cx).placeholder("Enter an answer"));
+                    let placeholder = if q.options.is_empty() {
+                        "Your answer"
+                    } else {
+                        "Or write your own answer"
+                    };
+                    let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
                     cx.observe(&input, |_, _, cx| cx.notify()).detach();
                     input
                 }),
@@ -50,8 +55,12 @@ impl AnswerForm {
             ask,
             fields,
             sending: false,
+            sent: false,
             error: None,
         }
+    }
+    pub(super) fn can_stash(&self) -> bool {
+        !self.sending && !self.sent
     }
     fn values(&self, cx: &App) -> Result<Value, String> {
         let mut values = Map::new();
@@ -89,12 +98,21 @@ impl FileManager {
         if let Some(child) = self.selected_child() {
             child.title.as_str()
         } else if self.agent {
-            "AmpleFile Agent"
+            "AmpleFile"
         } else {
             self.folder
                 .as_ref()
                 .map_or("Worker", |folder| folder.name.as_str())
         }
+    }
+
+    pub(super) fn has_root_interaction(&self) -> bool {
+        self.chat.form.as_ref().is_some_and(|form| form.sent)
+            || self.chat.turns.iter().any(|turn| {
+                !turn.status.is_terminal()
+                    && turn.interaction.is_some()
+                    && turn.native_question.is_none()
+            })
     }
 
     pub fn interaction_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
@@ -113,6 +131,17 @@ impl FileManager {
             })
             .find_map(|t| t.interaction.as_ref().map(|a| (t.request.id, a)))
         else {
+            if self.chat.form.as_ref().is_some_and(|f| f.sent) {
+                return Some(
+                    div().child(
+                        Button::new("interaction-sent")
+                            .compact()
+                            .accessible()
+                            .label("Answer Sent")
+                            .disabled(true),
+                    ),
+                );
+            }
             self.chat.form = None;
             return None;
         };
@@ -122,7 +151,13 @@ impl FileManager {
             .as_ref()
             .is_some_and(|f| f.turn == turn && f.ask.id == ask.id)
         {
-            self.chat.form = Some(AnswerForm::new(turn, ask.clone(), window, cx));
+            let drafts = &mut self.chat.interaction_drafts;
+            let draft = drafts
+                .iter()
+                .position(|form| form.turn == turn && form.ask.id == ask.id)
+                .and_then(|index| drafts.remove(index));
+            self.chat.form =
+                Some(draft.unwrap_or_else(|| AnswerForm::new(turn, ask.clone(), window, cx)));
         }
         let form = self.chat.form.as_ref()?;
         let mut block = div()
@@ -130,9 +165,10 @@ impl FileManager {
             .flex_col()
             .gap(px(8.))
             .p(px(9.))
-            .border_1()
+            .border_l_2()
             .rounded(px(7.))
-            .border_color(rgb(Color::ScrollbarThumb))
+            .border_color(rgb(Color::WarningText))
+            .bg(rgb(Color::Stripe))
             .child(caption(format!("{} asks", self.question_origin())));
         for (qi, (q, field)) in form.ask.questions.iter().zip(&form.fields).enumerate() {
             block = block
@@ -145,6 +181,7 @@ impl FileManager {
             if let Some(minimum) = q.min_selections.filter(|n| *n > 1) {
                 block = block.child(caption(format!("Choose at least {minimum}.")));
             }
+            let mut chips = div().flex().flex_wrap().gap(px(5.));
             for (oi, o) in q.options.iter().enumerate() {
                 let option = o.id.clone();
                 let selected = field.selected.contains(&option);
@@ -165,7 +202,7 @@ impl FileManager {
                     .map(String::as_str)
                     .collect::<Vec<_>>()
                     .join("\n");
-                block = block.child(
+                chips = chips.child(
                     Button::new((gpui::SharedString::from(format!("question-{qi}")), oi))
                         .accessible_as(role, o.label.clone())
                         .accessible_properties(move |node| {
@@ -177,6 +214,7 @@ impl FileManager {
                             }
                         })
                         .h(gpui::auto())
+                        .max_w_full()
                         .py(px(7.))
                         .child(
                             column()
@@ -189,11 +227,11 @@ impl FileManager {
                                         .font_family(crate::appearance::code_family())
                                 })),
                         )
-                        .disabled(form.sending)
+                        .disabled(form.sending || form.sent)
                         .when(selected, |b| b.bg(rgb(Color::SelectedSurface)))
                         .on_click(cx.listener(move |this, _, w, cx| {
                             let Some(f) = this.chat.form.as_mut().filter(|f| {
-                                f.turn == active_id.0 && f.ask.id == active_id.1 && !f.sending
+                                f.turn == active_id.0 && f.ask.id == active_id.1 && f.can_stash()
                             }) else {
                                 return;
                             };
@@ -219,13 +257,18 @@ impl FileManager {
                         })),
                 );
             }
+            if !q.options.is_empty() {
+                block = block.child(chips);
+            }
             if let Some(input) = &field.input {
                 block = block.child(crate::semantics::input(
                     ("interaction-answer", qi),
                     q.prompt.clone(),
                     input,
                     cx,
-                    Input::new(input).w_full(),
+                    Input::new(input)
+                        .w_full()
+                        .disabled(form.sending || form.sent),
                 ));
             }
         }
@@ -240,9 +283,12 @@ impl FileManager {
         Some(
             block.child(
                 Button::new("answer-interaction")
-                    .disabled(form.sending || form.values(cx).is_err())
+                    .disabled(!form.can_stash() || form.values(cx).is_err())
+                    .primary()
                     .accessible()
-                    .label(if form.sending {
+                    .label(if form.sent {
+                        "Answer Sent"
+                    } else if form.sending {
                         "Sending…"
                     } else {
                         "Send Answer"
@@ -258,7 +304,7 @@ impl FileManager {
             .chat
             .form
             .as_mut()
-            .filter(|f| f.turn == turn && f.ask.id == interaction && !f.sending)
+            .filter(|f| f.turn == turn && f.ask.id == interaction && f.can_stash())
         else {
             return;
         };
@@ -287,11 +333,30 @@ impl FileManager {
                     .as_mut()
                     .filter(|f| f.turn == turn && f.ask.id == id)
                 {
-                    if let Err(e) = result {
-                        form.sending = false;
-                        form.error = Some(e.to_string());
+                    form.sending = false;
+                    match result {
+                        Ok(_) => form.sent = true,
+                        Err(e) => form.error = Some(e.to_string()),
                     }
                     cx.notify()
+                }
+            });
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(2))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .chat
+                    .form
+                    .as_ref()
+                    .is_some_and(|form| form.sent && form.turn == turn && form.ask.id == id)
+                    && !this.chat.turns.iter().any(|record| {
+                        record.request.id == turn
+                            && record.interaction.as_ref().is_some_and(|ask| ask.id == id)
+                    })
+                {
+                    this.chat.form = None;
+                    cx.notify();
                 }
             });
         })

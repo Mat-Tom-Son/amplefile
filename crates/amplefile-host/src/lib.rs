@@ -980,7 +980,8 @@ impl Server {
             Command::WorkerChatActivity => Response::from_result(Ok(self.engine.worker_chat_activity())),
             Command::ChatWork { folder, chat } => Response::from_result(self.chat_work(&folder, &chat)),
             Command::ContinueChatWork { id, folder, chat, request } => {
-                self.perform(id, "chat.continue", Surface::MainWindow, || {
+                let surface = if folder == "amplefile-agent" { Surface::Popover } else { Surface::MainWindow };
+                self.perform(id, "chat.continue", surface, || {
                     let _reservation = self.work_fence.read()
                         .map_err(|_| io::Error::other("Active work reservation unavailable."))?;
                     self.engine.continue_chat_work(id, &folder, &chat, &request)

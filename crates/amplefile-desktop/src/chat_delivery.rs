@@ -134,6 +134,12 @@ impl FileManager {
             && !self.has_references()
     }
 
+    pub(super) fn draft_for_next_message(&self) -> bool {
+        self.blocks_new_message()
+            && !self.can_queue()
+            && !(self.steering_available() && !self.chat.mentions.draft_addresses_worker)
+    }
+
     pub(super) fn send_during_turn(
         &mut self,
         text: String,

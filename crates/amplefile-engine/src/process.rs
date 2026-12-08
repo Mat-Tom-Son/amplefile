@@ -485,11 +485,20 @@ pub(crate) struct Sink<'a> {
     cwd: &'a Path,
     pub files: crate::automations::provenance::ToolFiles,
     reply_len: usize,
+    thought: Option<(String, Instant, String)>,
+    next_thought: usize,
 }
 impl Sink<'_> {
-    pub fn save_native_children(&mut self, nodes: &[crate::NativeChild], first: bool)->io::Result<()> {
-        self.engine.update(self.id,true,|turn|turn.native_children=nodes.to_vec())?;
-        if first {crate::lock(&self.engine.inner.graph).mark_native_children(self.id)?;}
+    pub fn save_native_children(
+        &mut self,
+        nodes: &[crate::NativeChild],
+        first: bool,
+    ) -> io::Result<()> {
+        self.engine
+            .update(self.id, true, |turn| turn.native_children = nodes.to_vec())?;
+        if first {
+            crate::lock(&self.engine.inner.graph).mark_native_children(self.id)?;
+        }
         Ok(())
     }
     pub fn session(&self, id: &str) -> io::Result<()> {
@@ -524,6 +533,72 @@ impl Sink<'_> {
         status: &str,
         detail: Option<&str>,
     ) -> io::Result<()> {
+        self.tool_activity(id, name, status, detail, Vec::new(), None)
+    }
+
+    pub fn tool_paths(
+        &mut self,
+        id: &str,
+        name: &str,
+        status: &str,
+        detail: Option<&str>,
+        paths: impl Iterator<Item = impl AsRef<str>>,
+    ) -> io::Result<()> {
+        let paths = paths
+            .filter_map(|path| {
+                let path = path.as_ref();
+                (!path.is_empty() && path.len() <= 4096).then(|| path.to_owned())
+            })
+            .take(32)
+            .collect();
+        self.tool_activity(id, name, status, detail, paths, None)
+    }
+
+    pub fn thought(&mut self, delta: &str) -> io::Result<()> {
+        let (id, began, text) = self.thought.get_or_insert_with(|| {
+            self.next_thought += 1;
+            (
+                format!("thought-{}", self.next_thought),
+                Instant::now(),
+                String::new(),
+            )
+        });
+        let limit = delta.floor_char_boundary(8192usize.saturating_sub(text.len()));
+        text.push_str(&delta[..limit]);
+        let (id, duration, text) = (id.clone(), began.elapsed().as_millis() as u64, text.clone());
+        self.tool_activity(
+            &id,
+            "Thinking",
+            "running",
+            Some(&text),
+            Vec::new(),
+            Some(duration),
+        )
+    }
+
+    pub fn finish_thought(&mut self) -> io::Result<()> {
+        if let Some((id, began, text)) = self.thought.take() {
+            self.tool_activity(
+                &id,
+                "Thinking",
+                "succeeded",
+                Some(&text),
+                Vec::new(),
+                Some(began.elapsed().as_millis() as u64),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn tool_activity(
+        &mut self,
+        id: &str,
+        name: &str,
+        status: &str,
+        detail: Option<&str>,
+        paths: Vec<String>,
+        duration_ms: Option<u64>,
+    ) -> io::Result<()> {
         if id.is_empty() || id.len() > 1024 {
             return Ok(());
         }
@@ -543,6 +618,12 @@ impl Sink<'_> {
                 if detail.is_some() {
                     t.detail = detail;
                 }
+                if !paths.is_empty() {
+                    t.paths = paths;
+                }
+                if duration_ms.is_some() {
+                    t.duration_ms = duration_ms;
+                }
                 if !name.is_empty() {
                     t.name = name.chars().take(200).collect();
                 }
@@ -553,6 +634,8 @@ impl Sink<'_> {
                 r.tools.push(crate::ToolActivity {
                     image: None,
                     detail,
+                    paths,
+                    duration_ms,
                     id: id.into(),
                     name: name.chars().take(200).collect(),
                     status: status.into(),
@@ -681,6 +764,8 @@ pub(crate) fn run(
         id: record.request.id,
         last_saved: None,
         reply_len: 0,
+        thought: None,
+        next_thought: 0,
         cwd: &record.request.cwd,
         files: Default::default(),
     };

@@ -133,14 +133,37 @@ fn peer(mode: &str) {
         }
         if mode == "claude" && v["type"] == "user" {
             let prompt = v["message"]["content"].as_str().unwrap_or_default();
+            if prompt.ends_with("record work activity") {
+                emit(
+                    json!({"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"thinking","thinking":""}}}),
+                );
+                emit(
+                    json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Check the source."}}}),
+                );
+                emit(json!({"type":"stream_event","event":{"type":"content_block_stop"}}));
+                emit(json!({"type":"assistant","message":{"content":[
+                    {"type":"tool_use","id":"read","name":"Read","input":{"file_path":"notes.md"}},
+                    {"type":"tool_use","id":"write","name":"Write","input":{"file_path":"report.md"}}
+                ]}}));
+                emit(json!({"type":"user","message":{"content":[
+                    {"type":"tool_result","tool_use_id":"read","content":"notes"},
+                    {"type":"tool_result","tool_use_id":"write","content":"report"}
+                ]}}));
+            }
             if prompt.ends_with("verify native background wait") {
                 emit(json!({"type":"system","subtype":"init","session_id":"background-claude"}));
-                emit(json!({"type":"system","subtype":"task_started","session_id":"background-claude",
-                    "task_id":"fixture-child","task_type":"local_agent"}));
-                emit(json!({"type":"system","subtype":"task_started","session_id":"background-claude",
-                    "task_id":"fixture-shell","task_type":"local_bash","is_backgrounded":true}));
-                emit(json!({"type":"stream_event","event":{"type":"content_block_delta",
-                    "delta":{"type":"text_delta","text":"Background work started"}}}));
+                emit(
+                    json!({"type":"system","subtype":"task_started","session_id":"background-claude",
+                    "task_id":"fixture-child","task_type":"local_agent"}),
+                );
+                emit(
+                    json!({"type":"system","subtype":"task_started","session_id":"background-claude",
+                    "task_id":"fixture-shell","task_type":"local_bash","is_backgrounded":true}),
+                );
+                emit(
+                    json!({"type":"stream_event","event":{"type":"content_block_delta",
+                    "delta":{"type":"text_delta","text":"Background work started"}}}),
+                );
                 background_fixture_gate("return-from-prompt");
                 emit(json!({"type":"result","subtype":"success","is_error":false,
                     "result":"The prompt returned","session_id":"background-claude"}));
@@ -228,6 +251,28 @@ fn peer(mode: &str) {
             return;
         }
         if mode == "pi" && v["type"] == "prompt" {
+            if v["message"]
+                .as_str()
+                .is_some_and(|s| s.ends_with("record work activity"))
+            {
+                for (event, delta) in [
+                    ("thinking_start", ""),
+                    ("thinking_delta", "Check the source."),
+                    ("thinking_end", ""),
+                ] {
+                    emit(
+                        json!({"type":"message_update","assistantMessageEvent":{"type":event,"delta":delta}}),
+                    );
+                }
+                for (tool, path) in [("read", "notes.md"), ("write", "report.md")] {
+                    emit(
+                        json!({"type":"tool_execution_start","toolCallId":tool,"toolName":tool,"args":{"path":path}}),
+                    );
+                    emit(
+                        json!({"type":"tool_execution_end","toolCallId":tool,"toolName":tool,"isError":false}),
+                    );
+                }
+            }
             if v["message"]
                 .as_str()
                 .is_some_and(|s| s.ends_with("wait to steer"))
@@ -1111,6 +1156,44 @@ fn suite() {
         "PASS Stop drains, concurrent work is refused, and failed or disconnected turns retain partial text after restart."
     );
 }
+fn work_activity_suite() {
+    let scratch = tempfile::tempdir().unwrap();
+    let state = scratch.path().join("state");
+    let cwd = scratch.path().join("Workshop");
+    fs::create_dir(&cwd).unwrap();
+    let pin = amplefile_core::Registry::connect(&state, &cwd).unwrap().id;
+    let peer = env::current_exe().unwrap();
+    let engine = Engine::open_with_programs(
+        &state,
+        HashMap::from([(Harness::ClaudeCode, peer.clone()), (Harness::Pi, peer)]),
+    )
+    .unwrap();
+    for harness in [Harness::ClaudeCode, Harness::Pi] {
+        let turn = engine
+            .start_worker(request(&cwd, harness, "record work activity"), &pin)
+            .unwrap();
+        let record = wait(&engine, turn.request.id, |turn| turn.status.is_terminal());
+        assert_eq!(record.status, TurnStatus::Succeeded);
+        let messages = amplefile_core::read_chat(&cwd, &record.request.chat_id).unwrap();
+        let saved = messages
+            .iter()
+            .find(|message| message.id == record.assistant_message_id())
+            .unwrap();
+        let trail = saved.details["workTrail"].as_array().unwrap();
+        assert_eq!(trail.len(), 3, "{trail:?}");
+        assert_eq!(trail[0]["kind"], "thinking");
+        assert_eq!(trail[0]["detail"], "Check the source.");
+        assert!(trail[0]["durationMs"].is_u64(), "{trail:?}");
+        for (step, path) in trail[1..].iter().zip(["notes.md", "report.md"]) {
+            assert_eq!(step["phase"], "complete");
+            assert_eq!(step["detail"], path);
+            assert_eq!(step["paths"], json!([path]));
+        }
+        assert_eq!(saved.content, "Hello");
+    }
+    engine.shutdown();
+}
+
 fn automatic_title_suite() {
     let tmp = tempfile::tempdir().unwrap();
     let state = tmp.path().join("state");
@@ -1230,12 +1313,14 @@ fn main() {
             native_background_wait_suite();
             child_protocol_suite();
             suite();
+            work_activity_suite();
             automatic_title_suite();
             budget_suite();
             collaboration_suite();
             request_latest_turn();
             free_text_answers();
             automatic_delivery_suite();
+            manual_agent_delivery_suite();
             async_answers_and_parent_reads();
             background_jobs_suite();
             working_copy_suite();
@@ -2104,6 +2189,20 @@ fn automatic_delivery_suite() {
     assert!(wake.request.prompt.contains("A selected deliverable"));
     assert!(wake.request.prompt.contains("selected-table"));
     assert!(!wake.request.prompt.contains("private-worker-material"));
+    assert!(!wake.request.prompt.contains("finish on signal"));
+    let messages = amplefile_core::read_chat(&docs, &wake.request.chat_id).unwrap();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|message| message.kind.as_deref() == Some("assistant_continuation"))
+            .count(),
+        1
+    );
+    assert!(
+        !messages
+            .iter()
+            .any(|message| message.content.contains("The following delegated tasks"))
+    );
     engine.shutdown();
     drop(engine);
     let restarted = Engine::open_with_programs(&state, paths).unwrap();
@@ -2117,6 +2216,96 @@ fn automatic_delivery_suite() {
     println!(
         "PASS one parent follow-up per settled child batch, release-only content and no redispatch on restart."
     );
+}
+
+fn manual_agent_delivery_suite() {
+    let scratch = tempfile::tempdir().unwrap();
+    let state = scratch.path().join("state");
+    let folder = scratch.path().join("Notes");
+    fs::create_dir(&folder).unwrap();
+    let notes = amplefile_core::Registry::connect(&state, &folder).unwrap();
+    let engine = Engine::open_with_programs(
+        &state,
+        HashMap::from([(Harness::Codex, env::current_exe().unwrap())]),
+    )
+    .unwrap();
+    fs::write(
+        state.join("requests/settings.json"),
+        r#"{"continuationsEnabled":false}"#,
+    )
+    .unwrap();
+    engine
+        .choose_model(
+            None,
+            None,
+            Some(amplefile_engine::ModelChoice {
+                id: Harness::Codex,
+                model: "fast".into(),
+                thinking: None,
+            }),
+        )
+        .unwrap();
+    let parent = engine
+        .start_agent(
+            request(&folder, Harness::Codex, "finish on signal"),
+            "popover",
+            None,
+        )
+        .unwrap();
+    wait(&engine, parent.request.id, |r| r.reply == "Hel");
+    let child = engine
+        .handoff(
+            Uuid::new_v4(),
+            None,
+            parent.request.id,
+            &notes.id,
+            None,
+            "finish on signal",
+        )
+        .unwrap();
+    wait(&engine, child.request.id, |r| r.reply == "Hel");
+    fs::write(parent.request.cwd.join("finish-turn"), []).unwrap();
+    wait(&engine, parent.request.id, |r| r.status.is_terminal());
+    let scope = "amplefile-agent";
+    let chat = &parent.request.chat_id;
+    let request = parent.request_id.as_deref().unwrap();
+    assert!(!engine.chat_work(scope, chat).unwrap().unwrap().can_continue);
+    assert!(
+        engine
+            .continue_chat_work(Uuid::new_v4(), scope, chat, request)
+            .is_err()
+    );
+    engine
+        .report(
+            Uuid::new_v4(),
+            Some(&notes.id),
+            child.request.id,
+            json!({"summary":"Checked the notes","outcome":"succeeded"}),
+        )
+        .unwrap();
+    fs::write(folder.join("finish-turn"), []).unwrap();
+    wait(&engine, child.request.id, |r| r.status.is_terminal());
+    assert!(engine.chat_work(scope, chat).unwrap().unwrap().can_continue);
+    let resumed = engine
+        .continue_chat_work(Uuid::new_v4(), scope, chat, request)
+        .unwrap();
+    assert!(resumed.is_agent);
+    assert!(resumed.request.prompt.contains("Checked the notes"));
+    assert!(!resumed.request.prompt.contains("finish on signal"));
+    assert!(
+        engine
+            .continue_chat_work(Uuid::new_v4(), scope, chat, request)
+            .is_err()
+    );
+    assert_eq!(
+        wait(&engine, resumed.request.id, |r| r.status.is_terminal()).status,
+        TurnStatus::Succeeded
+    );
+    assert_eq!(
+        engine.request(request).unwrap()["record"]["continuationCount"],
+        1
+    );
+    engine.shutdown();
 }
 
 fn background_jobs_suite() {

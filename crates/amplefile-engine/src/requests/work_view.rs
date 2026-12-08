@@ -12,6 +12,10 @@ pub struct ChatWork {
     pub can_continue: bool,
     #[serde(default)]
     pub can_reply: bool,
+    #[serde(default)]
+    pub had_questions: bool,
+    #[serde(default)]
+    pub question_count: usize,
     pub checklist: Vec<WorkCheck>,
     pub children: Vec<WorkChild>,
     pub files: Vec<WorkFile>,
@@ -151,9 +155,16 @@ impl Graph {
             Some("waiting")
                 if self
                     .waiting_questions(record)
-                    .any(|q| q["respondent"] == "person") =>
+                    .any(|q| q["respondent"] == "person" && q["state"] == "open") =>
             {
                 "Needs Your Answer"
+            }
+            Some("waiting")
+                if self
+                    .waiting_questions(record)
+                    .any(|q| q["respondent"] == "person" && q["state"] == "answered") =>
+            {
+                "Ready to Continue"
             }
             Some("waiting") => "Waiting for a Worker",
             Some("done") => "Finished",
@@ -234,6 +245,11 @@ impl Graph {
             can_stop,
             can_continue,
             can_reply,
+            had_questions: self.family_had_questions(record),
+            question_count: self
+                .waiting_questions(record)
+                .filter(|question| question["respondent"] == "person")
+                .count(),
             children,
             files,
             placements: Vec::new(),
@@ -247,6 +263,23 @@ impl Graph {
                 })
                 .collect(),
         }))
+    }
+
+    fn family_had_questions(&self, root: &Value) -> bool {
+        let mut work = vec![root];
+        let mut visited = HashSet::new();
+        while let Some(record) = work.pop() {
+            if !visited.insert(record["requestId"].as_str()) {
+                continue;
+            }
+            if rows(record, "questionIds").next().is_some() {
+                return true;
+            }
+            work.extend(
+                rows(record, "childRequestIds").filter_map(|id| self.records.get(id.as_str()?)),
+            );
+        }
+        false
     }
 
     fn folder_name<'a>(
@@ -363,9 +396,12 @@ impl Engine {
             graph.delivery(request, true)?.ok_or_else(missing)?
         };
         let template = self.get(batch.template)?;
-        if template.connected_folder_id.as_deref() != Some(folder)
-            || template.request.chat_id != chat
-        {
+        let owns_chat = if template.is_agent {
+            folder == "amplefile-agent"
+        } else {
+            template.connected_folder_id.as_deref() == Some(folder)
+        };
+        if !owns_chat || template.request.chat_id != chat {
             return Err(missing());
         }
         self.launch_delivery(id, template, &batch)
