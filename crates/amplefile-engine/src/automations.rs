@@ -735,18 +735,35 @@ impl Automations {
                     }
                     let turn = self.inner.engine.get(task)?;
                     if turn.status.is_terminal() {
-                        let state = turn
-                            .request_id
-                            .as_deref()
-                            .map(|r| self.inner.engine.request(r))
-                            .transpose()?
-                            .unwrap_or(Value::Null);
-                        if matches!(
-                            state["record"]["state"].as_str(),
-                            Some("working" | "handed_off" | "waiting")
-                        ) {
+                        let request = {
+                            let engine = &self.inner.engine.inner;
+                            let active = lock(&engine.state);
+                            let graph = lock(&engine.graph);
+                            if active
+                                .active
+                                .keys()
+                                .any(|other| graph.in_lineage(task, None, Some(*other)))
+                            {
+                                None
+                            } else {
+                                Some(graph.show(turn.request_id.as_deref().ok_or_else(|| {
+                                    io::Error::other("AmpleFile lost track of this request.")
+                                })?)?)
+                            }
+                        };
+                        let Some(state) = request else {
                             std::thread::sleep(Duration::from_millis(80));
                             continue;
+                        };
+                        match state["record"]["state"].as_str() {
+                            Some("waiting") => {
+                                return Err(io::Error::other("The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps."));
+                            }
+                            Some("working" | "handed_off") => {
+                                std::thread::sleep(Duration::from_millis(80));
+                                continue;
+                            }
+                            _ => {}
                         }
                         if turn.status != TurnStatus::Succeeded
                             || matches!(

@@ -866,6 +866,7 @@ fn main() {
         Some("product-tools") => product_tools(),
         Some("runtime-permissions") => runtime_permissions(),
         Some("runtime-permissions-private") => runtime_permissions_private(),
+        Some("automation-contract") => automation_suite(),
         _ => {
             runtime_permissions();
             product_tools();
@@ -2296,6 +2297,48 @@ fn automation_suite() {
         .filter(|r| r["scope"] == "hop" && r["outcome"] == "succeeded")
         .collect::<Vec<_>>();
     assert_eq!(hops.len(), 3);
+    let waiting_id = "automation-waiting01";
+    let mut waiting = decl.clone();
+    waiting["id"] = waiting_id.into();
+    waiting["steps"][0]["message"] = "wait".into();
+    let pinned = amplefile_engine::Automations::declaration(waiting.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        waiting,
+        pinned["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    let run = svc.run(Uuid::new_v4(), "cli", waiting_id).unwrap();
+    let start = Instant::now();
+    let asking = loop {
+        if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
+            turn.request.prompt == "wait" && turn.status == TurnStatus::Running
+        }) {
+            break turn;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(15));
+    };
+    e.ask(
+        Uuid::new_v4(),
+        Some(&a.id),
+        asking.request.id,
+        "Which file format?",
+        &[],
+        "person",
+    )
+    .unwrap();
+    let failed = settled(&svc, run["runId"].as_str().unwrap());
+    assert_eq!(failed["outcome"], "failed");
+    assert_eq!(failed["detail"], "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps.");
+    assert_eq!(
+        e.request(asking.request_id.as_deref().unwrap()).unwrap()["record"]["state"],
+        "waiting"
+    );
+    assert!(!svc.receipts(Some(waiting_id)).unwrap().iter().any(|r| {
+        r["scope"] == "hop" && r["hopId"] != "write" && r["outcome"] == "accepted"
+    }));
     let mut wait = decl.clone();
     wait["steps"] = json!([{"kind":"chat","id":"hold","connectedFolder":a.id,"message":"wait"}]);
     let next = amplefile_engine::Automations::declaration(wait.clone()).unwrap();
