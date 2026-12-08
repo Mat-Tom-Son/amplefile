@@ -83,16 +83,13 @@ pub(super) fn scenario(
     assert_eq!(fs::read_to_string(released_skill)?, released_text);
     capture(window, evidence, "settings-installed.png")?;
     page("Search")?;
-    accessibility.find(atspi::Role::ToggleButton, "Turn Off Smart Search")?;
+    accessibility.find(atspi::Role::ToggleButton, "Smart Search")?;
     capture(window, evidence, "settings-search.png")?;
-    for (label, expected) in [
-        ("Turn Off Smart Search", false),
-        ("Turn On Smart Search", true),
-    ] {
-        accessibility.activate(atspi::Role::ToggleButton, label)?;
+    for expected in [false, true] {
+        accessibility.activate_toggle("Smart Search", !expected)?;
         wait_until(
             || amplefile_core::smart_search_master_enabled(profile).is_ok_and(|on| on == expected),
-            label,
+            &format!("Smart Search saved as {expected}"),
         )?;
     }
     page("Appearance")?;

@@ -142,7 +142,25 @@ try:
     press("Remove Codex Skill");gone(skill)
     press("Remove Terminal Command");gone(link)
     passed("Terminal command and Codex Skill installed, displayed, copied and independently removed in disposable HOME")
-    tab("Search");press("Turn Off Smart Search");on("Turn On Smart Search");capture(dialog,"search-off");press("Turn On Smart Search");on("Turn Off Smart Search");passed("Smart Search persisted Off and On")
+    def set_master_search(enabled):
+        def matches(expected):
+            switch = node("Smart Search", Atspi.Role.TOGGLE_BUTTON)
+            if switch is None:
+                return False
+            switch.clear_cache_single()
+            on_screen = switch.get_state_set().contains(Atspi.StateType.PRESSED)
+            on_disk = not (base / "state/search-index-off").exists()
+            return on_screen == on_disk == expected
+
+        eventually(lambda: matches(not enabled), "initial Smart Search switch and preference")
+        press("Smart Search")
+        eventually(lambda: matches(enabled), "updated Smart Search switch and preference")
+
+    tab("Search")
+    set_master_search(False)
+    capture(dialog,"search-off")
+    set_master_search(True)
+    passed("Smart Search persisted Off and On")
     # Start at the actual folder, enable its index from Info and return from Customize.
     press("Close Settings");wait_closed("AmpleFile Settings")
     call(build/"amplefile","connected-folders","register","--path",folder,"--json")
@@ -189,12 +207,12 @@ try:
                 and top <= y < y+height <= top+rail_height)
     eventually(selected_search_visible,"Selected Search tab in the narrow Settings viewport")
     call(xd,"windowsize","--sync",dialog,"880","640")
-    press("Turn Off Smart Search");on("Turn On Smart Search")
+    set_master_search(False)
     wait_closed("Hide Details, Sketchbook")
     press("Close Settings");wait_closed("AmpleFile Settings")
     assert not index_tile() and not node("Turn On Smart Search")
     press("Settings");on("Close Settings");tab("Search")
-    press("Turn On Smart Search");on("Turn Off Smart Search")
+    set_master_search(True)
     eventually(lambda:node("Details, Sketchbook") or node("Hide Details, Sketchbook"),
                "Sketchbook index available again")
     # A read error offers a safe retry after the disposable profile is repaired.

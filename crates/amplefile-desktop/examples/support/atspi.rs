@@ -96,10 +96,13 @@ impl Session {
     pub(crate) fn activate_toggle(&self, label: &str, pressed: bool) -> Result<()> {
         // AccessKit publishes a Switch as an AT-SPI ToggleButton. In that
         // role the on state is ATSPI_STATE_PRESSED (bit 20).
+        const ENABLED: u32 = 1 << 8;
         const PRESSED: u32 = 1 << 20;
         let item = self.find_when(Role::ToggleButton, label, |proxy| {
             let state: Vec<u32> = proxy.call("GetState", &())?;
-            Ok(state.first().is_some_and(|part| part & PRESSED != 0) == pressed)
+            Ok(state
+                .first()
+                .is_some_and(|part| part & ENABLED != 0 && (part & PRESSED != 0) == pressed))
         })?;
         item.activate(&self.bus)
     }
