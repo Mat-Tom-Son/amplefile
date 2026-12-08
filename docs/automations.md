@@ -37,9 +37,10 @@ findings placeholder and loads the remaining declarations normally.
 
 
 The Rust preview runs Automations in its Engine while its preview session is
-open, including after the last file window closes. The wake-specific behavior
-below describes the Electron release. The preview uses periodic Engine checks
-and has no Linux suspend or resume notification wired to its folder observer.
+open, including after the last file window closes. On Linux the Engine
+listens for logind’s sleep and wake signals. Its periodic check can also
+detect a missed wake signal by comparing the suspend-inclusive clock with
+the monotonic clock.
 [Preview lifecycle](native-rust.md#build-and-open-a-folder)
 
 ## The rule this design enforces
