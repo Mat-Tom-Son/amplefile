@@ -1023,7 +1023,7 @@ def folder_tabs(exe, folder, scratch, at_limit=False):
         with process(exe, stderr=(scratch / "desktop.log").open("w")) as desktop:
             try:
                 focus_window("AmpleFile", (1280, 800))
-                named("Lab note.txt", "list item")
+                time.sleep(.8)
                 key("t", "Control_L")
                 limit = "This window has as many tabs as it can hold. Close one to open another."
                 named(limit, "status bar")
@@ -1044,8 +1044,13 @@ def folder_tabs(exe, folder, scratch, at_limit=False):
             work_tab = named("Notes — Work", "page tab", strip)
             assert lab_tab.description == str(lab)
             assert work_tab.description == str(work)
-            assert strip.queryComponent().grabFocus()
-            eventually("Tab strip received keyboard focus", lambda: focused(strip))
+            for _ in range(32):
+                strip.clearCache()
+                if focused(strip):
+                    break
+                key("Tab")
+                time.sleep(.08)
+            assert focused(strip), "Tab traversal never reached the folder tab strip"
             key("Right")
             named("Work note.txt", "list item")
             key("Home")

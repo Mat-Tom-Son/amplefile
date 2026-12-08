@@ -175,7 +175,13 @@ def run(executable, mode, verify, capped=False):
                                       {row_name(i) for i in range(1, 4)} <= set(selected_items()))
                         columns = 1
                         if mode == "icons":
-                            columns = at.named("Window Trial contents", "table").queryTable().nColumns
+                            grid = at.named("Window Trial contents", "table")
+                            columns = sum(
+                                cell.getRoleName() == "table cell"
+                                and cell.queryComponent().getExtents(at.at.WINDOW_COORDS)[1] == y
+                                for cell in at.tree(grid)
+                            )
+                            assert columns > 1
                         verify_modifiers_and_scroll(pixels, mode, x, y, height, columns)
                     print(json.dumps({"files": COUNT, "mode": mode, "selectedMs": select,
                                       "wheelMs": wheel, "rectangleDrawMs": draw,
