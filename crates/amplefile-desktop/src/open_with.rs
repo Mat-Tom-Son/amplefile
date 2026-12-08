@@ -1,5 +1,5 @@
 use super::FileManager;
-use crate::menus::MenuItems;
+use crate::menus::{self, MenuItems};
 use amplefile_platform::linux_file_manager::open_with::{self, Application};
 use gpui::{
     App, Context, Image, ImageFormat, PathPromptOptions, Render, WeakEntity, Window, div, img,
@@ -45,13 +45,17 @@ pub(super) fn item(view: WeakEntity<FileManager>, target: PathBuf) -> PopupMenuI
                             return;
                         }
                         let focus = this.focus.clone();
-                        let menu = PopupMenu::build(w, cx, |menu, _, cx| {
-                            choices(
-                                menu.action_context(focus),
-                                view.clone(),
-                                target.clone(),
-                                &apps,
+                        let menu = PopupMenu::build(w, cx, |menu, w, cx| {
+                            menus::describe(
+                                menu.action_context(focus.clone()),
+                                "Open With",
+                                Some(focus.clone()),
+                                Some(focus),
+                                w,
                                 cx,
+                                |menu, _, cx| {
+                                    choices(menu, view.clone(), target.clone(), &apps, cx)
+                                },
                             )
                         });
                         this.item_menu
@@ -75,29 +79,20 @@ fn choices(
     }
     let start = Instant::now();
     for app in apps {
-        let label = app.label.clone();
         let icon = app
             .icon
             .clone()
             .map(|path| cx.new(|cx| MenuIcon::new(path, start, cx)));
-        let item = if let Some(icon) = icon {
-            PopupMenuItem::element(move |_, _| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(icon.clone())
-                    .child(label.clone())
-            })
-        } else {
-            PopupMenuItem::new(label)
-        };
+        let item = PopupMenuItem::new(app.label.clone());
         let app = app.clone();
         let target = target.clone();
         let view = view.clone();
-        menu = menu.entry(item.on_click(move |_, _, cx| {
-            launch(&view, Choice::Associated(app.clone()), target.clone(), cx);
-        }));
+        menu = menu.entry_with_prefix(
+            item.on_click(move |_, _, cx| {
+                launch(&view, Choice::Associated(app.clone()), target.clone(), cx);
+            }),
+            icon,
+        );
     }
     menu.separator().entry(
         PopupMenuItem::new("Other Application…").on_click(move |_, w, cx| {

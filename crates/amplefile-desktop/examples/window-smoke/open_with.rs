@@ -195,12 +195,12 @@ fi
     assert!(open < with && with < path && path < info);
     assert!(!trace.exists(), "building the file menu started a lookup");
     accessibility.activate(atspi::Role::MenuItem, "Open With")?;
-    let (_, default_y) = label_position(&id, evidence, &["Default", "Viewer", "(Default)"], None)?;
-    let (_, chosen_y) = label_position(&id, evidence, &["Chosen", "Viewer"], None)?;
-    let (_, other_y) = label_position(&id, evidence, &["Other", "Application"], None)?;
+    let default_y = menu_y("Default Viewer (Default)")?;
+    let chosen_y = menu_y("Chosen Viewer")?;
+    let other_y = menu_y("Other Application…")?;
     assert!(default_y < chosen_y && chosen_y < other_y);
     capture(&id, evidence, "open-with.png")?;
-    click_label(&id, evidence, &["Chosen", "Viewer"], None)?;
+    accessibility.activate(atspi::Role::MenuItem, "Chosen Viewer")?;
     let expected = format!("chosen\n{}\n", pdf.display());
     wait_until(
         || fs::read_to_string(home.join("viewer-arguments")).is_ok_and(|s| s == expected),
@@ -208,7 +208,7 @@ fi
     )?;
     click_file("3")?;
     accessibility.activate(atspi::Role::MenuItem, "Open With")?;
-    label_position(&id, evidence, &["Other", "Application"], None)?;
+    menu_y("Other Application…")?;
     assert_eq!(
         fs::read_to_string(&trace)?
             .lines()
@@ -217,7 +217,7 @@ fi
         1,
         "the second PDF lookup reused themed app choices"
     );
-    click_label(&id, evidence, &["Other", "Application"], None)?;
+    accessibility.activate(atspi::Role::MenuItem, "Other Application…")?;
     let expected = format!("picked\n{}\n", pdf.display());
     wait_until(
         || fs::read_to_string(home.join("viewer-arguments")).is_ok_and(|s| s == expected),
@@ -230,7 +230,7 @@ fi
     )?;
     click_file("3")?;
     accessibility.activate(atspi::Role::MenuItem, "Open With")?;
-    label_position(&id, evidence, &["Updated", "Viewer"], None)?;
+    menu_y("Updated Viewer")?;
     assert_eq!(
         fs::read_to_string(&trace)?
             .lines()

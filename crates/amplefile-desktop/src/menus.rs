@@ -65,11 +65,24 @@ pub(crate) fn describe(
 
 pub(crate) trait MenuItems {
     fn entry(self, item: PopupMenuItem) -> Self;
+    fn entry_with_prefix(
+        self,
+        item: PopupMenuItem,
+        prefix: Option<impl IntoElement + Clone + 'static>,
+    ) -> Self;
     fn command(self, label: impl Into<SharedString>, action: Box<dyn Action>) -> Self;
 }
 
 impl MenuItems for PopupMenu {
     fn entry(self, item: PopupMenuItem) -> Self {
+        self.entry_with_prefix(item, Option::<SharedString>::None)
+    }
+
+    fn entry_with_prefix(
+        self,
+        item: PopupMenuItem,
+        prefix: Option<impl IntoElement + Clone + 'static>,
+    ) -> Self {
         let PopupMenuItem::Item {
             icon,
             label,
@@ -91,6 +104,24 @@ impl MenuItems for PopupMenu {
             Some(result)
         });
         let Some(context) = context else {
+            if let Some(prefix) = prefix {
+                return self.item(PopupMenuItem::ElementItem {
+                    icon,
+                    disabled,
+                    checked,
+                    action,
+                    handler,
+                    render: Box::new(move |_, _| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(prefix.clone())
+                            .child(label.clone())
+                            .into_any_element()
+                    }),
+                });
+            }
             return self.item(PopupMenuItem::Item {
                 icon,
                 label,
@@ -169,7 +200,14 @@ impl MenuItems for PopupMenu {
                         .gap_3()
                         .items_center()
                         .justify_between()
-                        .child(label.clone())
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .children(prefix.clone())
+                                .child(label.clone()),
+                        )
                         .children(shortcut),
                 )
                 .into_any_element()
