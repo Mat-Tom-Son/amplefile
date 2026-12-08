@@ -12,9 +12,9 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{self, BufRead, BufReader, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex, RwLock,
@@ -157,7 +157,7 @@ struct State {
 mod history;
 struct Inner {
     history: Mutex<history::Cache>,
-    journal: RwLock<()>,
+    journal: RwLock<receipt::Journal>,
     root: PathBuf,
     damage_reason: Option<String>,
     engine: Engine,
@@ -256,7 +256,7 @@ impl Automations {
         )
     }
     fn append(&self, mut r: Value) -> io::Result<Value> {
-        let _journal = self
+        let mut journal = self
             .inner
             .journal
             .write()
@@ -264,18 +264,13 @@ impl Automations {
         r["v"] = 1.into();
         r["at"] = stamp(now()).into();
         let path = self.inner.root.join("automations/receipts.jsonl");
-        receipt::rotate(&path)?;
-        let mut f = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .mode(0o600)
-            .open(&path)?;
-        f.lock()?;
+        let mut f = journal.prepare(&path)?;
         let mut bytes = serde_json::to_vec(&r)?;
         bytes.push(b'\n');
         f.write_all(&bytes)?;
         f.sync_all()?;
-        File::open(path.parent().unwrap())?.sync_all()?;
+        File::open(self.inner.root.join("automations"))?.sync_all()?;
+        journal.appended(&f, &r);
         if r["scope"] == "run"
             && let Some(id) = r["runId"].as_str()
         {
