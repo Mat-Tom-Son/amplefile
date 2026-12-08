@@ -1835,7 +1835,14 @@ fn chat_result_returns_more_than_sixteen_mib_through_the_host_socket() -> io::Re
         )?;
     }
     let result = profile.success(&[
-        "chat", "result", "--connected-folder", id, "--conversation", chat, "--messages", "3",
+        "chat",
+        "result",
+        "--connected-folder",
+        id,
+        "--conversation",
+        chat,
+        "--messages",
+        "3",
     ])?;
     let messages = result["messages"].as_array().expect("Chat result messages");
     assert_eq!(messages.len(), 3);
@@ -1844,5 +1851,154 @@ fn chat_result_returns_more_than_sixteen_mib_through_the_host_socket() -> io::Re
         assert_eq!(content.len(), MESSAGE_LEN);
         assert!(content.bytes().all(|byte| byte == marker));
     }
+    Ok(())
+}
+
+#[test]
+fn connected_folder_selection_matches_on_trimmed_names_and_reports_conflicts() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.start()?;
+    for parent in ["First", "Second"] {
+        let folder = profile.scratch.join(parent).join("Photos");
+        fs::create_dir_all(&folder)?;
+        let connected = profile.success(&[
+            "connected-folders",
+            "register",
+            "--path",
+            folder.to_str().unwrap(),
+        ])?;
+        if parent == "First" {
+            let result = profile.success(&["context", "--connected-folder", " Photos "])?;
+            assert_eq!(
+                result["connectedFolder"]["id"],
+                connected["connectedFolder"]["id"]
+            );
+            let result = profile.success(&["chats", "list", "--connected-folder", " Photos "])?;
+            assert_eq!(
+                result["connectedFolder"]["id"],
+                connected["connectedFolder"]["id"]
+            );
+        }
+    }
+    for args in [
+        vec!["context", "--connected-folder", " Photos "],
+        vec!["chats", "list", "--connected-folder", " Photos "],
+    ] {
+        let error = cli_error(profile.cli(&args)?, 5, "conflict");
+        assert_eq!(
+            error["error"]["message"],
+            "Connected Folder name is ambiguous: Photos. Use an exact Connected Folder id."
+        );
+    }
+    let path = profile.scratch.join("Missing");
+    let error = cli_error(
+        profile.cli(&["context", "--connected-folder", path.to_str().unwrap()])?,
+        3,
+        "notFound",
+    );
+    assert_eq!(
+        error["error"]["message"],
+        format!(
+            "No Connected Folder is connected at {}. Name one by its id, its exact name, or its own folder's path.",
+            path.display()
+        )
+    );
+    Ok(())
+}
+
+#[test]
+fn setup_families_are_refused_before_host_admission() -> io::Result<()> {
+    let profile = Profile::new()?;
+    for (family, category) in [
+        ("provider", "Provider credentials"),
+        ("providers", "Provider credentials"),
+        ("credentials", "Provider credentials"),
+        ("token", "Act-token machinery"),
+        ("tokens", "Act-token machinery"),
+        ("settings", "Settings administration"),
+    ] {
+        let error = cli_error(profile.cli(&[family, "set"])?, 4, "permissionDenied");
+        assert_eq!(
+            error["error"]["message"],
+            format!("{category} is local setup only. The act lane cannot perform it.")
+        );
+        assert!(error.get("receiptId").is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn harness_probe_and_worktrees_have_distinct_read_and_act_envelopes() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    profile.start()?;
+    let probe = profile.cli(&["harness", "probe", "--harness", "pi"])?;
+    assert!(probe.status.success() && probe.stderr.is_empty());
+    let probe: Value = serde_json::from_slice(&probe.stdout)?;
+    assert_eq!(probe["command"], "harness.probe");
+    assert_eq!(probe["data"]["harness"], "pi");
+    assert_eq!(probe["data"]["readiness"], "protocolReady");
+    assert!(probe.get("receiptId").is_none());
+
+    let folder = profile.success(&["connected-folders", "create", "--name", "Working Copies"])?;
+    let owner = field(&folder["connectedFolder"], "id");
+    let turn = profile.success(&[
+        "chat",
+        "send",
+        "--connected-folder",
+        owner,
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--new",
+        "--message",
+        "Hold child.",
+    ])?;
+    profile.wait_for_gate("child.started")?;
+    let task = field(&turn, "taskId");
+    let receipt = Uuid::new_v4().to_string();
+    let args = [
+        "worktrees",
+        "manage",
+        "--action",
+        "list",
+        "--connected-folder",
+        owner,
+        "--task",
+        task,
+        "--request-id",
+        &receipt,
+    ];
+    let listed = profile.cli(&args)?;
+    assert!(
+        listed.status.success() && listed.stderr.is_empty(),
+        "{listed:?}"
+    );
+    let listed: Value = serde_json::from_slice(&listed.stdout)?;
+    assert_eq!(
+        listed,
+        serde_json::json!({
+            "ok": true, "command": "worktrees.manage", "data": {"worktrees": []},
+            "receiptId": &receipt,
+        })
+    );
+    assert_eq!(profile.receipt(&receipt)?["receipt"]["outcome"], "ok");
+    let wrong_action = profile.cli(&[
+        "worktrees",
+        "manage",
+        "--action",
+        "archive",
+        "--connected-folder",
+        owner,
+        "--task",
+        task,
+    ])?;
+    assert!(
+        cli_error(wrong_action, 2, "usage")
+            .get("receiptId")
+            .is_none()
+    );
+    fs::write(profile.scratch.join("child.release"), "")?;
     Ok(())
 }

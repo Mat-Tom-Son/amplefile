@@ -1,6 +1,8 @@
 //! Installed shell entry point for AmpleFile's read and act lanes.
+mod arguments;
 mod conversation;
 mod engine_operations;
+mod help;
 mod management;
 mod output;
 mod wait;
@@ -9,7 +11,7 @@ use amplefile_engine::Harness;
 use amplefile_host::{
     CliFile, FolderAct, HostClient, Surface, normalize_cli_request_id, normalize_receipt_target,
 };
-use clap::{Args, CommandFactory, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use conversation::Chat;
 use serde_json::{Value, json};
 use std::{
@@ -439,7 +441,18 @@ fn read(command: &'static str, root: &Path, scope: OptionalScope) -> io::Result<
     let explicit = scope
         .connected_folder
         .as_deref()
-        .map(|s| reg.select(s.trim()))
+        .map(|selector| {
+            let scope = selector.trim();
+            if scope.is_empty()
+                || scope.encode_utf16().count() > 256
+                || scope.chars().any(|c| c <= '\u{1f}')
+            {
+                return Err(arguments::usage(
+                    "--connected-folder requires a valid Connected Folder id or name.",
+                ));
+            }
+            amplefile_host::select_cli_folder(&reg, scope)
+        })
         .transpose()?;
     let active = explicit.or_else(|| reg.context(&cwd));
     let data = match command {
@@ -498,124 +511,13 @@ fn perform(root: &Path, scope: Scoped, act: FolderAct) -> io::Result<Output> {
     )?;
     Ok(Output::act(name, id, data))
 }
-fn collaboration_help(command: &clap::Command) -> io::Result<String> {
-    let mut text = String::from("Collaborate through AmpleFile\n\n");
-    for (group, verb, description) in [
-        (
-            "chat",
-            "report",
-            "Attach an outcome to your own task. A summary can contain up to 4 MiB and optional JSON data up to 16 MiB.",
-        ),
-        (
-            "chat",
-            "ask",
-            "Ask the person or your parent. The task waits for an answer. Use --asynchronous when independent work can continue.",
-        ),
-        (
-            "chat",
-            "answer",
-            "Give the owning Chat one answer and start one continuation when it is idle.",
-        ),
-        (
-            "chat",
-            "handoff",
-            "Send work to another Connected Folder. Named files are copied with a History restore point.",
-        ),
-        ("chat", "steer", "Redirect a running Chat."),
-        (
-            "chat",
-            "copy",
-            "Start a Chat from a copy of another Chat's settled history.",
-        ),
-        (
-            "chat",
-            "wait",
-            "Return on settlement or a pending question.",
-        ),
-        (
-            "agent",
-            "ask",
-            "Ask a question from an AmpleFile Agent turn.",
-        ),
-        (
-            "agent",
-            "answer",
-            "Answer a question the AmpleFile Agent owns.",
-        ),
-        (
-            "agent",
-            "wait",
-            "Wait for the AmpleFile Agent to settle or ask a question.",
-        ),
-        (
-            "requests",
-            "list",
-            "List durable requests above Connected Folders.",
-        ),
-        (
-            "requests",
-            "show",
-            "Read the linked work, questions and results for one request.",
-        ),
-    ] {
-        let verb = command
-            .find_subcommand(group)
-            .and_then(|group| group.find_subcommand(verb))
-            .ok_or_else(|| invalid("Unknown collaboration help topic."))?;
-        text.push_str(&verb.clone().render_usage().to_string());
-        text.push('\n');
-        text.push_str(description);
-        text.push_str("\n\n");
-    }
-    text.push_str("Example\nSend a Worker a task with 'amplefile-native chat send --connected-folder Projects --new --message \"Summarize the drafts\" --json'. Pass its task id to 'amplefile-native chat wait --connected-folder Projects --task <task-id> --json'. If it is waiting, send the answer with 'amplefile-native chat answer'. When it settles, read 'amplefile-native chat result'.\n");
-    Ok(text)
-}
-
-const RECEIPTS_HELP: &str =
-    "Choose an act's UUID before sending it, for example with id=$(uuidgen).
-Pass --request-id \"$id\" and keep it if your wait ends early.
-Use amplefile-native receipts show --id <request-id> --json to see what happened.
-An accepted receipt can still be running or awaiting a recorded outcome.
-An ok or error receipt says how it ended. A rejected receipt ran no effect.
-The journalSince field says how far back retained receipts reach.
-Retry with the same id to avoid repeating an accepted act. A replay returns
-exit code 5 and the earlier outcome. Use a new id for a new act.
-";
 fn execute(cli: Action) -> io::Result<Output> {
     let root = profile()?;
     match cli {
         Action::Jobs(jobs) => engine_operations::jobs(&root, jobs),
         Action::Worktrees(trees) => engine_operations::worktrees(&root, trees),
         Action::Help { topic } => {
-            let mut command = Cli::command();
-            command.build();
-            let help = if matches!(topic.as_slice(), [name] if matches!(name.as_str(), "collaborate" | "collaboration"))
-            {
-                collaboration_help(&command)?
-            } else if matches!(topic.as_slice(), [name] if name == "request-id") {
-                RECEIPTS_HELP.to_owned()
-            } else {
-                let selected = topic
-                    .iter()
-                    .try_fold(&command, |selected, part| selected.find_subcommand(part));
-                let mut help = selected
-                    .unwrap_or(&command)
-                    .clone()
-                    .render_long_help()
-                    .to_string();
-                match topic.first().map(String::as_str) {
-                    Some("automations") => {
-                        help.push('\n');
-                        help.push_str(&management::automation_help());
-                    }
-                    Some("receipts") => {
-                        help.push('\n');
-                        help.push_str(RECEIPTS_HELP);
-                    }
-                    _ => {}
-                }
-                help
-            };
+            let help = help::text(&topic);
             Ok(Output::read(
                 "help",
                 json!({"product":"AmpleFile","protocolVersion":1,"topic":(!topic.is_empty()).then(||topic.join(" ")),"text":help}),
@@ -971,60 +873,10 @@ fn fail(e: io::Error, json_output: bool) -> ExitCode {
     ExitCode::from(n)
 }
 
-fn launch_command(args: &[std::ffi::OsString]) -> io::Result<Action> {
-    let positionals = args[1..]
-        .iter()
-        .filter(|arg| *arg != "--json")
-        .collect::<Vec<_>>();
-    if positionals.is_empty() {
-        return Ok(Action::Help { topic: vec![] });
-    }
-    if matches!(
-        positionals.first().and_then(|arg| arg.to_str()),
-        Some("--version" | "-v")
-    ) {
-        return if positionals.len() == 1 {
-            Ok(Action::Version)
-        } else {
-            Err(invalid(
-                "--version cannot be combined with a command or --connected-folder.\nRun 'amplefile-native help' for usage.",
-            ))
-        };
-    }
-    match Cli::try_parse_from(args) {
-        Ok(cli) => Ok(cli.command),
-        Err(error) if error.kind() == clap::error::ErrorKind::DisplayHelp => {
-            let command = Cli::command();
-            let mut selected = &command;
-            let mut topic = Vec::new();
-            for part in &positionals {
-                let Some((name, child)) = part
-                    .to_str()
-                    .and_then(|part| selected.find_subcommand(part).map(|child| (part, child)))
-                else {
-                    break;
-                };
-                selected = child;
-                topic.push(name.to_owned());
-            }
-            Ok(Action::Help { topic })
-        }
-        Err(error)
-            if error.kind() == clap::error::ErrorKind::ValueValidation
-                && error
-                    .get(clap::error::ContextKind::InvalidArg)
-                    .is_some_and(|arg| arg.to_string().starts_with("--timeout ")) =>
-        {
-            Err(invalid(wait::INVALID_SECONDS))
-        }
-        Err(error) => Err(invalid(&error.to_string())),
-    }
-}
-
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().collect();
     let json_output = args.iter().any(|a| a == "--json");
-    match launch_command(&args).and_then(execute) {
+    match arguments::parse(&args).and_then(execute) {
         Ok(out) => {
             let line = if json_output {
                 serde_json::to_string_pretty(&out.json()).unwrap_or_default()
@@ -1048,6 +900,7 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
 
     #[test]
     fn skill_examples_use_current_cli_verbs_and_flags() {

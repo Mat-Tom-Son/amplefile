@@ -205,6 +205,32 @@ fn start_desktop_engine(
     result
 }
 
+/// Resolve the same trimmed scope for local CLI reads and admitted CLI acts.
+pub fn select_cli_folder<'a>(
+    registry: &'a amplefile_core::Registry,
+    selector: &str,
+) -> io::Result<&'a amplefile_core::ConnectedFolder> {
+    let selector = selector.trim();
+    registry.select(selector).map_err(|error| {
+        let label = if selector.is_empty() { "(empty)" } else { selector };
+        match error.kind() {
+            io::ErrorKind::InvalidData => io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("Connected Folder name is ambiguous: {label}. Use an exact Connected Folder id."),
+            ),
+            io::ErrorKind::NotFound if Path::new(selector).is_absolute() => io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("No Connected Folder is connected at {label}. Name one by its id, its exact name, or its own folder's path."),
+            ),
+            io::ErrorKind::NotFound => io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Connected Folder not found: {label}. Use 'amplefile-native connected-folders list' to find its name or id."),
+            ),
+            _ => error,
+        }
+    })
+}
+
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug)]
@@ -882,7 +908,10 @@ impl Server {
                     _ => {}
                 }
                 let reg=amplefile_core::Registry::load(&self.root)?;
-                let folder=selector.as_deref().map(|s|reg.select(s)).transpose()?;
+                let folder=selector.as_deref().map(|s| match surface {
+                    Surface::Cli => select_cli_folder(&reg, s),
+                    _ => reg.select(s),
+                }).transpose()?;
                 if let Some(folder) = folder {
                     let _ = amplefile_core::Registry::repair_identity(&self.root, folder);
                 }
@@ -960,7 +989,7 @@ impl Server {
             Command::ActiveTasks { folder_id } => Response::from_result(self.active_tasks(&folder_id)),
             Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),
             Command::FolderAct {id,selector,act,surface,parent} => self.perform_attributed(id,act.name(),surface,parent.as_deref(),|task| {
-                self.folder_act(id,selector,act,task)
+                self.folder_act(id,selector,act,task,surface)
             }),
             Command::EngineOperation { id, selector, op, parent } => self.perform_attributed(
                 id, op.name(), Surface::Cli, parent.as_deref(),
@@ -1020,7 +1049,7 @@ impl Server {
     ) -> io::Result<serde_json::Value> {
         let registry = amplefile_core::Registry::load(&self.root)?;
         let owner = selector
-            .map(|s| registry.select(s))
+            .map(|s| select_cli_folder(&registry, s))
             .transpose()?
             .map(|f| f.id.as_str());
         let Some(removed) = self.engine.removed_folder(owner, &op)? else {

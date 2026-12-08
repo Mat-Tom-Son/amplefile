@@ -109,9 +109,13 @@ impl Server {
         selector: String,
         act: FolderAct,
         parent: Option<Uuid>,
+        surface: crate::Surface,
     ) -> io::Result<Value> {
         let registry = Registry::load(&self.root)?;
-        let f = registry.select(&selector)?;
+        let f = match surface {
+            crate::Surface::Cli => crate::select_cli_folder(&registry, &selector)?,
+            _ => registry.select(&selector)?,
+        };
         let _ = Registry::repair_identity(&self.root, f);
         let root = &f.root;
         let name = act.name();
