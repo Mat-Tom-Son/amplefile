@@ -90,11 +90,21 @@ impl FileManager {
                     .bg(rgb(CONTROL))
                     .child(
                         icon_button("back", "Back", "back", false, !self.direction.is_empty())
-                        .when(!self.direction.is_empty(), |b| b.on_click(cx.listener(|this, _, w, cx| this.history_back(w, cx)))),
+                            .when(!self.direction.is_empty(), |b| {
+                                b.on_click(cx.listener(|this, _, w, cx| this.history_back(w, cx)))
+                            }),
                     )
                     .child(
-                        icon_button("forward", "Forward", "forward", false, !self.forward.is_empty())
-                        .when(!self.forward.is_empty(), |b| b.on_click(cx.listener(|this, _, w, cx| this.history_forward(w, cx)))),
+                        icon_button(
+                            "forward",
+                            "Forward",
+                            "forward",
+                            false,
+                            !self.forward.is_empty(),
+                        )
+                        .when(!self.forward.is_empty(), |b| {
+                            b.on_click(cx.listener(|this, _, w, cx| this.history_forward(w, cx)))
+                        }),
                     ),
             )
             .child(styled_glyph(

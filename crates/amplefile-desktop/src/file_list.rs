@@ -1,9 +1,17 @@
 use super::*;
 
-fn worker_change_dot(index:usize,selected:bool) -> Stateful<Div> {
-    div().id(("worker-change",index)).size(px(7.)).flex_shrink_0().rounded_full()
-        .bg(if selected {gpui::rgb(crate::appearance::selection_text())} else {rgb(BLUE)})
-        .tooltip(|w,cx|Tooltip::new("Changed by the Worker").build(w,cx))
+fn worker_change_dot(index: usize, selected: bool) -> Stateful<Div> {
+    div()
+        .id(("worker-change", index))
+        .size(px(7.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(if selected {
+            gpui::rgb(crate::appearance::selection_text())
+        } else {
+            rgb(BLUE)
+        })
+        .tooltip(|w, cx| Tooltip::new("Changed by the Worker").build(w, cx))
 }
 impl FileManager {
     pub fn columns(&self, window: &Window) -> usize {
@@ -84,10 +92,9 @@ impl FileManager {
                 id.as_ref().and_then(|id| self.extras.styles.get(id)),
                 size,
             ),
-            crate::file_icons::EntryIcon::File(icon) => div()
-                .size(px(size))
-                .flex_shrink_0()
-                .child(icon.draw(size)),
+            crate::file_icons::EntryIcon::File(icon) => {
+                div().size(px(size)).flex_shrink_0().child(icon.draw(size))
+            }
         }
     }
     fn entry(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -102,7 +109,9 @@ impl FileManager {
         let folder = file.kind == EntryKind::Folder;
         let mut out = div()
             .id(("entry", i))
-            .when(selected && self.tour.is_expected_folder(&file.path),|d|d.relative().children(self.tour.mark(tour::Step::Open,cx)))
+            .when(selected && self.tour.is_expected_folder(&file.path), |d| {
+                d.relative().children(self.tour.mark(tour::Step::Open, cx))
+            })
             .when(selected && focused, |d| {
                 d.text_color(gpui::rgb(crate::appearance::selection_text()))
             })
@@ -249,16 +258,14 @@ impl FileManager {
     }
     pub(super) fn files(&self, window: &Window, cx: &Context<Self>) -> Div {
         let columns = self.columns(window);
-        let mut area = column()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .child(self.toolbar(cx));
+        let mut area = column().flex_1().min_w_0().h_full().child(self.toolbar(cx));
         if self.is_trash() {
             return self.trash_files(area, window, cx);
         }
         if self.search.open {
-            return area.child(self.search_results(cx)).child(self.path_bar(window,cx));
+            return area
+                .child(self.search_results(cx))
+                .child(self.path_bar(window, cx));
         }
         if self.mode == ViewMode::List {
             area = area.child(self.header(window, cx))
@@ -358,8 +365,12 @@ impl FileManager {
                 .child(crate::controls::scrollbar(&self.scroll)),
         );
         if let Some(error) = self.error.as_ref().or(self.operation_notice.as_ref()) {
-            area = area.child(caption(error.clone()).m(px(9.)).text_color(rgb(Color::DangerText)))
+            area = area.child(
+                caption(error.clone())
+                    .m(px(9.))
+                    .text_color(rgb(Color::DangerText)),
+            )
         }
-        area.child(self.path_bar(window,cx))
+        area.child(self.path_bar(window, cx))
     }
 }
