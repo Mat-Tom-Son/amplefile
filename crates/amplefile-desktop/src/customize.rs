@@ -257,6 +257,7 @@ impl Customize {
             return;
         }
         self.busy = true;
+        let undo = matches!(act, AppearanceAct::Undo);
         let id = self.folder.id.clone();
         let state = self.state.clone();
         let save = cx.background_executor().spawn(async move {
@@ -275,6 +276,7 @@ impl Customize {
                 match result {
                     Ok(appearance) => {
                         let previous_icon = this.selected_icon();
+                        this.can_undo = !undo && this.appearance != appearance;
                         this.appearance = appearance;
                         this.refresh_contrast_warning();
                         let icon = this.selected_icon();
@@ -282,11 +284,13 @@ impl Customize {
                             this.icon_picker.reveal_changed_icon(icon, cx);
                         }
                         this.notice = None;
-                        this.can_undo = true;
-                        cx.global_mut::<Dialogs>().1.insert(
-                            (this.state.clone(), this.folder.id.clone()),
-                            this.appearance.clone(),
-                        );
+                        let key = (this.state.clone(), this.folder.id.clone());
+                        let changes = &mut cx.global_mut::<Dialogs>().1;
+                        if this.can_undo {
+                            changes.insert(key, this.appearance.clone());
+                        } else {
+                            changes.remove(&key);
+                        }
                         let color = this.folder_style().color;
                         this.color
                             .update(cx, |picker, cx| picker.set_value(gpui::rgb(color), w, cx));
