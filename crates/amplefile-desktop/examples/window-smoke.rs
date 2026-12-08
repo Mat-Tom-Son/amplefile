@@ -30,6 +30,12 @@ mod engine_lifetime;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/file_navigation.rs"]
 mod file_navigation;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/file_window.rs"]
+mod file_window;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/transfer_jobs.rs"]
+mod transfer_jobs;
 #[path = "window-smoke/archives.rs"]
 mod archives;
 #[cfg(target_os = "linux")]
@@ -993,7 +999,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     wait_until(|| sample.join("Test Folder").is_dir(), "New Folder")?;
     thread::sleep(Duration::from_millis(170));
     capture(&id, evidence, "created-folder.png")?;
-    xd(&["key", "F2"])?;
+    xd(&["key", "Return"])?;
     thread::sleep(Duration::from_millis(140));
     capture(&id, evidence, "rename-editor.png")?;
     thread::sleep(Duration::from_millis(75));
@@ -1031,7 +1037,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     thread::sleep(Duration::from_millis(180));
     capture(&id, evidence, "attached-file.png")?;
     label_position(&id, evidence, &["DESIGN.md"], Some((975, 651, 1230, 713)))?;
-    xd(&["key", "ctrl+l"])?;
+    click_label_in(&id, evidence, &["Work", "in"], None, composer_region, "1")?;
     xd(&["type", "Echo this test message"])?;
     label_position(
         &id,
@@ -1352,6 +1358,18 @@ fn main() -> Result<()> {
         return file_navigation::scenario(&PathBuf::from(
             args.next()
                 .ok_or("Missing file navigation evidence directory")?,
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--file-window-display")) {
+        return file_window::scenario(&PathBuf::from(
+            args.next().ok_or("Missing file-window evidence directory")?,
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--transfer-jobs-display")) {
+        return transfer_jobs::scenario(&PathBuf::from(
+            args.next().ok_or("Missing transfer evidence directory")?,
         ));
     }
     #[cfg(target_os = "linux")]
