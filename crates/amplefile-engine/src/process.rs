@@ -551,6 +551,15 @@ pub(crate) fn run(
             );
         }
     }
+    if let Some(scope) = &prepared.connected_folder_id
+        && let Some(context) = crate::addressed_workers::context(
+            &engine.inner.store.base,
+            scope,
+            &prepared.addressed_connected_folder_ids,
+        )?
+    {
+        prepared.request.prompt = format!("{context}\n\n{}", prepared.request.prompt);
+    }
     let (refs, pictures) = crate::attachments::context(engine, &prepared)?;
     if !refs.is_empty() {
         prepared.request.prompt = format!("{refs}\n\n{}", prepared.request.prompt);

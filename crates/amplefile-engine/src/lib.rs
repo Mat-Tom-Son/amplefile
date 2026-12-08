@@ -4,6 +4,7 @@
 use std::os::unix::fs::DirBuilderExt;
 mod activity;
 pub use activity::EngineWork;
+mod addressed_workers;
 mod attachments;
 mod auxiliary;
 mod titles;
@@ -156,6 +157,8 @@ pub struct TurnRecord {
     pub(crate) picture_child: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addressed_connected_folder_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attachment_inputs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -335,7 +338,7 @@ impl Engine {
         is_agent: bool,
         admission: Admission,
     ) -> io::Result<TurnRecord> {
-        self.start_with_attachments(request, expected, is_agent, admission, &[])
+        self.start_with_attachments(request, expected, is_agent, admission, &[], &[])
     }
     fn start_with_attachments(
         &self,
@@ -344,6 +347,7 @@ impl Engine {
         is_agent: bool,
         admission: Admission,
         inputs: &[String],
+        addressed: &[String],
     ) -> io::Result<TurnRecord> {
         let attachment_base = request.cwd.clone();
         if is_agent {
@@ -503,7 +507,17 @@ impl Engine {
             ),
             _ => ("system", None),
         };
+        let addressed_connected_folder_ids = if let Some(scope) = &connected_folder_id {
+            addressed_workers::resolve(&self.inner.store.base, scope, addressed)?
+                .into_iter()
+                .map(|worker| worker.connected_folder_id)
+                .collect()
+        } else {
+            vec![]
+        };
         let mut record = TurnRecord {
+            addressed_connected_folder_ids,
+
             picture_child: matches!(admission, Admission::Root { picture: true, .. }),
             actor_kind: Some(actor.into()),
             parent_agent_task,

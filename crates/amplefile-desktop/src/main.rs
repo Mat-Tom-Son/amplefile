@@ -6,6 +6,7 @@ mod attachments;
 mod chat;
 mod chat_file_links;
 mod chat_lifecycle;
+mod chat_mentions;
 mod child_chats;
 mod dialog;
 mod chat_pictures;

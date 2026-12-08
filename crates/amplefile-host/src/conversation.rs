@@ -487,7 +487,7 @@ impl Server {
                         &attachments,
                     )?
                 } else {
-                    self.start(request, scope, surface, parent, &attachments)?
+                    self.start(request, scope, surface, parent, &attachments, &[])?
                 };
                 sent(&r)
             }

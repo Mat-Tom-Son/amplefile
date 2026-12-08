@@ -347,7 +347,10 @@ impl FileManager {
         };
         // GPUI's text input needs a measured width for its text and caret layout.
         let input_width = px((panel_width - 68.).max(1.));
+        let mentions = self.worker_mentions(cx);
+        let mention_keys = mentions.is_some();
         footer
+            .children(mentions)
             .children(self.reference_chips(cx))
             .child(
                 row()
@@ -378,6 +381,7 @@ impl FileManager {
                             .when(self.agent, |d|d.min_h(px(32.)).key_context("AgentComposer").capture_action(cx.listener(|s,a:&gpui_component::input::Enter,w,cx|{
                                 if !a.secondary {cx.stop_propagation();s.send(w,cx);}
                             })))
+                            .when(mention_keys, |input| self.mention_keys(input, cx))
                             .child(
                                 Input::new(&self.chat.input)
                                     .w(input_width)

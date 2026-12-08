@@ -16,6 +16,8 @@ pub enum PanelTab {
 pub struct ChatPanel {
     pub input: Entity<InputState>,
     pub has_message: bool,
+    pub(super) mentions: crate::chat_mentions::Menu,
+    pub(super) role_purposes: crate::chat_mentions::RolePurposes,
     pub id: String,
     pub child: Option<amplefile_engine::ChildChat>,
     pub chats: Vec<ChatSummary>,
@@ -65,13 +67,34 @@ impl ChatPanel {
                 return;
             }
             if matches!(ev, InputEvent::PressEnter { secondary: false }) {
-                this.send(window, cx)
+                if this.worker_mentions(cx).is_some() {
+                    this.choose_worker(window, cx);
+                } else {
+                    this.send(window, cx);
+                }
             } else if matches!(ev, InputEvent::Change) {
                 let has_message = !this.chat.input.read(cx).value().trim().is_empty();
                 if this.chat.has_message != has_message || this.accessibility.is_listening() {
                     this.chat.has_message = has_message;
                     cx.notify();
                 }
+            }
+        })
+        .detach();
+        cx.observe_in(&input, window, |this, source, window, cx| {
+            if source == this.chat.input {
+                this.refresh_worker_mentions(window, cx);
+            }
+        })
+        .detach();
+        let focus = input.read(cx).focus_handle(cx);
+        let source = input.downgrade();
+        cx.on_blur(&focus, window, move |this, _, cx| {
+            if source
+                .upgrade()
+                .is_some_and(|source| source == this.chat.input)
+            {
+                this.dismiss_worker_mentions(cx);
             }
         })
         .detach();
@@ -101,6 +124,8 @@ impl ChatPanel {
         Self {
             input,
             has_message: false,
+            mentions: Default::default(),
+            role_purposes: Default::default(),
             id: String::new(),
             child:None,
             chats: vec![],
@@ -174,6 +199,8 @@ impl ChatPanel {
         self.form = None;
         self.questions = Default::default();
         self.refs = Default::default();
+        self.mentions = Default::default();
+        self.role_purposes = Default::default();
         self.load_text(String::new(), agent, window, cx);
     }
     pub fn running(&self) -> Option<Uuid> {
@@ -395,6 +422,7 @@ impl FileManager {
                 cx,
             );
         }
+        let addressed = self.addressed_workers(&prompt);
         let message = prompt.clone();
         let saved_draft_refs = self.chat.refs.items.clone();
         let references = self.effective_references();
@@ -427,7 +455,7 @@ impl FileManager {
                 if agent {
                     client.start_agent_attached(request, send_refs)?
                 } else {
-                    client.start_worker_attached(request, &scope, send_refs)?
+                    client.start_worker_message(request, &scope, send_refs, addressed)?
                 },
                 choice,
             ))

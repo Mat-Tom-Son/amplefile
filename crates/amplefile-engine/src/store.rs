@@ -203,6 +203,12 @@ impl Store {
                 }).collect::<Vec<_>>();
                 message.details.insert("workTrail".into(), trail.into());
             }
+            if role == "user" && !record.addressed_connected_folder_ids.is_empty() {
+                message.details.insert(
+                    "addressedConnectedFolderIds".into(),
+                    serde_json::to_value(&record.addressed_connected_folder_ids)?,
+                );
+            }
             if role == "user" && !record.attachments.is_empty() {
                 message.details.insert(
                     "attachments".into(),

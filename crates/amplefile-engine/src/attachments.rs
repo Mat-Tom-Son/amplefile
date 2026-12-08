@@ -297,6 +297,18 @@ impl Engine {
         parent: Option<Uuid>,
         paths: &[String],
     ) -> io::Result<TurnRecord> {
+        self.start_worker_message(request, folder_id, surface, parent, paths, &[])
+    }
+
+    pub fn start_worker_message(
+        &self,
+        request: TurnRequest,
+        folder_id: &str,
+        surface: &str,
+        parent: Option<Uuid>,
+        paths: &[String],
+        addressed_connected_folder_ids: &[String],
+    ) -> io::Result<TurnRecord> {
         self.start_with_attachments(
             request,
             Some(folder_id),
@@ -307,6 +319,7 @@ impl Engine {
                 picture: false,
             },
             paths,
+            addressed_connected_folder_ids,
         )
     }
     pub fn start_agent_attached(
@@ -326,6 +339,7 @@ impl Engine {
                 picture: false,
             },
             paths,
+            &[],
         )
     }
 }

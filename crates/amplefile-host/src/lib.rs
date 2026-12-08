@@ -457,8 +457,18 @@ impl HostClient {
         expected_id: &str,
         attachments: Vec<String>,
     ) -> io::Result<TurnRecord> {
+        self.start_worker_message(request, expected_id, attachments, vec![])
+    }
+    pub fn start_worker_message(
+        &self,
+        request: TurnRequest,
+        expected_id: &str,
+        attachments: Vec<String>,
+        addressed_connected_folder_ids: Vec<String>,
+    ) -> io::Result<TurnRecord> {
         self.call(Command::Start {
             attachments,
+            addressed_connected_folder_ids,
             request,
             surface: Surface::MainWindow,
             expected: Some(expected_id.into()),
@@ -467,6 +477,7 @@ impl HostClient {
     pub fn start_from(&self, request: TurnRequest, surface: Surface) -> io::Result<TurnRecord> {
         self.call(Command::Start {
             attachments: vec![],
+            addressed_connected_folder_ids: vec![],
             request,
             surface,
             expected: None,
@@ -638,7 +649,11 @@ impl Server {
             Command::Get{id}=>Response::from_result(self.engine.get(id)),
             Command::List{chat_id}=>Response::from_result(self.engine.list(chat_id.as_deref())),
             Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
-            Command::Start{request,surface,expected,attachments}=>self.perform(request.id,"chat.send",surface,||self.start(request,expected.as_deref(),surface,None,&attachments)),
+            Command::Start { request, surface, expected, attachments, addressed_connected_folder_ids } => {
+                self.perform(request.id, "chat.send", surface, || {
+                    self.start(request, expected.as_deref(), surface, None, &attachments, &addressed_connected_folder_ids)
+                })
+            },
             Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",surface,parent,||{
                 let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
                 let (folder,new_identity)=amplefile_core::Registry::connect_with_identity(&self.root,&folder)?;
@@ -742,6 +757,7 @@ impl Server {
         surface: Surface,
         parent: Option<Uuid>,
         attachments: &[String],
+        addressed_connected_folder_ids: &[String],
     ) -> io::Result<TurnRecord> {
         let _admission = self
             .work_fence
@@ -773,8 +789,14 @@ impl Server {
             ));
         }
         request.cwd = path;
-        self.engine
-            .start_worker_attached(request, &folder.id, surface.label(), parent, attachments)
+        self.engine.start_worker_message(
+            request,
+            &folder.id,
+            surface.label(),
+            parent,
+            attachments,
+            addressed_connected_folder_ids,
+        )
     }
     fn handle(&self, mut stream: UnixStream) -> io::Result<()> {
         stream.set_read_timeout(Some(IO_TIMEOUT))?;

@@ -158,6 +158,8 @@ pub enum Command {
     Start {
         #[serde(default)]
         attachments: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        addressed_connected_folder_ids: Vec<String>,
         expected: Option<String>,
         request: TurnRequest,
         surface: Surface,
