@@ -24,9 +24,11 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     let id = id.unwrap();
     d.first_frame(id, "first file window paint")?;
     d.prepare(id)?;
-    // The rail is centered in the default 320 px inspector at 1280 x 800.
-    // Scan above the text so letter shapes cannot cross the moving edge.
-    let thumb = || d.color_x(id, 984, 54, 274, [0x4c, 0x46, 0x46]);
+    // Measure from the actual tabs and scan above their text.
+    let (x, y, _, _) = d.control_bounds(id, "page tab", "Info")?;
+    let history = d.control_bounds(id, "page tab", "History")?;
+    let distance = history.0 - x;
+    let thumb = || d.color_x(id, x, y + 3, (distance + history.2) as u16, [0x4c, 0x47, 0x47]);
     wait(
         || Ok(thumb()?.is_some_and(|x| x < 60)),
         "Info thumb painted",
@@ -34,7 +36,8 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     let initial = thumb()?.ok_or("Info thumb disappeared")?;
     let mut trace = vec![(0, initial)];
     let start = Instant::now();
-    d.click(id, 1180, 64)?;
+    d.click(id, history.0 + history.2 / 2, history.1 + history.3 / 2)?;
+    d.point_at(id, 600, 650)?;
     for tick in 1..=120 {
         sleep((start + Duration::from_millis(tick * 5)).saturating_duration_since(Instant::now()));
         if let Some(x) = thumb()?
@@ -45,7 +48,7 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     }
     let reached = trace
         .last()
-        .is_some_and(|&(elapsed, x)| x == initial + 118 && elapsed < 550);
+        .is_some_and(|&(elapsed, x)| x == initial + distance as usize && elapsed < 550);
     let progressed = trace.windows(2).all(|pair| pair[0].1 < pair[1].1);
     if !reached || !progressed || (reduced && trace.len() != 2) || (!reduced && trace.len() < 4) {
         return Err(
@@ -54,7 +57,8 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     }
     // GPUI intentionally presents its current scene for one second after input.
     // Return to Info, park over the empty file area and wait out that interval.
-    d.click(id, 1050, 64)?;
+    let (info_center, info_y) = d.control_center(id, "page tab", "Info")?;
+    d.click(id, info_center, info_y)?;
     d.prepare(id)?;
     sleep(Duration::from_millis(1600));
     let idle = d.idle_frames(id, Duration::from_millis(1600))?;
