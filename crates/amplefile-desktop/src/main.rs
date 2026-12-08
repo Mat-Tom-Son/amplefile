@@ -431,7 +431,7 @@ impl FileManager {
         ));
         self.operation_notice = None;
         self.path = path;
-        self.edits.action = None;
+        self.finish_name(window, cx);
         cx.emit(tabs::TabEvent::Navigated);
         self.folder = None;
         self.entries.clear();
@@ -825,7 +825,6 @@ fn main() {
                     MenuItem::action("Go to Folder…", GoToFolder),
                     MenuItem::action("New Chat", NewWorkerChat),
                     MenuItem::action("New Folder…", file_actions::NewFolder),
-                    MenuItem::action("New File…", file_actions::NewFile),
                     MenuItem::action("Open in New Tab", commands::OpenInNewTab),
                     MenuItem::action("Open in New Window", commands::OpenInNewWindow),
                     MenuItem::action("Open Terminal Here", commands::Terminal),

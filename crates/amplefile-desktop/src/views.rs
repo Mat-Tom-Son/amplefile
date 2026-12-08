@@ -638,7 +638,6 @@ impl FileManager {
                         )
                         .separator()
                         .menu("New Folder…", Box::new(super::file_actions::NewFolder))
-                        .menu("New File…", Box::new(super::file_actions::NewFile))
                         .menu("Paste", Box::new(super::file_actions::PasteFiles))
                         .separator()
                         .menu("Refresh", Box::new(Refresh))
@@ -876,37 +875,6 @@ impl FileManager {
             .min_w_0()
             .h_full()
             .child(self.toolbar(cx));
-        if let Some(action) = &self.edits.action {
-            area =
-                area.child(
-                    row()
-                        .key_context("EntryName")
-                        .gap(px(7.))
-                        .p(px(8.))
-                        .child(action.label())
-                        .child(div().flex_1().child(Input::new(&self.edits.input)))
-                        .child(
-                            text_button(
-                                "confirm-name",
-                                if self.edits.busy {
-                                    "Working…"
-                                } else {
-                                    "Save"
-                                },
-                            )
-                            .on_click(cx.listener(|this, _, w, cx| this.submit_name(w, cx))),
-                        )
-                        .child(button("cancel-name", "Cancel", "close", false).on_click(
-                            cx.listener(|this, _, w, cx| {
-                                if !this.edits.busy {
-                                    this.edits.action = None;
-                                    this.focus.focus(w);
-                                    cx.notify()
-                                }
-                            }),
-                        )),
-                );
-        }
         if self.is_trash() {
             return self.trash_files(area, window, cx);
         }

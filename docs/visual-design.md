@@ -6,9 +6,8 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 
 - The mark is **Manila**: a manila folder with one Signal dot, the Worker. Its sources live in `desktop/assets/brand/` (see its README): flat SVG masters (full, optically redrawn small, and the menu-bar outline), the outlined wordmark and lockup, and the Icon Composer app icon `AmpleFile.icon` with Apple's own exports. `npm run desktop:icons` builds every installed icon, the dark-theme lockup, and the favicons from them; no surface keeps a private or redrawn copy of the mark.
 - Brand colors: Manila `#EFCB7E` (folder front), Manila Deep `#D4A14F` (folder back), Ink `#16202B` (lettering), Signal Blue `#1F63D6` (the dot and the i's tittle), and Light `#F4F5F6` (the icon field). They belong to the mark, the website, and launch moments; the interface keeps its own native palette.
-- The interface pairs body ink (`#1c2530`) with the bright blue interactive accent (`#0b6fd6` on light fields, `#1ea0ff` on dark). The Original light palette builds on the `#e9eae6` neutral field; the Original dark palette builds on charcoal (`#202425` canvas). Filled accent controls use the paired contrast color, never white-on-bright-blue.
-- In-app lockups are the outlined brand lockup as one image: Ink lettering on light themes, light lettering on dark. The menu-bar icon is an outline folder whose dot is its own shape, so it pulses while work is running (still under Reduce Motion).
-- Tokens live in `web-local/src/brand.css` and `web-local/src/styles.css` (desktop shell) and `web-local/src/popover/popover.css` (the AmpleFile Agent popover); `tests/amplefile-brand.test.ts` guards the contract.
+- The Original palette uses a white window and gray sidebar in Light and a charcoal window and lighter sidebar in Dark. Active file selection uses `#0a64d6` with white text by default. The native surfaces and accent roles come from [the appearance module](../crates/amplefile-desktop/src/appearance.rs) and [its theme](../crates/amplefile-desktop/src/appearance/theme.rs).
+- The app icon and the tour use AmpleFile artwork. The title bar follows the Linux desktop’s window-control order.
 
 ## Information hierarchy
 
@@ -24,14 +23,13 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 - Use Fluent System Icons for shell navigation, commands, status, and empty states.
 - Use regular icons at rest and the matching filled icon for a selected navigation item.
 - Use 16px icons for inline actions, 20px for section markers, and no more than 24px for empty states.
-- Material file-type icons retain their familiar type colors; other shell controls retain Fluent icons.
+- File-type icons use the vscode-icons artwork and matching light variants where available. Connected Folder symbols use the released Fluent System Icons.
 - Keep icon-library exceptions limited to those named controls. Connected Folders carry their symbol stamped on their tinted folder. In sidebar Chats the symbol stands alone.
 - Connected Folder color may appear as the folder's tint, a small accent, or an active indicator, never as a frame around the application.
 
 ## Typography and spacing
 
-- The window, its dialogs, and the menu-bar popover are drawn in one font, the file manager's `--fm-font`. With **App Font: Default** that is the Mac's own system font, as Finder uses; Verdana or Aptos replaces it on all of those surfaces when chosen. Headings use the face of the text around them; there is no separate display face. Inter Variable ships with the app and is the base face only for surfaces outside the file manager's tokens. A Chat's prose follows **Reading Font**: App Font is the font the window is drawn in, so a reply reads in the same face as the lists beside it, and Serif and System Font keep their own stacks. Rows and labels are 13px at Standard with 11px detail lines; step labels are medium weight, and semibold is kept for section headers. Interface weights are 400, 500, 600, and 700 only; fonts ship with the app or come from the system, never from a CDN.
-- Every interface font size is one step of the type scale in `web-local/src/brand.css` (`--amplefile-type-2xs` through `--amplefile-type-2xl`: 11, 12, 13, 14, 15, 17, 20, and 24px at Standard). The steps are in rem, so Text Size scales the whole interface; the file manager window, its dialogs, and the popover scale their own pixel sizes by the same choice through `--fm-scale` (0.92, 1, 1.08, or 1.2). Nothing renders below 11px, which is reserved for badges, keycaps, and small labels; metadata and captions are 12px; section and dialog titles are 17px and page titles 20px.
+- The file window and Settings use the desktop UI font with **App Font: Default**. The app includes Inter Variable for toolkit surfaces. Chat prose follows **Reading Font**. **Text Size** scales labels and rows, with 13px interface text at Standard.
 - Headings, navigation, tab labels, menu items, buttons, field labels, options, and status words are Title Case; sentences, hints, placeholders, toasts, and errors are sentence case. **Connected Folder** is capitalized everywhere, in labels and in sentences, like **Worker**; **AmpleFile Agent** keeps "agent" lowercase in sentences.
 - User-selected fonts and text sizes may change type, but must not change shell geometry or push controls out of bounds.
 - Use the 4, 8, 12, 16, 24, and 32px spacing scale, with 2, 6, 10, and 20px half-steps inside dense controls.
@@ -45,7 +43,7 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 ## Layout
 
 - Color and icon identity follow the Connected Folder that owns the content. Content belonging to another Connected Folder carries that Connected Folder's own identity rather than the one shown.
-- Hover fills the existing control or row hit area in 110ms without lifting, scaling, or adding an outline. Pressed fills are stronger, and a button settles to 96% while it is held; keyboard focus retains its independent outline. Selected rows deepen their Connected Folder tint on hover. Neutral and primary states resolve through the selected application palette and accent; Send retains its owning Connected Folder accent. Disabled controls do not react.
+- Hover and press change the fill of the existing hit area. Keyboard focus keeps its own outline. The active file selection uses the accent, and an unfocused selection uses a gray fill.
 - Floating menus have an opaque palette surface and one shared shadow. Settings groups use spacing instead of nested frames; editable fields and data tables keep their visible boundaries.
 - Settings → AI Models is rows of a name on the left and its model on the right: the **Worker Model** and the AmpleFile Agent in one card, then a **Connected Folders** heading over a card with each Connected Folder drawn with its symbol and color as in the sidebar, then the Image Model. A muted line under each name says whether it follows the Worker Model or uses its own model; a row with its own model has **Use Default** beside its model. Each model is a dropdown that shows the chosen model closed, opens with a search box at the top and provider headings, closes again on a choice, and saves immediately. Settings → Automations keeps Limits collapsed under a disclosure by default.
 - AI Providers and the tour's AI Agent Apps step share one row: the name with its account (under it in Settings, beside it in the tour), the status at the right with **Ready** in green, then the action in one column of equal-width buttons. Image Providers uses the same row.
@@ -59,26 +57,9 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 
 ## Motion
 
-Motion confirms what happened and where things went; it never decorates. Entrances live in `web-local/src/motion.css`; exits, glides, and the reply-landed moment are played by `web-local/src/lib/motion.ts`.
+[The native motion module](../crates/amplefile-desktop/src/motion.rs) defines shared timings and reduced-motion behavior. A modal’s backdrop fades over 180ms and its surface rises 8px and fades over 260ms. Settings pages rise 4px and fade over 180ms. Either reduced-motion preference skips these effects.
 
-- Anything a person triggers finishes within about 250ms, and exits run at roughly two-thirds the length of entrances. Durations come from `--amplefile-motion-base` (180ms) and `--amplefile-motion-slow` (260ms) with the shared `--amplefile-ease-smooth` curve; only confirmations use `--amplefile-ease-pop`.
-- Dialogs: the backdrop fades in while the window rises 8px and scales up from 97%; on close the window settles back as it fades in 150ms. Menus and popovers grow from the side of the control they open from in 150ms and fade out in 110ms.
-- Notices slide out to the right and the stack closes the gap.
-- A Worker's dot pops in when its turn starts; when the reply lands it pops once and sends out one ring. Copied checks pop once. Settings pages fade up as they open.
-- The file manager says where things came from: nested Connected Folders grow in under their parent one after another and collapse away; the Info/History thumb slides to the chosen tab and the pane comes in from that side; a Chat pushes in from the right and Back slides the panel in from the left; a folder you go to slides in from the right going deeper or forward and from the left going up or back, once its items are loaded; the Worker's receipt rises in and collapses away on Done; suggestions rise one after another; the Go to Folder sheet drops in and fades out; dots pop in; buttons answer a press. Each uses the motion tokens and both reduce-motion switches remove it.
-- The Chats disclosure, its child branches, and Show All resize in place. A child disclosure rotates as its rows fade. Opening a child or returning to its parent uses the Chat cross-fade. Rows and their selection highlight glide to their new positions, status changes fade, and opening a different Chat cross-fades the panel content.
-- The product tour overlays the file manager. One cutout and an accent ring
-  identify the real control. A small card points to it with the control’s name,
-  a literal description, progress dots, and Skip. When the tour asks the person
-  to open a folder or click Connect This Folder, the highlighted item takes
-  the action and the card waits. Its opening
-  card uses the AmpleFile lockup. The AI setup card fits within half the window
-  height. The ring glides and resizes with the layout. Each card takes its new
-  size and position as the previous contents fade. Either Reduce Motion setting
-  makes the change instant. Keyboard focus starts in the card and Escape skips.
-  Edit the card text, action labels, and suggestion chips in
-  [product-tour-copy.ts](../web-local/src/components/file-manager/product-tour-copy.ts).
-- Streamed replies and unchanged background refreshes never animate. A leaving element is an inert copy excluded from focus, clicks, and the shell's live-element queries, and a replacement (such as the next confirmation) swaps at once. Application Reduce Motion and the operating system preference both stop spatial movement and scripted effects already running, and remove existing leaving copies; no new leaving copy is made.
+The Info and History panel follows the selected tab. Opening a Chat or going back changes panels with directional motion. Worker receipts, suggestions, and expanded child branches use the same timing helpers. The tour uses a cutout and an accent ring to identify the real control, with Skip and Escape available from its card.
 
 ## macOS chrome
 

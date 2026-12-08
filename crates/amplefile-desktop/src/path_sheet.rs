@@ -36,6 +36,7 @@ pub(crate) struct PathSheet {
     active: Option<usize>,
     scroll: ScrollHandle,
     pub(crate) message: Option<String>,
+    resolved: bool,
     generation: u64,
     pending: Option<gpui::Task<()>>,
 }
@@ -51,7 +52,11 @@ impl FileManager {
         let sheet = cx.new(|sc: &mut Context<PathSheet>| {
             let input = sc.new(|cx| {
                 let mut field = InputState::new(w, cx).placeholder("Type a path, like ~/Documents");
-                field.set_value(base.to_string_lossy().into_owned(), w, cx);
+                let mut value = base.to_string_lossy().into_owned();
+                if !value.ends_with('/') {
+                    value.push('/');
+                }
+                field.set_value(value, w, cx);
                 field
             });
             sc.subscribe_in(&input, w, |v, _, ev, _, cx| {
@@ -69,6 +74,7 @@ impl FileManager {
                 active: None,
                 scroll: ScrollHandle::new(),
                 message: None,
+                resolved: false,
                 generation: 0,
                 pending: None,
             }
@@ -79,6 +85,7 @@ impl FileManager {
         let closing = sheet.downgrade();
         let input = sheet.read(cx).input.clone();
         crate::dialog::FileDialog::new("Go to Folder", move || sheet.clone())
+            .anchored_sheet(560., 72.)
             .select_input(input)
             .on_close(move |cx| {
                 let _ = closing.update(cx, |v, _| {
@@ -110,6 +117,7 @@ impl PathSheet {
         self.rows.clear();
         self.active = None;
         self.message = None;
+        self.resolved = false;
         let value = self.input.read(cx).value().to_string();
         if !value.trim().is_empty() {
             let hidden = self.hidden;
@@ -121,11 +129,15 @@ impl PathSheet {
                     .await;
                 let result = cx
                     .background_executor()
-                    .spawn(async move { path_entry::complete(&base, &value, hidden) })
+                    .spawn(async move {
+                        let rows = path_entry::complete(&base, &value, hidden);
+                        let resolved = rows.is_empty() && path_entry::locate(&base, &value).is_ok();
+                        (rows, resolved)
+                    })
                     .await;
                 let _ = view.update(cx, |v, cx| {
                     if v.generation == generation {
-                        v.rows = result;
+                        (v.rows, v.resolved) = result;
                         v.notify(cx)
                     }
                 });
@@ -273,17 +285,44 @@ impl Render for PathSheet {
             .flex()
             .flex_col()
             .gap(px(6.))
+            .p(px(10.))
+            .bg(crate::appearance::rgb(0x28282d))
+            .border_1()
+            .border_color(crate::appearance::rgb(0x37373c))
+            .rounded(px(12.))
             .key_context("PathSheet")
             .on_action(cx.listener(|s, _: &CompletePath, w, cx| s.complete(w, cx)))
             .on_action(cx.listener(|s, _: &ChoosePath, w, cx| s.choose(w, cx)))
             .on_action(cx.listener(|s, _: &NextPath, _, cx| s.step(true, cx)))
             .on_action(cx.listener(|s, _: &PreviousPath, _, cx| s.step(false, cx)))
             .on_action(cx.listener(|s, _: &DismissPath, w, cx| s.dismiss(w, cx)))
-            .child(Input::new(&self.input).cleanable(true))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(Input::new(&self.input).w_full())
+                    .child(
+                        crate::controls::icon_button(
+                            "close-path",
+                            "Close Go to Folder",
+                            "close",
+                            false,
+                            true,
+                        )
+                        .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
+                    ),
+            )
             .child(list)
             .when_some(
                 self.message.clone().or_else(|| {
-                    (!self.rows.is_empty()).then(|| "Tab completes a name · Return opens it".into())
+                    if self.resolved {
+                        Some("Press Return to open".into())
+                    } else if !self.rows.is_empty() {
+                        Some("Tab completes a name · Return opens it".into())
+                    } else {
+                        None
+                    }
                 }),
                 |d, msg| {
                     d.child(

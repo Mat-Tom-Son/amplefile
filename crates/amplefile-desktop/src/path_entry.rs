@@ -106,10 +106,10 @@ impl FileManager {
                 }
                 match result {
                     Ok(target) => {
-                        v.edits.action = None;
+                        v.finish_name(w, cx);
                         v.arrive_at_path(target, w, cx);
                     }
-                    Err(e) => v.error = Some(e.to_string()),
+                    Err(e) => v.name_error(e.to_string(), cx),
                 }
                 cx.notify();
             });
