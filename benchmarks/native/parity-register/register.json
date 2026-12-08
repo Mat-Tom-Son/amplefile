@@ -13048,8 +13048,12 @@
       },
       "closeWhen": "A rebuild release folder carries checksums and a source-bound build record equivalent to the reference's.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-098",
@@ -13074,8 +13078,12 @@
       },
       "closeWhen": "Each shipped binary has its third-party license notices in the package.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-099",
@@ -13097,8 +13105,12 @@
       },
       "closeWhen": "The DEB installs `amplefile` safely and declares the dependencies and recommendations that the RPM does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-100",
@@ -14086,8 +14098,12 @@
       },
       "closeWhen": "A verifier checks each built rebuild package's files, dependencies and scripts.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-136",
@@ -14110,8 +14126,12 @@
       },
       "closeWhen": "Tests cover a missing libsecret, a locked keyring and a save and read round trip on a private Secret Service.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-002",
@@ -23824,8 +23844,12 @@
       },
       "closeWhen": "Usage errors read as one AmpleFile sentence plus the help hint.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-147",
@@ -24624,8 +24648,12 @@
       },
       "closeWhen": "Folder-handler changes and queries go through the desktop's tools with the same fallbacks.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-175",
@@ -24787,8 +24815,12 @@
       },
       "closeWhen": "A profile reached through a symlinked or moved path still finds its provider keys.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-181",
@@ -24811,8 +24843,12 @@
       },
       "closeWhen": "A profile with an undecryptable image key shows the provider as needing its key again.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-182",
@@ -25030,8 +25066,12 @@
       },
       "closeWhen": "Both packages recommend a Secret Service keyring.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-190",
@@ -25115,8 +25155,12 @@
       },
       "closeWhen": "The Rust names derive from one identity definition, checked against src/shared/product-identity.json.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-193",
@@ -25847,8 +25891,12 @@
       },
       "closeWhen": "Tests cover the portal and settings sources for appearance.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-219",
@@ -25900,8 +25948,12 @@
       },
       "closeWhen": "Rust tests cover the target set, awkward names and large selections.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     }
   ]
 }
