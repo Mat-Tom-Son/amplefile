@@ -1,0 +1,55 @@
+{
+  "provider": "Pi 1.8.0",
+  "transport": "real native Engine, local scripted OpenAI-compatible peer",
+  "observations": [
+    {
+      "advertised": [
+        "read",
+        "bash",
+        "edit",
+        "write",
+        "checklist",
+        "job_start",
+        "job_output",
+        "job_input",
+        "job_stop",
+        "chat_children",
+        "chat_report",
+        "worktree",
+        "folder_context",
+        "folder_search",
+        "recall",
+        "chat_ask",
+        "chat_answer",
+        "chat_handoff",
+        "chat_copy",
+        "chat_wait",
+        "chat_steer",
+        "chat_stop",
+        "orchestrator_capabilities",
+        "delegate_task",
+        "task_status",
+        "task_cancel",
+        "amplefile_engine_thread_read",
+        "amplefile_engine_thread_send",
+        "amplefile_engine_thread_wait",
+        "amplefile_engine_pending_request",
+        "tool_search",
+        "tool_call",
+        "generate_image",
+        "find_roots",
+        "observe_ui",
+        "search_ui",
+        "expand_ui",
+        "inspect_ui",
+        "act_ui",
+        "read_text",
+        "wait_for"
+      ]
+    },
+    {
+      "tool": "orchestrator_capabilities",
+      "result": "scoped Pi tool reply reached model"
+    }
+  ]
+}
