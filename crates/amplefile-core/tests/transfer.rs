@@ -581,3 +581,69 @@ fn cross_volume_cut_names_the_recently_deleted_original_when_history_skips_bytes
     assert_eq!(fs::read(arrived.join("note.txt"))?, b"smaller neighbor");
     Ok(())
 }
+
+/// Set this to a disposable mount whose renameat2 rejects RENAME_NOREPLACE.
+#[cfg(target_os = "linux")]
+#[test]
+fn filesystem_without_noreplace_keeps_occupants_and_moves_files_and_folders() -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    use std::os::unix::fs::MetadataExt;
+    let Some(mount) = std::env::var_os("AMPLEFILE_TEST_NOREPLACE_MOUNT") else {
+        return Ok(());
+    };
+    let profile = tempfile::tempdir()?;
+    let mount = tempfile::tempdir_in(mount)?;
+    let file = mount.path().join("original");
+    let free = mount.path().join("renamed");
+    let occupied = mount.path().join("occupied");
+    let destination = mount.path().join("destination");
+    fs::write(&file, b"source")?;
+    fs::write(&occupied, b"keep")?;
+    fs::create_dir(&destination)?;
+
+    let unsupported = renameat_with(CWD, &file, CWD, &free, RenameFlags::NOREPLACE);
+    assert!(
+        matches!(
+            unsupported,
+            Err(rustix::io::Errno::INVAL | rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::NOSYS)
+        ),
+        "{unsupported:?}"
+    );
+    let pin = fs::metadata(&file)?;
+    let error = amplefile_core::move_path(profile.path(), &file, &occupied, pin.dev(), pin.ino())
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&occupied)?, b"keep");
+    amplefile_core::move_path(profile.path(), &file, &free, pin.dev(), pin.ino())?;
+    assert_eq!(fs::read(&free)?, b"source");
+    assert!(!file.exists());
+
+    let folder = mount.path().join("folder");
+    fs::create_dir(&folder)?;
+    fs::write(folder.join("child"), b"child")?;
+    let review =
+        amplefile_core::review_transfer(profile.path(), &[folder.clone()], &destination, true)?;
+    let moved = amplefile_core::execute_transfer(
+        profile.path(),
+        &review,
+        &Default::default(),
+        "mount-test",
+        |_, _, _| panic!("unexpected replacement"),
+    )?;
+    assert!(!moved.partial, "{:?}", moved.failed);
+    assert!(!folder.exists());
+    assert_eq!(fs::read(destination.join("folder/child"))?, b"child");
+
+    let review =
+        amplefile_core::review_transfer(profile.path(), &[free.clone()], &destination, false)?;
+    let copied = amplefile_core::execute_transfer(
+        profile.path(),
+        &review,
+        &Default::default(),
+        "mount-copy-test",
+        |_, _, _| panic!("unexpected replacement"),
+    )?;
+    assert!(!copied.partial, "{:?}", copied.failed);
+    assert_eq!(fs::read(destination.join("renamed"))?, b"source");
+    Ok(())
+}

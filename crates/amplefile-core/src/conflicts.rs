@@ -829,19 +829,20 @@ impl Staged {
         let mut written = None;
         for _ in 0..128 {
             let available = fresh_name(&dest.dir, &HashSet::new(), original)?;
-            match fs::renameat_with(
-                &self.stage.dir,
-                c"item",
-                &dest.dir,
-                available.as_str(),
-                RenameFlags::NOREPLACE,
-            ) {
+            let leaf = CString::new(available.as_str())?;
+            match rename_exclusive(state, &self.stage.dir, c"item", &dest.dir, &leaf, || {
+                dest.check()?;
+                if fingerprint(&self.stage.dir, c"item")? != self.stamp {
+                    return Err(invalid("A staged item changed before it could be placed."));
+                }
+                Ok(())
+            }) {
                 Ok(()) => {
                     written = Some(folder.join(available));
                     break;
                 }
-                Err(rustix::io::Errno::EXIST) => continue,
-                Err(e) => return Err(e.into()),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
             }
         }
         let written = written.ok_or_else(|| invalid("The destination kept changing."))?;

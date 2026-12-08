@@ -438,14 +438,14 @@ pub(super) fn move_witnessed(
     let mut source_stage = Stage::new(src)?;
     cross_verified(&source_stage, &destination_stamp)?;
     check()?;
-    fs::renameat_with(&dest_stage.dir, d, dst, d, RenameFlags::NOREPLACE)?;
+    rename_exclusive(state, &dest_stage.dir, d, dst, d, &check)?;
     if let Err(e) = fs::fsync(dst)
         .map_err(io::Error::from)
         .and_then(|_| check())
     {
         return Ok(Transfer::kept(e));
     }
-    if let Err(e) = fs::renameat_with(src, s, &source_stage.dir, s, RenameFlags::NOREPLACE) {
+    if let Err(e) = rename_exclusive(state, src, s, &source_stage.dir, s, &check) {
         return Ok(Transfer::kept(e));
     }
     source_stage.preserve = true;
@@ -473,7 +473,7 @@ pub(super) fn move_witnessed(
         Err(e) => {
             let mut result = Transfer::kept(e);
             result.partly_removed = removed > 0;
-            if fs::renameat_with(&source_stage.dir, s, src, s, RenameFlags::NOREPLACE).is_err() {
+            if rename_exclusive(state, &source_stage.dir, s, src, s, &check_locations).is_err() {
                 result.retained = Some(source_stage.name.clone());
                 return Ok(result);
             }

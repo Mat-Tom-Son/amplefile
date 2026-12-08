@@ -29,9 +29,8 @@ pub(super) fn rename_exclusive(
     let _ = (state, recheck);
     match fs::renameat_with(src, source, dst, dest, RenameFlags::NOREPLACE) {
         #[cfg(target_os = "linux")]
-        Err(rustix::io::Errno::INVAL | rustix::io::Errno::OPNOTSUPP)
-            if fs::fstatfs(dst)?.f_type == fs::NFS_SUPER_MAGIC
-                && crate::portable::same_mount(src, dst)? =>
+        Err(rustix::io::Errno::INVAL | rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::NOSYS)
+            if crate::portable::same_mount(src, dst)? =>
         {
             rename_with_claim(state, src, source, dst, dest, recheck)
         }
@@ -79,7 +78,7 @@ fn rename_with_claim(
                 "The destination changed. Choose a new name and try again.",
             ));
         }
-        // Linux NFS has no atomic no-replace rename. A process that swaps
+        // This filesystem has no atomic no-replace rename. A process that swaps
         // the name after this check can still race the plain rename below.
         fs::renameat(src, source, dst, dest)?;
         Ok(())
