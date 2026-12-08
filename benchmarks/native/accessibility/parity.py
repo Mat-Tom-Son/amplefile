@@ -980,6 +980,7 @@ def dialogs(exe, folder, scratch):
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1100, 740))
+            window = named(f"{folder.name} — AmpleFile", "frame")
             activate(named("Go to Folder", "button", named("Path", "landmark")))
             path_dialog = named("Go to Folder", "dialog")
             path_field = named("Folder or file path", "combo box", path_dialog)
@@ -987,8 +988,9 @@ def dialogs(exe, folder, scratch):
             eventually("path field is focused", lambda: focused(path_field))
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict"))
             completions = named("Completions", "list box", path_dialog)
-            source = named("Conflict source", "list item", completions)
-            assert all(node.name != "Settings" for node in tree())
+            named("Conflict source", "list item", completions)
+            eventually("Go to Folder hides the Settings control", lambda:
+                       all(node.name != "Settings" for node in tree(window)))
 
             def active_completion():
                 options = [n for n in tree(completions) if n.getRoleName() == "list item"]
@@ -1001,7 +1003,7 @@ def dialogs(exe, folder, scratch):
                 return False
 
             eventually("a path suggestion is active", active_completion)
-            activate(source)
+            activate(named("Conflict source", "list item", completions))
             named("Conflict source — AmpleFile", "frame")
             sidebar = named("Sidebar", "landmark")
             activate(named(folder.name, "button", sidebar))
@@ -1056,7 +1058,8 @@ def dialogs(exe, folder, scratch):
             key("F10", "Shift_L")
             activate(named("Version History", "menu item", named("Context Menu", "menu")))
             versions = named("Version History", "dialog")
-            assert all(node.name != "Settings" for node in tree())
+            eventually("Version History hides the Settings control", lambda:
+                       all(node.name != "Settings" for node in tree(window)))
             compare = eventually("Compare saved version", lambda: next(
                 (n for n in tree(versions) if n.name.startswith("Compare version from ")), None))
             activate(compare)
@@ -1068,7 +1071,7 @@ def dialogs(exe, folder, scratch):
                 (n for n in tree(versions) if n.name.startswith("Restore version from ")), None))
             activate(restore)
             confirm = eventually("restore confirmation", lambda: next(
-                (n for n in tree() if n.getRoleName() == "dialog" and n.name.startswith("Restore ")), None))
+                (n for n in tree(window) if n.getRoleName() == "dialog" and n.name.startswith("Restore ")), None))
             activate(named("Restore", "button", confirm))
             eventually("Version History restored saved bytes", lambda: note_path.read_bytes() == saved)
             versions = named("Version History", "dialog")
@@ -1091,7 +1094,8 @@ def dialogs(exe, folder, scratch):
             activate(named("History", "page tab", named("Panel", "page tab list")))
             activate(named("Restore Before restoring", "button"))
             eventually("History panel restored saved bytes", lambda: note_path.read_bytes() == saved)
-            activate(named("Undo Restore", "button"))
+            toast = named(f"Restored {note_path.name}", "status bar")
+            activate(named("Undo", "button", toast))
             eventually("History panel undo restored live bytes", lambda: note_path.read_bytes() == live)
             activate(named("Info", "page tab", named("Panel", "page tab list")))
 
@@ -1166,7 +1170,7 @@ def dialogs(exe, folder, scratch):
             activate(named("About", "page tab", tabs))
             activate(named("Take the Tour", "button"))
             named("Start Tour", "button")
-            assert all(node.name != "Sidebar" for node in tree())
+            eventually("the tour hides the Sidebar", lambda: all(node.name != "Sidebar" for node in tree()))
             activate(named("Skip", "button"))
             named("Settings", "button", named("Sidebar", "landmark"))
             print("Go to Folder, Version History, Preview, Trash, Settings, and tour passed")
