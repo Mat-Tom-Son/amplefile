@@ -67,6 +67,20 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     click_label_in(
         &id,
         evidence,
+        &["Ordinary", "Folder"],
+        None,
+        Some((230, 119, 510, 204)),
+        "1",
+    )?;
+    xd(&["key", "ctrl+Down"])?;
+    label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
+    xd(&["key", "ctrl+v"])?;
+    label_position(&id, evidence, &["before", "pasting"], None)?;
+    label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
+    xd(&["key", "alt+Left"])?;
+    click_label_in(
+        &id,
+        evidence,
         &["Source.txt"],
         None,
         Some((230, 119, 510, 204)),
@@ -153,6 +167,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             "nestedFolderConnectedFromItsBackground": true,
             "entryGetInfo": true,
             "emptyStateCreatesFolder": true,
+            "emptyStatePreservedOnPasteFailure": true,
             "pasteHereCopiedTheFile": true,
             "addFilesHereAbsent": true
         }))?,

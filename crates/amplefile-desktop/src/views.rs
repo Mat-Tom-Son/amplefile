@@ -914,7 +914,7 @@ impl FileManager {
         if self.entries.is_empty() {
             let message = if self.loading {
                 "Loading…"
-            } else if self.error.is_some() {
+            } else if self.folder_unavailable {
                 "Folder unavailable"
             } else {
                 "This folder is empty."
@@ -926,7 +926,7 @@ impl FileManager {
                     .gap_2()
                     .child(caption(message))
                     .when(
-                        !self.loading && self.error.is_none() && self.special.is_none(),
+                        !self.loading && !self.folder_unavailable && self.special.is_none(),
                         |empty| {
                             empty.child(text_button("empty-new-folder", "New Folder…").on_click(
                                 cx.listener(|this, _, w, cx| this.new_folder_here(w, cx)),

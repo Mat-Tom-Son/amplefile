@@ -51,9 +51,9 @@ mod shortcuts;
 mod smart_search;
 #[cfg(target_os = "macos")]
 mod status_item;
-mod tabs;
 #[cfg(target_os = "linux")]
 mod still_running_notice;
+mod tabs;
 mod transcript;
 mod tour;
 mod transfers;
@@ -144,6 +144,7 @@ struct FileManager {
     focus: FocusHandle,
     revision: u64,
     loading: bool,
+    folder_unavailable: bool,
     error: Option<String>,
     operation_notice: Option<String>,
     front_tab: bool,
@@ -220,6 +221,7 @@ impl FileManager {
             focus,
             revision: 0,
             loading: true,
+            folder_unavailable: false,
             error: None,
             operation_notice: None,
             front_tab: !agent,
@@ -320,6 +322,7 @@ impl FileManager {
                     return;
                 }
                 this.loading = false;
+                this.folder_unavailable = result.is_err();
                 match result {
                     Ok(snapshot) => {
                         let previous = this.folder.as_ref().map(|f| &f.id);

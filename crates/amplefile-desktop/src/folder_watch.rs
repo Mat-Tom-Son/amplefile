@@ -376,6 +376,9 @@ impl FileManager {
                             first = true;
                             return;
                         }
+                        if full {
+                            v.folder_unavailable = work.is_err();
+                        }
                         match work {
                             Ok((rows, space)) => {
                                 v.drive_space = space;
