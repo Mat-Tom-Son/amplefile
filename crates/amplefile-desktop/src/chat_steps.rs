@@ -234,14 +234,26 @@ impl FileManager {
                         .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
                 );
                 if open {
+                    let heading = match Action::from_tool(step.name) {
+                        Action::Command => Some("Recorded Command"),
+                        Action::Edit => Some("Captured when this edit completed."),
+                        _ => None,
+                    };
                     list = list.child(
                         div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
                             .p(px(6.))
                             .rounded(px(5.))
                             .bg(rgb(Color::Button))
-                            .font_family(crate::appearance::code_family())
-                            .text_size(px(12.))
-                            .child(detail.to_owned()),
+                            .children(heading.map(caption))
+                            .child(
+                                div()
+                                    .font_family(crate::appearance::code_family())
+                                    .text_size(px(12.))
+                                    .child(detail.to_owned()),
+                            ),
                     );
                 }
             } else {

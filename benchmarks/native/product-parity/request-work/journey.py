@@ -150,12 +150,12 @@ def main():
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if options.question_card or options.interrupted_reply or "Continue with Saved Results" in labels or rectangle[3] < 40:
+            if options.question_card or options.interrupted_reply or options.steps or "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
                 pattern = re.compile(r"\b" + re.escape(label).replace(r"\.", r"\.\s*") + r"\b", re.IGNORECASE)
-                for content, words in lines:
+                for content, words in sorted(lines, key=lambda row: len(row[0])):
                     match = pattern.search(content)
                     if match:
                         offset = 0
@@ -258,7 +258,11 @@ def main():
                     visible("folded-steps", ["Read a file, ran a command"])
                     click("Read a file")
                     visible("expanded-steps", ["Read ideas.md"])
-                    finding = "FE-PANEL-061"
+                    click("Ran printf")
+                    visible("recorded-command", ["Recorded Command", "Read the Workshop notes"])
+                    click("Edited a file")
+                    visible("captured-edit", ["Captured when this edit completed", "Workshop draft"])
+                    finding = "FE-PANEL-062"
                 else:
                     with transcript.open("a") as log:
                         log.write(json.dumps({

@@ -27,3 +27,5 @@ Pass `--steps` to verify the saved reply’s folded summary and its named read s
 Pass `--interrupted-reply` to open a saved interruption and click **Continue**. The fixture supplies the persisted interruption record. The journey checks the real send path and the subsequent reply. [Interruption receipt](interrupted-reply.json)
 
 The default journey also checks the sidebar while the delegated question arrives. Its Working Chats keep their order under the pointer. The Chat with the question rises to the top when the pointer leaves. [Chat attention receipt](attention.json)
+
+The steps journey also opens the command and the edit separately and reads their captured content. [Step details receipt](step-details.json)
