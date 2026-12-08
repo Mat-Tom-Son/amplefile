@@ -365,11 +365,7 @@ fn label_position_excluding_suffix(
     region: Option<(u32, u32, u32, u32)>,
     excluded_suffix: Option<&str>,
 ) -> Result<(u32, u32)> {
-    let image = evidence.join("locate-control.png");
-    let until = Instant::now() + Duration::from_secs(12);
-    loop {
-        capture(window, evidence, "locate-control.png")?;
-        let words = image_words(&image, region)?;
+    let position = |words: &[(String, u32, u32)]| {
         for (start, matched) in words.windows(label.len()).enumerate() {
             if let Some(suffix) = excluded_suffix
                 && let Some(next) = words.get(start + label.len())
@@ -390,8 +386,25 @@ fn label_position_excluding_suffix(
                     .all(|word| word.2.abs_diff(matched[0].2) < 10)
             {
                 let (.., x, y) = matched[0];
-                return Ok((x, y));
+                return Some((x, y));
             }
+        }
+        None
+    };
+    let image = evidence.join("locate-control.png");
+    let until = Instant::now() + Duration::from_secs(12);
+    loop {
+        capture(window, evidence, "locate-control.png")?;
+        let words = image_words(&image, region)?;
+        if let Some(point) = position(&words) {
+            return Ok(point);
+        }
+        // Contrast normalization can erase white text on a selected blue row.
+        // Search the original frame with the same coordinate bounds as a fallback.
+        if region.is_some()
+            && let Some(point) = position(&image_words(&image, None)?)
+        {
+            return Ok(point);
         }
         if Instant::now() >= until {
             return Err(format!("Label {label:?} was not visible. Recognized {words:?}").into());

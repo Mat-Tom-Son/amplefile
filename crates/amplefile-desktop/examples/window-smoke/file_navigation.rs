@@ -352,14 +352,24 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     click_row(&["Names", "and", "File", "Text"], None, "1")?;
     fs::rename(&missing, home.join("Disconnected"))?;
     xd(&["type", "quasar"])?;
-    let results = Some((232, 145, 940, 760));
-    let (_, heading) = label_position(&id, evidence, &["Best", "Matches"], results)?;
-    let (_, project) = label_position(&id, evidence, &["Project.txt"], results)?;
-    let (_, archive) = label_position(&id, evidence, &["Archive.txt"], results)?;
+    let best_matches = Some((237, 214, 512, 344));
+    let (_, heading) = label_position(&id, evidence, &["Best", "Matches"], best_matches)?;
+    let (_, project) = label_position(&id, evidence, &["Project.txt"], best_matches)?;
+    let (_, archive) = label_position(&id, evidence, &["Archive.txt"], best_matches)?;
     assert!(heading < project && heading < archive);
-    label_position(&id, evidence, &["Line", "1"], results)?;
-    label_position(&id, evidence, &["Connected", "Project"], results)?;
-    label_position(&id, evidence, &["items", "were", "skipped"], None)?;
+    label_position(&id, evidence, &["Line", "1"], best_matches)?;
+    label_position(
+        &id,
+        evidence,
+        &["Connected", "Project"],
+        Some((812, project - 8, 940, project + 22)),
+    )?;
+    label_position(
+        &id,
+        evidence,
+        &["items", "were", "skipped"],
+        Some((229, 707, 939, 751)),
+    )?;
     capture(&id, evidence, "cross-folder-search.png")?;
     xd(&["key", "Escape"])?;
     click_row(&["Documents"], sidebar, "1")?;
@@ -450,6 +460,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         || fs::read(drop_zone.join("Plain.txt")).is_ok_and(|data| data == b"Plain content"),
         "Paste Here copied the selected file into the clicked folder",
     )?;
+    label_position(&id, evidence, &["Drop", "Zone"], info)?;
     at(destination, "3")?;
     click_row(&["New", "Folder", "Here"], folder_menu, "1")?;
     xd(&["key", "ctrl+a"])?;
