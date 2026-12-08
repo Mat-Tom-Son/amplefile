@@ -1839,11 +1839,12 @@ fn attachments_suite() {
     let prompt = request(&cwd, Harness::Codex, "verify Agent references");
     fs::write(cwd.join("agent.txt"), "explicit-agent-attachment-body").unwrap();
     let t = e
-        .start_agent_attached(
+        .start_agent_message(
             prompt,
             "popover",
             None,
             &["agent.txt".into(), "https://example.test/fixture".into()],
+            std::slice::from_ref(&f.id),
         )
         .unwrap();
     let r = wait(&e, t.request.id, |r| r.status.is_terminal());
@@ -1853,6 +1854,13 @@ fn attachments_suite() {
         cwd.join("agent.txt").to_string_lossy()
     );
     assert_eq!(r.attachments[1].kind, "url");
+    assert_eq!(r.addressed_connected_folder_ids, [f.id.clone()]);
+    let messages = amplefile_core::read_chat(&r.request.cwd, &r.request.chat_id).unwrap();
+    let prompt = messages
+        .iter()
+        .find(|message| message.role == "user")
+        .unwrap();
+    assert_eq!(prompt.details["addressedConnectedFolderIds"], json!([f.id]));
     println!(
         "PASS all five vendor wire formats for explicitly attached images, portable Worker paths, machine-local Agent references, symlink refusal and replay identity."
     );
@@ -1953,12 +1961,56 @@ fn copy_and_overview_suite() {
     );
     assert_eq!(e.overview(None).unwrap()["seen"]["popover"], cursor);
     assert!(e.mark_overview_seen("other", cursor).is_err());
+    let chat = &agent.request.chat_id;
+    assert_eq!(
+        e.while_agent_chat_settled(chat, || Ok(()))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    e.ask(
+        Uuid::new_v4(),
+        None,
+        agent.request.id,
+        "Which file?",
+        &[],
+        "person",
+    )
+    .unwrap();
+    wait(&e, agent.request.id, |r| r.status.is_terminal());
+    assert_eq!(
+        e.request(&agent.request.id.to_string()).unwrap()["record"]["state"],
+        "waiting"
+    );
+    assert_eq!(
+        e.while_agent_chat_settled(chat, || Ok(()))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert!(
+        e.worker_chat_activity()
+            .iter()
+            .any(|row| row.folder == "amplefile-agent" && row.chat == *chat && row.question)
+    );
     assert_eq!(
         e.stop_agent(&agent.request.id.to_string()).unwrap()["stopped"],
         true
     );
     assert_eq!(
-        wait(&e, agent.request.id, |r| r.status.is_terminal()).status,
+        e.stop_agent(&agent.request.id.to_string()).unwrap()["stopped"],
+        false
+    );
+    assert!(e.while_agent_chat_settled(chat, || Ok(())).is_ok());
+
+    let other = e
+        .start_agent(request(&dir, Harness::Codex, "wait"), "popover", None)
+        .unwrap();
+    wait(&e, other.request.id, |r| r.reply == "Hel");
+    let stopped = e.stop_agent(&other.request.id.to_string()).unwrap();
+    assert_eq!(stopped["ampleFileAgentAborted"], true);
+    assert_eq!(
+        wait(&e, other.request.id, |r| r.status.is_terminal()).status,
         TurnStatus::Stopped
     );
     e.shutdown();

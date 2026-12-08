@@ -1,5 +1,6 @@
 //! A private, standards-speaking panel accepts the native Linux status item.
 use super::*;
+use amplefile_engine::{Harness, TurnRequest};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use zbus::blocking::{Proxy, connection};
@@ -67,6 +68,14 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     }
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(home.join("runtime"), fs::Permissions::from_mode(0o700))?;
+    let programs = home.join("bin");
+    fs::create_dir_all(&programs)?;
+    let pi = programs.join("pi");
+    fs::write(
+        &pi,
+        include_bytes!("../../../../benchmarks/native/product-parity/worker-chat/pi-fixture.py"),
+    )?;
+    fs::set_permissions(&pi, fs::Permissions::from_mode(0o700))?;
     previously_onboarded(&state)?;
     let mut app = WindowProcess(
         Command::new(bin)
@@ -76,8 +85,9 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .env("XDG_CACHE_HOME", home.join(".cache"))
             .env("XDG_RUNTIME_DIR", home.join("runtime"))
             .env("AMPLEFILE_DESKTOP_STATE_DIR", &state)
-            .env("PATH", "/usr/bin:/bin")
-            .arg(folder)
+            .env("PATH", format!("{}:/usr/bin:/bin", programs.display()))
+            .env("PI_CODING_AGENT_DIR", home.join("pi"))
+            .arg(&folder)
             .spawn()?,
         state,
     );
@@ -108,6 +118,42 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             !id.is_empty()
         },
         "file manager",
+    )?;
+    let properties = Proxy::new(
+        &bus,
+        item.destination().clone(),
+        "/StatusNotifierItem",
+        "org.freedesktop.DBus.Properties",
+    )?;
+    let tooltip = || -> Result<String> {
+        let value: OwnedValue =
+            properties.call("Get", &("org.kde.StatusNotifierItem", "ToolTip"))?;
+        let (_, _, title, _): (String, Vec<(i32, i32, Vec<u8>)>, String, String) =
+            value.try_into()?;
+        Ok(title)
+    };
+    let host = amplefile_host::HostClient::connect(&app.1)?;
+    let turn = host.start_agent(TurnRequest {
+        id: Uuid::new_v4(),
+        chat_id: "conversation-tray-fixture".into(),
+        cwd: folder,
+        harness: Harness::Pi,
+        prompt: "fixture waiting".into(),
+        model: Some("chat-fixture".into()),
+    })?;
+    wait_until(
+        || tooltip().is_ok_and(|title| title == "AmpleFile — working on a task"),
+        "the StatusNotifier tooltip describing the running Agent turn",
+    )?;
+    fs::create_dir_all(home.join("peer"))?;
+    fs::write(home.join("peer/settle"), "settle")?;
+    wait_until(
+        || {
+            host.get(turn.request.id)
+                .is_ok_and(|turn| turn.status.is_terminal())
+                && tooltip().is_ok_and(|title| title == "AmpleFile")
+        },
+        "the Agent turn and tray tooltip settling",
     )?;
     activate_agent(&menu)?;
     let mut first_agent = String::new();
@@ -174,7 +220,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     println!(
         "{}",
         json!({"result":"passed","privateStatusNotifierWatcher":true,"lastWindowClosed":true,
-            "trayClickOpenedFileManager":true,"trayMenuOpenedAgent":true,"evidence":evidence})
+            "trayClickOpenedFileManager":true,"trayMenuOpenedAgent":true,"runningTooltip":true,"evidence":evidence})
     );
     Ok(())
 }

@@ -1,0 +1,59 @@
+{
+  "reference": "linux-0.4.1 (a11465b3)",
+  "display": "Xvfb 1280x900, private D-Bus and profiles",
+  "release": {
+    "geometry": [
+      867,
+      46,
+      400,
+      560
+    ],
+    "toggle": true,
+    "escape": true,
+    "blur": true
+  },
+  "native": {
+    "geometry": [
+      870,
+      96,
+      400,
+      560
+    ],
+    "taskbarHints": true,
+    "toggle": true,
+    "escape": true,
+    "blur": true,
+    "accessibleSavedChat": true,
+    "rename": true,
+    "deleteAndRestore": true,
+    "accessibleNewChat": true,
+    "draftPersisted": true,
+    "loneLinkAsChip": true,
+    "fileDroppedAsReference": true,
+    "workerMentionDelivered": true,
+    "agentSteering": true,
+    "overviewMarkersUnchanged": true,
+    "backgroundWorkNavigation": true,
+    "delegationAndPlacement": true,
+    "unavailableAndRetry": true
+  },
+  "tray": {
+    "result": "passed",
+    "privateStatusNotifierWatcher": true,
+    "lastWindowClosed": true,
+    "trayClickOpenedFileManager": true,
+    "trayMenuOpenedAgent": true,
+    "runningTooltip": true
+  },
+  "checkWorkspaceAllTargets": "passed",
+  "tests": {
+    "crates": [
+      "amplefile-core",
+      "amplefile-host",
+      "amplefile-engine",
+      "amplefile-desktop"
+    ],
+    "result": "passed",
+    "protocolJourneys": 30
+  }
+}
