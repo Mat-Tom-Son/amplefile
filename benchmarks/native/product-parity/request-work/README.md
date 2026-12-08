@@ -57,3 +57,5 @@ The same long-Chat run scrolls away from the reply with the wheel, clicks **Late
 Pass `--tour` to replay the tour from About in an empty Connected Folder. The Settings step describes the Settings control and offers Done and Skip. The driver checks the rendered step and that the first Tab reaches Skip. [Tour Settings receipt](tour-settings.json)
 
 The Chats step in the tour uses its empty-state copy when there are zero Chats. [Tour Chats receipt](tour-empty-chats.json)
+
+Pass `--customize-model` to choose a second fixture model in the Worker section of Customize. The host’s Worker settings read confirms the saved model. [Customize model receipt](customize-model.json)

@@ -99,8 +99,9 @@ def main():
     modes.add_argument("--single-choice", action="store_true", help="submit a native question by clicking a choice")
     modes.add_argument("--panel-history", action="store_true", help="remember History across folder changes and relaunch")
     modes.add_argument("--folder-size", action="store_true", help="check automatic, partial, cached and failed folder sizes")
-    modes.add_argument("--transcript-navigation", action="store_true", help="navigate a long Chat with the wheel and keyboard")
     modes.add_argument("--tour", action="store_true", help="walk through the returning tour with no Chats")
+    modes.add_argument("--customize-model", action="store_true", help="save a Worker model in Customize")
+    modes.add_argument("--transcript-navigation", action="store_true", help="navigate a long Chat with the wheel and keyboard")
     modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
     modes.add_argument("--acp-peer", type=Path, help="check Context with the harness_protocols fixture")
     modes.add_argument("--interrupted-reply", action="store_true", help="continue an interrupted reply")
@@ -146,6 +147,8 @@ def main():
     env.pop("WAYLAND_DISPLAY", None)
     if options.single_choice:
         env["AMPLEFILE_SINGLE_CHOICE"] = "1"
+    if options.customize_model:
+        env["AMPLEFILE_CUSTOMIZE_JOURNEY"] = "1"
     if options.no_ai:
         env["PATH"] = str(bin_dir)
     capture = shutil.which("import")
@@ -167,11 +170,11 @@ def main():
         assert image.size == (1280, 800), image.size
         return frame, image
 
-    def visible(name, labels, rectangle=(946, 72, 334, 665)):
+    def visible(name, labels, rectangle=(946, 72, 334, 665), on_miss=None):
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.acp_peer or options.panel_history or options.folder_size or options.tour or "Continue with Saved Results" in labels or rectangle[3] < 40:
+            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.acp_peer or options.panel_history or options.folder_size or options.tour or options.customize_model or "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
@@ -193,6 +196,8 @@ def main():
                 return positions
             (output / "latest.png").write_bytes(frame)
             (output / "latest.txt").write_text(str([line for line, _ in lines]))
+            if on_miss:
+                on_miss()
         return until(painted, ", ".join(labels))
 
     def click(label, rectangle=(946, 72, 334, 665)):
@@ -272,6 +277,32 @@ def main():
                 (output / "receipt.json").write_text(json.dumps({
                     "finding": "FE-PANEL-076" if options.single_choice else "FE-PANEL-074", "window": [1280, 800], "states": observed,
                     "answer": answer,
+                }, indent=2) + "\n")
+                return
+            if options.customize_model:
+                act("connected-folders", "worker", "model", *scope(parent),
+                    "--provider", "pi", "--model", "fixture/chat-fixture")
+                display.key("Control_L+r", "Control_L+r")
+                click("Workshop", (0, 170, 220, 200))
+                click("Customize")
+                customize = until(lambda: display.client("Customize Connected Folder", (500, 650)),
+                                  "Customize window")
+                display.focus(customize)
+                contents = (385, 85, 510, 625)
+                scroll = lambda: display.click(700, 600, button=5)
+                fields = visible("customize-worker-model", ["Fixture Model", "Instructions"],
+                                 contents, on_miss=scroll)
+                display.click(*fields["Fixture Model"])
+                model = visible("customize-model-options", ["Second Fixture Model"],
+                                contents, on_miss=scroll)["Second Fixture Model"]
+                display.click(*model)
+                expected = {"provider": "pi", "id": "fixture/chat-secondary"}
+                until(lambda: act("connected-folders", "worker", "show", *scope(parent))["model"] == expected,
+                      "saved folder model")
+                display.key("Escape")
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": "FE-PANEL-119", "window": [1280, 800], "states": observed,
+                    "savedModel": expected,
                 }, indent=2) + "\n")
                 return
             if options.transcript_navigation:

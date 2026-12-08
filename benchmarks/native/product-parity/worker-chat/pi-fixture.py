@@ -58,6 +58,8 @@ for line in sys.stdin:
         # The host test starts a competing turn while this admission resolves its model.
         pause("catalog")
         data = {"models": [model]}
+        if os.environ.get("AMPLEFILE_CUSTOMIZE_JOURNEY") == "1":
+            data["models"].append(dict(model, id="chat-secondary", name="Second Fixture Model"))
     else:
         data = {}
     if method == "steer":
