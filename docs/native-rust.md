@@ -48,11 +48,12 @@ Click a segment in the path bar to copy its absolute path. Double-click a folder
 Native controls can publish their role, name, state, focus, and activation
 alongside their GPUI element. The description uses the painted control's
 bounds and the command it already invokes. The toolbar, sidebar, folder tabs,
-Search, path bar, Go to Folder, Trash rows, and Worker receipts describe their
-own controls. The file window also has projections for virtualized ordinary
-files and older surfaces. Only the front modal exposes controls and focus.
-The file window and chooser reuse their trees across unchanged paints and
-send AccessKit the nodes whose semantics changed.
+Search, path bar, Go to Folder, visible file rows, pane splitters, Info and
+History tabs, and Worker receipts describe their own controls. The Worker and
+AmpleFile Agent share composer and rendered message descriptions. Some older
+surfaces still use a window-level projection. Only the front modal exposes
+controls and focus. The file window and chooser reuse their trees across
+unchanged paints and send AccessKit the nodes whose semantics changed.
 
 **Choose Files in Other Apps** uses the preview's portal backend and its own
 Connected Folder registry. The chooser lists Places and Connected Folders
@@ -63,7 +64,9 @@ folder-selection request. Ctrl+L selects the path field and Ctrl+H toggles
 hidden files. The file grid exposes its focused row when the arrow keys move.
 Escape closes an open file-type or option dropdown and returns to the
 chooser. A Save request asks for confirmation before returning an existing
-filename to the calling app.
+filename to the calling app. Caret-only frames reuse the chooser’s sidebar,
+header, and file grid layout and paint. Focus, scrolling and listing changes
+refresh the relevant layout and accessibility state.
 
 [Linux AT-SPI checks](../benchmarks/native/accessibility/README.md)
 
