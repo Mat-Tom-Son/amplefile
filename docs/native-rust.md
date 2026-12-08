@@ -53,6 +53,11 @@ The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected 
 
 Settings opens over its file window. The AmpleFile Agent brings its file window to the front or restores the saved file window. **Set Up AI…** opens **Connect Your AI** there and can save the shared Worker Model using the first model reported by a ready AI agent app. Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
 
+On Linux x86-64 and macOS Apple Silicon, managed Pi and GitHub Copilot setup
+downloads the pinned Node and npm runtime into the preview profile on first
+use. Managed installation, model probes, Chats and terminal sign-in use that
+runtime. Existing external installations use their usual environment.
+
 An explicitly selected copy of a 0.4.1 profile can import image-provider keys
 using Secret Service or KWallet. Normal side-by-side use stores new keys in
 the preview’s own keyring service. Returning to the release uses the keys you
