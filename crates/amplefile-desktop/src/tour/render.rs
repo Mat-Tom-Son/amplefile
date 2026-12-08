@@ -45,7 +45,7 @@ impl FileManager {
     }
     pub fn tour_overlay(&self, w: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let step = self.visible_tour()?;
-        let (title, mut body) = self.tour.copy(step);
+        let (title, mut body) = self.tour_copy(step);
         if step == Chats && self.extras.chats.is_empty() {
             body = "Your Chats will appear here when you message a Worker.".into();
         }

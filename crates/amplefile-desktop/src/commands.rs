@@ -232,21 +232,11 @@ pub fn entry_menu(
                 let _ = info.update(cx, |this, cx| this.menu_info(Some(&info_path), w, cx));
             }),
     );
-    let mut menu = menu.separator();
-    for (label, action) in [
-        ("Copy", 0),
-        ("Cut", 1),
-        ("Rename…", 2),
-        ("Compress", 3),
-        ("Extract", 4),
-        ("Move to Trash", 5),
-    ] {
+    use EntryAction::*;
+    let add = |menu: PopupMenu, label: &'static str, action| {
         let view = view.clone();
-        if action == 4 && (folder || !is_archive(&path)) {
-            continue;
-        }
         let target = path.clone();
-        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+        menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| {
             let _ = view.update(cx, |this, cx| {
                 let selected = if this.selected.contains(&target) {
                     this.selected.iter().cloned().collect()
@@ -254,29 +244,71 @@ pub fn entry_menu(
                     vec![target.clone()]
                 };
                 match action {
-                    0 | 1 => this.transfer(selected, action == 1, cx),
-                    2 => this.name(
-                        super::file_actions::NameAction::Rename(target.clone()),
-                        window,
-                        cx,
-                    ),
-                    3 => this.window_action(
+                    Copy | Cut => this.transfer(selected, matches!(action, Cut), cx),
+                    Compress => this.window_action(
                         amplefile_host::WindowAction::Compress { paths: selected },
-                        window,
+                        w,
                         cx,
                     ),
-                    4 => this.extract(target.clone(), window, cx),
-                    _ => this.window_action(
+                    Extract => this.extract(target.clone(), w, cx),
+                    Attach => {
+                        this.panel = true;
+                        this.drop_worker_files(vec![target.clone()], cx);
+                    }
+                    VersionHistory => this.open_version_history(&target, w, cx),
+                    Rename => this.name(
+                        super::file_actions::NameAction::Rename(target.clone()),
+                        w,
+                        cx,
+                    ),
+                    Trash => this.window_action(
                         amplefile_host::WindowAction::Trash { paths: selected },
-                        window,
+                        w,
                         cx,
                     ),
                 }
             });
-        }));
+        }))
+    };
+    let mut menu = menu.separator();
+    for (label, action) in [("Copy", Copy), ("Cut", Cut), ("Compress", Compress)] {
+        menu = add(menu, label, action);
     }
-    menu
+    if !folder && is_archive(&path) {
+        menu = add(menu, "Extract", Extract);
+    }
+    let view_state = owner.read(cx);
+    let multiple = view_state.selected.contains(&path) && view_state.selected.len() > 1;
+    if kind == EntryKind::File
+        && !multiple
+        && let Some(folder) = view_state.version_history_folder(&path)
+    {
+        if view_state.special.is_none()
+            && view_state
+                .folder
+                .as_ref()
+                .is_some_and(|current| current.id == folder.id)
+        {
+            menu = add(menu, "Attach to Chat", Attach);
+        }
+        menu = add(menu, "Version History", VersionHistory);
+    }
+    let menu = add(menu.separator(), "Rename…", Rename);
+    add(menu, "Move to Trash", Trash)
 }
+
+#[derive(Clone, Copy)]
+enum EntryAction {
+    Copy,
+    Cut,
+    Compress,
+    Extract,
+    Attach,
+    VersionHistory,
+    Rename,
+    Trash,
+}
+
 fn is_archive(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())

@@ -276,6 +276,17 @@ impl Guide {
     }
 }
 impl FileManager {
+    pub(super) fn tour_copy(&self, step: Step) -> (&'static str, String) {
+        if step == Chats && self.extras.chats.is_empty() {
+            (
+                "Chats",
+                "Your Chats will appear here when you message a Worker.".into(),
+            )
+        } else {
+            self.tour.copy(step)
+        }
+    }
+
     pub fn visible_tour(&self) -> Option<Step> {
         self.tour.step.filter(|_| !self.tour.creating)
     }
@@ -478,8 +489,9 @@ impl FileManager {
                                 }
                                 v.tour_step(Open, w, cx);
                             }
-                            Err(e) => {
-                                v.tour.error = Some(e.to_string());
+                            Err(_) => {
+                                v.tour.error =
+                                    Some("AmpleFile couldn’t make the folder in Documents.".into());
                                 cx.notify();
                             }
                         }
@@ -515,8 +527,8 @@ impl FileManager {
                                 v.go(p[0].clone(), w, cx);
                                 v.tour_step(Connect, w, cx);
                             }
-                            Ok(Err(e)) => {
-                                v.tour.error = Some(e.to_string());
+                            Ok(Err(_)) => {
+                                v.tour.error = Some("AmpleFile couldn’t open that folder.".into());
                                 cx.notify();
                             }
                             _ => {}

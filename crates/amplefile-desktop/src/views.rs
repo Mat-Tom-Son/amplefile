@@ -137,11 +137,14 @@ pub(super) fn styled_glyph(
                 .border_t(px((n * 0.026).max(1.)))
                 .border_color(rgb(edge))
                 .when_some(style.and_then(|s| s.icon), |d, glyph| {
-                    d.flex().items_center().justify_center().child(icon(
-                        glyph,
-                        n * 0.31,
-                        style.map_or(0xb64161, |s| tint(s.color, 0x100016, 24)),
-                    ))
+                    d.flex().items_center().justify_center().child(
+                        crate::connected_folder_icons::glyph(
+                            glyph,
+                            true,
+                            n * 0.31,
+                            style.map_or(0xb64161, |s| tint(s.color, 0x100016, 24)),
+                        ),
+                    )
                 }),
         )
 }
@@ -1058,12 +1061,22 @@ impl FileManager {
         {
             return self.entry_info(&entry, width, cx);
         }
-        let connected = self.folder.as_ref().is_some_and(|folder| folder.root == self.path);
-        if self.folder.is_some() && !connected {
-            return self.entry_info(&FileEntry {
-                name: self.place_name(), path: self.path.clone(), kind: EntryKind::Folder,
-                size_bytes: None, modified: None,
-            }, width, cx);
+        let connected = self
+            .folder
+            .as_ref()
+            .is_some_and(|folder| folder.root == self.path);
+        if !connected && self.can_connect_here() {
+            return self.entry_info(
+                &FileEntry {
+                    name: self.place_name(),
+                    path: self.path.clone(),
+                    kind: EntryKind::Folder,
+                    size_bytes: None,
+                    modified: None,
+                },
+                width,
+                cx,
+            );
         }
         let style = self.folder.as_ref().filter(|_| connected).and_then(|f| self.extras.styles.get(&f.id));
         let mut content = column().w_full().items_center().px(px(16.)).pt(px(32.))
@@ -1075,18 +1088,13 @@ impl FileManager {
                 .child(self.size_value(&self.path, cx)));
         if connected {
             let mut controls = row().w_full().gap(px(6.)).justify_center();
-            if let Some(s) = self.smart.status.as_ref().filter(|s| s.master_enabled) {
-                let tip = if self.smart.busy {
-                    "Updating Smart Search"
-                } else if s.enabled {
-                    "Open Smart Search settings for this folder"
-                } else {
-                    "Turn on Smart Search for this folder"
-                };
-                controls = controls.child(text_button("smart-search", "Smart Search")
-                    .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
-                    .flex_1()
-                    .on_click(cx.listener(|this, _, _, cx| this.open_smart_search(cx))));
+            if self
+                .smart
+                .status
+                .as_ref()
+                .is_some_and(|status| status.master_enabled)
+            {
+                controls = controls.child(self.smart_search_tile(cx));
             }
             if let Some(e) = &self.smart.error {
                 content = content.child(caption(e.clone()));
@@ -1289,52 +1297,28 @@ impl FileManager {
         let tab = self.chat.tab;
         let connected = self.folder.is_some() || self.agent;
         let tab_width = (self.panel_width(window) - 28.).clamp(4., 240.);
-        let segment = (tab_width - 4.) * 0.5;
-        let mut tabs = row().relative()
-            .w(px(tab_width))
-            .h(px(29.))
-            .bg(rgb(CONTROL))
-            .rounded(px(7.))
-            .p(px(2.))
-            .child(div().absolute().left(px(2. + segment * frame.thumb)).top(px(2.)).bottom(px(2.))
-                .w(px(segment)).rounded(px(5.)).bg(rgb(ACTIVE)));
-        for (i, (label, kind)) in [
-            ("Info", PanelTab::Info),
-            ("History", PanelTab::History),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            tabs = tabs.child(
-                row()
-                    .id(("tab", i))
-                    .when(kind==PanelTab::History,|d|d.relative().children(self.tour.mark(tour::Step::History,cx)))
-                    .flex_1()
-                    .h_full()
-                    .justify_center()
-                    .rounded(px(5.))
-                    .when(tab != kind, |button| button.control_feedback())
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if kind == PanelTab::History {
-                            this.show_history(cx)
-                        } else {
-                            this.chat.tab = kind;
-                            cx.notify()
-                        }
-                    })),
-            );
-        }
-        let mut view = frame.arrival.apply(column())
+        let mut view = frame
+            .arrival
+            .apply(column())
             .overflow_x_hidden()
             .w(px(self.panel_width(window)))
             .flex_shrink_0()
             .h_full()
             .bg(rgb(INSPECT))
             .map(|pane| with_separator(pane, Placement::Left))
-            .when(!self.agent && self.folder.is_some() && tab != PanelTab::Chat, |d| {
-                d.child(div().w_full().flex().justify_center().p(px(14.)).child(tabs))
-            })
+            .when(
+                !self.agent && self.folder.is_some() && tab != PanelTab::Chat,
+                |d| {
+                    d.child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .p(px(14.))
+                            .child(self.inspector_tabs(tab_width, frame.thumb, cx)),
+                    )
+                },
+            )
             .when(!self.agent && tab == PanelTab::Chat && self.chat.child.is_none(), |d| d.child(self.worker_chat_header(cx)))
             .when(self.agent, |d| d.w_full().when(self.chat.child.is_none(),|d|d.child(self.agent_header(cx))));
         if let Some(child)=self.selected_child().cloned().filter(|_|tab==PanelTab::Chat){
@@ -1366,13 +1350,12 @@ impl FileManager {
             PanelTab::Info => {
                 let mut info = column().id("folder-info").flex_1().min_h_0().overflow_y_scroll();
                 if self.extras.setup_offer && self.folder.is_some() && !self.agent {
-                    info=info.child(column().mx(px(12.)).mt(px(12.)).p(px(12.)).gap(px(8.)).rounded(px(8.)).bg(rgb(CONTROL))
-                        .child("Set Up This Folder")
-                        .child(caption("Your Worker can look this folder over, organize it, and give it a look that fits."))
-                        .child(row().gap(px(8.)).child(text_button("setup-worker","Set Up for Me").on_click(cx.listener(|v,_,w,cx|v.answer_setup(true,w,cx))))
-                        .child(text_button("dismiss-worker-setup","No Thanks").on_click(cx.listener(|v,_,w,cx|v.answer_setup(false,w,cx))))));
+                    info = info.child(self.setup_offer_card(cx));
                 }
-                view = view.child(frame.page.apply(info.child(self.info(self.panel_width(window), frame.disclosure, cx))));
+                let width = self.panel_width(window);
+                let content = self.info(width, frame.disclosure, cx);
+                let connect = self.connect_card(cx);
+                view = view.child(frame.page.apply(info.child(content).children(connect)));
             }
             PanelTab::Chat => {
                 view = view.children(self.child_links(cx)).child(frame.page.apply(self.transcript(window, cx)));
@@ -1435,13 +1418,6 @@ impl FileManager {
             }
             footer = self.composer(footer, window, cx);
             view = view.child(footer)
-        } else if !self.loading && self.special.is_none() {
-            view = view.child(
-                column().p(px(14.)).child(
-                    text_button("connect", "Connect This Folder").relative().children(self.tour.mark(tour::Step::Connect,cx))
-                        .on_click(cx.listener(|this, _, w, cx| this.connect(w, cx))),
-                ),
-            );
         }
         view
     }

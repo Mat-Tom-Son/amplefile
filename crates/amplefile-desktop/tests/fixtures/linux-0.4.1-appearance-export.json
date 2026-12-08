@@ -1,0 +1,33 @@
+{
+  "kind": "amplefile.connected-folder-appearance",
+  "version": 1,
+  "name": "Field Notes! appearance",
+  "description": "A safe, code-free Connected Folder appearance preset.",
+  "target": {
+    "connectedFolderId": "space-0000000000000001",
+    "connectedFolderName": "Field Notes!"
+  },
+  "customization": {
+    "schema": 2,
+    "primary": {
+      "schema": 2,
+      "hue": 218.6448,
+      "chroma": 0.088031,
+      "referenceHex": "#388ea5"
+    },
+    "secondary": {
+      "schema": 2,
+      "hue": 29.2339,
+      "chroma": 0.202478,
+      "referenceHex": "#b90000"
+    },
+    "iconName": "coffee",
+    "bannerPreset": "ember",
+    "bannerFraming": {
+      "x": 42,
+      "y": 38.5,
+      "zoom": 1.25
+    }
+  },
+  "createdBy": "human"
+}

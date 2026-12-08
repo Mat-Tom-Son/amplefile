@@ -436,6 +436,9 @@ impl FileTabs {
             .as_ref()
             .map(|view| view.focus_handle(cx))
     }
+    pub(super) fn front_view(&self) -> Option<&Entity<FileManager>> {
+        self.tabs.get(self.active)?.view.as_ref()
+    }
     pub fn front_folder(&self, cx: &App) -> Option<ConnectedFolder> {
         self.tabs[self.active]
             .view

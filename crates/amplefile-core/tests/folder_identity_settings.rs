@@ -1,6 +1,7 @@
 use std::path::Path;
 use amplefile_core::{
-    Registry, RoleFields, change_role, read_role, set_worker_instructions, worker_instructions,
+    Registry, RoleFields, change_role, read_role, read_role_checked, set_worker_instructions,
+    worker_instructions,
 };
 use serde_json::json;
 use std::{fs, io, os::unix::fs::symlink};
@@ -31,9 +32,17 @@ fn portable_role_merges_fields_and_preserves_unreadable_metadata() -> io::Result
     let path = folder.join(".amplefile/role.json");
     fs::write(&path, br#"{"version":2,"purpose":"Future value"}"#)?;
     assert!(read_role(&folder).is_none());
+    assert_eq!(
+        read_role_checked(&folder)
+            .err()
+            .expect("a future Role is unreadable")
+            .to_string(),
+        "This Role has an unsupported version."
+    );
     assert!(change_role(&f, None).is_err());
     assert!(fs::read_to_string(&path)?.contains("Future value"));
     fs::remove_file(&path)?;
+    assert!(read_role_checked(&folder)?.is_none());
     let external = t.path().join("outside");
     fs::write(&external, "untouched")?;
     symlink(&external, &path)?;

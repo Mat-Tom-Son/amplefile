@@ -6,16 +6,25 @@ use std::cell::RefCell;
 
 #[derive(Clone, Copy, Hash)]
 enum Control {
+    Close,
     Index,
     Pictures,
     RetryIndex,
     Color(usize),
     Import,
+    Export,
+    Name,
+    SearchIcons,
+    Group(&'static str),
+    Icon(&'static str),
+    PreviousPage,
+    NextPage,
+    RetryRole,
     Reset,
     Undo,
     Input(usize),
     SaveRole,
-    SaveInstructions,
+    RetryInstructions,
 }
 
 pub(super) struct Tree {
@@ -35,9 +44,9 @@ impl Tree {
                             let control = controls(s).into_iter().find_map(|(c, _, _)| {
                                 (platform::id(c) == request.target_node).then_some(c)
                             });
-                            match control {
-                                Some(Control::Input(i)) => {
-                                    s.inputs[i].update(cx, |input, cx| {
+                            if let Some(control) = control {
+                                if let Some(input) = input(s, control) {
+                                    input.update(cx, |input, cx| {
                                         if let (Action::SetValue, Some(ActionData::Value(value))) =
                                             (request.action, request.data)
                                         {
@@ -45,20 +54,40 @@ impl Tree {
                                         }
                                         input.focus(w, cx);
                                     });
+                                } else if request.action == Action::Click {
+                                    match control {
+                                        Control::Close => s.close(w, cx),
+                                        Control::Index => s.toggle_search(false, cx),
+                                        Control::Pictures => s.toggle_search(true, cx),
+                                        Control::RetryIndex => s.read_search(cx),
+                                        Control::Color(i) => s.set_color(COLORS[i].1, w, cx),
+                                        Control::Import => s.import(w, cx),
+                                        Control::Export => s.export(w, cx),
+                                        Control::Reset if !s.appearance.is_null() => {
+                                            s.change_appearance(AppearanceAct::Reset, w, cx)
+                                        }
+                                        Control::Undo if s.can_undo => {
+                                            s.change_appearance(AppearanceAct::Undo, w, cx)
+                                        }
+                                        Control::SaveRole => s.save_role(cx),
+                                        Control::RetryInstructions => s.save_instructions(w, cx),
+                                        Control::Group(group) => {
+                                            s.icon_picker.choose_group(group, w, cx)
+                                        }
+                                        Control::Icon(name) => s.set_icon(name, w, cx),
+                                        Control::PreviousPage => {
+                                            s.icon_picker.page =
+                                                s.icon_picker.page.saturating_sub(1);
+                                            cx.notify();
+                                        }
+                                        Control::NextPage => {
+                                            s.icon_picker.next();
+                                            cx.notify();
+                                        }
+                                        Control::RetryRole => s.retry_role(w, cx),
+                                        _ => {}
+                                    }
                                 }
-                                Some(c) if request.action == Action::Click => match c {
-                                    Control::Index => s.toggle_search(false, cx),
-                                    Control::Pictures => s.toggle_search(true, cx),
-                                    Control::RetryIndex => s.read_search(cx),
-                                    Control::Color(i) => s.set_color(COLORS[i].1, cx),
-                                    Control::Import => s.import(w, cx),
-                                    Control::Reset => s.change_appearance(AppearanceAct::Reset, cx),
-                                    Control::Undo => s.change_appearance(AppearanceAct::Undo, cx),
-                                    Control::SaveRole => s.save(true, cx),
-                                    Control::SaveInstructions => s.save(false, cx),
-                                    Control::Input(_) => (),
-                                },
-                                _ => (),
                             }
                         }
                     })
@@ -82,15 +111,19 @@ impl Tree {
                 parent.set_label(format!("Customize {}", s.folder.name));
                 let mut focus = root;
                 let mut nodes = vec![];
+                let colors_id = platform::id("connected-folder-color-presets");
+                let mut colors = Node::new(Role::Group);
+                colors.set_label("Connected Folder color presets");
                 for (control, label, checked) in controls(s) {
                     let id = platform::id(control);
-                    let mut node = Node::new(if checked.is_some() {
-                        Role::Switch
-                    } else if matches!(control, Control::Input(_)) {
-                        Role::TextInput
-                    } else {
-                        Role::Button
-                    });
+                    let mut node =
+                        Node::new(if matches!(control, Control::Index | Control::Pictures) {
+                            Role::Switch
+                        } else if input(s, control).is_some() {
+                            Role::TextInput
+                        } else {
+                            Role::Button
+                        });
                     node.set_label(label);
                     if let Some(checked) = checked {
                         node.set_toggled(if checked {
@@ -99,8 +132,8 @@ impl Tree {
                             accesskit::Toggled::False
                         });
                     }
-                    if let Control::Input(i) = control {
-                        let input = s.inputs[i].read(cx);
+                    if let Some(input) = input(s, control) {
+                        let input = input.read(cx);
                         node.set_value(input.value().to_string());
                         node.add_action(Action::Focus);
                         node.add_action(Action::SetValue);
@@ -109,17 +142,35 @@ impl Tree {
                         }
                     } else if s.search_saving
                         && matches!(control, Control::Index | Control::Pictures)
+                        || matches!(control, Control::Reset) && s.appearance.is_null()
+                        || matches!(control, Control::Undo) && !s.can_undo
+                        || matches!(control, Control::PreviousPage) && s.icon_picker.page == 0
+                        || matches!(control, Control::NextPage)
+                            && s.icon_picker.page + 1 >= s.icon_picker.pages()
                     {
                         node.set_disabled();
                     } else {
                         node.add_action(Action::Click);
                     }
-                    parent.push_child(id);
+                    if matches!(control, Control::Color(_)) {
+                        colors.push_child(id);
+                    } else {
+                        parent.push_child(id);
+                    }
                     nodes.push((id, node));
                 }
-                for (i, text) in [s.notice.as_ref(), s.search_error.as_ref()]
-                    .into_iter()
-                    .enumerate()
+                if s.loaded {
+                    parent.push_child(colors_id);
+                    nodes.push((colors_id, colors));
+                }
+                for (i, text) in [
+                    s.notice.as_ref(),
+                    s.search_error.as_ref(),
+                    s.name_error.as_ref(),
+                    s.role_error.as_ref(),
+                ]
+                .into_iter()
+                .enumerate()
                 {
                     if let Some(text) = text {
                         let id = platform::id(("customize-status", i));
@@ -142,48 +193,97 @@ impl Tree {
     }
 }
 
-fn controls(s: &Customize) -> Vec<(Control, &'static str, Option<bool>)> {
-    let mut rows = vec![];
+fn input(s: &Customize, control: Control) -> Option<&Entity<InputState>> {
+    match control {
+        Control::Input(i) => Some(&s.inputs[i]),
+        Control::Name => Some(&s.name),
+        Control::SearchIcons => Some(&s.icon_picker.search),
+        _ => None,
+    }
+}
+
+fn controls(s: &Customize) -> Vec<(Control, String, Option<bool>)> {
+    let mut rows = vec![
+        (
+            Control::Close,
+            "Close Customize Connected Folder".into(),
+            None,
+        ),
+        (Control::Name, "Name".into(), None),
+    ];
     if !s.loaded {
         return rows;
     }
+    rows.extend([
+        (Control::Undo, "Undo Appearance".into(), None),
+        (Control::Reset, "Reset Appearance".into(), None),
+        (Control::Import, "Import".into(), None),
+        (Control::Export, "Export".into(), None),
+        (
+            Control::SearchIcons,
+            "Search Connected Folder icons".into(),
+            None,
+        ),
+    ]);
+    rows.extend(crate::connected_folder_icons::groups().iter().map(|group| {
+        (
+            Control::Group(&group.id),
+            group.label.clone(),
+            Some(group.id == s.icon_picker.group),
+        )
+    }));
+    rows.extend(s.icon_picker.visible().iter().map(|icon| {
+        (
+            Control::Icon(&icon.name),
+            format!("Use {} Icon", icon.label),
+            Some(s.selected_icon() == Some(&icon.name)),
+        )
+    }));
+    if s.icon_picker.pages() > 1 {
+        rows.extend([
+            (Control::PreviousPage, "Previous Icon Page".into(), None),
+            (Control::NextPage, "Next Icon Page".into(), None),
+        ]);
+    }
+    let current = s.folder_style().color;
+    rows.extend(COLORS.iter().enumerate().map(|(i, (label, color))| {
+        (
+            Control::Color(i),
+            format!("Use {label} Color"),
+            Some(*color == current),
+        )
+    }));
     if let Some(index) = s.search.as_ref().filter(|i| i.master_enabled) {
         rows.push((
             Control::Index,
-            "Smart Search for This Folder",
+            "Smart Search for This Folder".into(),
             Some(index.enabled),
         ));
         if index.enabled {
             rows.push((
                 Control::Pictures,
-                "Read Text in Pictures and Scans",
+                "Read Text in Pictures and Scans".into(),
                 Some(index.pictures),
             ));
         }
     }
     if s.search_error.is_some() {
-        rows.push((Control::RetryIndex, "Try Again", None));
+        rows.push((Control::RetryIndex, "Try Again".into(), None));
     }
-    rows.extend(
-        COLORS
-            .iter()
-            .enumerate()
-            .map(|(i, (label, _))| (Control::Color(i), *label, None)),
-    );
-    rows.extend([
-        (Control::Import, "Import Appearance…", None),
-        (Control::Reset, "Reset", None),
-        (Control::Undo, "Undo", None),
-    ]);
-    rows.extend(
-        INPUT_LABELS
-            .iter()
-            .enumerate()
-            .map(|(i, label)| (Control::Input(i), *label, None)),
-    );
-    rows.extend([
-        (Control::SaveRole, "Save Role", None),
-        (Control::SaveInstructions, "Save Worker Instructions", None),
-    ]);
+    if s.role_error.is_some() {
+        rows.push((Control::RetryRole, "Try Again".into(), None));
+    } else {
+        rows.extend(
+            INPUT_LABELS[..4]
+                .iter()
+                .enumerate()
+                .map(|(i, label)| (Control::Input(i), (*label).into(), None)),
+        );
+        rows.push((Control::SaveRole, "Save Role".into(), None));
+    }
+    rows.push((Control::Input(4), "Instructions".into(), None));
+    if s.instructions_error.is_some() {
+        rows.push((Control::RetryInstructions, "Try Again".into(), None));
+    }
     rows
 }

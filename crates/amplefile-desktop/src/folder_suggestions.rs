@@ -33,7 +33,8 @@ impl FileManager {
             && !self.agent
             && self.chat.tab == PanelTab::Info
             && self.selected.is_empty()
-            && !self.search.open;
+            && !self.search.open
+            && self.visible_tour().is_none();
         let Some((folder, model)) = self
             .folder
             .as_ref()

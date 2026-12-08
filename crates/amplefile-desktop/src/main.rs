@@ -20,6 +20,7 @@ mod chat_work;
 mod child_chats;
 mod commands;
 mod controls;
+mod connected_folder_icons;
 mod customize;
 mod dialog;
 mod drives;
@@ -33,6 +34,8 @@ mod folder_suggestions;
 mod folder_setup;
 mod folder_watch;
 mod history_panel;
+mod history_comparison;
+mod version_history;
 mod instance;
 mod interactions;
 mod item_info;
@@ -45,6 +48,7 @@ mod motion;
 #[cfg(target_os = "linux")]
 mod open_with;
 mod panes;
+mod panel_search;
 mod path_entry;
 mod path_bar;
 mod path_sheet;
@@ -159,8 +163,8 @@ struct FileManager {
     operation_notice: Option<String>,
     front_tab: bool,
     file_watch: Option<folder_watch::FileWatch>,
-    measured: Option<(PathBuf, item_info::Measurement)>,
     item_info: item_info::SelectedInfo,
+    inspector_focus: [FocusHandle; 2],
     hidden: bool,
     mode: ViewMode,
     sort: Sort,
@@ -237,8 +241,8 @@ impl FileManager {
             operation_notice: None,
             front_tab: !agent,
             file_watch: None,
-            measured: None,
             item_info: Default::default(),
+            inspector_focus: std::array::from_fn(|_| cx.focus_handle()),
             hidden: false,
             mode: ViewMode::List,
             sort: Sort::Name,
@@ -255,6 +259,8 @@ impl FileManager {
             chat_for_folder: HashMap::new(),
         };
         folder_setup::observe(cx);
+        customize::observe(window, cx);
+        view.read_worker_setup(cx);
         trash::observe(window, cx);
         smart_search::observe(cx);
         let host_state = view.state.clone();
@@ -301,7 +307,6 @@ impl FileManager {
         let (path, state, hidden) = (self.path.clone(), self.state.clone(), self.hidden);
         self.loading = true;
         self.error = None;
-        self.measured = None;
         let drive_path = path.clone();
         let disk = cx
             .background_executor()
@@ -791,7 +796,7 @@ fn main() {
             KeyBinding::new(&format!("{cmd}-alt-n"), NewConnectedFolder, None),
             KeyBinding::new(&format!("{cmd}-shift-n"), NewWorkerChat, None),
             KeyBinding::new(&format!("{cmd}-."), StopWorker, None),
-            KeyBinding::new(&format!("{cmd}-i"), GetInfo, Some("Files")),
+            KeyBinding::new(&format!("{cmd}-i"), GetInfo, None),
             KeyBinding::new(&format!("{cmd}-/"), settings::ShowShortcuts, None),
             KeyBinding::new("escape", ClearSelection, Some("Files")),
             KeyBinding::new(&format!("{cmd}-a"), SelectAll, Some("Files")),
@@ -836,6 +841,7 @@ fn main() {
                     MenuItem::action("Open in New Tab", commands::OpenInNewTab),
                     MenuItem::action("Open in New Window", commands::OpenInNewWindow),
                     MenuItem::action("Open Terminal Here", commands::Terminal),
+                    MenuItem::action("Get Info", GetInfo),
                     MenuItem::action(
                         if cfg!(target_os = "macos") {
                             "Show in Finder"
