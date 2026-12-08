@@ -135,6 +135,7 @@ try:
     call(xd,"key","Right","shift+Return");call(xd,"type","A second paragraph.")
     until(lambda:"my note\nA second paragraph." in draft(),"Shift+Enter inserted a paragraph")
     focus(dialog);press("Edit with AmpleFile Agent")
+    agent=xwindow("^AmpleFile Agent");on("Message the AmpleFile Agent")
     final=until(lambda:(v if (v:=draft()).count("Review the automation")==2 else None),"appended Agent draft")
     assert final==text+" -- my note\nA second paragraph.\n"+text,repr(final)
     assert not [p for p in (state/"requests").glob("*.json") if p.name!="settings.json"] and not list((stages/".amplefile/conversations").glob("*.jsonl"))
