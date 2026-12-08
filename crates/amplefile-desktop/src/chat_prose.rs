@@ -1,7 +1,7 @@
 //! The message owns its wrapping, paragraph rhythm, link hit testing and selection.
 //! GPUI measures text at each block's real width, including nested list indents.
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
 use crate::chat_file_links::{self, FileLinks};
 use gpui::{
     AnyElement, ClipboardItem, FontStyle, FontWeight, HighlightStyle, MouseButton, Pixels, Point,
@@ -10,9 +10,7 @@ use gpui::{
 use markdown::mdast::Node;
 use std::ops::Range;
 
-#[path = "chat_prose/document.rs"]
 mod document;
-#[path = "chat_prose/layout.rs"]
 mod layout;
 use document::{Block, Document, Mark, Section, parse};
 use gpui_component::ActiveTheme;

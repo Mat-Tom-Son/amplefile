@@ -1,0 +1,108 @@
+//! One phase description serves the Info tile and Customize status.
+use crate::appearance::theme::Color;
+use amplefile_core::SmartSearchStatus;
+
+#[derive(Clone, Copy)]
+pub(super) enum Phase {
+    Off,
+    Waiting,
+    Reading,
+    Pending,
+    Paused,
+    Unavailable,
+    Ready,
+}
+
+impl Phase {
+    pub(super) fn for_status(status: Option<&SmartSearchStatus>, error: bool) -> Self {
+        if error {
+            return Self::Unavailable;
+        }
+        match status {
+            Some(s) if !s.enabled => Self::Off,
+            Some(s) if s.mode == "paused" => Self::Paused,
+            Some(s) if s.indexing_now => Self::Reading,
+            Some(s) if s.files.is_none() => Self::Waiting,
+            Some(s) if s.pending.unwrap_or_default() > 0 => Self::Pending,
+            Some(_) => Self::Ready,
+            None => Self::Waiting,
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Smart Search Is Off for This Folder",
+            Self::Waiting => "Waiting to Start",
+            Self::Reading => "Reading Files",
+            Self::Pending => "Some Files Are Waiting",
+            Self::Paused => "Paused",
+            Self::Unavailable => "Search Couldn’t Open",
+            Self::Ready => "Search Is Up to Date",
+        }
+    }
+
+    pub(super) fn tile(self) -> &'static str {
+        match self {
+            Self::Off => "Turn On Smart Search",
+            _ => self.label(),
+        }
+    }
+
+    pub(super) fn mark(self) -> gpui::Div {
+        use gpui::{ParentElement, Styled, div, px};
+        let (text, color) = match self {
+            Self::Off => ("⊖", Color::TextMuted),
+            Self::Waiting | Self::Pending => ("◷", Color::WarningText),
+            Self::Reading => ("◌", Color::WarningText),
+            Self::Paused => ("⏸", Color::WarningText),
+            Self::Unavailable => ("⊗", Color::DangerText),
+            Self::Ready => ("✓", Color::SuccessText),
+        };
+        div()
+            .text_color(crate::appearance::rgb(color))
+            .text_size(px(16.))
+            .child(text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pause_and_failure_take_priority_over_a_stale_running_lease() {
+        let mut status = SmartSearchStatus {
+            enabled: true,
+            master_enabled: true,
+            mode: "paused".into(),
+            pictures: false,
+            indexing_now: true,
+            files: Some(12),
+            pending: Some(4),
+            ranking: "words".into(),
+            chunks: None,
+            chat_messages: None,
+            last_sync_at: None,
+        };
+        assert_eq!(Phase::for_status(Some(&status), false).label(), "Paused");
+        assert_eq!(
+            Phase::for_status(Some(&status), true).label(),
+            "Search Couldn’t Open"
+        );
+        status.mode = "on".into();
+        assert_eq!(
+            Phase::for_status(Some(&status), false).label(),
+            "Reading Files"
+        );
+        status.indexing_now = false;
+        assert_eq!(
+            Phase::for_status(Some(&status), false).label(),
+            "Some Files Are Waiting"
+        );
+        status.pending = Some(0);
+        assert_eq!(
+            Phase::for_status(Some(&status), false).label(),
+            "Search Is Up to Date"
+        );
+    }
+}

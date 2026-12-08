@@ -1,4 +1,4 @@
-//! Shared file glyphs and Connected Folder symbols from the released renderer.
+//! Shared file glyphs from the released renderer.
 use amplefile_core::{ConnectedFolder, EntryKind, FileEntry};
 use gpui::{Img, Resource, SharedString, prelude::*, px};
 use regex::bytes::{RegexSet, RegexSetBuilder};
@@ -26,26 +26,6 @@ static ARTWORK: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../assets/vscode-file-icons.json")).unwrap_or_default()
 });
 
-#[derive(Deserialize)]
-struct FolderIcon {
-    artwork: String,
-    aliases: Vec<String>,
-}
-
-static FOLDERS: LazyLock<HashMap<String, FolderIcon>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../assets/connected-folder-icons.json")).unwrap_or_default()
-});
-static FOLDER_ALIASES: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
-    FOLDERS
-        .iter()
-        .flat_map(|(name, icon)| {
-            icon.aliases
-                .iter()
-                .map(move |alias| (alias.as_str(), name.as_str()))
-        })
-        .collect()
-});
-
 fn rules(full_path: bool) -> RegexSet {
     RegexSetBuilder::new(
         MAP.patterns
@@ -63,24 +43,6 @@ fn rules(full_path: bool) -> RegexSet {
 
 pub fn file_artwork(path: &str) -> Option<Cow<'static, [u8]>> {
     ARTWORK.get(path).map(|art| Cow::Borrowed(art.as_bytes()))
-}
-
-pub fn folder_artwork(path: &str) -> Option<Cow<'static, [u8]>> {
-    let name = path.strip_suffix(".svg")?;
-    FOLDERS
-        .get(name)
-        .map(|art| Cow::Borrowed(art.artwork.as_bytes()))
-}
-
-pub fn folder_name(name: &str) -> Option<&'static str> {
-    FOLDERS
-        .get_key_value(name)
-        .map(|(key, _)| key.as_str())
-        .or_else(|| FOLDER_ALIASES.get(name).copied())
-}
-
-pub fn folder_symbol(name: &str) -> gpui::SharedString {
-    format!("connected-folder-symbols/{name}.svg").into()
 }
 
 fn icon_for(path: &str) -> &str {
@@ -276,21 +238,5 @@ mod tests {
         );
         cache.set_membership(&[]);
         assert!(matches!(cache.get(&entry), EntryIcon::Folder(None)));
-    }
-
-    #[test]
-    fn connected_symbols_use_the_complete_fluent_catalog() {
-        assert_eq!(FOLDERS.len(), 223);
-        let icons = ["leaf", "cat", "rocket", "document-pdf"].map(|name| {
-            let name = folder_name(name).unwrap();
-            folder_artwork(&format!("{name}.svg")).unwrap()
-        });
-        assert_eq!(
-            icons.iter().collect::<std::collections::HashSet<_>>().len(),
-            4
-        );
-        for svg in icons {
-            assert!(resvg::usvg::Tree::from_data(&svg, &Default::default()).is_ok());
-        }
     }
 }

@@ -1,8 +1,10 @@
-use crate::appearance::theme::Color;
+mod chat_menu;
 use super::*;
 use crate::appearance::rgb;
+use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
 use gpui::{EventEmitter, Subscription, div, svg};
+use gpui_component::menu::ContextMenuExt;
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
@@ -251,6 +253,9 @@ impl FileTabs {
         view
     }
     pub fn save(&self, cx: &App) {
+        if let Some(tab) = self.tabs.get(self.active).and_then(|tab| tab.view.as_ref()) {
+            tab.read(cx).flush_chat_draft(cx);
+        }
         let Some(file) = &self.session else { return };
         let tabs = self
             .tabs
@@ -283,6 +288,7 @@ impl FileTabs {
                 manager.update(cx, |m, cx| {
                     if m.front_tab != (i == index) {
                         m.front_tab = i == index;
+                        m.chat_window_activation(window);
                         if !m.front_tab {
                             m.background_menu = Default::default();
                             m.extras.suggestion_read = None;
@@ -343,17 +349,26 @@ impl FileTabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let fallback = remaining.first().map(|f| f.root.clone())
-            .or_else(|| env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| "/".into());
+        let fallback = remaining
+            .first()
+            .map(|f| f.root.clone())
+            .or_else(|| env::var_os("HOME").map(PathBuf::from))
+            .unwrap_or_else(|| "/".into());
         // A surviving nested registration owns its own tabs and history.
-        let belongs = |path: &Path| path.starts_with(&removed.root)
-            && !remaining.iter().any(|f| f.root.starts_with(&removed.root) && path.starts_with(&f.root));
+        let belongs = |path: &Path| {
+            path.starts_with(&removed.root)
+                && !remaining
+                    .iter()
+                    .any(|f| f.root.starts_with(&removed.root) && path.starts_with(&f.root))
+        };
         let keep = |place: &Location| !matches!(place, Location::Folder(p) if belongs(p));
         for (i, tab) in self.tabs.iter_mut().enumerate() {
-            if i != self.active && tab.view.as_ref().is_some_and(|v| {
-                let v = v.read(cx);
-                v.special.is_none() && belongs(&v.path)
-            }) {
+            if i != self.active
+                && tab.view.as_ref().is_some_and(|v| {
+                    let v = v.read(cx);
+                    v.special.is_none() && belongs(&v.path)
+                })
+            {
                 let saved = SavedTab::from_view(tab.view.as_ref().unwrap().read(cx), cx);
                 *tab = Tab::from(saved);
             }
@@ -379,7 +394,10 @@ impl FileTabs {
                 saved.forward.retain(|p| p.read().is_some_and(|p| keep(&p)));
                 if saved.special().is_none() && belongs(&saved.path()) {
                     saved.location = fallback.as_os_str().as_bytes().to_vec();
-                    saved.view = SavedView { panel: saved.view.panel, ..Default::default() };
+                    saved.view = SavedView {
+                        panel: saved.view.panel,
+                        ..Default::default()
+                    };
                 }
             }
         }
@@ -426,7 +444,7 @@ impl FileTabs {
         }
     }
     pub(super) fn front_view(&self) -> Option<Entity<FileManager>> {
-        self.tabs[self.active].view.clone()
+        self.tabs.get(self.active)?.view.clone()
     }
 
     pub(super) fn front_focus(&self, cx: &App) -> Option<FocusHandle> {
@@ -489,6 +507,9 @@ impl FileTabs {
             window.remove_window();
             return;
         }
+        if let Some(tab) = self.tabs.get(index).and_then(|tab| tab.view.as_ref()) {
+            tab.read(cx).flush_chat_draft(cx);
+        }
         self.tabs.remove(index);
         let next = if index < self.active {
             self.active - 1
@@ -542,7 +563,12 @@ impl Render for FileTabs {
                 .items_end()
                 .pr(px(2.))
                 .pb(px(2.))
-                .child(div().size(px(5.)).rounded_full().bg(rgb(Color::BrandSignal)));
+                .child(
+                    div()
+                        .size(px(5.))
+                        .rounded_full()
+                        .bg(rgb(Color::BrandSignal)),
+                );
             body = body.child(crate::window_titlebar::titlebar(
                 _window,
                 cx,
@@ -564,11 +590,11 @@ impl Render for FileTabs {
                 .text_color(rgb(Color::Text))
                 .flex_shrink_0();
             for (i, tab) in self.tabs.iter().enumerate() {
+                let menu = self.tab_context_menu(i, cx);
                 strip = strip.child(
                     div()
-                        .id(("activate-tab", i))
+                        .id(("folder-tab", i))
                         .flex()
-                        .items_center()
                         .min_w(px(85.))
                         .max_w(px(205.))
                         .flex_1()
@@ -607,7 +633,8 @@ impl Render for FileTabs {
                                     cx.stop_propagation();
                                     this.close(i, w, cx)
                                 })),
-                        ),
+                        )
+                        .context_menu(menu),
                 );
             }
             body = body.child(

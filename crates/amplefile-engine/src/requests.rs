@@ -16,6 +16,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod work_view;
+pub use work_view::{ChatWork, WorkFile, WorkerChatActivity};
+
 pub(crate) fn missing() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "The requested work was not found.")
 }
@@ -87,6 +90,7 @@ struct Changes {
     results: Vec<Value>,
 }
 pub(crate) struct Delivery {
+    manual: bool,
     pub request: String,
     pub tasks: Vec<String>,
     pub jobs: Vec<String>,
@@ -526,7 +530,7 @@ impl Graph {
                     .cloned()
                     .ok_or_else(missing)?;
                 let eligible = self
-                    .delivery(&batch.request)?
+                    .delivery(&batch.request, batch.manual)?
                     .ok_or_else(|| invalid("This child result was already delivered."))?;
                 if eligible.tasks != batch.tasks || eligible.jobs != batch.jobs {
                     return Err(invalid("The child results changed."));
@@ -950,7 +954,7 @@ impl Graph {
             .filter_map(|key| r[*key].as_str().map(str::to_owned))
             .collect()
     }
-    pub fn delivery(&self, id: &str) -> io::Result<Option<Delivery>> {
+    pub fn delivery(&self, id: &str, manual: bool) -> io::Result<Option<Delivery>> {
         let Some(r) = self.records.get(id) else {
             return Ok(None);
         };
@@ -1064,7 +1068,7 @@ impl Graph {
             return Ok(None);
         }
         let settings = self.base.join("settings.json");
-        if settings.exists() {
+        if !manual && settings.exists() {
             let settings: Value = serde_json::from_reader(File::open(settings)?)?;
             if settings["continuationsEnabled"] == false {
                 return Ok(None);
@@ -1079,6 +1083,7 @@ impl Graph {
             serde_json::to_string(&releases)?
         );
         Ok(Some(Delivery {
+            manual,
             request: id.into(),
             tasks,
             jobs,

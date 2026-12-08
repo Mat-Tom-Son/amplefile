@@ -8,8 +8,8 @@ impl AssetSource for Assets {
         if let Some(path) = path.strip_prefix("file-artwork/") {
             return Ok(crate::file_icons::file_artwork(path));
         }
-        if let Some(path) = path.strip_prefix("connected-folder-symbols/") {
-            return Ok(crate::file_icons::folder_artwork(path));
+        if path.starts_with("connected-folder-icons/") {
+            return Ok(crate::connected_folder_icons::asset(path).map(Cow::Owned));
         }
         let bytes: &'static [u8] = match path {
             "icons/window-close.svg" => include_bytes!("../assets/close.svg"),
@@ -29,6 +29,8 @@ impl AssetSource for Assets {
             "model-arrows" => include_bytes!("../assets/model-arrows.svg"),
             "about-app.png" => include_bytes!("../../../desktop/assets/brand/AmpleFile.iconset/icon_128x128@2x.png"),
             "back" => include_bytes!("../assets/back.svg"),
+            "chat-archive" => include_bytes!("../assets/chat-archive.svg"),
+            "chat-clock" => include_bytes!("../assets/chat-clock.svg"),
             "chat" => include_bytes!("../assets/chat.svg"),
             "check" => include_bytes!("../assets/check.svg"),
             "chevron" => include_bytes!("../assets/chevron.svg"),
@@ -71,8 +73,19 @@ mod tests {
 
     #[test]
     fn dialog_controls_and_app_icons_share_an_asset_source() {
-        for name in ["icons/close.svg", "icons/circle-x.svg", "icons/chevron-down.svg", "folder-open"] {
-            assert!(Assets.load(name).unwrap().is_some_and(|bytes| !bytes.is_empty()), "{name}");
+        for name in [
+            "icons/close.svg",
+            "icons/circle-x.svg",
+            "icons/chevron-down.svg",
+            "folder-open",
+        ] {
+            assert!(
+                Assets
+                    .load(name)
+                    .unwrap()
+                    .is_some_and(|bytes| !bytes.is_empty()),
+                "{name}"
+            );
         }
         assert!(Assets.load("unknown-app-asset").unwrap().is_none());
     }

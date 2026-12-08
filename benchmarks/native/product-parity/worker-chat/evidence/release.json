@@ -1,0 +1,23 @@
+{
+  "side": "release",
+  "window": [
+    1280,
+    800
+  ],
+  "checks": {},
+  "binarySha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+  "screenshots": [
+    {
+      "name": "release-chat.png",
+      "sha256": "14e928dea1504b3e3175bff62d5aae416be9d5897067d56c7ab477364dc95305"
+    },
+    {
+      "name": "release-workers.png",
+      "sha256": "61ee492a4ecf258fe0b55dad61146d752e61c0d4a0392f5b6b7e1aa157371b47"
+    },
+    {
+      "name": "release-archived.png",
+      "sha256": "511edfe2d0686acdca740f8f51024a4ddce49a6e8b48d7001b8d2b72c9ebdb27"
+    }
+  ]
+}

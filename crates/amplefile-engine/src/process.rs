@@ -416,6 +416,16 @@ impl Sink<'_> {
             .update(self.id, save, |r| r.reply.push_str(text))
     }
     pub fn tool(&mut self, id: &str, name: &str, status: &str) -> io::Result<()> {
+        self.tool_detail(id, name, status, None)
+    }
+
+    pub fn tool_detail(
+        &mut self,
+        id: &str,
+        name: &str,
+        status: &str,
+        detail: Option<&str>,
+    ) -> io::Result<()> {
         if id.is_empty() || id.len() > 1024 {
             return Ok(());
         }
@@ -425,10 +435,16 @@ impl Sink<'_> {
         {
             self.engine.note_tool_placement(self.id, self.cwd, paths);
         }
+        let detail = detail
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(8192).collect());
         let save = self.checkpoint_due();
         self.engine.update(self.id, save, |r| {
             if let Some(t) = r.tools.iter_mut().find(|t| t.id == id) {
                 t.status = status.into();
+                if detail.is_some() {
+                    t.detail = detail;
+                }
                 if !name.is_empty() {
                     t.name = name.chars().take(200).collect();
                 }
@@ -438,6 +454,7 @@ impl Sink<'_> {
                 }
                 r.tools.push(crate::ToolActivity {
                     image: None,
+                    detail,
                     id: id.into(),
                     name: name.chars().take(200).collect(),
                     status: status.into(),
@@ -550,6 +567,15 @@ pub(crate) fn run(
                 prepared.request.prompt
             );
         }
+    }
+    if let Some(scope) = &prepared.connected_folder_id
+        && let Some(context) = crate::addressed_workers::context(
+            &engine.inner.store.base,
+            scope,
+            &prepared.addressed_connected_folder_ids,
+        )?
+    {
+        prepared.request.prompt = format!("{context}\n\n{}", prepared.request.prompt);
     }
     let (refs, pictures) = crate::attachments::context(engine, &prepared)?;
     if !refs.is_empty() {

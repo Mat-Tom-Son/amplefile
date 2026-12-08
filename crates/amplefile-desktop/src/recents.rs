@@ -63,7 +63,6 @@ impl FileManager {
             .collect::<Vec<_>>();
         self.loading = true;
         self.error = None;
-        self.measured = None;
         let work = cx.background_executor().spawn(async move {
             let registry = amplefile_core::Registry::load(&state)?;
             Ok::<_, std::io::Error>((

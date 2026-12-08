@@ -4,6 +4,7 @@
 use std::os::unix::fs::DirBuilderExt;
 mod activity;
 pub use activity::EngineWork;
+mod addressed_workers;
 mod attachments;
 mod auxiliary;
 mod titles;
@@ -64,6 +65,7 @@ mod recorded_turn;
 mod retention;
 pub use interactions::{Interaction, InteractionOption, InteractionQuestion, ToolActivity};
 mod requests;
+pub use requests::{ChatWork, WorkFile, WorkerChatActivity};
 mod store;
 mod tool_catalog;
 mod tool_server;
@@ -159,6 +161,8 @@ pub struct TurnRecord {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addressed_connected_folder_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attachment_inputs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interaction: Option<Interaction>,
@@ -245,6 +249,18 @@ pub struct Engine {
 pub fn turn_updates_dir(state: &std::path::Path) -> std::path::PathBuf {
     state.join("native-engine-v1/turns")
 }
+
+/// Turn that held the Chat when another turn tried to enter it.
+#[derive(Debug)]
+pub struct ChatBusy(pub Uuid);
+
+impl std::fmt::Display for ChatBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("This Chat already has a running turn.")
+    }
+}
+
+impl std::error::Error for ChatBusy {}
 
 impl Engine {
     pub fn open(state_root: impl AsRef<Path>) -> io::Result<Self> {
@@ -337,7 +353,7 @@ impl Engine {
         is_agent: bool,
         admission: Admission,
     ) -> io::Result<TurnRecord> {
-        self.start_with_attachments(request, expected, is_agent, admission, &[])
+        self.start_with_attachments(request, expected, is_agent, admission, &[], &[])
     }
     fn start_with_attachments(
         &self,
@@ -346,6 +362,7 @@ impl Engine {
         is_agent: bool,
         admission: Admission,
         inputs: &[String],
+        addressed: &[String],
     ) -> io::Result<TurnRecord> {
         let attachment_base = request.cwd.clone();
         if is_agent {
@@ -414,12 +431,12 @@ impl Engine {
         if !request.cwd.is_dir() {
             return Err(invalid("The Chat folder must be a directory."));
         }
-        if state.active.values().any(|a| {
+        if let Some(active) = state.active.values().find(|a| {
             a.record.request.chat_id == request.chat_id && a.record.request.cwd == request.cwd
         }) {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
-                "This Chat already has a running turn.",
+                ChatBusy(active.record.request.id),
             ));
         }
         if expected.is_some_and(|folder| {
@@ -446,6 +463,27 @@ impl Engine {
         };
         if expected.is_some() && expected != connected_folder_id.as_deref() {
             return Err(invalid("The Connected Folder registration has changed."));
+        }
+        if connected_folder_id.is_some() {
+            match amplefile_core::chat_summary(&request.cwd, &request.chat_id) {
+                Ok(chat) => {
+                    use amplefile_core::ChatLifecycle;
+                    let refusal = match chat.lifecycle(chrono::Utc::now()) {
+                        ChatLifecycle::Archived => {
+                            Some("Restore this Chat before sending another message.")
+                        }
+                        ChatLifecycle::Snoozed => {
+                            Some("Resume this Chat before sending another message.")
+                        }
+                        ChatLifecycle::Active => None,
+                    };
+                    if let Some(message) = refusal {
+                        return Err(io::Error::new(io::ErrorKind::WouldBlock, message));
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
         }
         let session_id = self
             .inner
@@ -484,7 +522,16 @@ impl Engine {
             ),
             _ => ("system", None),
         };
+        let addressed_connected_folder_ids = if let Some(scope) = &connected_folder_id {
+            addressed_workers::resolve(&self.inner.store.base, scope, addressed)?
+                .into_iter()
+                .map(|worker| worker.connected_folder_id)
+                .collect()
+        } else {
+            vec![]
+        };
         let mut record = TurnRecord {
+            addressed_connected_folder_ids,
             picture_child: matches!(admission, Admission::Root { picture: true, .. }),
             actor_kind: Some(actor.into()),
             parent_agent_task,
@@ -584,6 +631,38 @@ impl Engine {
             return Ok(record.record.clone());
         }
         self.inner.store.get(id)
+    }
+
+    /// An internal waiter for a host-owned queued message. The Condvar also
+    /// wakes at shutdown, and a timed wait lets a detached host close promptly.
+    pub fn wait_for_turn(
+        &self,
+        id: Uuid,
+        timeout: std::time::Duration,
+    ) -> io::Result<Option<TurnRecord>> {
+        let state = lock(&self.inner.state);
+        let (state, _) = self
+            .inner
+            .drained
+            .wait_timeout_while(state, timeout, |s| {
+                s.active.contains_key(&id) && !s.shutting_down
+            })
+            .unwrap_or_else(|p| p.into_inner());
+        if state.active.contains_key(&id) {
+            return Ok(None);
+        }
+        self.inner.store.get(id).map(Some)
+    }
+
+    pub fn running_worker_chat(&self, scope: &str, chat: &str) -> Option<Uuid> {
+        lock(&self.inner.state)
+            .active
+            .values()
+            .find(|a| {
+                a.record.connected_folder_id.as_deref() == Some(scope)
+                    && a.record.request.chat_id == chat
+            })
+            .map(|a| a.record.request.id)
     }
 
     pub fn list(&self, chat_id: Option<&str>) -> io::Result<Vec<TurnRecord>> {
@@ -732,29 +811,38 @@ impl Engine {
             }
         }
     }
+    fn launch_delivery(
+        &self,
+        id: Uuid,
+        template: TurnRecord,
+        batch: &requests::Delivery,
+    ) -> io::Result<TurnRecord> {
+        let request = TurnRequest {
+            id,
+            prompt: batch.text.clone(),
+            ..template.request
+        };
+        let wake = self.start_with_identity(
+            request,
+            template.connected_folder_id.as_deref(),
+            template.is_agent,
+            Admission::Delivery(batch),
+        )?;
+        for job in &batch.jobs {
+            let _ = self.inner.jobs.delivered(job, wake.request.id, "follow_up");
+        }
+        Ok(wake)
+    }
+
     fn follow(&self, id: Uuid) {
         if !lock(&self.inner.state).shutting_down {
             let targets = lock(&self.inner.graph).delivery_targets(id);
             for target in targets {
-                let delivery = lock(&self.inner.graph).delivery(&target);
+                let delivery = lock(&self.inner.graph).delivery(&target, false);
                 if let Ok(Some(batch)) = delivery
                     && let Ok(template) = self.get(batch.template)
                 {
-                    let request = TurnRequest {
-                        id: Uuid::new_v4(),
-                        prompt: batch.text.clone(),
-                        ..template.request
-                    };
-                    if let Ok(wake) = self.start_with_identity(
-                        request,
-                        template.connected_folder_id.as_deref(),
-                        template.is_agent,
-                        Admission::Delivery(&batch),
-                    ) {
-                        for job in &batch.jobs {
-                            let _ = self.inner.jobs.delivered(job, wake.request.id, "follow_up");
-                        }
-                    }
+                    let _ = self.launch_delivery(Uuid::new_v4(), template, &batch);
                 }
             }
         }

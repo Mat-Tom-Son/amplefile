@@ -229,15 +229,12 @@ impl Settings {
                 row()
                     .items_start()
                     .when_some(model.style.as_ref(), |r, style| {
-                        r.child(
-                            gpui::svg()
-                                .path(crate::file_icons::folder_symbol(
-                                    style.icon.unwrap_or("folder"),
-                                ))
-                                .size(px(17.))
-                                .flex_shrink_0()
-                                .text_color(gpui::rgb(style.color)),
-                        )
+                        r.child(crate::connected_folder_icons::glyph(
+                            style.icon.unwrap_or("folder"),
+                            true,
+                            17.,
+                            gpui::rgb(style.color),
+                        ))
                     })
                     .child(name),
             );

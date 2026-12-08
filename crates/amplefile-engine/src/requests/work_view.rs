@@ -1,0 +1,296 @@
+use super::*;
+use crate::{Engine, lock};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatWork {
+    pub request_id: String,
+    pub task_id: Uuid,
+    pub label: String,
+    pub detail: Option<String>,
+    pub can_stop: bool,
+    pub can_continue: bool,
+    pub checklist: Vec<WorkCheck>,
+    pub children: Vec<WorkChild>,
+    pub files: Vec<WorkFile>,
+    pub summary: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkCheck {
+    pub text: String,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkChild {
+    pub title: String,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkFile {
+    pub connected_folder_id: String,
+    pub connected_folder_name: String,
+    pub path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkerChatActivity {
+    pub folder: String,
+    pub chat: String,
+    pub working: bool,
+    pub question: bool,
+    pub replied_at: Option<String>,
+}
+
+impl WorkerChatActivity {
+    fn new(folder: &str, chat: &str) -> Self {
+        Self {
+            folder: folder.into(),
+            chat: chat.into(),
+            working: false,
+            question: false,
+            replied_at: None,
+        }
+    }
+}
+
+fn outstanding(record: &Value) -> bool {
+    matches!(
+        record["state"].as_str(),
+        Some("working" | "waiting" | "handed_off")
+    )
+}
+
+impl Graph {
+    fn worker_chat_activity(&self) -> BTreeMap<(String, String), WorkerChatActivity> {
+        let mut activity = BTreeMap::new();
+        for record in self.records.values() {
+            let owner = &record["owner"];
+            let (Some(folder), Some(chat)) = (
+                owner["connectedFolderId"].as_str(),
+                owner["conversationId"].as_str(),
+            ) else {
+                continue;
+            };
+            let waiting = outstanding(record);
+            let reply = rows(record, "turns")
+                .filter(|turn| turn["state"] == "succeeded")
+                .filter_map(|turn| turn["settledAt"].as_str())
+                .max();
+            if !waiting && reply.is_none() {
+                continue;
+            }
+            let current = activity
+                .entry((folder.into(), chat.into()))
+                .or_insert_with(|| WorkerChatActivity::new(folder, chat));
+            current.working |= waiting;
+            current.question |= waiting
+                && self
+                    .waiting_questions(record)
+                    .any(|q| q["respondent"] == "person");
+            if reply > current.replied_at.as_deref() {
+                current.replied_at = reply.map(str::to_owned);
+            }
+        }
+        activity
+    }
+
+    fn chat_request(&self, folder: &str, chat: &str) -> Option<&Value> {
+        self.records
+            .values()
+            .filter(|r| {
+                r["owner"]["connectedFolderId"] == folder && r["owner"]["conversationId"] == chat
+            })
+            .max_by_key(|r| {
+                (
+                    rows(r, "turns")
+                        .last()
+                        .and_then(|t| t["acceptedAt"].as_str()),
+                    r["requestId"].as_str(),
+                )
+            })
+    }
+
+    fn label(&self, record: &Value) -> &'static str {
+        match record["state"].as_str() {
+            Some("handed_off") => "Working with Other Workers",
+            Some("waiting")
+                if self
+                    .waiting_questions(record)
+                    .any(|q| q["respondent"] == "person") =>
+            {
+                "Needs Your Answer"
+            }
+            Some("waiting") => "Waiting for a Worker",
+            Some("done") => "Finished",
+            Some("partial") => "Partly Finished",
+            Some("failed") => "Couldn’t Finish",
+            Some("stopped") => "Stopped",
+            Some("expired") => "Time Window Ended",
+            _ => "Working",
+        }
+    }
+
+    fn chat_work(&self, folder: &str, chat: &str, live: bool) -> io::Result<Option<ChatWork>> {
+        let Some(record) = self.chat_request(folder, chat) else {
+            return Ok(None);
+        };
+        let request_id = string(record, "requestId")?;
+        let task_id = rows(record, "turns")
+            .last()
+            .and_then(|t| t["taskId"].as_str())
+            .and_then(|id| id.parse().ok())
+            .ok_or_else(missing)?;
+        let can_stop = outstanding(record) && record["stopRequestedAt"].is_null();
+        let can_continue = !live && !can_stop && self.delivery(&request_id, true)?.is_some();
+        let background = !live && rows(record, "jobs").any(|job| job["state"] == "running");
+        let mut files = Vec::new();
+        let summary = if can_stop {
+            None
+        } else {
+            self.result_files(record, &mut files)?
+        };
+        let mut children = Vec::new();
+        for child in rows(record, "childRequestIds").filter_map(|id| self.records.get(id.as_str()?))
+        {
+            children.push(WorkChild {
+                title: child["owner"]["connectedFolderName"]
+                    .as_str()
+                    .unwrap_or("AmpleFile")
+                    .into(),
+                label: self.label(child).into(),
+            });
+            if !can_stop && !outstanding(child) {
+                self.result_files(child, &mut files)?;
+            }
+        }
+        let mut seen = HashSet::new();
+        files.retain(|file| seen.insert((file.connected_folder_id.clone(), file.path.clone())));
+        let label = if background {
+            "Running in the background"
+        } else {
+            self.label(record)
+        };
+        let detail = if can_continue {
+            Some("The delegated work is ready. Continue to bring its results together.".into())
+        } else if background {
+            Some(
+                rows(record, "jobs")
+                    .filter(|j| j["state"] == "running")
+                    .filter_map(|j| j["name"].as_str())
+                    .take(3)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )
+        } else if record["state"] == "expired" {
+            Some("This request’s time window ended. Its saved work remains; start a new message to pick it up.".into())
+        } else {
+            None
+        };
+        Ok(Some(ChatWork {
+            request_id,
+            task_id,
+            label: label.into(),
+            detail,
+            can_stop,
+            can_continue,
+            children,
+            files,
+            summary,
+            checklist: rows(&record["checklist"], "items")
+                .filter_map(|item| {
+                    Some(WorkCheck {
+                        text: item["text"].as_str()?.into(),
+                        status: item["status"].as_str()?.into(),
+                    })
+                })
+                .collect(),
+        }))
+    }
+
+    fn result_files(&self, record: &Value, out: &mut Vec<WorkFile>) -> io::Result<Option<String>> {
+        let Some(report) = rows(record, "results").last() else {
+            return Ok(None);
+        };
+        let id = string(record, "requestId")?;
+        let result_id = string(report, "resultId")?;
+        if !safe_id(&id, "req") || !safe_id(&result_id, "res") {
+            return Err(invalid("Invalid recorded result id."));
+        }
+        let result: Value = serde_json::from_reader(File::open(
+            self.base
+                .join("results")
+                .join(id)
+                .join(format!("{result_id}.json")),
+        )?)?;
+        let envelope = &result["envelope"];
+        if let Some(folder) = record["owner"]["connectedFolderId"].as_str() {
+            let name = record["owner"]["connectedFolderName"]
+                .as_str()
+                .unwrap_or("Connected Folder");
+            out.extend(rows(envelope, "files").filter_map(|file| {
+                Some(WorkFile {
+                    connected_folder_id: folder.into(),
+                    connected_folder_name: name.into(),
+                    path: file["path"].as_str()?.into(),
+                })
+            }));
+        }
+        Ok(envelope["summary"].as_str().map(str::to_owned))
+    }
+}
+
+impl Engine {
+    pub fn worker_chat_activity(&self) -> Vec<WorkerChatActivity> {
+        let state = lock(&self.inner.state);
+        let mut activity = lock(&self.inner.graph).worker_chat_activity();
+        for active in state.active.values() {
+            if let Some(folder) = &active.record.connected_folder_id {
+                let chat = &active.record.request.chat_id;
+                let status = activity
+                    .entry((folder.clone(), chat.clone()))
+                    .or_insert_with(|| WorkerChatActivity::new(folder, chat));
+                status.working = true;
+                status.question |= active.record.interaction.is_some();
+            }
+        }
+        activity.into_values().collect()
+    }
+
+    pub fn chat_work(&self, folder: &str, chat: &str) -> io::Result<Option<ChatWork>> {
+        let live = self.running_worker_chat(folder, chat).is_some();
+        lock(&self.inner.graph).chat_work(folder, chat, live)
+    }
+
+    pub fn continue_chat_work(
+        &self,
+        id: Uuid,
+        folder: &str,
+        chat: &str,
+        request: &str,
+    ) -> io::Result<TurnRecord> {
+        let batch = {
+            let graph = lock(&self.inner.graph);
+            let record = graph
+                .chat_request(folder, chat)
+                .filter(|r| r["requestId"] == request)
+                .ok_or_else(missing)?;
+            if outstanding(record) {
+                return Err(invalid(
+                    "This work cannot continue here. Open the Chat for its current state.",
+                ));
+            }
+            graph.delivery(request, true)?.ok_or_else(missing)?
+        };
+        let template = self.get(batch.template)?;
+        if template.connected_folder_id.as_deref() != Some(folder)
+            || template.request.chat_id != chat
+        {
+            return Err(missing());
+        }
+        self.launch_delivery(id, template, &batch)
+    }
+}

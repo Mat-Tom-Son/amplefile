@@ -159,7 +159,7 @@ fn reads_real_electron_latin1_and_utf16_records_without_touching_the_database() 
 }
 
 #[test]
-fn settings_and_file_dialogs_take_literal_colors_from_the_theme() {
+fn settings_dialogs_chat_and_panel_take_literal_colors_from_the_theme() {
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let inline_color = regex::Regex::new(r"\b0x[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b").unwrap();
     let mut violations = Vec::new();
@@ -167,10 +167,27 @@ fn settings_and_file_dialogs_take_literal_colors_from_the_theme() {
         let item = item.unwrap();
         let name = item.file_name();
         let name = name.to_str().unwrap();
-        if !(name.starts_with("settings") && name.ends_with(".rs")
-            || matches!(name, "views.rs" | "dialog.rs" | "file_actions.rs" | "path_sheet.rs"
-                | "transfer_conflict_dialog.rs" | "controls.rs" | "linux_integration.rs"
-                | "window_titlebar.rs" | "harness_setup.rs"))
+        if !((name.starts_with("settings")
+            || name.starts_with("chat_")
+            || name.starts_with("customize"))
+            && name.ends_with(".rs")
+            || matches!(
+                name,
+                "views.rs"
+                    | "dialog.rs"
+                    | "file_actions.rs"
+                    | "path_sheet.rs"
+                    | "transfer_conflict_dialog.rs"
+                    | "controls.rs"
+                    | "linux_integration.rs"
+                    | "window_titlebar.rs"
+                    | "harness_setup.rs"
+                    | "history_comparison.rs"
+                    | "panel_search.rs"
+                    | "sidebar_chats.rs"
+                    | "version_history.rs"
+                    | "folder_panel.rs"
+            ))
         {
             continue;
         }
@@ -181,5 +198,9 @@ fn settings_and_file_dialogs_take_literal_colors_from_the_theme() {
             }
         }
     }
-    assert!(violations.is_empty(), "Use a named appearance color:\n{}", violations.join("\n"));
+    assert!(
+        violations.is_empty(),
+        "Use a named appearance color:\n{}",
+        violations.join("\n")
+    );
 }

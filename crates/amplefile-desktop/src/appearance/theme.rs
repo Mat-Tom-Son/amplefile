@@ -31,6 +31,9 @@ pub enum Color {
     DangerText,
     SuccessText,
     WarningText,
+    DiffAdded,
+    DiffRemoved,
+    DiffGap,
     QuoteBorder,
     ProseRule,
     DocumentPaper,
@@ -46,7 +49,14 @@ pub const LIGHT_DEVICE_ACCENT: u32 = 0x0b6fd6;
 pub const DARK_DEVICE_ACCENT: u32 = 0x1ea0ff;
 pub const QUOTE_BORDER: u32 = 0x487ca7;
 pub const PROSE_RULE: u32 = 0x424247;
-pub const WARNING_TEXT: u32 = 0xe7a43c;
+pub const DARK_WARNING_TEXT: u32 = 0xe7a43c;
+pub const LIGHT_WARNING_TEXT: u32 = 0x875500;
+
+pub const FOLDER_DEFAULT_COLORS: [u32; 12] = [
+    0x60646c, 0xce2c31, 0xcc4e00, 0xab6400, 0x5c7c2e, 0x1a7f37, 0x0e7490, 0x0d74ce, 0x6550b9,
+    0x953ea3, 0xc2298a, 0x815e46,
+];
+
 pub const CONNECTED_FOLDER_ART: (u32, u32, u32) = (0xef6586, 0xffc5d0, 0xf685a0);
 pub const FOLDER_ART: (u32, u32, u32) = (0x368acf, 0xacddff, 0x67b6ef);
 pub const DOCUMENT_PAPER: u32 = 0xf2f3fa;
@@ -78,6 +88,9 @@ pub(super) struct Original {
     pub selected_surface: u32,
     pub selected_outline: u32,
     pub switch_on: u32,
+    pub diff_added: u32,
+    pub diff_removed: u32,
+    pub diff_gap: u32,
     pub danger_text: u32,
     pub success_text: u32,
 }
@@ -99,6 +112,9 @@ pub(super) const DARK: Original = Original {
     selected_surface: 0x3d546b,
     selected_outline: 0x354b69,
     switch_on: 0x3486d8,
+    diff_added: 0x214734,
+    diff_removed: 0x572c35,
+    diff_gap: 0x344359,
     danger_text: 0xffa39f,
     success_text: 0x86ca9e,
 };
@@ -119,6 +135,9 @@ pub(super) const LIGHT: Original = Original {
     selected_surface: 0xc6dcf2,
     selected_outline: 0xa5c3e5,
     switch_on: 0x3486d8,
+    diff_added: 0xe0f3e7,
+    diff_removed: 0xfce4e9,
+    diff_gap: 0xe6edf7,
     danger_text: 0x9c2033,
     success_text: 0x216941,
 };
@@ -135,3 +154,37 @@ pub fn modal_backdrop(light: bool, high_contrast: bool) -> Rgba {
         ..rgb(0)
     }
 }
+
+pub fn tour_backdrop(light: bool) -> Rgba {
+    Rgba {
+        a: if light { 163. / 255. } else { 199. / 255. },
+        ..rgb(0)
+    }
+}
+
+pub const FOLDER_COLOR_PRESETS: [(&str, u32); 24] = [
+    ("Slate", 0x64748b),
+    ("Stone", 0xa8a29e),
+    ("Sand", 0xd6a46b),
+    ("Cocoa", 0xa47551),
+    ("Rose", 0xf43f5e),
+    ("Coral", 0xfb7185),
+    ("Orange", 0xf97316),
+    ("Amber", 0xf59e0b),
+    ("Yellow", 0xeab308),
+    ("Lime", 0x84cc16),
+    ("Sage", 0x84a98c),
+    ("Green", 0x22c55e),
+    ("Forest", 0x15803d),
+    ("Mint", 0x6ee7b7),
+    ("Teal", 0x14b8a6),
+    ("Cyan", 0x06b6d4),
+    ("Sky", 0x38bdf8),
+    ("Blue", 0x3b82f6),
+    ("Indigo", 0x6366f1),
+    ("Violet", 0x8b5cf6),
+    ("Lavender", 0xc4b5fd),
+    ("Plum", 0xa855f7),
+    ("Pink", 0xf472b6),
+    ("Fuchsia", 0xd946ef),
+];

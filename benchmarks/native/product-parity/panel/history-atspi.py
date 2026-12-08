@@ -1,0 +1,96 @@
+"""Drive File History through its public AT-SPI roles and actions."""
+import sys
+import time
+
+import pyatspi as at
+from gi.repository import GLib
+
+
+def descendants(parent):
+    yield parent
+    for child in parent:
+        if child is not None:
+            yield from descendants(child)
+
+
+def find(role, text, *, parent=None, prefix=False, index=0):
+    seen = []
+    for _ in range(30):
+        try:
+            roots = [parent] if parent is not None else [
+                app for app in at.Registry.getDesktop(0) if app is not None
+                and app.name == "amplefile-desktop"
+            ]
+            seen = [(node, node.name, node.getRole()) for root in roots for node in descendants(root)]
+        except GLib.Error:  # An app or node can disappear between AT-SPI calls.
+            time.sleep(0.1)
+            continue
+        matches = [
+            node for node, name, node_role in seen
+            if node_role == role and (name.startswith(text) if prefix else name == text)
+        ]
+        if index < len(matches):
+            return matches[index]
+        time.sleep(0.1)
+    raise AssertionError((text, [(name, node_role) for _, name, node_role in seen]))
+
+
+def click(role, name, **kwargs):
+    assert find(role, name, **kwargs).queryAction().doAction(0), name
+
+
+scenario = sys.argv[1]
+if scenario == "open":
+    click(at.ROLE_LIST_ITEM, "example.txt")
+    click(at.ROLE_PUSH_BUTTON, "Version History")
+elif scenario == "confirm":
+    dialog = find(at.ROLE_DIALOG, 'Restore "example.txt" to the version from ', prefix=True)
+    assert dialog.getState().contains(at.STATE_MODAL)
+    click(at.ROLE_PUSH_BUTTON, "Restore", parent=dialog)
+else:
+    dialog = find(at.ROLE_DIALOG, "Version History")
+    assert dialog.getState().contains(at.STATE_MODAL)
+    if scenario == "versions":
+        find(at.ROLE_PUSH_BUTTON, "Compare version from ", parent=dialog, prefix=True, index=1)
+        find(at.ROLE_PUSH_BUTTON, "Restore version from ", parent=dialog, prefix=True, index=1)
+        assert not any(node.name == "Compare Versions" for node in descendants(dialog))
+    elif scenario == "compare":
+        click(at.ROLE_PUSH_BUTTON, "Compare version from ", parent=dialog, prefix=True)
+    elif scenario == "current":
+        find(at.ROLE_LABEL, "Removed: Second revision", parent=dialog)
+        find(at.ROLE_LABEL, "Added: Current revision", parent=dialog)
+        assert find(at.ROLE_RADIO_BUTTON, "Current File", parent=dialog).getState().contains(at.STATE_CHECKED)
+    elif scenario == "saved":
+        radio = [node for node in descendants(dialog) if node.getRole() == at.ROLE_RADIO_BUTTON]
+        assert len(radio) == 2
+        assert radio[1].queryAction().doAction(0)
+        find(at.ROLE_LABEL, "Added: First revision", parent=dialog)
+    elif scenario == "technical":
+        # Inspect the Current File target so the observation timestamp is present.
+        technical = next(node for node in descendants(dialog) if node.name == "Technical Details")
+        assert technical.queryAction().doAction(0)
+        find(at.ROLE_LABEL, "example.txt", parent=dialog)
+        find(at.ROLE_LABEL, "Saved ", parent=dialog, prefix=True)
+        read = find(at.ROLE_LABEL, "Read ", parent=dialog, prefix=True)
+        assert read.name.endswith("; the file can change afterward.")
+        limits = find(at.ROLE_LABEL, "Text reads:", parent=dialog, prefix=True)
+        assert "200,000 lines" in limits.name
+        raw = next(node for node in descendants(dialog) if node.name == "Saved Text")
+        assert raw.queryAction().doAction(0)
+        find(at.ROLE_LABEL, "Keep line 1", parent=dialog)
+        assert not any(node.name == "Second revision" for node in descendants(dialog))
+        for line in (16, 31):
+            click(at.ROLE_PUSH_BUTTON, "Next Lines in Saved Text", parent=dialog)
+            find(at.ROLE_LABEL, f"Keep line {line}", parent=dialog)
+        find(at.ROLE_LABEL, "Second revision", parent=dialog)
+    elif scenario == "restore":
+        click(at.ROLE_PUSH_BUTTON, "Restore version from ", parent=dialog, prefix=True)
+    elif scenario == "undo":
+        click(at.ROLE_PUSH_BUTTON, "Undo", parent=dialog)
+    elif scenario == "undone":
+        find(at.ROLE_LABEL, "Undo complete", parent=dialog, prefix=True)
+        assert not any(node.name == "Undo" for node in descendants(dialog))
+        click(at.ROLE_PUSH_BUTTON, "Close Version History", parent=dialog)
+    else:
+        raise ValueError(scenario)
+print(scenario)

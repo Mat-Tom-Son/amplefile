@@ -168,9 +168,6 @@ impl Store {
     }
 
     pub fn deliver(&self, record: &TurnRecord, settled: bool) -> io::Result<()> {
-        if record.compaction {
-            return Ok(());
-        }
         use amplefile_core::{ChatMessage, append_chat_message_pinned};
         let pin = record.connected_folder_id.as_deref();
         if !record.is_agent && pin.is_none() {
@@ -181,6 +178,23 @@ impl Store {
             return Err(io::Error::other(
                 "The Connected Folder has moved or disconnected.",
             ));
+        }
+        if record.compaction {
+            if !settled || record.status != TurnStatus::Succeeded {
+                return Ok(());
+            }
+            let mut note = ChatMessage::turn(
+                record.assistant_message_id(),
+                "system",
+                "Earlier messages were summarized. Your Chat history is still available.".into(),
+                record.ended_at_ms.unwrap_or(record.started_at_ms),
+            );
+            note.kind = Some("context_compaction".into());
+            return if let Some(pin) = pin {
+                append_chat_message_pinned(&request.cwd, pin, &request.chat_id, &note)
+            } else {
+                amplefile_core::append_agent_chat_message(&self.base, &request.chat_id, &note)
+            };
         }
         let append = |id: String, role: &str, content: &str, timestamp_ms| {
             let mut message = ChatMessage::turn(id, role, content.to_owned(), timestamp_ms);
@@ -198,10 +212,19 @@ impl Store {
             if role == "assistant" && !record.tools.is_empty() {
                 let trail=record.tools.iter().enumerate().map(|(index,tool)| {
                     let mut row=serde_json::json!({"kind":"tool","text":tool.name,"toolName":tool.name,"phase":match tool.status.as_str(){"succeeded"=>"complete","failed"=>"error",other=>other},"order":index});
+                    if let Some(detail) = &tool.detail {
+                        row["detail"] = detail.clone().into();
+                    }
                     if let Some(image)=&tool.image {row["image"]=serde_json::json!(image);}
                     row
                 }).collect::<Vec<_>>();
                 message.details.insert("workTrail".into(), trail.into());
+            }
+            if role == "user" && !record.addressed_connected_folder_ids.is_empty() {
+                message.details.insert(
+                    "addressedConnectedFolderIds".into(),
+                    serde_json::to_value(&record.addressed_connected_folder_ids)?,
+                );
             }
             if role == "user" && !record.attachments.is_empty() {
                 message.details.insert(
@@ -231,7 +254,7 @@ impl Store {
             &request.prompt,
             record.started_at_ms,
         )?;
-        if settled && (!record.reply.is_empty() || record.tools.iter().any(|t| t.image.is_some())) {
+        if settled && (!record.reply.is_empty() || !record.tools.is_empty()) {
             append(
                 record.assistant_message_id(),
                 "assistant",
@@ -278,9 +301,16 @@ impl Store {
         // The terminal receipt must survive an exit between the two portable appends.
         self.save(record)?;
         if let Err(error) = self.deliver(record, true) {
-            if matches!(error.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
-                | io::ErrorKind::ReadOnlyFilesystem | io::ErrorKind::Interrupted
-                | io::ErrorKind::WouldBlock | io::ErrorKind::ResourceBusy | io::ErrorKind::TimedOut) {
+            if matches!(
+                error.kind(),
+                io::ErrorKind::StorageFull
+                    | io::ErrorKind::QuotaExceeded
+                    | io::ErrorKind::ReadOnlyFilesystem
+                    | io::ErrorKind::Interrupted
+                    | io::ErrorKind::WouldBlock
+                    | io::ErrorKind::ResourceBusy
+                    | io::ErrorKind::TimedOut
+            ) {
                 return Err(error);
             }
             if record.status == TurnStatus::Succeeded {

@@ -2,6 +2,10 @@
 
 The reference is the installed Fedora RPM `amplefile-desktop-0.4.1-1.x86_64` and the release source tag `linux-0.4.1` (`a11465b3`). The starting GPUI executable is [the d9fc6814aae5 comparison bundle](../comparison/linux-native-d9fc6814aae5/README.md), desktop SHA-256 `bc4a8a585818693ed28203b7137be13f3c7e732b50225307466a668f4345c91d`. Each product had a private Xvfb display, Openbox, D-Bus, home, application state and copy of the same ordinary folder. The folder contained one 35-byte `minutes.txt` and a portable Chat titled **Cedar delivery**. The release used its real external Pi with a private scripted HTTP model. The native window used the repository’s Claude protocol fixture for Worker navigation and the same external Pi 1.8.0 for its model picker. The built-in browser is outside the rebuild. File-row rendering and performance have [separate measurements](../window/README.md).
 
+## Worker Chat parity lane
+
+The [Worker Chat driver and evidence](worker-chat/README.md) cover the current native composer and lifecycle against the installed reference in a 1280 × 800 Xvfb window. The inventory below records the earlier comparison build.
+
 ## Verified fixes in the working tree
 
 | Area | Native result |

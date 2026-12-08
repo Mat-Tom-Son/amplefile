@@ -23,7 +23,21 @@ fn start(
     home: &Path,
     data: &Path,
 ) -> io::Result<(Session, HostClient, HostClient)> {
-    let child = Command::new(env!("CARGO_BIN_EXE_amplefile-engine"))
+    spawn_engine(
+        Command::new(env!("CARGO_BIN_EXE_amplefile-engine")),
+        profile,
+        home,
+        data,
+    )
+}
+
+fn spawn_engine(
+    mut command: Command,
+    profile: &Path,
+    home: &Path,
+    data: &Path,
+) -> io::Result<(Session, HostClient, HostClient)> {
+    let child = command
         .arg("--state-root")
         .arg(profile)
         .env("HOME", home)
@@ -384,6 +398,106 @@ fn system_trash_connected_put_back_records_the_first_recreated_parent_and_empty_
 }
 
 #[test]
+fn desktop_import_refuses_unsupported_presets_without_changing_appearance() -> io::Result<()> {
+    use amplefile_host::AppearanceAct;
+    use rustix::fs::{CWD, Mode, mkfifoat};
+    use serde_json::json;
+
+    let dir = tempfile::tempdir()?;
+    let profile = dir.path().join("profile");
+    let folder = dir.path().join("Files");
+    fs::create_dir_all(&folder)?;
+    let (_session, desktop, _) = start(&profile, dir.path(), &dir.path().join("data"))?;
+    let record = desktop.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
+    let id = record["id"].as_str().unwrap();
+    let import = |path: &Path| {
+        desktop.act(
+            Uuid::new_v4(),
+            id,
+            FolderAct::Appearance(AppearanceAct::Import(path.to_owned())),
+            Surface::MainWindow,
+        )
+    };
+    let base = json!({
+        "kind": "amplefile.connected-folder-appearance",
+        "version": 1,
+        "name": "Release Appearance",
+        "customization": { "iconName": "archive-restore" },
+    });
+    let proposal = dir.path().join("appearance-without-an-extension");
+    fs::write(&proposal, serde_json::to_vec(&base)?)?;
+    import(&proposal)?;
+    let before = amplefile_core::read_appearance(&profile, id)?;
+    assert_eq!(before["iconName"], "archive-restore");
+
+    let symlink = dir.path().join("link");
+    std::os::unix::fs::symlink(&proposal, &symlink)?;
+    let fifo = dir.path().join("fifo");
+    mkfifoat(CWD, &fifo, Mode::RUSR | Mode::WUSR)?;
+    let big = dir.path().join("too-large");
+    fs::File::create(&big)?.set_len(850_001)?;
+
+    let mut refusals = vec![
+        ("oversized", big, "Appearance proposal is too large."),
+        ("symlink", symlink, "Choose a regular file."),
+        ("FIFO", fifo, "Choose a regular file."),
+    ];
+    for (label, field, replacement, message) in [
+        (
+            "wrong kind",
+            "kind",
+            json!("other"),
+            "This appearance proposal uses an unsupported format.",
+        ),
+        (
+            "wrong version",
+            "version",
+            json!(2),
+            "This appearance proposal uses an unsupported format.",
+        ),
+        (
+            "missing name",
+            "name",
+            Value::Null,
+            "An appearance proposal name is required.",
+        ),
+        (
+            "unknown icon",
+            "customization",
+            json!({"iconName": "invented-symbol"}),
+            "The proposal does not contain a supported appearance.",
+        ),
+    ] {
+        let file = dir.path().join(label);
+        let mut data = base.clone();
+        if replacement.is_null() {
+            data.as_object_mut().unwrap().remove(field);
+        } else {
+            data[field] = replacement;
+        }
+        fs::write(&file, serde_json::to_vec(&data)?)?;
+        refusals.push((label, file, message));
+    }
+    for (label, file, expected) in refusals {
+        let error = import(&file).expect_err(label);
+        assert!(error.to_string().contains(expected), "{label}: {error}");
+        assert_eq!(
+            amplefile_core::read_appearance(&profile, id)?,
+            before,
+            "{label}"
+        );
+    }
+    let mut mixed = base;
+    mixed["customization"] = json!({"iconName":"invented-symbol","color":"#388ea5"});
+    fs::write(&proposal, serde_json::to_vec(&mixed)?)?;
+    import(&proposal)?;
+    let applied = amplefile_core::read_appearance(&profile, id)?;
+    assert!(applied["iconName"].is_null());
+    assert_eq!(applied["primary"]["referenceHex"], "#388ea5");
+    Ok(())
+}
+
+#[test]
 fn appearance_and_setup_share_the_native_session_and_keep_undo() -> io::Result<()> {
     use amplefile_host::{AppearanceAct, ManagementAct};
     let dir = tempfile::tempdir()?;
@@ -420,12 +534,35 @@ fn appearance_and_setup_share_the_native_session_and_keep_undo() -> io::Result<(
     fs::write(&proposal,br#"{"kind":"amplefile.connected-folder-appearance","version":1,"name":"Wrong target","target":{"connectedFolderId":"different"},"customization":{"iconName":"star"}}"#)?;
     assert!(
         edit(AppearanceAct::Apply {
-            proposal: Some(proposal),
+            proposal: Some(proposal.clone()),
             color: None,
             icon: None,
             banner_image: None
         })
         .is_err()
+    );
+    assert_eq!(amplefile_core::read_appearance(&profile, id)?, appearance);
+    let import = |path| {
+        window.act(
+            Uuid::new_v4(),
+            id,
+            FolderAct::Appearance(AppearanceAct::Import(path)),
+            Surface::MainWindow,
+        )
+    };
+    assert!(import(proposal.clone())?["applied"] == true);
+    assert_eq!(
+        amplefile_core::read_appearance(&profile, id)?["iconName"],
+        "star"
+    );
+    assert!(edit(AppearanceAct::Undo)?["restored"] == true);
+    assert_eq!(amplefile_core::read_appearance(&profile, id)?, appearance);
+    fs::write(&proposal, br#"{"kind":"amplefile.connected-folder-appearance","version":1,"name":"Empty","customization":{"css":"invalid"}}"#)?;
+    let error = import(proposal.clone()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("The appearance proposal is empty.")
     );
     assert_eq!(amplefile_core::read_appearance(&profile, id)?, appearance);
     assert_eq!(
@@ -1106,5 +1243,149 @@ fn window_undo_redo_preserves_exact_plain_and_connected_items() -> io::Result<()
     assert!(f["id"].is_string());
     win.shutdown()?;
     assert!(child.child.wait()?.success());
+    Ok(())
+}
+
+#[test]
+fn file_version_restore_and_undo_wait_for_work_and_consume_tokens() -> io::Result<()> {
+    use amplefile_engine::{Harness, TurnRequest, TurnStatus};
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = tempfile::tempdir()?;
+    let home = scratch.path().join("home");
+    let state = scratch.path().join("state");
+    let data = home.join("data");
+    let folder = home.join("Notes");
+    let bin = home.join("bin");
+    fs::create_dir_all(&folder)?;
+    fs::create_dir_all(&bin)?;
+    let harness = bin.join("claude");
+    // A local protocol peer holds the accepted turn until the Engine sends Stop.
+    fs::write(
+        &harness,
+        r#"#!/bin/sh
+case "${1:-}" in
+    auth) printf '{"loggedIn":true}\n'; exit ;;
+    --version) printf 'test\n'; exit ;;
+esac
+while IFS= read -r line; do
+    case "$line" in
+        *'"request_id":"amplefile-permission-bypassPermissions"'*)
+            printf '{"type":"control_response","response":{"request_id":"amplefile-permission-bypassPermissions","subtype":"success"}}\n' ;;
+        *'"type":"user"'*) : > "$HOME/worker-ready" ;;
+        *'amplefile-stop'*) exit ;;
+    esac
+done
+"#,
+    )?;
+    fs::set_permissions(&harness, fs::Permissions::from_mode(0o700))?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_amplefile-engine"));
+    command.env("CLAUDE_CONFIG_DIR", home.join(".claude")).env(
+        "PATH",
+        std::env::join_paths([bin.as_path(), Path::new("/usr/bin")]).unwrap(),
+    );
+    let (_engine, window, _) = spawn_engine(command, &state, &home, &data)?;
+    let registration = window.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
+    let folder_id = registration["id"].as_str().unwrap();
+    let path = Path::new("example.txt");
+    let file = folder.join(path);
+    fs::write(&file, "Saved text\n")?;
+    act(
+        &window,
+        folder_id,
+        FolderAct::History(HistoryAct::Save(Some("Saved version".into()))),
+    )?;
+    let versions = act(
+        &window,
+        folder_id,
+        FolderAct::History(HistoryAct::Versions {
+            path: path.to_owned(),
+            page: Page::default(),
+        }),
+    )?;
+    let saved = versions["versions"][0]["hashSha256"].as_str().unwrap();
+    fs::write(&file, "Current text\n")?;
+    let restore = || {
+        window.window_action(WindowAction::RestoreHistory {
+            folder: folder_id.to_owned(),
+            version: saved.to_owned(),
+            path: Some(path.to_owned()),
+        })
+    };
+    let reverse = |token| window.window_action(WindowAction::ReverseFileChange { token });
+    let token = |response: &Value| {
+        Uuid::parse_str(response["fileUndo"]["token"].as_str().unwrap()).unwrap()
+    };
+    let assert_busy = |error: io::Error| {
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(
+            error.to_string(),
+            "This Connected Folder has unfinished work."
+        );
+    };
+    let start_worker = || -> io::Result<Uuid> {
+        let marker = home.join("worker-ready");
+        if marker.exists() {
+            fs::remove_file(&marker)?;
+        }
+        let id = Uuid::new_v4();
+        window.start_worker(
+            TurnRequest {
+                id,
+                chat_id: id.to_string(),
+                cwd: folder.clone(),
+                harness: Harness::ClaudeCode,
+                prompt: "Hold this turn for the restore test".into(),
+                model: Some("sonnet".into()),
+            },
+            folder_id,
+        )?;
+        wait_for_worker_state(|| {
+            let status = window.get(id)?;
+            assert_eq!(status.status, TurnStatus::Running, "{:?}", status.error);
+            Ok(marker.exists())
+        })?;
+        Ok(id)
+    };
+    let stop_worker = |id| -> io::Result<()> {
+        window.stop(id)?;
+        wait_for_worker_state(|| Ok(window.get(id)?.status == TurnStatus::Stopped))
+    };
+
+    let worker = start_worker()?;
+    assert_busy(restore().unwrap_err());
+    assert_eq!(fs::read_to_string(&file)?, "Current text\n");
+    stop_worker(worker)?;
+
+    let original = token(&restore()?);
+    assert_eq!(fs::read_to_string(&file)?, "Saved text\n");
+    let worker = start_worker()?;
+    let retry = reverse(original)?;
+    assert_eq!(retry["completed"], 0);
+    assert_eq!(retry["retry"], true);
+    assert_eq!(retry["error"], "This Connected Folder has unfinished work.");
+    let replacement = token(&retry);
+    assert_ne!(original, replacement);
+    assert!(reverse(original).is_err());
+    assert_eq!(fs::read_to_string(&file)?, "Saved text\n");
+    stop_worker(worker)?;
+
+    assert_eq!(reverse(replacement)?["completed"], 1);
+    assert!(reverse(replacement).is_err());
+    assert_eq!(fs::read_to_string(&file)?, "Current text\n");
+    Ok(())
+}
+
+fn wait_for_worker_state(mut ready: impl FnMut() -> io::Result<bool>) -> io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ready()? {
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Test Worker did not change state",
+            ));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
     Ok(())
 }

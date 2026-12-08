@@ -289,13 +289,14 @@ pub(crate) fn context(e: &Engine, r: &TurnRecord) -> io::Result<(String, Vec<Pic
     ))
 }
 impl Engine {
-    pub fn start_worker_attached(
+    pub fn start_worker_message(
         &self,
         request: TurnRequest,
         folder_id: &str,
         surface: &str,
         parent: Option<Uuid>,
         paths: &[String],
+        addressed_connected_folder_ids: &[String],
     ) -> io::Result<TurnRecord> {
         self.start_with_attachments(
             request,
@@ -307,6 +308,7 @@ impl Engine {
                 picture: false,
             },
             paths,
+            addressed_connected_folder_ids,
         )
     }
     pub fn start_agent_attached(
@@ -326,6 +328,7 @@ impl Engine {
                 picture: false,
             },
             paths,
+            &[],
         )
     }
 }

@@ -825,7 +825,15 @@
       },
       "closeWhen": "Typing @ in a Worker Chat composer opens a Workers list; arrows move, Enter/Tab inserts @Name, Escape closes",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "Workers picker and keyboard selection"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -849,7 +857,15 @@
       },
       "closeWhen": "Sending '@Other do X' records the addressed Connected Folder id on the turn and routes to that Worker",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "portable addressed IDs and harness handoff context"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -874,7 +890,15 @@
       },
       "closeWhen": "While a turn runs, Return delivers the draft into that turn and the transcript marks it",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "live harness steering and saved delivery marker"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -898,7 +922,15 @@
       },
       "closeWhen": "Ctrl+Enter during a turn shows a Queued bubble that sends when the turn ends and can be edited back into the composer",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "queued send and held draft after Stop"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -924,7 +956,15 @@
       },
       "closeWhen": "Shift+Enter in a Worker Chat inserts a line break and the box grows to several lines",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "multiline Worker message"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -950,7 +990,15 @@
       },
       "closeWhen": "A Chat whose request waits on a child or question shows Stop, and Stop ends the request",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "Stop while a durable question is waiting"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -975,7 +1023,15 @@
       },
       "closeWhen": "Opening an archived or snoozed Chat shows the banner with Restore/Resume Now, and the message box is hidden until resumed",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "archive and snooze banners with Restore and Resume Now"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -999,7 +1055,15 @@
       },
       "closeWhen": "An archived Chat is still listed and can be opened from the window",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "archived and snoozed sidebar rows"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -1050,7 +1114,15 @@
       },
       "closeWhen": "A Chat running in another tab or folder shows 'Working ·' in the sidebar",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "Working in the sidebar after switching folders"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -1073,7 +1145,15 @@
       },
       "closeWhen": "A failed turn shows a typed heading and the matching action button",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "typed failed reply and matching recovery action"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -1119,8 +1199,12 @@
       },
       "closeWhen": "A file's context menu has Version History, and it opens a list of that file's versions with Compare and Restore…",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-088",
@@ -1141,8 +1225,12 @@
       },
       "closeWhen": "Choosing a version shows the line changes against the current file, or against another chosen version",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-109",
@@ -1166,8 +1254,12 @@
       },
       "closeWhen": "Customize lets you search for and choose an icon, which then appears on the folder",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-114",
@@ -1191,8 +1283,12 @@
       },
       "closeWhen": "Editing Name in Customize renames the Connected Folder everywhere",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-SET-007",
@@ -3820,7 +3916,15 @@
       },
       "closeWhen": "The Chats heading folds, shows an attention count, and stays folded after relaunch.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "persisted Chats disclosure with attention count"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-WIN",
       "originalSeverity": "P3"
     },
@@ -4956,7 +5060,15 @@
       },
       "closeWhen": "Each @ option for a folder that has a Role shows its purpose as a second line, and it updates when the Role changes",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "Role purpose refresh"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -4977,7 +5089,15 @@
       },
       "closeWhen": "Up Arrow in an empty message box returns the queued text to the composer",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "queued edit with Up Arrow"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -5000,7 +5120,15 @@
       },
       "closeWhen": "Stopping a turn with a queued follow-up puts its text back in the message box",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "Stop returns the queued draft"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -5023,7 +5151,15 @@
       },
       "closeWhen": "Sending '/compact' (with optional instructions) runs Compact Chat and sends no turn",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "slash compaction with optional instructions"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -5048,7 +5184,15 @@
       },
       "closeWhen": "After quit and relaunch, a Chat's unsent draft is still in its composer",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "draft recovery after Quit"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -5192,7 +5336,15 @@
       },
       "closeWhen": "After a compaction, a quiet note appears in the transcript",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "saved compaction notice"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -5238,7 +5390,15 @@
       },
       "closeWhen": "A finished reply keeps its folded step line, which can be expanded",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "portable work trail after settlement"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -5261,8 +5421,8 @@
       },
       "closeWhen": "Steps read 'Read ideas.md' and fold to 'Read a file, ran commands' after the reply starts",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "slice": "FE-PANEL",
+      "status": "open"
     },
     {
       "id": "FE-PANEL-062",
@@ -5354,7 +5514,15 @@
       },
       "closeWhen": "A message sent with files shows file chips above its bubble, and clicking one opens it",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "sent attachment chip"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -5470,8 +5638,12 @@
       },
       "closeWhen": "Comparing a binary or oversized file shows the reason; Technical Details lists hashes and limits",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-096",
@@ -5493,8 +5665,12 @@
       },
       "closeWhen": "Info for an unconnected folder shows the explanation and the button",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-097",
@@ -5517,8 +5693,12 @@
       },
       "closeWhen": "With no AI connected, an unconnected folder's panel offers Set Up AI…",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-106",
@@ -5637,8 +5817,12 @@
       },
       "closeWhen": "Customize lets you pick any hex color for the folder",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-112",
@@ -5661,8 +5845,12 @@
       },
       "closeWhen": "The preset list and values match the reference, and the selected one is marked",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-113",
@@ -5684,8 +5872,12 @@
       },
       "closeWhen": "Export writes a proposal file that Import accepts",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-119",
@@ -5732,8 +5924,12 @@
       },
       "closeWhen": "Edit Instructions, close Customize: the edit is saved, or the window stays open",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-121",
@@ -5781,8 +5977,12 @@
       },
       "closeWhen": "A damaged role.json shows an error with Try Again, and Save can't replace it blindly",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-132",
@@ -5805,8 +6005,12 @@
       },
       "closeWhen": "The tour includes the Browser step, or its absence is recorded alongside the Browser pane's absence",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-SET-001",
@@ -6995,8 +7199,12 @@
       },
       "closeWhen": "The panel exposes a tab list with Info and History tabs, one selected, reachable with the keyboard.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-SET-142",
@@ -7237,8 +7445,12 @@
       },
       "closeWhen": "Pressing Escape in Customize (outside an editing field) closes it and focus returns to the file window.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-SET-159",
@@ -12710,7 +12922,15 @@
       },
       "closeWhen": "A fresh profile shows no Chats heading until a Chat exists.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "empty sidebar without a Chats heading"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-WIN"
     },
     {
@@ -13494,8 +13714,12 @@
       },
       "closeWhen": "File → Get Info opens Info with focus anywhere in the window.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-WIN-080",
@@ -14700,7 +14924,15 @@
       },
       "closeWhen": "The wording matches",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": {
+        "merge": "",
+        "note": "Working… placeholder"
+      },
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -14982,8 +15214,12 @@
       },
       "closeWhen": "Version History restore confirms first and offers Undo",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-091",
@@ -15031,8 +15267,12 @@
       },
       "closeWhen": "Decide the bound on purpose; a folder with more than 50 checkpoints shows at most 50, or the difference is recorded as intended",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-093",
@@ -15054,8 +15294,12 @@
       },
       "closeWhen": "A checkpoint from three days ago reads '<Weekday> at <time>'",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-094",
@@ -15125,8 +15369,12 @@
       },
       "closeWhen": "No Connect button at a filesystem root",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-099",
@@ -15243,8 +15491,12 @@
       },
       "closeWhen": "A file in Documents/Sub shows 'Documents › Sub'",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-104",
@@ -15381,8 +15633,12 @@
       },
       "closeWhen": "Customize shows the live folder preview",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-123",
@@ -15524,8 +15780,12 @@
       },
       "closeWhen": "Changing a color in Customize updates the visible main window immediately",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-PANEL-129",
@@ -17585,8 +17845,12 @@
       },
       "closeWhen": "The panel control is a toggle whose pressed state matches the panel, with a Title Case name.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-SET-136",
@@ -17792,8 +18056,12 @@
       },
       "closeWhen": "The current color's node reports pressed/selected and the presets sit in a named group.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "f331f470",
+        "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+      }
     },
     {
       "id": "FE-SET-157",

@@ -102,6 +102,10 @@ for f in findings:
 cfile = root / "closed.json"
 closed = json.loads(cfile.read_text()) if cfile.exists() else {}
 for f in findings:
+    # A lane may have closed a finding in its slice file; record it like closed.json does.
+    if f["status"] in ("closed", "blocked") and not isinstance(f.get("resolution"), dict):
+        f["resolution"] = {"merge": "", "note": str(f.get("resolution", ""))}
+for f in findings:
     c = closed.get(f["id"])
     if c and f["status"] == "open":
         f["status"] = c.get("status", "closed")

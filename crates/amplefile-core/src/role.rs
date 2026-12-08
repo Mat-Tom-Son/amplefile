@@ -113,8 +113,11 @@ fn stored(dir: &OwnedFd) -> io::Result<(bool, Option<Role>)> {
     ))
 }
 pub fn read_role(root: &Path) -> Option<Role> {
-    let dir = child_dir(&root_dir_no_link(root).ok()?, ".amplefile").ok()?;
-    stored(&dir).ok()?.1
+    read_role_checked(root).ok().flatten()
+}
+pub fn read_role_checked(root: &Path) -> io::Result<Option<Role>> {
+    let dir = child_dir(&root_dir_no_link(root)?, ".amplefile")?;
+    Ok(stored(&dir)?.1)
 }
 pub fn change_role(folder: &ConnectedFolder, edit: Option<RoleFields>) -> io::Result<Value> {
     let dir = child_dir(&root_dir_no_link(&folder.root)?, ".amplefile")?;

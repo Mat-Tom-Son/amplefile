@@ -1,0 +1,235 @@
+use super::*;
+use crate::{models, views::caption};
+use amplefile_engine::{HarnessModels, ModelChoice};
+use gpui_component::{Disableable as _, h_flex, v_flex};
+
+pub(super) struct Models {
+    filter: Entity<InputState>,
+    catalog: Vec<HarnessModels>,
+    choice: Option<ModelChoice>,
+    overridden: bool,
+    open: bool,
+    loading: bool,
+    pub saving: bool,
+    error: Option<String>,
+}
+
+impl Models {
+    pub fn new(w: &mut Window, cx: &mut Context<Customize>) -> Self {
+        let filter = cx.new(|cx| InputState::new(w, cx).placeholder("Search models"));
+        cx.observe(&filter, |_, _, cx| cx.notify()).detach();
+        Self {
+            filter,
+            catalog: vec![],
+            choice: None,
+            overridden: false,
+            open: false,
+            loading: false,
+            saving: false,
+            error: None,
+        }
+    }
+}
+
+impl Customize {
+    pub(super) fn read_models(&mut self, cx: &mut Context<Self>) {
+        self.models.loading = true;
+        self.models.error = None;
+        let state = self.state.clone();
+        let id = self.folder.id.clone();
+        let work = cx.background_executor().spawn(async move {
+            let host = HostClient::connect(&state)?;
+            let models = host.model_catalog(false)?;
+            let preferences = host.model_preferences()?;
+            let choice = preferences.resolve(Some(&id), None, &models).ok();
+            Ok::<_, std::io::Error>((models, choice, preferences.overrides(&id, None)))
+        });
+        cx.spawn(async move |view, cx| {
+            let result = work.await;
+            let _ = view.update(cx, |view, cx| {
+                view.models.loading = false;
+                match result {
+                    Ok((models, choice, overridden)) => {
+                        view.models.catalog = models;
+                        view.models.choice = choice;
+                        view.models.overridden = overridden;
+                    }
+                    Err(error) => view.models.error = Some(error.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn choose_worker_model(&mut self, choice: Option<ModelChoice>, cx: &mut Context<Self>) {
+        if self.models.loading || self.models.saving {
+            return;
+        }
+        self.models.saving = true;
+        self.models.open = false;
+        let state = self.state.clone();
+        let id = self.folder.id.clone();
+        let work = cx.background_executor().spawn(async move {
+            HostClient::connect(&state)?.choose_model(Some(&id), None, choice)
+        });
+        cx.spawn(async move |view, cx| {
+            let result = work.await;
+            let _ = view.update(cx, |view, cx| {
+                view.models.saving = false;
+                match result {
+                    Ok(()) => {
+                        models::changed(cx);
+                        view.read_models(cx);
+                    }
+                    Err(error) => view.models.error = Some(error.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn save_instructions(&mut self, w: &Window, cx: &mut Context<Self>) {
+        if !self.loaded || self.instructions_save == FieldSave::Saving {
+            return;
+        }
+        let text = self.inputs[4].read(cx).value().to_string();
+        if text == self.instructions {
+            return;
+        }
+        self.instructions_save = FieldSave::Saving;
+        self.instructions_error = None;
+        let state = self.state.clone();
+        let id = self.folder.id.clone();
+        let work = cx.background_executor().spawn(async move {
+            let act = FolderAct::WorkerInstructions {
+                text: text.clone(),
+                append: false,
+            };
+            HostClient::connect(&state)?.act(Uuid::new_v4(), &id, act, Surface::MainWindow)?;
+            Ok::<_, std::io::Error>(text)
+        });
+        cx.spawn_in(w, async move |view, cx| {
+            let result = work.await;
+            let _ = view.update_in(cx, |view, w, cx| {
+                match result {
+                    Ok(text) => {
+                        view.instructions = text;
+                        view.instructions_save = FieldSave::Saved;
+                    }
+                    Err(error) => {
+                        view.instructions_save = FieldSave::Pristine;
+                        view.instructions_error = Some(error.to_string());
+                    }
+                }
+                view.close_if_saved(w);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn worker_section(&self, cx: &Context<Self>) -> gpui::Div {
+        let picker = &self.models;
+        let label = if picker.loading {
+            "Loading Models…".into()
+        } else if picker.saving {
+            "Saving…".into()
+        } else {
+            picker.choice.as_ref().map_or_else(
+                || "Choose Model".into(),
+                |choice| models::display_name(&picker.catalog, choice),
+            )
+        };
+        let mut section = v_flex()
+            .gap(px(8.))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child("Worker"))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .gap(px(5.))
+                    .child(
+                        v_flex()
+                            .child("Model")
+                            .child(caption("Applies to the Worker’s next message")),
+                    )
+                    .child(
+                        Button::new("worker-model")
+                            .label(label)
+                            .compact()
+                            .disabled(picker.loading || picker.saving)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.models.open = !view.models.open;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .children(picker.error.as_ref().map(|error| {
+                v_flex().child(caption(error.clone())).child(
+                    Button::new("retry-worker-models")
+                        .label("Try Again")
+                        .on_click(cx.listener(|view, _, _, cx| view.read_models(cx))),
+                )
+            }));
+        if picker.open {
+            section = section
+                .child(Input::new(&picker.filter))
+                .child(models::options(
+                    &picker.catalog,
+                    picker.choice.as_ref(),
+                    &picker.filter.read(cx).value().to_lowercase(),
+                    |view, choice, cx| view.choose_worker_model(Some(choice), cx),
+                    cx,
+                ))
+                .when(picker.overridden, |section| {
+                    section.child(
+                        Button::new("use-worker-default")
+                            .label("Use Default")
+                            .compact()
+                            .on_click(
+                                cx.listener(|view, _, _, cx| view.choose_worker_model(None, cx)),
+                            ),
+                    )
+                });
+        }
+        section
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Instructions"),
+            )
+            .child(
+                div()
+                    .id("worker-instructions-field")
+                    .capture_action(cx.listener(
+                        |view, enter: &gpui_component::input::Enter, w, cx| {
+                            if enter.secondary {
+                                cx.stop_propagation();
+                                view.save_instructions(w, cx);
+                            }
+                        },
+                    ))
+                    .child(
+                        Input::new(&self.inputs[4])
+                            .disabled(self.instructions_save == FieldSave::Saving)
+                            .w_full(),
+                    ),
+            )
+            .children(match self.instructions_save {
+                FieldSave::Saving => Some(caption("Saving…")),
+                FieldSave::Saved => Some(caption("Saved")),
+                FieldSave::Pristine => None,
+            })
+            .children(self.instructions_error.as_ref().map(|error| {
+                v_flex().child(caption(error.clone())).child(
+                    Button::new("retry-instructions")
+                        .compact()
+                        .label("Try Again")
+                        .on_click(cx.listener(|view, _, w, cx| view.save_instructions(w, cx))),
+                )
+            }))
+    }
+}

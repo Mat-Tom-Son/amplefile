@@ -29,6 +29,27 @@ pub enum Command {
         reader: Uuid,
         leave: bool,
     },
+    WorkerChatActivity,
+    ChatWork {
+        folder: String,
+        chat: String,
+    },
+    ContinueChatWork {
+        id: Uuid,
+        folder: String,
+        chat: String,
+        request: String,
+    },
+    ReadChatQueue {
+        folder: String,
+        chat: String,
+    },
+    EditChatQueue {
+        folder: String,
+        chat: String,
+        expected: crate::QueueVersion,
+        draft: Option<(Uuid, crate::QueuedMessage)>,
+    },
     PersonQuestions {
         folder: Option<String>,
         chat: String,
@@ -40,7 +61,11 @@ pub enum Command {
         arguments: serde_json::Value,
     },
     ContinuationSettings,
-    AutomationSettings {selected: Option<String>, folder: Option<String>, proposals: bool},
+    AutomationSettings {
+        selected: Option<String>,
+        folder: Option<String>,
+        proposals: bool,
+    },
     ImageSettings,
     SetImageModel {
         model: Option<amplefile_engine::ImageModelChoice>,
@@ -116,7 +141,9 @@ pub enum Command {
         request: TurnRequest,
         surface: Surface,
     },
-    ChildChats { folders: Vec<String> },
+    ChildChats {
+        folders: Vec<String>,
+    },
     ListAgent,
     AnswerInteraction {
         turn: Uuid,
@@ -146,6 +173,8 @@ pub enum Command {
         id: Uuid,
         scope: Option<String>,
         chat: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instructions: Option<String>,
     },
     SetModelReasoning {
         id: Uuid,
@@ -171,6 +200,8 @@ pub enum Command {
     Start {
         #[serde(default)]
         attachments: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        addressed_connected_folder_ids: Vec<String>,
         expected: Option<String>,
         request: TurnRequest,
         surface: Surface,

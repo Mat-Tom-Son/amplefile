@@ -1,7 +1,7 @@
 //! Measure the highlighted control in its actual layout and keep the callout inside the window.
+use super::*;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
-use super::*;
 impl FileManager {
     fn tour_button(
         &self,
@@ -29,24 +29,30 @@ impl FileManager {
             .justify_center()
             .rounded(px(6.))
             .text_size(px(13.))
-            .map(|b| if !enabled {
-                b.bg(crate::appearance::rgb(Color::Button)).opacity(0.45)
-            } else if example {
-                b.filled_feedback(crate::appearance::rgb(Color::Button))
-            } else if primary {
-                b.filled_feedback(gpui::rgb(accent.solid))
-                    .text_color(gpui::rgb(accent.on_solid))
-            } else { b.control_feedback() })
+            .map(|b| {
+                if !enabled {
+                    b.bg(crate::appearance::rgb(Color::Button)).opacity(0.45)
+                } else if example {
+                    b.filled_feedback(crate::appearance::rgb(Color::Button))
+                } else if primary {
+                    b.filled_feedback(gpui::rgb(accent.solid))
+                        .text_color(gpui::rgb(accent.on_solid))
+                } else {
+                    b.control_feedback()
+                }
+            })
             .when(!primary, |b| b.text_color(gpui::rgb(accent.text)))
             .when(self.tour.selected == index && self.tour.keyboard, |b| {
                 b.border_1().border_color(gpui::rgb(accent.focus))
             })
             .child(label)
-            .when(enabled, |b| b.on_click(cx.listener(move |s, _, w, cx| s.tour_command(step, action, w, cx))))
+            .when(enabled, |b| {
+                b.on_click(cx.listener(move |s, _, w, cx| s.tour_command(step, action, w, cx)))
+            })
     }
     pub fn tour_overlay(&self, w: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let step = self.visible_tour()?;
-        let (title, mut body) = self.tour.copy(step);
+        let (title, mut body) = self.tour_copy(step);
         if step == Chats && self.extras.chats.is_empty() {
             body = "Your Chats will appear here when you message a Worker.".into();
         }
@@ -211,9 +217,7 @@ impl FileManager {
                 (Command::Example, "What’s in here?"),
                 (Command::Organize, "Organize this folder"),
             ] {
-                options = options.child(
-                    self.tour_button(step, cmd, label, false, cx),
-                );
+                options = options.child(self.tour_button(step, cmd, label, false, cx));
             }
             content = content.child(options);
         }
@@ -303,12 +307,12 @@ impl FileManager {
             .absolute()
             .inset_0(),
         );
-        let color = if appearance::is_light() {
-            0x000000a3
-        } else {
-            0x000000c7
+        let shade = || {
+            div()
+                .absolute()
+                .occlude()
+                .bg(appearance::theme::tour_backdrop(appearance::is_light()))
         };
-        let shade = || div().absolute().occlude().bg(gpui::rgba(color));
         if let Some((x, y, sw, sh)) = anchor {
             shell = shell
                 .child(shade().top_0().left_0().right_0().h(px(y.max(0.))))

@@ -5,15 +5,24 @@ mod assets;
 mod attachments;
 mod background_menu;
 mod chat;
+mod chat_delivery;
+mod chat_drafts;
 mod chat_file_links;
+mod chat_interruptions;
 mod chat_lifecycle;
-mod child_chats;
-mod dialog;
+mod chat_mentions;
 mod chat_pictures;
+mod chat_prose;
+mod chat_steps;
 mod chat_updates;
+mod chat_views;
+mod chat_work;
+mod child_chats;
 mod commands;
 mod controls;
+mod connected_folder_icons;
 mod customize;
+mod dialog;
 mod drives;
 mod file_actions;
 mod file_clipboard;
@@ -27,6 +36,8 @@ mod folder_suggestions;
 mod folder_setup;
 mod folder_watch;
 mod history_panel;
+mod history_comparison;
+mod version_history;
 mod instance;
 mod interactions;
 mod item_info;
@@ -39,6 +50,7 @@ mod motion;
 #[cfg(target_os = "linux")]
 mod open_with;
 mod panes;
+mod panel_search;
 mod path_entry;
 mod path_bar;
 mod path_sheet;
@@ -50,6 +62,7 @@ mod recents;
 mod search;
 mod settings;
 mod shortcuts;
+mod sidebar_chats;
 mod smart_search;
 #[cfg(target_os = "macos")]
 mod status_item;
@@ -126,6 +139,7 @@ struct FileManager {
     folder: Option<ConnectedFolder>,
     extras: folder_panel::FolderPanel,
     folders: Vec<ConnectedFolder>,
+    worker_registry: chat_mentions::WorkerRegistry,
     entries: Vec<FileEntry>,
     entry_icons: file_icons::EntryIcons,
     drive_space: Option<String>,
@@ -154,8 +168,8 @@ struct FileManager {
     operation_notice: Option<String>,
     front_tab: bool,
     file_watch: Option<folder_watch::FileWatch>,
-    measured: Option<(PathBuf, item_info::Measurement)>,
     item_info: item_info::SelectedInfo,
+    inspector_focus: [FocusHandle; 2],
     hidden: bool,
     mode: ViewMode,
     sort: Sort,
@@ -206,6 +220,7 @@ impl FileManager {
             path,
             folder: None,
             folders: Vec::new(),
+            worker_registry: Default::default(),
             entries: Vec::new(),
             entry_icons: Default::default(),
             drive_space: None,
@@ -234,15 +249,15 @@ impl FileManager {
             operation_notice: None,
             front_tab: !agent,
             file_watch: None,
-            measured: None,
             item_info: Default::default(),
+            inspector_focus: std::array::from_fn(|_| cx.focus_handle()),
             hidden: false,
             mode: ViewMode::List,
             sort: Sort::Name,
             descending: false,
             panel: true,
             panel_motion: Default::default(),
-            chat: ChatPanel::new(agent, window, cx),
+            chat: ChatPanel::new(window, cx),
             overview: Default::default(),
             search: search::FileSearch::new(window, cx),
             smart: Default::default(),
@@ -252,6 +267,8 @@ impl FileManager {
             chat_for_folder: HashMap::new(),
         };
         folder_setup::observe(cx);
+        customize::observe(window, cx);
+        view.read_worker_setup(cx);
         trash::observe(window, cx);
         smart_search::observe(cx);
         let host_state = view.state.clone();
@@ -263,7 +280,9 @@ impl FileManager {
             })
             .detach();
         if !agent {
+            view.observe_chat_sidebar(window, cx);
             cx.observe_window_activation(window, |view, w, cx|{
+                view.chat_window_activation(w);
                 if w.is_window_active(){
                     if view.front_tab && view.is_trash() { view.read_trash(w, cx); }
                     if view.tour.step==Some(tour::Step::Model){view.read_tour_apps(cx);}
@@ -301,7 +320,6 @@ impl FileManager {
         let (path, state, hidden) = (self.path.clone(), self.state.clone(), self.hidden);
         self.loading = true;
         self.error = None;
-        self.measured = None;
         let drive_path = path.clone();
         let disk = cx
             .background_executor()
@@ -341,7 +359,7 @@ impl FileManager {
                         let previous = this.folder.as_ref().map(|f| &f.id);
                         if previous != snapshot.folder.as_ref().map(|f| &f.id) {
                             this.stash_draft(cx);
-                            this.chat.reset(this.agent, window, cx);
+                            this.chat.reset(window, cx);
                         }
                         this.extras.setup_offer = snapshot.setup_offer;
                         this.folder = snapshot.folder;
@@ -350,6 +368,7 @@ impl FileManager {
                         }
                         this.read_smart_search(cx);
                         this.replace_folders(snapshot.folders);
+                        this.refresh_worker_registry(window, cx);
                         this.read_sidebar_chats(false, cx);
                         this.read_templates(false, cx);
                         this.refresh_worker_receipt(false,cx);
@@ -405,7 +424,7 @@ impl FileManager {
                         this.entries.clear();
                         this.stash_draft(cx);
                         this.folder = None;
-                        this.chat.reset(this.agent, window, cx);
+                        this.chat.reset(window, cx);
                         this.error = Some(error.to_string());
                     }
                 }
@@ -449,7 +468,7 @@ impl FileManager {
         self.cursor = None;
         self.anchor = None;
         self.scroll = Default::default();
-        self.chat.reset(self.agent, window, cx);
+        self.chat.reset(window, cx);
         self.focus.focus(window);
         self.load(window, cx);
     }
@@ -758,6 +777,7 @@ fn main() {
         path_sheet::bind_keys(cx);
         tabs::bind(cx);
         transcript::bind(cx);
+        chat_delivery::bind(cx);
         preview::bind(cx);
         file_actions::bind(cx);
         appearance::load(&state, cx);
@@ -770,7 +790,6 @@ fn main() {
             KeyBinding::new(&format!("{cmd}-n"), NewWindow, None),
             KeyBinding::new(&format!("{cmd}-shift-a"), agent::OpenAgent, None),
             KeyBinding::new(&format!("{cmd}-j"), agent::ToggleAgent, None),
-            KeyBinding::new("shift-enter", gpui_component::input::Enter {secondary:true}, Some("AgentComposer")),
             KeyBinding::new(&format!("{cmd}-o"), ConnectExistingFolder, None),
             KeyBinding::new(&format!("{cmd}-r"), Refresh, None),
             KeyBinding::new(&format!("{cmd}-f"), search::FindFiles, None),
@@ -796,7 +815,7 @@ fn main() {
             KeyBinding::new(&format!("{cmd}-alt-n"), NewConnectedFolder, None),
             KeyBinding::new(&format!("{cmd}-shift-n"), NewWorkerChat, None),
             KeyBinding::new(&format!("{cmd}-."), StopWorker, None),
-            KeyBinding::new(&format!("{cmd}-i"), GetInfo, Some("Files")),
+            KeyBinding::new(&format!("{cmd}-i"), GetInfo, None),
             KeyBinding::new(&format!("{cmd}-/"), settings::ShowShortcuts, None),
             KeyBinding::new("escape", ClearSelection, Some("Files")),
             KeyBinding::new(&format!("{cmd}-a"), SelectAll, Some("Files")),
@@ -837,6 +856,7 @@ fn main() {
                     MenuItem::action("Open in New Tab", commands::OpenInNewTab),
                     MenuItem::action("Open in New Window", commands::OpenInNewWindow),
                     MenuItem::action("Open Terminal Here", commands::Terminal),
+                    MenuItem::action("Get Info", GetInfo),
                     MenuItem::action(
                         if cfg!(target_os = "macos") {
                             "Show in Finder"

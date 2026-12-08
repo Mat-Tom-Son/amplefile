@@ -1,9 +1,7 @@
-"""Generate native artwork from the tracked icon tables and the pinned Fluent tarball."""
-import argparse
+"""Generate native artwork from the tracked icon tables."""
 import json
 from pathlib import Path
 import re
-import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "web-local/src"
@@ -60,29 +58,5 @@ def file_icons():
     save("vscode-file-icons.json", assets)
 
 
-def folder_icons(package):
-    options = (SOURCE / "connected-folder-icons.ts").read_text()
-    rows = re.findall(r'\boption\("([^"]+)", "[^"]+", (\w+20Filled), \w+20Regular, (\[[^\]]*\])', options)
-    wanted = {entry[1] for entry in rows}
-    icons = {}
-    with tarfile.open(package, "r:gz") as archive:
-        for member in archive:
-            if not re.fullmatch(r"package/lib/atoms/svg/[^/]+\.js", member.name):
-                continue
-            content = archive.extractfile(member).read().decode()
-            for name, paths in re.findall(r'export const (\w+20Filled) = [^\n]+?, "20", (\[[^\n]+?\])', content):
-                if name in wanted:
-                    icons[name] = svg("0 0 20 20", "".join(f'<path d="{path}"/>' for path in json.loads(paths)))
-    if missing := wanted - icons.keys():
-        raise ValueError(f"Missing Fluent symbols: {sorted(missing)}")
-    asset_rows = {name: {"artwork": icons[glyph], "aliases": json.loads(aliases)} for name, glyph, aliases in rows}
-    save("connected-folder-icons.json", dict(sorted(asset_rows.items())))
-
-
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("fluent_package", type=Path, nargs="?", help="The @fluentui/react-icons tarball from package-lock.json")
-    args = parser.parse_args()
-    if args.fluent_package is not None:
-        folder_icons(args.fluent_package)
     file_icons()

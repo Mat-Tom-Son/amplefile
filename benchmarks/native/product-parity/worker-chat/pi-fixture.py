@@ -1,0 +1,94 @@
+#!/usr/bin/python3
+"""A Pi JSON-RPC peer with controlled settlement, no network or credentials."""
+import json
+import os
+from pathlib import Path
+import sys
+import threading
+import time
+
+state = Path(os.environ["HOME"]) / "peer"
+state.mkdir(exist_ok=True)
+model = {"id": "chat-fixture", "provider": "fixture", "name": "Fixture Model",
+         "contextWindow": 200000, "input": ["text"]}
+lock = threading.Lock()
+held = threading.Event()
+
+
+def emit(*frames):
+    with lock:
+        for frame in frames:
+            print(json.dumps(frame), flush=True)
+
+
+def complete(text):
+    emit({"type": "message_end", "message": {
+        "role": "assistant", "provider": "fixture", "model": model["id"],
+        "usage": {"input": 12200, "output": 100, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 12300},
+    }}, {"type": "agent_end", "messages": [{"role": "assistant", "stopReason": "stop",
+        "content": [{"type": "text", "text": text}]}]}, {"type": "agent_settled"})
+
+
+def wait(path):
+    while not held.wait(.04):
+        if path.exists():
+            path.unlink()
+            complete("The first reply is finished.")
+            return
+
+
+if "--version" in sys.argv:
+    print("0.62.0")
+    raise SystemExit
+
+def pause(name):
+    barrier = state / f"pause-{name}"
+    if barrier.exists():
+        (state / f"{name}-entered").touch()
+        while barrier.exists():
+            time.sleep(.01)
+
+
+for line in sys.stdin:
+    call = json.loads(line)
+    method = call.get("type")
+    if method == "get_state":
+        data = {"model": model}
+    elif method == "get_available_models":
+        # The host test starts a competing turn while this admission resolves its model.
+        pause("catalog")
+        data = {"models": [model]}
+    else:
+        data = {}
+    if method == "steer":
+        pause("steer")
+    if "id" in call:
+        emit({"type": "response", "id": call["id"], "command": method, "success": True, "data": data})
+    if method in ("prompt", "steer", "compact", "abort"):
+        with (state / "calls.jsonl").open("a") as log:
+            log.write(json.dumps(call) + "\n")
+    if method == "prompt":
+        message = call["message"]
+        if message.endswith("fixture waiting"):
+            threading.Thread(target=wait, args=(state / "settle",), daemon=True).start()
+        elif message.endswith("fixture failure"):
+            emit({"type": "message_end", "message": {
+                "role": "assistant", "stopReason": "error", "errorMessage": "HTTP 401 Authentication required",
+            }}, {"type": "agent_settled"})
+        else:
+            if message.endswith("@Research \ngather"):
+                for index, (tool, extra) in enumerate([
+                    ("read", {}),
+                    ("bash", {"args": {"command": "printf 'Read the Workshop notes' "}}),
+                    ("edit", {"result": {"details": {"diff": "- Draft\n+ Workshop draft"}}}),
+                ]):
+                    for phase in ("start", "end"):
+                        emit({"type": f"tool_execution_{phase}", "toolCallId": str(index),
+                              "toolName": tool, **extra})
+            complete("A reply from the fixture.")
+    if method == "steer":
+        held.set()
+        complete("The steered reply is finished.")
+    if method == "abort":
+        held.set()
+        emit({"type": "agent_settled", "aborted": True})

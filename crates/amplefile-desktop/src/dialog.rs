@@ -1,5 +1,6 @@
 //! File-window dialogs share a focus stack, command buttons and motion policy.
 use crate::appearance::theme::Color;
+use crate::version_history::HistoryDialog;
 use crate::{controls::Button, motion::DialogEntrance, tabs::FileTabs};
 use gpui::{
     AnyElement, App, Context, Entity, EntityId, FocusHandle, Focusable, IntoElement, KeyBinding,
@@ -14,11 +15,15 @@ use gpui_component::{
 };
 use std::rc::Rc;
 
-actions!(file_dialog, [Dismiss, Accept, NextControl, PreviousControl]);
+actions!(
+    file_dialog,
+    [Dismiss, Back, Accept, NextControl, PreviousControl]
+);
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", Dismiss, Some("FileDialog")),
+        KeyBinding::new("alt-left", Back, Some("FileDialog")),
         KeyBinding::new("enter", Accept, Some("FileDialog")),
         KeyBinding::new("enter", Dismiss, Some("DialogCancel")),
         KeyBinding::new("tab", NextControl, Some("FileDialog")),
@@ -27,6 +32,7 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 type AcceptFn = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
+type DismissFn = Box<dyn Fn(&mut Window, &mut App) -> bool>;
 
 pub struct FileDialog {
     title: SharedString,
@@ -41,6 +47,10 @@ pub struct FileDialog {
     surface: Option<(f32, Option<f32>)>,
     blocked: Option<Rc<dyn Fn() -> bool>>,
     sheet_top: Option<f32>,
+    on_dismiss: Option<DismissFn>,
+    on_back: Option<DismissFn>,
+    history: Option<HistoryDialog>,
+    width: f32,
 }
 
 impl FileDialog {
@@ -61,7 +71,31 @@ impl FileDialog {
             surface: None,
             blocked: None,
             sheet_top: None,
+            on_dismiss: None,
+            on_back: None,
+            history: None,
+            width: 420.,
         }
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    pub fn on_dismiss(mut self, dismiss: impl Fn(&mut Window, &mut App) -> bool + 'static) -> Self {
+        self.on_dismiss = Some(Box::new(dismiss));
+        self
+    }
+
+    pub fn on_back(mut self, back: impl Fn(&mut Window, &mut App) -> bool + 'static) -> Self {
+        self.on_back = Some(Box::new(back));
+        self
+    }
+
+    pub(super) fn history(mut self, history: HistoryDialog) -> Self {
+        self.history = Some(history);
+        self
     }
 
     pub fn owned_by(mut self, owner: EntityId) -> Self {
@@ -121,6 +155,11 @@ impl FileDialog {
         self
     }
 
+    fn can_confirm(&self, cx: &App) -> bool {
+        !self.blocked.as_ref().is_some_and(|check| check())
+            && self.confirm_enabled.as_ref().is_none_or(|check| check(cx))
+    }
+
     pub fn show(self, w: &mut Window, cx: &mut App) {
         let Some(tabs) = tabs(w, cx) else { return };
         let layer = tabs.read(cx).dialogs.clone();
@@ -150,6 +189,7 @@ impl FileDialog {
                     focus_cancel,
                 });
                 dialogs.update_accessibility(w, cx);
+                notify_file_view(w, cx);
                 cx.notify();
             })
         });
@@ -176,6 +216,59 @@ fn tabs(w: &Window, cx: &App) -> Option<Entity<FileTabs>> {
 
 fn layer(w: &Window, cx: &App) -> Option<Entity<DialogLayer>> {
     Some(tabs(w, cx)?.read(cx).dialogs.clone())
+}
+
+fn notify_file_view(w: &Window, cx: &mut App) {
+    if let Some(tabs) = tabs(w, cx)
+        && let Some(view) = tabs.read(cx).front_view()
+    {
+        let id = view.entity_id();
+        cx.notify(id);
+    }
+}
+
+pub(super) fn current_history(
+    w: &Window,
+    cx: &App,
+) -> Option<(EntityId, HistoryDialog, SharedString)> {
+    let layer = layer(w, cx)?;
+    let entry = layer.read(cx).stack.last()?;
+    Some((
+        entry.dialog.owner?,
+        entry.dialog.history.clone()?,
+        entry.dialog.title.clone(),
+    ))
+}
+
+pub(super) fn accept_history(owner: EntityId, w: &mut Window, cx: &mut App) {
+    let Some(layer) = layer(w, cx) else { return };
+    let scope = layer
+        .read(cx)
+        .stack
+        .last()
+        .filter(|entry| {
+            entry.dialog.owner == Some(owner)
+                && matches!(entry.dialog.history, Some(HistoryDialog::Restore(_)))
+        })
+        .map(|entry| entry.focus.clone());
+    if let Some(scope) = scope {
+        submit(&layer, &scope, w, cx);
+    }
+}
+
+fn submit(layer: &Entity<DialogLayer>, scope: &FocusHandle, w: &mut Window, cx: &mut App) {
+    let Some((_, _, accept)) = layer
+        .read(cx)
+        .stack
+        .last()
+        .filter(|entry| &entry.focus == scope && entry.dialog.can_confirm(cx))
+        .and_then(|entry| entry.dialog.confirm.clone())
+    else {
+        return;
+    };
+    if accept(w, cx) && layer.read(cx).is_top(scope) {
+        layer.update(cx, |dialogs, cx| dialogs.pop(w, cx));
+    }
 }
 
 pub fn active(w: &Window, cx: &App) -> bool {
@@ -227,6 +320,7 @@ pub fn close_owned(owner: EntityId, w: &mut Window, cx: &mut App) {
                 if let Some(close) = entry.dialog.on_close {
                     cx.defer(close);
                 }
+                notify_file_view(w, cx);
                 cx.notify();
             }
         });
@@ -255,12 +349,17 @@ impl DialogLayer {
     }
 
     fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.stack.last().is_some_and(|entry| {
-            entry
+        if self.stack.last().is_some_and(|entry| {
+            !entry
                 .dialog
                 .blocked
                 .as_ref()
                 .is_some_and(|blocked| blocked())
+                && entry
+                    .dialog
+                    .on_dismiss
+                    .as_ref()
+                    .is_none_or(|dismiss| dismiss(w, cx))
         }) {
             self.pop(w, cx);
         }
@@ -301,8 +400,25 @@ impl DialogLayer {
             if let Some(close) = entry.dialog.on_close {
                 cx.defer(close);
             }
+            notify_file_view(w, cx);
             cx.notify();
         }
+    }
+
+    fn back(&self, w: &mut Window, cx: &mut App) -> bool {
+        let Some(entry) = self.stack.last() else {
+            return false;
+        };
+        if entry
+            .dialog
+            .on_back
+            .as_ref()
+            .is_some_and(|back| back(w, cx))
+        {
+            entry.focus.focus(w);
+            return true;
+        }
+        false
     }
 }
 
@@ -364,7 +480,7 @@ impl Render for DialogLayer {
                     }),
                 );
             let width = (w.viewport_size().width - px(48.))
-                .min(px(dialog.surface.map_or(420., |(width, _)| width)))
+                .min(px(dialog.surface.map_or(dialog.width, |(width, _)| width)))
                 .max(px(1.));
             let top = w.viewport_size().height / 10.;
             let mut card = v_flex()
@@ -414,7 +530,13 @@ impl Render for DialogLayer {
                     cx.stop_propagation();
                 }))
                 .on_action(cx.listener(|s, _: &Dismiss, w, cx| {
-                    s.dismiss(w, cx);
+                    if !s.back(w, cx) {
+                        s.dismiss(w, cx);
+                    }
+                    cx.stop_propagation();
+                }))
+                .on_action(cx.listener(|s, _: &Back, w, cx| {
+                    s.back(w, cx);
                     cx.stop_propagation();
                 }));
             card = if dialog.surface.is_some() {
@@ -428,25 +550,15 @@ impl Render for DialogLayer {
                         .child((dialog.content)()),
                 )
             };
-            let blocked = dialog.blocked.as_ref().is_some_and(|check| check());
-            if let Some((label, variant, accept)) = &dialog.confirm {
-                let enabled = !blocked
-                    && dialog
-                        .confirm_enabled
-                        .as_ref()
-                        .is_none_or(|check| check(cx));
+            if let Some((label, variant, _)) = &dialog.confirm {
+                let blocked = dialog.blocked.as_ref().is_some_and(|check| check());
+                let enabled = dialog.can_confirm(cx);
                 let danger = *variant == ButtonVariant::Danger;
                 let scope = focused.clone();
-                let accept = accept.clone();
-                let owner = cx.weak_entity();
+                let layer = cx.weak_entity();
                 let submit = move |w: &mut Window, cx: &mut App| {
-                    let Some(owner) = owner.upgrade() else { return };
-                    if enabled
-                        && owner.read(cx).is_top(&focused)
-                        && accept(w, cx)
-                        && owner.read(cx).is_top(&focused)
-                    {
-                        owner.update(cx, |dialogs, cx| dialogs.pop(w, cx));
+                    if let Some(layer) = layer.upgrade() {
+                        submit(&layer, &focused, w, cx);
                     }
                 };
                 card = card

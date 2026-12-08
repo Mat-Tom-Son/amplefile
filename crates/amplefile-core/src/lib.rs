@@ -9,11 +9,11 @@ mod registry;
 mod size;
 
 pub use chats::{
-    ChatMessage, ChatSummary, append_automatic_title, append_agent_chat_message, append_chat_message_pinned, chat_summary,
-    list_chats, read_chat, valid_chat_id,
+    ChatLifecycle, ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_title,
+    append_chat_message_pinned, chat_summary, list_chats, read_chat, valid_chat_id,
 };
 pub use folder::{EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry};
-pub use history::{CheckpointSummary, list_checkpoints};
+pub use history::{CheckpointSummary, list_checkpoints, list_recent_checkpoints};
 pub use registry::{
     ConnectedFolder, FolderIdentity, FolderLocation, Registry, read_identity, read_role_purpose,
     state_root,
@@ -66,7 +66,7 @@ pub use checkpoint::{
 mod instructions;
 mod role;
 pub use instructions::{set_worker_instructions, worker_instructions};
-pub use role::{Role, RoleFields, change_role, read_role};
+pub use role::{Role, RoleFields, change_role, read_role, read_role_checked};
 
 pub use checkpoint::{list_recents, resolve_chat_file_links};
 
@@ -84,6 +84,7 @@ mod managed_recovery;
 pub use managed_recovery::{delete_managed_folder, restore_managed_folder};
 
 mod appearance;
+pub mod folder_icons;
 pub use appearance::{
     accent, appearance_ref, normalize_appearance, read_appearance, read_appearances,
     update_appearance,

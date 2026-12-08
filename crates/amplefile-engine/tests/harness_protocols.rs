@@ -1762,19 +1762,20 @@ fn attachments_suite() {
     let evil = cwd.join("link.png");
     std::os::unix::fs::symlink(&path, &evil).unwrap();
     assert!(
-        e.start_worker_attached(
+        e.start_worker_message(
             request(&cwd, Harness::Codex, "invalid"),
             &f.id,
             "cli",
             None,
-            &["link.png".into()]
+            &["link.png".into()],
+            &[],
         )
         .is_err()
     );
     for h in Harness::ALL {
         let req = request(&cwd, h, "verify attachment");
         let t = e
-            .start_worker_attached(req.clone(), &f.id, "cli", None, &[name.into()])
+            .start_worker_message(req.clone(), &f.id, "cli", None, &[name.into()], &[])
             .unwrap();
         let r = wait(&e, t.request.id, |r| r.status.is_terminal());
         assert_eq!(r.status, TurnStatus::Succeeded, "{r:?}");
@@ -1808,7 +1809,9 @@ fn attachments_suite() {
         assert!(
             messages
                 .iter()
-                .any(|m| m.content == "Use the new instructions")
+                .any(|m| m.content == "Use the new instructions"
+                    && m.details["delivery"] == "steer"
+                    && m.details["turnId"] == done.request.id.to_string())
         );
     }
     println!(
@@ -1821,9 +1824,13 @@ fn attachments_suite() {
         let done = wait(&e, task.request.id, |r| r.status.is_terminal());
         assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
         assert!(done.compaction);
+        let after = amplefile_core::read_chat(&cwd, &chat).unwrap();
+        let (notice, kept) = after.split_last().unwrap();
+        assert_eq!(notice.kind.as_deref(), Some("context_compaction"));
+        assert_eq!(notice.role, "system");
         assert_eq!(
-            amplefile_core::read_chat(&cwd, &chat).unwrap().len(),
-            before.len()
+            serde_json::to_value(kept).unwrap(),
+            serde_json::to_value(before).unwrap()
         );
     }
     println!(
