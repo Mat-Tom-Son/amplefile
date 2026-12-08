@@ -463,11 +463,15 @@
       },
       "closeWhen": "With a Worker turn running in a Connected Folder on a USB drive, Eject is refused with a reason naming both.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "BE-DOM"
-      ]
+      ],
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-031",
@@ -3935,8 +3939,12 @@
       },
       "closeWhen": "With the AppImage closed, a portal-using app's Open dialog shows the AmpleFile picker.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      },
       "originalSeverity": "P2"
     },
     {
@@ -4484,8 +4492,12 @@
       },
       "closeWhen": "Selecting three files and choosing New Folder with Selection puts them in a new folder.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-036",
@@ -4793,8 +4805,12 @@
       },
       "closeWhen": "Pressing Enter on a Recents row opens the file.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-061",
@@ -4984,8 +5000,12 @@
       },
       "closeWhen": "A search for \"e\" in a large tree pauses at 10,000 with Keep Searching.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-101",
@@ -5091,8 +5111,12 @@
       },
       "closeWhen": "Ctrl+F in Recents filters the recent files by name.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-111",
@@ -5114,8 +5138,12 @@
       },
       "closeWhen": "After Ctrl+X the cut rows are dimmed in every window showing them.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-114",
@@ -12327,8 +12355,12 @@
       },
       "closeWhen": "Behaviour for slow or stale act requests is specified and matches the reference's at-most-once, no-late-landing guarantee.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-074",
@@ -12530,8 +12562,12 @@
       },
       "closeWhen": "Logging out with a window open and a turn running leaves the same saved tabs and settled records as choosing Quit.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-081",
@@ -12769,8 +12805,12 @@
       },
       "closeWhen": "Turning on Show Files from Other Apps in the AppImage writes Exec= the stable image path and works after the app quits.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-091",
@@ -13974,8 +14014,12 @@
       },
       "closeWhen": "cargo tests cover desktop exit with idle and busy Engines, and reattachment.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-135",
@@ -14206,8 +14250,12 @@
       },
       "closeWhen": "In a Standard Folder the toolbar has no Action button, or the difference is accepted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-024",
@@ -14229,8 +14277,12 @@
       },
       "closeWhen": "Action menu content matches 0.4.1, or the extra items are accepted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-025",
@@ -14253,8 +14305,12 @@
       },
       "closeWhen": "Toolbar controls match 0.4.1, or the extra button is accepted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-027",
@@ -14520,8 +14576,12 @@
       },
       "closeWhen": "Ctrl-double-clicking a folder opens it in a new tab.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-052",
@@ -14567,8 +14627,12 @@
       },
       "closeWhen": "A dotfile row is drawn at reduced opacity.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-055",
@@ -14591,8 +14655,12 @@
       },
       "closeWhen": "The View menu shows a check beside Show Hidden Files when on.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-056",
@@ -14668,8 +14736,12 @@
       },
       "closeWhen": "Empty Recents shows the 30-day wording.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-062",
@@ -15252,8 +15324,12 @@
       },
       "closeWhen": "Accepted as intended or unbound.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-090",
@@ -15276,8 +15352,12 @@
       },
       "closeWhen": "With items selected, Esc only deselects; a second Esc cancels the Cut.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-091",
@@ -15299,8 +15379,12 @@
       },
       "closeWhen": "Accepted as intended or unbound.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-092",
@@ -15323,8 +15407,12 @@
       },
       "closeWhen": "Accepted as intended (and listed in Shortcut Keys) or unbound.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-093",
@@ -15348,8 +15436,12 @@
       },
       "closeWhen": "One hit reads \"1 result\".",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-094",
@@ -15372,8 +15464,12 @@
       },
       "closeWhen": "The path bar shows \"Searching… N found\" while running and \"N+ items\" when stopped.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-097",
@@ -15418,8 +15514,12 @@
       },
       "closeWhen": "Search results show the named columns.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-099",
@@ -15442,8 +15542,12 @@
       },
       "closeWhen": "All name matches list above all text matches across pages.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-104",
@@ -15465,8 +15569,12 @@
       },
       "closeWhen": "Searching ~/ with a Connected Folder inside shows the note and button.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-106",
@@ -15488,8 +15596,12 @@
       },
       "closeWhen": "An empty result shows the sentence.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-107",
@@ -15513,8 +15625,12 @@
       },
       "closeWhen": "Accepted as intended or limited to Best Matches.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-108",
@@ -15591,8 +15707,12 @@
       },
       "closeWhen": "A one-file copy shows no strip.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-113",
@@ -15615,8 +15735,12 @@
       },
       "closeWhen": "A long copy shows its current file name above the path bar.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "ee6045b1",
+        "note": "File window parity, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-115",
@@ -23343,8 +23467,12 @@
       },
       "closeWhen": "Token comparison is constant-time.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-141",
@@ -23699,8 +23827,12 @@
       },
       "closeWhen": "Each bound gives the 0.4.1 usage message at exit 2.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-154",
@@ -23873,8 +24005,12 @@
       },
       "closeWhen": "Excess concurrent commands receive a clear busy refusal or wait.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-160",
@@ -24044,8 +24180,12 @@
       },
       "closeWhen": "A second launch while the primary is busy is queued rather than failing.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "9f930b2d",
+        "note": "CLI and platform parity, third pass"
+      }
     },
     {
       "id": "BE-PLAT-166",

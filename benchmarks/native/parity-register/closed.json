@@ -2837,5 +2837,145 @@
   "BE-DOM-102": {
     "merge": "d25a6a92",
     "note": "Domain parity, fourth pass"
+  },
+  "BE-PLAT-073": {
+    "merge": "9f930b2d",
+    "note": "CLI and platform parity, third pass"
+  },
+  "BE-PLAT-089": {
+    "merge": "9f930b2d",
+    "note": "CLI and platform parity, third pass"
+  },
+  "BE-PLAT-090": {
+    "merge": "9f930b2d",
+    "note": "CLI and platform parity, third pass"
+  },
+  "BE-PLAT-134": {
+    "merge": "9f930b2d",
+    "note": "CLI and platform parity, third pass"
+  },
+  "BE-PLAT-140": {
+    "merge": "9f930b2d",
+    "note": "CLI and platform parity, third pass"
+  },
+  "BE-PLAT-159": {
+    "merge": "9f930b2d",
+    "note": "CLI and platform parity, third pass"
+  },
+  "BE-PLAT-165": {
+    "merge": "9f930b2d",
+    "note": "CLI and platform parity, third pass"
+  },
+  "BE-PLAT-080": {
+    "merge": "9f930b2d",
+    "note": "CLI and platform parity, third pass"
+  },
+  "BE-PLAT-153": {
+    "merge": "9f930b2d",
+    "note": "CLI and platform parity, third pass"
+  },
+  "FE-WIN-014": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-023": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-024": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-025": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-035": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-050": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-054": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-055": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-059": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-060": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-089": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-090": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-091": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-092": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-093": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-094": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-098": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-099": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-100": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-104": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-105": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-106": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-107": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-111": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-112": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
+  },
+  "FE-WIN-113": {
+    "merge": "ee6045b1",
+    "note": "File window parity, fourth pass"
   }
 }
