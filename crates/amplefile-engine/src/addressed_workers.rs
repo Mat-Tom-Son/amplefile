@@ -46,3 +46,61 @@ pub(crate) fn context(
         serde_json::to_string_pretty(&resolved)?,
     )))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addressed_context_uses_at_most_eight_known_other_workers() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let root = scratch.path();
+        let state = root.join("state");
+        let folders = (0..12)
+            .map(|index| {
+                let path = root.join(format!("Worker {index:02}"));
+                std::fs::create_dir(&path)?;
+                Registry::connect(&state, &path)
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        let source = &folders[0].id;
+        let unknown = "space-0000000000000000".to_owned();
+        assert!(resolve(&state, source, &[source.clone(), unknown.clone()])?.is_empty());
+
+        let other = &folders[1];
+        let resolved = resolve(
+            &state,
+            source,
+            &[
+                other.id.clone(),
+                unknown.clone(),
+                source.clone(),
+                format!(" {} ", other.id),
+            ],
+        )?;
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].connected_folder_id, other.id);
+        assert_eq!(resolved[0].name, other.name);
+
+        let ids: Vec<_> = folders
+            .iter()
+            .rev()
+            .map(|folder| folder.id.clone())
+            .chain([unknown, other.id.clone()])
+            .collect();
+        let mut expected = folders[1..]
+            .iter()
+            .map(|folder| folder.id.as_str())
+            .collect::<Vec<_>>();
+        expected.sort_unstable();
+        let resolved = resolve(&state, source, &ids)?;
+        assert_eq!(
+            resolved
+                .iter()
+                .map(|worker| worker.connected_folder_id.as_str())
+                .collect::<Vec<_>>(),
+            expected[..8],
+        );
+        Ok(())
+    }
+}
