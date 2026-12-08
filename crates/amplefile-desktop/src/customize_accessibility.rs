@@ -70,7 +70,7 @@ impl Tree {
                                         Control::Undo if s.can_undo => {
                                             s.change_appearance(AppearanceAct::Undo, w, cx)
                                         }
-                                        Control::SaveRole => s.save_role(cx),
+                                        Control::SaveRole => s.save_role(w, cx),
                                         Control::RetryInstructions => s.save_instructions(w, cx),
                                         Control::Group(group) => {
                                             s.icon_picker.choose_group(group, w, cx)

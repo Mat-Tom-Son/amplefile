@@ -331,6 +331,52 @@ fn window_delete_records_one_recoverable_receipt_per_selected_row() -> io::Resul
 }
 
 #[test]
+fn role_editor_guards_changed_fields_and_clears_one_list_without_losing_other_edits() -> io::Result<()> {
+    use amplefile_core::RoleFields;
+
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    let folder = amplefile_core::Registry::connect(&state, &root)?;
+    let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
+    let initial = RoleFields {
+        purpose: Some("Summarize notes".into()),
+        produces: Some(vec!["Briefs".into()]),
+        ..Default::default()
+    };
+    act(&cli, &folder.id, FolderAct::RoleSet(initial.clone()))?;
+    act(&cli, &folder.id, FolderAct::RoleSet(RoleFields {
+        purpose: Some("Review notes".into()),
+        ..Default::default()
+    }))?;
+    let save = |original, fields| window.act(
+        Uuid::new_v4(), &folder.id,
+        FolderAct::RoleEdit { original, fields },
+        Surface::MainWindow,
+    );
+    let manifest = root.join(".amplefile/role.json");
+    let before = fs::read(&manifest)?;
+    let error = save(initial.clone(), RoleFields {
+        purpose: Some("Write notes".into()),
+        ..initial.clone()
+    }).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(error.to_string(), "The purpose changed since you began editing. Copy any edits you want to keep, then cancel and reopen the Role to see the current value.");
+    assert_eq!(fs::read(&manifest)?, before);
+
+    save(initial.clone(), RoleFields {
+        produces: Some(vec![]),
+        ..initial
+    })?;
+    let saved: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    assert_eq!(saved["purpose"], "Review notes");
+    assert!(saved.get("produces").is_none());
+    Ok(())
+}
+
+#[test]
 fn startup_recovers_a_released_managed_folder_claim() -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let scratch = tempfile::tempdir()?;

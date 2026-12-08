@@ -120,30 +120,72 @@ pub fn read_role_checked(root: &Path) -> io::Result<Option<Role>> {
     Ok(stored(&dir)?.1)
 }
 pub fn change_role(folder: &ConnectedFolder, edit: Option<RoleFields>) -> io::Result<Value> {
+    let clear = edit.is_none();
+    update_role(folder, clear, |mut fields| {
+        if let Some(edit) = edit {
+            fields.apply(edit, true)?;
+            Ok(fields)
+        } else {
+            Ok(RoleFields::default())
+        }
+    })
+}
+
+/// Save only fields the editor changed, compared with the values it opened.
+pub fn edit_role(
+    folder: &ConnectedFolder,
+    original: RoleFields,
+    edit: RoleFields,
+) -> io::Result<Value> {
+    let mut edited = RoleFields::default();
+    edited.apply(edit, true)?;
+    update_role(folder, false, |mut current| {
+        merge_role_field(&mut current.purpose, original.purpose, edited.purpose, "The purpose")?;
+        for (field, before, after, label) in [
+            (&mut current.ask_for, original.ask_for, edited.ask_for, "Ask for"),
+            (&mut current.produces, original.produces, edited.produces, "Produces"),
+            (&mut current.accepts, original.accepts, edited.accepts, "Accepts"),
+        ] {
+            merge_role_field(field, before, after, label)?;
+        }
+        Ok(current)
+    })
+}
+
+fn merge_role_field<T: PartialEq>(
+    current: &mut Option<T>,
+    original: Option<T>,
+    edited: Option<T>,
+    label: &str,
+) -> io::Result<()> {
+    if edited != original {
+        if *current != original {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!(
+                "{label} changed since you began editing. Copy any edits you want to keep, then cancel and reopen the Role to see the current value."
+            )));
+        }
+        *current = edited;
+    }
+    Ok(())
+}
+
+fn update_role(
+    folder: &ConnectedFolder,
+    clear: bool,
+    update: impl FnOnce(RoleFields) -> io::Result<RoleFields>,
+) -> io::Result<Value> {
     let dir = child_dir(&root_dir_no_link(&folder.root)?, ".amplefile")?;
     fs::flock(&dir, FlockOperation::LockExclusive)?;
     if identity_from(json_at(&dir, MANIFEST, 1024 * 1024)?)?.id != folder.id {
         return Err(invalid("The Connected Folder identity changed."));
     }
     let (exists, previous) = stored(&dir)?;
-    let mut fields = previous
+    let old_fields = previous
         .as_ref()
         .map(|r| r.fields.clone())
         .unwrap_or_default();
-    let clear = edit.is_none();
-    if let Some(edit) = edit {
-        fields.apply(edit, true)?;
-    } else {
-        fields = RoleFields::default();
-    }
-    if previous
-        .as_ref()
-        .map(|r| &r.fields)
-        .cloned()
-        .unwrap_or_default()
-        == fields
-        && !(exists && clear)
-    {
+    let fields = update(old_fields.clone())?;
+    if old_fields == fields && !(exists && clear) {
         return Ok(json!({"role":previous,"previousRole":previous,"changed":false}));
     }
     let next = (fields != RoleFields::default()).then(|| Role {

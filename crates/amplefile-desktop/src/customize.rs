@@ -55,6 +55,7 @@ struct Customize {
     color: Entity<ColorPickerState>,
     can_undo: bool,
     role_error: Option<String>,
+    original_role: RoleFields,
     instructions: String,
     instructions_save: FieldSave,
     instructions_error: Option<String>,
@@ -355,6 +356,7 @@ impl Customize {
     ) {
         self.role_error = result.as_ref().err().map(ToString::to_string);
         if let Ok(role) = result {
+            self.original_role = role.clone();
             let values = [
                 role.purpose.unwrap_or_default(),
                 role.ask_for.unwrap_or_default().join("\n"),
@@ -381,7 +383,7 @@ impl Customize {
         })
         .detach();
     }
-    fn save_role(&mut self, cx: &mut Context<Self>) {
+    fn save_role(&mut self, w: &Window, cx: &mut Context<Self>) {
         if self.busy || !self.loaded || self.role_error.is_some() {
             return;
         }
@@ -402,31 +404,24 @@ impl Customize {
             produces: Some(lines(2).unwrap_or_default()),
             accepts: Some(lines(3).unwrap_or_default()),
         };
-        let act = if fields.purpose.as_deref() == Some("")
-            && fields.ask_for.as_ref().is_some_and(Vec::is_empty)
-            && fields.produces.as_ref().is_some_and(Vec::is_empty)
-            && fields.accepts.as_ref().is_some_and(Vec::is_empty)
-        {
-            FolderAct::RoleClear
-        } else {
-            FolderAct::RoleSet(fields)
-        };
+        let act = FolderAct::RoleEdit { original: self.original_role.clone(), fields };
         self.busy = true;
         self.notice = None;
         let id = self.folder.id.clone();
         let state = self.state.clone();
         let save = cx.background_executor().spawn(async move {
-            HostClient::connect(&state)?.act(Uuid::new_v4(), &id, act, Surface::MainWindow)
+            let mut result = HostClient::connect(&state)?.act(Uuid::new_v4(), &id, act, Surface::MainWindow)?;
+            let role: Option<amplefile_core::Role> = serde_json::from_value(result["role"].take())?;
+            Ok::<_, std::io::Error>(role.map(|role| role.fields).unwrap_or_default())
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(w, async move |this, cx| {
             let result = save.await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, w, cx| {
                 this.busy = false;
-                this.notice = Some(match result {
-                    Ok(_) => None,
-                    Err(e) => Some(e.to_string()),
-                })
-                .flatten();
+                match result {
+                    Ok(fields) => this.show_role(Ok(fields), w, cx),
+                    Err(error) => this.notice = Some(error.to_string()),
+                }
                 cx.notify()
             });
         })
@@ -436,6 +431,7 @@ impl Customize {
 }
 impl Render for Customize {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_component::Disableable as _;
         self.access.update(self, w, cx);
         let frame = div()
             .id("customize")
@@ -505,12 +501,13 @@ impl Render for Customize {
             for (i, label) in INPUT_LABELS[..4].iter().enumerate() {
                 body = body
                     .child(*label)
-                    .child(Input::new(&self.inputs[i]).w_full());
+                    .child(Input::new(&self.inputs[i]).w_full().disabled(self.busy));
             }
             body = body.child(
                 Button::new("save-role")
                     .label("Save Role")
-                    .on_click(cx.listener(|view, _, _, cx| view.save_role(cx))),
+                    .disabled(self.busy)
+                    .on_click(cx.listener(|view, _, w, cx| view.save_role(w, cx))),
             );
         }
         let frame = frame.children(self.notice.clone());
@@ -598,6 +595,7 @@ fn open_window(folder: ConnectedFolder, state: PathBuf, search_first: bool, cx: 
                 color: appearance_controls::color_picker(w, cx),
                 can_undo: false,
                 role_error: None,
+                original_role: RoleFields::default(),
                 instructions: String::new(),
                 instructions_save: FieldSave::Pristine,
                 instructions_error: None,
