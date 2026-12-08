@@ -1,4 +1,6 @@
 """Private Settings portal used by the X11 window journeys."""
+import os
+
 from gi.repository import Gio, GLib
 
 BUS = "org.freedesktop.portal.Desktop"
@@ -19,10 +21,10 @@ def portal_frontend(bus=None):
 
 
 class PortalSettings:
-    def __init__(self, values):
+    def __init__(self, values, bus=None):
         self.values = values
         self.reads = 0
-        self.bus = portal_frontend()
+        self.bus = portal_frontend(bus)
         data = Gio.DBusNodeInfo.new_for_xml(f"""
             <node><interface name="{INTERFACE}">
               <method name="ReadAll">
@@ -35,6 +37,20 @@ class PortalSettings:
             </interface></node>
         """)
         self.bus.register_object(PATH, data.interfaces[0], self.read_all, None, None)
+
+    def restart(self, values):
+        self.bus.call_sync(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+            "ReleaseName", GLib.Variant("(s)", (BUS,)),
+            None, Gio.DBusCallFlags.NONE, 2500, None,
+        )
+        fresh = Gio.DBusConnection.new_for_address_sync(
+            os.environ["DBUS_SESSION_BUS_ADDRESS"],
+            Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT |
+            Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None,
+        )
+        assert fresh.get_unique_name() != self.bus.get_unique_name()
+        return PortalSettings(values, fresh)
 
     def read_all(self, _bus, _sender, _path, _interface, _method, params, call):
         self.reads += 1

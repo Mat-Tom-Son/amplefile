@@ -664,7 +664,15 @@ def exercise_device():
         capture(win, "native-settings-scrollbar")
         assert portal.reads == 1, f"Desktop repeated ReadAll {portal.reads} times"
         print("Portal button order, live font and High Contrast, file selection, and both scrollbar drags verified", flush=True)
-        keys("Escape", "Control_L+f", "m", "a", "t", "c", "h")
+        keys("Escape")
+        portal = portal.restart({appearance: {"color-scheme": GLib.Variant("u", 1)}})
+        settle(lambda: palette_pixels()[1:] == dark[1:] and portal.reads == 1,
+               "Desktop did not read or apply the replacement portal preferences")
+        portal.change(appearance, "color-scheme", GLib.Variant("u", 2))
+        settle(lambda: palette_pixels()[1:] == light[1:], "Desktop missed SettingChanged from the replacement portal")
+        assert portal.reads == 1, f"Desktop read the replacement portal {portal.reads} times"
+        print("Desktop reread and followed the replacement Settings portal", flush=True)
+        keys("Control_L+f", "m", "a", "t", "c", "h")
         time.sleep(.6)
         keys("Down", "Down")
         capture(win, "native-search-keyboard")

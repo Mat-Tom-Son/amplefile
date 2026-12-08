@@ -127,6 +127,9 @@ color scheme, accent, contrast, motion, GNOME title-bar button placement,
 and the system font preference where available. KDE button placement uses
 the desktop's local KWin configuration.
 
+After the Settings portal restarts, the open window reads the replacement
+service's preferences and resumes listening for changes.
+
 The Linux Settings comparison records the preview and release at the same
 window size, including the modal file dialogs and live watched-folder state.
 [Settings screenshots and checks](../benchmarks/native/product-parity/settings/README.md)

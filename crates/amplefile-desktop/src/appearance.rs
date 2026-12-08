@@ -653,14 +653,17 @@ fn watch_device(cx: &mut App) {
             let mut last_font = None;
             let mut resolved = None;
             let mut first = true;
-            amplefile_platform::watch_device_appearance(|device, font| {
-                if first || font != last_font {
-                    first = false;
-                    resolved = desktop_interface_font(font.as_deref());
-                    last_font = font;
-                }
-                send.send_blocking((device, resolved.clone())).is_ok()
-            });
+            amplefile_platform::watch_device_appearance(
+                |device, font| {
+                    if first || font != last_font {
+                        first = false;
+                        resolved = desktop_interface_font(font.as_deref());
+                        last_font = font;
+                    }
+                    send.send_blocking((device, resolved.clone())).is_ok()
+                },
+                || send.is_closed(),
+            );
         });
     if let Err(error) = spawned {
         eprintln!("Could not watch desktop appearance: {error}");

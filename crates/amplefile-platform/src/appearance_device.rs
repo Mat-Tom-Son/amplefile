@@ -13,11 +13,13 @@ pub struct DeviceAppearance {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::DeviceAppearance;
-    use std::{collections::HashMap, path::PathBuf};
-    use zbus::{
-        blocking::{Connection, Proxy},
-        zvariant::OwnedValue,
-    };
+    use futures_lite::{StreamExt, future};
+    use std::{collections::HashMap, path::PathBuf, time::Duration};
+    use zbus::{MatchRule, MessageStream, Proxy, connection, message::Type, zvariant::OwnedValue};
+
+    const PORTAL: &str = "org.freedesktop.portal.Desktop";
+    const PATH: &str = "/org/freedesktop/portal/desktop";
+    const SETTINGS: &str = "org.freedesktop.portal.Settings";
 
     const APPEARANCE: &str = "org.freedesktop.appearance";
     const INTERFACE: &str = "org.gnome.desktop.interface";
@@ -85,35 +87,62 @@ mod linux {
         Some(crate::WindowButtons::kde(&text))
     }
 
-    /// Run on a worker thread. Publish the initial snapshot and changes from
-    /// the Settings portal until the connection or the consumer goes away.
-    pub fn watch_device_appearance(
-        mut update: impl FnMut(DeviceAppearance, Option<String>) -> bool,
-    ) {
-        let portal = Connection::session().and_then(|connection| {
-            Proxy::new_owned(
-                connection,
-                "org.freedesktop.portal.Desktop",
-                "/org/freedesktop/portal/desktop",
-                "org.freedesktop.portal.Settings",
-            )
-        });
-        let Ok(portal) = portal else {
-            let (device, font) = preferences(&Settings::new());
-            update(device, font);
-            return;
-        };
-        // Subscribe before ReadAll so changes during the initial query are queued.
-        let signals = portal.receive_signal("SettingChanged");
-        let mut settings: Settings = portal.call("ReadAll", &(GROUPS,)).unwrap_or_default();
-        let mut current = preferences(&settings);
-        if !update(current.0, current.1.clone()) {
-            return;
+    type Snapshot = (DeviceAppearance, Option<String>);
+
+    async fn watch_session(publish: &mut impl FnMut(Snapshot) -> bool) -> zbus::Result<()> {
+        let connection = connection::Builder::session()?
+            .method_timeout(Duration::from_secs(5))
+            .build()
+            .await?;
+        let portal = Proxy::new(&connection, PORTAL, PATH, SETTINGS).await?;
+
+        // Listen for replacements of the well-known portal name as well as
+        // changes from its owner. The new owner may already have different settings.
+        let owner_changed = MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender("org.freedesktop.DBus")?
+            .interface("org.freedesktop.DBus")?
+            .member("NameOwnerChanged")?
+            .add_arg(PORTAL)?
+            .build();
+        let setting_changed = MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender(PORTAL)?
+            .path(PATH)?
+            .interface(SETTINGS)?
+            .member("SettingChanged")?
+            .build();
+        let owners = MessageStream::for_match_rule(owner_changed, &connection, None).await?;
+        let changes = MessageStream::for_match_rule(setting_changed, &connection, None).await?;
+        let mut events = owners.or(changes);
+
+        let mut settings = Settings::new();
+        if let Ok(snapshot) = portal.call("ReadAll", &(GROUPS,)).await {
+            settings = snapshot;
+            if !publish(preferences(&settings)) {
+                return Ok(());
+            }
         }
-        if let Ok(signals) = signals {
-            for signal in signals {
+        while let Some(event) = events.next().await {
+            let event = event?;
+            if event
+                .header()
+                .member()
+                .is_some_and(|name| name == "NameOwnerChanged")
+            {
+                let Ok((_, _, owner)) = event.body().deserialize::<(String, String, String)>()
+                else {
+                    continue;
+                };
+                if owner.is_empty() {
+                    continue;
+                }
+                // A replacement may have claimed its name before exporting Settings.
+                // Reconnect and retry the initial snapshot if the call is too early.
+                settings = portal.call("ReadAll", &(GROUPS,)).await?;
+            } else {
                 let Ok((group, key, value)) =
-                    signal.body().deserialize::<(String, String, OwnedValue)>()
+                    event.body().deserialize::<(String, String, OwnedValue)>()
                 else {
                     continue;
                 };
@@ -121,13 +150,109 @@ mod linux {
                     continue;
                 }
                 settings.entry(group).or_default().insert(key, value);
-                let changed = preferences(&settings);
-                if changed != current {
-                    current = changed;
-                    if !update(current.0, current.1.clone()) {
-                        break;
-                    }
+            }
+            if !publish(preferences(&settings)) {
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    /// Keep the last preferences while the portal or session bus reconnects.
+    pub fn watch_device_appearance(
+        mut update: impl FnMut(DeviceAppearance, Option<String>) -> bool,
+        cancelled: impl Fn() -> bool,
+    ) {
+        let mut current = None;
+        let mut connected = update(DeviceAppearance::default(), None);
+        while connected && !cancelled() {
+            let _ = future::block_on(watch_session(&mut |next| {
+                if cancelled() {
+                    connected = false;
+                } else if current.as_ref() != Some(&next) {
+                    connected = update(next.0, next.1.clone());
+                    current = Some(next);
                 }
+                connected
+            }));
+            if connected && !cancelled() {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use zbus::zvariant::Str;
+
+        #[test]
+        fn preferences_parse_portal_color_contrast_and_motion() {
+            let text = |value: &str| OwnedValue::from(Str::from(value));
+            let cases: &[(_, &[(&str, &str, OwnedValue)], _)] = &[
+                ("unset", &[], (false, false, None)),
+                (
+                    "dark, high contrast, reduced motion",
+                    &[
+                        (APPEARANCE, "color-scheme", 1u32.into()),
+                        (APPEARANCE, "contrast", 1u32.into()),
+                        (ACCESSIBILITY, "reduced-motion", text("reduce")),
+                    ],
+                    (true, true, Some(false)),
+                ),
+                (
+                    "light, GNOME contrast and animations",
+                    &[
+                        (APPEARANCE, "color-scheme", 2u32.into()),
+                        (APPEARANCE, "contrast", 2u32.into()),
+                        (ACCESSIBILITY, "high-contrast", true.into()),
+                        (INTERFACE, "enable-animations", false.into()),
+                    ],
+                    (true, true, Some(true)),
+                ),
+                (
+                    "no preference and motion explicitly off",
+                    &[
+                        (APPEARANCE, "color-scheme", 0u32.into()),
+                        (APPEARANCE, "contrast", 2u32.into()),
+                        (ACCESSIBILITY, "reduced-motion", text("off")),
+                        (INTERFACE, "enable-animations", false.into()),
+                    ],
+                    (false, false, None),
+                ),
+                (
+                    "unrecognized color and mistyped contrast",
+                    &[
+                        (APPEARANCE, "color-scheme", 9u32.into()),
+                        (APPEARANCE, "contrast", true.into()),
+                        (ACCESSIBILITY, "reduced-motion", text("on")),
+                    ],
+                    (false, true, None),
+                ),
+                (
+                    "mistyped motion falls back to animations",
+                    &[
+                        (APPEARANCE, "color-scheme", text("light")),
+                        (ACCESSIBILITY, "reduced-motion", true.into()),
+                        (INTERFACE, "enable-animations", false.into()),
+                    ],
+                    (false, true, None),
+                ),
+            ];
+            for (name, entries, expected) in cases {
+                let mut settings = Settings::new();
+                for (group, key, value) in *entries {
+                    settings
+                        .entry((*group).into())
+                        .or_default()
+                        .insert((*key).into(), value.try_clone().unwrap());
+                }
+                let (device, _) = preferences(&settings);
+                assert_eq!(
+                    (device.contrast, device.motion, device.prefers_light),
+                    *expected,
+                    "{name}"
+                );
             }
         }
     }

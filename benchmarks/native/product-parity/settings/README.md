@@ -240,7 +240,8 @@ Each Settings run checks the committed palette fixture against the tag.
 The device journey uses a private Settings portal. It checks the original
 Light and Dark surface fills with **Opaque Surfaces**, selected-row text
 and fill, GNOME button placement, High Contrast, and default font changes.
-The fixture sends `SettingChanged` and counts the initial `ReadAll`.
+The fixture sends `SettingChanged`, then replaces the portal's D-Bus owner.
+The open window reads the new snapshot and follows subsequent changes.
 `Pass::advance` coverage checks published file counts and ETA against a
 controlled clock, including a phase with unread work that was already
 counted and a phase without a known total.
