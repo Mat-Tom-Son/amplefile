@@ -419,6 +419,31 @@ fn receipt_summary(
     }
 }
 
+/// Check replay before resolving a request's file-backed arguments. Admission
+/// repeats the check after the I/O, so concurrent callers cannot both run.
+pub(super) fn preflight(
+    ledger: &Mutex<Ledger>,
+    id: Uuid,
+    name: &str,
+    surface: Surface,
+    prepare: impl FnOnce() -> io::Result<()>,
+) -> Result<(), Response> {
+    let verified = ledger
+        .lock()
+        .map_err(|_| io::Error::other("Receipt journal unavailable"))
+        .and_then(|mut ledger| ledger.verify_admission(id, name, surface.label()));
+    if let Err(error) = verified {
+        let mut reply = Response::from_result::<()>(Err(error));
+        if let Response::Error { receipt_id, .. } = &mut reply
+            && ledger.lock().is_ok_and(|ledger| ledger.contains(id))
+        {
+            *receipt_id = Some(id);
+        }
+        return Err(reply);
+    }
+    prepare().map_err(|error| Response::from_result::<()>(Err(error)))
+}
+
 pub(super) fn perform<T: Serialize>(
     ledger: &Mutex<Ledger>,
     id: Uuid,

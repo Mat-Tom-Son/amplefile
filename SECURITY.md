@@ -12,7 +12,35 @@ If a secret was exposed, revoke or rotate it with its provider first. Never past
 
 AmpleFile is an early-stage project. Security fixes target the current public release and the `main` branch. Upgrade to the newest release when a fix is published; older releases may not receive a backport.
 
-## Security boundaries
+
+## Rust preview on Linux
+
+The GPUI process and Engine share machine-local state in the preview profile.
+The Engine accepts framed requests over a Unix-domain socket. On Linux, it
+binds inside a private `amplefile-native` directory under a valid
+`XDG_RUNTIME_DIR`, or in the preview profile's private `native-host`
+directory. The profile publishes the address for clients in the same session.
+On each connection the client opens the socket directory with owner and mode
+checks and verifies the socket peer's effective UID via `SO_PEERCRED` before
+sending a token or any request data. macOS uses `getpeereid`. Desktop, CLI, and
+per-turn harness requests still require their corresponding session tokens.
+These checks establish a local user boundary. Processes running under the
+same user account share access to that account's private files.
+
+The preview keeps image-provider keys under its own service in the system
+password store. Linux uses Secret Service, with a KWallet path on supported
+sessions. Settings handles key setup. Neither the CLI nor a Worker tool can
+enter those keys.
+
+When enabled, the preview's FileManager1-compatible service accepts file URIs
+from the user's D-Bus session and may show the files in a window. It uses
+`com.amplefile.desktop.rust-development.FileManager1` and carries no file
+contents back to the caller. Its file chooser backend accepts requests from
+the desktop portal frontend under a separate preview service name. Enabling
+either service is an explicit desktop setting.
+[Native Linux integration](docs/native-linux.md)
+
+## Electron release security boundaries
 
 AmpleFile is local first, but local does not mean that every action is sandboxed:
 

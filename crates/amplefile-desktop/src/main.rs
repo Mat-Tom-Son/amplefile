@@ -19,8 +19,8 @@ mod chat_views;
 mod chat_work;
 mod child_chats;
 mod commands;
-mod controls;
 mod connected_folder_icons;
+mod controls;
 mod customize;
 mod dialog;
 mod drives;
@@ -32,12 +32,11 @@ mod file_jobs;
 mod file_undo;
 mod folder_actions;
 mod folder_panel;
-mod folder_suggestions;
 mod folder_setup;
+mod folder_suggestions;
 mod folder_watch;
-mod history_panel;
 mod history_comparison;
-mod version_history;
+mod history_panel;
 mod instance;
 mod interactions;
 mod item_info;
@@ -49,10 +48,10 @@ mod models;
 mod motion;
 #[cfg(target_os = "linux")]
 mod open_with;
-mod panes;
 mod panel_search;
-mod path_entry;
+mod panes;
 mod path_bar;
+mod path_entry;
 mod path_sheet;
 mod person_questions;
 mod places;
@@ -69,10 +68,11 @@ mod status_item;
 #[cfg(target_os = "linux")]
 mod still_running_notice;
 mod tabs;
-mod transcript;
 mod tour;
+mod transcript;
 mod transfers;
 mod trash;
+mod version_history;
 mod views;
 mod window_book;
 #[cfg(target_os = "linux")]
@@ -284,19 +284,22 @@ impl FileManager {
                 })
                 .detach();
             view.observe_chat_sidebar(window, cx);
-            cx.observe_window_activation(window, |view, w, cx|{
+            cx.observe_window_activation(window, |view, w, cx| {
                 view.chat_window_activation(w);
-                if w.is_window_active(){
-                    if view.front_tab && view.is_trash() { view.read_trash(w, cx); }
-                    if view.tour.step==Some(tour::Step::Model){view.read_tour_apps(cx);}
+                if w.is_window_active() {
+                    if view.front_tab && view.is_trash() {
+                        view.read_trash(w, cx);
+                    }
+                    if view.tour.step == Some(tour::Step::Model) {
+                        view.read_tour_apps(cx);
+                    }
                     cx.notify();
                 }
-            }).detach();
+            })
+            .detach();
         }
         if agent {
-            view.load_agent(window, cx)
-        } else {
-            view.load(window, cx);
+            view.load_agent(window, cx);
         }
         view
     }
@@ -374,7 +377,7 @@ impl FileManager {
                         this.refresh_worker_registry(window, cx);
                         this.read_sidebar_chats(false, cx);
                         this.read_templates(false, cx);
-                        this.refresh_worker_receipt(false,cx);
+                        this.refresh_worker_receipt(false, cx);
                         let hint = this.composer_hint();
                         this.chat
                             .input
@@ -406,6 +409,7 @@ impl FileManager {
                         {
                             this.select(index, false, false, window, cx);
                             this.tour.focus_after_reveal(window);
+                            cx.emit(tabs::TabEvent::Navigated);
                         }
                         if let Some((f, id)) = this.extras.pending.take()
                             && this.folder.as_ref().is_some_and(|folder| folder.id == f)
@@ -674,18 +678,33 @@ fn standard_folders() -> Vec<(PathBuf, String, &'static str)> {
     places.push((home.clone(), places::folder_name(&home), "home"));
     places
 }
-fn initial_paths() -> Result<Vec<PathBuf>, String> {
-    env::args_os()
-        .skip(1)
-        .map(PathBuf::from)
-        .map(|p| {
-            let path = std::fs::canonicalize(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-            if path.is_dir() {
-                Ok(path)
-            } else {
-                Err(format!("{} is not a folder.", p.display()))
+fn launch_paths(args: impl IntoIterator<Item = std::ffi::OsString>, cwd: &Path) -> Vec<PathBuf> {
+    let mut positional_only = false;
+    args.into_iter()
+        .filter_map(|arg| {
+            if !positional_only && arg == "--" {
+                positional_only = true;
+                return None;
             }
+            if !positional_only && arg.as_encoded_bytes().starts_with(b"-") {
+                return None;
+            }
+            if arg.is_empty() {
+                return None;
+            }
+            if let Some(uri) = arg.to_str().filter(|arg| {
+                arg.get(..5)
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
+            }) {
+                let uri = url::Url::parse(uri).ok()?;
+                if uri.query().is_some() || uri.fragment().is_some() {
+                    return None;
+                }
+                return uri.to_file_path().ok();
+            }
+            Some(cwd.join(arg))
         })
+        .take(64)
         .collect()
 }
 fn main() {
@@ -723,12 +742,11 @@ fn main() {
         }
         Some("--new-window") => instance::Intent::NewWindow,
         Some("--quit") => instance::Intent::Quit,
-        _ => instance::Intent::folders(&initial_paths().unwrap_or_else(|e| {
-            eprintln!("{e}");
-            std::process::exit(2)
-        })),
+        _ => instance::Intent::folders(&launch_paths(
+            first.into_iter().chain(argv),
+            &env::current_dir().unwrap_or_else(|_| PathBuf::from("/")),
+        )),
     };
-    let paths = intent.paths();
     let state = state_root().unwrap_or_else(|e| {
         eprintln!("AmpleFile could not locate its profile: {e}");
         std::process::exit(1)
@@ -762,7 +780,6 @@ fn main() {
             let paths: Vec<_> = urls
                 .iter()
                 .filter_map(|s| url::Url::parse(s).ok()?.to_file_path().ok())
-                .filter(|p| p.is_dir())
                 .collect();
             if !paths.is_empty() {
                 let _ = events.try_send(instance::Intent::folders(&paths));
@@ -965,7 +982,7 @@ fn main() {
         status_item::start(state.clone(), cx);
         cx.on_window_closed(window_book::closed).detach();
         let opening_agent = matches!(&intent, instance::Intent::Agent(_));
-        window_book::start(state.clone(), paths, home, !opening_agent, cx);
+        window_book::start(state.clone(), intent.targets(), home, !opening_agent, cx);
         if let instance::Intent::Agent(at) = intent {
             agent::open_at(state, at, cx);
         }
@@ -980,4 +997,61 @@ fn main() {
         .detach();
         cx.activate(true);
     })
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+
+    #[test]
+    fn launch_resolves_a_relative_filename_with_a_colon() -> std::io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().canonicalize()?.join("Notes:draft.txt");
+        std::fs::write(&path, "draft")?;
+        let paths = launch_paths(["Notes:draft.txt".into()], folder.path());
+        let targets = instance::Intent::folders(&paths).targets();
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].selected.as_ref(), Some(&path));
+        Ok(())
+    }
+
+    #[test]
+    fn launcher_filters_and_caps_resolved_targets() -> std::io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let root = fixture.path().canonicalize()?;
+        std::fs::create_dir(root.join(".amplefile"))?;
+        std::fs::write(root.join("-selected file.txt"), "fixture")?;
+        let second = root.join("second");
+        std::fs::create_dir(&second)?;
+        let target = second.join("-selected file.txt");
+        std::fs::rename(root.join("-selected file.txt"), &target)?;
+        std::fs::write(root.join("another file.txt"), "fixture")?;
+        let other = root.join("uri file.txt");
+        std::fs::write(&other, "fixture")?;
+        let mut args = vec![
+            "--ignored".into(),
+            "missing".into(),
+            ".amplefile".into(),
+            "file://remote.invalid/unavailable".into(),
+            url::Url::from_file_path(&other).unwrap().as_str().into(),
+            "uri file.txt".into(),
+            "another file.txt".into(),
+            "--".into(),
+            target.clone().into_os_string(),
+            second.into_os_string(),
+        ];
+        for index in 0..10 {
+            let folder = format!("folder-{index}");
+            std::fs::create_dir(root.join(&folder))?;
+            args.push(folder.into());
+        }
+        let intent = instance::Intent::folders(&launch_paths(args, &root));
+        let targets = intent.targets();
+        assert_eq!(targets.len(), 8);
+        assert_eq!(targets[0].selected.as_ref(), Some(&other));
+        assert_eq!(targets[1].selected.as_ref(), Some(&target));
+        assert_eq!(targets[2].folder, root.join("folder-0"));
+        assert_eq!(targets[7].folder, root.join("folder-5"));
+        Ok(())
+    }
 }

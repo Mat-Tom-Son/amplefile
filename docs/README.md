@@ -7,8 +7,9 @@ If you are new, read these in order, then only what the area you touch needs:
 1. [README](../README.md): what AmpleFile is and how to run it.
 2. [Contributing](../CONTRIBUTING.md): toolchain, first run, checks, and pull
    requests.
-3. [Development](development.md): development surfaces and profiles, the
-   source map, and verification lanes.
+3. [Native Rust development](native-rust.md): preview profiles, source map, and verification.
+   See [Linux packaging](native-linux.md) for installing a local preview and
+   [Development](development.md) for legacy TypeScript and Electron.
 4. [The product model](product-model.md): the product's words, the window, and
    its rules.
 5. [AGENTS.md](../AGENTS.md): the contributor contract, including which
