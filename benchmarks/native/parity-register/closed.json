@@ -2268,5 +2268,93 @@
   "BE-ENG-103": {
     "merge": "e2ec5623",
     "note": "Engine parity, third pass"
+  },
+  "BE-PLAT-021": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-039": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-054": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-055": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-060": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-061": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-072": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-083": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-096": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-127": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-139": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-151": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-152": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-155": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-156": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-176": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-177": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-178": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-190": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-191": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-194": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-195": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
   }
 }

@@ -3359,8 +3359,12 @@
       },
       "closeWhen": "amplefile files mkdir ... (no --json) prints a sentence and 'Receipt: <uuid>'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-022",
@@ -3894,8 +3898,12 @@
       },
       "closeWhen": "`cargo test -p amplefile-cli` covers each verb family's parsing, envelope and error exit codes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-090",
@@ -11606,8 +11614,12 @@
       },
       "closeWhen": "Killing the engine during an act makes the CLI exit 6 with the act id and the receipts hint.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-055",
@@ -11630,8 +11642,12 @@
       },
       "closeWhen": "A 20 MiB chat result is returned to the CLI.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-056",
@@ -11762,8 +11778,12 @@
       },
       "closeWhen": "Every verb and flag shows a description in amplefile help.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-061",
@@ -11785,8 +11805,12 @@
       },
       "closeWhen": "amplefile provider set exits 4 with the setup-only message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-062",
@@ -12088,8 +12112,12 @@
       },
       "closeWhen": "An ambiguous name exits 5 with the conflict code.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-073",
@@ -12398,8 +12426,12 @@
       },
       "closeWhen": "`systemd-inhibit --list` shows an AmpleFile idle/sleep inhibitor while a turn runs and none afterwards.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-084",
@@ -12721,8 +12753,12 @@
       },
       "closeWhen": "On a system with only vulkan-loader and no ICD, installing the package pulls in a working driver, or the app starts with a stated fallback.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-097",
@@ -13551,8 +13587,12 @@
       },
       "closeWhen": "Rust tests cover each wait's outcomes and timeout.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-128",
@@ -22794,8 +22834,12 @@
       },
       "closeWhen": "AMPLEFILE_CLI_APP is honored or documented as removed.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-140",
@@ -23115,8 +23159,12 @@
       },
       "closeWhen": "Documented as intended or hidden from the installed CLI.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-152",
@@ -23138,8 +23186,12 @@
       },
       "closeWhen": "Documented as intended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-153",
@@ -23219,8 +23271,12 @@
       },
       "closeWhen": "' Photos ' selects Photos and a missing path names itself in the message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-156",
@@ -23245,8 +23301,12 @@
       },
       "closeWhen": "One verb lists Chats, or both are documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-157",
@@ -23802,8 +23862,12 @@
       },
       "closeWhen": "With TERMINAL='wezterm start', Open Terminal Here opens WezTerm in the folder.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-177",
@@ -23827,8 +23891,12 @@
       },
       "closeWhen": "Swapping the folder between check and launch is refused with the 0.4.1 message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-178",
@@ -23851,8 +23919,12 @@
       },
       "closeWhen": "A terminal that fails to start shows the plain 0.4.1 sentence.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-179",
@@ -24170,8 +24242,12 @@
       },
       "closeWhen": "The package declares the portal dependency its features use.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-191",
@@ -24194,8 +24270,12 @@
       },
       "closeWhen": "The dependency set is a deliberate, documented choice: OCR is weak or optional, or this difference is accepted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-192",
@@ -24276,8 +24356,12 @@
       },
       "closeWhen": "The packages carry the full hicolor PNG set and the scalable SVG.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-195",
@@ -24303,8 +24387,12 @@
       },
       "closeWhen": "Release package metadata names the product, project URL and maintainer.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-196",
