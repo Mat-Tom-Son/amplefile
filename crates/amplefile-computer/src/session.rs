@@ -226,14 +226,24 @@ impl Service {
         let result=runtime()?.block_on(async {
             let mut stop=live.stop.subscribe();
             if *stop.borrow(){return Err(bad("Computer Control stopped."));}
+            #[cfg(target_os = "linux")]
+            let execute = crate::x11_transport::ACTIVE.scope(
+                crate::x11_transport::Budget::new(
+                    Duration::from_secs(if name == "observe_ui" { 33 } else { 15 }),
+                    Some(live.stop.subscribe()),
+                ),
+                self.execute(&live, name, &args),
+            );
+            #[cfg(target_os = "macos")]
+            let execute = self.execute(&live, name, &args);
             if name == "act_ui" {
-                return tokio::time::timeout(Duration::from_secs(100), self.execute(&live, name, &args))
+                return tokio::time::timeout(Duration::from_secs(100), execute)
                     .await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut,
                         "Computer Control timed out; its external effects are uncertain. Observe again before issuing more input."))?;
             }
             tokio::select!{biased;
                 _=stop.changed()=>Err(bad("Computer Control stopped. Observe again before issuing more input.")),
-                v=tokio::time::timeout(Duration::from_secs(if name=="wait_for"{100}else{35}),self.execute(&live,name,&args))=>v.map_err(|_| io::Error::new(io::ErrorKind::TimedOut,"Computer Control timed out."))?,
+                v=tokio::time::timeout(Duration::from_secs(if name=="wait_for"{100}else{35}),execute)=>v.map_err(|_| io::Error::new(io::ErrorKind::TimedOut,"Computer Control timed out."))?,
             }
         });
         #[cfg(target_os = "linux")]
@@ -429,10 +439,16 @@ impl Service {
                     let timeout = remaining.min(Duration::from_millis(
                         (text_units as u64 * 25 + 4000).max(15000),
                     ));
+                    let delivery = action::deliver(&s.native, op, &s.stop);
+                    #[cfg(target_os = "linux")]
+                    let delivery = crate::x11_transport::ACTIVE.scope(
+                        crate::x11_transport::Budget::new(timeout, Some(s.stop.subscribe())),
+                        delivery,
+                    );
                     let result = tokio::select! {
                         biased;
                         _ = stop.changed() => return Ok(action::stopped(results, true)),
-                        result = action::bounded_delivery(action::deliver(&s.native, op, &s.stop), timeout) => result,
+                        result = action::bounded_delivery(delivery, timeout) => result,
                     };
                     let result = match result {
                         Err(_) => return Ok(action::uncertain(

@@ -24,6 +24,8 @@ mod wayland;
 #[cfg(target_os = "linux")]
 mod x11;
 #[cfg(target_os = "linux")]
+mod x11_transport;
+#[cfg(target_os = "linux")]
 use error::{ErrorCode, ProtocolError};
 
 pub fn catalog() -> &'static [Value] {
