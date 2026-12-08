@@ -106,11 +106,17 @@ fn icon() -> Vec<ksni::Icon> {
     .collect()
 }
 
-pub(super) struct Session(mpsc::Sender<Option<usize>>);
+pub(super) struct Session {
+    turns: mpsc::Sender<Option<usize>>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let _ = self.0.send(None);
+        let _ = self.turns.send(None);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
     }
 }
 
@@ -118,9 +124,38 @@ pub(super) fn start(root: &Path, engine: &amplefile_engine::Engine) -> Option<Se
     if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
         return None;
     }
-    let desktop = std::env::current_exe()
-        .ok()?
-        .with_file_name("amplefile-desktop");
+    let tray = start_tray(root);
+    let (turns, updates) = mpsc::channel();
+    let worker = std::thread::Builder::new()
+        .name("AmpleFile turn activity".into())
+        .spawn(move || {
+            let mut inhibitor = None;
+            let mut was_running = false;
+            while let Ok(Some(count)) = updates.recv() {
+                if let Some(tray) = &tray {
+                    let _ = tray.send(count);
+                }
+                if count == 0 {
+                    inhibitor = None;
+                } else if !was_running {
+                    inhibitor = amplefile_platform::linux_power::inhibit_idle_sleep().ok();
+                }
+                was_running = count > 0;
+            }
+            drop(inhibitor);
+        })
+        .ok()?;
+    engine.observe_running_turn_count(turns.clone());
+    Some(Session {
+        turns,
+        worker: Some(worker),
+    })
+}
+
+fn start_tray(root: &Path) -> Option<mpsc::Sender<usize>> {
+    let executable = std::env::current_exe().ok()?;
+    let desktop = amplefile_platform::appimage::image_for_current_binary()
+        .unwrap_or_else(|| executable.with_file_name("amplefile-desktop"));
     if !desktop.is_file() {
         return None;
     }
@@ -135,14 +170,13 @@ pub(super) fn start(root: &Path, engine: &amplefile_engine::Engine) -> Option<Se
         .name("AmpleFile status item".into())
         .spawn(move || {
             if let Ok(item) = item.spawn() {
-                while let Ok(Some(count)) = rx.recv() {
+                while let Ok(count) = rx.recv() {
                     item.update(|item| item.active = count);
                 }
             }
         })
         .ok()?;
-    engine.observe_running_turn_count(tx.clone());
-    Some(Session(tx))
+    Some(tx)
 }
 
 #[cfg(test)]

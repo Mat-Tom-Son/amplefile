@@ -221,6 +221,8 @@ pub mod linux_file_manager;
 #[cfg(target_os = "linux")]
 pub mod linux_notifications;
 #[cfg(target_os = "linux")]
+pub mod linux_power;
+#[cfg(target_os = "linux")]
 mod window_buttons;
 pub use appearance_device::{DeviceAppearance, device_appearance};
 #[cfg(target_os = "linux")]

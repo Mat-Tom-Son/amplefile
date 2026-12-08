@@ -162,6 +162,44 @@ def run_after_close(cli, display, window, desktop, work, source, destination):
 
 
 
+def run_signal_shutdown(cli, app, state, work, fixture, selected):
+    def call(*args):
+        result = subprocess.run([cli, *args, "--json"], cwd=work, capture_output=True, timeout=20)
+        assert result.returncode == 0, result.stderr.decode()
+        return json.loads(result.stdout)["data"]
+
+    def inhibitors():
+        result = subprocess.run(["systemd-inhibit", "--list", "--no-pager", "--no-legend"],
+                                capture_output=True, text=True, timeout=4, check=True)
+        return {line for line in result.stdout.splitlines() if "AmpleFile is working on a task" in line}
+
+    prior = inhibitors() if os.environ.get("AMPLEFILE_TEST_LOGIND_INHIBITOR") == "1" else None
+    owner = call("connected-folders", "list")["connectedFolders"]
+    owner = next(row["id"] for row in owner if Path(row["connectedFolderRoot"]) == fixture)
+    (work / "child.started").unlink(missing_ok=True)
+    (work / "child.release").unlink(missing_ok=True)
+    sent = call("chat", "send", "--connected-folder", owner, "--harness", "pi",
+                "--model", "test/model", "--new", "--message", "Hold child.")
+    wait_for((work / "child.started").exists, "an admitted Worker turn")
+    if prior is not None:
+        sleep_block = wait_for(lambda: inhibitors() - prior, "the Worker's logind inhibitor")
+        assert len(sleep_block) == 1 and any(value in next(iter(sleep_block)).split() for value in ("idle:sleep", "sleep:idle")), sleep_block
+        print("The running Worker holds a logind idle/sleep block.")
+
+    app.send_signal(signal.SIGTERM)
+    assert app.wait(timeout=20) == 0, "SIGTERM did not take the normal Quit path"
+    wait_for(lambda: not (state / "native-host/cli-session").exists(), "the Engine quitting")
+    if prior is not None:
+        wait_for(lambda: inhibitors() == prior, "logind releasing the preview inhibitor")
+        print("The logind inhibitor cleared as the Worker settled on Quit.")
+
+    assert state_selection(state, selected), "SIGTERM did not save the selected file"
+    turn_file = state / "native-engine-v1" / "turns" / (sent["taskId"] + ".json")
+    turn = json.loads(turn_file.read_text())
+    assert turn["status"] == "stopped", turn["status"]
+    print("SIGTERM saved the selected file, stopped the active Worker and retired the Engine.")
+
+
 def main():
     binary, work, variant = sys.argv[1:]
     work = Path(work).resolve()
@@ -290,10 +328,22 @@ def main():
                 saved.unlink()
             app = start(fixture)
             window = wait_for(lambda: display.find("Reveal Fixture"), "the Automation test window")
-            wait_for(lambda: (state / "native-host/cli-session").exists(), "the interactive Engine")
+            token = state / "native-host/cli-session"
+            wait_for(token.exists, "the interactive Engine")
+            session = token.read_bytes()
             run_after_close(binary.with_name("amplefile"), display, window, app, work, fixture, extra)
+            reopened = start(fixture)
+            wait_for(lambda: display.find("Reveal Fixture"), "the reopened file window")
+            assert token.read_bytes() == session, "Reopening replaced the retained Engine session"
             assert start("--quit").wait(timeout=10) == 0
+            assert reopened.wait(timeout=10) == 0
             wait_for(lambda: not (state / "native-host/cli-session").exists(), "the Engine quitting")
+
+            app = start(first)
+            wait_for(lambda: display.find("Reveal Fixture"), "the SIGTERM test window")
+            wait_for(lambda: state_selection(state, first), "selection before SIGTERM")
+            wait_for(token.exists, "the new CLI session before SIGTERM")
+            run_signal_shutdown(binary.with_name("amplefile"), app, state, work, fixture, first)
 
         finally:
             for child in reversed(children):

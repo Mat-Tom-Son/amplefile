@@ -12,6 +12,10 @@ pub use desktop_lifetime::own_desktop_session;
 mod conversation;
 #[cfg(target_os = "linux")]
 mod linux_tray;
+#[cfg(target_os = "linux")]
+mod termination;
+#[cfg(target_os = "linux")]
+pub use termination::watch_termination;
 mod person_questions;
 pub use appearance::AppearanceAct;
 pub use chat_edit::{ChatEdit, desktop_chat_draft_path};
@@ -1168,14 +1172,27 @@ fn publish_token(directory: &Path, name: &str) -> io::Result<String> {
     Ok(token)
 }
 pub fn serve(root: &Path) -> io::Result<()> {
-    serve_with_owner(root, None)
+    serve_with_owner(root, None, false)
 }
 
 pub fn serve_desktop(root: &Path) -> io::Result<()> {
-    serve_with_owner(root, Some(desktop_lifetime::monitor_lock(root)?))
+    serve_with_owner(root, Some(desktop_lifetime::monitor_lock(root)?), false)
 }
 
-fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Result<()> {
+/// Entry point for the separate Engine process. Library-owned test hosts
+/// retain the caller's signal disposition.
+pub fn serve_process(root: &Path, desktop: bool) -> io::Result<()> {
+    let lease = desktop
+        .then(|| desktop_lifetime::monitor_lock(root))
+        .transpose()?;
+    serve_with_owner(root, lease, true)
+}
+
+fn serve_with_owner(
+    root: &Path,
+    desktop_lease: Option<Arc<fs::File>>,
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] watch_signals: bool,
+) -> io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -1247,6 +1264,18 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         peers: AtomicUsize::new(0),
     });
     server.queue_changed();
+    #[cfg(target_os = "linux")]
+    if watch_signals {
+        let owner = Arc::downgrade(&server);
+        let socket = endpoint.clone();
+        watch_termination(move || {
+            if let Some(server) = owner.upgrade() {
+                server.quitting.store(true, Ordering::Release);
+                server.desktop_background.set(false);
+                let _ = socket.connect();
+            }
+        })?;
+    }
     #[cfg(target_os = "linux")]
     let power_watch = {
         let owner = Arc::downgrade(&server);
