@@ -209,7 +209,7 @@ impl Graph {
             && self
                 .person_reply_request((folder != "amplefile-agent").then_some(folder), chat)
                 .is_some();
-        let background = !live && rows(record, "jobs").any(|job| job["state"] == "running");
+        let background = !live && request_jobs(record).any(|job| job["state"] == "running");
         let mut files = Vec::new();
         let mut registry = None;
         let summary = if can_stop {
@@ -242,7 +242,7 @@ impl Graph {
             Some("The delegated work is ready. Continue to bring its results together.".into())
         } else if background {
             Some(
-                rows(record, "jobs")
+                request_jobs(record)
                     .filter(|j| j["state"] == "running")
                     .filter_map(|j| j["name"].as_str())
                     .take(3)

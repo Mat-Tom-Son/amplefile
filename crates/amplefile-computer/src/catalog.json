@@ -289,7 +289,8 @@
                     "description": "Editable outline ref"
                   },
                   "text": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "At most 32768 UTF-8 bytes."
                   }
                 },
                 "required": [
@@ -309,7 +310,8 @@
                     "description": "Omit after a click to type into the focus established by that click"
                   },
                   "text": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "At most 32768 UTF-8 bytes."
                   }
                 },
                 "required": [
@@ -330,9 +332,11 @@
                   "keys": {
                     "type": "array",
                     "items": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 32
                     },
-                    "minItems": 1
+                    "minItems": 1,
+                    "maxItems": 12
                   }
                 },
                 "required": [
@@ -369,21 +373,35 @@
                   "path": {
                     "type": "array",
                     "items": {
-                      "type": "object",
-                      "properties": {
-                        "x": {
-                          "type": "number"
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number"
+                            },
+                            "y": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "y"
+                          ],
+                          "additionalProperties": false
                         },
-                        "y": {
-                          "type": "number"
+                        {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
                         }
-                      },
-                      "required": [
-                        "x",
-                        "y"
                       ]
                     },
-                    "minItems": 2
+                    "minItems": 2,
+                    "maxItems": 128
                   }
                 },
                 "required": [

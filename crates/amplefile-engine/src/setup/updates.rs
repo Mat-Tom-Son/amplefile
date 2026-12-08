@@ -459,23 +459,57 @@ esac"#,
         let t = tempfile::tempdir()?;
         let prefix = t.path().join("brew");
         let active = prefix.join("Caskroom/claude-code/1.0.0/claude");
-        script(&active, "echo 1.0.0")?;
+        script(&active, r#"cat "${0%/*}/version""#)?;
+        let version = active.with_file_name("version");
+        fs::write(&version, "1.0.0\n")?;
         let brew = prefix.join("bin/brew");
         script(
             &brew,
             r#"case "$1" in
 --prefix) cd "${0%/*}/.." && pwd -P;;
 info) echo '{"casks":[{"version":"1.1.0,42"}]}';;
+upgrade)
+  test ! -t 0
+  test "$2" = --cask && test "$3" = claude-code
+  prefix="${0%/*}/../Caskroom/claude-code/1.0.0"
+  touch "$prefix/updating"
+  while test ! -f "$prefix/continue"; do sleep .02; done
+  echo 1.1.0 > "$prefix/version";;
 *) exit 3;;
 esac"#,
         )?;
         let engine = Engine::open_with_programs(
             t.path().join("state"),
-            HashMap::from([(Harness::ClaudeCode, active)]),
+            HashMap::from([(Harness::ClaudeCode, active.clone())]),
         )?;
         let check = inspect(&engine, Harness::ClaudeCode).unwrap();
         assert_eq!(check.row.owner, InstallOwner::Homebrew);
         assert_eq!(check.row.available_version.as_deref(), Some("1.1.0"));
+        lock(&engine.inner.update_cache).insert(Harness::ClaudeCode, check);
+        let admitted = engine
+            .setup(
+                Harness::ClaudeCode,
+                crate::SetupRequest::Update {
+                    version: "1.1.0".into(),
+                },
+            )?
+            .unwrap();
+        assert_eq!(admitted.phase, crate::SetupPhase::Waiting);
+        let until = Instant::now() + Duration::from_secs(10);
+        while !active.with_file_name("updating").exists() {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let during = engine.setup_state(Harness::ClaudeCode).unwrap();
+        assert_eq!(during.id, admitted.id);
+        assert_eq!(during.phase, crate::SetupPhase::Working);
+        fs::write(active.with_file_name("continue"), [])?;
+        while let Some(state) = engine.setup_state(Harness::ClaudeCode) {
+            assert_ne!(state.phase, crate::SetupPhase::Failed, "{:?}", state.error);
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        assert_eq!(fs::read_to_string(version)?, "1.1.0\n");
         script(&brew, "echo /different-prefix")?;
         let changed = inspect(&engine, Harness::ClaudeCode).unwrap();
         assert!(changed.row.error.is_some() && changed.offer.is_none());
