@@ -172,6 +172,7 @@ fn relative(path: &Path) -> io::Result<&str> {
 
 mod ignore_rules;
 use ignore_rules::{IgnoreRules, read_patterns};
+pub use ignore_rules::{IgnoreUpdate, set_ignored};
 
 mod file_versions;
 pub use file_versions::{

@@ -515,6 +515,13 @@ impl SmartSearchService {
             worker: Mutex::new(Some(worker)),
         })
     }
+    pub fn folder_changed(&self, id: &str) {
+        let mut pending = self.signals.pending();
+        pending.dirty.insert(id.to_owned());
+        pending.started.get_or_insert_with(Instant::now);
+        self.signals.wake.notify_one();
+    }
+
     pub fn wake(&self) {
         self.signals.control()
     }
