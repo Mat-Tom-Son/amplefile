@@ -24,6 +24,7 @@ pub(crate) enum Role {
     RadioButton = 44,
     ToggleButton = 62,
     Entry = 79,
+    ListBox = 98,
 }
 
 struct Service(Child);
