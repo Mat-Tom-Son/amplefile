@@ -33,8 +33,10 @@ impl FileManager {
             && !self.agent
             && self.chat.tab == PanelTab::Info
             && self.selected.is_empty()
+            && self.chat.refs.items.is_empty()
+            && !self.chat.has_message
             && !self.search.open
-            && self.visible_tour().is_none();
+            && self.tour.step.is_none();
         let Some(folder) = self.folder.as_ref().filter(|_| eligible) else {
             self.extras.suggestion_read = None;
             return;
@@ -80,13 +82,11 @@ impl FileManager {
                     && Arc::ptr_eq(&cancel, &read.cancel)
                     && let Ok(answer) = result
                 {
-                    if !answer.suggestions.is_empty() {
-                        view.extras.tour_suggestions = Some((
-                            read.folder.clone(),
-                            view.path.clone(),
-                            answer.suggestions.clone(),
-                        ));
-                    }
+                    view.extras.tour_suggestions = Some((
+                        read.folder.clone(),
+                        view.path.clone(),
+                        answer.suggestions.clone(),
+                    ));
                     read.answer = answer;
                     cx.notify();
                 }
