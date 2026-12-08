@@ -295,6 +295,37 @@ pub(super) fn exercise_stop() {
     controls.close("next-share-session");
     fs::remove_file(dir.join("release-helper")).unwrap();
     fs::remove_file(dir.join("helper-stopping")).unwrap();
+    fs::remove_file(work.join("finish-turn")).unwrap();
+    fs::remove_file(dir.join("helper-ending")).unwrap();
+    let mut request = request(&work, Harness::Codex, "finish on signal");
+    request.chat_id = "agent-share-delete".into();
+    let chat = request.chat_id.clone();
+    let agent = engine.start_agent(request, "popover", None).unwrap();
+    let id = agent.request.id;
+    wait(&engine, id, |record| record.reply == "Hel");
+    engine.computer_controls().start_sharing().unwrap();
+    assert_eq!(shared_roots(&engine, id)["totalMatches"], 1);
+    fs::write(agent.request.cwd.join("finish-turn"), []).unwrap();
+    background_fixture_gate("helper-ending");
+    // The existing release-end marker allows the helper to finish releasing input.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while engine.computer_controls().status()["computerSession"]["controlInUse"] == true {
+        assert!(Instant::now() < deadline, "Agent screen lease did not settle");
+        thread::sleep(Duration::from_millis(10));
+    }
+    wait(&engine, id, |record| record.status == TurnStatus::Succeeded);
+    assert_eq!(engine.computer_controls().status()["computerSession"]["state"], "active");
+    engine.while_chat_settled(&folder.id, &chat, || Ok(())).unwrap();
+    assert_eq!(engine.computer_controls().status()["computerSession"]["state"], "active");
+    fs::write(dir.join("release-helper"), []).unwrap();
+    engine.while_agent_chat_settled(&chat, || {
+        assert_eq!(engine.computer_controls().status()["computerSession"]["state"], "idle");
+        amplefile_core::delete_agent_chat(&state, &chat, &Uuid::new_v4().to_string())
+    }).unwrap();
+    assert!(amplefile_core::chat_summary(&state.join("management"), &chat).is_err());
+    fs::remove_file(dir.join("release-helper")).unwrap();
+    fs::remove_file(dir.join("helper-stopping")).unwrap();
+
     fs::write(dir.join("hold-chooser"), []).unwrap();
     thread::scope(|scope| {
         let controls = engine.computer_controls();
