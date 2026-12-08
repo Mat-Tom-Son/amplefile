@@ -19,7 +19,7 @@ def eventually(fn,what,timeout=24):
         except Exception as e: last=e
         time.sleep(.12)
     raise RuntimeError(what+" "+str(locals().get("last","")))
-def node(label):
+def node(label, role=None):
     desktop=Atspi.get_desktop(0)
     queue=[desktop]; seen=[]
     while queue:
@@ -27,7 +27,8 @@ def node(label):
         if not item:continue
         try:
             name=item.get_name()
-            if name==label:return item
+            if name == label and (role is None or item.get_role() == role):
+                return item
             if name:seen.append(name)
             for n in range(item.get_child_count()):queue.append(item.get_child_at_index(n))
         except Exception:pass
@@ -62,6 +63,7 @@ for key,leaf in [('HOME','home'),('XDG_RUNTIME_DIR','runtime'),('XDG_CONFIG_HOME
 os.environ['AMPLEFILE_CLI_STATE_DIR']=str(base/'state')
 (base/'state/native-window').mkdir()
 (base/'state/native-window/tour-done.json').write_text('true')
+(base/'home/.codex').mkdir()
 folder=base/'Sketchbook';folder.mkdir()
 (folder/'Project notes.txt').write_text("Sketchbook draft\n")
 tools=base/'tools';tools.mkdir();(tools/'claude').symlink_to(peer)
@@ -80,18 +82,11 @@ try:
     win=xwin("Sketchbook")
     call(xd,'windowfocus',win)
     press("Settings")
-    dialog=xwin("^Settings")
-    call(xd,'windowfocus',dialog)
-    pages=["Appearance","AI Providers","AI Models","Computer Control","Search","Automations","Command Line","File Manager","Recently Deleted","Shortcut Keys","About"]
+    dialog = win
+    on("Close Settings")
     def tab(page):
-        # The same label can occur in the file manager toolbar and on the Settings tab.
-        root=on('AmpleFile Settings')
-        for i in range(root.get_child_count()):
-            n=root.get_child_at_index(i)
-            if n and n.get_name()==page and n.get_role()==Atspi.Role.PAGE_TAB:
-                assert n.get_action_iface().do_action(0)
-                return
-        raise RuntimeError("Settings tab missing: "+page)
+        tab = eventually(lambda: node(page, Atspi.Role.PAGE_TAB), page)
+        assert tab.get_action_iface().do_action(0), page
     receipts=[]
     def passed(name): receipts.append(name); print("PASS",name,flush=True)
     def found(p):return eventually(lambda:p.exists(),str(p))
@@ -110,9 +105,9 @@ try:
     passed("Out-of-range retention refused with the previous value intact")
     capture(dialog,"recently-deleted")
     tab("Command Line")
-    press("Add to Terminal");link=base/"home/.local/bin/amplefile";found(link)
+    press("Add to Terminal");link=base/"home/.local/bin/amplefile-native";found(link)
     assert link.resolve()==build/"amplefile"
-    press("Add Codex Skill");skill=base/"home/.codex/skills/amplefile/SKILL.md";found(skill);body=skill.read_text()
+    press("Add Codex Skill");skill=base/"home/.codex/skills/amplefile-native/SKILL.md";found(skill);body=skill.read_text()
     press("Show Skill");on(body)
     press("Copy Skill")
     gi.require_version("Gtk","3.0"); from gi.repository import Gtk,Gdk
@@ -140,7 +135,7 @@ try:
     eventually(lambda:search_pref()["pictures"] is False, "folder picture-reading switch persisted")
     capture(customize,"customize-search")
     call(xd,"key","ctrl+w");wait_closed("Smart Search for This Folder")
-    press("Settings");dialog=xwin("^Settings");call(xd,"windowfocus",dialog);tab("Search")
+    press("Settings");on("Close Settings");tab("Search")
     press("Details, Sketchbook");on("Update Index, Sketchbook")
     capture(dialog,"indexed-folder")
     call(xd,"windowsize","--sync",dialog,"530","700");capture(dialog,"indexed-folder-narrow")

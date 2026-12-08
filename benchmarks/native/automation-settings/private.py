@@ -92,7 +92,9 @@ assertions=[]
 app=subprocess.Popen([build/"amplefile-desktop",inbox],stdout=open(out/"desktop.log","w"),stderr=subprocess.STDOUT)
 try:
     main=xwindow("Intake");focus(main);press("Settings")
-    dialog=xwindow("^Settings");focus(dialog);press("Automations",role=Atspi.Role.PAGE_TAB)
+    dialog = main
+    on("Close Settings")
+    press("Automations", role=Atspi.Role.PAGE_TAB)
     on("Limits")
     press("Appearance",role=Atspi.Role.PAGE_TAB)
     def register(path):
