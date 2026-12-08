@@ -479,8 +479,12 @@
       },
       "closeWhen": "Right-clicking empty space in a folder opens a menu with New Folder Here… and Paste Here.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "00aeb483",
+        "note": "Folder background menu and empty-state New Folder match 0.4.1"
+      }
     },
     {
       "id": "FE-WIN-033",
@@ -505,8 +509,12 @@
       },
       "closeWhen": "A PDF's menu lists the installed PDF viewers and opens the file in the chosen one.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "00aeb483",
+        "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
+      }
     },
     {
       "id": "FE-WIN-077",
@@ -582,8 +590,13 @@
       },
       "closeWhen": "Dragging a file from AmpleFile into GNOME Files or a browser upload field delivers it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "blocked",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "00aeb483",
+        "status": "blocked",
+        "note": "GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag"
+      }
     },
     {
       "id": "FE-PANEL-001",
@@ -1284,12 +1297,16 @@
       },
       "closeWhen": "Disconnect… on a linked Connected Folder shows the 0.4.1 confirmation and keeps the folder.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-DOM",
         "FE-WIN"
-      ]
+      ],
+      "resolution": {
+        "merge": "00aeb483",
+        "note": "Managed Connected Folder delete and restore across disks, with fault-injected recovery"
+      }
     },
     {
       "id": "FE-SET-062",
@@ -3951,8 +3968,12 @@
       },
       "closeWhen": "A file's menu offers Get Info and the panel opens on its Info.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "00aeb483",
+        "note": "Folder background menu and empty-state New Folder match 0.4.1"
+      }
     },
     {
       "id": "FE-WIN-035",
@@ -9091,8 +9112,12 @@
       },
       "closeWhen": "With AMPLEFILE_CONTENT_DIR on a second disk, deleting a managed Connected Folder lands it and its History in Recently Deleted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "00aeb483",
+        "note": "Managed Connected Folder delete and restore across disks, with fault-injected recovery"
+      }
     },
     {
       "id": "BE-DOM-046",
@@ -10981,8 +11006,12 @@
       },
       "closeWhen": "Closing the last window while a turn runs shows the notice once per profile on stock GNOME.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "00aeb483",
+        "note": "One-time still-running notice after the last visible window closes"
+      }
     },
     {
       "id": "BE-PLAT-080",
@@ -11276,8 +11305,12 @@
       },
       "closeWhen": "Open With → Other Application… lets the person pick an app's desktop entry and opens the file with it.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "00aeb483",
+        "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
+      }
     },
     {
       "id": "BE-PLAT-093",
@@ -12907,8 +12940,12 @@
       },
       "closeWhen": "An empty folder shows a New Folder… button.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "00aeb483",
+        "note": "Folder background menu and empty-state New Folder match 0.4.1"
+      }
     },
     {
       "id": "FE-WIN-059",
@@ -19038,8 +19075,12 @@
       },
       "closeWhen": "After Disconnect, appearance.json has no customization for that id.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "00aeb483",
+        "note": "Managed Connected Folder delete and restore across disks, with fault-injected recovery"
+      }
     },
     {
       "id": "BE-DOM-019",
@@ -21553,8 +21594,12 @@
       },
       "closeWhen": "Open With items show the apps' icons from the current icon theme.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "00aeb483",
+        "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
+      }
     },
     {
       "id": "BE-PLAT-176",
@@ -22526,8 +22571,12 @@
       },
       "closeWhen": "A test covers tray start, reactivation and the notice.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "00aeb483",
+        "note": "One-time still-running notice after the last visible window closes"
+      }
     },
     {
       "id": "BE-PLAT-216",

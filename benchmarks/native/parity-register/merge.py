@@ -99,6 +99,14 @@ for f in findings:
         f["status"] = "deferred"
         f["deferredBecause"] = deferred[f["id"]]
 
+cfile = root / "closed.json"
+closed = json.loads(cfile.read_text()) if cfile.exists() else {}
+for f in findings:
+    c = closed.get(f["id"])
+    if c and f["status"] == "open":
+        f["status"] = c.get("status", "closed")
+        f["resolution"] = c
+
 ofile = root / "severity-overrides.json"
 overrides = json.loads(ofile.read_text()) if ofile.exists() else {}
 for f in findings:
@@ -147,6 +155,10 @@ for s in SLICES:
     md.append(f"| {s} | {c['P0']} | {c['P1']} | {c['P2']} | {c['P3']} | {sum(c.values())} |")
 md.append(f"| **All** | **{bySev['P0']}** | **{bySev['P1']}** | **{bySev['P2']}** | **{bySev['P3']}** | **{len(open_)}** |\n")
 md.append("Kinds: " + ", ".join(f"{k} {v}" for k, v in byKind.most_common()) + ".\n")
+if closed:
+    nclosed = sum(1 for f in findings if f["status"] == "closed")
+    nblocked = sum(1 for f in findings if f["status"] == "blocked")
+    md.append(f"**Progress:** {nclosed} closed and {nblocked} blocked; see [Closed and blocked](#closed-and-blocked).\n")
 if deferred:
     md.append(f"{len(deferred)} findings are deferred by an owner decision; see [Deferred](#deferred).\n")
 if merged_into:
@@ -166,6 +178,17 @@ for sev, label in zip(SEV, ["P0: blocks replacing the prerelease", "P1: used in 
         md.append(
             f"| {f['id']} | {cell(f['area'])} | {f['kind']} | {cell(f['title'])} | {cell(f['reference'].get('behavior', ''))} | {cell(f['rust'].get('state', ''))} | {cell(f['closeWhen'])} |"
         )
+    md.append("")
+
+done = [f for f in findings if f["status"] == "closed"]
+stuck = [f for f in findings if f["status"] == "blocked"]
+if done or stuck:
+    md.append("## Closed and blocked\n")
+    md.append("| ID | Severity | Finding | Status | Merged in | Note |")
+    md.append("| --- | --- | --- | --- | --- | --- |")
+    for f in done + stuck:
+        r = f["resolution"]
+        md.append(f"| {f['id']} | {f['severity']} | {cell(f['title'])} | {f['status']} | {r.get('merge', '')} | {cell(r.get('note', ''))} |")
     md.append("")
 
 later = [f for f in findings if f["status"] == "deferred"]
