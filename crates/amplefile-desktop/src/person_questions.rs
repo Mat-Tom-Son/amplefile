@@ -147,11 +147,7 @@ impl FileManager {
         if self.chat.questions.rows.is_empty() && self.chat.questions.notice.is_none() {
             return None;
         }
-        let mut cards = div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .gap(px(7.));
+        let mut cards = div().flex().flex_col().w_full().gap(px(7.));
         for question in self.chat.questions.rows.clone() {
             let id = question.question_id;
             let Some(input) = self.chat.questions.inputs.get(&id).cloned() else {
@@ -165,7 +161,10 @@ impl FileManager {
                 .p(px(9.))
                 .rounded(px(7.))
                 .bg(rgb(Color::Stripe))
-                .child(crate::views::caption(format!("{} asks", self.question_origin())))
+                .child(crate::views::caption(format!(
+                    "{} asks",
+                    self.question_origin()
+                )))
                 .child(question.text);
             let sending = self.chat.questions.sending.contains(&id);
             if !question.options.is_empty() {

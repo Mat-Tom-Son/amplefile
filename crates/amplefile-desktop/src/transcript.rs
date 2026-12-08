@@ -236,8 +236,10 @@ impl Transcript {
         if queued != self.queued {
             let following = !self.away_from_latest();
             let messages = self.message_count();
-            self.list
-                .splice(messages..messages + usize::from(self.queued), usize::from(queued));
+            self.list.splice(
+                messages..messages + usize::from(self.queued),
+                usize::from(queued),
+            );
             self.queued = queued;
             if following {
                 self.end();

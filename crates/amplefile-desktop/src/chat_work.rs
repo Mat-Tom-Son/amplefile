@@ -1,6 +1,10 @@
 use super::*;
 use crate::appearance::theme::Color;
-use crate::{appearance::rgb, controls::Button, views::{caption, column, row}};
+use crate::{
+    appearance::rgb,
+    controls::Button,
+    views::{caption, column, row},
+};
 use amplefile_engine::{WorkFile, WorkPlacement};
 use amplefile_host::HostClient;
 use gpui::{Div, FontWeight, div};
@@ -35,15 +39,23 @@ impl FileManager {
                 })
                 && !self.chat.messages.iter().rev().any(|message| {
                     message.role == "assistant"
-                        && message.details.get("turnId").and_then(|id| id.as_str())
-                            .and_then(|id| id.parse::<Uuid>().ok()) == Some(work.task_id)
+                        && message
+                            .details
+                            .get("turnId")
+                            .and_then(|id| id.as_str())
+                            .and_then(|id| id.parse::<Uuid>().ok())
+                            == Some(work.task_id)
                         && message.content.trim() == summary.trim()
                 })
         });
         let idle = self.chat.running().is_none();
         let show_status = idle
-            && (work.label != "Finished" || !work.children.is_empty() || !work.files.is_empty()
-                || !work.checklist.is_empty() || summary.is_some() || questions.is_some());
+            && (work.label != "Finished"
+                || !work.children.is_empty()
+                || !work.files.is_empty()
+                || !work.checklist.is_empty()
+                || summary.is_some()
+                || questions.is_some());
         let show_stop = idle && work.can_stop;
         if !show_status
             && !show_stop
@@ -69,40 +81,54 @@ impl FileManager {
                     .map(caption),
             )
             .when(show_status || show_stop, |progress| {
-                progress.child(row().justify_between()
-                    .when(show_status, |line| {
-                        let color = if !self.chat.questions.rows.is_empty() {
-                            Color::WarningText
-                        } else if work.can_stop {
-                            Color::AccentText
-                        } else {
-                            Color::TextMuted
-                        };
-                        line.child(row().gap(px(8.))
-                            .child(div().size(px(6.)).rounded_full().bg(rgb(color)))
-                            .child(caption(work.label.clone())))
-                    })
-                    .when(show_stop, |line| {
-                        line.child(
-                            Button::new("stop-request")
-                                .compact()
-                                .ghost()
-                                .label("Stop")
-                                .disabled(self.chat.stopping)
-                                .on_click(cx.listener(|v, _, w, cx| v.stop(w, cx))),
-                        )
-                    }))
+                progress.child(
+                    row()
+                        .justify_between()
+                        .when(show_status, |line| {
+                            let color = if !self.chat.questions.rows.is_empty() {
+                                Color::WarningText
+                            } else if work.can_stop {
+                                Color::AccentText
+                            } else {
+                                Color::TextMuted
+                            };
+                            line.child(
+                                row()
+                                    .gap(px(8.))
+                                    .child(div().size(px(6.)).rounded_full().bg(rgb(color)))
+                                    .child(caption(work.label.clone())),
+                            )
+                        })
+                        .when(show_stop, |line| {
+                            line.child(
+                                Button::new("stop-request")
+                                    .compact()
+                                    .ghost()
+                                    .label("Stop")
+                                    .disabled(self.chat.stopping)
+                                    .on_click(cx.listener(|v, _, w, cx| v.stop(w, cx))),
+                            )
+                        }),
+                )
             })
-            .when_some(work.detail.clone(), |progress, detail| progress.child(caption(detail)))
+            .when_some(work.detail.clone(), |progress, detail| {
+                progress.child(caption(detail))
+            })
             .when(work.can_continue && !self.agent, |progress| {
                 progress.child(
-                    row().child(Button::new("continue-work")
-                        .primary()
-                        .compact()
-                        .label("Continue with Saved Results")
-                        .disabled(!idle || self.chat.busy
-                            || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active)
-                        .on_click(cx.listener(|v, _, _, cx| v.continue_work(cx)))),
+                    row().child(
+                        Button::new("continue-work")
+                            .primary()
+                            .compact()
+                            .label("Continue with Saved Results")
+                            .disabled(
+                                !idle
+                                    || self.chat.busy
+                                    || self.chat_lifecycle()
+                                        != amplefile_core::ChatLifecycle::Active,
+                            )
+                            .on_click(cx.listener(|v, _, _, cx| v.continue_work(cx))),
+                    ),
                 )
             })
             .children(work.checklist.iter().map(|item| {
@@ -111,14 +137,37 @@ impl FileManager {
                     "doing" => ("•", Color::AccentText, Color::Panel, Color::AccentText),
                     _ => ("", Color::TextMuted, Color::Panel, Color::Border),
                 };
-                row().items_start().gap(px(7.)).text_size(px(13.))
-                    .child(div().flex().items_center().justify_center().flex_shrink_0()
-                        .mt(px(2.)).size(px(14.)).rounded(px(4.)).border_1()
-                        .border_color(rgb(border)).bg(rgb(background))
-                        .text_size(px(10.)).text_color(rgb(ink)).child(mark))
-                    .child(div().min_w_0().child(item.text.clone())
-                        .when(item.status == "done", |text| text.text_color(rgb(Color::TextMuted)))
-                        .when(item.status == "doing", |text| text.font_weight(FontWeight::MEDIUM)))
+                row()
+                    .items_start()
+                    .gap(px(7.))
+                    .text_size(px(13.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .mt(px(2.))
+                            .size(px(14.))
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(rgb(border))
+                            .bg(rgb(background))
+                            .text_size(px(10.))
+                            .text_color(rgb(ink))
+                            .child(mark),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .child(item.text.clone())
+                            .when(item.status == "done", |text| {
+                                text.text_color(rgb(Color::TextMuted))
+                            })
+                            .when(item.status == "doing", |text| {
+                                text.font_weight(FontWeight::MEDIUM)
+                            }),
+                    )
             }))
             .children(questions);
 
@@ -132,22 +181,36 @@ impl FileManager {
                 } else {
                     format!("Work Across {} Workers", work.children.len())
                 };
-                progress = progress.child(row().child(
-                    Button::new("cross-worker-details")
-                        .compact()
-                        .ghost()
-                        .child(crate::motion::disclosure_chevron(if expanded { 1. } else { 0. }))
-                        .label(label)
-                        .on_click(cx.listener(|v, _, _, cx| {
-                            v.chat.questions.show_children = !v.chat.questions.show_children;
-                            cx.notify();
-                        })),
-                ));
+                progress = progress.child(
+                    row().child(
+                        Button::new("cross-worker-details")
+                            .compact()
+                            .ghost()
+                            .child(crate::motion::disclosure_chevron(if expanded {
+                                1.
+                            } else {
+                                0.
+                            }))
+                            .label(label)
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                v.chat.questions.show_children = !v.chat.questions.show_children;
+                                cx.notify();
+                            })),
+                    ),
+                );
             }
             if expanded {
                 progress = progress.children(work.children.iter().map(|child| {
-                    row().items_start().justify_between().gap(px(12.))
-                        .child(div().min_w_0().text_size(px(12.)).child(child.title.clone()))
+                    row()
+                        .items_start()
+                        .justify_between()
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .text_size(px(12.))
+                                .child(child.title.clone()),
+                        )
                         .child(caption(child.label.clone()))
                 }));
             }
@@ -155,21 +218,32 @@ impl FileManager {
         if let Some(summary) = summary {
             progress = progress.child(div().text_size(px(13.)).child(summary.clone()));
         }
-        Some(progress.children(work.files.iter().cloned().enumerate().map(|(index, file)| {
-            let name = Path::new(&file.path)
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or(&file.path);
-            Button::new(("work-result-file", index))
-                .compact()
-                .ghost()
-                .w_full()
-                .justify_between()
-                .child(div().text_size(px(13.)).min_w_0().truncate().child(name.to_owned()))
-                .child(caption(format!("{} · Open File", file.connected_folder_name)).flex_shrink_0())
-                .tooltip(format!("{} · {}", file.connected_folder_name, file.path))
-                .on_click(cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)))
-        })))
+        Some(
+            progress.children(work.files.iter().cloned().enumerate().map(|(index, file)| {
+                let name = Path::new(&file.path)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(&file.path);
+                Button::new(("work-result-file", index))
+                    .compact()
+                    .ghost()
+                    .w_full()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .min_w_0()
+                            .truncate()
+                            .child(name.to_owned()),
+                    )
+                    .child(
+                        caption(format!("{} · Open File", file.connected_folder_name))
+                            .flex_shrink_0(),
+                    )
+                    .tooltip(format!("{} · {}", file.connected_folder_name, file.path))
+                    .on_click(cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)))
+            })),
+        )
     }
 
     pub(super) fn open_work_file(&mut self, file: WorkFile, cx: &mut Context<Self>) {
@@ -216,7 +290,8 @@ impl FileManager {
     }
 
     fn continue_work(&mut self, cx: &mut Context<Self>) {
-        if self.chat.busy || self.chat.running().is_some()
+        if self.chat.busy
+            || self.chat.running().is_some()
             || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active
         {
             return;

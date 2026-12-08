@@ -187,7 +187,10 @@ impl Graph {
         for child in rows(record, "childRequestIds").filter_map(|id| self.records.get(id.as_str()?))
         {
             children.push(WorkChild {
-                title: self.folder_name(child, &mut registry).unwrap_or("AmpleFile").into(),
+                title: self
+                    .folder_name(child, &mut registry)
+                    .unwrap_or("AmpleFile")
+                    .into(),
                 label: self.label(child).into(),
             });
             if !can_stop && !outstanding(child) {
@@ -278,7 +281,9 @@ impl Graph {
         )?)?;
         let envelope = &result["envelope"];
         if let Some(folder) = record["owner"]["connectedFolderId"].as_str() {
-            let name = self.folder_name(record, registry).unwrap_or("Connected Folder");
+            let name = self
+                .folder_name(record, registry)
+                .unwrap_or("Connected Folder");
             out.extend(rows(envelope, "files").filter_map(|file| {
                 Some(WorkFile {
                     connected_folder_id: folder.into(),

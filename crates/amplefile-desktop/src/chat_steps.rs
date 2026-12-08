@@ -62,7 +62,9 @@ impl Step<'_> {
             return None;
         }
         let path = self.detail?.trim();
-        path.rsplit(['/', '\\']).next().filter(|name| !name.is_empty() && !name.contains('\n'))
+        path.rsplit(['/', '\\'])
+            .next()
+            .filter(|name| !name.is_empty() && !name.contains('\n'))
     }
 
     fn words(&self) -> String {
