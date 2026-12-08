@@ -276,6 +276,372 @@ fn host_actions_repair_registered_manifest_and_keep_the_portable_id() -> io::Res
     );
     Ok(())
 }
+
+#[test]
+fn reconnect_uses_the_registry_when_the_portable_id_was_replaced() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("state");
+    let home = scratch.path().join("home");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    let connected = amplefile_core::Registry::connect(&state, &root)?;
+    let manifest = root.join(".amplefile/connected-folder.json");
+    let mut portable: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    portable["id"] = "space-1234567890abcdef".into();
+    portable["futureOption"] = serde_json::json!({"color":"teal"});
+    fs::write(&manifest, serde_json::to_vec(&portable)?)?;
+    fs::write(root.join("note.txt"), "keep these bytes")?;
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+
+    let refusal = window
+        .window_action(WindowAction::Rename {
+            path: root.join("note.txt"),
+            name: "unapproved.txt".into(),
+        })
+        .unwrap_err();
+    assert_eq!(refusal.to_string(), "This Connected Folder changed.");
+    let result = window.register(Uuid::new_v4(), &root, Surface::MainWindow)?;
+    assert_eq!(result["id"], connected.id);
+    let repaired: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    assert_eq!(repaired["id"], connected.id);
+    assert_eq!(repaired["futureOption"], portable["futureOption"]);
+    assert_eq!(
+        fs::read_to_string(root.join("note.txt"))?,
+        "keep these bytes"
+    );
+    assert!(!root.join("unapproved.txt").exists());
+    assert_eq!(amplefile_core::Registry::load(&state)?.folders().len(), 1);
+    Ok(())
+}
+#[test]
+fn linked_disconnect_uses_the_registered_id_without_touching_portable_content() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("state");
+    let home = scratch.path().join("home");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    fs::write(root.join("note.txt"), b"ordinary content")?;
+    let first = amplefile_core::Registry::connect(&state, &root)?;
+    let portable = root.join(".amplefile");
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+
+    fs::remove_dir_all(&portable)?;
+    let removed = act(&window, &first.id, FolderAct::UnregisterFolder)?;
+    assert_eq!(removed["removed"], true);
+    assert!(!portable.exists(), "Disconnect recreated portable metadata");
+    assert!(amplefile_core::Registry::load(&state)?.folders().is_empty());
+
+    let second = amplefile_core::Registry::connect(&state, &root)?;
+    let path = portable.join("connected-folder.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    manifest["id"] = "space-1234567890abcdef".into();
+    let foreign = serde_json::to_vec(&manifest)?;
+    fs::write(&path, &foreign)?;
+    let removed = act(&window, &second.id, FolderAct::UnregisterFolder)?;
+    assert_eq!(removed["removed"], true);
+    assert_eq!(fs::read(&path)?, foreign);
+    assert_eq!(fs::read(root.join("note.txt"))?, b"ordinary content");
+    assert!(amplefile_core::Registry::load(&state)?.folders().is_empty());
+    Ok(())
+}
+
+#[test]
+fn startup_settles_released_requests_and_allows_deleting_their_chats() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    let folder = amplefile_core::Registry::connect(&state, &root)?;
+    fs::create_dir_all(state.join("requests"))?;
+    fs::create_dir_all(state.join("turns"))?;
+    let original = "2026-01-05T10:20:30.000Z";
+    let inputs = [
+        (
+            "req-20260105102030-02020202",
+            "chat-interrupted",
+            "turn-old-running",
+        ),
+        (
+            "req-20260105102030-03030303",
+            "chat-completed",
+            "turn-old-completed",
+        ),
+    ];
+    let mut requests = String::new();
+    for (request, chat, task) in inputs {
+        amplefile_core::append_chat_message_pinned(
+            &root,
+            &folder.id,
+            chat,
+            &amplefile_core::ChatMessage::turn(
+                "question".into(),
+                "user",
+                "Keep this transcript.".into(),
+                1,
+            ),
+        )?;
+        requests.push_str(&format!("{}\n", serde_json::json!({
+            "schema":"amplefile.request.v1","requestId":request,"kind":"connected-folder",
+            "rootId":request,"parentRequestId":null,"parentTaskId":null,"depth":0,
+            "owner":{"connectedFolderId":folder.id,"conversationId":chat},"surface":"main-window",
+            "createdAt":original,"updatedAt":original,"settledAt":null,"deadline":null,
+            "state":"working","turns":[{"taskId":task,"state":"running","role":"origin",
+                "acceptedAt":original,"settledAt":null,"messageId":null,"error":null}],
+            "childRequestIds":[],"questionIds":[],"results":[],
+            "usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},
+            "continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,
+            "stopRequestedAt":null,"limitHit":null,"reconciledAt":null,
+            "content":"Keep this transcript.","attachments":[]
+        })));
+    }
+    fs::write(state.join("requests/requests.jsonl"), requests)?;
+    fs::write(
+        state.join("turns/turns.jsonl"),
+        format!(
+            "{}\n",
+            serde_json::json!({
+                "schema":"amplefile.turn.v1","turnId":inputs[1].2,"requestId":"released-act",
+                "requestDigest":"fixture","connectedFolderId":folder.id,"conversationId":inputs[1].1,
+                "status":"succeeded","userMessageId":"question","userMessageCreatedAt":original,
+                "userMessagePersisted":true,"acceptedAt":original,"updatedAt":original,
+                "messageId":"completed-reply","assistantText":"Done.","actorKind":"person"
+            })
+        ),
+    )?;
+
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+    let read = |id| window.request_read(Uuid::new_v4(), &home, Some(id));
+    let interrupted = read(inputs[0].0)?;
+    assert_eq!(interrupted["request"]["state"], "failed");
+    assert!(interrupted["request"]["reconciledAt"].is_string());
+    assert_eq!(interrupted["request"]["turns"][0]["state"], "interrupted");
+    assert_eq!(
+        interrupted["request"]["turns"][0]["error"],
+        "AmpleFile closed before this turn finished."
+    );
+    let completed = read(inputs[1].0)?;
+    assert_eq!(completed["request"]["state"], "done");
+    assert_eq!(completed["request"]["turns"][0]["state"], "succeeded");
+    assert!(
+        window.list(None)?.is_empty(),
+        "startup dispatched an old request"
+    );
+    let result = window.act(
+        Uuid::new_v4(),
+        &folder.id,
+        FolderAct::ChatEdit(amplefile_host::ChatEdit::Delete(inputs[0].1.into())),
+        Surface::MainWindow,
+    )?;
+    assert!(result["recentlyDeleted"]["entryId"].is_string());
+    assert!(
+        !root
+            .join(".amplefile/conversations")
+            .join(format!("{}.jsonl", inputs[0].1))
+            .exists()
+    );
+    Ok(())
+}
+
+#[test]
+fn window_delete_records_one_recoverable_receipt_per_selected_row() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    let folder = amplefile_core::Registry::connect(&state, &root)?;
+    let ordinary = root.join("notes.txt");
+    let link = root.join("note-link");
+    fs::write(&ordinary, "original notes")?;
+    std::os::unix::fs::symlink("notes.txt", &link)?;
+    let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
+
+    let batch = Uuid::new_v4();
+    let action = WindowAction::Trash {
+        paths: vec![ordinary.clone(), link.clone()],
+    };
+    let result = window.window_action_with_id(batch, action.clone())?;
+    assert_eq!(result["partial"], false);
+    let rows = result["recoveries"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let report = |row: &Value| -> io::Result<Value> {
+        let id = row["receiptId"].as_str().unwrap();
+        let read = cli.receipt(Uuid::new_v4(), id)?;
+        assert_eq!(read["state"], "ok");
+        assert_eq!(read["command"], "files.delete");
+        assert_eq!(read["receipt"]["surface"], "main-window");
+        assert_eq!(read["receipt"]["connectedFolderId"], folder.id);
+        assert_eq!(read["receipt"]["checkpointId"], row["safetyCheckpointId"]);
+        let undo = &read["receipt"]["undoRef"];
+        let kind = if undo["kind"] == "recently-deleted-entry" {
+            "trash"
+        } else {
+            "checkpoint"
+        };
+        assert_eq!(
+            read["receipt"]["detail"],
+            format!(
+                "Connected Folder {}; {kind} {}",
+                folder.id,
+                undo["value"].as_str().unwrap()
+            )
+        );
+        Ok(read["receipt"]["undoRef"].clone())
+    };
+    assert_ne!(rows[0]["receiptId"], rows[1]["receiptId"]);
+    assert_eq!(
+        report(&rows[0])?,
+        serde_json::json!({
+            "kind":"safety-checkpoint","value":rows[0]["safetyCheckpointId"]
+        })
+    );
+    assert_eq!(
+        report(&rows[1])?,
+        serde_json::json!({
+            "kind":"recently-deleted-entry","value":rows[1]["recovery"]["entryId"]
+        })
+    );
+    let records = amplefile_core::list_recently_deleted(&state)?;
+    assert_eq!(records.entries.len(), 1);
+    assert_eq!(records.entries[0]["receiptId"], rows[1]["receiptId"]);
+    assert!(!ordinary.exists());
+    assert!(!link.is_symlink());
+
+    fs::write(&ordinary, "a new occupant")?;
+    assert!(window.window_action_with_id(batch, action).is_err());
+    assert_eq!(fs::read_to_string(&ordinary)?, "a new occupant");
+    let duplicate = Uuid::new_v4();
+    let error = cli
+        .act(
+            duplicate,
+            &folder.id,
+            FolderAct::Create {
+                path: "notes.txt".into(),
+                directory: false,
+            },
+            Surface::Cli,
+        )
+        .unwrap_err();
+    let failed = cli.receipt(Uuid::new_v4(), duplicate)?;
+    assert_eq!(failed["state"], "error");
+    assert_eq!(failed["receipt"]["detail"], error.to_string());
+    Ok(())
+}
+
+#[test]
+fn role_editor_guards_changed_fields_and_clears_one_list_without_losing_other_edits()
+-> io::Result<()> {
+    use amplefile_core::RoleFields;
+
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    let folder = amplefile_core::Registry::connect(&state, &root)?;
+    let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
+    let initial = RoleFields {
+        purpose: Some("Summarize notes".into()),
+        produces: Some(vec!["Briefs".into()]),
+        ..Default::default()
+    };
+    act(&cli, &folder.id, FolderAct::RoleSet(initial.clone()))?;
+    act(
+        &cli,
+        &folder.id,
+        FolderAct::RoleSet(RoleFields {
+            purpose: Some("Review notes".into()),
+            ..Default::default()
+        }),
+    )?;
+    let save = |original, fields| {
+        window.act(
+            Uuid::new_v4(),
+            &folder.id,
+            FolderAct::RoleEdit { original, fields },
+            Surface::MainWindow,
+        )
+    };
+    let manifest = root.join(".amplefile/role.json");
+    let before = fs::read(&manifest)?;
+    let error = save(
+        initial.clone(),
+        RoleFields {
+            purpose: Some("Write notes".into()),
+            ..initial.clone()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(
+        error.to_string(),
+        "The purpose changed since you began editing. Copy any edits you want to keep, then cancel and reopen the Role to see the current value."
+    );
+    assert_eq!(fs::read(&manifest)?, before);
+
+    save(
+        initial.clone(),
+        RoleFields {
+            produces: Some(vec![]),
+            ..initial
+        },
+    )?;
+    let saved: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    assert_eq!(saved["purpose"], "Review notes");
+    assert!(saved.get("produces").is_none());
+    Ok(())
+}
+
+#[test]
+fn search_continues_only_with_its_unmodified_cursor_in_the_same_engine_session() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let profile = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let data = home.join("data");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    let scope = amplefile_core::Registry::connect(&profile, &root)?.id;
+    fs::write(root.join("alpha.txt"), "quasar one\nquasar two\n")?;
+    fs::write(root.join("beta.txt"), "quasar three\nquasar four\n")?;
+    let search = |client: &HostClient, cursor: Option<String>| {
+        act(
+            client,
+            &scope,
+            FolderAct::Search {
+                scope: "files".into(),
+                ranked: false,
+                query: "quasar".into(),
+                path: None,
+                cursor,
+                limit: Some(1),
+            },
+        )
+    };
+    let assert_expired = |error: io::Error| {
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            error.to_string(),
+            "This continuation cursor is invalid or expired. Start the retrieval again."
+        );
+    };
+    let cursor = {
+        let (_session, _window, cli) = start(&profile, &home, &data)?;
+        let first = search(&cli, None)?;
+        let cursor = first["nextCursor"].as_str().unwrap().to_owned();
+        let next = search(&cli, Some(cursor.clone()))?;
+        assert_ne!(first["files"], next["files"]);
+        let mut altered = cursor.clone().into_bytes();
+        altered[0] = if altered[0] == b'A' { b'B' } else { b'A' };
+        assert_expired(search(&cli, Some(String::from_utf8(altered).unwrap())).unwrap_err());
+        cursor
+    };
+    let (_session, _window, cli) = start(&profile, &home, &data)?;
+    assert_expired(search(&cli, Some(cursor)).unwrap_err());
+    assert!(!search(&cli, None)?["files"].as_array().unwrap().is_empty());
+    Ok(())
+}
+
 #[test]
 fn startup_recovers_a_released_managed_folder_claim() -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
@@ -1723,9 +2089,28 @@ done
         wait_for_worker_state(|| Ok(window.get(id)?.status == TurnStatus::Stopped))
     };
 
+    let deleted_link = folder.join("saved-link");
+    std::os::unix::fs::symlink(path, &deleted_link)?;
+    let removed = act(
+        &cli,
+        folder_id,
+        FolderAct::Delete {
+            path: "saved-link".into(),
+        },
+    )?;
+    let recovery_id = removed["recovery"]["entryId"].as_str().unwrap().to_owned();
+
     let worker = start_worker()?;
     assert_busy(restore().unwrap_err());
     assert_busy(act(&cli, folder_id, FolderAct::UnregisterFolder).unwrap_err());
+    assert_eq!(window.get(worker)?.status, TurnStatus::Running);
+    let recovered = cli.management(
+        Uuid::new_v4(),
+        amplefile_host::ManagementAct::RestoreRecentlyDeleted { id: recovery_id },
+        Surface::Cli,
+    )?;
+    assert_eq!(recovered["restored"]["path"], "saved-link");
+    assert_eq!(fs::read_link(&deleted_link)?, path);
     assert_eq!(window.get(worker)?.status, TurnStatus::Running);
     assert!(amplefile_core::Registry::load(&state)?.select(folder_id).is_ok());
     assert_eq!(fs::read_to_string(&file)?, "Current text\n");
@@ -1814,5 +2199,68 @@ fn wait_for_worker_state(mut ready: impl FnMut() -> io::Result<bool>) -> io::Res
         }
         thread::sleep(Duration::from_millis(20));
     }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn worker_handoff_recovers_a_lost_reply_over_a_fresh_mcp_connection() -> io::Result<()> {
+    use amplefile_engine::{Harness, TurnRequest, TurnStatus};
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let parent = home.join("Parent");
+    let child = home.join("Child");
+    let bin = home.join("bin");
+    for dir in [&parent, &child, &bin] {
+        fs::create_dir_all(dir)?;
+    }
+    let source = amplefile_core::Registry::connect(&state, &parent)?;
+    let destination = amplefile_core::Registry::connect(&state, &child)?;
+    let pi = bin.join("pi");
+    fs::write(&pi, include_bytes!("fixtures/amplefile_call_pi.py"))?;
+    fs::set_permissions(&pi, fs::Permissions::from_mode(0o700))?;
+    let mut engine = Command::new(env!("CARGO_BIN_EXE_amplefile-engine"));
+    engine
+        .env("PATH", std::env::join_paths([&bin, Path::new("/usr/bin")]).map_err(io::Error::other)?)
+        .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
+        .env("AF_CALL_TEST_DEST", &destination.id)
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"));
+    let (_session, window, _cli) = spawn_engine(engine, &state, &home, &home.join("data"))?;
+    let turn = window.start_worker(
+        TurnRequest {
+            id: Uuid::new_v4(),
+            chat_id: "replay".into(),
+            cwd: parent.clone(),
+            harness: Harness::Pi,
+            prompt: "Check the lost reply".into(),
+            model: Some("fixture/small".into()),
+        },
+        &source.id,
+    )?;
+    wait_for_worker_state(|| Ok(window.get(turn.request.id)?.status.is_terminal()))?;
+    let settled = window.get(turn.request.id)?;
+    assert_eq!(
+        settled.status,
+        TurnStatus::Succeeded,
+        "{settled:?}\n{}",
+        fs::read_to_string(parent.join("fixture-error.log")).unwrap_or_default(),
+    );
+    assert_eq!(settled.reply, "Retrieved the first handoff receipt");
+    let result: Value = serde_json::from_slice(&fs::read(parent.join("mcp-receipt.json"))?)?;
+    let calls = window.list(None)?.into_iter()
+        .filter(|record| record.connected_folder_id.as_deref() == Some(&destination.id))
+        .collect::<Vec<_>>();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(result["taskId"], calls[0].request.id.to_string());
+    let receipt = window.receipt(Uuid::new_v4(), calls[0].request.id)?;
+    assert_eq!(receipt["state"], "ok");
+    assert_eq!(receipt["receipt"]["command"], "harness.chat_handoff");
+    let chat = amplefile_core::read_chat(&child, &calls[0].request.chat_id)?;
+    assert_eq!(chat.iter().filter(|row| row.role == "user").count(), 1);
+    assert_eq!(chat[0].content, "Prepare a result");
     Ok(())
 }

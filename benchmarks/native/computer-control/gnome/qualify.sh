@@ -15,6 +15,13 @@ cleanup() {
     tail -c 12000 /tmp/gnome-session.log /tmp/gnome-shell.log /tmp/login-services.log \
       /tmp/pipewire.log /tmp/wireplumber.log 2>/dev/null || true
   fi
+  if [[ -n ${desktop_app:-} ]]; then
+    timeout 5 /qual/amplefile-desktop --quit || true
+    kill "$desktop_app" 2>/dev/null || true
+  fi
+  if [[ -n ${fixture:-} ]]; then
+    kill "$fixture" 2>/dev/null || true
+  fi
   kill -- -"$desktop" 2>/dev/null || true
   for attempt in {1..50}; do
     kill -0 "$desktop" 2>/dev/null || break
@@ -44,9 +51,28 @@ if test "$ready" != 1; then
   exit 1
 fi
 source /tmp/amplefile-session.env
+if [[ ${AMPLEFILE_WAYLAND_TEST_END:-} == settings-cancel ]]; then
+  export AMPLEFILE_DESKTOP_STATE_DIR=/tmp/amplefile-settings-profile
+  mkdir -m 700 "$AMPLEFILE_DESKTOP_STATE_DIR" /tmp/amplefile-settings-folder
+  gsettings set org.gnome.desktop.interface toolkit-accessibility true
+  gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+    --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
+  /qual/amplefile-desktop /tmp/amplefile-settings-folder >/tmp/settings-app.log 2>&1 &
+  desktop_app=$!
+  driver=(python3 /work/scripts/linux-wayland-probe/portal-test-ui.py)
+  "${driver[@]}" settings-start "$desktop_app"
+  "${driver[@]}" wait
+  "${driver[@]}" settings-stop "$desktop_app"
+  "${driver[@]}" closed
+  echo 'PASS Stop Sharing in Settings closes the real GNOME chooser.'
+fi
 python3 /work/scripts/linux-wayland-probe/input-fixture.py >/tmp/fixture.log 2>&1 &
 fixture=$!
 for _ in {1..100}; do test -f /tmp/amplefile-input-fixture/events.json && break; sleep .1; done
+if [[ ${AMPLEFILE_WAYLAND_TEST_END:-} == settings-cancel ]]; then
+  AMPLEFILE_TEST_WAYLAND_OUTLINE=1 /qual/private_display "$fixture"
+  exit 0
+fi
 python3 /work/scripts/linux-wayland-probe/portal-test-ui.py choose-input >/tmp/chooser.log 2>&1 &
 chooser=$!
 set +e

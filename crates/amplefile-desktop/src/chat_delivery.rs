@@ -421,7 +421,7 @@ impl FileManager {
     }
 
     pub(super) fn delivery_actions(&self, cx: &Context<Self>) -> Option<Div> {
-        if self.request_stop_task().is_none() || !self.chat.has_message {
+        if !self.blocks_new_message() || !self.chat.has_message {
             return None;
         }
         let can_steer = self.steering_available() && !self.chat.mentions.draft_addresses_worker;

@@ -2084,5 +2084,117 @@
     "merge": "",
     "status": "invalid",
     "note": "0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release"
+  },
+  "BE-DOM-005": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-006": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-007": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-008": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-014": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-015": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-034": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-035": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-039": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-040": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-042": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-047": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-048": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-051": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-052": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-053": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-054": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-067": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-070": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-071": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-072": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-073": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-082": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-083": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-104": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-112": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-113": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-136": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
   }
 }

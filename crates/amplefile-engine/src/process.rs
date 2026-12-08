@@ -561,7 +561,14 @@ impl Sink<'_> {
         })
     }
     pub fn codex_image(&self, id: &str, item: &Value) -> io::Result<()> {
-        let image = crate::generated_image::from_codex(&self.engine.inner.store.base, item)?;
+        let base = &self.engine.inner.store.base;
+        let bytes = crate::generated_image::codex_bytes(base, item)?;
+        let record = self.engine.get(self.id)?;
+        let image = if record.is_agent && record.picture_child {
+            crate::generated_image::temporary_picture(&bytes, "Picture")?
+        } else {
+            crate::generated_image::save(base, &bytes, "Picture")?
+        };
         self.engine.update(self.id, true, |r| {
             if let Some(t) = r.tools.iter_mut().find(|t| t.id == id) {
                 t.image = Some(image);
@@ -660,6 +667,14 @@ pub(crate) fn run(
     if !context.is_empty() {
         prepared.request.prompt = format!("{context}\n\n{}", prepared.request.prompt);
     }
+    let tool_server = crate::tool_server::ToolServer::for_turn(engine, &prepared);
+    if tool_server.is_some() && !prepared.compaction {
+        let prefix = crate::harness_tool::call_prefix(prepared.request.id);
+        prepared.request.prompt = format!(
+            "Start amplefileCall at \"{prefix}000001\" this turn. Increment the final six digits for each new AmpleFile tool call. Retry with the same UUID. For collaboration actions it is also the receipt ID.\n\n{}",
+            prepared.request.prompt
+        );
+    }
     let record = &prepared;
     let mut sink = Sink {
         engine,
@@ -671,7 +686,6 @@ pub(crate) fn run(
     };
     let request = &record.request;
     let session = record.session_id.as_deref();
-    let tool_server = crate::tool_server::ToolServer::for_turn(engine, record);
     let mut args: Vec<OsString> = match request.harness {
         Harness::Codex => vec!["app-server".into(), "--listen".into(), "stdio://".into()],
         Harness::ClaudeCode => {

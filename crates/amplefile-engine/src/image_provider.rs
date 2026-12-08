@@ -384,7 +384,7 @@ async fn generate_http(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::{
         io::{BufRead, BufReader, Read, Write},
@@ -429,6 +429,28 @@ mod tests {
             write!(reader.get_mut(),"HTTP/1.1 {status} Fixture\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{content}",content.len()).unwrap();
         });
         (endpoint, handle)
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn picture_with_wallet_key(key: &str, expected_key: &'static str) {
+        let raw = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=").unwrap();
+        let (endpoint, server) = serve(
+            "openai",
+            200,
+            json!({"data":[{"b64_json":STANDARD.encode(&raw)}]}),
+            expected_key,
+        );
+        let output = generate(
+            &endpoint,
+            "openai",
+            "gpt-image-2",
+            "synthetic drawing",
+            "wide",
+            key,
+            None,
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(output, raw);
     }
     #[test]
     fn provider_protocols_check_headers_shape_size_and_do_not_echo_key() {

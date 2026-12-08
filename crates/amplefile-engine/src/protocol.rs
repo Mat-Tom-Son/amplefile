@@ -349,17 +349,20 @@ pub fn claude(
     let mut saw_output = false;
     let mut model = record.request.model.clone();
     let mut compacted = false;
+    let mut background = crate::background_wait::Drain::default();
     loop {
         if held_deadline.is_some() && !wire.steer_pending() {
             held_deadline = None;
         }
-        let (message, finalizing) = match wire.next(held_deadline) {
-            Ok(v) => (v, false),
+        let (message, finalizing) = match background.next(wire, held_deadline) {
+            Ok(Some(v)) => (v, false),
+            Ok(None) => return Ok(()),
             Err(e) if e.kind() == io::ErrorKind::TimedOut && held_result.is_some() => {
                 (held_result.take().unwrap(), true)
             }
             Err(e) => return Err(e),
         };
+        crate::background_wait::observe(wire, crate::Harness::ClaudeCode, &message);
         if matches!(message["type"].as_str(),Some("user"|"assistant")) {
             let previous=children.clone();
             crate::native_children::claude(&mut children,&message);
@@ -488,13 +491,15 @@ pub fn claude(
                 if !finalizing {
                     sink.claude_usage(&message, model.as_deref(), record.session_id.is_some())?;
                 }
-                if let Some(text) = message["result"].as_str() {
+                if let Some(text) = message["result"].as_str().filter(|text| !text.is_empty()) {
                     sink.replace(text)?;
                 }
                 if let Some(id) = message["session_id"].as_str() {
                     sink.session(id)?;
                 }
-                return Ok(());
+                if !background.hold(wire) {
+                    return Ok(());
+                }
             }
             Some("control_request") if message["parent_tool_use_id"].as_str().is_some_and(|id| children.iter().any(|c|c.id==id && c.ended.is_none()))
                 && wire.scoped_interaction(&message,message["parent_tool_use_id"].as_str())? => {}
@@ -669,8 +674,11 @@ pub fn acp(
     }
     let mut children=vec![];
     let mut first = None;
+    let mut background = crate::background_wait::Drain::default();
     loop {
-        let event = wire.next(None)?;
+        let Some(event) = background.next(wire, None)? else {
+            return Ok(());
+        };
         if event["method"] == "session/request_permission"
             && event["params"]["sessionId"] == session
             && let Some(request_id) = event.get("id")
@@ -719,11 +727,18 @@ pub fn acp(
                     let model=record.request.model.as_deref().or_else(||settings["models"]["currentModelId"].as_str()).or_else(||settings["configOptions"].as_array()?.iter().find(|v|v["id"]=="model" || v["category"]=="model")?["currentValue"].as_str());
                     sink.usage(crate::usage::antigravity(&result, model))?;
                 }
-                return Ok(());
+                if !background.hold(wire) {
+                    return Ok(());
+                }
             }
         }
         if event["method"] == "session/update" && event["params"]["sessionId"] == session {
             let update = &event["params"]["update"];
+            if record.request.harness == crate::Harness::Antigravity
+                && matches!(update["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update"))
+            {
+                crate::background_wait::observe(wire, crate::Harness::Antigravity, update);
+            }
             if update["sessionUpdate"] == "usage_update" {
                 sink.context_usage(update["used"].as_u64(),update["size"].as_u64())?;
             }

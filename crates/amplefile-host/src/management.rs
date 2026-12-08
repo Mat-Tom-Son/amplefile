@@ -13,12 +13,8 @@ use uuid::Uuid;
 #[derive(Serialize, Deserialize)]
 pub enum ManagementAct {
     CommandLineStatus,
-    ReviewDeletedItem {
+    DeleteRecentlyDeleted {
         id: String,
-    },
-    DeleteReviewedItem {
-        id: String,
-        review: String,
     },
     RemoveCommandLine {
         target: Option<String>,
@@ -117,9 +113,8 @@ impl ManagementAct {
             self,
             Self::EnableListedAutomation { .. }
                 | Self::SettingsAutomations { .. }
-                | Self::ReviewDeletedItem { .. }
+                | Self::DeleteRecentlyDeleted { .. }
                 | Self::RetryManagedTransfer { .. }
-                | Self::DeleteReviewedItem { .. }
                 | Self::RemoveCommandLine { .. }
                 | Self::InstallCommandLine { .. }
                 | Self::CommandLineStatus
@@ -144,8 +139,7 @@ impl ManagementAct {
             Self::StopAgent { .. } => "agent.stop",
             Self::CommandLineStatus => "command-line.status",
             Self::RemoveCommandLine { .. } => "command-line.remove",
-            Self::ReviewDeletedItem { .. } => "recently-deleted.review",
-            Self::DeleteReviewedItem { .. } => "recently-deleted.delete-now",
+            Self::DeleteRecentlyDeleted { .. } => "recently-deleted.delete-now",
             Self::InstallCommandLine { .. } => "command-line.install",
             Self::FolderAutomationSuggestions { .. } => "automations.templates",
             Self::SetTemplateEnabled { enabled, .. }
@@ -271,15 +265,12 @@ impl Server {
             ManagementAct::RemoveCommandLine { target } => {
                 crate::command_line::remove(target.as_deref())
             }
-            ManagementAct::ReviewDeletedItem { id } => {
-                amplefile_core::review_deleted_item(&self.root, &id, None)
-            }
-            ManagementAct::DeleteReviewedItem { id, review } => {
+            ManagementAct::DeleteRecentlyDeleted { id } => {
                 let _fence = self
                     .work_fence
                     .write()
                     .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
-                amplefile_core::review_deleted_item(&self.root, &id, Some(&review))
+                amplefile_core::delete_recently_deleted(&self.root, &id)
             }
             ManagementAct::InstallCommandLine { targets } => crate::command_line::install(&targets),
             ManagementAct::FolderAutomationSuggestions { folder } => self.folder_templates(&folder),
@@ -375,9 +366,9 @@ impl Server {
                 })
             }
             ManagementAct::RestoreRecentlyDeleted { id } => {
-                let _fence = self
+                let read = self
                     .work_fence
-                    .write()
+                    .read()
                     .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
                 let list = amplefile_core::list_recently_deleted(&self.root)?;
                 let entry = list
@@ -387,6 +378,16 @@ impl Server {
                     .ok_or_else(|| {
                         io::Error::new(io::ErrorKind::NotFound, "Recently Deleted entry not found.")
                     })?;
+                if entry["reason"] == "files.delete" {
+                    return Ok(json!(amplefile_core::restore_recently_deleted(
+                        &self.root, &id
+                    )?));
+                }
+                drop(read);
+                let _fence = self
+                    .work_fence
+                    .write()
+                    .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
                 if entry["connectedFolderId"] == "amplefile-agent"
                     && entry["reason"] == "agent.chat.delete"
                 {

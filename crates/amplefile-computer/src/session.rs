@@ -15,13 +15,26 @@ use std::{
 use tokio::sync::{watch, Mutex as AsyncMutex};
 use uuid::Uuid;
 mod action;
+mod observations;
 mod outline;
 mod outputs;
-use outline::{Capture, Window};
+mod ranking;
+use outline::{Capture, ObservationMode, Window};
 
 type Result<T> = io::Result<T>;
 fn bad(msg: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, msg.to_string())
+}
+#[cfg(target_os = "linux")]
+fn native_error(error: crate::ProtocolError) -> io::Error {
+    if error.message == crate::atspi::SETUP_GUIDANCE {
+        return bad(error.message);
+    }
+    io::Error::other(error)
+}
+#[cfg(target_os = "macos")]
+fn native_error(error: impl std::error::Error + Send + Sync + 'static) -> io::Error {
+    io::Error::other(error)
 }
 fn field<'a>(v: &'a Value, k: &str, limit: usize) -> Result<&'a str> {
     v[k].as_str()
@@ -64,6 +77,7 @@ struct Session {
 #[derive(Default)]
 struct Data {
     roots: HashMap<String, Window>,
+    next_root: usize,
     captures: Vec<Capture>,
 }
 impl Service {
@@ -211,9 +225,14 @@ impl Service {
         let result=runtime()?.block_on(async {
             let mut stop=live.stop.subscribe();
             if *stop.borrow(){return Err(bad("Computer Control stopped."));}
+            if name == "act_ui" {
+                return tokio::time::timeout(Duration::from_secs(100), self.execute(&live, name, &args))
+                    .await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut,
+                        "Computer Control timed out; its external effects are uncertain. Observe again before issuing more input."))?;
+            }
             tokio::select!{biased;
                 _=stop.changed()=>Err(bad("Computer Control stopped. Observe again before issuing more input.")),
-                v=tokio::time::timeout(Duration::from_secs(if name=="wait_for"||name=="act_ui"{100}else{35}),self.execute(&live,name,&args))=>v.map_err(|_| io::Error::new(io::ErrorKind::TimedOut,"Computer Control timed out."))?,
+                v=tokio::time::timeout(Duration::from_secs(if name=="wait_for"{100}else{35}),self.execute(&live,name,&args))=>v.map_err(|_| io::Error::new(io::ErrorKind::TimedOut,"Computer Control timed out."))?,
             }
         });
         #[cfg(target_os = "linux")]
@@ -274,7 +293,7 @@ impl Service {
                 .get(field(args, "root", 150)?)
                 .ok_or_else(|| bad("Choose a root returned by find_roots in this Chat."))?
                 .clone();
-            let mode = args["mode"].as_str().unwrap_or("fused");
+            let mode = ObservationMode::parse(args["mode"].as_str().unwrap_or("fused"))?;
             return data
                 .observe(&s.native, &root, mode, self.epoch(root.pid))
                 .await;
@@ -288,13 +307,46 @@ impl Service {
             .find(|c| c.id == id)
             .ok_or_else(|| bad("This observation has expired or belongs to another Chat."))?
             .clone();
+        if matches!(name, "inspect_ui" | "expand_ui") {
+            return cap.inspect(name, args);
+        }
         if self.epoch(cap.root.pid) != cap.epoch {
             return Err(bad(
                 "Another action changed this application. Observe its window again.",
             ));
         }
         match name {
-            "search_ui" | "inspect_ui" | "expand_ui" => cap.inspect(name, args),
+            "search_ui" => {
+                let initial = cap.inspect(name, args)?;
+                if cap.search_has_actionable_match(&initial) {
+                    return Ok(initial);
+                }
+                let Some(current) = data
+                    .captures
+                    .last_mut()
+                    .filter(|current| current.id == cap.id && current.text_search_allowed)
+                else {
+                    return Ok(initial);
+                };
+                // Like the release, only the current look can request text recognition.
+                // Semantic mode never opts into it, and a look can try only once.
+                current.text_search_allowed = false;
+                data.observe(&s.native, &cap.root, ObservationMode::SearchText, cap.epoch)
+                    .await?;
+                let Some(latest) = data.captures.last() else {
+                    return Ok(initial);
+                };
+                let mut result = latest.inspect(name, args)?;
+                if let Some(text) = result["content"][0]["text"].as_str() {
+                    let note = if latest.text_search_allowed {
+                        "The observation was refreshed to check for more text."
+                    } else {
+                        "Text recognition was run for this search after the outline had no matches."
+                    };
+                    result["content"][0]["text"] = format!("{text}\n{note}").into();
+                }
+                Ok(result)
+            }
             "read_text" => {
                 let node = cap.node(field(args, "ref", 128)?)?;
                 let offset = args["offset"].as_u64().unwrap_or(0);
@@ -303,14 +355,14 @@ impl Service {
                     &json!({"lookId":cap.look,"elementRef":node.wire,"offset":offset,"limit":12288}),
                 )
                 .await
-                .map_err(io::Error::other)?;
+                .map_err(native_error)?;
                 Ok(output(result, None))
             }
             "wait_for" => {
                 let condition = action::condition(&cap, args)?;
                 let result = platform::wait_for(&s.native, &condition)
                     .await
-                    .map_err(io::Error::other)?;
+                    .map_err(native_error)?;
                 let headline = if result["found"] == true {
                     if condition["gone"] == true {
                         "Condition disappeared.".into()
@@ -326,8 +378,16 @@ impl Service {
                     )
                 };
                 let mut observed = data
-                    .observe(&s.native, &cap.root, "semantic", self.epoch(cap.root.pid))
+                    .observe(
+                        &s.native,
+                        &cap.root,
+                        ObservationMode::Fused,
+                        self.epoch(cap.root.pid),
+                    )
                     .await?;
+                if let Some(successor) = data.captures.last() {
+                    observations::replace_with_diff(&mut observed, &cap, successor);
+                }
                 if let Some(text) = observed["content"][0]["text"].as_str() {
                     observed["content"][0]["text"] = format!("{headline}\n{text}").into();
                 }
@@ -339,7 +399,12 @@ impl Service {
                     .get("expect")
                     .map(|v| action::condition(&cap, v))
                     .transpose()?;
-                let _physical = self.input.lock().await;
+                let mut stop = s.stop.subscribe();
+                let _physical = tokio::select! {
+                    biased;
+                    _ = stop.changed() => return Ok(action::stopped(Vec::new(), false)),
+                    guard = self.input.lock() => guard,
+                };
                 if self.epoch(cap.root.pid) != cap.epoch {
                     return Err(bad("The observation is stale. Observe the window again."));
                 }
@@ -347,22 +412,13 @@ impl Service {
                 let mut results = Vec::new();
                 let mut interrupted = false;
                 for op in ops {
-                    if *s.stop.borrow() {
-                        return Err(bad("The person took over."));
+                    if *stop.borrow() {
+                        return Ok(action::stopped(results, false));
                     }
-                    let result = platform::act(&s.native, &op).await;
-                    #[cfg(target_os = "linux")]
-                    let result = if op["policy"] == "background"
-                        && result
-                            .as_ref()
-                            .is_err_and(|e| e.code == crate::ErrorCode::ForegroundRequired)
-                        && !*s.stop.borrow()
-                    {
-                        let mut op = op;
-                        op["policy"] = "foreground".into();
-                        platform::act(&s.native, &op).await
-                    } else {
-                        result
+                    let result = tokio::select! {
+                        biased;
+                        _ = stop.changed() => return Ok(action::stopped(results, true)),
+                        result = action::deliver(&s.native, op, &s.stop) => result,
                     };
                     match result {
                         Ok(v) => {
@@ -374,34 +430,102 @@ impl Service {
                             }
                         }
                         Err(e) => {
-                            results
-                                .push(json!({"outcome":"didnt","error":platform::error_value(&e)}));
+                            results.push(json!({"outcome":"didnt","error":e}));
                             interrupted = true;
                             break;
                         }
                     }
                 }
                 drop(_physical);
-                if let Some(condition) = condition {
-                    if !interrupted {
-                        let result = platform::wait_for(&s.native, &condition)
-                            .await
-                            .map_err(io::Error::other)?;
-                        if result["found"] != true {
-                            interrupted = true;
+                let mut verification = None;
+                let successor = async {
+                    if let Some(condition) = &condition {
+                        if !interrupted {
+                            let result = platform::wait_for(&s.native, condition)
+                                .await
+                                .map_err(native_error)?;
+                            let satisfied = result["found"] == true;
+                            verification = Some(if satisfied {
+                                if action::already_satisfied(&cap, condition) {
+                                    "preexisting"
+                                } else {
+                                    "verified"
+                                }
+                            } else if result["complete"] == false {
+                                "unverified"
+                            } else {
+                                "failed"
+                            });
                         }
                     }
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    data.observe(
+                        &s.native,
+                        &cap.root,
+                        ObservationMode::Fused,
+                        self.epoch(cap.root.pid),
+                    )
+                    .await
+                };
+                let next = tokio::select! {
+                    biased;
+                    _ = stop.changed() => return Ok(action::stopped(results, false)),
+                    result = successor => result,
+                };
+                let mut next = match next {
+                    Ok(next) => next,
+                    Err(error) => {
+                        data.captures
+                            .retain(|capture| capture.root.id != cap.root.id);
+                        return action::without_successor(
+                            &s.native,
+                            &cap.root,
+                            results,
+                            condition.as_ref(),
+                            error,
+                            interrupted,
+                        )
+                        .await;
+                    }
+                };
+                let unmet = matches!(verification, Some("failed" | "unverified"));
+                let mut outcome = match verification {
+                    Some("verified") => "worked",
+                    Some("failed") => "did not work",
+                    Some("unverified") => "uncertain",
+                    _ if results.iter().any(|step| step["outcome"] == "didnt") => "did not work",
+                    _ if results.iter().any(|step| step["outcome"] == "unknown") => "uncertain",
+                    _ => "worked",
+                };
+                if let Some(successor) = data.captures.last() {
+                    observations::replace_with_diff(&mut next, &cap, successor);
+                    if let Some(actions) = args["actions"]
+                        .as_array()
+                        .filter(|_| !interrupted && !unmet)
+                    {
+                        outcome = action::text_outcome(
+                            outcome,
+                            &actions[..results.len()],
+                            &cap,
+                            successor,
+                        );
+                    }
                 }
-                tokio::time::sleep(Duration::from_millis(120)).await;
-                let mut next = data
-                    .observe(&s.native, &cap.root, "semantic", self.epoch(cap.root.pid))
-                    .await?;
-                let details = json!({"steps":results,"stopped":interrupted});
+                let mut headline = format!("Outcome: {outcome}.");
+                if let Some(status) = verification {
+                    headline.push_str(&format!("\nPostcondition: {status}."));
+                }
+                if interrupted && results.len() > 1 {
+                    headline.push_str("\nEarlier actions may have been delivered. Do not repeat them automatically.");
+                }
                 next["content"]
                     .as_array_mut()
                     .unwrap()
-                    .insert(0, json!({"type":"text","text":details.to_string()}));
-                next["isError"] = interrupted.into();
+                    .insert(0, json!({"type":"text","text":headline}));
+                next["structuredContent"]["steps"] = json!(results);
+                next["structuredContent"]["postcondition"] = json!(verification);
+                next["structuredContent"]["outcome"] = json!(outcome);
+                next["isError"] = (interrupted || unmet || outcome == "did not work").into();
                 Ok(next)
             }
             _ => Err(bad("Unknown Computer Control tool.")),

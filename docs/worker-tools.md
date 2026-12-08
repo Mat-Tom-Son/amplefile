@@ -16,11 +16,25 @@ ordinary structured input, so code, quotes, dollar signs and newlines never
 pass through a shell. A handoff defaults to the same Connected Folder; another
 destination must be named explicitly. Child ownership, file copies, selected
 results and one-time delivery follow the [collaboration contract](collaboration-contract.md).
-The Rust preview derives a turn-scoped receipt key from the MCP request identity, tool name and arguments, or from a tool's explicit `clientRequestId` when its schema supports that field. A retry that arrives with a new transport ID has no implicit connection to the earlier call.
+The Rust preview includes the starting `amplefileCall` UUID in the turn.
+Increase its final six digits for each new call. Retry the same tool and
+arguments with the same UUID to recover its original result, including after
+reconnecting to the tool server. For large read results and screenshot reads,
+use a new call number to get a fresh result. Actions retain their original
+result for replay.
 
 After compaction, `chat_children` (CLI `chat children --connected-folder <id>
 --task <own-task-id> --json`) recovers the caller's delegated task handles so
 `chat_wait` can read a result again. It exposes no unrelated Chats.
+
+## Native background commands
+
+Claude Code and Antigravity can call `amplefile_engine_background_wait` to
+keep their Chat Working for a background command owned by the current
+harness turn. Pass up to 20 task IDs. The call returns the matched and
+unmatched IDs immediately. Passing `waiting: false` releases the matching
+wait. Use `job_start` for a command AmpleFile should manage and report after
+the turn.
 
 ## Asynchronous questions
 

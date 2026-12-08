@@ -35,8 +35,12 @@ fn command(
 
 impl Engine {
     pub fn terminal_setup_command(&self, h: Harness, action: SetupAction) -> io::Result<String> {
-        let run = command(h, action, || self.executable(h))?;
-        let path = self.runtime_path()?;
+        let program = self.executable(h);
+        let run = command(h, action, || program.clone())?;
+        let path = match program {
+            Some(program) => self.harness_path(h, &program)?,
+            None => self.runtime_path()?,
+        };
         let command = if (h, action) == (Harness::ClaudeCode, SetupAction::Install) {
             format!("exec /bin/sh -c {}", quote(&run))
         } else {

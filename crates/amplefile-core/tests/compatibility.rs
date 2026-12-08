@@ -124,6 +124,7 @@ fn unreadable_connected_folder_manifest_keeps_its_bytes_and_identity() -> io::Re
     chmod(0o600)?;
     assert_eq!(fs::read_to_string(&manifest)?, MANIFEST);
     let folder = Registry::connect(&state, &root)?;
+    let registered_manifest = fs::read(&manifest)?;
     chmod(0)?;
     if fs::File::open(&manifest).is_err() {
         assert_eq!(
@@ -134,7 +135,7 @@ fn unreadable_connected_folder_manifest_keeps_its_bytes_and_identity() -> io::Re
         );
     }
     chmod(0o600)?;
-    assert_eq!(fs::read_to_string(&manifest)?, MANIFEST);
+    assert_eq!(fs::read(&manifest)?, registered_manifest);
     assert_eq!(Registry::connect(&state, &root)?.id, folder.id);
     Ok(())
 }
@@ -152,6 +153,95 @@ fn connect_replaces_invalid_metadata_without_touching_content() -> io::Result<()
     assert_eq!(read_identity(&root)?.unwrap().id, folder.id);
     assert_eq!(fs::read(root.join("notes.txt"))?, b"keep these bytes");
     assert_eq!(Registry::connect(&state, &root)?.id, folder.id);
+    Ok(())
+}
+
+#[test]
+fn renaming_a_registered_folder_preserves_foreign_manifest_fields() -> io::Result<()> {
+    let temp = tempdir()?;
+    let root = mkdir(temp.path(), "Folder");
+    let state = temp.path().join("profile");
+    let folder = Registry::connect(&state, &root)?;
+    let manifest = root.join(".amplefile/connected-folder.json");
+    let mut original: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    original["x"] = json!({"labels":["keep", "these"]});
+    fs::write(&manifest, serde_json::to_vec(&original)?)?;
+
+    let renamed = amplefile_core::rename_connected_folder(&state, &folder, "New Name")?;
+    let saved: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    assert_eq!(saved["x"], original["x"]);
+    assert_eq!(saved["id"], folder.id);
+    assert_eq!(saved["createdAt"], original["createdAt"]);
+    assert_eq!(saved["name"], "New Name");
+    assert_eq!(saved["updatedAt"], renamed.updated_at);
+    assert_eq!(Registry::load(&state)?.select(&folder.id)?.name, "New Name");
+    Ok(())
+}
+
+#[test]
+fn connecting_adopts_a_release_identity_with_a_version_or_date_variant() -> io::Result<()> {
+    let temp = tempdir()?;
+    let state = temp.path().join("profile");
+    for (serial, version, created_at) in [
+        (1, Some(json!(2)), "2024-05-01T12:03:04.000Z"),
+        (2, Some(json!(1)), "2024-05-01"),
+        (3, None, "2024-05-01 12:03:04"),
+    ] {
+        let root = mkdir(temp.path(), &format!("Folder {serial}"));
+        let metadata = mkdir(&root, ".amplefile");
+        let manifest = metadata.join("connected-folder.json");
+        let id = format!("space-{serial:016x}");
+        let mut original = json!({
+            "id":id,"name":"Imported","createdAt":created_at,
+            "updatedAt":"2024-05-02","futureField":{"value":serial}
+        });
+        let expected_version = version.clone().unwrap_or(json!(1));
+        if let Some(version) = version {
+            original["version"] = version;
+        }
+        fs::write(&manifest, serde_json::to_vec(&original)?)?;
+        let (registered, minted) = Registry::connect_with_identity(&state, &root)?;
+        assert!(!minted);
+        assert_eq!(registered.id, id);
+        assert_eq!(registered.created_at, created_at);
+        let canonical: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+        assert_eq!(canonical["version"], expected_version);
+        assert_eq!(canonical["futureField"], original["futureField"]);
+        assert_eq!(
+            read_identity(&root)?.unwrap().version,
+            expected_version.as_u64().unwrap() as u32
+        );
+        let renamed = amplefile_core::rename_connected_folder(&state, &registered, "Renamed")?;
+        assert_eq!(renamed.id, id);
+        let saved: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+        assert_eq!(saved["version"], expected_version);
+        assert_eq!(saved["futureField"], original["futureField"]);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_registered_path_cannot_reconnect_over_another_registered_identity() -> io::Result<()> {
+    let fixture = tempdir()?;
+    let state = fixture.path().join("profile");
+    let first = mkdir(fixture.path(), "First");
+    let second = mkdir(fixture.path(), "Second");
+    let first_id = Registry::connect(&state, &first)?.id;
+    let second_id = Registry::connect(&state, &second)?.id;
+    let first_manifest = first.join(".amplefile/connected-folder.json");
+    let second_manifest = second.join(".amplefile/connected-folder.json");
+    let original = fs::read(&second_manifest)?;
+    fs::write(&first_manifest, &original)?;
+    let refusal = Registry::connect_with_identity(&state, &first).unwrap_err();
+    assert_eq!(
+        refusal.to_string(),
+        "This Connected Folder identity is already registered to another folder."
+    );
+    assert_eq!(fs::read(&first_manifest)?, original);
+    assert_eq!(fs::read(&second_manifest)?, original);
+    let registry = Registry::load(&state)?;
+    assert_eq!(registry.select(&first_id)?.root, first);
+    assert_eq!(registry.select(&second_id)?.root, second);
     Ok(())
 }
 

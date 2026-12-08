@@ -1,14 +1,13 @@
-use super::entries::{Stage, check_parent, discard_checkpoint, move_checked};
+use super::entries::{
+    Stage, check_parent, clear_stage, discard_checkpoint, fingerprint, move_checked,
+};
 use super::*;
 use rustix::fs::{Mode, RenameFlags};
 use serde_json::{Value, json};
-use std::{
-    ffi::CString,
-    time::{Duration, Instant},
-};
-use xattr::FileExt;
+use std::ffi::CString;
 
 const AGENT_SCOPE: &str = "amplefile-agent";
+const RECOVERY_WALK_LIMIT: usize = 64 * 1024;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -248,21 +247,17 @@ pub fn list_recently_deleted(state: &Path) -> io::Result<RecentlyDeletedListing>
 fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
     struct Measure {
         bytes: u64,
-        count: u64,
-        started: Instant,
+        count: usize,
         partial: bool,
     }
     fn walk(measure: &mut Measure, dir: &OwnedFd, name: &std::ffi::CStr) -> io::Result<()> {
-        if measure.count >= 100_000 || measure.started.elapsed() >= Duration::from_secs(1) {
+        if measure.count >= RECOVERY_WALK_LIMIT {
             measure.partial = true;
             return Ok(());
         }
         measure.count += 1;
         let s = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
         match DiskType::from_raw_mode(s.st_mode) {
-            DiskType::RegularFile => {
-                measure.bytes = measure.bytes.saturating_add(s.st_size.max(0) as u64)
-            }
             DiskType::Directory => {
                 let child = fs::openat(
                     dir,
@@ -282,22 +277,18 @@ fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
                     if walk(measure, &child, name).is_err() {
                         measure.partial = true;
                     }
-                    if measure.count >= 100_000
-                        || measure.started.elapsed() >= Duration::from_secs(1)
-                    {
-                        measure.partial = true;
+                    if measure.count >= RECOVERY_WALK_LIMIT && measure.partial {
                         break;
                     }
                 }
             }
-            _ => {}
+            _ => measure.bytes = measure.bytes.saturating_add(s.st_size.max(0) as u64),
         }
         Ok(())
     }
     let mut measure = Measure {
         bytes: 0,
         count: 0,
-        started: Instant::now(),
         partial: false,
     };
     if walk(&mut measure, dir, &std::ffi::CString::new(name).unwrap()).is_err() {
@@ -352,7 +343,7 @@ fn keep_in_recently_deleted(
     owner: RecoveryOwner<'_>,
     src: &DeleteSource,
     receipt: &str,
-    reason: &str,
+    uncovered: &[Value],
 ) -> io::Result<Value> {
     let store = ensure_dir_at(&root_dir(state)?, "recently-deleted")?;
     fs::flock(&store, FlockOperation::LockExclusive)?;
@@ -370,8 +361,7 @@ fn keep_in_recently_deleted(
     let payload = ensure_dir_at(&dir, "payload")?;
     let restore_by =
         (now + chrono::Duration::days(days as i64)).to_rfc3339_opts(SecondsFormat::Millis, true);
-    let uncovered = json!([{"path":src.path,"reason":reason}]);
-    let mut manifest = json!({"version":1,"id":id,"kind":src.kind,"reason":"files.delete","connectedFolderId":owner.id,"connectedFolderName":owner.name,"originalPath":src.path,"sizeBytes":0,"deletedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true),"restoreBy":restore_by,"receiptId":receipt,"payload":{"kind":"tree","name":src.name},"complete":false,"uncovered":uncovered});
+    let mut manifest = json!({"version":1,"id":id,"kind":src.kind,"reason":"files.delete","connectedFolderId":owner.id,"connectedFolderName":owner.name,"originalPath":src.path,"sizeBytes":0,"deletedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true),"restoreBy":restore_by,"receiptId":receipt,"payload":{"kind":"tree","name":src.name},"complete":false});
     if let Some(title) = src.chat_title {
         manifest["reason"] = json!(if owner.id == AGENT_SCOPE {
             "agent.chat.delete"
@@ -379,7 +369,8 @@ fn keep_in_recently_deleted(
             "chats.delete"
         });
         manifest["displayName"] = json!(title);
-        manifest.as_object_mut().unwrap().remove("uncovered");
+    } else {
+        manifest["uncovered"] = json!(uncovered);
     }
     let name = CString::new(src.name).map_err(io::Error::other)?;
     let transfer = (|| {
@@ -530,7 +521,7 @@ fn delete_chat_at(
         kind: "file",
         original,
     };
-    let recovery = keep_in_recently_deleted(state, owner, &source, receipt, "Chat transcript")?;
+    let recovery = keep_in_recently_deleted(state, owner, &source, receipt, &[])?;
     Ok(json!({"conversationId":chat,"recentlyDeleted":recovery}))
 }
 
@@ -586,53 +577,26 @@ pub(super) fn delete_pinned(
         kind,
         original: stat,
     };
-    let mut reason = match disk_type {
-        DiskType::Symlink => Some("symbolic_link"),
-        DiskType::Directory => Some("excluded"),
-        _ if stat.st_size as u64 > limit() => Some("too_large"),
-        _ => None,
-    };
-    if path
-        .components()
-        .any(|c| c.as_os_str().to_str().is_some_and(excluded))
-    {
-        reason = Some("excluded")
-    }
-    #[cfg(target_os = "macos")]
-    if stat.st_flags & 0x40000000 != 0 {
-        reason = Some("not_downloaded");
-    }
-    // Keep a whole inode when a content snapshot cannot reproduce its links,
-    // extended attributes, or executable/owner-only mode.
-    if reason.is_none() {
-        match file_at(&parent, &name) {
-            Ok(file) => {
-                if file.metadata()?.nlink() != 1
-                    || file.metadata()?.mode() & 0o777 != 0o644
-                    || file
-                        .list_xattr()
-                        .map_or(true, |mut attrs| attrs.any(|k| k != "security.selinux"))
-                {
-                    reason = Some("excluded");
-                }
-            }
-            Err(_) => reason = Some("unreadable"),
-        }
-    }
+    let leaf = CString::new(name.as_str()).map_err(io::Error::other)?;
+    let tree_before = (disk_type == DiskType::Directory).then(|| fingerprint(&parent, &leaf));
     let mut capture = Capture::default();
-    let mut hash = None;
-    if reason.is_none() {
-        match capture_file(&history, &parent, &name, text) {
-            Ok((item, _)) => {
-                hash = Some(item.hash_sha256.clone());
-                capture.files.push(item);
-            }
-            Err(_) => reason = Some("unreadable"),
-        }
-    }
-    if let Some(reason) = reason {
-        capture.skip(text, stat.st_size.max(0) as u64, reason);
-    }
+    restore::capture_deletion(&scope, &history, text, &mut capture)?;
+    capture.skipped.sort_by(|a, b| a.path.cmp(&b.path));
+    let uncovered: Vec<_> = capture
+        .skipped
+        .iter()
+        .map(|entry| json!({"path":entry.path,"reason":entry.reason}))
+        .collect();
+    let tree_pin = if uncovered.is_empty() {
+        tree_before.transpose()?
+    } else {
+        None
+    };
+    let file_hash = capture
+        .files
+        .first()
+        .filter(|record| record.path == text)
+        .map(|record| record.hash_sha256.clone());
     let saved = persist(
         &scope,
         &history,
@@ -647,8 +611,8 @@ pub(super) fn delete_pinned(
         },
     )?;
     let id = saved.checkpoint.checkpoint_id;
-    let recovery = if let Some(reason) = reason {
-        match keep_in_recently_deleted(state, folder.into(), &src, receipt_id, reason) {
+    let recovery = if !uncovered.is_empty() {
+        match keep_in_recently_deleted(state, folder.into(), &src, receipt_id, &uncovered) {
             Ok(r) => r,
             Err(e) => {
                 if fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
@@ -680,12 +644,24 @@ pub(super) fn delete_pinned(
         // retained staging directory is left intact for human recovery.
         stage.preserve = true;
         let verify = || -> io::Result<()> {
+            if let Some(expected) = &tree_pin {
+                let staged = File::from(child_dir(&stage.dir, &name)?);
+                if fingerprint(&stage.dir, &leaf)? != *expected
+                    || !restore::deletion_metadata_is_plain(&scope, &staged, 0o755)?
+                {
+                    return Err(invalid("Content changed before deletion."));
+                }
+                return Ok(());
+            }
             let mut original = file_at(&stage.dir, &name)?;
             let meta = original.metadata()?;
-            let hash = hash.as_deref().unwrap();
+            let hash = file_hash
+                .as_deref()
+                .ok_or_else(|| invalid("History did not capture the selected file."))?;
             let mut archived = object(&history, hash)?;
             if meta.dev() != crate::portable::device(&stat)
                 || meta.ino() != stat.st_ino
+                || !restore::deletion_metadata_is_plain(&scope, &original, 0o644)?
                 || sha(&mut original)? != hash
                 || sha(&mut archived)? != hash
             {
@@ -706,7 +682,7 @@ pub(super) fn delete_pinned(
             return Err(error);
         }
         fs::fsync(&parent)?;
-        fs::unlinkat(&stage.dir, name.as_str(), AtFlags::empty())?;
+        clear_stage(&stage.dir)?;
         stage.preserve = false;
         json!({"kind":"history"})
     };
@@ -955,7 +931,7 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         Capture::default(),
         Plan {
             kind: "targeted",
-            reason: "pre_add",
+            reason: BEFORE_RECOVERY,
             label: Some("Before restoring from Recently Deleted"),
             roots: vec![],
             delete: vec![path_text(&final_path)?.into()],
@@ -1064,15 +1040,15 @@ pub struct RetentionPurge {
     pub held: Vec<String>,
     pub failed: Vec<Value>,
 }
-// A person reviews one exact held payload. The automatic retention pass uses the same
-// staged removal with an additional deadline check.
+// Permanent removal and retention both verify the exact, staged entry before erasure.
 fn purge_record(
     entries: &OwnedFd,
     id: &str,
     now: DateTime<Utc>,
-    reviewed: Option<&str>,
+    expired_only: bool,
 ) -> io::Result<Option<bool>> {
     let dir = child_dir(entries, id)?;
+    let selected = fs::fstat(&dir)?;
     if !crate::portable::same_mount(entries, &dir)? {
         return Ok(Some(false));
     }
@@ -1087,7 +1063,7 @@ fn purge_record(
     if until <= deleted {
         return Err(invalid("Invalid recovery deadline."));
     }
-    if reviewed.is_none() && until > now {
+    if expired_only && until > now {
         return Ok(None);
     }
     let names = filenames(&dir)?;
@@ -1100,7 +1076,9 @@ fn purge_record(
         return Err(invalid("This entry contains unrecognized records."));
     }
     let name = CString::new(id).unwrap();
-    let pin = match entries::fingerprint(entries, &name) {
+    // The release counts the entries under this recovery record, excluding
+    // the record folder itself. Keep the root in the fingerprint.
+    let pin = match entries::bounded_fingerprint(entries, &name, RECOVERY_WALK_LIMIT + 1) {
         Ok(v) => v,
         Err(_) => {
             m["held"] = json!({"reason":"unreadable","noticedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true)});
@@ -1108,19 +1086,16 @@ fn purge_record(
             return Ok(Some(false));
         }
     };
-    if let Some(expected) = reviewed
-        && format!("{:x}", Sha256::digest(&pin)) != expected
-    {
-        return Err(invalid(
-            "This item changed after it was reviewed. Review it again.",
-        ));
-    }
     let stage = Stage::new(entries)?;
     fs::renameat_with(entries, id, &stage.dir, id, RenameFlags::NOREPLACE)?;
     // On a failed recheck restore the intact record, never erase it.
     let mut stage = stage;
     stage.preserve = true;
-    if !matches!(entries::fingerprint(&stage.dir, &name), Ok(actual) if actual == pin) {
+    let stage_matches = fs::statat(&stage.dir, id, AtFlags::SYMLINK_NOFOLLOW)
+        .is_ok_and(|st| (st.st_dev, st.st_ino) == (selected.st_dev, selected.st_ino));
+    if !stage_matches
+        || !matches!(entries::bounded_fingerprint(&stage.dir, &name, RECOVERY_WALK_LIMIT + 1), Ok(actual) if actual == pin)
+    {
         fs::renameat_with(&stage.dir, id, entries, id, RenameFlags::NOREPLACE)?;
         stage.preserve = false;
         return Err(invalid(
@@ -1138,38 +1113,43 @@ fn purge_record(
     Ok(Some(true))
 }
 
-/// Return a digest of the exact item displayed to a person for permanent deletion.
-/// Supplying that digest performs the same deletion under the recovery store lock.
-pub fn review_deleted_item(state: &Path, id: &str, reviewed: Option<&str>) -> io::Result<Value> {
+/// Permanently remove one confirmed item, using the same pinned erasure as retention.
+pub fn delete_recently_deleted(state: &Path, id: &str) -> io::Result<Value> {
     if !valid_id(id) {
-        return Err(invalid("Invalid Recently Deleted item."));
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "That item is no longer in Recently deleted.",
+        ));
     }
-    let store = child_dir(&root_dir(state)?, "recently-deleted")?;
+    let Some(store) =
+        optional(root_dir(state).and_then(|root| child_dir(&root, "recently-deleted")))?
+    else {
+        return Ok(json!({"removed":false}));
+    };
     fs::flock(&store, FlockOperation::LockExclusive)?;
-    let entries = child_dir(&store, "entries")?;
-    let dir = child_dir(&entries, id)?;
-    if !crate::portable::same_mount(&store, &entries)?
-        || !crate::portable::same_mount(&entries, &dir)?
-    {
+    let Some(entries) = optional(child_dir(&store, "entries"))? else {
+        return Ok(json!({"removed":false}));
+    };
+    if !crate::portable::same_mount(&store, &entries)? {
         return Err(invalid("The recovery item changed mounts."));
     }
-    let record = read_entry(&dir, id, true)?;
-    if !record["held"].is_null() {
-        return Err(invalid("The held item must remain in Recently Deleted."));
-    }
-    if let Some(expected) = reviewed {
-        if expected.len() != 64 || !expected.bytes().all(|c| c.is_ascii_hexdigit()) {
-            return Err(invalid("Review this item before deleting it."));
+    match purge_record(&entries, id, Utc::now(), false) {
+        Ok(Some(true)) => Ok(json!({"removed":true})),
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            format!(
+                "AmpleFile could not look through everything in this item, so it will not erase it. Open its folder to handle it yourself: {}",
+                state.join("recently-deleted/entries").join(id).display()
+            ),
+        )),
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                && optional(child_dir(&entries, id))?.is_none() =>
+        {
+            Ok(json!({"removed":false}))
         }
-        if purge_record(&entries, id, Utc::now(), Some(expected))? != Some(true) {
-            return Err(invalid("This item is held in Recently Deleted."));
-        }
-        return Ok(json!({"id":id,"deleted":true}));
+        Err(error) => Err(error),
     }
-    let pin = entries::fingerprint(&entries, &CString::new(id).unwrap())?;
-    Ok(
-        json!({"id":id,"name":record.get("displayName").unwrap_or(&record["payload"]["name"]),"review":format!("{:x}", Sha256::digest(&pin))}),
-    )
 }
 /// Only recognized, complete entries with an expired deadline can be erased.
 /// Unreadable, mounted, unknown or already held records remain available.
@@ -1186,7 +1166,7 @@ pub fn purge_expired_recently_deleted(state: &Path, now: SystemTime) -> io::Resu
             return Err(invalid("The retention store changed mounts."));
         }
         for id in filenames(&entries)?.into_iter().filter(|v| valid_id(v)) {
-            match purge_record(&entries, &id, now, None) {
+            match purge_record(&entries, &id, now, true) {
                 Ok(Some(true)) => out.purged.push(id),
                 Ok(Some(false)) => out.held.push(id),
                 Ok(None) => {}

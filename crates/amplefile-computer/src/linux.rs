@@ -96,15 +96,14 @@ pub(crate) async fn list_roots(
     args: &Value,
 ) -> Result<Value, ProtocolError> {
     let client = AtspiClient::connect().await?;
-    let mut roots = client
-        .list_roots(args.get("pid").and_then(Value::as_u64))
-        .await?;
+    let pid = args.get("pid").and_then(Value::as_u64);
+    let mut roots = client.list_roots(pid).await?;
     if x11::available() {
         if let Ok(windows) = x11::list_windows() {
             x11::enrich_roots(&mut roots, &windows);
         }
     }
-    let stored = lock(state)?.replace_roots(roots);
+    let stored = lock(state)?.replace_roots(roots, pid);
     let windows = stored
         .iter()
         .enumerate()
@@ -223,18 +222,18 @@ pub(crate) async fn look(
         .and_then(Value::as_bool)
         .unwrap_or(true)
     {
-        match root.x11_window {
-            Some(window) => {
-                x11::verify_frame(window, root.pid, root.frame.as_ref())?;
-                let shot = x11::capture_window(window, root.pid, max_dimension)?;
+        root.x11_window
+            .and_then(|window| {
+                x11::verify_frame(window, root.pid, root.frame.as_ref()).ok()?;
+                x11::capture_window(window, root.pid, max_dimension).ok()
+            })
+            .map(|shot| {
                 image_size = (shot.width, shot.height);
-                Some(json!({
+                json!({
                     "jpegBase64": shot.png_base64, "mimeType":"image/png", "width":shot.width, "height":shot.height,
                     "metadata":{"source":shot.source,"warnings":shot.warnings}
-                }))
-            }
-            None => None,
-        }
+                })
+            })
     } else {
         None
     };
@@ -621,6 +620,7 @@ pub(crate) async fn wait_for(
     let deadline = Instant::now() + Duration::from_millis(timeout);
     let client = AtspiClient::connect().await?;
     let mut node_count = 0;
+    let mut complete = false;
     while Instant::now() < deadline {
         let nodes = match &scope {
             Some((record, scope)) => {
@@ -637,7 +637,7 @@ pub(crate) async fn wait_for(
         let found = nodes
             .iter()
             .any(|node| matches_scoped_node(node, scope_exact, &text, &role, &value));
-        let complete = !nodes.iter().any(|node| node.truncated);
+        complete = !nodes.iter().any(|node| node.truncated);
         if found != gone && (!gone || complete) {
             return Ok(
                 json!({"found":true,"gone":if gone {Some(true)} else {None::<bool>},"nodeCount":node_count}),
@@ -645,7 +645,7 @@ pub(crate) async fn wait_for(
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
-    Ok(json!({"found":false,"timedOut":true,"nodeCount":node_count}))
+    Ok(json!({"found":false,"timedOut":true,"complete":complete,"nodeCount":node_count}))
 }
 
 fn matches_scoped_node(

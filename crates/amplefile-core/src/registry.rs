@@ -1,5 +1,5 @@
 use crate::portable::{child_dir, invalid, json_at, optional, root_dir};
-use chrono::DateTime;
+use chrono::{DateTime, NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -55,14 +55,23 @@ pub(crate) fn valid_id(id: &str) -> bool {
     })
 }
 
-pub(crate) fn identity_from(value: Value) -> io::Result<FolderIdentity> {
+pub(crate) fn identity_from(mut value: Value) -> io::Result<FolderIdentity> {
+    // The released identity reader only checks the identity and dates. A
+    // manifest with an unfamiliar or absent version can still carry them.
+    if let Some(fields) = value.as_object_mut()
+        && fields
+            .get("version")
+            .and_then(Value::as_u64)
+            .is_none_or(|v| !(1..=u64::from(u32::MAX)).contains(&v))
+    {
+        fields.insert("version".into(), 1.into());
+    }
     let mut id: FolderIdentity = serde_json::from_value(value)?;
-    if id.version != 1
-        || !valid_id(&id.id)
+    if !valid_id(&id.id)
         || id.name.trim().is_empty()
         || [&id.created_at, &id.updated_at]
             .iter()
-            .any(|s| DateTime::parse_from_rfc3339(s).is_err())
+            .any(|s| !portable_timestamp(s))
     {
         return Err(invalid("Invalid Connected Folder identity."));
     }
@@ -75,6 +84,15 @@ pub(crate) fn identity_from(value: Value) -> io::Result<FolderIdentity> {
         .take(80)
         .collect();
     Ok(id)
+}
+
+fn portable_timestamp(value: &str) -> bool {
+    let value = value.trim();
+    DateTime::parse_from_rfc3339(value).is_ok()
+        || DateTime::parse_from_rfc2822(value).is_ok()
+        || NaiveDate::parse_from_str(value, "%Y-%m-%d").is_ok()
+        || NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f").is_ok()
+        || NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f").is_ok()
 }
 
 pub fn read_identity(root: &Path) -> io::Result<Option<FolderIdentity>> {

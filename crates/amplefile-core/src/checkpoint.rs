@@ -110,6 +110,8 @@ struct Checkpoint {
     #[serde(flatten)]
     summary: CheckpointSummary,
     manifest_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observation_order: Option<i64>,
     #[serde(default)]
     skipped_large_files: Vec<String>,
     #[serde(default)]
@@ -181,7 +183,7 @@ pub use handoff::{CheckpointHandoff, checkpoint_handoff};
 #[path = "search.rs"]
 mod search;
 pub use search::{
-    ChatMatch, NameMatch, SearchCoverage, SearchOptions, SearchPage, TextMatch,
+    ChatMatch, EncounteredFolder, NameMatch, SearchCoverage, SearchOptions, SearchPage, TextMatch,
     search_connected_folder, search_files, search_standard_folder,
 };
 
@@ -196,9 +198,9 @@ pub use restore::{
 mod recovery;
 pub use recovery::{
     DeletedEntry, MoveParents, RecentlyDeletedListing, RecoveryMove, RestoredEntry, RetentionPurge,
-    delete_agent_chat, delete_chat, delete_entry, list_recently_deleted, move_recovery_payload,
-    purge_expired_recently_deleted, recreate_move_parents, restore_deleted_file_checkpoint,
-    restore_recently_deleted, review_deleted_item, set_recently_deleted_retention,
+    delete_agent_chat, delete_chat, delete_entry, delete_recently_deleted, list_recently_deleted,
+    move_recovery_payload, purge_expired_recently_deleted, recreate_move_parents,
+    restore_deleted_file_checkpoint, restore_recently_deleted, set_recently_deleted_retention,
     with_put_back_checkpoint,
 };
 
@@ -402,6 +404,38 @@ fn checkpoints(history: &OwnedFd) -> io::Result<Vec<Checkpoint>> {
     Ok(rows)
 }
 
+const BEFORE_RECOVERY: &str = "pre_recently_deleted_restore";
+
+fn observation_order(checkpoint: &Checkpoint) -> i64 {
+    checkpoint.observation_order.unwrap_or_else(|| {
+        DateTime::parse_from_rfc3339(&checkpoint.summary.created_at)
+            .ok()
+            .and_then(|at| at.timestamp_nanos_opt())
+            .unwrap_or_default()
+    })
+}
+
+/// A successful additive restore carries its exact destination (including a
+/// conflict rename) in its inverse. Both the inverse and the turn snapshots
+/// are recorded under the same History lock.
+fn restored_during<'a>(
+    ledger: &'a [Checkpoint],
+    before: &Checkpoint,
+    after: &Checkpoint,
+) -> Vec<&'a Path> {
+    let first = observation_order(before);
+    let last = observation_order(after);
+    ledger
+        .iter()
+        .filter(|cp| {
+            cp.summary.reason == BEFORE_RECOVERY
+                && (first < observation_order(cp))
+                && observation_order(cp) < last
+        })
+        .flat_map(|cp| cp.delete_on_restore.iter().map(Path::new))
+        .collect()
+}
+
 fn object(history: &OwnedFd, hash: &str) -> io::Result<File> {
     if !valid_hash(hash) {
         return Err(invalid("Invalid file version digest."));
@@ -560,16 +594,21 @@ pub fn list_file_versions(
         None => Ok(Vec::new()),
     }
 }
-fn verified(history: &OwnedFd, path: &str, hash: &str) -> io::Result<File> {
-    let version = versions(history, path)?
-        .into_iter()
-        .find(|v| v.hash_sha256 == hash)
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "No such version recorded for this file.",
-            )
-        })?;
+fn verified(history: &OwnedFd, path: &str, hash: &str) -> io::Result<(File, bool)> {
+    let checkpoints = checkpoints(history)?;
+    let mut versions = checkpoints.iter().filter_map(|checkpoint| {
+        checkpoint
+            .files
+            .iter()
+            .find(|file| file.path == path && file.hash_sha256 == hash)
+            .map(|file| (file, checkpoint.summary.reason == "pre_delete"))
+    });
+    let (version, from_deletion) = versions.next().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "No such version recorded for this file.",
+        )
+    })?;
     let mut file = object(history, hash)?;
     if file.metadata()?.len() != version.size_bytes || sha(&mut file)? != hash {
         return Err(invalid(
@@ -577,7 +616,7 @@ fn verified(history: &OwnedFd, path: &str, hash: &str) -> io::Result<File> {
         ));
     }
     file.rewind()?;
-    Ok(file)
+    Ok((file, from_deletion || versions.any(|(_, deleted)| deleted)))
 }
 pub fn read_file_version(
     state: &Path,
@@ -591,7 +630,7 @@ pub fn read_file_version(
     let history = scope
         .history(false)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No History."))?;
-    verified(&history, path, hash)
+    verified(&history, path, hash).map(|(file, _)| file)
 }
 
 #[derive(Default, Clone)]
@@ -657,14 +696,7 @@ fn configured_rules(folder_state: &OwnedFd, base: &Path) -> io::Result<Gitignore
     builder.build().map_err(io::Error::other)
 }
 fn read_gitignore(dir: &OwnedFd, base: &Path) -> io::Result<Option<Gitignore>> {
-    let Some(file) = optional(file_at(dir, ".gitignore")).or_else(|error| {
-        if error.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) {
-            Ok(None)
-        } else {
-            Err(error)
-        }
-    })?
-    else {
+    let Some(file) = optional(file_at(dir, ".gitignore"))? else {
         return Ok(None);
     };
     let mut text = String::new();
@@ -686,7 +718,11 @@ struct Walker<'a> {
 }
 impl Walker<'_> {
     fn visit(&mut self, dir: &OwnedFd, path: &Path) -> io::Result<()> {
-        let local = read_gitignore(dir, &self.scope.path.join(path))?;
+        // A local ignore file is optional policy for ordinary History. An
+        // unreadable or oversized one must leave this subtree capturable.
+        let local = read_gitignore(dir, &self.scope.path.join(path))
+            .ok()
+            .flatten();
         let pushed = local.is_some();
         if let Some(rule) = local {
             self.git.push(rule)
@@ -876,6 +912,15 @@ fn persist(
         }
     }
     let now = DateTime::<Utc>::from(SystemTime::now());
+    // Preserve capture order for operations within the same wall-clock tick,
+    // including a backwards clock adjustment while this Engine is running.
+    use std::sync::atomic::{AtomicI64, Ordering};
+    static OBSERVATION: AtomicI64 = AtomicI64::new(0);
+    let wall_time = now.timestamp_nanos_opt().unwrap_or_default();
+    let next = |last: i64| last.saturating_add(1).max(wall_time);
+    let order = OBSERVATION.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
+        Some(next(last))
+    });
     let summary = CheckpointSummary {
         checkpoint_id: format!(
             "cp-{}-{}",
@@ -898,6 +943,7 @@ fn persist(
         schema_version: "0.2.0".into(),
         summary: summary.clone(),
         manifest_hash: hash,
+        observation_order: Some(next(order.unwrap_or_default())),
         skipped_large_files: capture
             .skipped
             .iter()
@@ -1057,7 +1103,7 @@ pub fn restore_file_version(
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let text = relative(path)?;
     let (parent, name) = scope.parent(path)?;
-    let mut source = verified(&history, text, hash)?;
+    let (mut source, from_deletion) = verified(&history, text, hash)?;
     let current = optional(file_at(&parent, &name))?;
     let mut capture = Capture::default();
     let (before, previous, roots, delete) = if current.is_some() {
@@ -1105,7 +1151,9 @@ pub fn restore_file_version(
         if let Some(original) = before.as_ref() {
             // Preserve ordinary permission bits; a restored version makes no
             // file set-user-ID or set-group-ID.
-            temp.set_permissions(std::fs::Permissions::from_mode(original.mode() & 0o777))?;
+            if !from_deletion {
+                temp.set_permissions(std::fs::Permissions::from_mode(original.mode() & 0o777))?;
+            }
             if !same(original, &file_at(&parent, &name)?.metadata()?) {
                 return Err(invalid("The selected file changed during restore."));
             }
@@ -1183,6 +1231,7 @@ fn checkpoint_file_delta(
     };
     let before = get(before)?;
     let after = get(after)?;
+    let restored = restored_during(&summaries, before, after);
     let prior: std::collections::HashMap<_, _> = before
         .files
         .iter()
@@ -1191,6 +1240,9 @@ fn checkpoint_file_delta(
     let mut changed = Vec::new();
     for file in &after.files {
         let path = Path::new(&file.path);
+        if restored.iter().any(|root| path.starts_with(root)) {
+            continue;
+        }
         relative(path)?;
         scope.check_read_path(path)?;
         if !valid_hash(&file.hash_sha256) {
