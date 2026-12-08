@@ -15,6 +15,8 @@ pub(super) struct Position {
     encoding: Option<Encoding>,
     #[serde(default)]
     sample: Sample,
+    #[serde(default)]
+    log_check: Option<LogCheck>,
 }
 
 fn file_start(path: &str, m: &Metadata) -> Position {
@@ -28,6 +30,7 @@ fn file_start(path: &str, m: &Metadata) -> Position {
         undecoded: vec![],
         encoding: None,
         sample: Sample::default(),
+        log_check: None,
     }
 }
 
@@ -66,7 +69,7 @@ impl Sample {
             self.n += 1;
         }
     }
-    fn encoding(&self) -> Option<Encoding> {
+    fn encoding(&self, log: bool) -> Option<Encoding> {
         let p = self.prefix.as_slice();
         if p == [255, 254, 0, 0] || p == [0, 0, 254, 255] {
             return None;
@@ -77,17 +80,48 @@ impl Sample {
         if p.starts_with(&[254, 255]) {
             return Some(Encoding::Be);
         }
-        if self.nuls == 0 && self.control * 10 <= self.n {
+        let bom = usize::from(p.starts_with(&[239, 187, 191])) * 3;
+        if self.nuls == 0 && self.control * 10 <= self.n - bom {
             return Some(Encoding::Utf8);
         }
         let pairs = self.n / 2;
-        if pairs >= 4 && self.le * 100 >= 65 * pairs && self.be * 100 <= 5 * pairs {
+        if bom == 0 && pairs >= 4 && self.le * 100 >= 65 * pairs && self.be * 100 <= 5 * pairs {
             return Some(Encoding::Le);
         }
-        if pairs >= 4 && self.be * 100 >= 65 * pairs && self.le * 100 <= 5 * pairs {
+        if bom == 0 && pairs >= 4 && self.be * 100 >= 65 * pairs && self.le * 100 <= 5 * pairs {
             return Some(Encoding::Be);
         }
-        None
+        (log && self.nuls > 0).then_some(Encoding::Utf8)
+    }
+}
+
+fn is_log(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("log"))
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct LogCheck {
+    characters: u64,
+    nulls: u64,
+    newline: bool,
+    controls: bool,
+}
+impl LogCheck {
+    fn count(&mut self, text: &str) {
+        self.characters += text.encode_utf16().count() as u64;
+        self.nulls += text.bytes().filter(|&b| b == 0).count() as u64;
+        self.newline |= text.contains('\n');
+        self.controls |= text.bytes().any(|b| matches!(b, 1..=8 | 14..=26 | 28..=31));
+    }
+
+    fn readable(&self, remaining: u64) -> bool {
+        let characters = self.characters.saturating_add(remaining);
+        self.nulls == 0
+            || (!self.controls
+                && (self.newline || remaining > 0)
+                && characters >= 32
+                && self.nulls <= (characters / 1024).max(1))
     }
 }
 
@@ -141,6 +175,8 @@ pub(super) fn scan(
     page: &mut SearchPage,
 ) -> io::Result<bool> {
     let mut buf = [0u8; 65536];
+    let log = is_log(Path::new(&pos.path));
+    let result_start = page.files.len();
     if pos.encoding.is_none() {
         let target = (full_size.min(8192)) as usize;
         if pos.sample.n < target {
@@ -156,7 +192,8 @@ pub(super) fn scan(
                 return Ok(false);
             }
         }
-        pos.encoding = pos.sample.encoding();
+        pos.encoding = pos.sample.encoding(log);
+        pos.log_check = log.then(LogCheck::default);
         pos.sample = Sample::default();
     }
     let Some(encoding) = pos.encoding else {
@@ -182,17 +219,44 @@ pub(super) fn scan(
         }
         let base = pos.offset - carry as u64;
         pos.undecoded.extend_from_slice(&buf[..read]);
-        let Some((text, decoded)) = decode(
+        let Some((mut text, decoded)) = decode(
             &pos.undecoded,
             encoding,
             pos.offset + read as u64 >= full_size,
         ) else {
+            page.files.truncate(result_start);
             page.coverage.binary += 1;
             return Ok(true);
         };
-        if text.contains('\0') {
+        if !log && text.contains('\0') {
+            page.files.truncate(result_start);
             page.coverage.binary += 1;
             return Ok(true);
+        }
+        if let Some(check) = &mut pos.log_check {
+            let next = pos.offset + read as u64;
+            let remaining = full_size - next + (pos.undecoded.len() - decoded) as u64;
+            check.count(&text);
+            if !check.readable(remaining) {
+                page.coverage.binary += 1;
+                return Ok(true);
+            }
+            if remaining > 0 {
+                pos.undecoded.drain(..decoded);
+                pos.offset = next;
+                continue;
+            }
+            pos.log_check = None;
+            if base > 0 {
+                // The whole log has now passed its text check. Reuse the
+                // first chunk when possible, otherwise start the match pass.
+                pos.undecoded.clear();
+                pos.offset = 0;
+                continue;
+            }
+        }
+        if log && text.contains('\0') {
+            text = text.replace('\0', " ");
         }
         let mut consumed = 0;
         for line in text.split_inclusive('\n') {
@@ -361,12 +425,18 @@ pub(super) fn scan_candidate(
     Some(file_start(path, meta))
 }
 
-pub(in super::super) fn decode_text(bytes: &[u8]) -> Option<String> {
+pub(in super::super) fn decode_text(bytes: &[u8], path: &Path) -> Option<String> {
+    let log = is_log(path);
     let mut sample = Sample::default();
     sample.count(&bytes[..bytes.len().min(8192)]);
-    let (text, _) = decode(bytes, sample.encoding()?, true)?;
+    let (mut text, _) = decode(bytes, sample.encoding(log)?, true)?;
     if text.contains('\0') {
-        return None;
+        let mut check = LogCheck::default();
+        check.count(&text);
+        if !log || !check.readable(0) {
+            return None;
+        }
+        text = text.replace('\0', " ");
     }
     Some(text.trim_start_matches('\u{feff}').to_owned())
 }

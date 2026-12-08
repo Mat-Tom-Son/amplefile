@@ -3,7 +3,7 @@ use rusqlite::{Transaction, TransactionBehavior};
 use std::io::BufRead;
 const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_EXPORT: u64 = 128 * 1024 * 1024;
-const READER_VERSION: u32 = 8;
+const READER_VERSION: u32 = 9;
 const MAX_CHUNKS: usize = 2000;
 const MAX_WALK: usize = 200_000;
 const COMPARE_SLICE: usize = 2_000;
@@ -36,12 +36,12 @@ fn kind(path: &Path) -> Option<&'static str> {
     }
 }
 
-fn decode_export_prefix(bytes: &[u8]) -> Option<String> {
+fn decode_export_prefix(bytes: &[u8], path: &Path) -> Option<String> {
     let bytes = match std::str::from_utf8(bytes) {
         Err(error) if error.error_len().is_none() => &bytes[..error.valid_up_to()],
         _ => bytes,
     };
-    search::decode_text(bytes)
+    search::decode_text(bytes, path)
 }
 struct Chunk {
     body: String,
@@ -640,9 +640,9 @@ impl Sync<'_, '_> {
                         }
                     }
                 } else if let Some(text) = if partial_export {
-                    decode_export_prefix(&bytes)
+                    decode_export_prefix(&bytes, Path::new(path))
                 } else {
-                    search::decode_text(&bytes)
+                    search::decode_text(&bytes, Path::new(path))
                 } {
                     let (pieces, truncated) = chunks(&text, kind);
                     self.write_file_content(&sha, kind, &pieces, truncated || partial_export)?;
