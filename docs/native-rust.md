@@ -85,6 +85,8 @@ Return steers a running turn when the harness accepts steering and the draft is 
 
 The **Chats** section keeps archived and snoozed Chats available for reading. Right-click a folder tab showing a Chat for **Snooze**, **Archive**, or the applicable restore action. The Chat replaces its composer with **Restore** or **Resume Now** until it is active again. If the request is still waiting for an answer or delegated work, **Stop** remains available after the harness finishes its turn. The work view shows the request's checklist, delegated Workers, files and any saved continuation available to use.
 
+An ordinary reply to the Chat's latest request waiting on the person answers its open person questions and continues that request. After a continuation, the request's own outcome follows its latest turn and that turn's report. Unsettled or unsuccessful delegated work still affects the request.
+
 A model's available token counts appear under **Context**. Use **Compact Chat** or `/compact` to compact a saved session when its adapter offers it. Pi accepts optional instructions. A successful compaction appends a notice and keeps the earlier messages available.
 
 Keyboard navigation in the transcript takes Home, End, Page Up and Page Down. [Worker Chat checks](../benchmarks/native/product-parity/worker-chat/README.md)
@@ -156,12 +158,37 @@ ends that preview session.
 The first file window offers a tour. **Settings → About → Take the Tour** reopens it over the file manager. The tour walks through making or connecting a folder. Its AI Agent Apps step shows provider readiness, offers the same setup actions as Settings, and lets the person search and save the Worker Model without leaving the tour. The Browser step follows the deferred Browser pane.
 
 In **Settings → Automations**, select a Connected Folder to filter its Automations. Folder-change Automations show the watched path, extensions, watch state, pending follow-up, and catch-up found in recent runs. Open a run to see its steps and their results. **Edit with AmpleFile Agent** prepares a draft you can review before sending.
+If a step's request needs an answer, the run ends at that step. The question stays in its Chat, and answering it continues the request without replaying later steps.
+The Automation's title and unattended instructions reach the harness as turn context. The Chat saves the step's message, and the request records that an Automation started it.
+Automation Chat steps use their Worker's before- and after-turn History checkpoints.
+A created-files handoff uses checkpoints of the whole source Connected Folder. It copies the saved after-turn bytes and refuses the hop when History skipped a matching file or a directory that could contain one. A Files step with explicit paths or a tree uses the selected live source.
+Later steps are recorded as skipped when a step fails or the run stops.
+A partial result marks the Automation run as Partly Done. The Worker's report summary appears with the step.
+A manual run requested while the same Automation is active records its own skipped run.
+An unavailable model pin prevents the run from starting. Settings identifies the step that needs a model.
+Turning on a one-time Automation requires a future occurrence within the ten-year horizon.
+At startup, an accepted scheduled run consumes its recorded slot and settles as interrupted. AmpleFile does not replay its steps.
+The Automation receipt journal rotates after 16 MiB once the runs in that segment settle.
+Settings lists Automation proposals up to 64 MiB and identifies missing Connected Folders or invalid one-time dates before Turn On.
+A damaged Automation authority file disables Automations. Settings shows the reason with Try Again and Limits, and command-line Automation requests that need the store report it as unavailable. The file stays in place and the other host services remain available.
+On Linux, a folder watch using the default skip policy takes a fresh baseline after sleep or a failed scan.
+A folder watch that opts into catch-up records whether the gap came from sleep, Turn Off, or an unavailable folder.
+When another Automation is ready to run before that first scan, AmpleFile takes the baseline before its first step.
+Settings and the CLI show the current folder-watch state or next scheduled time.
+A rename, move, or removal attributed to a run records the file identity that left. An unrelated arrival at that vacated name can start a follow-up.
+An unrelated run's admission leaves the file identities already attributed to the current observation intact.
+On Linux, a logind sleep notification interrupts active Automation runs and holds admissions. After launch or wake, eligible missed slots run with a resume cause and the release’s deterministic catch-up delay.
+Removing a Connected Folder reserves it, stops the Automations that reference it, and waits for their running hops to drain before removing the registration or moving a managed folder. Other unfinished requests still prevent removal. Enabled Automations that referenced the removed folder become suspended.
 
 In **Customize Connected Folder**, edit the Name, search the release’s icon catalog, and choose a color from the presets or enter a custom hex value. The preview uses the window’s folder artwork. **Appearance Options** imports and exports version-1 appearance proposals, including the version-2 color identity. The Worker section offers a model override and saves Instructions when you leave the field or press Command+Return on Mac (Ctrl+Return on Linux). An unreadable Role shows its error and can be re-read in place.
+
+Connecting a folder with invalid identity metadata writes a valid portable manifest while leaving its content in place. Reopening or acting in a registered folder repairs missing or invalid metadata using its registered identity.
 
 Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. Once enabled, the same tile opens the folder’s Smart Search controls in Customize. The section shows the index phase, Pause or Resume when applicable, the known counts, and **Read Text in Pictures and Scans**. **Settings → Search** shows the status of each enabled folder and controls indexing across this computer. Details can list the files needing attention and reveal one in the file window. On Linux, **Settings → File Manager** names the current default folder handler and the previous app the preview can restore. File Reveal and the file picker have preview-specific service identities. The folder default control is unavailable while the released AmpleFile owns that setting. When both pickers are enabled, the release keeps priority and each app can turn off its own picker. On startup or when turned off, the preview removes shared entries left by older preview builds once their markers and launch commands identify them.
 
 For an indexed file, **Related** in Info shows matching files from that Connected Folder. Selecting a result opens its folder and selects the file. **History** shows the newest 50 checkpoints for the folder and versions for a selected file. A Connected Folder file’s **Version History** menu entry opens its saved versions. Compare a saved version with the current file or another saved version, inspect the line changes, or open Technical Details. Saved Text, Current Text, and Raw Difference scroll in their own views. Escape and Alt+Left return from Compare to the version list. Version History, Compare, and Restore publish their controls to the window’s accessibility tree. Restoring from that dialog confirms first, then offers Undo. After a Worker changes files, its receipt can reveal them. **Done** clears the receipt and the markers on affected files and folders. [Inspector checks](../benchmarks/native/product-parity/inspector/checks.json) · [Panel parity checks](../benchmarks/native/product-parity/panel/README.md)
+
+History records filenames it cannot safely restore in the checkpoint's skipped list and continues capturing the rest of the folder. It keeps 100 checkpoints per Connected Folder by default, controlled by `AMPLEFILE_HISTORY_MAX_CHECKPOINTS` (2–500), and collects objects the retained checkpoints no longer reference. A readable damaged checkpoint still protects the object hashes it names. An unreadable checkpoint counts toward the retention window and pauses object collection while it remains in that window. Manifests past the window are still pruned.
 
 ## Source map
 
@@ -263,8 +290,13 @@ Trash opens in the current file tab. Select an item to see its original location
 
 Connected Folder changes use targeted History or Recently Deleted. An ordinary file can be renamed or moved back to its original location. On Linux the host can take a new item to the system Trash and put the exact item back on Redo. A newer file occupying the original place stays in place. The window reports partial moves and retains a reverse action for the portion that succeeded. An item that Replace sent to the system Trash is recovered through Trash. A full History restore can be undone while the captured file set and contents still match the result of that restore.
 
+Renaming or moving a file within its Connected Folder works while a Worker turn is running. The rename and the command-line move leave a restore point. A move that takes an item out of the Connected Folder waits for its work to settle.
+
 
 **Delete Connected Folder…** moves a managed folder and its machine-local History into Recently Deleted. Across filesystems, AmpleFile stages and verifies the whole folder before publishing it. If the original changes before publication, the transfer is refused. If the original changes after publication or release is interrupted, AmpleFile keeps and reports the remaining original material. Settings → Recently Deleted restores the folder and its History under its portable identity. Disconnecting or deleting a Connected Folder clears its machine-local appearance. [Managed folder recovery checks](../benchmarks/native/product-parity/folder-actions/README.md)
+
+On an explicitly selected profile copy, startup can finish a pending 0.4.1 managed deletion when the claimed folder still matches its durable identity and is inside the managed base.
+In the AmpleFile Agent's **Chats** menu, **Delete Chat** moves the open Chat to Recently Deleted. Restoring puts the transcript back under its original Chat id.
 
 ### Hardware scrolling and tab switching
 

@@ -268,10 +268,7 @@ fn transfer_history_keeps_later_unrelated_edits_and_restores_merged_paths() -> i
         apply: Some(ConflictChoice::Merge),
         ..Default::default()
     };
-    assert_eq!(
-        transfer_settled_folders(&state, &review, &merges)?,
-        std::slice::from_ref(&folder.id)
-    );
+    assert!(transfer_settled_folders(&state, &review, &merges)?.is_empty());
     let r = execute_transfer(&state, &review, &merges, "transfer", |_, _, _| panic!())?;
     assert!(!r.partial, "{:?}", r.failed);
     assert_eq!(r.restore_points.len(), 1);
@@ -285,6 +282,11 @@ fn transfer_history_keeps_later_unrelated_edits_and_restores_merged_paths() -> i
     assert_eq!(fs::read(source.join("recipe"))?, b"chocolate");
     assert!(!dest.join("cakes/recipe").exists());
     assert_eq!(fs::read(root.join("unrelated"))?, b"later independent work");
+    let departure = review_transfer(&state, &[source.join("recipe")], tmp.path(), true)?;
+    assert_eq!(
+        transfer_settled_folders(&state, &departure, &ConflictPolicy::default())?,
+        std::slice::from_ref(&folder.id)
+    );
     let external = tmp.path().join("outside.txt");
     fs::write(&external, "from outside")?;
     let review = review_transfer(

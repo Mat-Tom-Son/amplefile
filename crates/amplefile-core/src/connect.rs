@@ -183,9 +183,7 @@ impl Registry {
         }
         let dir = crate::portable::root_dir_no_link(&root)?;
         let metadata = ensure_dir_at(&dir, ".amplefile")?;
-        let portable = optional(json_at::<Value>(&metadata, MANIFEST, 1024 * 1024))?
-            .map(identity_from)
-            .transpose()?;
+        let portable = manifest_document(&metadata)?.and_then(|value| identity_from(value).ok());
         if let Some(existing) = existing {
             if let Some(identity) = portable {
                 if identity.id != existing.id {
@@ -266,6 +264,21 @@ impl Registry {
     }
 }
 
+fn manifest_document(dir: &OwnedFd) -> io::Result<Option<Value>> {
+    match json_at(dir, MANIFEST, 1024 * 1024) {
+        Ok(value) => Ok(Some(value)),
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                || error
+                    .get_ref()
+                    .is_some_and(|inner| inner.downcast_ref::<serde_json::Error>().is_some()) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
     let identity = FolderIdentity {
         version: 1,
@@ -276,12 +289,59 @@ pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::R
     };
     match atomic_json(dir, MANIFEST, &identity, false) {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            let existing = identity_from(json_at(dir, MANIFEST, 1024 * 1024)?)?;
-            if existing.id != identity.id {
-                return Err(invalid("The folder identity changed during registration."));
+            let raw = manifest_document(dir)?;
+            if let Some(existing) = raw.clone().and_then(|value| identity_from(value).ok()) {
+                return if existing.id == identity.id {
+                    Ok(())
+                } else {
+                    Err(invalid("The folder identity changed during registration."))
+                };
             }
-            Ok(())
+            let mut fields = match raw {
+                Some(Value::Object(fields)) => fields,
+                _ => Default::default(),
+            };
+            fields.extend(
+                serde_json::to_value(&identity)?
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            atomic_json(dir, MANIFEST, &fields, true)
         }
         result => result,
+    }
+}
+
+/// A registered folder can recover missing metadata. A valid identity for
+/// another folder still fences ordinary access.
+pub(crate) fn ensure_identity(root: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
+    let dir = ensure_dir_at(root, ".amplefile")?;
+    match manifest_document(&dir)?.and_then(|value| identity_from(value).ok()) {
+        Some(identity) if identity.id == folder.id => Ok(()),
+        Some(_) => Err(invalid("The portable Connected Folder identity changed.")),
+        None => publish_identity(&dir, folder),
+    }
+}
+
+impl Registry {
+    /// Repair only the still-registered root, under the registry read lease.
+    pub fn repair_identity(state: &Path, folder: &ConnectedFolder) -> io::Result<()> {
+        if crate::portable::root_dir_no_link(&folder.root)
+            .and_then(|dir| child_dir(&dir, ".amplefile"))
+            .and_then(|dir| json_at(&dir, MANIFEST, 1024 * 1024))
+            .and_then(identity_from)
+            .is_ok_and(|identity| identity.id == folder.id)
+        {
+            return Ok(());
+        }
+        let lease = root_dir(state)?;
+        unix::flock(&lease, FlockOperation::LockShared)?;
+        let registry = Self::load(state)?;
+        let current = registry.select(&folder.id)?;
+        if current.id != folder.id || current.root != folder.root {
+            return Err(invalid("The Connected Folder registration changed."));
+        }
+        ensure_identity(&crate::portable::root_dir_no_link(&current.root)?, current)
     }
 }

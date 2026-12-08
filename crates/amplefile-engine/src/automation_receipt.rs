@@ -2,9 +2,159 @@
 use super::{millis, stamp};
 use regex::Regex;
 use serde_json::{Value, json};
-use std::sync::LazyLock;
+use std::{
+    collections::HashSet,
+    fs::{self, File, Metadata, OpenOptions},
+    io::{self, BufRead, BufReader},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    path::Path,
+    sync::LazyLock,
+};
+
+const MAX_JOURNAL_BYTES: u64 = 16 * 1024 * 1024;
+
+#[derive(PartialEq, Eq)]
+struct Fingerprint {
+    device: u64,
+    inode: u64,
+    bytes: u64,
+    changed_at: (i64, i64),
+}
+impl From<Metadata> for Fingerprint {
+    fn from(info: Metadata) -> Self {
+        Self {
+            device: info.dev(),
+            inode: info.ino(),
+            bytes: info.len(),
+            changed_at: (info.ctime(), info.ctime_nsec()),
+        }
+    }
+}
+
+struct Segment {
+    fingerprint: Fingerprint,
+    unsettled: HashSet<String>,
+    readable: bool,
+}
+impl Segment {
+    fn read(file: &File, fingerprint: Fingerprint) -> io::Result<Self> {
+        let mut segment = Self {
+            fingerprint,
+            unsettled: HashSet::new(),
+            readable: true,
+        };
+        let mut reader = BufReader::new(file);
+        let mut line = Vec::new();
+        while reader.read_until(b'\n', &mut line)? > 0 {
+            if !line.iter().all(u8::is_ascii_whitespace) {
+                match serde_json::from_slice::<Value>(&line) {
+                    Ok(row) if line.ends_with(b"\n") => segment.record(&row),
+                    _ => segment.readable = false,
+                }
+            }
+            line.clear();
+        }
+        Ok(segment)
+    }
+
+    fn record(&mut self, receipt: &Value) {
+        if receipt["scope"] != "run" {
+            return;
+        }
+        let Some(id) = receipt["runId"].as_str() else {
+            self.readable = false;
+            return;
+        };
+        match receipt["outcome"].as_str() {
+            Some("accepted") => {
+                self.unsettled.insert(id.to_owned());
+            }
+            Some("succeeded" | "failed" | "skipped" | "stopped" | "interrupted") => {
+                self.unsettled.remove(id);
+            }
+            _ => self.readable = false,
+        }
+    }
+
+    fn can_rotate(&self) -> bool {
+        self.fingerprint.bytes > MAX_JOURNAL_BYTES && self.readable && self.unsettled.is_empty()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Journal {
+    segment: Option<Segment>,
+    #[cfg(test)]
+    scans: usize,
+}
+impl Journal {
+    pub(super) fn prepare(&mut self, live: &Path) -> io::Result<File> {
+        let open = || {
+            let file = OpenOptions::new()
+                .read(true)
+                .append(true)
+                .create(true)
+                .mode(0o600)
+                .open(live)?;
+            file.lock()?;
+            Ok::<_, io::Error>(file)
+        };
+        let file = open()?;
+        let fingerprint = Fingerprint::from(file.metadata()?);
+        // Rebuild once on opening a profile or after an external change.
+        // Subsequent appends maintain the open run set without reading the log.
+        if self
+            .segment
+            .as_ref()
+            .is_none_or(|segment| segment.fingerprint != fingerprint)
+        {
+            self.segment = Some(Segment::read(&file, fingerprint)?);
+            #[cfg(test)]
+            {
+                self.scans += 1;
+            }
+        }
+        if self
+            .segment
+            .as_ref()
+            .is_none_or(|segment| !segment.can_rotate())
+        {
+            return Ok(file);
+        }
+        fs::rename(live, live.with_file_name("receipts.1.jsonl"))?;
+        self.segment = None;
+        if let Some(parent) = live.parent() {
+            File::open(parent)?.sync_all()?;
+        }
+        let new = open()?;
+        self.segment = Some(Segment::read(&new, Fingerprint::from(new.metadata()?))?);
+        Ok(new)
+    }
+
+    pub(super) fn appended(&mut self, file: &File, receipt: &Value) {
+        let Ok(info) = file.metadata() else {
+            self.segment = None;
+            return;
+        };
+        if let Some(segment) = &mut self.segment {
+            segment.record(receipt);
+            segment.fingerprint = info.into();
+        }
+    }
+}
 
 static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}]").unwrap());
+pub(super) fn scrub_detail(value: &str) -> String {
+    let mut units = 0;
+    CONTROL
+        .replace_all(value, "�")
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= 2000
+        })
+        .collect()
+}
 pub(super) fn text(v: &Value) -> Option<&str> {
     v.as_str()
         .filter(|s| !s.is_empty() && s.encode_utf16().count() <= 4096 && !CONTROL.is_match(s))
@@ -135,6 +285,59 @@ pub(super) fn project(row: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn journal_rotates_after_a_large_active_run_settles() -> io::Result<()> {
+        use std::io::Write;
+        let temp = tempfile::tempdir()?;
+        let engine = crate::Engine::open_with_programs(temp.path(), Default::default())?;
+        let service = super::super::Automations::open(temp.path(), engine)?;
+        let row = |outcome: &str| {
+            json!({
+                "scope":"run","outcome":outcome,"automationId":"automation-rotation","runId":"test-run"
+            })
+        };
+        service.append(row("accepted"))?;
+        let live = temp.path().join("automations/receipts.jsonl");
+        let rotated = live.with_file_name("receipts.1.jsonl");
+        let mut file = fs::OpenOptions::new().append(true).open(&live)?;
+        let mut padding = [b' '; 64 * 1024];
+        padding[padding.len() - 1] = b'\n';
+        for _ in 0..(MAX_JOURNAL_BYTES as usize / padding.len()) {
+            file.write_all(&padding)?;
+        }
+        file.sync_all()?;
+        let stats = || service.inner.journal.read().unwrap().scans;
+        let before = stats();
+        for n in 0..8 {
+            service.append(
+                json!({"scope":"hop","outcome":"succeeded","runId":"test-run",
+                "automationId":"automation-rotation","hopId":format!("hop-{n}")}),
+            )?;
+        }
+        assert_eq!(
+            stats(),
+            before + 1,
+            "only the externally enlarged log needs a scan"
+        );
+        service.append(row("succeeded"))?;
+        assert_eq!(stats(), before + 1);
+        assert!(!rotated.exists());
+        service.append(
+            json!({"scope":"automation","outcome":"enabled","automationId":"automation-next"}),
+        )?;
+        assert!(rotated.metadata()?.len() > MAX_JOURNAL_BYTES);
+        assert!(live.metadata()?.len() < 1024);
+        let receipts: Vec<_> = service
+            .receipts(None)?
+            .into_iter()
+            .filter(|row| row["scope"] != "hop")
+            .collect();
+        assert_eq!(receipts.len(), 3);
+        assert_eq!(receipts[0]["outcome"], "accepted");
+        assert_eq!(receipts[1]["outcome"], "succeeded");
+        assert_eq!(receipts[2]["automationId"], "automation-next");
+        Ok(())
+    }
     #[test]
     fn projection_bounds_nested_fields_and_normalizes_timestamp() {
         let row = json!({"scope":"run","at":"2026-12-01T14:00:00+02:00","outcome":"succeeded","automationId":"id","title":"日本語".repeat(1000),

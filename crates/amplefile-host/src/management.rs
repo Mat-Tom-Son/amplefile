@@ -354,6 +354,23 @@ impl Server {
                     .ok_or_else(|| {
                         io::Error::new(io::ErrorKind::NotFound, "Recently Deleted entry not found.")
                     })?;
+                if entry["connectedFolderId"] == "amplefile-agent"
+                    && entry["reason"] == "agent.chat.delete"
+                {
+                    let chat = entry["originalPath"]
+                        .as_str()
+                        .and_then(|path| path.strip_prefix(".amplefile/conversations/"))
+                        .and_then(|name| name.strip_suffix(".jsonl"))
+                        .filter(|id| amplefile_core::valid_chat_id(id))
+                        .ok_or_else(|| {
+                            io::Error::new(io::ErrorKind::InvalidData, "Invalid deleted Chat.")
+                        })?;
+                    return self.engine.while_agent_chat_settled(chat, || {
+                        Ok(json!(amplefile_core::restore_recently_deleted(
+                            &self.root, &id
+                        )?))
+                    });
+                }
                 let folder = entry["connectedFolderId"]
                     .as_str()
                     .or_else(|| entry["sourceConnectedFolderId"].as_str())
@@ -363,20 +380,6 @@ impl Server {
                             "Missing Connected Folder identity.",
                         )
                     })?;
-                if folder == "amplefile-agent"
-                    && entry["reason"] == "agent.chat.delete"
-                    && let Some(chat) = entry["originalPath"]
-                        .as_str()
-                        .and_then(|path| path.strip_prefix(".amplefile/conversations/"))
-                        .and_then(|path| path.strip_suffix(".jsonl"))
-                        .filter(|id| amplefile_core::valid_chat_id(id))
-                {
-                    return self.engine.while_agent_chat_settled(chat, || {
-                        Ok(json!(amplefile_core::restore_recently_deleted(
-                            &self.root, &id
-                        )?))
-                    });
-                }
                 service.while_folder_idle(folder, || {
                     if self.engine.has_unsettled_work(folder) {
                         return Err(io::Error::new(
@@ -473,6 +476,7 @@ impl Server {
                 })?,
             ),
             ManagementAct::StopAutomation { id } => {
+                service.show(&id)?;
                 let run = service.active_run(&id).ok_or_else(|| {
                     io::Error::new(
                         io::ErrorKind::WouldBlock,

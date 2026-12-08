@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 3,
+  "automations": [
+    {
+      "declaration": {
+        "kind": "amplefile.automation",
+        "version": 6,
+        "id": "automation-6210a65cf5545323",
+        "title": "Review digest",
+        "trigger": {
+          "kind": "manual"
+        },
+        "steps": [
+          {
+            "id": "copy",
+            "kind": "files",
+            "fromConnectedFolder": "space-edb199f1d23d94a2",
+            "from": {
+              "kind": "paths",
+              "paths": [
+                "notes.txt"
+              ]
+            },
+            "toConnectedFolder": "space-8429eac582c535da",
+            "to": "Inbox"
+          }
+        ],
+        "createdBy": "human",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "digest": "7b52847564ca5c309253671eec54cbc1b83c488a86cb55c81c88a5badc9c10c1",
+      "health": "enabled",
+      "grants": [
+        {
+          "digest": "7b52847564ca5c309253671eec54cbc1b83c488a86cb55c81c88a5badc9c10c1",
+          "enabledAt": "2026-12-08T11:00:04.945Z",
+          "requestId": "1ce71dd2-ec04-4fc7-b926-30717f14e0e3",
+          "surface": "cli"
+        }
+      ]
+    }
+  ]
+}

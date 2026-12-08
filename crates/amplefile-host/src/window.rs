@@ -183,7 +183,7 @@ impl Server {
                         "A Connected Folder occupies this path. Disconnect it before moving its folder.",
                     ));
                 }
-                if amplefile_core::read_identity(&folder.root)?.is_none_or(|v| v.id != folder.id) {
+                if Registry::repair_identity(&self.root, folder).is_err() {
                     return Err(denied("This Connected Folder changed."));
                 }
                 Ok(Some(folder))
@@ -399,15 +399,12 @@ impl Server {
                     .parent()
                     .ok_or_else(|| invalid("Choose a file or folder."))?;
                 if let Some(f) = self.window_scope(&reg, &entry.path, true)? {
-                    self.automations.while_folder_idle(&f.id, || {
-                        self.assert_settled(f)?;
-                        Ok(json!(amplefile_core::rename_entry(
-                            &self.root,
-                            f,
-                            relative(f, &entry.path)?,
-                            &name
-                        )?))
-                    })
+                    Ok(json!(amplefile_core::rename_entry(
+                        &self.root,
+                        f,
+                        relative(f, &entry.path)?,
+                        &name
+                    )?))
                 } else {
                     self.window_scope(&reg, &parent.join(&name), false)?;
                     let target = entry.move_into(parent, name.as_ref())?;

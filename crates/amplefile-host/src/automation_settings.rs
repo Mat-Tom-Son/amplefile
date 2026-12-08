@@ -25,7 +25,17 @@ impl Server {
         folder: Option<&str>,
         proposals: bool,
     ) -> io::Result<Value> {
-        let mut rows = self.automations.settings_summaries()?;
+        let continuations = self.engine.continuation_settings()?["continuationsEnabled"].clone();
+        let mut rows = match self.automations.settings_summaries() {
+            Ok(rows) => rows,
+            Err(error) if error.kind() == io::ErrorKind::NotConnected => {
+                return Ok(json!({
+                    "authorityError":error.to_string(),
+                    "continuationsEnabled":continuations
+                }));
+            }
+            Err(error) => return Err(error),
+        };
         let registry = Registry::load(&self.root)?;
         let mut ids = BTreeSet::new();
         for row in &mut rows {
@@ -74,8 +84,7 @@ impl Server {
         if proposals {
             data["proposals"] = crate::automation_proposals::scan(&self.root, &rows)?;
         }
-        data["continuationsEnabled"] =
-            self.engine.continuation_settings()?["continuationsEnabled"].clone();
+        data["continuationsEnabled"] = continuations;
         Ok(data)
     }
 }

@@ -65,6 +65,221 @@ fn act(host: &HostClient, folder: &str, act: FolderAct) -> io::Result<Value> {
     host.act(Uuid::new_v4(), folder, act, Surface::Cli)
 }
 #[test]
+fn damaged_automation_authority_leaves_the_host_available() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("state");
+    let home = scratch.path().join("home");
+    let folder = home.join("Content");
+    let data = home.join("xdg-data");
+    fs::create_dir_all(&folder)?;
+    let connected = amplefile_core::Registry::connect(&state, &folder)?;
+    fs::create_dir_all(state.join("automations"))?;
+    let authority = state.join("automations/automations.json");
+    fs::write(&authority, b"{")?;
+    let (_session, window, cli) = start(&state, &home, &data)?;
+    let expected = format!(
+        "AmpleFile disabled automations: The automation store at {} is not readable JSON. Nothing is guessed from damaged authority state.",
+        authority.display()
+    );
+    assert_eq!(
+        window.automation_settings(None, None, true)?["authorityError"],
+        expected
+    );
+    let error = cli
+        .management(
+            Uuid::new_v4(),
+            amplefile_host::ManagementAct::ListAutomations,
+            Surface::Cli,
+        )
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotConnected);
+    assert_eq!(error.to_string(), expected);
+    let settings = window.automation_settings(None, None, false)?;
+    assert!(settings["continuationsEnabled"].is_boolean());
+    assert!(settings["automations"].is_null() && settings["proposals"].is_null());
+    act(
+        &cli,
+        &connected.id,
+        FolderAct::Create {
+            path: "New Folder".into(),
+            directory: true,
+        },
+    )?;
+    assert!(folder.join("New Folder").is_dir());
+    assert_eq!(fs::read(&authority)?, b"{");
+    Ok(())
+}
+#[test]
+fn host_actions_repair_registered_manifest_and_keep_the_portable_id() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("state");
+    let home = scratch.path().join("home");
+    let folder = home.join("Content");
+    fs::create_dir_all(&folder)?;
+    let connected = amplefile_core::Registry::connect(&state, &folder)?;
+    let manifest = folder.join(".amplefile/connected-folder.json");
+    let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
+
+    fs::remove_file(&manifest)?;
+    let cli_path = "cli-folder";
+    act(
+        &cli,
+        &connected.id,
+        FolderAct::Create {
+            path: cli_path.into(),
+            directory: true,
+        },
+    )?;
+    assert!(folder.join(cli_path).is_dir());
+    assert_eq!(
+        amplefile_core::read_identity(&folder)?.unwrap().id,
+        connected.id
+    );
+
+    fs::write(&manifest, b"{")?;
+    let original = folder.join("notes");
+    fs::write(&original, b"original bytes")?;
+    window.window_action(WindowAction::Rename {
+        path: original,
+        name: "renamed".into(),
+    })?;
+    assert_eq!(fs::read(folder.join("renamed"))?, b"original bytes");
+    assert_eq!(
+        amplefile_core::read_identity(&folder)?.unwrap().id,
+        connected.id
+    );
+    Ok(())
+}
+#[test]
+fn startup_recovers_a_released_managed_folder_claim() -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    fs::create_dir_all(&state)?;
+    fs::create_dir_all(&home)?;
+    let folder = amplefile_core::create_managed_folder(&state, "Recovered notes")?;
+    fs::write(folder.root.join("notes"), b"release data")?;
+    let before = amplefile_core::save_checkpoint(&state, &folder, Some("Before deletion"))?;
+    let original = fs::metadata(&folder.root)?;
+    let base = state.join("spaces");
+    let transaction = Uuid::new_v4();
+    let claim = base.join(format!(".space-removal-{transaction}"));
+    fs::rename(&folder.root, &claim)?;
+    fs::create_dir(&folder.root)?;
+    fs::write(folder.root.join("unrelated"), b"new occupant")?;
+    let registry = state.join("connected-folder-registry.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&registry)?)?;
+    record["pendingRemovals"] = serde_json::json!([{
+        "transactionId":format!("space-removal_{transaction}"),
+        "connectedFolderId":folder.id, "connectedFolderRoot":folder.root,
+        "storage":"managed", "managedBase":base,
+        "managedRootIdentity":{"realPath":folder.root, "managedBaseRealPath":base,
+            "device":original.dev().to_string(), "inode":original.ino().to_string()},
+        "managedRootClaimed":true, "phase":"requested", "requestedAt":"2026-12-01T00:00:00.000Z"
+    }]);
+    fs::write(&registry, serde_json::to_vec(&record)?)?;
+
+    let (_session, _window, cli) = start(&state, &home, &home.join("data"))?;
+    let entries = amplefile_core::list_recently_deleted(&state)?;
+    assert!(entries.damaged.is_empty());
+    assert_eq!(entries.entries.len(), 1);
+    assert_eq!(entries.entries[0]["restorable"], "in-place");
+    assert_eq!(entries.entries[0]["connectedFolderId"], folder.id);
+    assert!(!claim.exists());
+    assert_eq!(fs::read(folder.root.join("unrelated"))?, b"new occupant");
+    let record: Value = serde_json::from_slice(&fs::read(&registry)?)?;
+    assert_eq!(record["pendingRemovals"], serde_json::json!([]));
+    assert_eq!(record["connectedFolders"], serde_json::json!([]));
+    let id = entries.entries[0]["id"].as_str().unwrap();
+    cli.management(
+        Uuid::new_v4(),
+        amplefile_host::ManagementAct::RestoreRecentlyDeleted { id: id.into() },
+        Surface::Cli,
+    )?;
+    let registry = amplefile_core::Registry::load(&state)?;
+    let restored = registry.select(&folder.id)?;
+    assert_eq!(fs::read(restored.root.join("notes"))?, b"release data");
+    assert_eq!(
+        amplefile_core::list_checkpoints(&state, &restored.root)?[0].checkpoint_id,
+        before.checkpoint.checkpoint_id
+    );
+    assert_eq!(fs::read(folder.root.join("unrelated"))?, b"new occupant");
+    Ok(())
+}
+#[test]
+fn agent_chat_delete_and_release_recovery_keep_the_exact_transcript() -> io::Result<()> {
+    use amplefile_host::ManagementAct;
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let chat = "conversation-handoff";
+    let name = format!("{chat}.jsonl");
+    let relative = format!(".amplefile/conversations/{name}");
+    let transcript = state.join("management").join(&relative);
+    let text = b"{\"id\":\"user-1\",\"role\":\"user\",\"content\":\"Prepare notes\",\"createdAt\":\"2026-12-01T00:00:00.000Z\"}\n";
+    let legacy_id = "trash-20261201000000-aabbccdd";
+    let entry = state.join("recently-deleted/entries").join(legacy_id);
+    fs::create_dir_all(entry.join("payload"))?;
+    fs::write(entry.join("payload").join(&name), text)?;
+    fs::write(
+        entry.join("manifest.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "version":1,"id":legacy_id,"kind":"file","reason":"agent.chat.delete",
+            "connectedFolderId":"amplefile-agent","connectedFolderName":"AmpleFile Agent",
+            "originalPath":relative,"displayName":"Prepare notes","sizeBytes":text.len(),
+            "deletedAt":"2026-12-01T00:00:00.000Z","restoreBy":"2099-01-01T00:00:00.000Z",
+            "receiptId":null,"payload":{"kind":"tree","name":name},"complete":true
+        }))?,
+    )?;
+    fs::create_dir_all(&home)?;
+    let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
+    let restore = |id: &str| {
+        cli.management(
+            Uuid::new_v4(),
+            ManagementAct::RestoreRecentlyDeleted { id: id.into() },
+            Surface::Cli,
+        )
+    };
+    assert_eq!(
+        amplefile_core::list_recently_deleted(&state)?.entries[0]["restorable"],
+        "in-place"
+    );
+    fs::create_dir_all(transcript.parent().unwrap())?;
+    fs::write(&transcript, b"newer Chat")?;
+    assert!(restore(legacy_id).is_err());
+    assert_eq!(fs::read(&transcript)?, b"newer Chat");
+    fs::remove_file(&transcript)?;
+    let restored = restore(legacy_id)?;
+    let chat_restore = serde_json::json!({
+        "kind":"chat","conversationId":chat,"recoveryRetained":false
+    });
+    assert_eq!(restored["restored"], chat_restore);
+    assert_eq!(fs::read(&transcript)?, text);
+    assert!(!entry.exists());
+    let delete = || ManagementAct::DeleteAgentChat { chat: chat.into() };
+    assert_eq!(
+        cli.management(Uuid::new_v4(), delete(), Surface::Cli)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    let deleted = window.management(Uuid::new_v4(), delete(), Surface::Popover)?;
+    let id = deleted["recentlyDeleted"]["entryId"].as_str().unwrap();
+    assert!(!transcript.exists());
+    let rows = amplefile_core::list_recently_deleted(&state)?.entries;
+    assert_eq!(rows[0]["reason"], "agent.chat.delete");
+    assert_eq!(rows[0]["id"], id);
+    assert_eq!(restore(id)?["restored"], chat_restore);
+    assert_eq!(fs::read(&transcript)?, text);
+    assert!(
+        amplefile_core::list_recently_deleted(&state)?
+            .entries
+            .is_empty()
+    );
+    Ok(())
+}
+#[test]
 fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
     let state = scratch.path().join("state");
@@ -1284,7 +1499,7 @@ done
         "PATH",
         std::env::join_paths([bin.as_path(), Path::new("/usr/bin")]).unwrap(),
     );
-    let (_engine, window, _) = spawn_engine(command, &state, &home, &data)?;
+    let (_engine, window, cli) = spawn_engine(command, &state, &home, &data)?;
     let registration = window.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
     let folder_id = registration["id"].as_str().unwrap();
     let path = Path::new("example.txt");
@@ -1354,7 +1569,63 @@ done
 
     let worker = start_worker()?;
     assert_busy(restore().unwrap_err());
+    assert_busy(act(&cli, folder_id, FolderAct::UnregisterFolder).unwrap_err());
+    assert_eq!(window.get(worker)?.status, TurnStatus::Running);
+    assert!(amplefile_core::Registry::load(&state)?.select(folder_id).is_ok());
     assert_eq!(fs::read_to_string(&file)?, "Current text\n");
+    fs::write(folder.join("name.txt"), b"rename me during this turn")?;
+    let renamed = act(
+        &cli,
+        folder_id,
+        FolderAct::Rename {
+            path: "name.txt".into(),
+            name: "cli-name.txt".into(),
+        },
+    )?;
+    assert!(renamed["safetyCheckpointId"].is_string());
+    let renamed = window.window_action(WindowAction::Rename {
+        path: folder.join("cli-name.txt"),
+        name: "window-name.txt".into(),
+    })?;
+    assert!(renamed["safetyCheckpointId"].is_string());
+    assert_eq!(
+        fs::read(folder.join("window-name.txt"))?,
+        b"rename me during this turn"
+    );
+    let sub = folder.join("Inbox");
+    fs::create_dir(&sub)?;
+    let moved = act(
+        &cli,
+        folder_id,
+        FolderAct::Move {
+            path: "window-name.txt".into(),
+            to: "Inbox".into(),
+        },
+    )?;
+    assert!(moved["safetyCheckpointId"].is_string());
+    let placed = sub.join("window-name.txt");
+    let moved = window.window_action(WindowAction::Paste {
+        sources: vec![placed.clone()],
+        destination: folder.clone(),
+        cut: true,
+    })?;
+    assert_eq!(
+        moved["moved"],
+        serde_json::json!([folder.join("window-name.txt")])
+    );
+    assert!(!placed.exists());
+    assert_busy(
+        window
+            .window_action(WindowAction::Paste {
+                sources: vec![folder.join("window-name.txt")],
+                destination: home.clone(),
+                cut: true,
+            })
+            .unwrap_err(),
+    );
+    assert!(folder.join("window-name.txt").is_file());
+    assert!(!home.join("window-name.txt").exists());
+    assert_eq!(window.get(worker)?.status, TurnStatus::Running);
     stop_worker(worker)?;
 
     let original = token(&restore()?);

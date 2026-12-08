@@ -216,11 +216,14 @@ fn summarize(file: File, id: &str) -> io::Result<Option<ChatSummary>> {
 
 /// An explicitly opened Chat can still have just its placeholder title.
 pub fn chat_summary(root: &Path, id: &str) -> io::Result<ChatSummary> {
+    chat_summary_at(&conversations_dir(root)?, id)
+}
+
+pub(crate) fn chat_summary_at(dir: &OwnedFd, id: &str) -> io::Result<ChatSummary> {
     if !valid_id(id) {
         return Err(invalid("Invalid Chat id."));
     }
-    let dir = conversations_dir(root)?;
-    let file = file_at(&dir, &format!("{id}.jsonl"))?;
+    let file = file_at(dir, &format!("{id}.jsonl"))?;
     let mut builder = SummaryBuilder::new(id);
     parse_messages(file, |message| builder.observe(message))?;
     builder

@@ -2420,8 +2420,12 @@
       },
       "closeWhen": "Connecting a folder whose connected-folder.json holds '{' succeeds, and the file is rewritten as a valid manifest.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-003",
@@ -2449,8 +2453,12 @@
       },
       "closeWhen": "After deleting .amplefile/connected-folder.json from a registered folder, opening it or running any act restores the manifest, and the act succeeds.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-004",
@@ -2477,11 +2485,15 @@
       },
       "closeWhen": "Starting the rebuild on a 0.4.1 profile with a pending managed deletion moves the claimed folder into Recently Deleted and clears the intent.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "BE-PLAT"
-      ]
+      ],
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-034",
@@ -2590,8 +2602,12 @@
       },
       "closeWhen": "After 101 distinct full captures the checkpoints/ directory holds 100 manifests and blobs referenced only by the dropped one are gone; AMPLEFILE_HISTORY_MAX_CHECKPOINTS changes the bound.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-065",
@@ -2616,8 +2632,12 @@
       },
       "closeWhen": "A Connected Folder containing a file named with invalid UTF-8 bytes or a backslash still gets pre_turn/post_turn checkpoints, with that entry listed as skipped.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-103",
@@ -2641,8 +2661,12 @@
       },
       "closeWhen": "A chat step whose Worker calls chat ask ends the run with outcome failed and the needs-an-answer detail, and later steps are not run.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-104",
@@ -2692,8 +2716,12 @@
       },
       "closeWhen": "A request whose first turn failed and whose answer continuation succeeded without a report reads done, and a failed report from an earlier turn does not fail a later successful turn.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-106",
@@ -2717,8 +2745,12 @@
       },
       "closeWhen": "A skip-policy folder watch does not run for files added while the computer slept or while the watched folder was unreadable.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-107",
@@ -2742,11 +2774,15 @@
       },
       "closeWhen": "A Worker turn started by a chat step carries the Automation's title and the unattended instruction in its context.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "BE-ENG"
-      ]
+      ],
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-108",
@@ -2771,8 +2807,12 @@
       },
       "closeWhen": "Starting with a corrupt automations.json opens the app with Automations disabled and a stated reason.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-109",
@@ -4374,11 +4414,16 @@
       },
       "closeWhen": "A file's menu offers Attach to Chat and the file appears as a chip in the message box.",
       "confidence": "verified",
-      "status": "open",
+      "status": "invalid",
       "slice": "FE-WIN",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "",
+        "status": "invalid",
+        "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
+      }
     },
     {
       "id": "FE-WIN-039",
@@ -4424,8 +4469,13 @@
       },
       "closeWhen": "A folder's menu offers Add Files Here… and the chosen files are copied in.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "invalid",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "",
+        "status": "invalid",
+        "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
+      }
     },
     {
       "id": "FE-WIN-042",
@@ -10314,8 +10364,12 @@
       },
       "closeWhen": "requests show for a turn started by an Automation chat or agent step reports kind automation.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-111",
@@ -10419,11 +10473,15 @@
       },
       "closeWhen": "Suspending the computer interrupts an active run and holds admissions; on resume one catch-up is admitted with cause kind resume.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "BE-PLAT (host sleep and wake)"
-      ]
+      ],
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-115",
@@ -10447,8 +10505,12 @@
       },
       "closeWhen": "Turning a catch-up automation back on records catchUp.reason off; after wake it records asleep.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-116",
@@ -10473,8 +10535,12 @@
       },
       "closeWhen": "An interval catch-up that runs at launch before a catch-up watch's first tick still leaves that watch's owed catch-up run.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-117",
@@ -10498,8 +10564,12 @@
       },
       "closeWhen": "Editing a created file between the chat step and the files step still delivers the post-turn bytes; a skipped capture fails the hop.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-118",
@@ -10522,8 +10592,12 @@
       },
       "closeWhen": "One Automation chat step leaves only the turn's own before/after History entries.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-119",
@@ -10549,8 +10623,12 @@
       },
       "closeWhen": "Running an enabled Automation whose second step's provider was disconnected is refused before step one.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-120",
@@ -10575,8 +10653,12 @@
       },
       "closeWhen": "automations enable with an at instant in the past or eleven years ahead is refused.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-121",
@@ -10600,8 +10682,12 @@
       },
       "closeWhen": "automations run on an Automation with an active run returns a run id that settles skipped, and the receipts journal records it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-122",
@@ -10626,8 +10712,12 @@
       },
       "closeWhen": "A three-step run whose first step fails has skipped hop receipts for steps two and three naming the failed hop.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-123",
@@ -10650,8 +10740,12 @@
       },
       "closeWhen": "receipts.jsonl rotates once it passes 16 MiB.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-124",
@@ -10674,8 +10768,12 @@
       },
       "closeWhen": "Disconnecting a Connected Folder during a run stops the run and suspends the Automation.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-125",
@@ -10700,11 +10798,15 @@
       },
       "closeWhen": "automations show for an enabled folder-change Automation reports its watch state, and an interval Automation reports nextScheduledAt.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "FE-SET"
-      ]
+      ],
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-126",
@@ -10731,8 +10833,12 @@
       },
       "closeWhen": "A 2 MiB valid proposal is listed under Ready to Turn On, and one naming an unregistered Connected Folder shows that problem.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-PLAT-040",
@@ -21716,8 +21822,12 @@
       },
       "closeWhen": "A file renamed and edited while watched starts a run; a new file that takes a moved file's name during a run is owed a follow-up.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-130",
@@ -21740,8 +21850,12 @@
       },
       "closeWhen": "Enabling an interval Automation whose message uses {{trigger.changedFiles}} is refused.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-131",
@@ -21766,8 +21880,12 @@
       },
       "closeWhen": "The stopped run's terminal receipt lists the aborted Chat hop's task id.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-132",
@@ -21792,8 +21910,12 @@
       },
       "closeWhen": "A run whose chat step's Worker reports partial shows partial on the run receipt and the report summary as the hop detail.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-133",
@@ -21816,8 +21938,12 @@
       },
       "closeWhen": "Deleting a catch-up Automation removes its folder snapshot file.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-134",
@@ -21841,8 +21967,12 @@
       },
       "closeWhen": "The first run after launch for a missed interval slot records cause kind resume.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-135",
@@ -21864,8 +21994,12 @@
       },
       "closeWhen": "Run-now on a completed one-time Automation says it is completed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-136",
@@ -21970,8 +22104,12 @@
       },
       "closeWhen": "A golden test feeds the 0.4.1 digest's test vectors (including a case-only key tie, an underscore-vs-digit key pair and a float such as 1.0) to digest() and gets 0.4.1's hex, and an automations.json written by 0.4.1 loads with every digest verifying.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-PLAT-137",
