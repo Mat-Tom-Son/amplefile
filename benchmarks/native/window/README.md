@@ -14,7 +14,7 @@ The file manager, Agent, archives, folder watch and long Chat passed on one froz
 | External file changes | Two open windows followed external create, edit and rename events and a new folder created in the other window. The selected image retained its selection and showed its new preview. |
 | 2,000-message Chat | Drag-selected and copied the exact last message text, went to the first message and copied it, then returned to the last message and copied it again. [Latest messages](journeys/long-chat-latest.png) |
 
-To collect the same evidence on Linux, build the three program binaries and the smoke example into one directory. Keep those binaries fixed until the collector finishes. Its hashes are checked before and after all five runs. The recorder needs Xvfb, xdotool, ImageMagick, Mesa lavapipe, Openbox and a D-Bus session launcher.
+To collect the same evidence on Linux, build the three program binaries and the smoke example into one directory. Keep those binaries fixed until the collector finishes. Its hashes are checked before and after collection. The recorder needs Xvfb, xdotool, ImageMagick, Mesa lavapipe, a private X11 window manager and a D-Bus session launcher. On machines without Openbox, the [serial journey runner](../run-all-journeys.sh) builds its local fixture window manager when the libX11 development files are available.
 
 ```sh
 cargo build --locked -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins --example window-smoke
