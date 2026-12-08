@@ -966,6 +966,45 @@ mod tests {
     }
 
     #[test]
+    fn long_file_chunks_survive_a_root_change_without_publishing_the_file() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("profile");
+        let root = fixture.path().join("Project");
+        let moved = fixture.path().join("Detached");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        let count_chunks = CONTENT_SLICE + 15;
+        let section = "telescope ".repeat(400);
+        std::fs::write(root.join("long.txt"), section.repeat(count_chunks))?;
+
+        let scope = Scope::new(&state, &folder, true)?;
+        let db = open_db(&scope, &state, true)?.expect("index database");
+        let swap = || {
+            if !moved.exists()
+                && count(&db, "SELECT count(*) FROM chunks").unwrap() == CONTENT_SLICE
+            {
+                std::fs::rename(&root, &moved).unwrap();
+                std::fs::create_dir(&root).unwrap();
+            }
+            false
+        };
+        let error = refresh_watching(&state, &folder, &mut |_| {}, &swap).unwrap_err();
+        assert_eq!(error.to_string(), "The Connected Folder changed during this operation.");
+        assert_eq!(count(&db, "SELECT count(*) FROM chunks").map_err(sql)?, CONTENT_SLICE);
+        assert_eq!(count(&db, "SELECT count(*) FROM files").map_err(sql)?, 0);
+        assert_eq!(count(&db, "SELECT count(*) FROM contents").map_err(sql)?, 0);
+
+        std::fs::remove_dir(&root)?;
+        std::fs::rename(moved, &root)?;
+        let finished = refresh_smart_search(&state, &folder)?;
+        assert_eq!(finished.files, Some(1));
+        assert_eq!(finished.chunks, Some(count_chunks));
+        assert!(!smart_search(&state, &folder, "telescope", 2)?.hits.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn stopped_first_refresh_keeps_committed_content_and_resumes() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let state = temp.path().join("profile");

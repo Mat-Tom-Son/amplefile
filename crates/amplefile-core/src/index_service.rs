@@ -293,7 +293,7 @@ impl DirectoryWatches {
             self.degraded = true;
         }
     }
-    fn retain(&mut self, keep: impl Fn(&Path, &Watch) -> bool) {
+    fn retain(&mut self, mut keep: impl FnMut(&Path, &Watch) -> bool) {
         let mut p = self.signals.changes.lock().unwrap();
         let removed: Vec<_> = p
             .watches

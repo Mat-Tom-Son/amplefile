@@ -435,7 +435,14 @@ pub(super) fn index_pending(
                 )
                 .map_err(sql)?;
                 endings += 1;
-                done += usize::from(tries == 2);
+                if tries == 2 {
+                    tx.execute(
+                        "INSERT INTO vectors(chunk_id,embedder,encoded) VALUES(?,?,X'')",
+                        params![chunk, ID],
+                    )
+                    .map_err(sql)?;
+                    done += 1;
+                }
             }
         }
         verify()?;
@@ -516,13 +523,33 @@ for line in sys.stdin:
                 )
                 .map_err(sql)?;
             assert_eq!(tries, expected);
-            let vector_ordinals = db.prepare(
-                "SELECT c.ordinal FROM vectors v JOIN chunks c ON c.id=v.chunk_id WHERE v.embedder=?",
+            let markers = db.prepare(
+                "SELECT c.ordinal,length(v.encoded) FROM vectors v JOIN chunks c ON c.id=v.chunk_id
+                 WHERE v.embedder=? ORDER BY c.ordinal",
             ).map_err(sql)?
-                .query_map([ID], |row| row.get::<_, u32>(0)).map_err(sql)?
+                .query_map([ID], |row| Ok((row.get::<_, u32>(0)?, row.get::<_, u32>(1)?)))
+                .map_err(sql)?
                 .collect::<Result<Vec<_>, _>>().map_err(sql)?;
-            assert_eq!(vector_ordinals, [1]);
+            if expected == 1 {
+                assert_eq!(markers, [(1, 390)]);
+            } else {
+                assert_eq!(markers, [(0, 0), (1, 390)]);
+            }
         }
+        // An exactly full batch does not request another pass. With one
+        // more eligible passage, the next pass processes only the remainder.
+        std_fs::write(root.join("exact.txt"), "first ".repeat(400 * 400))?;
+        let (_, more) = super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        assert!(!more);
+        std_fs::write(root.join("next.txt"), "second ".repeat(400 * 400))?;
+        std_fs::write(root.join("final.txt"), "final passage")?;
+        let (_, more) = super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        assert!(more);
+        let (_, more) = super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        assert!(!more);
+        let scope = Scope::new(&state, &folder, false)?;
+        let db = open_db(&scope, &state, false)?.expect("index database");
+        assert_eq!(count(&db, "SELECT count(*) FROM vectors WHERE length(encoded)>0").map_err(sql)?, 802);
         stop();
         Ok(())
     }
