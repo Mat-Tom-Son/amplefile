@@ -2,7 +2,6 @@
 //! window changes, and owns cancellation until its child and stage have drained.
 pub(crate) mod auth;
 mod codex_install;
-pub(crate) use codex_install::registered_program as registered_codex;
 mod install;
 mod terminal;
 pub(crate) mod updates;

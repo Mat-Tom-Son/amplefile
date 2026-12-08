@@ -198,30 +198,6 @@ fn verify_layout(runtime: &Path, asset: &Asset) -> io::Result<()> {
     }
     Ok(())
 }
-/// Resolve the published runtime without executing it or changing the installation.
-pub(crate) fn registered_program(profile: &Path) -> io::Result<PathBuf> {
-    let root = profile.join("engine/tools/codex");
-    let active: Active = json(&root.join("active.json"))?;
-    let version = Version::parse(&active.version).map_err(io::Error::other)?;
-    let runtime = root.join(version.to_string());
-    let complete: Completed = json(&runtime.join(".install-complete.json"))?;
-    let pin = pinned()?;
-    if complete.version != active.version
-        || complete.target != pin.target
-        || !sha_text(&complete.sha256)
-    {
-        return Err(invalid("The managed Codex installation record is invalid."));
-    }
-    verify_layout(
-        &runtime,
-        &Asset {
-            version,
-            sha256: complete.sha256,
-            ..pin
-        },
-    )?;
-    Ok(runtime.join("bin/codex"))
-}
 fn verify_executable(
     runtime: &Path,
     version: &Version,

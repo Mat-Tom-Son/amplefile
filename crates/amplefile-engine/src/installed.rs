@@ -123,75 +123,6 @@ fn antigravity_install(root: &Path) -> Option<PathBuf> {
     }
     bin(p)
 }
-fn released_install(root: &Path, harness: Harness) -> Option<(PathBuf, PathBuf)> {
-    for k in [
-        "AMPLEFILE_STATE_DIR",
-        "AMPLEFILE_DESKTOP_STATE_DIR",
-        "AMPLEFILE_CLI_STATE_DIR",
-    ] {
-        if env::var_os(k).is_some_and(|v| !v.is_empty()) {
-            return None;
-        }
-    }
-    let default = amplefile_core::state_root().ok()?;
-    released_install_for_default(root, &default, harness)
-}
-fn released_install_for_default(
-    root: &Path,
-    default: &Path,
-    harness: Harness,
-) -> Option<(PathBuf, PathBuf)> {
-    if default.canonicalize().ok()?.as_path() != root {
-        return None;
-    }
-    let own = settings(root, harness);
-    if !own.is_null() {
-        // Native ChatGPT sign-in stores only its private account home. That
-        // changes which login is used, not which installed CLI serves it.
-        let own_account = harness == Harness::Codex
-            && own["driver"] == "codex"
-            && own["enabled"] == true
-            && own.get("environment").is_none()
-            && own["config"].as_object().is_some_and(|cfg| cfg.len() == 1)
-            && own["config"]["homePath"]
-                .as_str()
-                .is_some_and(|p| Path::new(p) == root.join("engine/codex-managed"));
-        if !own_account {
-            return None;
-        }
-    }
-    let released = default.parent()?.canonicalize().ok()?.join("AmpleFile");
-    if released.canonicalize().ok()? != released {
-        return None;
-    }
-    let entry = settings(&released, harness);
-    let config = &entry["config"];
-    if entry["driver"] != harness.id()
-        || entry["enabled"] == false
-        || config["commandPath"].is_string()
-    {
-        return None;
-    }
-    let program = match harness {
-        Harness::Antigravity if !config["binaryPath"].is_string() => {
-            antigravity_install(&released)?
-        }
-        Harness::Codex
-            if config["setupMode"] == "managed"
-                && config["binaryPath"].as_str().is_none_or(|s| s == "codex")
-                && config["homePath"]
-                    .as_str()
-                    .is_none_or(|s| Path::new(s) == released.join("engine/codex-managed")) =>
-        {
-            crate::setup::registered_codex(&released).ok()?
-        }
-        _ => return None,
-    };
-    if program.canonicalize().ok()? != program {
-        return None;
-    }
-    Some((released, program))
-}
 fn executable_from(root: &Path, h: Harness) -> Option<PathBuf> {
     let entry = settings(root, h);
     if entry["enabled"] == false {
@@ -220,8 +151,6 @@ fn executable_from(root: &Path, h: Harness) -> Option<PathBuf> {
     {
         return Some(p);
     }
-    // Explicitly configured native installations retain their existing lookup
-    // rules. A borrowed package in another profile requires the installer’s full layout.
     if h == Harness::Codex && cfg["setupMode"] == "managed" {
         let dir = tools.join("codex");
         let active = json(&dir.join("active.json"), 8192)?;
@@ -244,11 +173,6 @@ fn executable_from(root: &Path, h: Harness) -> Option<PathBuf> {
         {
             return antigravity_install(root);
         }
-    }
-    if matches!(h, Harness::Codex | Harness::Antigravity)
-        && let Some((_, program)) = released_install(root, h)
-    {
-        return Some(program);
     }
     let candidates = match h {
         Harness::ClaudeCode => &["claude"][..],
@@ -278,37 +202,6 @@ impl Engine {
         }
         executable_from(&self.inner.store.base, h)
     }
-    pub(crate) fn antigravity_base(&self, program: &Path) -> PathBuf {
-        let local = &self.inner.store.base;
-        if self.inner.programs.contains_key(&Harness::Antigravity) {
-            return local.clone();
-        }
-        let own = crate::setup::auth::antigravity_profile(local).join("antigravity-acp");
-        if ["antigravity-oauth-token", "acp_token.json"]
-            .iter()
-            .any(|f| own.join(f).exists())
-        {
-            return local.clone();
-        }
-        released_install(local, Harness::Antigravity)
-            .filter(|(released, path)| {
-                if path != program {
-                    return false;
-                }
-                let auth =
-                    crate::setup::auth::antigravity_profile(released).join("antigravity-acp");
-                ["antigravity-oauth-token", "acp_token.json"]
-                    .iter()
-                    .any(|name| {
-                        let token = auth.join(name);
-                        fs::symlink_metadata(&token).is_ok_and(|meta| meta.is_file())
-                            && token.canonicalize().ok().as_deref() == Some(&token)
-                    })
-                    && auth.join("settings.json").is_file()
-            })
-            .map(|(base, _)| base)
-            .unwrap_or_else(|| local.clone())
-    }
     pub(crate) fn runtime_path(&self) -> io::Result<OsString> {
         let mut dirs = shell_dirs();
         dirs.insert(0, self.inner.store.base.join("engine/tools/pi/bin"));
@@ -336,7 +229,7 @@ impl Engine {
     }
     pub(crate) fn external_command(&self, h: Harness, program: &Path) -> io::Result<Command> {
         let mut cmd = if h == Harness::Antigravity {
-            crate::setup::auth::antigravity_command(program, &self.antigravity_base(program))?
+            crate::setup::auth::antigravity_command(program, &self.inner.store.base)?
         } else {
             Command::new(program)
         };
@@ -375,131 +268,70 @@ impl Engine {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use serde_json::json;
-    use std::os::unix::fs::{PermissionsExt, symlink};
-    fn put(path: &Path, data: Value) {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, serde_json::to_vec(&data).unwrap()).unwrap();
-    }
+    use std::os::unix::fs::PermissionsExt;
+
     #[test]
-    fn default_account_uses_only_the_released_managed_executable() {
-        let tmp = tempfile::tempdir().unwrap();
-        let base = tmp.path().canonicalize().unwrap();
-        let native = base.join("AmpleFile Rust Development");
-        fs::create_dir(&native).unwrap();
-        let released = base.join("AmpleFile");
-        let cfg = released.join("engine/userdata/settings.json");
-        let allowed = json!({"providerInstances":{"antigravity":{"driver":"antigravity","enabled":true,"config":{}}}});
-        put(&cfg, allowed.clone());
-        let arch = match env::consts::ARCH {
-            "x86_64" => "x64",
-            "aarch64" => "arm64",
-            v => v,
-        };
-        let os = if cfg!(target_os = "macos") {
-            "darwin"
-        } else {
-            env::consts::OS
-        };
-        let dir = released
-            .join("engine/tools/antigravity-acp")
-            .join(format!("{os}-{arch}"));
+    fn preview_does_not_discover_a_neighboring_release_install() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("AmpleFile Rust Development");
+        let release = tmp.path().join("AmpleFile");
+        fs::create_dir(&root)?;
+        let configs = release.join("engine/userdata");
+        fs::create_dir_all(&configs)?;
+        fs::write(configs.join("settings.json"), br#"{"providerInstances":{"antigravity":{"driver":"antigravity","enabled":true,"config":{}}}}"#)?;
+        let dir = antigravity_install_dir(&release);
         let id = "a".repeat(64);
         let version = dir.join("versions").join(&id);
+        fs::create_dir_all(&version)?;
+        fs::write(
+            dir.join("active.json"),
+            serde_json::to_vec(&serde_json::json!({"releaseId":id}))?,
+        )?;
+        fs::write(
+            version.join(".install-complete.json"),
+            serde_json::to_vec(
+                &serde_json::json!({"releaseId":id,"executable":{"name":"antigravity","bytes":3}}),
+            )?,
+        )?;
         let program = version.join("antigravity");
-        put(&dir.join("active.json"), json!({"releaseId":id}));
-        put(
-            &version.join(".install-complete.json"),
-            json!({"releaseId":id,"executable":{"name":"antigravity","bytes":3}}),
+        fs::write(&program, b"agy")?;
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700))?;
+
+        let result = Command::new(env::current_exe()?)
+            .args([
+                "--exact",
+                "installed::tests::check_default_preview_discovery",
+                "--ignored",
+            ])
+            .env("HOME", tmp.path())
+            .env("XDG_CONFIG_HOME", tmp.path())
+            .env("AMPLEFILE_TEST_PREVIEW_DISCOVERY", &root)
+            .env_remove("AMPLEFILE_STATE_DIR")
+            .env_remove("AMPLEFILE_DESKTOP_STATE_DIR")
+            .env_remove("AMPLEFILE_CLI_STATE_DIR")
+            .output()?;
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
         );
-        fs::write(&program, b"agy").unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(
-            released_install_for_default(&native, &native, Harness::Antigravity),
-            Some((released.clone(), program.clone()))
-        );
-        assert!(released_install_for_default(&base, &native, Harness::Antigravity).is_none());
-        let local = native.join("engine/userdata/settings.json");
-        put(&local, allowed.clone());
-        assert!(released_install_for_default(&native, &native, Harness::Antigravity).is_none());
-        fs::remove_file(&local).unwrap();
-        let mut custom = allowed.clone();
-        custom["providerInstances"]["antigravity"]["config"]["binaryPath"] = json!(program);
-        put(&cfg, custom);
-        assert!(released_install_for_default(&native, &native, Harness::Antigravity).is_none());
-        put(&cfg, allowed);
-        let other = base.join("external tool");
-        fs::rename(&program, &other).unwrap();
-        symlink(&other, &program).unwrap();
-        assert!(released_install_for_default(&native, &native, Harness::Antigravity).is_none());
+        Ok(())
     }
+
     #[test]
-    fn desktop_codex_uses_the_complete_release_package_and_keeps_a_new_native_login() {
-        let tmp = tempfile::tempdir().unwrap();
-        let base = tmp.path().canonicalize().unwrap();
-        let local = base.join("AmpleFile Rust Development");
-        let release = base.join("AmpleFile");
-        fs::create_dir(&local).unwrap();
-        let released_cfg = release.join("engine/userdata/settings.json");
-        let native_cfg = local.join("engine/userdata/settings.json");
-        let cfg = |value: Value| json!({"providerInstances":{"codex":{"driver":"codex","enabled":true,"config":value}}});
-        put(
-            &released_cfg,
-            cfg(json!({"setupMode":"managed","homePath":release.join("engine/codex-managed")})),
+    #[ignore = "started with a fake default profile by the preview discovery test"]
+    fn check_default_preview_discovery() -> io::Result<()> {
+        let root = amplefile_core::state_root()?.canonicalize()?;
+        assert_eq!(
+            env::var_os("AMPLEFILE_TEST_PREVIEW_DISCOVERY").as_deref(),
+            Some(root.as_os_str())
         );
-        let tools = release.join("engine/tools/codex");
-        let dir = tools.join("1.2.3");
-        let target = match (env::consts::OS, env::consts::ARCH) {
-            ("linux", "x86_64") => "x86_64-unknown-linux-musl",
-            ("linux", "aarch64") => "aarch64-unknown-linux-musl",
-            ("macos", "aarch64") => "aarch64-apple-darwin",
-            _ => return,
-        };
-        put(&tools.join("active.json"), json!({"version":"1.2.3"}));
-        put(
-            &dir.join(".install-complete.json"),
-            json!({"version":"1.2.3","target":target,"sha256":"a".repeat(64)}),
-        );
-        let manifest = dir.join("codex-package.json");
-        put(
-            &manifest,
-            json!({"version":"1.2.3","target":target,"layoutVersion":1,"entrypoint":"bin/codex"}),
-        );
-        let lookup = || {
-            released_install_for_default(&local, &local, Harness::Codex).map(|(_, binary)| binary)
-        };
-        for file in ["bin/codex", "bin/codex-code-mode-host", "codex-path/rg"] {
-            let path = dir.join(file);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(&path, b"test").unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        let program = dir.join("bin/codex");
-        assert_eq!(lookup(), Some(program.clone()));
-        put(
-            &native_cfg,
-            cfg(json!({"homePath":local.join("engine/codex-managed")})),
-        );
-        assert_eq!(lookup(), Some(program.clone()));
-        put(&native_cfg, cfg(json!({"binaryPath":"custom"})));
-        assert!(lookup().is_none());
-        fs::remove_file(native_cfg).unwrap();
-        put(
-            &released_cfg,
-            cfg(json!({"setupMode":"managed","binaryPath":base.join("unrelated")})),
-        );
-        assert!(lookup().is_none());
-        put(&released_cfg, cfg(json!({"setupMode":"managed"})));
-        let other = base.join("other");
-        fs::rename(&program, &other).unwrap();
-        symlink(&other, &program).unwrap();
-        assert!(lookup().is_none());
-        fs::remove_file(&program).unwrap();
-        fs::rename(other, &program).unwrap();
-        fs::remove_file(dir.join("codex-path/rg")).unwrap();
-        assert!(lookup().is_none());
+        let neighboring_release = root.parent().unwrap().join("AmpleFile");
+        let borrowed = antigravity_install(&neighboring_release).unwrap();
+        assert_ne!(executable_from(&root, Harness::Antigravity), Some(borrowed));
+        Ok(())
     }
 }

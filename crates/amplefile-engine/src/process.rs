@@ -600,7 +600,7 @@ pub(crate) fn run(
             args
         }
         Harness::Antigravity => {
-            crate::setup::auth::antigravity_args(&engine.antigravity_base(program), program)
+            crate::setup::auth::antigravity_args(&engine.inner.store.base, program)
         }
         Harness::Copilot => vec!["--acp".into(), "--stdio".into()],
         Harness::Pi => {

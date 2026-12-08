@@ -40,7 +40,7 @@ The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected 
 
 ### AI Providers and AI Models
 
-Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The default development profile recognizes the completed Codex and Antigravity installations managed by the released app on this computer. Codex uses its regular CLI sign-in or the account signed in through native Settings. Antigravity can use the released app’s Google login. An explicitly selected development profile keeps its own provider setup. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
+Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
 
 An explicitly selected copy of a 0.4.1 profile can import image-provider keys
 using Secret Service or KWallet. Normal side-by-side use stores new keys in
