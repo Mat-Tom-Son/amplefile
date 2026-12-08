@@ -684,5 +684,362 @@
     "merge": "b76328ce",
     "status": "blocked",
     "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+  },
+  "BE-ENG-040": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-102": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-017": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-018": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-019": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-020": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-021": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-056": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-057": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-058": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-066": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-068": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-075": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-117": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-119": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-124": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-125": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-127": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-128": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-129": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-105": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-016": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-045": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-046": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-047": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-048": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-049": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-052": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-053": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-054": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-055": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-108": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-109": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-110": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-111": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-114": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-115": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-104": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-012": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-013": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-014": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-028": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-030": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-031": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-032": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-033": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-034": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-035": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-036": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-097": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-098": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-100": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-101": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-107": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-004": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-022": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-023": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-037": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-038": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-039": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-042": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-005": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-026": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-027": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-044": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-077": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-079": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-080": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-081": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-082": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-083": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-084": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-085": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-086": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-087": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-088": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-089": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-090": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-091": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-093": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-094": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-095": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-106": {
+    "merge": "847924a9",
+    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+  },
+  "BE-ENG-007": {
+    "merge": "847924a9",
+    "status": "blocked",
+    "note": "Browser tools: declared scope cut"
+  },
+  "BE-ENG-008": {
+    "merge": "847924a9",
+    "status": "blocked",
+    "note": "Browser tools: declared scope cut"
+  },
+  "BE-ENG-009": {
+    "merge": "847924a9",
+    "status": "blocked",
+    "note": "Browser tools: declared scope cut"
+  },
+  "BE-ENG-010": {
+    "merge": "847924a9",
+    "status": "blocked",
+    "note": "Browser tools: declared scope cut"
+  },
+  "BE-ENG-011": {
+    "merge": "847924a9",
+    "status": "blocked",
+    "note": "Browser tools: declared scope cut"
   }
 }
