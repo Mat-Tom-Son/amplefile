@@ -1,6 +1,7 @@
 //! Public writes and their effects on two otherwise ordinary scratch folders.
 use super::*;
 use std::collections::BTreeMap;
+use std::os::unix::fs::PermissionsExt;
 struct Journey<'a> {
     app: &'a App,
     checks: BTreeMap<String, Value>,
