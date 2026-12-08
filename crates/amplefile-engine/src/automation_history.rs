@@ -2,27 +2,68 @@
 use super::{Automations, receipt};
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     fs, io,
     os::unix::fs::MetadataExt,
 };
 
+type JournalStamps = [Option<(u64, u64, i64, i64)>; 2];
+
 #[derive(Default)]
 pub(super) struct Cache {
-    key: Option<(String, [Option<(u64, u64, i64, i64)>; 2])>,
+    key: Option<(String, JournalStamps)>,
     history: Value,
+    latest: Option<(JournalStamps, HashSet<String>, HashMap<String, Value>)>,
 }
 
 impl Automations {
-    pub fn settings_history(&self, id: &str) -> io::Result<Value> {
-        let mut stamp = [None; 2];
+    fn journal_stamps(&self) -> io::Result<JournalStamps> {
+        let mut stamps = [None; 2];
         for (index, name) in ["receipts.1.jsonl", "receipts.jsonl"].iter().enumerate() {
             match fs::metadata(self.inner.root.join("automations").join(name)) {
-                Ok(m) => stamp[index] = Some((m.ino(), m.len(), m.mtime(), m.mtime_nsec())),
+                Ok(m) => stamps[index] = Some((m.ino(), m.len(), m.mtime(), m.mtime_nsec())),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => (),
                 Err(e) => return Err(e),
             }
         }
+        Ok(stamps)
+    }
+
+    pub(super) fn last_settled_runs(&self, automations: &[Value]) -> io::Result<HashMap<String, Value>> {
+        let stamps = self.journal_stamps()?;
+        let ids: HashSet<_> = automations
+            .iter()
+            .filter_map(|row| row["declaration"]["id"].as_str().map(str::to_owned))
+            .collect();
+        let mut cache = crate::lock(&self.inner.history);
+        if let Some((cached, cached_ids, summaries)) = &cache.latest
+            && *cached == stamps
+            && *cached_ids == ids
+        {
+            return Ok(summaries.clone());
+        }
+        let mut latest = HashMap::new();
+        self.visit_receipts(None, |run| {
+            if run["scope"] != "run" || matches!(run["outcome"].as_str(), Some("accepted" | "queued")) {
+                return;
+            }
+            let Some(id) = run["automationId"].as_str().filter(|id| ids.contains(*id)) else {
+                return;
+            };
+            let Some(start) = run["startedAt"].as_str().or_else(|| run["at"].as_str()) else {
+                return;
+            };
+            let value = latest.entry(id.to_owned()).or_insert(Value::Null);
+            if value["startedAt"].as_str().is_none_or(|old| old <= start) {
+                *value = json!({"startedAt":start,"outcome":run["outcome"],"partial":run["partial"]});
+            }
+        })?;
+        cache.latest = Some((stamps, ids, latest.clone()));
+        Ok(latest)
+    }
+
+    pub fn settings_history(&self, id: &str) -> io::Result<Value> {
+        let stamp = self.journal_stamps()?;
         let key = (id.to_owned(), stamp);
         let mut cache = crate::lock(&self.inner.history);
         if cache.key.as_ref() == Some(&key) {

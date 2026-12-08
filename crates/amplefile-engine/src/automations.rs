@@ -164,34 +164,31 @@ struct State {
 }
 #[path = "automation_history.rs"]
 mod history;
+const RECENT_RUNS: usize = 500;
+
 #[derive(Default)]
 struct RunIndex {
+    // Only executing runs and the latest terminal runs. Waiting admissions
+    // already belong to State::queued and have a durable receipt.
     records: HashMap<String, Value>,
-    unsettled: HashSet<String>,
     recent: VecDeque<String>,
 }
 
 impl RunIndex {
     fn record(&mut self, id: &str, row: Value) {
-        if matches!(row["outcome"].as_str(), Some("queued" | "accepted")) {
-            self.unsettled.insert(id.into());
-        } else {
-            self.unsettled.remove(id);
-            self.recent.retain(|previous| previous != id);
+        if row["outcome"] == "queued" {
+            return;
+        }
+        self.recent.retain(|previous| previous != id);
+        if row["outcome"] != "accepted" {
             self.recent.push_back(id.into());
-            if self.recent.len() > 500 {
-                self.recent.pop_front();
+            if self.recent.len() > RECENT_RUNS
+                && let Some(evicted) = self.recent.pop_front()
+            {
+                self.records.remove(&evicted);
             }
         }
         self.records.insert(id.into(), row);
-    }
-
-    fn session_record(&self, id: &str) -> Option<&Value> {
-        if self.unsettled.contains(id) || self.recent.iter().any(|run| run == id) {
-            self.records.get(id)
-        } else {
-            None
-        }
     }
 }
 
@@ -255,7 +252,7 @@ impl Automations {
             .create(svc.inner.root.join("automations/folder-snapshots"))?;
         let mut unfinished = BTreeMap::new();
         let mut missed_once = BTreeMap::new();
-        for r in svc.receipts(None)? {
+        svc.visit_receipts(None, |r| {
             if r["scope"] == "automation"
                 && r["outcome"] == "completed"
                 && let Some(id) = r["runId"].as_str()
@@ -265,7 +262,6 @@ impl Automations {
             if r["scope"] == "run"
                 && let Some(id) = r["runId"].as_str()
             {
-                lock(&svc.inner.runs).records.insert(id.into(), r.clone());
                 if matches!(r["outcome"].as_str(), Some("accepted" | "queued")) {
                     unfinished.insert(id.to_owned(), r);
                 } else {
@@ -275,18 +271,14 @@ impl Automations {
                     }
                 }
             }
-        }
+        })?;
         svc.recover_interrupted_runs(unfinished)?;
         for run in missed_once.into_values() {
             svc.finish_skipped_once(&mut lock(&svc.inner.state), &run)?;
         }
-        {
-            // Startup settlements own their durable receipts. Status is a
-            // view of what this session admitted, including immediate refusals.
-            let mut runs = lock(&svc.inner.runs);
-            runs.unsettled.clear();
-            runs.recent.clear();
-        }
+        // Recovery has settled the old admissions in the journal. Status
+        // opens with only the runs admitted by this Engine session.
+        *lock(&svc.inner.runs) = RunIndex::default();
         svc.attach_observer();
         Ok(svc)
     }
@@ -732,7 +724,7 @@ impl Automations {
         Ok(())
     }
     fn skip_one_time(&self, state: &mut State, mut run: Value) -> io::Result<()> {
-        if let Ok(existing) = self.run_status(field(&run, "runId")?)
+        if let Some(existing) = self.run_record(field(&run, "runId")?)?
             && existing["outcome"] == "skipped"
             && existing["occurrenceId"].is_string()
         {
@@ -781,14 +773,16 @@ impl Automations {
         mut state: std::sync::MutexGuard<'a, State>,
     ) -> io::Result<Value> {
         let run_id = format!("run-{key}");
+        let mut previous = self.run_record(&run_id)?;
         if state.queued.is_empty()
             && state.active.len() < self.inner.capacity
             && record(&state.file, id).is_ok_and(|row| row["health"] == "enabled")
-            && self.run_status(&run_id).is_err()
+            && previous.is_none()
         {
             state = self.take_first_looks(state);
+            previous = self.run_record(&run_id)?;
         }
-        if let Ok(result) = self.run_status(&run_id) {
+        if let Some(result) = previous {
             if result["automationId"] == id {
                 if result["outcome"] != "queued" {
                     self.claim_slot(&mut state, id, &result)?;
@@ -869,7 +863,10 @@ impl Automations {
             }
         }
         let accepted=self.append(json!({"scope":"run","outcome":"accepted","automationId":id,"runId":run_id,"digest":row["digest"],"cause":cause,"title":row["declaration"]["title"]}))?;
-        self.claim_slot(&mut state, id, &accepted)?;
+        if let Err(error) = self.claim_slot(&mut state, id, &accepted) {
+            lock(&self.inner.runs).records.remove(&run_id);
+            return Err(error);
+        }
         if cause["kind"] == "files-changed"
             && let Some(w) = state.watch.get_mut(id)
         {
@@ -1313,7 +1310,10 @@ impl Automations {
             r["stoppedHopTaskIds"] = json!(active.stopped_tasks);
         }
         let id = r["automationId"].as_str().unwrap_or_default().to_owned();
-        let _ = self.append(r);
+        if self.append(r).is_err() {
+            // Leave the durable admission for recovery. It is no longer live.
+            lock(&self.inner.runs).records.remove(run);
+        }
         if let Ok(row) = record_mut(&mut state.file, &id)
             && row["atOccurrence"]["runId"] == run
         {
@@ -1327,12 +1327,23 @@ impl Automations {
         state.active.remove(run);
         self.inner.drained.notify_all();
     }
+    fn run_record(&self, run: &str) -> io::Result<Option<Value>> {
+        if let Some(row) = lock(&self.inner.runs).records.get(run).cloned() {
+            return Ok(Some(row));
+        }
+        // Older results still protect replay while retained by the journal.
+        // Release the run cache lock before opening the journal.
+        let mut result = None;
+        self.visit_receipts(None, |row| {
+            if row["scope"] == "run" && row["runId"] == run {
+                result = Some(row);
+            }
+        })?;
+        Ok(result)
+    }
+
     pub fn run_status(&self, run: &str) -> io::Result<Value> {
-        lock(&self.inner.runs)
-            .records
-            .get(run)
-            .cloned()
-            .ok_or_else(not_found)
+        self.run_record(run)?.ok_or_else(not_found)
     }
     pub fn stop(&self, _receipt: Uuid, _surface: &str, run: &str) -> io::Result<Value> {
         let mut state = lock(&self.inner.state);
