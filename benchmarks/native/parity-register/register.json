@@ -6075,8 +6075,12 @@
       },
       "closeWhen": "A Chat error can be dismissed and a transient one retried",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-074",
@@ -6262,8 +6266,12 @@
       },
       "closeWhen": "Customize → Smart Search shows the phase, Pause/Resume, progress and Details",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-108",
@@ -16110,8 +16118,12 @@
       },
       "closeWhen": "The Stop tooltip reads 'Stop Worker (Ctrl+.)' and shows 'Stopping' while the stop settles",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-048",
@@ -16211,8 +16223,12 @@
       },
       "closeWhen": "Title menu entries show Question/Working/New Reply",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-052",
@@ -16395,8 +16411,12 @@
       },
       "closeWhen": "After clicking, the tooltip/label reads 'Copied Message'",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-070",
@@ -16418,8 +16438,12 @@
       },
       "closeWhen": "A new Chat shows the folder identity, and a missing Chat shows the unavailable message",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-071",
@@ -16473,8 +16497,12 @@
       },
       "closeWhen": "After sending, the button reads 'Answer Sent'; a recorded answer shows as a quote with Continue with Saved Answer",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-076",
@@ -16521,8 +16549,12 @@
       },
       "closeWhen": "A typed answer survives switching Chats, and the follow-on count shows",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-079",
@@ -16572,8 +16604,12 @@
       },
       "closeWhen": "Child rows appear in the parent turn's steps",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-081",
@@ -16595,8 +16631,12 @@
       },
       "closeWhen": "A native child shows commands and edits as step rows",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-082",
@@ -16705,8 +16745,12 @@
       },
       "closeWhen": "Goes away once Steer and Queue exist",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-086",
@@ -16783,8 +16827,12 @@
       },
       "closeWhen": "The restore message names what was restored or undone, and Undo behaves like the reference",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-092",
@@ -16864,8 +16912,12 @@
       },
       "closeWhen": "The card matches the reference wording and categories, or the difference is recorded as intended",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-095",
@@ -17106,8 +17158,12 @@
       },
       "closeWhen": "Related rows show file-type icons",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-115",
@@ -17156,8 +17212,12 @@
       },
       "closeWhen": "Undo and Reset disable when they would do nothing",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-117",
@@ -17345,8 +17405,12 @@
       },
       "closeWhen": "Wording matches the reference",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-128",
@@ -17424,8 +17488,12 @@
       },
       "closeWhen": "A failed Automations read shows an error with Try Again",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-131",
@@ -17447,8 +17515,12 @@
       },
       "closeWhen": "An item that can't be put back shows its note in Info",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-133",
@@ -17603,8 +17675,12 @@
       },
       "closeWhen": "The Message step uses the folder's live suggestions",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-PANEL-139",
@@ -17650,8 +17726,12 @@
       },
       "closeWhen": "Confirm with the host that the gate gives the same result in both",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "10ae4493",
+        "note": "Panel and Worker Chat parity, fourth pass"
+      }
     },
     {
       "id": "FE-SET-004",
