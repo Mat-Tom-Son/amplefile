@@ -212,7 +212,10 @@ impl FileTabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let OpenTarget { folder: path, selected } = target;
+        let OpenTarget {
+            folder: path,
+            selected,
+        } = target;
         let session = Some(file);
         let saved = session
             .as_ref()

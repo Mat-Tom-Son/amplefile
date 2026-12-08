@@ -693,7 +693,8 @@ fn launch_paths(args: impl IntoIterator<Item = std::ffi::OsString>, cwd: &Path) 
                 return None;
             }
             if let Some(uri) = arg.to_str().filter(|arg| {
-                arg.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
+                arg.get(..5)
+                    .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
             }) {
                 let uri = url::Url::parse(uri).ok()?;
                 if uri.query().is_some() || uri.fragment().is_some() {
