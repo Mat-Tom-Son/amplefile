@@ -883,7 +883,7 @@ def dialogs(exe, folder, scratch):
             eventually("path field is focused", lambda: focused(path_field))
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict"))
             completions = named("Completions", "list box", path_dialog)
-            source = named("Conflict source", "list item", completions)
+            named("Conflict source", "list item", completions)
             assert all(node.name != "Settings" for node in tree())
 
             def active_completion():
@@ -897,7 +897,8 @@ def dialogs(exe, folder, scratch):
                 return False
 
             eventually("a path suggestion is active", active_completion)
-            activate(source)
+            completions = named("Completions", "list box", path_dialog)
+            activate(named("Conflict source", "list item", completions))
             named("Conflict source — AmpleFile", "frame")
             sidebar = named("Sidebar", "landmark")
             activate(named(folder.name, "button", sidebar))
