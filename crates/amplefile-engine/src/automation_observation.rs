@@ -2,7 +2,7 @@
 //! The same comparison establishes the baseline before the first run step.
 use super::{Automations, Snapshot, State, Watch, automation_watch, now, saved_snapshot};
 use serde_json::Value;
-use std::{io, path::Path};
+use std::{io, path::Path, sync::MutexGuard};
 
 impl Watch {
     pub(super) fn refresh(
@@ -13,6 +13,7 @@ impl Watch {
         scan: io::Result<Snapshot>,
         ms: u64,
     ) -> io::Result<()> {
+        self.observation_revision = self.observation_revision.wrapping_add(1);
         let saved = saved_snapshot::Saved::new(root, id, trigger)?;
         let keep = trigger["ifMissed"] == "run";
         let current = match scan {
@@ -72,32 +73,70 @@ impl Watch {
 }
 
 impl Automations {
-    pub(super) fn take_first_looks(&self, state: &mut State) {
-        let State { file, watch, .. } = state;
-        for row in file["automations"].as_array().into_iter().flatten() {
-            let declaration = &row["declaration"];
-            let trigger = &declaration["trigger"];
-            if row["health"] != "enabled" || trigger["kind"] != "files-changed" {
+    pub(super) fn take_first_looks<'a>(
+        &'a self,
+        mut state: MutexGuard<'a, State>,
+    ) -> MutexGuard<'a, State> {
+        while state.active.is_empty() && !state.suspended && !state.quitting {
+            let epoch = state.watch_epoch;
+            let plans: Vec<_> = state.file["automations"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|row| {
+                    let declaration = &row["declaration"];
+                    let trigger = &declaration["trigger"];
+                    if row["health"] != "enabled" || trigger["kind"] != "files-changed" {
+                        return None;
+                    }
+                    let id = declaration["id"].as_str()?;
+                    let folder = trigger["connectedFolder"].as_str()?;
+                    let watch = state.watch.get(id);
+                    if state.removing.contains(folder)
+                        || watch
+                            .is_some_and(|w| w.baseline.is_some() && !w.working && w.gap.is_none())
+                    {
+                        return None;
+                    }
+                    Some((
+                        id.to_owned(),
+                        folder.to_owned(),
+                        trigger.clone(),
+                        watch.map_or(0, |w| w.observation_revision),
+                    ))
+                })
+                .collect();
+            if plans.is_empty() {
+                break;
+            }
+            drop(state);
+            let scans: Vec<_> = plans
+                .into_iter()
+                .map(|(id, folder, trigger, revision)| {
+                    let scan = self.folder(&folder).and_then(|folder| {
+                        automation_watch::snapshot(&self.inner.root, &folder, &trigger["watch"])
+                    });
+                    (id, trigger, scan, revision)
+                })
+                .collect();
+            self.observe_resume(super::suspend_offset());
+            state = crate::lock(&self.inner.state);
+            if state.watch_epoch != epoch {
                 continue;
             }
-            let (Some(id), Some(folder)) = (
-                declaration["id"].as_str(),
-                trigger["connectedFolder"].as_str(),
-            ) else {
-                continue;
-            };
-            let w = watch.entry(id.to_owned()).or_default();
-            if w.baseline.is_some() && !w.working && w.gap.is_none() {
-                continue;
+            for (id, trigger, scan, revision) in scans {
+                let watch = state.watch.entry(id.clone()).or_default();
+                if watch.observation_revision != revision {
+                    continue; // A concurrent observation already updated this watch.
+                }
+                if let Err(error) = watch.refresh(&self.inner.root, &id, &trigger, scan, now()) {
+                    eprintln!(
+                        "AmpleFile could not observe the Automation folder before a run: {error}"
+                    );
+                }
             }
-            let scan = self.folder(folder).and_then(|folder| {
-                automation_watch::snapshot(&self.inner.root, &folder, &trigger["watch"])
-            });
-            if let Err(error) = w.refresh(&self.inner.root, id, trigger, scan, now()) {
-                eprintln!(
-                    "AmpleFile could not observe the Automation folder before a run: {error}"
-                );
-            }
+            break;
         }
+        state
     }
 }

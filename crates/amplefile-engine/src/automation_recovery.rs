@@ -79,6 +79,7 @@ impl Automations {
                 .retain(|r| r["declaration"]["id"] != id);
             self.save(&next)?;
             state.file = next;
+            state.watch_epoch = state.watch_epoch.wrapping_add(1);
             state.watch.remove(id);
         }
         let trigger = &claim["record"]["declaration"]["trigger"];

@@ -110,6 +110,7 @@ struct ChatCheckpoints {
 #[derive(Default)]
 struct Watch {
     baseline: Option<Snapshot>,
+    observation_revision: u64,
     pending: BTreeSet<String>,
     due: u64,
     last_run: u64,
@@ -492,6 +493,7 @@ impl Automations {
         if v["trigger"]["ifMissed"] != "run" {
             saved_snapshot::Saved::new(&self.inner.root, id, &v["trigger"])?.remove()?;
         }
+        state.watch_epoch = state.watch_epoch.wrapping_add(1);
         if !retain_watch {
             state.watch.remove(id);
             if was_off && v["trigger"]["ifMissed"] == "run" {
@@ -527,6 +529,7 @@ impl Automations {
         self.append(json!({"scope":"automation","outcome":"disabled","automationId":id,"digest":row["digest"],"requestId":receipt,"surface":surface}))?;
         self.save(&next)?;
         state.file = next;
+        state.watch_epoch = state.watch_epoch.wrapping_add(1);
         state.watch.remove(id);
         for active in state.active.values_mut().filter(|a| a.automation == id) {
             self.stop_active(active)?;
@@ -614,14 +617,19 @@ impl Automations {
         state.file = next;
         Ok(())
     }
-    fn admit_locked(
-        &self,
+    fn admit_locked<'a>(
+        &'a self,
         key: Uuid,
         id: &str,
         cause: Value,
-        mut state: std::sync::MutexGuard<'_, State>,
+        mut state: std::sync::MutexGuard<'a, State>,
     ) -> io::Result<Value> {
         let run_id = format!("run-{key}");
+        if record(&state.file, id).is_ok_and(|row| row["health"] == "enabled")
+            && self.run_status(&run_id).is_err()
+        {
+            state = self.take_first_looks(state);
+        }
         if let Ok(result) = self.run_status(&run_id) {
             if result["automationId"] == id {
                 self.claim_slot(&mut state, id, &result)?;
@@ -652,9 +660,6 @@ impl Automations {
                 io::ErrorKind::WouldBlock,
                 "This Automation is busy.",
             ));
-        }
-        if state.active.is_empty() {
-            self.take_first_looks(&mut state);
         }
         for watcher in state.file["automations"]
             .as_array()
@@ -1278,6 +1283,7 @@ impl Automations {
                     self.append(json!({"scope":"automation","outcome":"suspended","automationId":id,"digest":row["digest"]}))?;
                     self.save(&next)?;
                     st.file = next;
+                    st.watch_epoch = st.watch_epoch.wrapping_add(1);
                     st.watch.remove(id);
                     if trigger["kind"] == "files-changed"
                         && trigger["connectedFolder"]

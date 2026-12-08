@@ -403,3 +403,64 @@ fn removing_either_connected_folder_waits_for_a_files_hop_to_publish() -> io::Re
     }
     Ok(())
 }
+
+#[test]
+fn a_blocked_first_look_keeps_administration_responsive() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let profile = temp.path().join("state");
+    let source = temp.path().join("source");
+    fs::create_dir(&source)?;
+    fs::write(source.join("item.txt"), b"input")?;
+    let folder = Registry::connect(&profile, &source)?;
+    let engine = Engine::open_with_programs(&profile, HashMap::new())?;
+    let service = Automations::open(&profile, engine.clone())?;
+    let id = "automation-first-look";
+    let document = json!({
+        "kind":"amplefile.automation","version":6,"id":id,"createdBy":"human",
+        "createdAt":"2025-01-01T00:00:00.000Z","title":"Watch files",
+        "trigger":{"kind":"files-changed","connectedFolder":folder.id,"watch":{
+            "kind":"tree","path":"","recursive":false,"extensions":[".txt"]
+        },"ifMissed":"run","debounceSeconds":1,"cooldownMinutes":0},
+        "steps":[{"kind":"agent","id":"notify","message":"Saw new files"}]
+    });
+    let pinned = Automations::declaration(document.clone())?;
+    service.enable(Uuid::new_v4(), "cli", document, field(&pinned, "digest")?)?;
+    service.shutdown();
+    let service = Automations::open(&profile, engine)?;
+    let registry = File::open(&profile)?;
+    registry.lock()?;
+    fs::remove_file(source.join(".amplefile/connected-folder.json"))?;
+
+    std::thread::scope(|scope| {
+        let (started, ready) = std::sync::mpsc::channel();
+        let (completed, done) = std::sync::mpsc::channel();
+        let service = &service;
+        let scanner = scope.spawn(move || {
+            let state = lock(&service.inner.state);
+            started.send(()).unwrap();
+            drop(service.take_first_looks(state));
+            completed.send(()).unwrap();
+        });
+        ready.recv_timeout(Duration::from_secs(2)).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let available = loop {
+            if service.inner.state.try_lock().is_ok() {
+                break true;
+            }
+            if std::time::Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let scan_finished_early = done.try_recv().is_ok();
+        let disabled = available.then(|| service.disable(Uuid::new_v4(), "cli", id));
+        registry.unlock()?;
+        scanner.join().unwrap();
+
+        assert!(available && !scan_finished_early);
+        assert_eq!(disabled.unwrap()?["health"], "disabled");
+        assert!(service.file_watch_status(id).is_none());
+        assert!(!lock(&service.inner.state).watch.contains_key(id));
+        Ok(())
+    })
+}
