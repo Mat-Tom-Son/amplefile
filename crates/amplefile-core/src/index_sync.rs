@@ -6,6 +6,7 @@ const MAX_EXPORT: u64 = 128 * 1024 * 1024;
 const READER_VERSION: u32 = 8;
 const MAX_CHUNKS: usize = 2000;
 const MAX_WALK: usize = 200_000;
+const COMPARE_SLICE: usize = 2_000;
 const CONTENT_SLICE: usize = 250;
 const GARBAGE_SLICE: u32 = 100;
 const CHAT_BYTES: u64 = 16 * 1024 * 1024;
@@ -225,6 +226,11 @@ fn finish_content(
     .map_err(sql)?;
     Ok(())
 }
+struct ObservedFile {
+    path: PathBuf,
+    info: std::fs::Metadata,
+}
+
 struct Sync<'a, 's> {
     db: &'a Connection,
     transaction: Option<Transaction<'a>>,
@@ -234,7 +240,7 @@ struct Sync<'a, 's> {
     now: String,
     visited: usize,
     files: usize,
-    reading: Vec<PathBuf>,
+    observed: Vec<ObservedFile>,
     complete: bool,
     chats_complete: bool,
     pictures: bool,
@@ -344,12 +350,10 @@ impl Sync<'_, '_> {
                         self.complete = false;
                         continue;
                     };
-                    if self
-                        .reader_tries(name_in_index, &identity(&file.metadata()?))?
-                        .is_some()
-                    {
-                        self.reading.push(path);
-                    }
+                    self.observed.push(ObservedFile {
+                        path,
+                        info: file.metadata()?,
+                    });
                 }
                 _ => {}
             }
@@ -359,8 +363,51 @@ impl Sync<'_, '_> {
         }
         Ok(())
     }
-    fn read_files(&mut self, progress: &mut progress::Pass<'_>) -> io::Result<()> {
-        let paths = std::mem::take(&mut self.reading);
+    fn compare_files(&mut self) -> io::Result<Vec<PathBuf>> {
+        let observed = std::mem::take(&mut self.observed);
+        let mut reading = Vec::new();
+        let mut files = observed.into_iter();
+        while files.len() > 0 {
+            self.check_running()?;
+            self.start_slice()?;
+            for ObservedFile { path, info } in files.by_ref().take(COMPARE_SLICE) {
+                let name = path_text(&path)?;
+                let id = identity(&info);
+                if self.reader_tries(name, &id)?.is_none() {
+                    continue;
+                }
+                let mtime = info.mtime() as f64 * 1000. + info.mtime_nsec() as f64 / 1e6;
+                self.db.execute(
+                    "INSERT INTO files(path,size,mtime_ms,identity,status) VALUES(?,?,?,?,'pending')
+                     ON CONFLICT(path) DO UPDATE SET status='pending'",
+                    params![name, info.len() as i64, mtime, id],
+                ).map_err(sql)?;
+                reading.push(path);
+            }
+            self.commit()?;
+        }
+        if self.complete {
+            loop {
+                self.start_slice()?;
+                let removed = self.db.execute(
+                    "DELETE FROM files WHERE path IN
+                     (SELECT path FROM files WHERE path NOT IN (SELECT path FROM seen_files) LIMIT ?)",
+                    [COMPARE_SLICE as u32],
+                ).map_err(sql)?;
+                self.commit()?;
+                if removed < COMPARE_SLICE {
+                    break;
+                }
+            }
+        }
+        Ok(reading)
+    }
+
+    fn read_files(
+        &mut self,
+        paths: Vec<PathBuf>,
+        progress: &mut progress::Pass<'_>,
+    ) -> io::Result<()> {
         let already_read = self.files - paths.len();
         if !paths.is_empty() {
             progress.phase_at(IndexPhase::ReadingFiles, Some(self.files), already_read);
@@ -883,20 +930,17 @@ fn run_pass(
         now: date(SystemTime::now()),
         visited: 0,
         files: 0,
-        reading: Vec::new(),
+        observed: Vec::new(),
         complete: true,
         chats_complete: true,
     };
     sync.commit()?;
     sync.walk(&scope.root, Path::new(""), &mut Vec::new(), 0)?;
-    sync.read_files(progress)?;
+    let reading = sync.compare_files()?;
+    sync.read_files(reading, progress)?;
     sync.start_slice()?;
     progress.phase(IndexPhase::ReadingChats, None);
     sync.chats()?;
-    if sync.complete {
-        db.execute_batch("DELETE FROM files WHERE path NOT IN (SELECT path FROM seen_files)")
-            .map_err(sql)?;
-    }
     sync.next_slice()?;
     sync.collect_unreferenced()?;
     let walk = json!({"complete":sync.complete,"stoppedBy":if sync.complete{None}else{Some("bound-or-unreadable")},"excluded":{}});
@@ -992,7 +1036,8 @@ mod tests {
         let error = refresh_watching(&state, &folder, &mut |_| {}, &swap).unwrap_err();
         assert_eq!(error.to_string(), "The Connected Folder changed during this operation.");
         assert_eq!(count(&db, "SELECT count(*) FROM chunks").map_err(sql)?, CONTENT_SLICE);
-        assert_eq!(count(&db, "SELECT count(*) FROM files").map_err(sql)?, 0);
+        assert_eq!(count(&db, "SELECT count(*) FROM files WHERE status='pending'").map_err(sql)?, 1);
+        assert_eq!(count(&db, "SELECT count(*) FROM files WHERE status='indexed'").map_err(sql)?, 0);
         assert_eq!(count(&db, "SELECT count(*) FROM contents").map_err(sql)?, 0);
 
         std::fs::remove_dir(&root)?;
