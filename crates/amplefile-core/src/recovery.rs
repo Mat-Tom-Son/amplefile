@@ -864,15 +864,11 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         fs::flock(&store, FlockOperation::LockExclusive)?;
         let retained =
             restore_chat_payload(&entries, id, &initial, || agent_chat_directory(state, true))?;
-        let mut restored = json!({
-            "kind":"chat","conversationId":deleted_chat_id(&initial),"recoveryRetained":retained
-        });
-        if retained {
-            restored["recoveryRetained"] = true.into();
-        }
         return Ok(RestoredEntry {
             entry: view(&initial, &registry),
-            restored,
+            restored: json!({
+                "kind":"chat","conversationId":deleted_chat_id(&initial),"recoveryRetained":retained
+            }),
         });
     }
     let folder = registry.select(value_text(&initial, "connectedFolderId")?)?;

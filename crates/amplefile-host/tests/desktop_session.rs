@@ -242,7 +242,10 @@ fn agent_chat_delete_and_release_recovery_keep_the_exact_transcript() -> io::Res
     assert_eq!(fs::read(&transcript)?, b"newer Chat");
     fs::remove_file(&transcript)?;
     let restored = restore(legacy_id)?;
-    assert_eq!(restored["restored"]["path"], relative);
+    let chat_restore = serde_json::json!({
+        "kind":"chat","conversationId":chat,"recoveryRetained":false
+    });
+    assert_eq!(restored["restored"], chat_restore);
     assert_eq!(fs::read(&transcript)?, text);
     assert!(!entry.exists());
     let delete = || ManagementAct::DeleteAgentChat { chat: chat.into() };
@@ -258,7 +261,7 @@ fn agent_chat_delete_and_release_recovery_keep_the_exact_transcript() -> io::Res
     let rows = amplefile_core::list_recently_deleted(&state)?.entries;
     assert_eq!(rows[0]["reason"], "agent.chat.delete");
     assert_eq!(rows[0]["id"], id);
-    restore(id)?;
+    assert_eq!(restore(id)?["restored"], chat_restore);
     assert_eq!(fs::read(&transcript)?, text);
     assert!(
         amplefile_core::list_recently_deleted(&state)?
