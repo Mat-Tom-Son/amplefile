@@ -8,17 +8,17 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 
 | Slice | P0 | P1 | P2 | P3 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| FE-WIN | 0 | 4 | 38 | 62 | 104 |
+| FE-WIN | 0 | 4 | 36 | 62 | 102 |
 | FE-PANEL | 0 | 3 | 15 | 52 | 70 |
 | FE-SET | 0 | 12 | 37 | 49 | 98 |
 | BE-ENG | 0 | 3 | 20 | 14 | 37 |
 | BE-DOM | 0 | 3 | 38 | 55 | 96 |
 | BE-PLAT | 0 | 3 | 18 | 25 | 46 |
-| **All** | **0** | **28** | **166** | **257** | **451** |
+| **All** | **0** | **28** | **164** | **257** | **449** |
 
-Kinds: different 219, missing 156, rust-only 42, partial 30, doc 3, scope-cut 1.
+Kinds: different 219, missing 154, rust-only 42, partial 30, doc 3, scope-cut 1.
 
-**Progress:** 386 closed and 21 blocked; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 386 closed, 21 blocked and 2 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -77,9 +77,7 @@ Kinds: different 219, missing 156, rust-only 42, partial 30, doc 3, scope-cut 1.
 | FE-WIN-029 | File list | missing | No type-to-select | Typing letters jumps to a matching name; repeating a letter cycles through matches. | No key handler selects by typed prefix. | Typing "re" in a folder selects the first item starting with re. |
 | FE-WIN-030 | File list | missing | No selection rectangle | Dragging from empty space (or outside a list row's icon and name) draws a rectangle that selects what it touches, with Shift/Ctrl adding and edge autoscroll. | No marquee selection exists; dragging a row starts an item drag. | Dragging across empty space in icon view selects the tiles it crosses. |
 | FE-WIN-035 | Menus | missing | No New Folder with Selection | A multi-item menu offers New Folder with Selection (N Items), moving the items into a new folder. | No action or menu item exists. | Selecting three files and choosing New Folder with Selection puts them in a new folder. |
-| FE-WIN-037 | Menus | missing | Item menu lacks Attach to Chat | A file (or several files) in a Connected Folder offers Attach to Chat. | No such item. | A file's menu offers Attach to Chat and the file appears as a chip in the message box. |
 | FE-WIN-039 | Menus | missing | Folder item menu lacks Paste Here | A folder's menu offers Paste Here when the clipboard holds files. | Paste targets only the folder shown. | Right-clicking a subfolder with files copied offers Paste Here and pastes into it. |
-| FE-WIN-040 | Menus | missing | No Add Files Here… | A folder's menu offers Add Files Here…, which copies chosen files in through the file chooser. | No add-files command exists in the desktop crate. | A folder's menu offers Add Files Here… and the chosen files are copied in. |
 | FE-WIN-042 | Menus | missing | Folder item menu lacks Connect This Folder for a nested folder | A plain folder inside a Connected Folder offers Connect This Folder, making it a nested Connected Folder. | No such item on rows; File → Connect This Folder acts on the folder shown. | A subfolder's menu offers Connect This Folder and it appears nested in the sidebar. |
 | FE-WIN-043 | Menus | missing | No Show Original for links | A link's menu adds Open (for a working link), Show Original (goes to the target's folder with it selected) and Copy Link Path. | Link rows get the ordinary menu; nothing reveals the target. | A link's menu offers Show Original and the window opens the target's folder with it selected. |
 | FE-WIN-045 | Menus | different | Copy Path copies only the right-clicked item when several are selected | With several rows selected the menu offers Copy Paths and copies every selected path. | entry_menu's place items use the clicked path; Copy Path writes one path. | Copy Paths on a three-item selection puts three lines on the clipboard. |
@@ -888,6 +886,8 @@ Kinds: different 219, missing 156, rust-only 42, partial 30, doc 3, scope-cut 1.
 | BE-ENG-011 | P1 | Workers have no browser dialogs tools (browser_dialog) | blocked | 847924a9 | Browser tools: declared scope cut |
 | BE-PLAT-035 | P1 | Desktop entry has a different file name, name, icon id and WM class | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-036 | P1 | Changing the desktop id leaves existing pins and the folder default pointing at the old entry | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
+| FE-WIN-037 | P2 | Item menu lacks Attach to Chat | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
+| FE-WIN-040 | P2 | No Add Files Here… | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-SET-020 | P2 | Settings → Search shows no indexing progress or time estimate | blocked | b76328ce | Blocked in the settings lane; see product-parity/settings/README.md |
 | BE-PLAT-076 | P2 | A launch carrying --amplefile-cli-request is refused as a path instead of being answered | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-088 | P2 | Open Folders with AmpleFile treats the 0.4.1 desktop entry as another app | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |

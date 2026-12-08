@@ -4414,11 +4414,16 @@
       },
       "closeWhen": "A file's menu offers Attach to Chat and the file appears as a chip in the message box.",
       "confidence": "verified",
-      "status": "open",
+      "status": "invalid",
       "slice": "FE-WIN",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "",
+        "status": "invalid",
+        "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
+      }
     },
     {
       "id": "FE-WIN-039",
@@ -4464,8 +4469,13 @@
       },
       "closeWhen": "A folder's menu offers Add Files Here… and the chosen files are copied in.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "invalid",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "",
+        "status": "invalid",
+        "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
+      }
     },
     {
       "id": "FE-WIN-042",

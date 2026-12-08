@@ -103,7 +103,7 @@ cfile = root / "closed.json"
 closed = json.loads(cfile.read_text()) if cfile.exists() else {}
 for f in findings:
     # A lane may have closed a finding in its slice file; record it like closed.json does.
-    if f["status"] in ("closed", "blocked") and not isinstance(f.get("resolution"), dict):
+    if f["status"] in ("closed", "blocked", "invalid") and not isinstance(f.get("resolution"), dict):
         f["resolution"] = {"merge": "", "note": str(f.get("resolution", ""))}
 for f in findings:
     c = closed.get(f["id"])
@@ -162,7 +162,8 @@ md.append("Kinds: " + ", ".join(f"{k} {v}" for k, v in byKind.most_common()) + "
 if closed:
     nclosed = sum(1 for f in findings if f["status"] == "closed")
     nblocked = sum(1 for f in findings if f["status"] == "blocked")
-    md.append(f"**Progress:** {nclosed} closed and {nblocked} blocked; see [Closed and blocked](#closed-and-blocked).\n")
+    ninvalid = sum(1 for f in findings if f["status"] == "invalid")
+    md.append(f"**Progress:** {nclosed} closed, {nblocked} blocked and {ninvalid} withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).\n")
 if deferred:
     md.append(f"{len(deferred)} findings are deferred by an owner decision; see [Deferred](#deferred).\n")
 if merged_into:
@@ -185,7 +186,7 @@ for sev, label in zip(SEV, ["P0: blocks replacing the prerelease", "P1: used in 
     md.append("")
 
 done = [f for f in findings if f["status"] == "closed"]
-stuck = [f for f in findings if f["status"] == "blocked"]
+stuck = [f for f in findings if f["status"] in ("blocked", "invalid")]
 if done or stuck:
     md.append("## Closed and blocked\n")
     md.append("| ID | Severity | Finding | Status | Merged in | Note |")
