@@ -824,7 +824,6 @@ impl Engine {
         let Some(active) = state.active.get(&id) else {
             return;
         };
-        self.inner.computer.close(&id.to_string());
         let asking = active.asking;
         let mut record = active.record.clone();
         record.status = if asking {
@@ -883,6 +882,7 @@ impl Engine {
         let follow = !state.shutting_down;
         self.inner.drained.notify_all();
         drop(state);
+        self.inner.computer.close(&id.to_string());
         if follow {
             self.deliver_queued_answers(folder.as_deref(), &chat);
             self.follow(id);
