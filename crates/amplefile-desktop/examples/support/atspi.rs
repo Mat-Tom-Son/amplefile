@@ -189,6 +189,16 @@ impl Item {
             .proxy(bus, "org.a11y.atspi.Text")?
             .call("GetText", &(0_i32, -1_i32))?)
     }
+
+    pub(crate) fn grab_focus(&self, bus: &Connection) -> Result<()> {
+        if !self
+            .proxy(bus, "org.a11y.atspi.Component")?
+            .call::<_, _, bool>("GrabFocus", &())?
+        {
+            return Err(format!("AT-SPI rejected focus for {:?}", self.name).into());
+        }
+        Ok(())
+    }
 }
 pub(crate) fn flat(bus: &Connection) -> Result<Vec<Item>> {
     let mut rows = Vec::new();
