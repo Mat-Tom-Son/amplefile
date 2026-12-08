@@ -1,9 +1,9 @@
 #[path = "file_list.rs"]
 mod file_list;
-#[path = "toolbar.rs"]
-mod toolbar;
 #[path = "inspector.rs"]
 mod inspector;
+#[path = "toolbar.rs"]
+mod toolbar;
 #[path = "trash_contents.rs"]
 mod trash_contents;
 use crate::appearance::theme::Color;
@@ -749,7 +749,7 @@ impl Render for FileManager {
             .when(self.panel, |d| {
                 d.child(self.divider(panes::Pane::Inspector, window, cx))
             })
-            .children(if self.special.is_none() && !self.search.open {
+            .children(if !self.is_trash() && !self.search.open {
                 self.background_menu.render()
             } else {
                 None

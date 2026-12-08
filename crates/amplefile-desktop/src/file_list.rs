@@ -248,13 +248,14 @@ impl FileManager {
         if folder {
             out = crate::transfers::destination(out, file.path.clone(), cx);
         }
-        let target = file.path.clone();
-        let view = cx.weak_entity();
-        out.on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .context_menu(move |menu, _, cx| {
-                super::commands::entry_menu(menu, view.clone(), target.clone(), file.kind, cx)
-            })
-            .into_any_element()
+        out.on_mouse_down(
+            gpui::MouseButton::Right,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, w, cx| {
+                cx.stop_propagation();
+                this.open_item_menu(i, event.position, w, cx);
+            }),
+        )
+        .into_any_element()
     }
     pub(super) fn files(&self, window: &Window, cx: &Context<Self>) -> Div {
         let columns = self.columns(window);

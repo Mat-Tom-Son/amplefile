@@ -498,20 +498,29 @@ impl FileManager {
         self.paste_as(false, w, cx)
     }
     fn paste_as(&mut self, move_items: bool, w: &Window, cx: &mut Context<Self>) {
+        self.paste_into(self.path.clone(), move_items, w, cx);
+    }
+    pub(super) fn paste_into(
+        &mut self,
+        destination: PathBuf,
+        move_items: bool,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.special.is_some() || self.edits.busy {
             return;
         }
-        let destination = self.path.clone();
+        let origin = self.path.clone();
         self.edits.busy = true;
         let read = crate::file_clipboard::read(cx);
         cx.spawn_in(w, async move |view, w| {
             let result = read.await;
             let _ = view.update_in(w, |v, w, cx| {
                 v.edits.busy = false;
-                if v.path == destination && v.special.is_none() {
+                if v.path == origin && v.special.is_none() {
                     match result {
                         Ok(files) if !files.paths.is_empty() => {
-                            v.review_paste(files, move_items, w, cx)
+                            v.review_paste(files, destination, move_items, w, cx)
                         }
                         Ok(_) => v.error = Some("Copy files or folders before pasting.".into()),
                         Err(e) => v.error = Some(e.to_string()),
@@ -521,6 +530,20 @@ impl FileManager {
             });
         })
         .detach();
+    }
+
+    pub(super) fn duplicate(&mut self, sources: Vec<PathBuf>, w: &Window, cx: &mut Context<Self>) {
+        if let Some(destination) = sources.first().and_then(|s| s.parent()).map(Path::to_owned) {
+            self.window_action(
+                WindowAction::Paste {
+                    sources,
+                    destination,
+                    cut: false,
+                },
+                w,
+                cx,
+            );
+        }
     }
     pub fn save_checkpoint(&mut self, w: &Window, cx: &mut Context<Self>) {
         let Some(folder) = self.folder.as_ref() else {
@@ -591,19 +614,7 @@ impl FileManager {
             this.transfer(this.selected.iter().cloned().collect(), true, cx)
         }))
         .on_action(cx.listener(|this, _: &DuplicateFiles, w, cx| {
-            let sources: Vec<_> = this.selected.iter().cloned().collect();
-            if let Some(destination) = sources.first().and_then(|s| s.parent()).map(Path::to_owned)
-            {
-                this.window_action(
-                    WindowAction::Paste {
-                        sources,
-                        destination,
-                        cut: false,
-                    },
-                    w,
-                    cx,
-                );
-            }
+            this.duplicate(this.selected.iter().cloned().collect(), w, cx);
         }))
         .on_action(cx.listener(|this, _: &MoveClipboard, w, cx| this.paste_as(true, w, cx)))
         .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {

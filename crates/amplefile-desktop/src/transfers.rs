@@ -1,6 +1,6 @@
-use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
+use crate::appearance::theme::Color;
 use crate::file_clipboard::Selection;
 use amplefile_host::{HostClient, WindowAction};
 use gpui::{WeakEntity, div};
@@ -112,6 +112,7 @@ impl FileManager {
     pub fn review_paste(
         &mut self,
         files: Selection,
+        destination: PathBuf,
         move_items: bool,
         w: &Window,
         cx: &mut Context<Self>,
@@ -119,13 +120,41 @@ impl FileManager {
         self.review_placement(
             Placement::Transfer {
                 sources: files.paths.clone(),
-                destination: self.path.clone(),
+                destination,
                 cut: files.cut || move_items,
                 clipboard: Some(files),
             },
             w,
             cx,
         )
+    }
+    pub(super) fn pick_files_for_folder(
+        &mut self,
+        destination: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Add".into()),
+        });
+        cx.spawn_in(w, async move |this, w| match prompt.await {
+            Ok(Ok(Some(paths))) => {
+                let _ = this.update_in(w, |this, w, cx| {
+                    this.review_transfer(paths, destination, false, w, cx);
+                });
+            }
+            Ok(Err(error)) => {
+                let _ = this.update(w, |this, cx| {
+                    this.error = Some(error.to_string());
+                    cx.notify();
+                });
+            }
+            _ => {}
+        })
+        .detach();
     }
     pub fn extract(&mut self, path: PathBuf, w: &Window, cx: &mut Context<Self>) {
         self.review_placement(Placement::Extract(path), w, cx)
@@ -166,7 +195,10 @@ impl FileManager {
                             .folders
                             .iter()
                             .find(|folder| folder.root == destination)
-                            .map_or_else(|| places::folder_name(destination), |folder| folder.name.clone());
+                            .map_or_else(
+                                || places::folder_name(destination),
+                                |folder| folder.name.clone(),
+                            );
                         if let Err(error) =
                             conflict::open(placement, name, review, cx.weak_entity(), w, cx)
                         {
