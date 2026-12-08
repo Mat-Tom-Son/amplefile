@@ -98,7 +98,7 @@ fn portable_role_merges_fields_and_preserves_unreadable_metadata() -> io::Result
             .err()
             .expect("a future Role is unreadable")
             .to_string(),
-        "This Role has an unsupported version."
+        "This folder's Role was written by a newer version of AmpleFile, so this version will not change it. Update AmpleFile to edit it."
     );
     assert!(change_role(&f, None).is_err());
     assert!(fs::read_to_string(&path)?.contains("Future value"));
@@ -340,6 +340,47 @@ fn appearance_reads_release_banner_names_with_case_and_whitespace_normalized() -
             amplefile_core::read_appearance(&state, &folder.id)?["bannerName"],
             expected
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn role_refuses_malformed_and_unsafe_files_without_replacing_them() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("Workshop");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&temp.path().join("state"), &root)?;
+    let path = root.join(".amplefile/role.json");
+    for (content, reason) in [
+        (b"{".to_vec(), "(.amplefile/role.json) is malformed."),
+        (
+            br#"{"version":1,"askFor":[null]}"#.to_vec(),
+            "(.amplefile/role.json) is malformed.",
+        ),
+        (
+            br#"{"version":0}"#.to_vec(),
+            "(.amplefile/role.json) is malformed.",
+        ),
+        (
+            br#"{"version":2}"#.to_vec(),
+            "written by a newer version of AmpleFile",
+        ),
+        (vec![b' '; 32 * 1024 + 1], "cannot be replaced safely"),
+    ] {
+        fs::write(&path, &content)?;
+        assert!(read_role(&root).is_none());
+        for edit in [
+            None,
+            Some(RoleFields {
+                purpose: Some("Summarize".into()),
+                ..Default::default()
+            }),
+        ] {
+            let error = change_role(&folder, edit).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+            assert!(error.to_string().contains(reason), "{error}");
+            assert_eq!(fs::read(&path)?, content);
+        }
     }
     Ok(())
 }

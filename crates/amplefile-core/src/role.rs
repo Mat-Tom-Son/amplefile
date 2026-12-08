@@ -8,7 +8,14 @@ use crate::{
 use rustix::fs::{self, AtFlags, FlockOperation};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{io, os::fd::OwnedFd, path::Path, time::SystemTime};
+use std::{
+    io::{self, Read},
+    os::fd::OwnedFd,
+    path::Path,
+    time::SystemTime,
+};
+
+const FILE_LIMIT: usize = 32 * 1024;
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,20 +91,48 @@ impl RoleFields {
     }
 }
 fn stored(dir: &OwnedFd) -> io::Result<(bool, Option<Role>)> {
-    let Some(v) = optional(json_at::<Value>(dir, "role.json", 32 * 1024))? else {
+    let conflict = |message| io::Error::new(io::ErrorKind::AlreadyExists, message);
+    let unreadable = || {
+        conflict(
+            "This folder's Role file cannot be replaced safely (it is not a plain file AmpleFile can read). Move it aside in Finder to set a Role.",
+        )
+    };
+    let malformed = || {
+        conflict(
+            "This folder's Role file (.amplefile/role.json) is malformed. Repair it or move it aside in Finder before setting a Role.",
+        )
+    };
+    let Some(file) = optional(file_at(dir, "role.json")).map_err(|_| unreadable())? else {
         return Ok((false, None));
     };
-    if v["version"] != 1 {
-        return Err(invalid("This Role has an unsupported version."));
+    let mut bytes = Vec::new();
+    file.take(FILE_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| unreadable())?;
+    if bytes.len() > FILE_LIMIT {
+        return Err(unreadable());
+    }
+    let v: Value = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
+    let version = v["version"]
+        .as_f64()
+        .filter(|v| *v >= 1.0 && v.fract() == 0.0)
+        .ok_or_else(malformed)?;
+    if version > 1.0 {
+        return Err(conflict(
+            "This folder's Role was written by a newer version of AmpleFile, so this version will not change it. Update AmpleFile to edit it.",
+        ));
     }
     if ["purpose", "askFor", "produces", "accepts"]
         .iter()
         .any(|k| v.get(*k).is_some_and(Value::is_null))
     {
-        return Err(invalid("The folder's Role file contains an invalid field."));
+        return Err(malformed());
     }
     let mut fields = RoleFields::default();
-    fields.apply(serde_json::from_value(v.clone())?, false)?;
+    fields.apply(
+        serde_json::from_value(v.clone()).map_err(|_| malformed())?,
+        false,
+    )?;
     let date = v["updatedAt"]
         .as_str()
         .filter(|t| chrono::DateTime::parse_from_rfc3339(t).is_ok())
