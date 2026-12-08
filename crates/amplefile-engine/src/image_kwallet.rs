@@ -38,13 +38,13 @@ pub(super) fn with_passwords<T>(
     })
 }
 
-pub(super) fn read(account: &str) -> io::Result<Option<String>> {
+pub(super) fn read(account: &str) -> io::Result<Option<Zeroizing<String>>> {
     with_wallet(PREVIEW, |wallet, handle| {
         let args = (handle, PREVIEW_FOLDER, account, PREVIEW);
         if wallet.call::<_, _, bool>("hasEntry", &args)? {
             wallet
-                .call("readPassword", &args)
-                .map(|key| Some(Some(key)))
+                .call::<_, _, String>("readPassword", &args)
+                .map(|key| Some(Some(Zeroizing::new(key))))
         } else {
             Ok(Some(None))
         }

@@ -270,9 +270,9 @@ pub(crate) fn slot(state: &Path, provider: &str) -> io::Result<Option<Slot>> {
     }
 }
 
-pub(crate) fn get(state: &Path, provider: &str) -> io::Result<Option<String>> {
+pub(crate) fn get(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
     match slot(state, provider)? {
-        Some(Slot::Native) => native::read(state, provider),
+        Some(Slot::Native) => native::read(state, provider).map(|key| key.map(Zeroizing::new)),
         #[cfg(target_os = "linux")]
         Some(Slot::KWallet) => kwallet::read(&account(state, provider)),
         None | Some(Slot::Removed) => Ok(None),
