@@ -26,6 +26,15 @@ The existing paired window pilot ran under Xvfb and private GPU Xwayland. The pr
 
 The sample measures paint and response in software rendering. It cannot establish a performance improvement or qualify a physical X11 display. [Raw samples and desktop hashes](render-samples.json)
 
+The review build was also sampled against the original frozen baseline with the same nested display and input cadence.
+
+| Files | First row, baseline → review | Selection to Info, baseline → review | Median wheel to visible filename change, baseline → review |
+| --- | ---: | ---: | ---: |
+| 10,000 | 684.08 → 418.04 ms | 65.39 → 70.15 ms | 55.97 → 65.97 ms |
+| 100,000 | 1,678.20 → 1,899.06 ms | 56.56 → 87.70 ms | 63.02 → 77.42 ms |
+
+System load was higher and differed between launches in this repeat. The samples show slower wheel response and selection in the reviewed preview for both sizes, with mixed first-row times. [Raw events and build hashes](render-samples.json)
+
 ## Register disposition
 
 The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
