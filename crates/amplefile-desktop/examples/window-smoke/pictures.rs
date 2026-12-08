@@ -8,6 +8,8 @@ fn marker(pixels: &[u8], rgb: [u8; 3]) -> usize {
 }
 pub fn scenario(evidence: &Path) -> Result<()> {
     let _manager = super::questions::private_manager(evidence)?;
+    #[cfg(target_os = "linux")]
+    let accessibility = atspi::Session::start()?;
     let exe = env::current_exe()?
         .parent()
         .and_then(Path::parent)
@@ -56,7 +58,11 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             counts[0] > 1_200 && counts[1] > 1_200 && counts[2] < 60
         },
         "the generated picture's two distinct color regions and rejection of changed bytes",
-    )?;
+    )
+    .inspect_err(|_| {
+        eprintln!("Picture marker pixel counts: {counts:?}");
+        let _ = capture(&w, evidence, "picture-failure.png");
+    })?;
     capture(&w, evidence, "generated-pictures.png")?;
     drop(app);
     let worker_state = evidence.join("worker-profile");
@@ -85,16 +91,25 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "the Worker picture window",
     )?;
     xd(&["windowfocus", &window])?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Generated pictures — Picture Workshop")?;
+    #[cfg(not(target_os = "linux"))]
     click_label(&window, evidence, &["Generated", "pictures"], None)?;
     let placed = folder.join("Verified fixture.png");
     if placed.exists() {
         return Err("Rendering a picture added it to the folder".into());
     }
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Add to Folder, Verified fixture.png")?;
+    #[cfg(not(target_os = "linux"))]
     click_label(&window, evidence, &["Add", "to", "Folder"], None)?;
     wait_until(
         || fs::read(&placed).is_ok_and(|b| b == bytes),
         "exact verified PNG in the Connected Folder",
     )?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Show in Files, Verified fixture.png")?;
+    #[cfg(not(target_os = "linux"))]
     click_label(&window, evidence, &["Show", "in", "Files"], None)?;
     xd(&["key", "ctrl+c"])?;
     #[cfg(target_os = "linux")]
