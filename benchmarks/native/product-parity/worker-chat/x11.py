@@ -45,7 +45,7 @@ class Display:
         self.symbol = bind(xlib, "XStringToKeysym", window, C.c_char_p)
         self.code = bind(xlib, "XKeysymToKeycode", C.c_ubyte, pointer, window)
 
-    def client(self, title):
+    def client(self, title, minimum=(1278, 798)):
         parent, root, count = C.c_ulong(), C.c_ulong(), C.c_uint()
         children = C.POINTER(C.c_ulong)()
         self.tree(self.display, self.root, C.byref(root), C.byref(parent),
@@ -64,7 +64,7 @@ class Display:
                         self.free(name)
                 attributes = WindowAttributes()
                 self.attributes(self.display, client, C.byref(attributes))
-                if (attributes.map_state == 2 and attributes.width >= 1278 and attributes.height >= 798):
+                if (attributes.map_state == 2 and attributes.width >= minimum[0] and attributes.height >= minimum[1]):
                     return client
         finally:
             if children:
@@ -73,6 +73,10 @@ class Display:
 
     def focus(self, client):
         self.set_focus(self.display, client, 1, 0)
+        self.sync(self.display, 0)
+
+    def move(self, x, y):
+        self.motion(self.display, -1, x, y, 0)
         self.sync(self.display, 0)
 
     def click(self, x, y, button=1):

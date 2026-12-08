@@ -1,28 +1,28 @@
 # Worker Chat window checks
 
-The driver runs the 1280 × 800 file window against disposable profiles on private Xvfb and D-Bus sessions. It uses the installed Linux 0.4.1 release for visual reference. The native verification uses a local Pi protocol peer with controllable settlement and checks the resulting portable Chat and the prompt seen by the harness.
+The driver runs the 1280 × 800 file window against disposable profiles on private Xvfb and D-Bus sessions. It uses XTest for input, ImageMagick for frame capture, and Pillow for region assertions. It uses the installed Linux 0.4.1 release for visual reference. The native verification uses a local Pi protocol peer with controllable settlement and checks the resulting portable Chat and the prompt seen by the harness.
 
 ```sh
 cargo build --locked --offline -j 3 -p amplefile-desktop -p amplefile-cli -p amplefile-host --bins
-benchmarks/native/product-parity/worker-chat/run-isolated.sh release target/worker-chat-check
-benchmarks/native/product-parity/worker-chat/run-isolated.sh native target/worker-chat-check
+benchmarks/native/product-parity/worker-chat/run-isolated.sh release target/worker-chat-review
+benchmarks/native/product-parity/worker-chat/run-isolated.sh native target/worker-chat-review
 ```
 
-The fixtures sign into no provider. The native test exercises keyboard selection of an addressed Worker, a multiline send, steering into the same turn, editing and sending a queued follow-up, compaction with instructions, and restoring archived and snoozed Chats through the window. The driver prints assertion failures and writes a receipt with the executable and screenshot hashes when it completes.
+The native journey controls the Pi peer and checks what the window paints, what the host accepts, what the harness receives, and what the Chat saves. It tests exact-once delivery in both the transcript and the harness trace. With the window still open, it also restarts the host and uses the new queue session to send a draft.
 
 ## Verified findings
 
-The [installed reference receipt](evidence/release.json) and [native receipt](evidence/native.json) include the executable hashes and the captures from the same window size. The native transcript and host checks report twelve successful journeys. The two capture sets show the [release Workers picker](evidence/release-workers.png), [native Workers picker](evidence/native-workers.png), [release archive banner](evidence/release-archived.png), and [native archive banner](evidence/native-archived.png).
+The [reference receipt](evidence/review-release.json) and [native receipt](evidence/review-native.json) record the executables and results for this review. The [previous captures](evidence/) provide the original visual comparison.
 
-| Status | Findings | Code commits | Evidence |
-| --- | --- | --- | --- |
-| Closed | FE-PANEL-027, 028, 029 | `68a267f6` | The X11 driver selects Research with Down and Tab. Its portable message carries the destination ID, and the harness sees the scoped handoff context. The Role changes while the menu is open. [Updated Role](evidence/native-roles-after.png) |
-| Closed | FE-PANEL-030, 031, 032, 033, 034, 039 | `21a43a96`, `06d11a13` | The driver checks the saved same-turn marker, multiline send, queued send after settlement, Up Arrow edit, both Stop paths, and draft recovery after Quit. [Queued](evidence/native-queued.png) · [Held After Stop](evidence/native-held-after-stop.png) |
-| Closed | FE-PANEL-037 | `5f409d97`, `06d11a13` | The harness settles into a durable person question. Ctrl+. stops the waiting request and the CLI reads the stopped state. [Waiting request](evidence/native-waiting-for-answer.png) |
-| Closed | FE-PANEL-041, 042 | `dc7f10fe` | Both lifecycle states remain visible in the native sidebar. The driver clicks Restore and Resume Now and checks the corresponding portable events. [Archived](evidence/native-archived.png) · [Snoozed](evidence/native-snoozed.png) |
-| Closed | FE-PANEL-044, FE-WIN-018, 019 | `5f409d97` | An open turn stays Working in the sidebar after visiting Research. The disclosure survives relaunch and displays an attention count. The empty session shows no Chats section after the tour is dismissed. [Background Working](evidence/native-working-in-background.png) · [Folded with attention](evidence/native-folded-with-attention.png) · [Empty sidebar](evidence/native-empty-sidebar.png) |
-| Closed | FE-PANEL-038, 056 | `80d58c5b` | The driver checks the Pi compaction request and saved notice and confirms the slash text does not become a user message. The Engine protocol suite checks successful notices and preserved history across Pi, Codex, and Claude Code. |
-| Closed | FE-PANEL-058, 060, 065, 071 | `7221e1b9`, `06d11a13` | The sandboxed peer produces a 401 failure, a settled tool trail with a command and edit, and a message with a file reference. [Sign-in recovery](evidence/native-failed-reply.png) · [Expanded steps](evidence/native-expanded-steps.png) · [Attachment chip](evidence/native-sent-attachment.png) · [Working…](evidence/native-queued.png) |
+| Status | Findings | Evidence |
+| --- | --- | --- |
+| Closed | FE-PANEL-027, 028, 029, 034 | Down and Tab select Research, Shift+Return creates a saved multiline message, and the receipt and harness agree on the destination. The Role purpose repaints while the picker stays open. Engine coverage verifies own-folder exclusion, unknown IDs, and the eight-Worker limit. |
+| Closed | FE-PANEL-030, 031, 032, 033, 039 | The native driver switches away while the harness holds a steering acknowledgement, checks single delivery, and verifies the saved delivery marker. It checks the multiline queued bubble, Edit and Up Arrow, both Stop paths, draft recovery after Quit, and editing after a host restart. The host also covers concurrent admission, stale edits, failed admission, and Stop. |
+| Closed | FE-PANEL-037, 038 | Ctrl+. settles a waiting person request. The fixture receives compaction instructions, and the slash command creates no user message. |
+| Closed | FE-PANEL-041, 042 | The driver uses Archive, Restore to Active, Snooze, Resume Now, and Make a Copy from the folder tab. It also opens archived and snoozed Chats through the window and resumes them from their banners. The copied Chat is renamed and deleted through the sidebar, including its saved composer draft. |
+| Closed | FE-PANEL-044, 046, 050, FE-WIN-018, 019 | The background row paints its Working status while Research is frontmost. The folded heading paints an attention badge for a waiting question and drops it after settlement. The rows stay folded across Quit. The empty profile has no Chats heading. |
+| Closed | FE-PANEL-058, 060, 065 | The 401 recovery card opens Settings. Expanding the saved work line paints the details and the portable trail carries the command and edit. Clicking the sent attachment chip navigates to its containing folder. |
+| Capture only | FE-PANEL-056, 071 | The compaction notice is saved and the running placeholder is visible. The window driver does not independently assert their exact rendered wording. |
 
 ## Findings still open
 
@@ -43,7 +43,7 @@ The status **Partial** includes both paths with an implementation awaiting a ful
 
 ## Final verification
 
-- `cargo fmt --all` completed. Changed sections and new modules were formatted, with unrelated baseline formatting kept out of the diff. A targeted `rustfmt --check` on the new Chat modules and `git diff --check` passed.
-- `cargo check --workspace --all-targets --locked --offline -j 3` passed.
-- `cargo test --locked --offline -j 3 -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-desktop` passed 116 tests and 30 protocol checks, with 8 tests ignored by the suite.
-- Both private Xvfb runs in the commands above completed. The installed release run supplies the visual comparison, and the native run checks the file and host effects. [Release receipt](evidence/release.json) · [Native receipt](evidence/native.json)
+- `cargo fmt --all` and `git diff --check` passed for the touched changes. The lane keeps unrelated baseline formatting out of its diff.
+- `cargo check --workspace --all-targets --locked --offline -j 3` passed with the inherited `LIBRARY_PATH`.
+- `TMPDIR="$PWD/target/chat-test-tmp" cargo test --locked --offline -j 3 -p amplefile-engine -p amplefile-host -p amplefile-desktop` passed with the same library path. The standalone host queue tests drive the real host and Pi protocol peer.
+- Both private Xvfb commands above completed. The release run provides three visual reference frames. The native run records 27 checks, including one portable message and one harness prompt for the queued follow-up.

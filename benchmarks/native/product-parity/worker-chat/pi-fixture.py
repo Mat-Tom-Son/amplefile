@@ -40,6 +40,15 @@ def wait(path):
 if "--version" in sys.argv:
     print("0.62.0")
     raise SystemExit
+
+def pause(name):
+    barrier = state / f"pause-{name}"
+    if barrier.exists():
+        (state / f"{name}-entered").touch()
+        while barrier.exists():
+            time.sleep(.01)
+
+
 for line in sys.stdin:
     call = json.loads(line)
     method = call.get("type")
@@ -47,14 +56,12 @@ for line in sys.stdin:
         data = {"model": model}
     elif method == "get_available_models":
         # The host test starts a competing turn while this admission resolves its model.
-        barrier = state / "pause-catalog"
-        if barrier.exists():
-            (state / "catalog-entered").touch()
-            while barrier.exists():
-                time.sleep(.01)
+        pause("catalog")
         data = {"models": [model]}
     else:
         data = {}
+    if method == "steer":
+        pause("steer")
     if "id" in call:
         emit({"type": "response", "id": call["id"], "command": method, "success": True, "data": data})
     if method in ("prompt", "steer", "compact", "abort"):

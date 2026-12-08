@@ -7,11 +7,13 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import time
 import uuid
 
+from PIL import Image
 from x11 import Display
 
 HERE = Path(__file__).resolve().parent
@@ -87,6 +89,24 @@ def main():
         snapshots.append({"name": path.name, "sha256": digest})
         return digest
 
+    def frame(name):
+        return Image.open(output / f"{options.side}-{name}.png").convert("RGB")
+
+    def ink(name, box, predicate=lambda rgb: min(rgb) >= 100):
+        pixels = frame(name).crop(box)
+        return sum(predicate(rgb) for rgb in (pixels.getpixel((x, y))
+                   for x in range(pixels.width) for y in range(pixels.height)))
+
+    def ink_bands(name, box):
+        image = frame(name)
+        rows = (any(min(image.getpixel((x, y))) >= 100 for x in range(box[0], box[2]))
+                for y in range(box[1], box[3]))
+        bands, previous = 0, False
+        for row in rows:
+            bands += row and not previous
+            previous = row
+        return bands
+
     def act(*command):
         result = subprocess.run([cli, *command, "--request-id", str(uuid.uuid4()), "--json"],
                                 env=env, capture_output=True, text=True, timeout=25)
@@ -124,14 +144,19 @@ def main():
         time.sleep(.4)
 
     child = launch()
+    restarted_host = None
     try:
         token = state / ("cli/act-token.json" if release else "native-host/cli-session")
         until(token.exists, "the interactive host")
         focus()
         if not release:
             capture("empty-sidebar")
+            assert ink("empty-sidebar", (14, 360, 100, 720)) == 0, "Unexpected Chats heading"
+            checks["noEmptyChatsSection"] = True
         for folder in (workshop, home / "Research", workshop / "Archive"):
             data = act("connected-folders", "register", "--path", str(folder))
+            if folder == workshop:
+                workshop_id = data["connectedFolder"]["id"]
             if folder.name == "Research":
                 research = data["connectedFolder"]["id"]
             (folder / ".amplefile/role.json").write_text(
@@ -181,6 +206,37 @@ def main():
             time.sleep(1)
             capture("archived")
         else:
+            def host_request(method, params=None):
+                # Only the disposable desktop profile's socket and credentials.
+                digest = hashlib.sha256(os.fsencode(state)).hexdigest()[:40]
+                endpoint = f"/tmp/amplefile-rust-{os.geteuid()}/{digest}.sock"
+                token = (state / "native-host/session").read_text()
+                request = {"version": 1, "token": token, "command": {"method": method}}
+                if params is not None:
+                    request["command"]["params"] = params
+                payload = json.dumps(request).encode()
+                with socket.socket(socket.AF_UNIX) as connection:
+                    connection.settimeout(3)
+                    connection.connect(endpoint)
+                    connection.sendall(len(payload).to_bytes(4, "big") + payload)
+                    with connection.makefile("rb") as reply:
+                        size = int.from_bytes(reply.read(4), "big")
+                        response = json.loads(reply.read(size))
+                assert "Value" in response, (method, response)
+                return response["Value"]
+
+            def queue():
+                return host_request("read_chat_queue", {"folder": workshop_id, "chat": CHAT})
+
+            draft_key = hashlib.sha256(f"{workshop_id}\0{CHAT}".encode()).hexdigest()
+            draft_file = state / "native-window/chat-drafts" / f"{draft_key}.json"
+
+            def saved_draft():
+                try:
+                    return json.loads(draft_file.read_text())["text"]
+                except FileNotFoundError:
+                    return ""
+
             def stored(content):
                 return next((row for row in lines(log) if row["content"] == content), None)
 
@@ -189,20 +245,32 @@ def main():
                 return trace.exists() and any(call["type"] == kind and call.get("message", "").endswith(suffix)
                                               for call in lines(trace))
 
-            menu = capture("roles-before", "255x96+990+604")
-            (home / "Research/.amplefile/role.json").write_text(json.dumps({
+            menu = capture("roles-before", "255x170+990+530")
+            role = home / "Research/.amplefile/role.json"
+            replacement = role.with_name("role-new.json")
+            replacement.write_text(json.dumps({
                 "version": 1, "purpose": "Review sources and cite the original publications.",
             }))
+            replacement.replace(role)
             time.sleep(1.1)
-            assert menu != capture("roles-after", "255x96+990+604")
+            assert menu != capture("roles-after", "255x170+990+530")
             display.key("Escape")
             time.sleep(.2)
             capture("workers-dismissed")
+            menu_color = lambda rgb: rgb == (46, 46, 51)
+            assert ink("roles-after", (0, 0, 255, 170), menu_color) > 1000
+            assert ink("workers-dismissed", (990, 530, 1245, 700), menu_color) < 100
             display.key("Control_L+a", "BackSpace")
             display.type("@")
             time.sleep(.25)
-            display.key("Down", "Tab", "Shift_L+Return")
+            display.key("Down", "Tab")
+            capture("one-line-composer")
+            display.key("Shift_L+Return")
             display.type("gather")
+            capture("two-line-composer")
+            box = (996, 675, 1005, 750)
+            assert ink("two-line-composer", box, menu_color) > ink("one-line-composer", box, menu_color) + 30
+            checks["composerGrowsForTwoLines"] = True
             display.key("Return")
             sent = until(lambda: stored("@Research \ngather"), "the multiline mentioned send")
             assert sent["addressedConnectedFolderIds"] == [research]
@@ -222,6 +290,10 @@ def main():
             capture("saved-steps")
             display.click(1080, 410)
             capture("expanded-steps")
+            detail = (990, 480, 1240, 540)
+            assert ink("saved-steps", detail) == 0
+            assert ink("expanded-steps", detail) > 100, "Expanding must show the saved command and edit"
+            checks["expandSavedSteps"] = True
             display.click(1055, 730)
             checks["portableWorkTrail"] = True
             act("chat", "send", *chat, "--message", "fixture waiting")
@@ -230,30 +302,66 @@ def main():
             display.click(75, 265)
             time.sleep(.6)
             capture("working-in-background")
+            assert display.client("Research"), "The Worker must be running behind another folder"
+            working = lambda rgb: rgb[2] > rgb[0] + 25 and rgb[1] > rgb[0] + 12
+            assert ink("working-in-background", (46, 461, 100, 477), working) > 35
+            checks["backgroundWorking"] = True
             display.click(80, 449)
             time.sleep(.4)
+            pause_steer = home / "peer/pause-steer"
+            pause_steer.touch()
             display.type("redirect")
             display.key("Return")
+            until((home / "peer/steer-entered").exists, "steering acknowledgement barrier")
+            display.click(75, 265)
+            assert display.client("Research")
+            pause_steer.unlink()
             assert until(lambda: stored("redirect"), "the same-turn message")["delivery"] == "steer"
             until(lambda: stored("The steered reply is finished."), "the steered reply")
-            checks["steer"] = True
+            display.click(80, 449)
+            time.sleep(.4)
+            display.key("Return")
+            time.sleep(.3)
+            assert sum(row["role"] == "user" and row["content"] == "redirect" for row in lines(log)) == 1
+            assert not called("prompt", "redirect"), "Switching Chat restored a sent steering draft"
+            checks["steerAcrossChatChange"] = True
 
             act("chat", "send", *chat, "--message", "fixture waiting")
             time.sleep(.5)
             display.type("follow up")
+            display.key("Shift_L+Return")
+            display.type("second line")
+            draft_text = "follow up\nsecond line"
             display.key("Control_L+Return")
-            time.sleep(.5)
+            until(lambda: (draft := queue()["draft"]) and draft["content"] == draft_text, "queuing both lines")
+            time.sleep(.3)
             capture("queued")
-            assert not stored("follow up")
-            display.key("Up")
-            time.sleep(.45)
-            display.type(" later")
+            assert not stored(draft_text)
+            # The label and both lines sit inside the transcript bubble, left of Edit.
+            assert ink_bands("queued", (1122, 603, 1200, 674)) >= 3
+            display.click(1227, 665)
+            until(lambda: queue()["draft"] is None, "Edit returning the full bubble to the Message Box")
             display.key("Control_L+Return")
-            time.sleep(.4)
+            until(lambda: (draft := queue()["draft"]) and draft["content"] == draft_text, "requeuing the full bubble")
+            display.key("Up")
+            until(lambda: queue()["draft"] is None and saved_draft() == draft_text,
+                  "Up returning the queued message to the Message Box")
+            display.type("-edited")
+            follow_up = until(lambda: (text := saved_draft().strip()) and
+                              text.startswith(draft_text) and text.endswith("-edited") and text,
+                              "saving the edited composer text")
+            display.key("Control_L+Return")
+            until(lambda: (draft := queue()["draft"]) and draft["content"] == follow_up,
+                  "queuing the edited composer text")
             (home / "peer/settle").touch()
-            until(lambda: stored("follow up later"), "edited queued follow-up after settlement")
+            until(lambda: stored(follow_up), "edited queued follow-up after settlement")
             checks["queueAndUpArrow"] = True
             until(lambda: sum(row["role"] == "assistant" for row in lines(log)) >= 5, "the queued reply")
+            trace = lines(home / "peer/calls.jsonl")
+            assert sum(row["role"] == "user" and row["content"] == follow_up for row in lines(log)) == 1
+            assert sum(call["type"] == "prompt" and call["message"].endswith(follow_up) for call in trace) == 1
+            assert not stored(draft_text)
+            checks["queuedExactlyOnce"] = True
             time.sleep(.3)
             display.type("/compact keep examples")
             display.key("Return")
@@ -265,10 +373,16 @@ def main():
 
             act("chat", "archive", *chat)
             time.sleep(.55)
+            display.click(75, 265)
+            until(lambda: display.client("Research"), "leaving the archived Chat")
+            display.click(80, 449)
+            until(lambda: display.client("Workshop"), "opening the archived sidebar Chat")
+            time.sleep(.7)
             capture("archived")
             display.click(1220, 763)
             until(lambda: any(row.get("lifecycle", {}).get("archived") is False for row in lines(log)),
-                  "Restore in the window")
+                  "Restore after reopening the archived Chat from the sidebar")
+            checks["openArchivedFromSidebar"] = True
             act("chat", "snooze", *chat, "--until", "2030-01-01T00:00:00Z")
             time.sleep(.55)
             capture("snoozed")
@@ -288,6 +402,7 @@ def main():
             focus()
             time.sleep(1)
             capture("folded-after-quit")
+            assert ink("folded-after-quit", (46, 441, 140, 477)) == 0, "Folded rows returned after Quit"
             display.click(50, 416)
             assert json.loads((state / "native-window/chats-folded.json").read_text()) is False
             display.click(80, 449)
@@ -335,6 +450,9 @@ def main():
             capture("waiting-for-answer")
             display.click(50, 416)
             capture("folded-with-attention")
+            badge = (80, 407, 95, 424)
+            assert ink("folded-with-attention", badge) > 5, "The folded heading lost its attention count"
+            assert ink("folded-with-attention", (46, 441, 140, 477)) == 0
             display.click(50, 416)
             display.click(1050, 730)
             display.key("Control_L+period")
@@ -342,19 +460,178 @@ def main():
                           "a stopped request")
             assert ended["request"]["state"] == "stopped"
             checks["stopWaitingRequest"] = True
+            display.click(50, 416)
+            capture("folded-without-attention")
+            assert ink("folded-without-attention", badge) == 0, "The settled question still counts as attention"
+            display.click(50, 416)
+            checks["foldedAttentionCount"] = True
 
-            (workshop / "notes.txt").write_text("Workshop notes for the reply.")
-            act("chat", "send", *chat, "--message", "with an attachment", "--attach", "notes.txt")
+            material = workshop / "Material"
+            material.mkdir()
+            (material / "notes.txt").write_text("Workshop notes for the reply.")
+            act("chat", "send", *chat, "--message", "with an attachment", "--attach", "Material/notes.txt")
             attachment = until(lambda: stored("with an attachment"), "an attached message")
-            assert attachment["attachments"][0]["sourcePath"] == "notes.txt"
+            assert attachment["attachments"][0]["sourcePath"] == "Material/notes.txt"
             time.sleep(.6)
             capture("sent-attachment")
+            display.click(1222, 527)
+            until(lambda: display.client("Material"), "the sent attachment opening its containing folder")
+            checks["sentAttachmentChipOpens"] = True
+            display.click(75, 295)
+            until(lambda: display.client("Workshop"), "returning to Workshop")
+            failed = act("chat", "send", *chat, "--message", "fixture failure")
+            record = state / "native-engine-v1/turns" / f"{failed['taskId']}.json"
+            def failed_turn():
+                if record.exists():
+                    turn = json.loads(record.read_text())
+                    if turn["status"] == "failed":
+                        return turn
+                return None
 
-            act("chat", "send", *chat, "--message", "fixture failure")
-            time.sleep(.9)
+            failed_turn = until(failed_turn, "the failed reply")
+            assert "401" in failed_turn["error"]
+            time.sleep(.4)
             capture("failed-reply")
+            assert ink_bands("failed-reply", (1000, 612, 1205, 670)) == 2
+            display.click(1070, 656)
+            settings = until(lambda: display.client("Settings", (850, 620)), "AI Providers recovery opening Settings")
+            checks["failedReplyRecoveryAction"] = bool(settings)
+            display.focus(settings)
+            display.key("Escape")
+            focus()
+
+            old_version = queue()["version"]
+            assert old_version["revision"] > 1
+            host_request("shutdown")
+
+            def stopped_host():
+                try:
+                    host_request("ping")
+                except (OSError, AssertionError, ValueError):
+                    return True
+                return False
+
+            until(stopped_host, "the old host retiring while the window stays open")
+            engine = options.build.resolve() / "amplefile-engine"
+            restarted_host = subprocess.Popen([engine, "--desktop-state-root", state], env=env,
+                                              stdin=subprocess.DEVNULL)
+            until(lambda: restarted_host.poll() is None and (state / "native-host/session").exists(),
+                  "the restarted host")
+            deadline = time.monotonic() + 10
+            while True:
+                try:
+                    version = queue()["version"]
+                    if version["session"] != old_version["session"]:
+                        break
+                except (OSError, AssertionError, ValueError):
+                    pass
+                assert time.monotonic() < deadline, "Window test could not reconnect to the host"
+                time.sleep(.05)
+            assert version["revision"] == 0
+            # File watchers must discover the new turn without switching Chats.
+            restarted_turn = act("chat", "send", *chat, "--message", "fixture waiting")
+            time.sleep(.6)
+            display.click(1060, 730)
+            restarted_draft = "queue after host restart"
+            display.type(restarted_draft)
+            display.key("Control_L+Return")
+            until(lambda: (draft := queue()["draft"]) and draft["content"] == restarted_draft,
+                  "the window's queue edit reaching the restarted host")
+
+            def restore_restart_draft():
+                if queue()["draft"] is not None:
+                    display.key("Up")
+                    return False
+                return saved_draft() == restarted_draft
+
+            until(restore_restart_draft, "returning the restarted queue to the Message Box")
+            (home / "peer/settle").touch()
+            until(lambda: host_request("get", {"id": restarted_turn["taskId"]})["status"] == "succeeded",
+                  "the running turn ending")
+            time.sleep(.4)
+            display.key("Return")
+            until(lambda: stored(restarted_draft), "sending the recovered queue draft")
+            until(lambda: all(turn["status"] != "running" for turn in host_request("list", {"chat_id": CHAT})),
+                  "the recovered queue's turn settling")
+            checks["queueAfterHostRestart"] = True
+
+            # A second tab makes the folder tab strip visible without changing the Chat.
+            display.key("Control_L+t")
+            time.sleep(.6)
+            capture("folder-tabs")
+            display.click(65, 50, button=3)
+            capture("folder-tab-chat-menu")
+            display.click(110, 152)
+            until(lambda: lines(log)[-1].get("lifecycle", {}).get("archived") is True,
+                  "Archive on the background folder tab")
+            display.click(65, 50)
+            time.sleep(.5)
+            capture("archived-from-tab-menu")
+            display.click(65, 50, button=3)
+            capture("folder-tab-archived-menu")
+            display.click(110, 126)
+            until(lambda: lines(log)[-1].get("lifecycle", {}).get("archived") is False,
+                  "Restore to Active on the folder tab")
+            checks["folderTabArchiveAndRestore"] = True
+            display.click(65, 50, button=3)
+            display.move(196, 132)
+            time.sleep(.4)
+            capture("folder-tab-snooze-menu")
+            display.click(280, 150)
+            until(lambda: (value := lines(log)[-1].get("lifecycle", {})).get("snoozedUntil"),
+                  "Snooze from the folder tab submenu")
+            display.click(65, 50, button=3)
+            display.click(110, 129)
+            until(lambda: lines(log)[-1].get("lifecycle") == {"snoozedUntil": None},
+                  "Resume Now from the folder tab menu")
+            checks["folderTabSnoozeAndResume"] = True
+
+            display.move(1030, 96)
+            time.sleep(.15)
+            capture("chat-header-before-right-click")
+            display.click(1030, 96, button=3)
+            capture("chat-header-after-right-click")
+            header_area = (990, 115, 1260, 250)
+            assert (frame("chat-header-before-right-click").crop(header_area).tobytes()
+                    == frame("chat-header-after-right-click").crop(header_area).tobytes())
+            checks["noChatHeaderContextMenu"] = True
+
+            display.click(65, 50, button=3)
+            display.click(110, 96)
+            copied = until(lambda: next((file for file in log.parent.glob("chat-*.jsonl")
+                                         if lines(file)[0]["content"].endswith(" (copy)")), None),
+                           "Make a Copy from the folder tab")
+            time.sleep(.6)
+            assert sum(row["role"] == "user" and row["content"] == follow_up for row in lines(copied)) == 1
+            checks["copyFromFolderTab"] = True
+
+            copy_key = hashlib.sha256(f"{workshop_id}\0{copied.stem}".encode()).hexdigest()
+            copy_draft = draft_file.with_name(copy_key + ".json")
+            display.click(1055, 730)
+            display.type("discarded copy draft")
+            until(lambda: copy_draft.exists() and json.loads(copy_draft.read_text())["text"] == "discarded copy draft",
+                  "saving a draft in the copied Chat")
+            display.click(76, 485, button=3)
+            capture("sidebar-chat-menu")
+            display.click(110, 504)
+            display.key("Control_L+a")
+            display.type("renamed copy")
+            display.key("Return")
+            until(lambda: lines(copied)[-1]["content"] == "renamed copy", "Rename from the sidebar Chat menu")
+            display.click(76, 485, button=3)
+            display.click(110, 530)
+            display.key("Return")
+            until(lambda: not copied.exists() and not copy_draft.exists(), "deleting the sidebar Chat and its draft")
+            checks["sidebarRenameAndDeleteDraft"] = True
+
     finally:
         close(child)
+        if restarted_host is not None:
+            try:
+                restarted_host.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                restarted_host.terminate()
+                restarted_host.wait(timeout=5)
     receipt = {"side": options.side, "window": [1280, 800], "checks": checks,
                "binarySha256": hashlib.sha256(desktop.read_bytes()).hexdigest(), "screenshots": snapshots}
     (output / f"{options.side}.json").write_text(json.dumps(receipt, indent=2) + "\n")
