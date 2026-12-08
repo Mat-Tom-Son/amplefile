@@ -457,6 +457,22 @@ def cli(exe, *args, cwd=None):
 
 
 def file_window(exe, folder, scratch):
+    report = folder / "Planning report.txt"
+    report.write_text("The saved planning report.\n")
+    transcript = folder / ".amplefile/conversations/conversation-planning.jsonl"
+    with transcript.open("a") as log:
+        log.write(json.dumps({
+            "id": "planning-reply", "role": "assistant", "content": "The planning report is ready.",
+            "createdAt": "2026-01-01T00:01:00Z",
+            "workTrail": [{"kind": "tool", "toolName": "write", "phase": "complete",
+                           "paths": [report.name]}],
+        }) + "\n")
+    commands = scratch / "commands"
+    commands.mkdir()
+    opener = commands / "xdg-open"
+    opener.write_text('#!/bin/sh\nprintf "%s\\n" "$1" > "$HOME/opened-reply-file"\n')
+    opener.chmod(0o700)
+    app_env = dict(os.environ, PATH=f"{commands}:{os.environ['PATH']}")
     agent_logs = scratch / "state" / "management" / ".amplefile" / "conversations"
     agent_logs.mkdir(parents=True)
     (agent_logs / "conversation-agent-fixture.jsonl").write_text("\n".join(map(json.dumps, [
@@ -469,7 +485,7 @@ def file_window(exe, folder, scratch):
     (scroll_fixture / "Measurement fixture.bin").write_bytes(bytes(3072))
     for index in range(48):
         (scroll_fixture / f"Scroll {index:02d}.txt").touch()
-    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+    with process(exe, str(folder), env=app_env, stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1100, 740))
             bar = named("Application Menu", "menu bar")
@@ -636,6 +652,12 @@ def file_window(exe, folder, scratch):
             activate(named("Rename", "button", rename))
             activate(named(f"Updated Plan — {folder.name}", "button"))
             named("Plan the project", "paragraph")
+            named("The planning report is ready.", "paragraph")
+            files = named("Files from this reply", "list")
+            activate(named(f"Saved {report.name}, {folder.name}", "button", files))
+            opened = scratch / "home" / "opened-reply-file"
+            eventually("the reply's file button opened the exact file", lambda:
+                       opened.is_file() and opened.read_text().strip() == str(report))
             send = named("Send Message", "button")
             assert not send.getState().contains(at.STATE_SENSITIVE)
             composer = named("Message Worker", "entry")
@@ -690,7 +712,7 @@ def file_window(exe, folder, scratch):
             eventually("Agent New Chat replaced the saved conversation", lambda:
                        value(entry) == "" and not any(n.name == "Review the agenda" for n in tree(agent)))
             assert not named("Send Message", "button", agent).getState().contains(at.STATE_SENSITIVE)
-            print("Chat rename, transcript, and both New Chat commands passed")
+            print("Chat rename, transcript, reply-file opening, and both New Chat commands passed")
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
