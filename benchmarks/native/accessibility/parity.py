@@ -536,6 +536,22 @@ def cli(exe, *args, cwd=None, prefix=()):
     return json.loads(result.stdout)
 
 
+@contextmanager
+def file_window_engine(exe, scratch, env):
+    state = scratch / "state"
+    binary = Path(exe).with_name("amplefile-engine")
+    with (scratch / "engine.log").open("w") as log, process(
+        binary, "--state-root", state, env=env, stdout=log, stderr=subprocess.STDOUT,
+    ) as engine:
+        def ready():
+            if (status := engine.poll()) is not None:
+                raise AssertionError(f"Fixture Engine exited before publishing its session: {status}")
+            return (state / "native-host/cli-session").is_file()
+
+        eventually("the fixture Engine completed startup", ready, timeout=30)
+        yield
+
+
 def file_window(exe, folder, scratch):
     added = scratch / "home" / "Added sidebar folder"
     added.mkdir()
@@ -568,7 +584,9 @@ def file_window(exe, folder, scratch):
     (scroll_fixture / "Measurement fixture.bin").write_bytes(bytes(3072))
     for index in range(48):
         (scroll_fixture / f"Scroll {index:02d}.txt").touch()
-    with process(exe, str(folder), env=app_env, stderr=(scratch / "desktop.log").open("w")):
+    with file_window_engine(exe, scratch, app_env), process(
+        exe, str(folder), env=app_env, stderr=(scratch / "desktop.log").open("w"),
+    ):
         try:
             focus_window("AmpleFile", (1100, 740))
             bar = named("Application Menu", "menu bar")
@@ -1848,7 +1866,8 @@ def isolated(mode, exe):
                     else:
                         raise ValueError(mode)
                 except Exception:
-                    for log in ("desktop.log", "picker.log", "request-work/desktop.log", "request-work/latest.txt"):
+                    for log in ("desktop.log", "engine.log", "picker.log",
+                                "request-work/desktop.log", "request-work/latest.txt"):
                         file = scratch / log
                         if file.exists():
                             print(file.read_text(), file=sys.stderr)
