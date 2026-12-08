@@ -94,8 +94,9 @@ fn scenario(name: &str, fault_at: Step, restore: bool) {
         result.is_err(),
         matches!(fault_at, Step::BeforePublish | Step::Published)
     );
-    // Every mutating entry point uses the same lock. The first call also
-    // exercises restart replay when an intent survived the injection.
+    if fault_at == Step::Published {
+        crate::recover_folder_edits(&state).unwrap();
+    }
     registry_usable(&state, &linked);
     let rows = list_recently_deleted(&state).unwrap().entries;
     if fault_at == Step::BeforePublish {
@@ -239,6 +240,7 @@ fn crash_during_release_reports_partly_removed_after_restart() {
     assert_eq!(status.code(), Some(42));
     assert!(state.join(INTENT).exists());
     assert!(!folder.root.exists());
+    crate::recover_folder_edits(&state).unwrap();
     registry_usable(&state, &linked);
 
     let records = list_recently_deleted(&state).unwrap().entries;
@@ -293,18 +295,26 @@ fn published_deletion_and_its_history_recover_after_repeated_failures() {
     assert!(result.is_err());
     assert!(!folder.root.exists());
 
-    // Replay fails on multiple registry writes, including one after the
-    // active intent has been set aside. Keep the occupied path untouched.
-    for _ in 0..3 {
-        crate::recover_folder_edits(&state).unwrap();
-        let listing = list_recently_deleted(&state).unwrap();
-        assert_eq!(listing.entries.len(), 1);
-        let row = &listing.entries[0];
-        assert_eq!(row["restorable"], "blocked");
-        assert!(row["note"].as_str().unwrap().contains("needs recovery"));
-    }
     let listing = list_recently_deleted(&state).unwrap();
-    let id = listing.entries[0]["id"].as_str().unwrap();
+    assert_eq!(listing.entries.len(), 1);
+    let row = &listing.entries[0];
+    let id = row["id"].as_str().unwrap();
+    assert_eq!(row["restorable"], "blocked");
+    assert_eq!(row["managedTransferRetry"], true);
+    assert!(row["note"].as_str().unwrap().contains("needs recovery"));
+    crate::recover_folder_edits(&state).unwrap();
+    assert!(retry_managed_folder_transfer(&state, id, &folder.id).is_err());
+
+    let manifest = state
+        .join("recently-deleted/entries")
+        .join(id)
+        .join("manifest.json");
+    let held_manifest = disk::read(&manifest).unwrap();
+    disk::remove_file(&manifest).unwrap();
+    let listing = list_recently_deleted(&state).unwrap();
+    assert_eq!(listing.entries[0]["id"], id);
+    assert_eq!(listing.entries[0]["managedTransferRetry"], true);
+    disk::write(&manifest, held_manifest).unwrap();
     let occupied = state
         .join("recently-deleted/entries")
         .join(id)
@@ -316,7 +326,13 @@ fn published_deletion_and_its_history_recover_after_repeated_failures() {
     );
     disk::rename(&occupied, state.join("preserved-occupant")).unwrap();
 
-    crate::recover_folder_edits(&state).unwrap();
+    registry_usable(&state, &state.with_file_name("unrelated-linked"));
+    assert!(history.join("fixture").is_file());
+    assert_eq!(
+        list_recently_deleted(&state).unwrap().entries[0]["managedTransferRetry"],
+        true
+    );
+    retry_managed_folder_transfer(&state, id, &folder.id).unwrap();
     let listing = list_recently_deleted(&state).unwrap();
     assert_eq!(listing.entries[0]["restorable"], "in-place");
     assert!(listing.entries[0]["held"].is_null());
@@ -335,6 +351,59 @@ fn published_deletion_and_its_history_recover_after_repeated_failures() {
         disk::read(state.join("preserved-occupant/occupant")).unwrap(),
         b"keep this"
     );
+}
+
+#[test]
+fn published_restore_can_retry_when_the_archived_copy_is_already_gone() {
+    let Some((state, _)) =
+        child("published_restore_can_retry_when_the_archived_copy_is_already_gone")
+    else {
+        return;
+    };
+    disk::create_dir(&state).unwrap();
+    let folder = create_managed_folder(&state, "Studio").unwrap();
+    disk::write(folder.root.join("document"), b"original bytes").unwrap();
+    let history = state
+        .join("state/connected-folders")
+        .join(state_key(&folder.root));
+    disk::create_dir_all(&history).unwrap();
+    disk::write(history.join("fixture"), b"history state").unwrap();
+    let deletion = delete_managed_folder(&state, &folder, "fixture").unwrap();
+    let id = deletion["recentlyDeleted"]["entryId"].as_str().unwrap();
+    let blocked_history = history.clone();
+    FAULT.with_borrow_mut(|hook| {
+        *hook = Some(Box::new(move |step| {
+            if step == Step::Published {
+                disk::create_dir(&blocked_history)?;
+            }
+            Ok(())
+        }));
+    });
+    let result = restore_managed_folder(&state, id);
+    FAULT.with_borrow_mut(|hook| *hook = None);
+    assert!(result.is_err());
+    assert_eq!(
+        disk::read(folder.root.join("document")).unwrap(),
+        b"original bytes"
+    );
+    let listing = list_recently_deleted(&state).unwrap();
+    assert_eq!(listing.entries.len(), 1);
+    assert!(listing.damaged.is_empty());
+    assert_eq!(listing.entries[0]["managedTransferRetry"], true);
+    assert!(
+        listing.entries[0]["note"]
+            .as_str()
+            .unwrap()
+            .contains("restore needs recovery")
+    );
+    disk::remove_dir(&history).unwrap();
+    retry_managed_folder_transfer(&state, id, &folder.id).unwrap();
+    assert!(list_recently_deleted(&state).unwrap().entries.is_empty());
+    assert_eq!(
+        disk::read(history.join("fixture")).unwrap(),
+        b"history state"
+    );
+    assert!(Registry::load(&state).unwrap().select(&folder.id).is_ok());
 }
 
 #[test]
@@ -535,6 +604,8 @@ fn abandoned_stage(name: &str, restore: bool) {
     assert!(!state.join(INTENT).exists());
     assert!(stage_exists(&workspace));
     registry_usable(&state, &linked);
+    assert!(stage_exists(&workspace));
+    crate::recover_folder_edits(&state).unwrap();
     assert!(!stage_exists(&workspace));
     assert!(
         disk::read_dir(state.join("native-managed-staging"))

@@ -297,7 +297,7 @@ Renaming or moving a file within its Connected Folder works while a Worker turn 
 
 **Delete Connected Folder…** moves a managed folder and its machine-local History into Recently Deleted. Across filesystems, AmpleFile stages and verifies the whole folder before publishing it. If the original changes before publication, the transfer is refused. If the original changes after publication or release is interrupted, AmpleFile keeps and reports the remaining original material. Settings → Recently Deleted restores the folder and its History under its portable identity. Disconnecting or deleting a Connected Folder clears its machine-local appearance. [Managed folder recovery checks](../benchmarks/native/product-parity/folder-actions/README.md)
 
-A managed transfer that cannot settle keeps its recovery entry on hold. Engine startup retries the recorded transfer, including after multiple failed attempts. Recently Deleted shows the hold and the retry instructions when the saved payload is available.
+A managed transfer that cannot settle stays on hold. Engine startup makes one attempt at each saved transfer. In **Settings → Recently Deleted**, choose **Try Again** after the required volumes are available. The entry stays protected from permanent deletion while the transfer is unresolved.
 
 Cross-filesystem Cut operations intentionally record their transfer state in the preview. After an interruption, the Engine uses those records to reconcile the transfer and holds an interrupted transfer when the saved identities cannot be verified.
 

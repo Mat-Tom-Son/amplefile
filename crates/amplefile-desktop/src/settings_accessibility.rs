@@ -72,6 +72,7 @@ enum Control {
     Retention,
     SaveRetention,
     RestoreItem(String),
+    RetryManagedTransfer(String),
     DeleteItem(String),
     InstallCommand(Option<String>),
     RemoveCommand(Option<String>),
@@ -249,6 +250,7 @@ impl Control {
             Self::AutomationDelete(id, name) => s.confirm_delete_automation(id, name, w, cx),
             Self::SaveRetention => s.save_retention(cx),
             Self::RestoreItem(id) => s.act(ManagementAct::RestoreRecentlyDeleted { id }, cx),
+            Self::RetryManagedTransfer(id) => s.act(ManagementAct::RetryManagedTransfer { id }, cx),
             Self::DeleteItem(id) => s.review_delete(id, w, cx),
             Self::InstallCommand(target) => s.act(
                 ManagementAct::InstallCommandLine {
@@ -1116,7 +1118,14 @@ impl SettingsTree {
                                     Control::CopyNotice(id.into()),
                                     None,
                                 );
-                                if item["restorable"] == "in-place" {
+                                if item["managedTransferRetry"] == true {
+                                    add(
+                                        format!("Try Again · {name}"),
+                                        Role::Button,
+                                        Control::RetryManagedTransfer(id.into()),
+                                        None,
+                                    );
+                                } else if item["restorable"] == "in-place" {
                                     add(
                                         format!("Restore {name}"),
                                         Role::Button,

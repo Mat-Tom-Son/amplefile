@@ -26,7 +26,8 @@ use std::{
 };
 const INTENT: &str = "native-managed-transfer.json";
 const RECOVERY_PREFIX: &str = "native-managed-recovery-";
-const RECOVERY_HOLD: &str = "managed-transfer-pending";
+pub(crate) const RECOVERY_HOLD: &str = "managed-transfer-pending";
+pub(crate) const ACTIVE_HOLD: &str = "managed-transfer-active";
 
 fn transfer_lock(lease: &OwnedFd) -> io::Result<OwnedFd> {
     let lock = fs::openat(
@@ -535,6 +536,23 @@ fn finish(
         atomic_json(&entry, "manifest.json", manifest, false)?;
         fs::fsync(entries)?;
     }
+    let restored = change
+        .cross
+        .as_ref()
+        .map_or(&change.root, |copy| &copy.root);
+    if change.restore
+        && existing
+        && at_pin(&parent, leaf(&f.root)?, restored)?
+        && matches!(
+            fs::statat(&entry, "manifest.json", AtFlags::SYMLINK_NOFOLLOW),
+            Err(rustix::io::Errno::NOENT)
+        )
+    {
+        remove_if_present(&entry, "payload", AtFlags::REMOVEDIR)?;
+        remove_if_present(entries, &change.entry, AtFlags::REMOVEDIR)?;
+        fs::fsync(entries)?;
+        return finish_intent(lease);
+    }
     let payload = ensure_dir_at(&entry, "payload")?;
     let archive = states(lease)?;
     let key = state_key(&f.root);
@@ -559,13 +577,12 @@ fn finish(
             base.clone(),
         )
     };
-    if !change.restore {
-        let manifest = json_at::<Value>(&entry, "manifest.json", 1024 * 1024)?;
-        data_limits(&manifest, &change.entry)?;
-        if manifest["connectedFolderId"] != f.id || manifest["payload"]["name"] != change.leaf {
-            return Err(invalid("The managed folder recovery entry changed."));
-        }
-    }
+    hold_manifest(
+        &entry,
+        change,
+        ACTIVE_HOLD,
+        "A Connected Folder transfer is in progress.",
+    )?;
     let incoming = if change.cross.as_ref().is_some_and(|copy| copy.incoming) {
         Some(staging::incoming(lease)?)
     } else {
@@ -582,11 +599,6 @@ fn finish(
         change,
         &source_parent,
         |verify| {
-            hold_manifest(
-                &entry,
-                change,
-                "AmpleFile is verifying a Connected Folder transfer.",
-            )?;
             locks.without_application_locks(|| {
                 let verified = verify()?;
                 step(Step::VerifiedRelease)?;
@@ -618,6 +630,10 @@ fn finish(
                         remove_if_present(&entry, "payload", AtFlags::REMOVEDIR)?;
                         remove_if_present(entries, &change.entry, AtFlags::REMOVEDIR)?;
                         fs::fsync(entries)?;
+                    } else {
+                        let mut manifest = json_at::<Value>(&entry, "manifest.json", 1024 * 1024)?;
+                        clear_transfer_hold(&mut manifest);
+                        atomic_json(&entry, "manifest.json", &manifest, true)?;
                     }
                     Ok(())
                 };
@@ -655,8 +671,8 @@ fn finish(
             atomic_json(&entry, "manifest.json", &manifest, true)?;
         } else {
             for (name, flags) in [
-                ("manifest.json", AtFlags::empty()),
                 ("payload", AtFlags::REMOVEDIR),
+                ("manifest.json", AtFlags::empty()),
             ] {
                 remove_if_present(&entry, name, flags)?;
             }
@@ -681,12 +697,7 @@ fn finish(
             );
         }
         m["complete"] = json!(true);
-        if m["held"]["reason"] == RECOVERY_HOLD
-            && let Some(fields) = m.as_object_mut()
-        {
-            fields.remove("held");
-            fields.remove("note");
-        }
+        clear_transfer_hold(&mut m);
         if let Some(retained) = &change.retained {
             m["note"] = json!(&retained.note);
             m["partlyRemoved"] = json!(retained.partly_removed);
@@ -735,18 +746,60 @@ fn deferred(lease: &OwnedFd) -> io::Result<Vec<(String, Change)>> {
     Ok(changes)
 }
 
-fn hold_manifest(entry: &OwnedFd, change: &Change, note: &str) -> io::Result<()> {
+fn clear_transfer_hold(manifest: &mut Value) {
+    if matches!(
+        manifest["held"]["reason"].as_str(),
+        Some(RECOVERY_HOLD | ACTIVE_HOLD)
+    ) && let Some(fields) = manifest.as_object_mut()
+    {
+        fields.remove("held");
+        fields.remove("note");
+    }
+}
+
+fn hold_manifest(entry: &OwnedFd, change: &Change, reason: &str, note: &str) -> io::Result<()> {
     let mut manifest: Value = json_at(entry, "manifest.json", 1024 * 1024)?;
     data_limits(&manifest, &change.entry)?;
     if manifest["connectedFolderId"] != change.folder.id
         || manifest["payload"]["name"] != change.leaf
-        || (!manifest["held"].is_null() && manifest["held"]["reason"] != RECOVERY_HOLD)
     {
         return Err(invalid("The managed folder recovery entry changed."));
     }
-    manifest["held"] = json!({"reason": RECOVERY_HOLD});
+    match manifest["held"]["reason"].as_str() {
+        Some("original-retained") if change.restore && change.retained.is_some() => return Ok(()),
+        Some(RECOVERY_HOLD | ACTIVE_HOLD) => {}
+        _ if manifest["held"].is_null() => {}
+        _ => return Err(invalid("The managed folder recovery hold changed.")),
+    }
+    manifest["held"] = json!({"reason": reason});
     manifest["note"] = json!(note);
     atomic_json(entry, "manifest.json", &manifest, true)
+}
+
+fn run_new_transfer(
+    state: &Path,
+    lease: &OwnedFd,
+    store: OwnedFd,
+    entries: &OwnedFd,
+    change: Change,
+    prepared: Option<(Stage, CrossCopy)>,
+) -> io::Result<Change> {
+    let mut change = record(lease, change, prepared)?;
+    let result = finish(
+        state,
+        &TransferLocks {
+            registry: lease,
+            store: &store,
+        },
+        entries,
+        &mut change,
+    );
+    drop(store);
+    if let Err(error) = result {
+        defer(state, lease, &next_deferred_name(), &error)?;
+        return Err(error);
+    }
+    Ok(change)
 }
 
 fn hold_entry(lease: &OwnedFd, change: &Change, error: &io::Error) -> io::Result<()> {
@@ -761,10 +814,10 @@ fn hold_entry(lease: &OwnedFd, change: &Change, error: &io::Error) -> io::Result
         "deletion"
     };
     let note = format!(
-        "Connected Folder {action} needs recovery. Make sure the volumes containing {} and Recently Deleted are available, then reopen AmpleFile to retry. {error}",
+        "Connected Folder {action} needs recovery. Make sure the volumes containing {} and Recently Deleted are available, then choose Try Again. {error}",
         change.folder.root.display()
     );
-    hold_manifest(&entry, change, &note)
+    hold_manifest(&entry, change, RECOVERY_HOLD, &note)
 }
 
 fn defer(state: &Path, lease: &OwnedFd, name: &str, error: &io::Error) -> io::Result<()> {
@@ -805,24 +858,103 @@ fn replay(state: &Path, lease: &OwnedFd, on_failure: &str) -> io::Result<()> {
         }
         Ok::<_, io::Error>(())
     };
-    if let Err(error) = attempt() {
-        defer(state, lease, on_failure, &error)?;
+    let result = attempt();
+    if let Err(error) = &result {
+        defer(state, lease, on_failure, error)?;
+    }
+    result
+}
+
+fn next_deferred_name() -> String {
+    format!("{RECOVERY_PREFIX}{}.json", uuid::Uuid::new_v4())
+}
+
+fn resume_deferred(state: &Path, lease: &OwnedFd, name: &str) -> io::Result<()> {
+    fs::renameat_with(lease, name, lease, INTENT, RenameFlags::NOREPLACE)?;
+    fs::fsync(lease)?;
+    replay(state, lease, name)
+}
+
+fn retry_transfers(state: &Path, lease: &OwnedFd) -> io::Result<()> {
+    // Startup attempts each saved transfer once, including records set aside
+    // by earlier previews. A blocked entry does not hold up unrelated edits.
+    let pending = deferred(lease)?;
+    if let Err(error) = replay(state, lease, &next_deferred_name())
+        && active_intent(lease)?
+    {
+        return Err(error);
+    }
+    for (name, _) in pending {
+        if let Err(error) = resume_deferred(state, lease, &name)
+            && active_intent(lease)?
+        {
+            return Err(error);
+        }
     }
     Ok(())
 }
 
-fn retry_transfers(state: &Path, lease: &OwnedFd) -> io::Result<()> {
-    // Each saved transfer gets one attempt per registry lease, including
-    // records set aside by earlier previews. Preserve their queue on error.
-    let pending = deferred(lease)?;
-    let active = format!("{RECOVERY_PREFIX}{}.json", uuid::Uuid::new_v4());
-    replay(state, lease, &active)?;
-    for (name, _) in pending {
-        fs::renameat_with(lease, name.as_str(), lease, INTENT, RenameFlags::NOREPLACE)?;
-        fs::fsync(lease)?;
-        replay(state, lease, &name)?;
+fn active_intent(lease: &OwnedFd) -> io::Result<bool> {
+    Ok(
+        optional(fs::statat(lease, INTENT, AtFlags::SYMLINK_NOFOLLOW).map_err(io::Error::from))?
+            .is_some(),
+    )
+}
+
+pub fn retry_managed_folder_transfer(
+    state: &Path,
+    id: &str,
+    expected_folder: &str,
+) -> io::Result<()> {
+    validate_entry_id(id)?;
+    let lease = locked(state)?;
+    let _transfer = transfer_lock(&lease)?;
+    if let Some(change) = optional(json_at::<Change>(&lease, INTENT, 128 * 1024))? {
+        if change.entry == id && change.folder.id == expected_folder {
+            return replay(state, &lease, &next_deferred_name());
+        }
+        return Err(invalid(
+            "Another Connected Folder transfer is pending recovery.",
+        ));
     }
-    Ok(())
+    let name = deferred(&lease)?
+        .into_iter()
+        .find(|(_, change)| change.entry == id && change.folder.id == expected_folder)
+        .map(|(name, _)| name)
+        .ok_or_else(|| invalid("This Connected Folder transfer no longer needs recovery."))?;
+    resume_deferred(state, &lease, &name)
+}
+
+// A missing recovery manifest can itself be why the transfer is held.
+// The durable transfer record still supplies the identity for Try Again.
+pub(crate) fn pending_entries(lease: &OwnedFd) -> io::Result<Vec<Value>> {
+    let mut changes = deferred(lease)?;
+    if let Ok(change) = json_at::<Change>(lease, INTENT, 128 * 1024) {
+        changes.push((String::new(), change));
+    }
+    Ok(changes
+        .into_iter()
+        .filter(|(_, change)| validate_entry_id(&change.entry).is_ok() && valid_id(&change.folder.id))
+        .map(|(name, change)| {
+            let active = name.is_empty();
+            json!({
+                "id":change.entry,
+                "name":change.folder.name,
+                "kind":"connected-folder",
+                "reason":"connected-folders.delete",
+                "connectedFolderId":change.folder.id,
+                "originalPath":change.folder.root,
+                "held":{"reason":if active { ACTIVE_HOLD } else { RECOVERY_HOLD }},
+                "managedTransferRetry":!active,
+                "restorable":"blocked",
+                "note":if active {
+                    "A Connected Folder transfer is in progress."
+                } else {
+                    "The transfer is incomplete. Make sure both volumes are available, then choose Try Again."
+                },
+            })
+        })
+        .collect())
 }
 
 pub(crate) fn recover(state: &Path, lease: &OwnedFd) {
@@ -960,16 +1092,7 @@ pub fn delete_managed_folder(
         manifest: Some(m),
         released_claim: None,
     };
-    let mut change = record(&lease, change, prepared)?;
-    finish(
-        state,
-        &TransferLocks {
-            registry: &lease,
-            store: &store,
-        },
-        &entries,
-        &mut change,
-    )?;
+    let change = run_new_transfer(state, &lease, store, &entries, change, prepared)?;
     Ok(delete_result(&change, &restore_by))
 }
 
@@ -1085,17 +1208,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
     };
     let expected_entry = pin(&dir)?;
     let restored = if same_mount(&parent, &archive)? {
-        let mut change = record(&lease, initial, None)?;
-        finish(
-            state,
-            &TransferLocks {
-                registry: &lease,
-                store: &store_lock,
-            },
-            &entries,
-            &mut change,
-        )?;
-        change
+        run_new_transfer(state, &lease, store_lock, &entries, initial, None)?
     } else {
         let prepared = staging::Prepare::new(&lease, staging::Area::Managed(base.clone()), parent)?;
         drop(entries);
@@ -1112,17 +1225,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         {
             return Err(invalid("The saved managed folder changed during restore."));
         }
-        let mut change = record(&lease, initial, Some(copy))?;
-        finish(
-            state,
-            &TransferLocks {
-                registry: &lease,
-                store: &store,
-            },
-            &entries,
-            &mut change,
-        )?;
-        change
+        run_new_transfer(state, &lease, store, &entries, initial, Some(copy))?
     };
     Ok(
         json!({"kind":"connected-folder","entryId":id,"connectedFolder":{"id":f.id,"name":f.name,"connectedFolderRoot":path},"connectedFolderRoot":path,"renamed":path!=original,"partlyRemoved":restored.retained.as_ref().is_some_and(|r| r.partly_removed),"retainedOriginal":restored.retained.as_ref().map(|r| &r.path),"note":restored.retained.as_ref().map(|r| &r.note)}),

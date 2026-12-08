@@ -88,7 +88,7 @@ pub use checkpoint::{
 };
 
 mod managed_recovery;
-pub use managed_recovery::{delete_managed_folder, restore_managed_folder};
+pub use managed_recovery::{delete_managed_folder, restore_managed_folder, retry_managed_folder_transfer};
 
 mod appearance;
 pub mod folder_icons;

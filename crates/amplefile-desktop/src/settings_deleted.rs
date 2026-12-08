@@ -95,7 +95,15 @@ fn details(e: &Value) -> Vec<String> {
         lines.push(n.to_owned())
     }
     if !e["held"].is_null() {
-        lines.push("Held: AmpleFile could not read all of it. Cannot be deleted here.".into())
+        let explanation = match e["held"]["reason"].as_str() {
+            Some("managed-transfer-pending" | "managed-transfer-active") => {
+                "AmpleFile is keeping this item until the transfer is resolved."
+            }
+            Some("original-retained") => "AmpleFile is keeping the remaining original material.",
+            Some("unreadable") => "AmpleFile could not verify the entire item for deletion.",
+            _ => "This item is held in Recently Deleted.",
+        };
+        lines.push(explanation.into());
     }
     lines
 }
@@ -155,7 +163,18 @@ impl Settings {
             };
             let name = e["name"].as_str().unwrap_or(&id).to_owned();
             let mut actions = row().child(div().flex_1().truncate().child(name));
-            if e["restorable"] == "in-place" {
+            if e["managedTransferRetry"] == true {
+                let key = id.clone();
+                actions = actions.child(
+                    Button::new(("retry-transfer", i))
+                        .compact()
+                        .label("Try Again")
+                        .disabled(self.busy)
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            s.act(ManagementAct::RetryManagedTransfer { id: key.clone() }, cx);
+                        })),
+                );
+            } else if e["restorable"] == "in-place" {
                 let key = id.clone();
                 actions = actions.child(
                     Button::new(("restore", i))
