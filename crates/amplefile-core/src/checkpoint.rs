@@ -928,7 +928,20 @@ pub fn start_turn_checkpoint_with_coverage(
     state: &Path,
     folder: &ConnectedFolder,
 ) -> io::Result<TurnCheckpointCoverage> {
-    let saved = full_checkpoint(state, folder, "pre_turn", Some("Before turn"))?;
+    capture_turn_checkpoint(state, folder, false)
+}
+
+pub fn capture_turn_checkpoint(
+    state: &Path,
+    folder: &ConnectedFolder,
+    after: bool,
+) -> io::Result<TurnCheckpointCoverage> {
+    let (reason, label) = if after {
+        ("post_turn", "After turn")
+    } else {
+        ("pre_turn", "Before turn")
+    };
+    let saved = full_checkpoint(state, folder, reason, Some(label))?;
     Ok(TurnCheckpointCoverage {
         checkpoint_id: saved.checkpoint.checkpoint_id,
         file_count: saved.checkpoint.file_count,
@@ -942,10 +955,17 @@ pub fn finish_turn_checkpoint(
     folder: &ConnectedFolder,
     before: &str,
 ) -> io::Result<TurnFileChanges> {
-    let after = full_checkpoint(state, folder, "post_turn", Some("After turn"))?
-        .checkpoint
-        .checkpoint_id;
-    let mut files = checkpoint_file_delta(state, folder, before, &after, true)?;
+    let after = capture_turn_checkpoint(state, folder, true)?;
+    turn_checkpoint_changes(state, folder, before, &after.checkpoint_id)
+}
+
+pub fn turn_checkpoint_changes(
+    state: &Path,
+    folder: &ConnectedFolder,
+    before: &str,
+    after: &str,
+) -> io::Result<TurnFileChanges> {
+    let mut files = checkpoint_file_delta(state, folder, before, after, true)?;
     files.retain(|f| {
         f.path.encode_utf16().count() <= 2048
             && !f.path.contains('\\')
@@ -959,7 +979,7 @@ pub fn finish_turn_checkpoint(
     files.truncate(64);
     Ok(TurnFileChanges {
         before_checkpoint_id: before.into(),
-        after_checkpoint_id: after,
+        after_checkpoint_id: after.into(),
         files,
         truncated,
     })

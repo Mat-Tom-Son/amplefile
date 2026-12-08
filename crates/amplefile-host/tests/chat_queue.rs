@@ -637,3 +637,62 @@ fn changing_ignore_rules_is_receipted_and_updates_real_search() -> io::Result<()
     );
     Ok(())
 }
+
+#[test]
+fn worker_reports_checkpoint_coverage_before_and_after_its_reply() -> io::Result<()> {
+    let profile = Profile::new()?;
+    let session = profile.launch()?;
+    let host = &session.host;
+    let folder = profile.register(host)?;
+    let oversized = profile.folder.join("oversized.txt");
+    fs::File::create(&oversized)?.set_len(100 * 1024 * 1024 + 1)?;
+
+    let first = profile.start(host, &folder)?;
+    until("live History omission", || {
+        let record = host.get(first.request.id).ok()?;
+        (record.status == TurnStatus::Running
+            && record.history_notices == ["History skipped 1 oversized file."])
+        .then_some(())
+    })?;
+    fs::File::create(profile.folder.join("another-large.txt"))?.set_len(100 * 1024 * 1024 + 1)?;
+    fs::write(profile.peer.join("settle"), [])?;
+    let finished = until("first Worker settlement", || {
+        let record = host.get(first.request.id).ok()?;
+        record.status.is_terminal().then_some(record)
+    })?;
+    assert_eq!(finished.status, TurnStatus::Succeeded);
+    assert_eq!(
+        finished.history_notices,
+        [
+            "History skipped 1 oversized file.",
+            "History skipped 2 oversized files."
+        ]
+    );
+
+    let history = fs::read_dir(profile.state.join("state/connected-folders"))?
+        .next()
+        .expect("Connected Folder state")?
+        .path()
+        .join("history");
+    fs::rename(&history, history.with_file_name("saved-history"))?;
+    fs::write(&history, b"non-directory in the checkpoint store")?;
+    let second = profile.start(host, &folder)?;
+    until("live History warning", || {
+        let record = host.get(second.request.id).ok()?;
+        (record.status == TurnStatus::Running
+            && record
+                .history_notices
+                .iter()
+                .any(|s| s.starts_with("History checkpoint warning: ")))
+        .then_some(())
+    })?;
+    fs::write(profile.peer.join("settle"), [])?;
+    let finished = until("second Worker settlement", || {
+        let record = host.get(second.request.id).ok()?;
+        record.status.is_terminal().then_some(record)
+    })?;
+    assert_eq!(finished.status, TurnStatus::Succeeded);
+    assert!(finished.file_changes.is_none());
+    assert!(finished.history_notices[0].contains("Not a directory"));
+    Ok(())
+}

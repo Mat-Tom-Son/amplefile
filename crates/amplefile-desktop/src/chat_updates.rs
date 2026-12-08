@@ -244,6 +244,7 @@ impl FileManager {
                 if old.status == turn.status
                     && old.reply == turn.reply
                     && old.error == turn.error
+                    && old.history_notices == turn.history_notices
                     && old.native_children == turn.native_children
                     && old.native_question == turn.native_question
                     && old.interaction == turn.interaction

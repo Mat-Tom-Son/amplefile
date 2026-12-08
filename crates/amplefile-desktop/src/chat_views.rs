@@ -372,6 +372,16 @@ impl FileManager {
                     ))
                     .into_any_element();
             }
+            Line::HistoryNotice(i, j) => {
+                let message = &self.chat.turns[i].history_notices[j];
+                return wrap
+                    .child(
+                        Description::new(("history-notice", j), Role::Status, message.clone())
+                            .properties(|node| node.set_live(Live::Polite))
+                            .wrap(caption(message.clone())),
+                    )
+                    .into_any_element();
+            }
             Line::Working(_) => {
                 return wrap
                     .child(semantics::text(

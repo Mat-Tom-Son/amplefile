@@ -745,6 +745,7 @@ impl FileManager {
                                 && (current.reply != turn.reply
                                     || current.status != turn.status
                                     || current.error != turn.error
+                                    || current.history_notices != turn.history_notices
                                     || current.can_steer != turn.can_steer
                                     || current.advertised_compaction != turn.advertised_compaction
                                     || current
