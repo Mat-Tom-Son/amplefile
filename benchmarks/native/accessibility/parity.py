@@ -35,6 +35,9 @@ class InitialTreeUnavailable(RuntimeError):
 
 @contextmanager
 def process(*args, **options):
+    global observed_frame
+    if Path(args[0]).name == "amplefile-desktop":
+        observed_frame = False
     child = subprocess.Popen(args, start_new_session=True, **options)
     try:
         yield child
@@ -232,7 +235,7 @@ def pointer(node, kind, *modifiers):
 
 
 def focused(node):
-    return node.getState().contains(at.STATE_FOCUSED)
+    return has_state(node, at.STATE_FOCUSED)
 
 
 def selected(node):
@@ -1155,9 +1158,11 @@ def file_window(exe, folder, scratch):
             ], toolbar_order
 
             action = named("Action", "button")
-            assert action.description == "Opens a menu"
+            assert has_state(action, at.STATE_HAS_POPUP)
+            assert has_state(action, at.STATE_COLLAPSED)
             activate(action)
             menu = named("Action", "menu")
+            eventually("Action is expanded", lambda: has_state(action, at.STATE_EXPANDED))
             assert [n.name for n in walk(menu) if n.getRoleName() == "menu item"] == [
                 "Customize Connected Folder", "Organize", "Disconnect…",
             ]
@@ -1171,6 +1176,7 @@ def file_window(exe, folder, scratch):
             eventually("Down wraps to the first Action command", lambda: focused(first))
             key("Escape")
             eventually("Action trigger regained focus", lambda: focused(action))
+            assert has_state(action, at.STATE_COLLAPSED)
             print("Toolbar presence and command order, and the Show Hidden Files check state passed")
             pointer(named(f"{folder.name} contents", "list box"), "b3c")
             menu = named("Context Menu", "menu")
@@ -1491,24 +1497,35 @@ def dialogs(exe, folder, scratch):
             path_field = named("Folder or file path", "combo box", path_dialog)
             assert path_field.queryComponent().grabFocus()
             eventually("path field is focused", lambda: focused(path_field))
-            assert path_field.queryEditableText().setTextContents(str(folder / "Conflict"))
+            assert has_state(path_field, at.STATE_SUPPORTS_AUTOCOMPLETION)
+            assert path_field.queryEditableText().setTextContents(str(folder / "Conflict s"))
             completions = named("Completions", "list box", path_dialog)
-            named("Conflict source", "list item", completions)
+            option = named("Conflict source", "list item", completions)
+            assert has_state(path_field, at.STATE_EXPANDED)
+            assert controls(path_field, completions)
             eventually("Go to Folder hides the Settings control", lambda:
                        all(node.name != "Settings" for node in tree(window)))
 
-            def active_completion():
-                options = [n for n in tree(completions) if n.getRoleName() == "list item"]
-                for option in options:
-                    option.clearCache()
-                    if selected(option):
-                        return True
-                if focused(path_field):
-                    key("Down")
-                return False
+            events = []
+            def active_descendant(event):
+                events.append((event.source, event.any_data))
 
-            eventually("a path suggestion is active", active_completion)
-            activate(named("Conflict source", "list item", completions))
+            at.Registry.registerEventListener(active_descendant, "object:active-descendant-changed")
+            try:
+                def suggestion_announced():
+                    while GLib.MainContext.default().iteration(False):
+                        pass
+                    if not has_state(option, at.STATE_SELECTED):
+                        if focused(path_field):
+                            key("Down")
+                        raise RuntimeError(f"Suggestion is not selected: {events!r}")
+                    if (path_field, option) not in events:
+                        raise RuntimeError(f"Active-descendant events: {events!r}")
+                    return True
+                eventually("combobox announces its active suggestion", suggestion_announced)
+            finally:
+                at.Registry.deregisterEventListener(active_descendant, "object:active-descendant-changed")
+            activate(option)
             named("Conflict source — AmpleFile", "frame")
             sidebar = named("Sidebar", "landmark")
             activate(named(folder.name, "button", sidebar))
@@ -1747,6 +1764,76 @@ def dialogs(exe, folder, scratch):
 
 
 
+def tour_failures(exe, folder, scratch):
+    state = scratch / "state"
+    (state / "native-window/tour-done.json").unlink()
+    (state / "connected-folder-registry.json").unlink()
+    documents = folder.parent / "Documents"
+    documents.mkdir(exist_ok=True)
+    target = documents / "AmpleFile"
+    target.write_text("A file with the name the tour needs")
+    programs = scratch / "bin"
+    programs.mkdir()
+    fixture = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
+    (programs / "pi").symlink_to(fixture)
+    engine = state / "engine"
+    engine.mkdir(exist_ok=True)
+    (engine / "harness-choices.json").write_text(json.dumps({
+        "version": 1, "default": {"id": "pi", "model": "fixture/chat-fixture"},
+        "scopes": {}, "chats": {}, "reasoning": {},
+    }))
+    os.environ.update(PATH=f"{programs}:/usr/bin:/bin", AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
+                      PI_CODING_AGENT_DIR=str(scratch / "pi"), AMPLEFILE_TOUR_SUGGESTIONS="1")
+    with process(exe, str(folder.parent), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1280, 800))
+            activate(named("Start Tour", "button"))
+            activate(named("Next", "button"))
+            activate(named("Make the Folder", "button"))
+            named("AmpleFile couldn’t make the folder in Documents.", "notification")
+            target.unlink()
+            activate(named("Choose Another Folder…", "button"))
+            # This walk owns the portal name and leaves FileChooser unimplemented.
+            activate(named("Choose a Folder…", "button"))
+            named("AmpleFile couldn’t open that folder.", "notification")
+            activate(named("Make the Folder", "button"))
+            named("Double-click AmpleFile to open it.", "label")
+            eventually("tour created the folder", target.is_dir)
+            target.rmdir()
+            named("AmpleFile couldn’t find the folder in Documents.", "notification")
+            activate(named("Skip", "button"))
+            activate(named("Settings", "button"))
+            activate(named("About", "page tab"))
+            activate(named("Take the Tour", "button"))
+            activate(named("Start Tour", "button"))
+            activate(named("Next", "button"))
+            activate(named("Choose Another Folder…", "button"))
+            activate(named("Documents", "button"))
+            connect = named("Connect This Folder", "button")
+            (documents / ".amplefile").write_text("A file in the way of the Connected Folder record")
+            activate(connect)
+            named("AmpleFile couldn’t connect this folder.", "notification")
+            print("First tour uses the released wording for creation, picker, missing-folder, and connection failures")
+            (documents / ".amplefile").unlink()
+            activate(named("Connect This Folder", "button"))
+            named("Connected Folder", "dialog")
+            activate(named("Next", "button"))
+            named("Worker Model, Fixture Model", "button", named("AI Agent Apps", "dialog"))
+            activate(named("Next", "button"))
+            named("Message the Worker", "dialog")
+            calls = scratch / "home" / "peer" / "calls.jsonl"
+            # Hold a fresh Connected Folder on the tour's Message step past
+            # the debounce used when its Info panel is eligible.
+            time.sleep(1.5)
+            assert not calls.exists() or "Suggest up to four short requests" not in calls.read_text()
+            activate(named("Skip", "button"))
+            named("Outline the cedar delivery", "button")
+            assert "Suggest up to four short requests" in calls.read_text()
+            print("Newly connected folder requests its first new suggestions after the tour")
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+
+
 def settings_controls(exe, folder, scratch):
     system_services = scratch / "system" / "dbus-1" / "services"
     system_services.mkdir(parents=True)
@@ -1759,7 +1846,8 @@ def settings_controls(exe, folder, scratch):
     shutil.copy(fixture, programs / "pi")
     (programs / "pi").chmod(0o700)
     os.environ.update(PATH=f"{programs}:/usr/bin:/bin", AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
-                      PI_CODING_AGENT_DIR=str(scratch / "pi"))
+                      PI_CODING_AGENT_DIR=str(scratch / "pi"), AMPLEFILE_FIXTURE_REASONING="1",
+                      AMPLEFILE_CUSTOMIZE_JOURNEY="1")
     engine = scratch / "state" / "engine"
     engine.mkdir()
     (engine / "harness-choices.json").write_text(json.dumps({
@@ -1785,6 +1873,8 @@ def settings_controls(exe, folder, scratch):
     draft_key = (registry["connectedFolders"][0]["id"] + "\0conversation-planning").encode()
     draft = drafts / (hashlib.sha256(draft_key).hexdigest() + ".json")
     draft.write_text(json.dumps({"text": "", "items": ["Parity note.txt"]}))
+    presets = scratch / "state" / "native-window" / "appearance-presets.json"
+    presets.write_text("invalid JSON")
     proposals = scratch / "state" / "management"
     proposals.mkdir()
     proposal = proposals / "review.amplefile-automation.json"
@@ -1813,18 +1903,30 @@ def settings_controls(exe, folder, scratch):
             eventually("the empty attachment list is gone", lambda:
                        not any(n.name == "Attached files" for n in tree()))
             context = named("Context", "button")
+            assert has_state(context, at.STATE_COLLAPSED)
             activate(context)
-            details = named("Context Details", "panel")
+            details = named("Context Details", "dialog")
+            assert has_state(context, at.STATE_EXPANDED)
+            assert controls(context, details)
             named("Compact Chat", "button", details)
-            assert any(n.getRoleName() == "label" for n in walk(details))
+            named("Updates after the next reply", "label", details)
             activate(context)
             eventually("Context details closed", lambda: not any(n.name == "Context Details" for n in tree()))
+            assert has_state(context, at.STATE_COLLAPSED)
             choose = eventually("Worker Model trigger", lambda: next(
                 (n for n in tree() if n.getRoleName() == "button" and n.name.startswith("Model, ")), None))
             activate(choose)
             choices = named("Chat Models", "list box")
-            model = named("Fixture Model", "list item", choices)
+            group = named("Default", "panel", choices)
+            model = named("Fixture Model", "list item", group)
             eventually("Worker default model is selected", lambda: selected(model))
+            alternate = named("Second Fixture Model", "list item",
+                              named("Pi · fixture", "panel", choices))
+            assert not selected(alternate)
+            assert has_state(choose, at.STATE_EXPANDED)
+            assert controls(choose, choices)
+            assert has_state(named("Low", "radio button"), at.STATE_CHECKED)
+            assert not has_state(named("High", "radio button"), at.STATE_CHECKED)
             activate(named("Model Settings", "button"))
             tabs = named("Settings Pages", "page tab list")
             assert selected(named("AI Models", "page tab", tabs))
@@ -1834,13 +1936,35 @@ def settings_controls(exe, folder, scratch):
             named("Search Models", "entry")
             key("Escape")
             eventually("the model picker closed", lambda: not any(n.name == "Search Models" for n in tree()))
+            models = named("AI Models", "scroll pane")
+            registry_path.write_text("invalid JSON")
+            try:
+                activate(named("AI Models", "page tab", tabs))
+                alert = named("Couldn’t read AI Models. expected value at line 1 column 1",
+                              "notification", models)
+                named(folder.name, "combo box", models)
+            finally:
+                registry_path.write_text(saved_registry)
+            activate(named("Try Again", "button", alert))
+            eventually("AI Models clears the failed read",
+                       lambda: not any(n.getRoleName() == "notification" for n in tree(models)))
+
+            activate(named("Appearance", "page tab", tabs))
+            appearance = named("Appearance", "scroll pane")
+            preset_error = "Couldn’t read saved appearance presets. expected value at line 1 column 1"
+            alert = named(preset_error, "notification", appearance)
+            named("Color Mode", "button", appearance)
+            presets.unlink()
+            activate(named("Try Again", "button", alert))
+            eventually("Appearance clears its read error after Retry",
+                       lambda: not any(n.name == preset_error for n in tree(appearance)))
 
             activate(named("AI Providers", "page tab", tabs))
             providers = named("AI Providers", "scroll pane")
             named("Add Google API Key", "button", providers)
             image_model = scratch / "state/image-model.json"
             image_model.mkdir()
-            image_error = "Is a directory (os error 21)"
+            image_error = "Couldn’t read Image Providers. Is a directory (os error 21)"
             try:
                 activate(named("Check Again", "button", providers))
                 alert = named(image_error, "notification", providers)
@@ -1862,9 +1986,34 @@ def settings_controls(exe, folder, scratch):
             assert retention.queryEditableText().setTextContents("35")
             activate(named("Save Retention", "button"))
             named("Saved", "status bar")
+            deleted = named("Recently Deleted", "scroll pane")
+            retention_file = scratch / "state" / "recently-deleted" / "settings.json"
+            saved_retention = retention_file.read_bytes()
+            retention_file.write_text('{"retentionDays":0}')
+            try:
+                activate(named("Recently Deleted", "page tab", tabs))
+                alert = named("Couldn’t load Recently Deleted. Invalid Recently Deleted retention.",
+                              "notification", deleted)
+                assert value(named("Keep Deleted Items", "entry", deleted)) == "35"
+            finally:
+                retention_file.write_bytes(saved_retention)
+            activate(named("Try Again", "button", alert))
+            eventually("Recently Deleted clears the failed read",
+                       lambda: not any(n.getRoleName() == "notification" for n in tree(deleted)))
 
-            activate(named("File Manager", "page tab", tabs))
-            page = named("File Manager", "scroll pane")
+            mimeapps = scratch / "config" / "mimeapps.list"
+            mimeapps.mkdir()
+            try:
+                activate(named("File Manager", "page tab", tabs))
+                page = named("File Manager", "scroll pane")
+                alert = eventually("File Manager names its failed read", lambda: next(
+                    (n for n in tree(page) if n.getRoleName() == "notification" and
+                     n.name.startswith("AmpleFile couldn't read the file manager settings.")), None))
+                picker = named("Choose Files in Other Apps", "toggle button", page)
+                assert not has_state(picker, at.STATE_SENSITIVE)
+            finally:
+                mimeapps.rmdir()
+            activate(named("Try Again", "button", alert))
             named("Open Folders with This Preview", "toggle button", page)
             named("Choose Files in Other Apps", "toggle button", page)
             assert not any(n.name == "Preview File Reveal" for n in tree(page))
@@ -1892,7 +2041,7 @@ def settings_controls(exe, folder, scratch):
             index = named(folder.name, "panel", search)
             named("Paused", "status bar", index)
             registry_path.write_text("invalid JSON")
-            read_error = "expected value at line 1 column 1"
+            read_error = "Couldn’t read folder indexes. expected value at line 1 column 1"
             try:
                 error = named(read_error, "notification", search)
                 assert error.parent == search
@@ -1961,6 +2110,30 @@ def settings_controls(exe, folder, scratch):
             activate(named("Automations", "page tab", tabs))
             named("Automation Files", "heading")
             print("Scoped model destination, Settings confirmations, and Automation proposal actions passed")
+            activate(named("Close Settings", "button"))
+            composer = named("Message Worker", "entry")
+            peer = scratch / "home" / "peer"
+            peer.mkdir(exist_ok=True)
+            pause = peer / "pause-first-step"
+            pause.touch()
+            assert composer.queryEditableText().setTextContents("Review the live steps fixture")
+            activate(named("Send Message", "button"))
+            try:
+                named("Working…", "status bar")
+            finally:
+                pause.unlink()
+            trail = named("Turn Steps", "panel")
+            assert has_state(trail, at.STATE_BUSY)
+            named("Read Parity note.txt", "button", trail)
+            command = eventually("the live command appears in Turn Steps", lambda: next(
+                (node for node in tree(trail) if node.name.startswith("Ran printf ")), None))
+            assert has_state(command, at.STATE_COLLAPSED)
+            activate(command)
+            eventually("recorded command expanded", lambda: has_state(command, at.STATE_EXPANDED))
+            named("Recorded Command", "label", trail)
+            (peer / "settle").touch()
+            named("The first reply is finished.", "paragraph")
+            print("Live Working status, busy Turn Steps, file read and expandable command passed")
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
@@ -2524,10 +2697,30 @@ def request_work(exe, scratch):
         activated.add(label)
         return True
 
+    def select_work_chat(folder, title):
+        label = f"{title} — {folder}"
+
+        def scoped_chat():
+            matches = [
+                node for node in tree()
+                if node.getRoleName() == "button"
+                and (node.name == label or node.name.startswith(f"{label} · "))
+            ]
+            return matches[0] if len(matches) == 1 else None
+
+        chat = eventually(f"sidebar Chat {label!r}", scoped_chat)
+        activate(chat)
+
+        def current_chat():
+            current = scoped_chat()
+            return current is not None and has_state(current, at.STATE_SELECTED)
+
+        eventually(f"selected {label!r}", current_chat)
+
     original_args = sys.argv
     try:
         sys.argv = [str(script), str(scratch / "request-work"), "--build", str(Path(exe).parent)]
-        journey["main"](activate_work_control)
+        journey["main"](activate_work_control, select_work_chat)
     finally:
         sys.argv = original_args
     assert activated == controls, activated
@@ -2666,6 +2859,8 @@ def isolated(mode, exe):
                     chats_filter(exe, folder, scratch)
                 elif mode == "settings-controls":
                     settings_controls(exe, folder, scratch)
+                elif mode == "tour-failures":
+                    tour_failures(exe, folder, scratch)
                 elif mode == "app-updates":
                     app_updates(exe, folder, scratch)
                 elif mode == "nested-folders":

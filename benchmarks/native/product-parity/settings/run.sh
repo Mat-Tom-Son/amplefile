@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo=$(git rev-parse --show-toplevel)
-mode=${1:?Use release, native, native-index, native-device, or native-connect}
+mode=${1:?Use release, native, native-index, native-device, native-connect, or native-failures}
+if [[ "$mode" == native-failures ]]; then
+    cd "$repo"
+    exec bash benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop settings-controls
+fi
 case "$mode" in release|native|native-index|native-device|native-connect) ;; *) exit 2 ;; esac
 profile=$(mktemp -d "$repo/target/settings-${mode}.XXXXXX")
 mkdir -p "$profile"/{home,config,data,cache,state,runtime}
