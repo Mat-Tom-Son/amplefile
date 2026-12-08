@@ -29,7 +29,11 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
         "amplefile-wayland",
         "node-runtime/bin/node",
     ] {
-        scan.arg("-e").arg(stage.join("opt").join(NAME).join(name));
+        scan.arg("-e").arg(
+            stage
+                .join(INSTALL_PREFIX.trim_start_matches('/'))
+                .join(name),
+        );
     }
     let scanned = scan.output()?;
     if !scanned.status.success() {
