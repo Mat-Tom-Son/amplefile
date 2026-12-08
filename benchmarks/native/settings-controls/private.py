@@ -1,4 +1,5 @@
 import tempfile
+from ast import literal_eval
 import json, os, pathlib, subprocess, sys, time, uuid
 from gi.repository import Gio
 import gi
@@ -87,7 +88,7 @@ try:
         n=eventually(lambda:node(label, Atspi.Role.ENTRY),label)
         eventually(lambda:"true" in call("gdbus","call","--address",busaddr,"--dest",n.app.bus_name,"--object-path",n.path,"--method","org.a11y.atspi.Component.GrabFocus"),"focus "+label)
         call(xd,"key","ctrl+a");call(xd,"type","--clearmodifiers",text)
-        eventually(lambda:n.get_text_iface().get_text(0,-1)==text,"typed value in "+label)
+        eventually(lambda:literal_eval(call("gdbus","call","--address",busaddr,"--dest",n.app.bus_name,"--object-path",n.path,"--method","org.a11y.atspi.Text.GetText","0","--","-1"))==(text,),"typed value in "+label)
     tab("Recently Deleted")
     fill("Keep Deleted Items","17");press("Save Retention")
     retention=base/"state/recently-deleted/settings.json"
