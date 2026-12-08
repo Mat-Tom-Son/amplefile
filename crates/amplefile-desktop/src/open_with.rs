@@ -1,4 +1,5 @@
 use super::FileManager;
+use crate::menus::MenuItems;
 use amplefile_platform::linux_file_manager::open_with::{self, Application};
 use gpui::{
     App, Context, Image, ImageFormat, PathPromptOptions, Render, WeakEntity, Window, div, img,
@@ -68,7 +69,7 @@ fn choices(
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     if apps.is_empty() {
-        menu = menu.item(PopupMenuItem::new("No Apps for This Type").disabled(true));
+        menu = menu.entry(PopupMenuItem::new("No Apps for This Type").disabled(true));
     }
     let start = Instant::now();
     for app in apps {
@@ -92,11 +93,11 @@ fn choices(
         let app = app.clone();
         let target = target.clone();
         let view = view.clone();
-        menu = menu.item(item.on_click(move |_, _, cx| {
+        menu = menu.entry(item.on_click(move |_, _, cx| {
             launch(&view, Choice::Associated(app.clone()), target.clone(), cx);
         }));
     }
-    menu.separator().item(
+    menu.separator().entry(
         PopupMenuItem::new("Other Application…").on_click(move |_, w, cx| {
             let target = target.clone();
             let view = view.clone();

@@ -46,6 +46,7 @@ mod linux_integration;
 #[cfg(target_os = "linux")]
 mod linux_picker;
 mod models;
+mod menus;
 mod motion;
 #[cfg(target_os = "linux")]
 mod open_with;
@@ -60,6 +61,7 @@ mod preferences;
 mod preview;
 mod recents;
 mod search;
+mod semantics;
 mod settings;
 mod shortcuts;
 mod sidebar_chats;
@@ -885,6 +887,7 @@ fn main() {
                     MenuItem::action("Copy Files", file_actions::CopyFiles),
                     MenuItem::action("Cut Files", file_actions::CutFiles),
                     MenuItem::action("Paste Files", file_actions::PasteFiles),
+                    MenuItem::action("Select All", SelectAll),
                     MenuItem::action("Rename…", file_actions::RenameFile),
                     MenuItem::action("Move to Trash", file_actions::TrashFiles),
                 ],
@@ -899,6 +902,18 @@ fn main() {
                     MenuItem::action("Show Tab Bar", tabs::ToggleTabBar),
                     MenuItem::action("Search", search::FindFiles),
                     MenuItem::action("Show or Hide Panel", TogglePanel),
+                ],
+            },
+            #[cfg(target_os = "linux")]
+            Menu {
+                name: "Go".into(),
+                items: vec![
+                    MenuItem::action("Back", Back),
+                    MenuItem::action("Forward", Forward),
+                    MenuItem::action("Parent Folder", Up),
+                    MenuItem::separator(),
+                    MenuItem::action("Go to Folder…", GoToFolder),
+                    MenuItem::action("Trash", file_actions::OpenTrash),
                 ],
             },
             Menu {

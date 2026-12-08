@@ -34,7 +34,7 @@ pub(crate) struct PathSheet {
     hidden: bool,
     pub(crate) input: Entity<InputState>,
     pub(crate) rows: Vec<Completion>,
-    active: Option<usize>,
+    pub(super) active: Option<usize>,
     scroll: ScrollHandle,
     pub(crate) message: Option<String>,
     resolved: bool,

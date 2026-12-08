@@ -1,0 +1,617 @@
+//! AccessKit descriptions attached to the elements they describe. GPUI lays out
+//! each element once, and the accessibility tree uses that same hierarchy,
+//! geometry and focus. Commands use the same callbacks as pointer input.
+use crate::accessibility::{self, Event, ROOT};
+use accesskit::{
+    Action, ActionData, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
+};
+use gpui::{
+    AnyElement, App, Bounds, ClickEvent, Context, Div, Element, ElementId, FocusHandle, Focusable,
+    GlobalElementId, InspectorElementId, InteractiveElement, IntoElement, LayoutId, ParentElement,
+    Pixels, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, WindowId,
+};
+use gpui_component::input::InputState;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
+
+pub(crate) type ComponentActions = HashMap<NodeId, Callback>;
+pub(crate) type Callback = Rc<dyn Fn(ActionRequest, &mut Window, &mut App)>;
+pub(crate) type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+#[derive(Default)]
+pub(crate) struct Frame {
+    nodes: Vec<(NodeId, Node)>,
+    actions: HashMap<NodeId, Callback>,
+    focus: Option<NodeId>,
+    parent: Option<NodeId>,
+    children: HashMap<NodeId, Vec<NodeId>>,
+    modal: Option<NodeId>,
+}
+
+thread_local! {
+    static FRAMES: RefCell<HashMap<WindowId, Frame>> = RefCell::default();
+}
+
+impl Frame {
+    pub(crate) fn begin(w: &Window) {
+        FRAMES.with(|state| {
+            state
+                .borrow_mut()
+                .insert(w.window_handle().window_id(), Self::default())
+        });
+    }
+
+    pub(crate) fn end(w: &Window) -> Option<Self> {
+        FRAMES.with(|state| state.borrow_mut().remove(&w.window_handle().window_id()))
+    }
+
+    pub(crate) fn has_modal(&self) -> bool {
+        self.modal.is_some()
+    }
+
+    pub(crate) fn merge(
+        mut self,
+        mut update: TreeUpdate,
+        actions: &mut HashMap<NodeId, Callback>,
+    ) -> TreeUpdate {
+        if let Some(modal) = self.modal {
+            update.nodes.retain(|(key, _)| *key == ROOT);
+            update.focus = self.focus.unwrap_or(modal);
+            self.children.insert(ROOT, vec![modal]);
+            let mut visible = std::collections::HashSet::from([modal]);
+            let mut pending = vec![modal];
+            while let Some(key) = pending.pop() {
+                for &child in self.children.get(&key).into_iter().flatten() {
+                    if visible.insert(child) {
+                        pending.push(child);
+                    }
+                }
+            }
+            self.nodes.retain(|(key, _)| visible.contains(key));
+            self.children
+                .retain(|key, _| *key == ROOT || visible.contains(key));
+            self.actions.retain(|key, _| visible.contains(key));
+            if let Some((_, root)) = update.nodes.first_mut() {
+                root.set_children(Vec::new());
+            }
+        } else if let Some(focus) = self.focus {
+            update.focus = focus;
+        }
+        for (key, node) in &mut self.nodes {
+            if let Some(children) = self.children.remove(key) {
+                node.set_children(children);
+            }
+        }
+        for (key, node) in &mut update.nodes {
+            if let Some(children) = self.children.remove(key) {
+                for child in children {
+                    node.push_child(child);
+                }
+            }
+        }
+        // A legacy page or modal may omit a parent used by migrated controls.
+        // Keep the controls reachable while the two representations coexist.
+        if let Some((_, root)) = update.nodes.iter_mut().find(|(key, _)| *key == ROOT) {
+            for children in self.children.into_values() {
+                for child in children {
+                    root.push_child(child);
+                }
+            }
+        }
+        update.nodes.extend(self.nodes);
+        *actions = self.actions;
+        update
+    }
+}
+
+pub(crate) fn dispatch(
+    actions: &HashMap<NodeId, Callback>,
+    req: &ActionRequest,
+) -> Option<impl FnOnce(&mut Window, &mut App) + use<>> {
+    let callback = actions.get(&req.target_node)?.clone();
+    let request = req.clone();
+    Some(move |w: &mut Window, cx: &mut App| callback(request, w, cx))
+}
+
+/// A portal window is independent of the file window and its tabs.
+pub(crate) struct Surface {
+    adapter: RefCell<Option<accessibility::Adapter>>,
+    listening: std::cell::Cell<bool>,
+    actions: RefCell<HashMap<NodeId, Callback>>,
+}
+
+impl Surface {
+    pub(crate) fn new<V: 'static>(w: &Window, cx: &mut Context<V>) -> Rc<Self> {
+        let (adapter, events) = accessibility::platform(w);
+        let value = Rc::new(Self {
+            adapter: RefCell::new(adapter),
+            listening: Default::default(),
+            actions: RefCell::default(),
+        });
+        let state = Rc::downgrade(&value);
+        cx.spawn_in(w, async move |view, cx| {
+            while let Ok(event) = events.recv().await {
+                let Some(state) = state.upgrade() else { break };
+                match event {
+                    Event::Activate => {
+                        // Activation can arrive while GPUI is still registering
+                        // the new window. Its first paint reads this flag.
+                        state.listening.set(true);
+                        let _ = view.update_in(cx, |_, w, cx| {
+                            cx.notify();
+                            w.refresh();
+                        });
+                    }
+                    Event::Deactivate => {
+                        state.listening.set(false);
+                        state.actions.borrow_mut().clear();
+                    }
+                    Event::Act(req) => {
+                        let action = dispatch(&state.actions.borrow(), &req);
+                        if let Some(action) = action {
+                            let _ = cx.update(action);
+                        }
+                    }
+                }
+            }
+        })
+        .detach();
+        value
+    }
+
+    pub(crate) fn wrap(self: &Rc<Self>, title: String, body: impl IntoElement) -> impl IntoElement {
+        let this = self.clone();
+        WindowElement::new(body, move |body, w, cx| {
+            if !this.listening.get() {
+                body.paint(w, cx);
+                return;
+            }
+            Frame::begin(w);
+            body.paint(w, cx);
+            let title = title.clone();
+            let this = this.clone();
+            w.defer(cx, move |w, _| {
+                let Some(frame) = Frame::end(w) else { return };
+                if let Some(adapter) = this.adapter.borrow_mut().as_mut() {
+                    accessibility::publish(adapter, w, || {
+                        let mut root = Node::new(Role::Window);
+                        root.set_label(title);
+                        let update = TreeUpdate {
+                            nodes: vec![(ROOT, root)],
+                            tree: Some(TreeInfo::new(ROOT)),
+                            tree_id: TreeId::ROOT,
+                            focus: ROOT,
+                        };
+                        frame.merge(update, &mut this.actions.borrow_mut())
+                    });
+                }
+            });
+        })
+    }
+}
+
+type IsFocused = dyn Fn(&Window, &App) -> bool;
+
+#[derive(Clone)]
+pub(crate) struct MenuGroup {
+    pub id: NodeId,
+    pub label: String,
+    pub focused: Rc<IsFocused>,
+}
+
+pub(crate) struct Description {
+    id: ElementId,
+    node: Node,
+    focus: Option<FocusHandle>,
+    callback: Option<Callback>,
+    modal: bool,
+    kit_focus: Option<ElementId>,
+    parent: Option<NodeId>,
+    menu: Option<(MenuGroup, bool)>,
+    geometry: Option<Rc<dyn Fn() -> Option<Bounds<Pixels>>>>,
+}
+
+impl Description {
+    pub(crate) fn new(id: impl Into<ElementId>, role: Role, label: impl Into<String>) -> Self {
+        let mut node = Node::new(role);
+        node.set_label(label);
+        Self {
+            id: id.into(),
+            node,
+            focus: None,
+            callback: None,
+            modal: false,
+            kit_focus: None,
+            parent: None,
+            menu: None,
+            geometry: None,
+        }
+    }
+
+    pub(crate) fn properties(mut self, configure: impl FnOnce(&mut Node)) -> Self {
+        configure(&mut self.node);
+        self
+    }
+
+    pub(crate) fn focused_with(mut self, focus: FocusHandle) -> Self {
+        self.focus = Some(focus);
+        self
+    }
+
+    pub(crate) fn kit_focus(mut self, id: ElementId) -> Self {
+        self.kit_focus = Some(id);
+        self
+    }
+
+    pub(crate) fn modal(mut self) -> Self {
+        self.modal = true;
+        self.node.set_modal();
+        self
+    }
+
+    pub(crate) fn click(mut self, click: Click) -> Self {
+        if !self.node.is_disabled() {
+            self.node.add_action(Action::Click);
+            self.callback = Some(Rc::new(move |req, w, cx| {
+                if req.action == Action::Click {
+                    click(&ClickEvent::default(), w, cx);
+                }
+            }));
+        }
+        self
+    }
+
+    pub(crate) fn geometry(
+        mut self,
+        bounds: impl Fn() -> Option<Bounds<Pixels>> + 'static,
+    ) -> Self {
+        self.geometry = Some(Rc::new(bounds));
+        self
+    }
+
+    pub(crate) fn in_menu(mut self, group: MenuGroup, first: bool) -> Self {
+        self.parent = Some(group.id);
+        self.menu = Some((group, first));
+        self
+    }
+
+    pub(crate) fn under(mut self, parent: NodeId) -> Self {
+        self.parent = Some(parent);
+        self
+    }
+
+    pub(crate) fn press(
+        self,
+        element: Stateful<Div>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Press {
+        Press {
+            description: self,
+            element,
+            handler: Rc::new(handler),
+        }
+    }
+
+    pub(crate) fn wrap(self, element: impl IntoElement) -> SemanticElement {
+        SemanticElement {
+            description: self,
+            element: element.into_any_element(),
+        }
+    }
+}
+
+#[derive(IntoElement)]
+pub(crate) struct Press {
+    description: Description,
+    element: Stateful<Div>,
+    handler: Click,
+}
+
+impl Styled for Press {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.element.style()
+    }
+}
+
+impl ParentElement for Press {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.element.extend(elements);
+    }
+}
+
+impl gpui::RenderOnce for Press {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = w
+            .use_keyed_state(self.description.id.clone(), cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let handler = self.handler.clone();
+        self.description
+            .focused_with(focus.clone())
+            .click(self.handler)
+            .wrap(
+                self.element
+                    .track_focus(&focus)
+                    .tab_stop(true)
+                    .focus(|style| {
+                        style.border_1().border_color(crate::appearance::rgb(
+                            crate::appearance::theme::Color::AccentText,
+                        ))
+                    })
+                    .on_click(move |e, w, cx| handler(e, w, cx)),
+            )
+    }
+}
+
+pub(crate) fn text(
+    id: impl Into<ElementId>,
+    value: impl Into<String>,
+    element: impl IntoElement,
+) -> SemanticElement {
+    Description::new(id, Role::Label, "")
+        .properties(|node| node.set_value(value.into()))
+        .wrap(element)
+}
+
+pub(crate) fn input(
+    id: impl Into<ElementId>,
+    label: impl Into<String>,
+    state: &gpui::Entity<InputState>,
+    cx: &App,
+    element: impl IntoElement,
+) -> SemanticElement {
+    let mut desc =
+        Description::new(id, Role::TextInput, label).focused_with(state.read(cx).focus_handle(cx));
+    desc.node.add_action(Action::SetValue);
+    let weak = state.downgrade();
+    desc.callback = Some(Rc::new(move |req, w, cx| {
+        if let Some(state) = weak.upgrade()
+            && let (Action::SetValue, Some(ActionData::Value(value))) = (req.action, req.data)
+        {
+            state.update(cx, |input, cx| input.set_value(value.to_string(), w, cx));
+        }
+    }));
+    desc.wrap(element)
+        .with_text(state.read(cx).value().to_string())
+}
+
+pub(crate) struct SemanticElement {
+    description: Description,
+    element: AnyElement,
+}
+impl SemanticElement {
+    fn with_text(self, text: String) -> Self {
+        let mut this = self;
+        this.description.node.set_value(text);
+        this
+    }
+}
+
+impl IntoElement for SemanticElement {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for SemanticElement {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.description.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.element.request_layout(w, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(key) = &self.description.kit_focus {
+            self.description.focus = Some(
+                w.use_keyed_state(key.clone(), cx, |_, cx| cx.focus_handle())
+                    .read(cx)
+                    .clone(),
+            );
+        }
+        self.element.prepaint(w, cx);
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        let key = accessibility::id(("component", id));
+        let window = w.window_handle().window_id();
+        let parent = FRAMES.with(|state| {
+            let mut state = state.borrow_mut();
+            let frame = state.get_mut(&window)?;
+            let parent = frame.parent.replace(key);
+            let desc = &self.description;
+            if let Some((group, first)) = &desc.menu {
+                if !frame.children.contains_key(&group.id) {
+                    let mut menu = Node::new(Role::Menu);
+                    menu.set_label(group.label.clone());
+                    frame.nodes.push((group.id, menu));
+                    frame
+                        .children
+                        .entry(frame.modal.unwrap_or(ROOT))
+                        .or_default()
+                        .push(group.id);
+                }
+                if *first && (group.focused)(w, cx) {
+                    frame.focus = Some(key);
+                }
+            }
+            frame
+                .children
+                .entry(desc.parent.or(parent).unwrap_or(ROOT))
+                .or_default()
+                .push(key);
+            if desc.modal {
+                frame.modal = Some(key);
+                frame.focus = None;
+            }
+            let mut node = desc.node.clone();
+            let bounds = desc
+                .geometry
+                .as_ref()
+                .and_then(|read| read())
+                .unwrap_or(bounds);
+            let scale = f64::from(w.scale_factor());
+            let to_screen = |p: Pixels| f64::from(f32::from(p)) * scale;
+            node.set_bounds(accesskit::Rect::new(
+                to_screen(bounds.left()),
+                to_screen(bounds.top()),
+                to_screen(bounds.right()),
+                to_screen(bounds.bottom()),
+            ));
+            if let Some(focus) = &desc.focus {
+                if focus.is_focused(w) {
+                    frame.focus = Some(key);
+                }
+                if !node.is_disabled() {
+                    node.add_action(Action::Focus);
+                }
+            }
+            if desc.focus.is_some() || desc.callback.is_some() {
+                let focus = desc.focus.clone();
+                let callback = desc.callback.clone();
+                frame.actions.insert(
+                    key,
+                    Rc::new(move |req, w, cx| {
+                        if req.action == Action::Focus {
+                            if let Some(focus) = &focus {
+                                focus.focus(w);
+                                w.refresh();
+                            }
+                        } else if let Some(callback) = &callback {
+                            callback(req, w, cx);
+                        }
+                    }),
+                );
+            }
+            if node.role() == Role::TextInput
+                && let Some(value) = node.value()
+            {
+                let text_id = accessibility::id(("component-input-text", key));
+                let mut text = Node::new(Role::TextRun);
+                text.set_character_lengths(
+                    value
+                        .chars()
+                        .map(|c| c.len_utf8() as u8)
+                        .collect::<Vec<_>>(),
+                );
+                text.set_value(value.to_owned());
+                frame.children.entry(key).or_default().push(text_id);
+                frame.nodes.push((text_id, text));
+            }
+            frame.nodes.push((key, node));
+            parent
+        });
+        self.element.paint(w, cx);
+        FRAMES.with(|state| {
+            if let Some(frame) = state.borrow_mut().get_mut(&window) {
+                frame.parent = parent;
+            }
+        });
+    }
+}
+
+type Paint = dyn Fn(&mut AnyElement, &mut Window, &mut App);
+
+pub(crate) struct WindowElement {
+    element: AnyElement,
+    paint: Box<Paint>,
+}
+
+impl WindowElement {
+    pub(crate) fn new(
+        element: impl IntoElement,
+        paint: impl Fn(&mut AnyElement, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            element: element.into_any_element(),
+            paint: Box::new(paint),
+        }
+    }
+}
+
+impl IntoElement for WindowElement {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for WindowElement {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.element.request_layout(w, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        self.element.prepaint(w, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        (self.paint)(&mut self.element, w, cx);
+    }
+}

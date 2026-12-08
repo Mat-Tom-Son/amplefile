@@ -1,3 +1,6 @@
+use crate::menus::{ContextMenuExt, MenuItems};
+use crate::semantics::Description;
+use accesskit::Role;
 #[path = "inspector.rs"]
 mod inspector;
 #[path = "trash_contents.rs"]
@@ -12,7 +15,6 @@ use amplefile_core::EntryKind;
 use gpui::{
     ClickEvent, Div, ElementId, FontWeight, SharedString, Stateful, div, svg, uniform_list,
 };
-use gpui_component::menu::{ContextMenuExt, DropdownMenu};
 use gpui_component::{Disableable as _, Placement};
 use gpui_component::{input::Input, tooltip::Tooltip};
 
@@ -239,14 +241,20 @@ impl FileManager {
             .when(connected && active, |d| {
                 d.children(self.tour.mark(tour::Step::Storage, cx))
             })
-            .child(div().min_w_0().truncate().child(label))
-            .on_click(cx.listener(move |this, _, w, cx| this.go(path.clone(), w, cx)));
+            .child(div().min_w_0().truncate().child(label.clone()));
+        let place = crate::transfers::destination(place, drop_target, cx);
+        let place = Description::new(("sidebar-place-control", id), Role::Button, label)
+            .properties(|node| node.set_selected(active))
+            .press(
+                place,
+                cx.listener(move |this, _, w, cx| this.go(path.clone(), w, cx)),
+            );
         let context = self
             .folders
             .iter()
             .find(|f| connected && f.root == target)
             .cloned();
-        crate::transfers::destination(place, drop_target, cx).context_menu(move |menu, _, _| {
+        place.context_menu(move |menu, _, _| {
             crate::folder_actions::menu(
                 super::commands::place_menu(menu, view.clone(), target.clone(), true),
                 view.clone(),
@@ -256,13 +264,12 @@ impl FileManager {
     }
     fn sidebar(&mut self, window: &Window, cx: &Context<Self>) -> Div {
         let frame_time = self.extras.branches.motion.update(window);
-        let mut body = column()
-            .id("sidebar-places")
-            .flex_1()
-            .overflow_y_scroll()
-            .px(px(10.))
-            .pb(px(10.))
-            .child(
+        let recents = self.special == Some(SpecialPlace::Recents);
+        let trash = self.is_trash();
+        let recent_row = Description::new("recent-place-control", Role::Button, "Recents")
+            .under(accesskit::NodeId(2))
+            .properties(|node| node.set_selected(recents))
+            .press(
                 row()
                     .id("recent-place")
                     .mt(px(16.))
@@ -271,28 +278,32 @@ impl FileManager {
                     .gap(px(9.))
                     .px(px(12.))
                     .rounded(px(6.))
-                    .filled_feedback(rgb(selection_marker(self.special == Some(SpecialPlace::Recents))))
+                    .filled_feedback(rgb(selection_marker(recents)))
                     .child(icon("history", 17., BLUE))
-                    .child("Recents")
-                    .on_click(cx.listener(|this, _, w, cx| this.go_recent(w, cx)))
-                    .context_menu({
-                        let view = cx.weak_entity();
-                        move |menu, _, _| {
-                            menu.item(
-                                gpui_component::menu::PopupMenuItem::new("Open in New Tab")
-                                    .on_click({
-                                        let view = view.clone();
-                                        move |_, _, cx| {
-                                            let _ = view.update(cx, |_, cx| {
-                                                cx.emit(crate::tabs::TabEvent::OpenSpecial(SpecialPlace::Recents))
-                                            });
-                                        }
-                                    }),
-                            )
-                        }
-                    }),
+                    .child("Recents"),
+                cx.listener(|this, _, w, cx| this.go_recent(w, cx)),
             )
-            .child(
+            .context_menu({
+                let view = cx.weak_entity();
+                move |menu, _, _| {
+                    menu.entry(
+                        gpui_component::menu::PopupMenuItem::new("Open in New Tab").on_click({
+                            let view = view.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |_, cx| {
+                                    cx.emit(crate::tabs::TabEvent::OpenSpecial(
+                                        SpecialPlace::Recents,
+                                    ))
+                                });
+                            }
+                        }),
+                    )
+                }
+            });
+        let trash_row = Description::new("trash-place-control", Role::Button, "Trash")
+            .under(accesskit::NodeId(2))
+            .properties(|node| node.set_selected(trash))
+            .press(
                 row()
                     .id("trash-place")
                     .h(px(29.))
@@ -300,21 +311,35 @@ impl FileManager {
                     .gap(px(9.))
                     .px(px(12.))
                     .rounded(px(6.))
-                    .filled_feedback(rgb(selection_marker(self.is_trash())))
+                    .filled_feedback(rgb(selection_marker(trash)))
                     .child(icon("trash", 17., BLUE))
-                    .child("Trash")
-                    .on_click(cx.listener(|v, _, w, cx| v.go_special(SpecialPlace::Trash, w, cx)))
-                    .context_menu(|menu, _, _| {
-                        menu.menu("Open in New Tab", Box::new(crate::trash::OpenTrashTab))
-                    }),
+                    .child("Trash"),
+                cx.listener(|this, _, w, cx| this.go_special(SpecialPlace::Trash, w, cx)),
             )
-            .child(section("Standard Folders"));
+            .context_menu(|menu, _, _| {
+                menu.command("Open in New Tab", Box::new(crate::trash::OpenTrashTab))
+            });
+        let mut standard = column().child(section("Standard Folders"));
         for (index, (path, label, icon)) in self.standard.iter().enumerate() {
             if self.folders.iter().any(|f| f.root == *path) {
                 continue;
             }
-            body = body.child(self.place(index, path.clone(), label.clone(), icon, false, cx));
+            standard =
+                standard.child(self.place(index, path.clone(), label.clone(), icon, false, cx));
         }
+        let mut body = column()
+            .id("sidebar-places")
+            .flex_1()
+            .overflow_y_scroll()
+            .px(px(10.))
+            .pb(px(10.))
+            .child(recent_row)
+            .child(trash_row)
+            .child(
+                Description::new("standard-folders", Role::Group, "Standard Folders")
+                    .under(accesskit::NodeId(2))
+                    .wrap(standard),
+            );
         let mut folders = column()
             .relative()
             .flex_shrink_0()
@@ -335,39 +360,82 @@ impl FileManager {
                 ),
             ));
         }
-        body = body
-            .child(folders.children(self.tour.mark(tour::Step::Folders, cx)))
-            .child(section("Drives"));
+        let mut drives = column().child(section("Drives"));
         for (i, drive) in self.drives.rows.iter().cloned().enumerate() {
             let target = drive.clone();
-            let available = target.mount_point.is_some() || target.mountable;
+            let mounted = drive.mount_point.is_some();
+            let pending = self.drives.pending.contains(&drive.id);
+            let name = if !mounted && target.mountable {
+                format!("Mount {}", drive.name)
+            } else {
+                drive.name.clone()
+            };
             let mut entry = row()
                 .id(("drive-place", i))
-                .w_full().h(px(29.)).gap(px(8.)).px(px(12.)).rounded(px(6.))
-                .when(available, |d| d.control_feedback().on_click(cx.listener(move |this, _, w, cx| {
-                    if let Some(p) = &target.mount_point {
-                        this.go(p.clone(), w, cx)
-                    } else {
-                        this.drive_action(target.clone(), false, w, cx)
-                    }
-                })))
+                .w_full()
+                .h(px(29.))
+                .gap(px(8.))
+                .px(px(12.))
+                .rounded(px(6.))
                 .child(icon("drive", 17., BLUE))
-                .child(div().flex_1().min_w_0().truncate().child(drive.name.clone()));
-            if drive.ejectable && drive.mount_point.is_some() {
-                entry = entry.child(
+                .child(
                     div()
-                        .id(("eject-drive", i))
-                        .rounded(px(4.)).px(px(3.)).control_feedback()
-                        .child("⏏")
-                        .tooltip(|w, cx| Tooltip::new("Eject").build(w, cx))
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            cx.stop_propagation();
-                            this.drive_action(drive.clone(), true, w, cx)
-                        })),
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(drive.name.clone()),
+                );
+            if drive.ejectable && mounted {
+                let name = format!("Eject {}", drive.name);
+                entry = entry.child(
+                    Description::new(("eject-drive-control", i), Role::Button, name)
+                        .properties(|node| {
+                            if pending {
+                                node.set_disabled()
+                            }
+                        })
+                        .press(
+                            div()
+                                .id(("eject-drive", i))
+                                .rounded(px(4.))
+                                .px(px(3.))
+                                .control_feedback()
+                                .child("⏏")
+                                .tooltip(|w, cx| Tooltip::new("Eject").build(w, cx)),
+                            cx.listener(move |this, _, w, cx| {
+                                cx.stop_propagation();
+                                this.drive_action(drive.clone(), true, w, cx)
+                            }),
+                        ),
                 );
             }
-            body = body.child(entry);
+            let desc = Description::new(("drive-control", i), Role::Button, name);
+            drives = if !pending && (mounted || target.mountable) {
+                drives.child(desc.press(
+                    entry.control_feedback(),
+                    cx.listener(move |this, _, w, cx| {
+                        if let Some(p) = &target.mount_point {
+                            this.go(p.clone(), w, cx)
+                        } else {
+                            this.drive_action(target.clone(), false, w, cx)
+                        }
+                    }),
+                ))
+            } else {
+                drives.child(desc.properties(|node| node.set_disabled()).wrap(entry))
+            };
         }
+        body = body
+            .child(
+                Description::new("connected-folders", Role::Group, "Connected Folders")
+                    .under(accesskit::NodeId(2))
+                    .wrap(folders.children(self.tour.mark(tour::Step::Folders, cx))),
+            )
+            .child(
+                Description::new("drives", Role::Group, "Drives")
+                    .under(accesskit::NodeId(2))
+                    .wrap(drives),
+            );
         let chats = self.sidebar_chats(frame_time, cx);
         column()
             .flex_shrink_0()
@@ -518,53 +586,51 @@ impl FileManager {
                     .child(self.place_name()),
             )
             .child(
-                row()
-                    .rounded_full()
-                    .bg(rgb(CONTROL))
-                    .child(
-                        button("icons", "Icon View", "grid", self.mode == ViewMode::Icons)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.mode = ViewMode::Icons;
-                                this.save_view(cx);
-                                this.scroll = Default::default();
-                                cx.notify()
-                            })),
-                    )
-                    .child(
-                        button("list", "List View", "list", self.mode == ViewMode::List).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.mode = ViewMode::List;
-                                this.save_view(cx);
-                                this.scroll = Default::default();
-                                cx.notify()
-                            }),
-                        ),
+                Description::new("folder-view", Role::Group, "View").wrap(
+                    row().rounded_full().bg(rgb(CONTROL)).children(
+                        [
+                            ("Icons", "grid", ViewMode::Icons),
+                            ("List", "list", ViewMode::List),
+                        ]
+                        .into_iter()
+                        .map(|(label, glyph, mode)| {
+                            let selected = self.mode == mode;
+                            Description::new(label, Role::Button, label)
+                                .properties(|node| node.set_toggled(selected.into()))
+                                .press(
+                                    button(label, label, glyph, selected),
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.mode = mode;
+                                        this.save_view(cx);
+                                        this.scroll = Default::default();
+                                        cx.notify();
+                                    }),
+                                )
+                        }),
                     ),
+                ),
             )
-            .child(
-                Button::new("actions")
-                    .compact()
-                    .label("⋯")
-                    .tooltip("Actions")
-                    .dropdown_menu(move |menu, _, _| {
-                        crate::folder_actions::menu(
-                            super::commands::place_menu(
-                                menu.action_context(focus.clone()),
-                                view.clone(),
-                                target.clone(),
-                                true,
-                            ),
+            .child(crate::menus::MenuButton::action(
+                focus.clone(),
+                move |menu, _, _| {
+                    crate::folder_actions::menu(
+                        super::commands::place_menu(
+                            menu.action_context(focus.clone()),
                             view.clone(),
-                            organize.clone(),
-                        )
-                        .separator()
-                        .menu("New Folder…", Box::new(super::file_actions::NewFolder))
-                        .menu("Paste", Box::new(super::file_actions::PasteFiles))
-                        .separator()
-                        .menu("Refresh", Box::new(Refresh))
-                        .menu("Show Hidden Files", Box::new(ShowHidden))
-                    }),
-            )
+                            target.clone(),
+                            true,
+                        ),
+                        view.clone(),
+                        organize.clone(),
+                    )
+                    .separator()
+                    .command("New Folder…", Box::new(super::file_actions::NewFolder))
+                    .command("Paste", Box::new(super::file_actions::PasteFiles))
+                    .separator()
+                    .command("Refresh", Box::new(Refresh))
+                    .command("Show Hidden Files", Box::new(ShowHidden))
+                },
+            ))
             .child(
                 button("refresh", "Refresh", "refresh", false)
                     .on_click(cx.listener(|this, _, w, cx| this.load(w, cx))),
@@ -619,17 +685,34 @@ impl FileManager {
             } else {
                 title.to_owned()
             };
+            let desc =
+                Description::new(("file-sort", i), Role::ColumnHeader, title).properties(|node| {
+                    if sort == self.sort {
+                        node.set_sort_direction(if self.descending {
+                            accesskit::SortDirection::Descending
+                        } else {
+                            accesskit::SortDirection::Ascending
+                        });
+                        node.set_description(if self.descending {
+                            "Descending"
+                        } else {
+                            "Ascending"
+                        });
+                    }
+                });
             header = header.child(
-                div()
-                    .id(("heading", i))
-                    .control_feedback()
-                    .when(width == 0., |d| d.flex_1().min_w_0())
-                    .when(width > 0., |d| d.w(px(width)).flex_shrink_0())
-                    .when(sort == Sort::Size, |d| d.pr(px(14.)).text_right())
-                    .text_color(rgb(if sort == self.sort { TEXT } else { MUTED }))
-                    .truncate()
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, w, cx| this.sort_by(sort, w, cx))),
+                desc.press(
+                    div()
+                        .id(("heading", i))
+                        .control_feedback()
+                        .when(width == 0., |d| d.flex_1().min_w_0())
+                        .when(width > 0., |d| d.w(px(width)).flex_shrink_0())
+                        .when(sort == Sort::Size, |d| d.pr(px(14.)).text_right())
+                        .text_color(rgb(if sort == self.sort { TEXT } else { MUTED }))
+                        .truncate()
+                        .child(label),
+                    cx.listener(move |this, _, w, cx| this.sort_by(sort, w, cx)),
+                ),
             );
         }
         header
@@ -830,6 +913,15 @@ impl FileManager {
         let mut list = column()
             .key_context("Files")
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
+                let key = &event.keystroke;
+                if (key.key == "menu" || (key.key == "f10" && key.modifiers.shift))
+                    && this.open_selected_menu(w, cx)
+                {
+                    cx.stop_propagation();
+                    w.prevent_default();
+                }
+            }))
             .flex_1()
             .min_h_0()
             .px(px(8.));
@@ -936,21 +1028,28 @@ impl FileManager {
                 .children(self.accessibility.search_input_bounds(cx)),
         );
         if self.search.running {
-            controls = controls.child(text_button("search-stop", "Stop").on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.search.stopped = true;
-                    cx.notify()
-                },
-            )));
+            controls = controls.child(
+                Description::new("stop-search-control", Role::Button, "Stop").press(
+                    text_button("search-stop", "Stop"),
+                    cx.listener(|this, _, _, cx| {
+                        this.search.stopped = true;
+                        cx.notify();
+                    }),
+                ),
+            );
         } else if self.search.stopped && self.search.cursor.is_some() {
             controls = controls.child(
-                text_button("search-continue", "Keep Searching")
-                    .on_click(cx.listener(|this, _, _, cx| this.search_files(true, cx))),
+                Description::new("resume-search-control", Role::Button, "Keep Searching").press(
+                    text_button("search-continue", "Keep Searching"),
+                    cx.listener(|this, _, _, cx| this.search_files(true, cx)),
+                ),
             );
         }
         controls = controls.child(
-            button("close-search", "Close Search", "close", false)
-                .on_click(cx.listener(|this, _, w, cx| this.toggle_search(w, cx))),
+            Description::new("close-search-control", Role::Button, "Close Search").press(
+                button("close-search", "Close Search", "close", false),
+                cx.listener(|this, _, w, cx| this.toggle_search(w, cx)),
+            ),
         );
         let mut body = column()
             .key_context("SearchFiles")
@@ -983,71 +1082,102 @@ impl FileManager {
                     }
                 )
             });
-            body = body.child(caption(text).mx(px(12.)).my(px(5.)));
+            let error = self.search.error.is_some();
+            body = body.child(
+                Description::new(
+                    "search-status",
+                    if error { Role::Alert } else { Role::Status },
+                    text.clone(),
+                )
+                .properties(|node| {
+                    node.set_live(if error {
+                        accesskit::Live::Assertive
+                    } else {
+                        accesskit::Live::Polite
+                    })
+                })
+                .wrap(caption(text).mx(px(12.)).my(px(5.))),
+            );
         }
         body.child(
-            uniform_list(
-                "match-list",
-                self.search.ranked.len() + self.search.hits.len(),
-                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                    range
-                        .map(|i| {
-                            use crate::search::HitTarget;
-                            let hit =
-                                this.search.ranked.get(i).unwrap_or_else(|| {
+            Description::new("search-results", Role::ListBox, "Search results").wrap(
+                uniform_list(
+                    "match-list",
+                    self.search.ranked.len() + self.search.hits.len(),
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .map(|i| {
+                                use crate::search::HitTarget;
+                                let hit = this.search.ranked.get(i).unwrap_or_else(|| {
                                     &this.search.hits[i - this.search.ranked.len()]
                                 });
-                            let target = hit.target.clone();
-                            let dir = matches!(target, HitTarget::Folder(_));
-                            let chat = matches!(target, HitTarget::Chat(_));
-                            let menu_target = match &target {
-                                HitTarget::Folder(path) | HitTarget::File(path) => {
-                                    Some(path.clone())
-                                }
-                                HitTarget::Chat(_) => None,
-                            };
-                            let view = cx.weak_entity();
-                            let row = row()
-                                .id(("hit", i))
-                                .h(px(44.))
-                                .gap(px(9.))
-                                .px(px(12.))
-                                .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
-                                .when(this.search.chosen.as_ref() == Some(&target), |d| {
-                                    d.bg(gpui::rgb(crate::appearance::selection_color(true)))
-                                        .text_color(gpui::rgb(crate::appearance::selection_text()))
-                                })
-                                .control_feedback()
-                                .when(!chat, |d| d.child(glyph(dir, false, 18.)))
-                                .when(chat, |d| d.child(icon("chat", 18., BLUE)))
-                                .child(
-                                    column()
-                                        .min_w_0()
-                                        .child(div().truncate().child(hit.title.clone()))
-                                        .child(caption(hit.detail.clone()).truncate()),
+                                let target = hit.target.clone();
+                                let dir = matches!(target, HitTarget::Folder(_));
+                                let chat = matches!(target, HitTarget::Chat(_));
+                                let menu_target = match &target {
+                                    HitTarget::Folder(path) | HitTarget::File(path) => {
+                                        Some(path.clone())
+                                    }
+                                    HitTarget::Chat(_) => None,
+                                };
+                                let view = cx.weak_entity();
+                                let is_chosen = this.search.chosen.as_ref() == Some(&target);
+                                let desc = Description::new(
+                                    ("match-control", crate::accessibility::id(&target).0),
+                                    Role::ListBoxOption,
+                                    hit.title.clone(),
                                 )
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.open_search_result(target.clone(), w, cx);
-                                }));
-                            match menu_target {
-                                Some(path) => row
-                                    .context_menu(move |m, _, _| {
-                                        super::commands::place_menu(
-                                            m,
-                                            view.clone(),
-                                            path.clone(),
-                                            dir,
-                                        )
+                                .properties(|node| {
+                                    node.set_description(hit.detail.clone());
+                                    node.set_selected(is_chosen);
+                                });
+                                let row = row()
+                                    .id(("hit", i))
+                                    .h(px(44.))
+                                    .gap(px(9.))
+                                    .px(px(12.))
+                                    .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
+                                    .when(this.search.chosen.as_ref() == Some(&target), |d| {
+                                        d.bg(gpui::rgb(crate::appearance::selection_color(true)))
+                                            .text_color(gpui::rgb(
+                                                crate::appearance::selection_text(),
+                                            ))
                                     })
-                                    .into_any_element(),
-                                None => row.into_any_element(),
-                            }
-                        })
-                        .collect()
-                }),
-            )
-            .track_scroll(self.search.scroll.clone())
-            .flex_1(),
+                                    .control_feedback()
+                                    .when(!chat, |d| d.child(glyph(dir, false, 18.)))
+                                    .when(chat, |d| d.child(icon("chat", 18., BLUE)))
+                                    .child(
+                                        column()
+                                            .min_w_0()
+                                            .child(div().truncate().child(hit.title.clone()))
+                                            .child(caption(hit.detail.clone()).truncate()),
+                                    );
+                                let row = desc.press(
+                                    row,
+                                    cx.listener(move |this, _, w, cx| {
+                                        this.open_search_result(target.clone(), w, cx);
+                                    }),
+                                );
+                                match menu_target {
+                                    Some(path) => row
+                                        .context_menu(move |m, _, _| {
+                                            super::commands::place_menu(
+                                                m,
+                                                view.clone(),
+                                                path.clone(),
+                                                dir,
+                                            )
+                                        })
+                                        .into_any_element(),
+                                    None => row.into_any_element(),
+                                }
+                            })
+                            .collect()
+                    }),
+                )
+                .track_scroll(self.search.scroll.clone())
+                .flex_1(),
+            ),
         )
     }
     fn first_row_frame(&mut self, window: &Window) {
@@ -1375,7 +1505,8 @@ impl Render for FileManager {
         self.prepare_agent_history();
         self.accessibility.update(self, window, cx);
         if self.agent {
-            return self.render_agent(window, cx);
+            return crate::accessibility::file_window(self.render_agent(window, cx))
+                .into_any_element();
         }
         let tour=self.tour_overlay(window,cx);
         if !self.panel {
@@ -1507,5 +1638,6 @@ impl Render for FileManager {
             .children(self.drag_surface(cx))
             .children(preview)
             .children(tour)
+            .into_any_element()
     }
 }

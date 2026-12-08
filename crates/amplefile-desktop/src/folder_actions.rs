@@ -1,5 +1,6 @@
 //! Actions pinned to the Connected Folder whose menu the person opened.
 use super::*;
+use crate::menus::MenuItems;
 use amplefile_host::{FolderAct, HostClient, Surface, folder_setup::Choice};
 use gpui::WeakEntity;
 use gpui_component::{
@@ -17,7 +18,7 @@ pub fn menu(
     let owner = view.clone();
     let menu = menu
         .separator()
-        .item(
+        .entry(
             PopupMenuItem::new("Customize Connected Folder").on_click(move |_, _, cx| {
                 if let Some(view) = owner.upgrade() {
                     crate::customize::open(target.clone(), view.read(cx).state.clone(), cx);
@@ -26,7 +27,7 @@ pub fn menu(
         );
     let organizer = view.clone();
     let target = folder.clone();
-    let menu = menu.item(PopupMenuItem::new("Organize").on_click(move |_, w, cx| {
+    let menu = menu.entry(PopupMenuItem::new("Organize").on_click(move |_, w, cx| {
         let _ = organizer.update(cx, |v, cx| {
             v.folder_prompt(target.clone(), Choice::Organize, w, cx)
         });
@@ -45,7 +46,7 @@ pub fn menu(
         _ => return menu,
     };
     menu.separator()
-        .item(PopupMenuItem::new(item).on_click(move |_, w, cx| {
+        .entry(PopupMenuItem::new(item).on_click(move |_, w, cx| {
             let view = view.clone();
             let folder = folder.clone();
             crate::dialog::FileDialog::new(format!("{confirm} {}?", folder.name), move || body)

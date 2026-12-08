@@ -1,5 +1,7 @@
 //! File-window dialogs share a focus stack, command buttons and motion policy.
 use crate::appearance::theme::Color;
+use crate::semantics::{self, Description};
+use accesskit::Role;
 use crate::version_history::HistoryDialog;
 use crate::{controls::Button, motion::DialogEntrance, tabs::FileTabs};
 use gpui::{
@@ -8,7 +10,7 @@ use gpui::{
 };
 use gpui_component::{
     ActiveTheme, Disableable, IconName, Root, Sizable, StyledExt,
-    button::{Button as IconButton, ButtonVariant, ButtonVariants},
+    button::ButtonVariant,
     h_flex,
     input::{InputState, SelectAll},
     v_flex,
@@ -76,6 +78,13 @@ impl FileDialog {
             history: None,
             width: 420.,
         }
+    }
+
+    pub fn message(title: impl Into<SharedString>, message: impl Into<SharedString>) -> Self {
+        let message = message.into();
+        Self::new(title, move || {
+            semantics::text("message", message.to_string(), div().child(message.clone()))
+        })
     }
 
     pub fn width(mut self, width: f32) -> Self {
@@ -579,6 +588,7 @@ impl Render for DialogLayer {
                             .gap_2()
                             .child(
                                 Button::new("cancel")
+                                    .accessible()
                                     .key_context("DialogCancel")
                                     .label("Cancel")
                                     .disabled(blocked)
@@ -586,6 +596,7 @@ impl Render for DialogLayer {
                             )
                             .child(
                                 Button::new("confirm")
+                                    .accessible()
                                     .label(label.clone())
                                     .disabled(!enabled)
                                     .command_variant(*variant)
@@ -595,17 +606,27 @@ impl Render for DialogLayer {
             }
             if dialog.surface.is_none() && (dialog.title_close || dialog.confirm.is_none()) {
                 card = card.child(
-                    IconButton::new("close")
+                    Button::new("close")
                         .absolute()
                         .top(px(14.))
                         .right(px(14.))
                         .small()
                         .ghost()
-                        .icon(IconName::Close)
+                        .child(gpui_component::Icon::new(IconName::Close))
+                        .accessible_as(Role::Button, format!("Close {}", dialog.title))
                         .tooltip(format!("Close {}", dialog.title))
                         .on_click(|_, w, cx| dismiss(w, cx)),
                 );
             }
+            let card = if i == last && dialog.settings.is_none() && dialog.history.is_none() {
+                Description::new(("modal", i), Role::Dialog, dialog.title.to_string())
+                    .focused_with(entry.focus.clone())
+                    .modal()
+                    .wrap(card)
+                    .into_any_element()
+            } else {
+                card.into_any_element()
+            };
             layer = layer.child(
                 div()
                     .absolute()

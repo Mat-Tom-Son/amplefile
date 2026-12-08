@@ -89,14 +89,20 @@ struct NameForm {
 }
 
 impl Render for NameForm {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = gpui_component::v_flex()
             .gap(px(6.))
             .when_some(self.description.clone(), |body, description| {
                 body.child(description)
             })
             .child(self.label)
-            .child(Input::new(&self.input).disabled(self.working.get()));
+            .child(crate::semantics::input(
+                "item-name",
+                self.label,
+                &self.input,
+                cx,
+                Input::new(&self.input).disabled(self.working.get()),
+            ));
         if let Some(error) = &self.error {
             body = body.child(
                 div()

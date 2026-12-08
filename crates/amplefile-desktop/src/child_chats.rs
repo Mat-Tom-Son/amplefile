@@ -1,7 +1,8 @@
 use super::*;
+use crate::controls::Button;
+use crate::menus::MenuItems;
 use amplefile_engine::ChildChat;
 use gpui::{Div, SharedString, div};
-use crate::controls::Button;
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -360,14 +361,14 @@ fn menu_entry(
         .map(|c| (c.chat.clone(), c.title.clone()))
         .collect::<Vec<_>>();
     if children.is_empty() {
-        return menu.item(item());
+        return menu.entry(item());
     }
     let v = v.clone();
     let selected = selected.to_owned();
     let mut path = parents.to_vec();
     path.push(id);
     menu.submenu(title, w, cx, move |mut menu, w, cx| {
-        menu = menu.item(item()).separator();
+        menu = menu.entry(item()).separator();
         for (chat, title) in &children {
             menu = menu_entry(
                 menu,

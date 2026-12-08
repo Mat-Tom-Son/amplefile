@@ -122,7 +122,11 @@ impl FileManager {
                 .child(actions),
         );
         if let Some(progress) = self.trash.busy {
-            list = list.child(caption(progress).px(px(4.)).pb(px(6.)));
+            list = list.child(
+                crate::semantics::Description::new("trash-busy", accesskit::Role::Status, progress)
+                    .properties(|node| node.set_live(accesskit::Live::Polite))
+                    .wrap(caption(progress).px(px(4.)).pb(px(6.))),
+            );
         }
         if let Some(notice) = &self.operation_notice {
             list = list.child(

@@ -7,7 +7,7 @@ actions!(
     folder_search,
     [FindFiles, CloseSearch, NextMatch, OpenMatch]
 );
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum HitTarget {
     File(PathBuf),
     Folder(PathBuf),

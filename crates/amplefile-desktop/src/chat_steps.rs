@@ -195,6 +195,7 @@ impl FileManager {
                 Button::new(SharedString::from(key.clone()))
                     .compact()
                     .ghost()
+                    .accessible_as(accesskit::Role::Button, summary(steps))
                     .child(caption(label).truncate())
                     .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
             );
@@ -211,11 +212,14 @@ impl FileManager {
                     Button::new(SharedString::from(key.clone()))
                         .compact()
                         .ghost()
+                        .accessible_as(accesskit::Role::Button, label.clone())
                         .child(caption(label).truncate())
                         .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
                 );
                 if open {
-                    list = list.child(
+                    list = list.child(crate::semantics::text(
+                        SharedString::from(format!("{message}-detail-{index}")),
+                        detail,
                         div()
                             .p(px(6.))
                             .rounded(px(5.))
@@ -223,10 +227,14 @@ impl FileManager {
                             .font_family(crate::appearance::code_family())
                             .text_size(px(12.))
                             .child(detail.to_owned()),
-                    );
+                    ));
                 }
             } else {
-                list = list.child(caption(label));
+                list = list.child(crate::semantics::text(
+                    SharedString::from(key),
+                    label.clone(),
+                    caption(label),
+                ));
             }
         }
         Some(list)

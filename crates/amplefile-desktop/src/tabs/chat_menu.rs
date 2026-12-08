@@ -1,4 +1,5 @@
 use super::*;
+use crate::menus::MenuItems;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
 impl FileTabs {
@@ -21,10 +22,10 @@ impl FileTabs {
             let close = owner.clone();
             let others = owner.clone();
             let right = owner.clone();
-            menu.item(PopupMenuItem::new("Close Tab").on_click(move |_, w, cx| {
+            menu.entry(PopupMenuItem::new("Close Tab").on_click(move |_, w, cx| {
                 let _ = close.update(cx, |tabs, cx| tabs.close(index, w, cx));
             }))
-            .item(
+            .entry(
                 PopupMenuItem::new("Close Other Tabs")
                     .disabled(!has_others)
                     .on_click(move |_, w, cx| {
@@ -32,7 +33,7 @@ impl FileTabs {
                             .update(cx, |tabs, cx| tabs.close_group(|i| i == index, 0, w, cx));
                     }),
             )
-            .item(
+            .entry(
                 PopupMenuItem::new("Close Tabs to the Right")
                     .disabled(!has_right)
                     .on_click(move |_, w, cx| {
@@ -42,7 +43,7 @@ impl FileTabs {
                     }),
             )
             .separator()
-            .item(PopupMenuItem::new("Reopen Closed Tab").disabled(true))
+            .entry(PopupMenuItem::new("Reopen Closed Tab").disabled(true))
         }
     }
 

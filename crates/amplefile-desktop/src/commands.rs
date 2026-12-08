@@ -1,4 +1,5 @@
 use super::*;
+use crate::menus::MenuItems;
 use amplefile_core::EntryKind;
 use gpui::{ClipboardItem, WeakEntity};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -136,7 +137,7 @@ pub fn place_menu(
         {
             continue;
         }
-        menu = menu.item(place_item(label, view.clone(), path.clone(), action));
+        menu = menu.entry(place_item(label, view.clone(), path.clone(), action));
     }
     menu
 }
@@ -191,7 +192,7 @@ pub fn entry_menu(
         let several = selection.contains(&path) && selection.len() > 1;
         if several {
             let targets: Vec<_> = selection.iter().cloned().collect();
-            menu.item(PopupMenuItem::new("Copy Paths").on_click(move |_, _, cx| {
+            menu.entry(PopupMenuItem::new("Copy Paths").on_click(move |_, _, cx| {
                 let paths = targets
                     .iter()
                     .map(|path| path.to_string_lossy())
@@ -200,18 +201,18 @@ pub fn entry_menu(
                 cx.write_to_clipboard(ClipboardItem::new_string(paths));
             }))
         } else {
-            let menu = menu.item(place_item(
+            let menu = menu.entry(place_item(
                 file_open_label(&path),
                 view.clone(),
                 path.clone(),
                 PlaceAction::Open,
             ));
             let menu = if kind == EntryKind::File {
-                menu.item(super::open_with::item(view.clone(), path.clone()))
+                menu.entry(super::open_with::item(view.clone(), path.clone()))
             } else {
                 menu
             };
-            menu.item(place_item(
+            menu.entry(place_item(
                 if link {
                     "Copy Link Path"
                 } else {
@@ -225,7 +226,7 @@ pub fn entry_menu(
     };
     let info = view.clone();
     let info_path = path.clone();
-    let menu = menu.item(
+    let menu = menu.entry(
         PopupMenuItem::new("Get Info")
             .action(Box::new(GetInfo))
             .on_click(move |_, w, cx| {
@@ -236,7 +237,7 @@ pub fn entry_menu(
     let add = |menu: PopupMenu, label: &'static str, action| {
         let view = view.clone();
         let target = path.clone();
-        menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| {
+        menu.entry(PopupMenuItem::new(label).on_click(move |_, w, cx| {
             let _ = view.update(cx, |this, cx| {
                 let selected = if this.selected.contains(&target) {
                     this.selected.iter().cloned().collect()

@@ -1,21 +1,19 @@
 //! The path bar belongs to the folder tab. Each segment carries the absolute
 //! path it copies, even when several ancestors are displayed as an ellipsis.
-use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
+use crate::appearance::theme::Color;
+use crate::menus::{ContextMenuExt, MenuItems};
 use crate::controls::ControlFeedback;
 use gpui::{ClickEvent, ClipboardItem, Div, SharedString, div, svg};
-use gpui_component::{
-    menu::{ContextMenuExt, PopupMenuItem},
-    tooltip::Tooltip,
-};
+use gpui_component::{menu::PopupMenuItem, tooltip::Tooltip};
 use std::{path::Path, time::Duration};
 
 pub(crate) struct Segment {
     pub path: PathBuf,
     pub label: String,
-    detail: String,
-    opens: bool,
+    pub(super) detail: String,
+    pub(super) opens: bool,
 }
 
 fn segments(
@@ -235,13 +233,13 @@ impl FileManager {
                         let new_tab = owner.clone();
                         let tab = path.clone();
                         let window = path.clone();
-                        menu.item(PopupMenuItem::new("Open in New Tab").on_click(
+                        menu.entry(PopupMenuItem::new("Open in New Tab").on_click(
                             move |_, _, cx| {
                                 let _ = new_tab
                                     .update(cx, |_, cx| cx.emit(tabs::TabEvent::Open(tab.clone())));
                             },
                         ))
-                        .item(
+                        .entry(
                             PopupMenuItem::new("Open in New Window").on_click(move |_, _, cx| {
                                 crate::window_book::new(window.clone(), cx);
                             }),

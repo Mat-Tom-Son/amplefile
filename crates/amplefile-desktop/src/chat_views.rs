@@ -460,6 +460,43 @@ impl FileManager {
             self.agent && self.chat.input.read(cx).focus_handle(cx).is_focused(window);
         let mentions = self.worker_mentions(cx);
         let mention_keys = mentions.is_some();
+        let enabled = !self.chat.stopping && (running || can_send);
+        let label = if self.chat.stopping {
+            "Stopping"
+        } else if running && self.agent {
+            "Stop"
+        } else if running {
+            "Stop Worker"
+        } else {
+            "Send Message"
+        };
+        let command = icon_button(
+            "send-stop",
+            label,
+            if running { "stop" } else { "send" },
+            running || can_send,
+            enabled,
+        )
+        .flex_shrink_0();
+        let desc =
+            crate::semantics::Description::new("composer-command", accesskit::Role::Button, label);
+        let command = if enabled {
+            desc.press(
+                command,
+                cx.listener(move |this, _, w, cx| {
+                    if running {
+                        this.stop(w, cx)
+                    } else {
+                        this.send(w, cx)
+                    }
+                }),
+            )
+            .into_any_element()
+        } else {
+            desc.properties(|node| node.set_disabled())
+                .wrap(command)
+                .into_any_element()
+        };
         footer
             .relative()
             .when(chat_panel, |footer| footer.px(px(22.)))
@@ -525,38 +562,7 @@ impl FileManager {
                             )
                             .children(self.accessibility.composer_bounds(cx)),
                     )
-                    .child(
-                        icon_button(
-                            "send-stop",
-                            if self.chat.stopping {
-                                "Stopping (Ctrl+.)"
-                            } else if running {
-                                if self.agent {
-                                    "Stop"
-                                } else {
-                                    "Stop Worker (Ctrl+.)"
-                                }
-                            } else {
-                                "Send Message (Return)"
-                            },
-                            if running { "stop" } else { "send" },
-                            running || can_send,
-                            !self.chat.stopping && (running || can_send),
-                        )
-                        .flex_shrink_0()
-                        .when(
-                            !self.chat.stopping && (running || can_send),
-                            |b| {
-                                b.on_click(cx.listener(move |this, _, w, cx| {
-                                    if running {
-                                        this.stop(w, cx)
-                                    } else {
-                                        this.send(w, cx)
-                                    }
-                                }))
-                            },
-                        ),
-                    ),
+                    .child(command),
             )
             .children(self.delivery_actions(cx))
             .child(self.model_control(cx))
