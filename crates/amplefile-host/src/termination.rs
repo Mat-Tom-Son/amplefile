@@ -39,7 +39,9 @@ pub fn watch_termination(notify: impl FnOnce() + Send + 'static) -> io::Result<(
     // sigaction is the only process-wide state changed by this bridge.
     let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
     action.sa_sigaction = term as *const () as usize;
-    action.sa_flags = libc::SA_RESTART;
+    // The kernel restores the default disposition before invoking the
+    // handler, so a second SIGTERM can end a stalled shutdown immediately.
+    action.sa_flags = libc::SA_RESTART | libc::SA_RESETHAND;
     unsafe {
         libc::sigemptyset(&mut action.sa_mask);
         if libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut()) != 0 {
@@ -54,4 +56,42 @@ pub fn watch_termination(notify: impl FnOnce() + Send + 'static) -> io::Result<(
             }
         })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        env, io::Write, os::unix::process::ExitStatusExt, process::Command, sync::mpsc,
+        time::Duration,
+    };
+
+    #[test]
+    fn a_second_sigterm_terminates_after_the_first_notifies_shutdown() -> io::Result<()> {
+        const CHILD: &str = "AMPLEFILE_TEST_SIGTERM_CHILD";
+        const TEST: &str =
+            "termination::tests::a_second_sigterm_terminates_after_the_first_notifies_shutdown";
+        if env::var_os(CHILD).is_some() {
+            let (send, receive) = mpsc::channel();
+            watch_termination(move || {
+                let _ = send.send(());
+            })?;
+            assert_eq!(unsafe { libc::raise(libc::SIGTERM) }, 0);
+            receive
+                .recv_timeout(Duration::from_secs(3))
+                .expect("First signal notifies shutdown");
+            io::stdout().write_all(b"shutdown notified\n")?;
+            io::stdout().flush()?;
+            unsafe { libc::raise(libc::SIGTERM) };
+            panic!("The second SIGTERM must terminate this process");
+        }
+
+        let output = Command::new(env::current_exe()?)
+            .args(["--exact", TEST, "--nocapture"])
+            .env(CHILD, "1")
+            .output()?;
+        assert!(String::from_utf8_lossy(&output.stdout).contains("shutdown notified"));
+        assert_eq!(output.status.signal(), Some(libc::SIGTERM), "{output:?}");
+        Ok(())
+    }
 }
