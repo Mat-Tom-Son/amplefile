@@ -40,6 +40,7 @@ pub(super) struct Entry {
 }
 #[derive(Default)]
 struct History {
+    admitted: bool,
     accepted: Option<Entry>,
     settled: Option<Entry>,
     rejected: Option<Entry>,
@@ -55,7 +56,7 @@ pub struct Ledger {
 impl Ledger {
     pub fn open(dir: &Path) -> io::Result<Self> {
         let mut history = HashMap::new();
-        let mut visit = |e| Self::index(&mut history, e);
+        let mut visit = |record| Self::observe(&mut history, record);
         let journals = [
             Journal::open(dir, "act", &mut visit)?,
             Journal::open(dir, "act-reads", &mut visit)?,
@@ -70,8 +71,22 @@ impl Ledger {
             active: HashSet::new(),
         })
     }
+    fn observe(history: &mut HashMap<String, History>, record: Value) {
+        if record["outcome"] == "accepted"
+            && let Some(id) = record["requestId"].as_str()
+        {
+            let id = id.parse::<Uuid>().map_or_else(|_| id.to_owned(), |uuid| uuid.to_string());
+            history.entry(id).or_default().admitted = true;
+        }
+        if let Ok(entry) = serde_json::from_value(record) {
+            Self::index(history, entry);
+        }
+    }
+
     fn index(history: &mut HashMap<String, History>, e: Entry) {
-        let h = history.entry(e.request_id.clone()).or_default();
+        let id = e.request_id.parse::<Uuid>().map_or_else(|_| e.request_id.clone(), |uuid| uuid.to_string());
+        let h = history.entry(id).or_default();
+        h.admitted |= e.outcome == "accepted";
         match e.outcome.as_str() {
             "accepted" if h.accepted.is_none() => h.accepted = Some(e),
             "ok" | "error" if h.settled.is_none() => h.settled = Some(e),
@@ -195,7 +210,7 @@ impl Ledger {
             ));
         }
         if let Some(h) = self.history.get(&id.to_string())
-            && (h.accepted.is_some() || h.settled.is_some())
+            && (h.admitted || h.settled.is_some())
         {
             let ran = h.accepted.as_ref().map_or(String::new(), |accepted| {
                 let verb = accepted.command.replace('.', " ");
@@ -332,7 +347,9 @@ impl Ledger {
         let settled = h.and_then(|v| v.settled.as_ref());
         let rejected = h.and_then(|v| v.rejected.as_ref());
         let entry = settled.or(accepted).or(rejected);
-        let state = entry.map_or("not_found", |v| v.outcome.as_str());
+        let unknown_admission = accepted.is_none() && settled.is_none() && h.is_some_and(|h| h.admitted);
+        let state = if unknown_admission { "accepted" } else { entry.map_or("not_found", |v| v.outcome.as_str()) };
+        let entry = entry.filter(|_| !unknown_admission);
         let since = self
             .journals
             .iter()
@@ -348,7 +365,9 @@ impl Ledger {
         } else {
             Some(active)
         };
-        let summary = if let Some(e) = entry {
+        let summary = if unknown_admission {
+            "AmpleFile accepted this request id. Its command or outcome could not be read. Check what it changed before running it again.".into()
+        } else if let Some(e) = entry {
             let verb = e.command.replace('.', " ");
             match state {
                 "ok" => format!("{verb} ran and succeeded at {}.", e.at),
@@ -411,7 +430,7 @@ impl Ledger {
         });
         json!({"requestId":id,"journalSince":since,"state":state,"command":entry.map(|v|&v.command),
             "running":running,"acceptedAt":accepted.map(|e|&e.at),
-            "settledAt":settled.or(rejected.filter(|_| accepted.is_none())).map(|e|&e.at),"decideBy":null,
+            "settledAt":settled.or(rejected.filter(|_| state == "rejected")).map(|e|&e.at),"decideBy":null,
             "receipt":receipt,"summary":summary})
     }
 }

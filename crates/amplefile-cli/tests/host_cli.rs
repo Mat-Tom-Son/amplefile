@@ -1104,3 +1104,19 @@ fn preview_help_and_replay_recovery_name_the_preview_command() -> io::Result<()>
     assert!(replay["error"]["message"].as_str().unwrap().contains(&format!("amplefile-native receipts show --id {id}")));
     Ok(())
 }
+
+#[test]
+fn readable_admission_protects_replay_without_typed_receipt_details() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    let id = Uuid::new_v4().to_string();
+    fs::write(
+        profile.state.join("cli/receipts/act.jsonl"),
+        format!("{{\"requestId\":\"{}\",\"outcome\":\"accepted\",\"command\":false}}\n", id.to_uppercase()),
+    )?;
+    profile.start()?;
+    assert_eq!(profile.receipt(&id)?["state"], "accepted");
+    let output = profile.cli(&["connected-folders", "create", "--name", "Must stay absent", "--request-id", &id])?;
+    assert_eq!(output.status.code(), Some(5));
+    assert_eq!(profile.success(&["connected-folders", "list"])?["total"], 0);
+    Ok(())
+}

@@ -1,6 +1,6 @@
 //! Each journal retains a live and a rotated generation. Status polling uses
 //! its own pair so frequent reads cannot displace action receipts.
-use super::ledger::Entry;
+use serde_json::Value;
 use chrono::{DateTime, Utc};
 use std::{
     fs::{self, File, OpenOptions},
@@ -45,7 +45,7 @@ struct Scan {
     damaged_until: Option<DateTime<Utc>>,
 }
 
-fn scan(file: &mut File, repair: bool, visit: &mut impl FnMut(Entry)) -> io::Result<Scan> {
+fn scan(file: &mut File, repair: bool, visit: &mut impl FnMut(Value)) -> io::Result<Scan> {
     let modified = DateTime::<Utc>::from(file.metadata()?.modified()?);
     let mut reader = BufReader::new(file);
     reader.seek(SeekFrom::Start(0))?;
@@ -83,9 +83,7 @@ fn scan(file: &mut File, repair: bool, visit: &mut impl FnMut(Entry)) -> io::Res
                 pending_damage = false;
             }
         }
-        if let Ok(entry) = serde_json::from_value(record) {
-            visit(entry);
-        }
+        visit(record);
     }
     if pending_damage {
         scan.damaged_until = scan.damaged_until.max(Some(modified + REPLAY_HORIZON));
@@ -94,7 +92,7 @@ fn scan(file: &mut File, repair: bool, visit: &mut impl FnMut(Entry)) -> io::Res
 }
 
 impl Journal {
-    pub fn open(dir: &Path, name: &str, mut visit: impl FnMut(Entry)) -> io::Result<Self> {
+    pub fn open(dir: &Path, name: &str, mut visit: impl FnMut(Value)) -> io::Result<Self> {
         let path = dir.join(format!("{name}.jsonl"));
         let older = dir.join(format!("{name}.1.jsonl"));
         let prior = match open_file(&older, false) {
