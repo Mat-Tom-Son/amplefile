@@ -355,23 +355,27 @@ mod tests {
     }
 
     #[test]
-    fn scoped_look_carries_base_records_and_reuses_known_refs() {
+    fn scoped_look_preserves_neighbors_and_replaces_only_the_observed_subtree() {
         let mut state = HelperState::default();
         let mut parent = NodeSnapshot::minimal(accessible(10));
         let mut child = NodeSnapshot::minimal(accessible(11));
         child.parent = Some(parent.accessible.clone());
-        let (base_id, base_nodes) = state.insert_look(root(1), vec![parent.clone(), child], None);
+        let sibling = NodeSnapshot::minimal(accessible(12));
+        let (base_id, base_nodes) =
+            state.insert_look(root(1), vec![parent.clone(), child, sibling], None);
         let base = state.look(&base_id).unwrap();
         parent.name = "updated".into();
         let (scoped_id, scoped_nodes) = state.insert_look(root(1), vec![parent], Some(&base));
         assert_eq!(scoped_nodes[0].reference, base_nodes[0].reference);
         assert_eq!(
             state
-                .element(&scoped_id, &base_nodes[1].reference)
+                .element(&scoped_id, &base_nodes[2].reference)
                 .unwrap()
                 .accessible,
-            accessible(11)
+            accessible(12)
         );
+        assert!(state.element(&scoped_id, &base_nodes[1].reference).is_err());
+        assert!(state.element(&base_id, &base_nodes[1].reference).is_ok());
         assert_eq!(
             state
                 .element(&scoped_id, &base_nodes[0].reference)

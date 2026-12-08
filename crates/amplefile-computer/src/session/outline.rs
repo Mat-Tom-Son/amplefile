@@ -324,13 +324,15 @@ impl Data {
         let look = field(&scoped, "lookId", 256)?;
         let mut nodes = Vec::new();
         flatten(&scoped["outline"], None, 0, &mut nodes);
+        let outside = capture.nodes[..index]
+            .iter()
+            .chain(&capture.nodes[target.end..])
+            .map(|node| node.wire.as_str())
+            .collect::<HashSet<_>>();
         if nodes.is_empty()
-            || nodes.iter().any(|node| {
-                capture.nodes[..index]
-                    .iter()
-                    .chain(&capture.nodes[target.end..])
-                    .any(|other| other.wire == node.wire)
-            })
+            || nodes
+                .iter()
+                .any(|node| outside.contains(node.wire.as_str()))
         {
             return Err(bad(
                 "The subtree could not be observed. Observe the window again.",
