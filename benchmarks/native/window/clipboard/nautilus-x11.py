@@ -2,6 +2,8 @@
 """Round-trip files between two real file windows under private X11, D-Bus and HOME."""
 
 import argparse
+import ast
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -21,11 +23,37 @@ def wait(callback, label, timeout=12):
     raise RuntimeError("Timed out waiting for " + label)
 
 
+@contextmanager
+def accessibility_bus():
+    launcher = subprocess.Popen([
+        "/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1",
+    ])
+    registry = None
+    try:
+        subprocess.run(["gdbus", "wait", "--session", "--timeout", "5", "org.a11y.Bus"],
+                       check=True)
+        (address,) = ast.literal_eval(subprocess.check_output([
+            "gdbus", "call", "--session", "--dest", "org.a11y.Bus",
+            "--object-path", "/org/a11y/bus", "--method", "org.a11y.Bus.GetAddress",
+        ], text=True, timeout=5))
+        os.environ["AT_SPI_BUS_ADDRESS"] = address
+        registry = subprocess.Popen(["/usr/libexec/at-spi2-registryd"])
+        subprocess.run(["gdbus", "wait", "--address", address, "--timeout", "5",
+                        "org.a11y.atspi.Registry"], check=True)
+        yield
+    finally:
+        for service in (registry, launcher):
+            if service is not None:
+                service.terminate()
+                service.wait(timeout=5)
+
+
 def run(desktop, root):
     import gi
 
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk, Gdk
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi, Gdk, GLib, Gtk
 
     style = "application/x-kde-cutselection"
     gnome = "x-special/gnome-copied-files"
@@ -72,6 +100,24 @@ def run(desktop, root):
     def focus(w):
         xd("windowactivate", "--sync", w)
         time.sleep(0.16)
+
+    def keep_both():
+        todo = [Atspi.get_desktop(0)]
+        try:
+            while todo:
+                node = todo.pop()
+                if node.get_role() == Atspi.Role.PUSH_BUTTON and node.get_name() == "Keep Both":
+                    return node
+                todo.extend(child for i in range(node.get_child_count())
+                            if (child := node.get_child_at_index(i)) is not None)
+        except GLib.Error:
+            return None
+
+    def confirm_conflict(window):
+        focus(window)
+        button = wait(keep_both, "Keep Both in the file window")
+        assert button.get_action_iface().do_action(0)
+        wait(lambda: not keep_both(), "closed conflict review")
 
     child = subprocess.Popen([desktop, source], stdout=log, stderr=log)
     clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
@@ -193,11 +239,9 @@ def run(desktop, root):
         publish(reverse / d)
         n = native(dest)
         paste(n)
-        dialog = title("Resolve File Conflicts — AmpleFile")
+        wait(keep_both, "the initial copy conflict review")
         publish(peer / a)
-        focus(dialog)
-        xd("mousemove", "--window", dialog, 521, 399, "click", "1")
-        wait(lambda: all(i != dialog for i, _ in names()), "closed conflict window")
+        confirm_conflict(n)
         time.sleep(0.5)
         assert sorted(p.name for p in dest.iterdir()) == sorted(["Existing.txt", d])
         assert (dest / d).read_bytes() == b"peer bytes"
@@ -206,20 +250,16 @@ def run(desktop, root):
         # A new acquisition after the review still invalidates that review.
         publish(reverse / d, cut=True)
         paste(n)
-        dialog = title("Resolve File Conflicts — AmpleFile")
+        wait(keep_both, "the initial cut conflict review")
         publish(reverse / d, cut=True)
-        focus(dialog)
-        xd("mousemove", "--window", dialog, 521, 399, "click", "1")
-        wait(lambda: all(i != dialog for i, _ in names()), "closed stale cut conflict")
+        confirm_conflict(n)
         time.sleep(0.5)
         assert sorted(p.name for p in dest.iterdir()) == sorted(["Existing.txt", d])
         assert (reverse / d).read_bytes() == b"conflict source"
         results["recutSamePathRefusedEarlierConflictReview"] = True
         # The same offer is accepted when the person leaves it alone.
         paste(n)
-        dialog = title("Resolve File Conflicts — AmpleFile")
-        focus(dialog)
-        xd("mousemove", "--window", dialog, 521, 399, "click", "1")
+        confirm_conflict(n)
         wait(
             lambda: (
                 not (reverse / d).exists()
@@ -290,7 +330,8 @@ def main():
     root = a.output.resolve()
     if a.inner:
         assert Path(os.environ["HOME"]) == root / "home"
-        run(desktop, root)
+        with accessibility_bus():
+            run(desktop, root)
         return
     root.mkdir()
     env = os.environ.copy()
@@ -301,7 +342,7 @@ def main():
         "DBUS_SESSION_BUS_ADDRESS",
     ):
         env.pop(k, None)
-    runtime = Path(tempfile.mkdtemp(prefix="amplefile-clipboard-"))
+    runtime = Path(tempfile.mkdtemp(prefix="rt."))
     env.update(
         HOME=str(root / "home"),
         XDG_DATA_HOME=str(root / "home/.local/share"),
