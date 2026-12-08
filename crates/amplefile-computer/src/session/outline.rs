@@ -252,7 +252,7 @@ fn image_reason(mode: &str, nodes: &[Node]) -> Option<&'static str> {
         _ => None,
     }
 }
-fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut Vec<Node>) {
+pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut Vec<Node>) {
     if depth > 24 || into.len() >= 512 {
         return;
     }

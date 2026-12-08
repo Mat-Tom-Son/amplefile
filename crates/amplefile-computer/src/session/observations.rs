@@ -3,19 +3,28 @@ use super::{outline::Node, Capture};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
-type StructuralToken<'a> = [&'a str; 5];
+fn structural_tokens(nodes: &[Node]) -> Vec<String> {
+    nodes
+        .iter()
+        .map(|node| {
+            [
+                &node.role,
+                &node.subrole,
+                &node.identifier,
+                &node.name,
+                &node.text,
+            ]
+            .map(|field| field.trim().to_lowercase())
+            .join("|")
+        })
+        .collect()
+}
 
-fn structural_keys(nodes: &[Node]) -> Vec<Vec<(StructuralToken<'_>, usize)>> {
+fn structural_keys<'a>(nodes: &[Node], tokens: &'a [String]) -> Vec<Vec<(&'a str, usize)>> {
     let mut counts = HashMap::new();
     let mut keys: Vec<Vec<_>> = Vec::with_capacity(nodes.len());
-    for n in nodes {
-        let token = [
-            n.role.as_str(),
-            n.subrole.as_str(),
-            n.identifier.as_str(),
-            n.name.as_str(),
-            n.text.as_str(),
-        ];
+    for (n, token) in nodes.iter().zip(tokens) {
+        let token = token.as_str();
         let next = counts.entry((n.parent, token)).or_insert(0);
         let mut key = n
             .parent
@@ -39,35 +48,24 @@ fn by_unique<T: std::hash::Hash + Eq>(keys: impl Iterator<Item = T>) -> HashMap<
 }
 
 pub(super) fn stabilize(previous: &[Node], next: &mut [Node]) {
-    let native = by_unique(previous.iter().map(|n| n.wire.as_str()));
-    let identifiers = by_unique(
-        previous
-            .iter()
-            .map(|n| (n.role.as_str(), n.identifier.as_str())),
-    );
-    let structure = by_unique(structural_keys(previous).into_iter());
-    let next_structure = structural_keys(next);
-    let next_identifiers = by_unique(
-        next.iter()
-            .map(|n| (n.role.as_str(), n.identifier.as_str())),
-    );
+    let native = previous
+        .iter()
+        .enumerate()
+        .filter(|(_, node)| !node.wire.is_empty())
+        .map(|(index, node)| (node.wire.as_str(), index))
+        .collect::<HashMap<_, _>>();
+    let previous_tokens = structural_tokens(previous);
+    let structure = by_unique(structural_keys(previous, &previous_tokens).into_iter());
+    let next_tokens = structural_tokens(next);
+    let next_structure = structural_keys(next, &next_tokens);
     let mut reserved = HashSet::new();
     let matches = next
         .iter()
         .zip(next_structure)
         .map(|(node, key)| {
-            let identity = (node.role.as_str(), node.identifier.as_str());
             native
                 .get(node.wire.as_str())
                 .copied()
-                .flatten()
-                .or_else(|| {
-                    let unique = !node.identifier.is_empty()
-                        && next_identifiers.get(&identity).is_some_and(Option::is_some);
-                    unique
-                        .then(|| identifiers.get(&identity).copied().flatten())
-                        .flatten()
-                })
                 .or_else(|| structure.get(&key).copied().flatten())
                 .filter(|index| reserved.insert(*index))
         })
@@ -205,4 +203,133 @@ pub(super) fn replace_with_diff(result: &mut Value, previous: &Capture, next: &C
         )
     };
     result["content"][0]["text"] = text.into();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::outline::{flatten, Window};
+    use std::time::Instant;
+
+    struct Transition<'a> {
+        description: &'a str,
+        before: &'a [(&'a str, &'a str)],
+        after: &'a [(&'a str, &'a str)],
+        refs: &'a [&'a str],
+        changes: &'a [&'a str],
+    }
+
+    // These cases use the release's wire-first rule and its normalized
+    // same-label sibling ordinals when new native handles are minted.
+    const TRANSITIONS: &[Transition<'_>] = &[
+        Transition {
+            description: "reorder distinct buttons whose native handles changed",
+            before: &[("a", "Open"), ("b", "Save")],
+            after: &[("new-b", "Save"), ("new-a", "Open")],
+            refs: &["@e1", "@e3", "@e2"],
+            changes: &[],
+        },
+        Transition {
+            description: "normalized labels match after reordering",
+            before: &[("a", "Open"), ("b", "Save")],
+            after: &[("new-b", " save "), ("new-a", "Open")],
+            refs: &["@e1", "@e3", "@e2"],
+            changes: &[r#"~ @e3 (@e1 > @e3) title=" save ""#],
+        },
+        Transition {
+            description: "identical siblings reorder with stable native handles",
+            before: &[("first", "Open"), ("second", "Open")],
+            after: &[("second", "Open"), ("first", "Open")],
+            refs: &["@e1", "@e3", "@e2"],
+            changes: &[],
+        },
+        Transition {
+            description: "first identical button disappears, second retains its native handle",
+            before: &[("first", "Open"), ("second", "Open")],
+            after: &[("second", "Open")],
+            refs: &["@e1", "@e3"],
+            changes: &["- @e2 from @e1"],
+        },
+        Transition {
+            description:
+                "first identical button disappears and the survivor gets a new native handle",
+            before: &[("first", "Open"), ("second", "Open")],
+            after: &[("new-second", "Open")],
+            refs: &["@e1", "@e2"],
+            changes: &["- @e3 from @e1"],
+        },
+        Transition {
+            description: "remove and add buttons in one capture",
+            before: &[("a", "Open"), ("b", "Save")],
+            after: &[("c", "Close"), ("b", "Save")],
+            refs: &["@e1", "@e4", "@e3"],
+            changes: &[r#"+ @e4 under @e1 "Close""#, "- @e2 from @e1"],
+        },
+    ];
+
+    fn capture(id: &str, buttons: &[(&str, &str)]) -> Capture {
+        let children = buttons
+            .iter()
+            .map(|(wire, title)| json!({"ref":wire,"role":"button","title":title}))
+            .collect::<Vec<_>>();
+        let mut nodes = Vec::new();
+        flatten(
+            &json!({"ref":"window","role":"window","children":children}),
+            None,
+            0,
+            &mut nodes,
+        );
+        Capture {
+            id: id.into(),
+            look: id.into(),
+            root: Window {
+                id: "@r1".into(),
+                wire: "window".into(),
+                pid: 1,
+                title: "Fixture".into(),
+                app: "Fixture".into(),
+            },
+            epoch: 0,
+            time: Instant::now(),
+            nodes,
+            image_size: None,
+        }
+    }
+
+    #[test]
+    fn stable_refs_follow_release_wire_identity_and_duplicate_ordinals() {
+        for case in TRANSITIONS {
+            let before = capture("old", case.before);
+            let mut after = capture("new", case.after);
+            stabilize(&before.nodes, &mut after.nodes);
+            let refs: Vec<_> = after.nodes.iter().map(|node| node.id.as_str()).collect();
+            assert_eq!(refs, case.refs, "{}", case.description);
+        }
+    }
+
+    #[test]
+    fn observation_diff_names_each_added_removed_and_updated_ref() {
+        for case in TRANSITIONS {
+            let before = capture("old", case.before);
+            let mut after = capture("new", case.after);
+            stabilize(&before.nodes, &mut after.nodes);
+            let mut result = json!({"content":[{"type":"text","text":"Observed window\n\nOutline (fixture):\nfull snapshot"}]});
+            replace_with_diff(&mut result, &before, &after);
+            let text = result["content"][0]["text"].as_str().unwrap();
+            let expected = if case.changes.is_empty() {
+                "(no element changes)".to_owned()
+            } else {
+                case.changes.join("\n")
+            };
+            assert_eq!(
+                text,
+                format!(
+                    "Observed window\n\nChanges ({}, old → new):\n{expected}\nUse stateId new for subsequent actions and queries.",
+                    case.changes.len()
+                ),
+                "{}",
+                case.description
+            );
+        }
+    }
 }
