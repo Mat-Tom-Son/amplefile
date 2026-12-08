@@ -41,7 +41,7 @@ impl FileOperation {
         s.stopping = true;
         true
     }
-    fn update(&self, f: impl FnOnce(&mut FileOperationStatus)) -> io::Result<()> {
+    pub(crate) fn update(&self, f: impl FnOnce(&mut FileOperationStatus)) -> io::Result<()> {
         let mut s = self
             .0
             .lock()
@@ -55,6 +55,15 @@ impl FileOperation {
         f(&mut s);
         Ok(())
     }
+    pub(super) fn finish_completed_items(&self, done: usize) {
+        let mut status = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        status.stage = "finishing".into();
+        status.items_done = done as u64;
+        status.stopping = false;
+    }
     pub fn begin_removing_item(&self, done: usize, total: usize, name: &str) -> bool {
         self.update(|s| {
             s.stage = "removing".into();
@@ -64,13 +73,13 @@ impl FileOperation {
         })
         .is_ok()
     }
-    fn current(&self, name: &str) -> io::Result<()> {
+    pub(crate) fn current(&self, name: &str) -> io::Result<()> {
         self.update(|s| s.current = Some(name.into()))
     }
     fn item(&self) -> io::Result<()> {
         self.update(|s| s.items_done += 1)
     }
-    fn bytes(&self, num: u64) -> io::Result<()> {
+    pub(crate) fn bytes(&self, num: u64) -> io::Result<()> {
         self.update(|s| s.bytes_done = s.bytes_done.saturating_add(num))
     }
 }
@@ -294,6 +303,7 @@ impl PreparedArchive {
             &self.policy,
             receipt,
             Some(self.mode),
+            None,
             dispose,
         )?;
         let display = if applied.merged.is_empty() {

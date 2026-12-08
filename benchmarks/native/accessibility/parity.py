@@ -592,10 +592,26 @@ def file_window(exe, folder, scratch):
             assert not tab_bar.getState().contains(at.STATE_CHECKED)
             activate(hidden)
 
+            activate(named(added.name, "button", named("Sidebar", "landmark")))
+            named(f"{added.name} contents", "list box")
+            assert not any(n.name in {"Action", "Refresh"} and n.getRoleName() == "button"
+                           for n in tree())
+            activate(named("Back", "button"))
+            named(f"{folder.name} contents", "list box")
+            toolbar_labels = {"Back", "Forward", "Icons", "List", "Action", "Search", "Hide Panel", "Refresh"}
+            toolbar_order = [n.name for n in tree() if n.getRoleName() in {"button", "toggle button"}
+                             and n.name in toolbar_labels]
+            assert toolbar_order == [
+                "Back", "Forward", "Icons", "List", "Action", "Search", "Hide Panel",
+            ], toolbar_order
+
             action = named("Action", "button")
             assert action.description == "Opens a menu"
             activate(action)
             menu = named("Action", "menu")
+            assert [n.name for n in walk(menu) if n.getRoleName() == "menu item"] == [
+                "Customize Connected Folder", "Organize", "Disconnect…",
+            ]
             first = next(n for n in walk(menu)
                          if n.getRoleName() == "menu item" and n.getState().contains(at.STATE_SENSITIVE))
             eventually("Action menu focuses its first command", lambda: focused(first))
@@ -606,6 +622,7 @@ def file_window(exe, folder, scratch):
             eventually("Down wraps to the first Action command", lambda: focused(first))
             key("Escape")
             eventually("Action trigger regained focus", lambda: focused(action))
+            print("Toolbar presence and command order, and the Show Hidden Files check state passed")
             pointer(named(f"{folder.name} contents", "list box"), "b3c")
             menu = named("Context Menu", "menu")
             activate(named("New Folder Here…", "menu item", menu))
@@ -624,6 +641,9 @@ def file_window(exe, folder, scratch):
             named("All Connected Folders", "toggle button")
             assert search.queryEditableText().setTextContents("Parity note")
             results = named("Search results", "list box")
+            assert [n.name for n in walk(results) if n.getRoleName() == "column header"] == [
+                "Name", "Match", "Connected Folder",
+            ]
             hit = named("Parity note.txt", "list item", results, description="Parity note.txt")
             assert hit.description
             with announcements() as heard:

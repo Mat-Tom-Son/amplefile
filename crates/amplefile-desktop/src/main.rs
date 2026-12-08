@@ -912,9 +912,6 @@ fn main() {
             KeyBinding::new("up", search::PreviousMatch, Some("SearchFiles")),
             KeyBinding::new("enter", search::OpenMatch, Some("SearchFiles")),
             KeyBinding::new(&format!("{cmd}-q"), Quit, None),
-            KeyBinding::new("alt-left", Back, None),
-            KeyBinding::new("alt-right", Forward, None),
-            KeyBinding::new("alt-up", Up, None),
             KeyBinding::new("down", NextRow, Some("Files")),
             KeyBinding::new("up", PreviousRow, Some("Files")),
             KeyBinding::new("shift-down", ExtendDown, Some("Files")),
@@ -943,6 +940,7 @@ fn main() {
                 ShowHidden,
                 Some("Files"),
             ),
+            #[cfg(not(target_os = "linux"))]
             KeyBinding::new(&format!("{cmd}-l"), FocusChat, None),
             KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
         ]);

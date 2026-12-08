@@ -20,6 +20,36 @@ pub enum Location {
     Special(SpecialPlace),
 }
 impl FileManager {
+    pub(super) fn recent_location(&self, file: &Path) -> String {
+        let Some(parent) = file.parent() else {
+            return String::new();
+        };
+        let connected = self
+            .folders
+            .iter()
+            .filter(|folder| parent.starts_with(&folder.root))
+            .max_by_key(|folder| folder.root.components().count())
+            .map(|folder| (folder.root.as_path(), folder.name.as_str()));
+        let place = connected.or_else(|| {
+            self.standard
+                .iter()
+                .filter(|(path, _, _)| parent.starts_with(path))
+                .max_by_key(|(path, _, _)| path.components().count())
+                .map(|(path, name, _)| (path.as_path(), name.as_str()))
+        });
+        let Some((root, name)) = place else {
+            return parent.display().to_string();
+        };
+        let mut label = name.to_owned();
+        if let Ok(path) = parent.strip_prefix(root) {
+            for part in path.iter() {
+                label.push_str(" › ");
+                label.push_str(&part.to_string_lossy());
+            }
+        }
+        label
+    }
+
     pub fn location(&self) -> Location {
         self.special
             .map_or_else(|| Location::Folder(self.path.clone()), Location::Special)

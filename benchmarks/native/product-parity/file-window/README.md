@@ -102,7 +102,59 @@ The sidebar check used three disposable XDG folders and checked Downloads before
 
 The review journey selected a file, invoked File → Open Terminal Here, and verified the launched helper's working directory. It opened New Window from Recents and verified that Downloads, the folder underlying that tab, opened in the new window. It also checked the saved Open Recent order, the folder permission error and both recovery controls, Help's Shortcut Keys and About items, and the three tab close commands. A file dropped on the background Downloads tab moved to Downloads. Middle-clicking the Downloads tab closed it. Both gestures kept the current folder in front.
 
-The host process tests group files and a folder in an ordinary folder and a Connected Folder. They check effect and receipt identity, one-use Undo and Redo, rejected collisions and preservation of a new occupant during a partial Undo. The live Worker test verifies that unfinished work leaves both the checkpoint count and the destination unchanged. The grouping inverse lasts for the Engine session. The Rename prompt uses the preview's dialog. Automatic recovery of a grouping operation interrupted by an Engine crash still needs a durable grouping intent.
+The host process tests group files and a folder in an ordinary folder and a Connected Folder. They check effect and receipt identity, one-use Undo and Redo, rejected collisions and preservation of a new occupant during a partial Undo. The live Worker test verifies that unfinished work leaves both the checkpoint count and the destination unchanged. The grouping inverse lasts for the Engine session. The window selects the grouped folder and opens the Rename dialog. Automatic recovery of a grouping operation interrupted by an Engine crash still needs a durable grouping intent.
+
+### Third file-window pass
+
+The installed 0.4.1 window was observed on a private Xvfb display and D-Bus session with a disposable Home and profile. Its Edit menu included **Paste and Match Style**, Delete showed no accelerator, and its folder-tab menu displayed **Reopen Closed Tab** disabled. The generated Edit and folder-tab fixtures preserve the released labels and order. The file-menu fixture now also covers folders-only selections and a Connected Folder subfolder without a file clipboard. The grouping command uses the same Rename dialog as the release. [Released Edit menu](filewin3-released-edit.png) · [Released folder-tab menu](filewin3-released-tab-menu.png)
+
+The transfer fixture exercises a quick clipboard copy, a move following Cut, and a slower directory copy stopped before publication. It checks cut dimming in two windows, cancellation on the second Escape, dimming for shown dotfiles, and the thumbnail pixels before and after Cut in Icons view. The Core transfer tests cover progress counts, rollback of a staged replacement before publication and removal of the empty source folder when Stop follows the final direct move in a merge. The Engine process test holds the destination History lock during publication and checks that Stop leaves the move intact and its act receipt settles successfully. The operation strip appears after 600 ms. [Running copy](filewin3-transfer-strip.png) · [Icons before and after Cut](filewin3-icons-cut.png)
+
+The file-window journey uses disposable Recents files, a recording default opener and a local Worker protocol fixture. It checks Search against the nested-folder boundary, the result limit and resumption, a Worker request from Search, and the grouped folder's editable name. [Recents Search](filewin3-recents-search.png) · [Search at the limit](filewin3-search-paused.png) · [Rename dialog](filewin3-group-rename.png) The AT-SPI drive journey confirmed the live Worker refusal, including both names, and checked that the drive stayed mounted until the turn settled. The fixture models a removable volume. The two-partition physical USB check remains open.
+
+The large-folder pilot verified End in 12 timed windows across three alternating native A/B and B/A pairs per size. Each timed launch followed a warmup of the same build. The original baseline also passed an earlier A/A check. The timed candidate contains the rendering changes through `38ebc1d5`. Times below are medians in milliseconds. Selection is measured from the first visible row to the selected filename and Info. The wheel column summarizes 12 inputs per launch.
+
+| Files | First row, baseline → candidate | Selection to Info, baseline → candidate | Wheel, baseline → candidate |
+| --- | ---: | ---: | ---: |
+| 10,000 | 477.6 → 433.3 | 184.3 → 159.2 | 51.5 → 52.0 |
+| 100,000 | 1,284.8 → 1,328.7 | 154.3 → 185.7 | 50.4 → 53.3 |
+
+Wheel differences were within the pilot's 8 ms poll interval. First-row and selection times improved at 10,000 files and were slower at 100,000 files. The shared system's one-minute load ranged from 4.27 to 7.42. [Raw observations and executable hashes](filewin3-render-samples.json)
+
+The review reran the native List pilot on `a66bf45d` and `7fd5873f` after Icons began dimming the icon or thumbnail directly. All 12 timed windows reached the final filename with End. Each size used three alternating A/B and B/A pairs under Xvfb, Openbox and lavapipe, with a discarded warmup per window. The 100,000-file selection median increased by 18.3 ms. The wheel medians shifted by less than the 8 ms poll interval at both sizes. One-minute load ranged from 6.40 to 9.32. [Interleaved trials and executable hashes](filewin3-review-ab.json)
+
+| Files | First row, baseline → review | Selection to Info, baseline → review | Wheel, baseline → review |
+| --- | ---: | ---: | ---: |
+| 10,000 | 435.7 → 436.5 ms | 175.8 → 178.7 ms | 50.7 → 50.3 ms |
+| 100,000 | 1,370.1 → 1,365.9 ms | 166.4 → 184.7 ms | 54.3 → 58.2 ms |
+
+Build the desktop, Engine and window driver with the command above. Give `--file-window-display`, `--transfer-jobs-display`, `--file-navigation-display` and `--background-menu-display` a fresh evidence directory each. A private bus with no service activation keeps portal startup out of these X11 input and OCR checks. The `--trash-display` driver can start its own window manager. The passing Trash run used `at-spi-bus-launcher --a11y=1 --screen-reader=1` on the private session bus and set `AT_SPI_BUS_ADDRESS` to a separate private D-Bus daemon, on which the driver started the real AT-SPI registry. It set `MESA_VK_WSI_PRESENT_MODE=immediate` to recover from intermittent black frames in software-rendered Xvfb. [Trash journey assertions](filewin3-trash-journey.json)
+
+```sh
+export TMPDIR="$PWD/target"
+evidence=$(mktemp -d "$TMPDIR/filewin3-window.XXXXXX")
+mkdir -p "$evidence"/bus/{home,config,cache,data,runtime}
+chmod 700 "$evidence/bus/runtime"
+export HOME="$evidence/bus/home" XDG_CONFIG_HOME="$evidence/bus/config"
+export XDG_CACHE_HOME="$evidence/bus/cache" XDG_DATA_HOME="$evidence/bus/data"
+export XDG_RUNTIME_DIR="$evidence/bus/runtime" GSETTINGS_BACKEND=memory XDG_SESSION_TYPE=x11
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+cat >"$evidence/bus/session.conf" <<XML
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=$TMPDIR</listen>
+  <policy context="default">
+    <allow send_destination="*"/>
+    <allow receive_sender="*"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+XML
+dbus-run-session --config-file="$evidence/bus/session.conf" -- xvfb-run -a -s "-screen 0 1280x800x24" \
+  bash benchmarks/native/window/run-with-window-manager.sh --inside-private-display \
+  target/debug/examples/window-smoke --file-window-display "$evidence"
+# Repeat with the other OCR modes and a new evidence directory each time.
+```
 
 ## Register disposition
 
@@ -124,21 +176,23 @@ The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 | Closed | 101–102, 108 | The file-navigation driver checks Down to select, then Return to open, single-click selection, and Ctrl+F keeping Search open. |
 | Closed | 115–116 | The binary Preview and SVG test checks the fallback path and the separate thumbnail policy. The isolated controls run also checked the DOCX metadata and SVG tile. |
 | Partial | 009 | The nested caret's saved collapse and automatic reveal still need a regression assertion. |
-| Partial | 013–014 | The host and platform fixtures cover refusal and eject behavior. Physical qualification needs a two-partition USB device and live Worker activity. Commit `7e3521c`. |
-| Partial | 023–025 | The toolbar uses the Connected Folder Action menu and Refresh is in the File menu. Dedicated assertions for the released items and their availability remain open. |
-| Partial | 035 | The host operation and one-step inverse pass the grouping and rollback checks. Recovery after an Engine crash and the inline Rename field remain open. |
-| Partial | 055 | The View check mark was observed. A regression assertion for the rendered checked state remains open. |
-| Partial | 059–060 | The recents empty wording and Return handling are in place. The checked-in journey lacks an empty-Recents assertion and a Return-to-default-app check. |
-| Partial | 083 | Fullscreen appears in View. Zoom remains open. |
-| Partial | 093–094, 097, 099–100, 106 | Search has progress and empty wording, keeps accepted ranked results on Stop, separates ordinary names from text and pauses after about 10,000 results. Those behaviors need dedicated regression assertions. |
-| Partial | 105 | Search filters Recents by name and keeps its current run when the listing is unchanged. An assertion for filtering in Recents remains open. |
-| Partial | 107 | Ranked search can include Chat hits. A regression assertion that ordinary results exclude them remains open. |
-| Partial | 112–113 | The 600 ms delay and the current-item row above the path bar cover existing archive jobs. Copy and move progress and corresponding assertions remain open. |
+| Closed | 014 | The AT-SPI drive fixture checks a live Worker refusal naming both the Connected Folder and drive. The mounted fixture remains available until the turn completes. Commit `9ccac2e5`. |
+| Blocked | 013 | The host and platform fixtures cover whole-disk eject behavior. Final qualification needs a physical two-partition USB device. |
+| Closed | 023–025 | The AT-SPI journey asserts the order of the toolbar controls, the absence of Action and Refresh from an ordinary folder toolbar, and all three linked Connected Folder Action entries in order. |
+| Closed | 035 | The window driver groups three files, types into the Rename dialog and confirms that the renamed folder contains all three originals. Host tests cover grouping, partial rollback, and the one-step inverse. Recovery after an Engine crash still needs a durable grouping intent. |
+| Closed | 055 | The AT-SPI window driver asserts both checkbox states and toggles the command through View. |
+| Closed | 059–060, 105 | The window driver checks the empty wording, the fixed result columns, name filtering, and Return to a recording default opener both with and without Search. |
+| Partial | 083 | The View command entered and exited full screen in X11. The F11 exit check did not pass, and whole-window Zoom remains open. |
+| Closed | 093–094, 098–100, 104, 106–107 | Search assertions cover the count states, result headers, promotion of duplicate text hits, the 10,000-result pause, resumption to 10,003, nested-folder wording and scope, empty results, and exclusion of Chats from ordinary matches. |
+| Partial | 097 | Stop leaves ranked work attached to the current query. A deterministic assertion for a ranked reply arriving after Stop is still open. |
+| Partial | 103 | The window sends Return from a Connected Folder Search to a new Chat against the local Worker fixture. All Connected Folders Search from a plain folder still needs the release's window-origin Worker fallback. |
+| Closed | 112–113 | Transfer progress uses the existing window strip. The isolated driver checks fast copy, a Cut move, and a slow copy with its current item and Stop above the path bar. Core and Engine process tests cover both sides of publication, merge cleanup and the act receipt. Commits `60b7778d`, `7fd5873f`. |
 | Blocked | 026 | The owner deferred the in-app Browser. |
-| Open | 010–012, 015–017, 020 | Sidebar activity, free space, drive menu, drive discovery and eject navigation, Chat status qualification and update rows. |
-| Open | 027, 030, 050, 052, 054, 056, 061–064 | File-list presentation, pointer gestures, link metadata, hidden styling and limits. |
+| Partial | 017 | New Reply appeared with its badge after a local Worker request. The three-status order still needs a dedicated window assertion. |
+| Open | 010–012, 015–016, 020 | Sidebar activity, free space, drive menu, drive discovery, eject navigation and update rows. |
+| Closed | 050, 054 | The window drivers check foreground and background folder-row gestures and compare hidden-file text pixels against their ordinary appearance. |
+| Open | 027, 030, 052, 056, 061–064 | File-list presentation, selection rectangle, link metadata, notice cards, measured sizes and view memory. |
 | Open | 067, 069–070, 072 | Tab reordering, titles, keyboard navigation and tab limit. |
 | Open | 074–075 | New Window offset and window title. |
-| Open | 089–092 | Shortcut and Escape behavior. |
-| Open | 098, 103–104 | Ordinary result columns, the ask-the-Worker row and nested-folder Search wording. |
-| Open | 109, 111, 114, 117 | Trash coverage, cut highlighting, PDF Preview and thumbnail caching. |
+| Closed | 089–092, 111 | The window drivers exercise the retired Linux key aliases, the two Escape steps, clipboard movement after the first Escape, and cut dimming in two windows. |
+| Open | 109, 114, 117 | Trash coverage, PDF Preview and thumbnail caching. |

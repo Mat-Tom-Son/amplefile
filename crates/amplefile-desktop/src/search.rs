@@ -1,14 +1,13 @@
 use super::*;
-use crate::appearance::rgb;
-use crate::controls::{ControlFeedback, text_button};
-use crate::menus::ContextMenuExt;
-use crate::semantics::{self, Description};
-use crate::views::{ACTIVE, BLUE, CONTROL, MUTED, button, caption, column, glyph, icon, row};
-use accesskit::{Live, Role};
+mod results;
 use amplefile_core::{SearchOptions, SearchPage};
-use gpui::{Div, FontWeight, SharedString, Task, div, uniform_list};
-use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveUp};
-use std::{collections::VecDeque, io, time::Duration};
+use gpui::{SharedString, Task};
+use gpui_component::input::{InputEvent, InputState};
+use std::{
+    collections::{HashSet, VecDeque},
+    io,
+    time::Duration,
+};
 
 const RESULTS_PER_RUN: usize = 10_000;
 
@@ -26,6 +25,101 @@ pub(super) enum Scope {
 mod tests {
     use super::*;
     use amplefile_core::Registry;
+
+    #[test]
+    fn running_stopped_and_completed_counts_follow_the_path_bar_contract() {
+        for (count, selected, running, paused, expected) in [
+            (0, false, true, false, "Searching…"),
+            (240, false, true, false, "Searching… 240 found"),
+            (0, false, false, true, "Search stopped"),
+            (10_000, false, false, true, "10,000+ items"),
+            (10_001, false, false, false, "10,001 items"),
+            (1, false, false, false, "1 item"),
+            (240, true, false, true, "1 of 240+ selected"),
+        ] {
+            assert_eq!(search_status(count, selected, running, paused), expected);
+        }
+    }
+
+    #[test]
+    fn names_promote_matching_text_rows_without_losing_selection() {
+        let hit = |id, path: &str, detail: &str| Hit {
+            id,
+            target: HitTarget::File(path.into()),
+            title: path.into(),
+            detail: detail.into(),
+            folder: None,
+            rank: None,
+        };
+        let mut results = OrdinaryResults::default();
+        results.append_names([hit(1, "First.txt", "Name")].into_iter());
+        results.append_texts(
+            [
+                hit(2, "Later.txt", "line 1"),
+                hit(3, "Later.txt", "line 2"),
+                hit(4, "Text only.txt", "line 1"),
+            ]
+            .into_iter(),
+        );
+        results.append_names([hit(5, "Later.txt", "Name")].into_iter());
+        results.append_texts([hit(6, "First.txt", "line 3")].into_iter());
+        assert_eq!(results.len(), 3);
+        assert_eq!(
+            (results.hit(0).id, results.hit(0).detail.as_str()),
+            (1, "Name")
+        );
+        assert_eq!(
+            (results.hit(1).id, results.hit(1).detail.as_str()),
+            (2, "Name")
+        );
+        assert_eq!(
+            (results.hit(2).id, results.hit(2).detail.as_str()),
+            (4, "line 1")
+        );
+    }
+
+    #[test]
+    fn ordinary_search_excludes_chat_only_matches() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let root = fixture.path().join("Folder");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        amplefile_core::append_chat_message_pinned(
+            &root,
+            &folder.id,
+            "conversation-needle",
+            &amplefile_core::ChatMessage {
+                id: "message-needle".into(),
+                role: "user".into(),
+                content: "Needle appears only in this Chat.".into(),
+                created_at: "2026-12-01T19:44:50Z".into(),
+                kind: None,
+                details: Default::default(),
+            },
+        )?;
+        let all = amplefile_core::search_connected_folder(
+            &state,
+            &folder,
+            "needle",
+            &SearchOptions::default(),
+            true,
+            true,
+        )?;
+        assert_eq!(all.chats.len(), 1);
+        let request = SearchRequest {
+            target: SearchTarget::Connected {
+                folder,
+                within: None,
+            },
+            cursor: None,
+        };
+        let ordinary = request.read(&state, "needle", false, RESULTS_PER_RUN)?;
+        assert!(
+            ordinary.chats.is_empty() && ordinary.names.is_empty() && ordinary.files.is_empty()
+        );
+        Ok(())
+    }
 
     #[test]
     fn all_connected_folders_reaches_other_roots_and_outside_the_current_subfolder()
@@ -49,7 +143,10 @@ mod tests {
             for request in
                 SearchTarget::for_scope(scope, &here, registry.context(&here), registry.folders())
             {
-                for hit in request.read(&state, "needle", false)?.names {
+                for hit in request
+                    .read(&state, "needle", false, RESULTS_PER_RUN)?
+                    .names
+                {
                     paths.insert(request.target.root().join(hit.path));
                 }
             }
@@ -93,7 +190,7 @@ mod tests {
         };
         let mut matches = Vec::new();
         while let Some(request) = pages.pending.front() {
-            let result = request.read(&state, "needle", false);
+            let result = request.read(&state, "needle", false, RESULTS_PER_RUN);
             if let Some((target, page)) = pages.finish(result, scope) {
                 matches.extend(
                     page.names
@@ -175,12 +272,19 @@ struct SearchRequest {
 }
 
 impl SearchRequest {
-    fn read(&self, state: &Path, query: &str, hidden: bool) -> io::Result<SearchPage> {
+    fn read(
+        &self,
+        state: &Path,
+        query: &str,
+        hidden: bool,
+        remaining: usize,
+    ) -> io::Result<SearchPage> {
         let mut options = SearchOptions {
             show_hidden: hidden,
             cursor: self.cursor.clone(),
             ..Default::default()
         };
+        options.max_matches = options.max_matches.min(remaining);
         match &self.target {
             SearchTarget::Plain(path) => {
                 amplefile_core::search_standard_folder(state, path, query, &options)
@@ -222,13 +326,64 @@ struct ChosenHit {
     target: HitTarget,
 }
 
+#[derive(Default)]
+struct OrdinaryResults {
+    names: Vec<Hit>,
+    texts: Vec<Hit>,
+    names_by_path: HashSet<HitTarget>,
+    texts_by_path: HashMap<HitTarget, u64>,
+}
+
+impl OrdinaryResults {
+    fn len(&self) -> usize {
+        self.names.len() + self.texts.len()
+    }
+
+    fn hit(&self, index: usize) -> &Hit {
+        if index < self.names.len() {
+            &self.names[index]
+        } else {
+            &self.texts[index - self.names.len()]
+        }
+    }
+
+    fn append_names(&mut self, names: impl Iterator<Item = Hit>) {
+        let mut promoted = false;
+        for mut hit in names {
+            if !self.names_by_path.insert(hit.target.clone()) {
+                continue;
+            }
+            if let Some(id) = self.texts_by_path.remove(&hit.target) {
+                hit.id = id;
+                promoted = true;
+            }
+            self.names.push(hit);
+        }
+        if promoted {
+            self.texts
+                .retain(|hit| self.texts_by_path.contains_key(&hit.target));
+        }
+    }
+
+    fn append_texts(&mut self, texts: impl Iterator<Item = Hit>) {
+        use std::collections::hash_map::Entry;
+        for hit in texts {
+            if !self.names_by_path.contains(&hit.target)
+                && let Entry::Vacant(entry) = self.texts_by_path.entry(hit.target.clone())
+            {
+                entry.insert(hit.id);
+                self.texts.push(hit);
+            }
+        }
+    }
+}
+
 pub struct FileSearch {
     pub input: Entity<InputState>,
     pub open: bool,
     pub running: bool,
     pub stopped: bool,
-    pub hits: Vec<Hit>,
-    text_hits: Vec<Hit>,
+    ordinary: OrdinaryResults,
     pub ranked: Vec<Hit>,
     pub(super) scope: Scope,
     pages: Pages,
@@ -262,8 +417,7 @@ impl FileSearch {
             open: false,
             running: false,
             stopped: false,
-            hits: vec![],
-            text_hits: vec![],
+            ordinary: OrdinaryResults::default(),
             ranked: vec![],
             scope: Scope::default(),
             pages: Default::default(),
@@ -284,8 +438,7 @@ impl FileSearch {
         self.running = false;
         self.stopped = false;
         self.limited = false;
-        self.hits.clear();
-        self.text_hits.clear();
+        self.ordinary = OrdinaryResults::default();
         self.ranked.clear();
         self.pages = Default::default();
         self.chosen = None;
@@ -297,11 +450,22 @@ impl FileSearch {
         usize::from(!self.ranked.is_empty())
     }
 
+    fn ordinary_header_row(&self) -> usize {
+        self.ranked_header_rows() + self.ranked.len()
+    }
+
+    fn list_row(&self, index: usize) -> usize {
+        self.ranked_header_rows() + index + usize::from(index >= self.ranked.len())
+    }
+
+    fn is_name_match(&self, index: usize) -> bool {
+        index
+            .checked_sub(self.ranked.len())
+            .is_some_and(|i| i < self.ordinary.names.len())
+    }
+
     pub(super) fn can_resume(&self) -> bool {
-        self.limited
-            || (self.stopped
-                && (!self.pages.pending.is_empty()
-                    || self.ranking.values().any(|rank| !rank.complete)))
+        self.limited || (self.stopped && !self.pages.pending.is_empty())
     }
 
     fn is_searching(&self) -> bool {
@@ -309,53 +473,29 @@ impl FileSearch {
     }
 
     fn stop(&mut self) {
-        self.generation += 1;
         self.stopped = true;
         self.running = false;
         self.page_work = None;
-        for rank in self.ranking.values_mut() {
-            rank.work = None;
-        }
     }
 
     fn ordinary_count(&self) -> usize {
-        self.hits.len() + self.text_hits.len()
+        self.ordinary.len()
     }
 
     fn hit(&self, index: usize) -> &Hit {
         let Some(index) = index.checked_sub(self.ranked.len()) else {
             return &self.ranked[index];
         };
-        self.hits
-            .get(index)
-            .unwrap_or_else(|| &self.text_hits[index - self.hits.len()])
+        self.ordinary.hit(index)
     }
 
     pub(super) fn status(&self) -> String {
-        let count = self.ordinary_count();
-        if self.running {
-            return if count == 0 {
-                "Searching…".into()
-            } else {
-                format!("Searching… {count} found")
-            };
-        }
-        let partial = self.limited || self.stopped || self.pages.partial;
-        if self.stopped && count == 0 {
-            return "Search stopped".into();
-        }
-        let shown = if partial {
-            format!("{count}+")
-        } else {
-            count.to_string()
-        };
-        if self.chosen.is_some() {
-            format!("1 of {shown} selected")
-        } else if count == 1 && !partial {
-            "1 item".into()
-        } else {
-            format!("{shown} items")
-        }
+        search_status(
+            self.ordinary_count(),
+            self.chosen.is_some(),
+            self.running,
+            self.limited || self.stopped,
+        )
     }
 
     pub(super) fn inspected_path(&self) -> Option<(&Path, amplefile_core::EntryKind)> {
@@ -369,305 +509,30 @@ impl FileSearch {
         }
     }
 }
-impl FileManager {
-    pub(super) fn search_results(&self, cx: &Context<Self>) -> Div {
-        let mut controls = row().w_full().gap(px(5.)).px(px(8.)).py(px(5.)).child(
-            div().flex_1().min_w_0().relative().child(semantics::input(
-                "file-search",
-                format!("Search {}", self.place_name()),
-                &self.search.input,
-                cx,
-                Input::new(&self.search.input).w_full(),
-            )),
-        );
-        if self.search.is_searching() {
-            controls = controls.child(Description::new("stop-search", Role::Button, "Stop").press(
-                text_button("search-stop", "Stop"),
-                cx.listener(|this, _, _, cx| {
-                    this.search.stop();
-                    cx.notify();
-                }),
-            ));
-        } else if self.search.can_resume() {
-            controls = controls.child(
-                Description::new("resume-search", Role::Button, "Keep Searching").press(
-                    text_button("search-continue", "Keep Searching"),
-                    cx.listener(|this, _, _, cx| this.search_files(true, cx)),
-                ),
-            );
-        }
-        controls = controls.child(
-            Description::new("close-search-control", Role::Button, "Close Search").press(
-                button("close-search", "Close Search", "close", false),
-                cx.listener(|this, _, w, cx| this.toggle_search(w, cx)),
-            ),
-        );
-        let mut body = column()
-            .key_context("SearchFiles")
-            .capture_action(cx.listener(|s, _: &MoveDown, w, cx| {
-                s.choose_search_result(true, w, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|s, _: &MoveUp, w, cx| {
-                s.choose_search_result(false, w, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|s, enter: &Enter, w, cx| {
-                if !enter.secondary {
-                    s.open_chosen_hit(w, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(|s, _: &Escape, w, cx| {
-                s.toggle_search(w, cx);
-                cx.stop_propagation();
-            }))
-            .on_action(cx.listener(|s, _: &NextMatch, w, cx| {
-                s.choose_search_result(true, w, cx);
-                cx.stop_propagation();
-            }))
-            .on_action(cx.listener(|s, _: &PreviousMatch, w, cx| {
-                s.choose_search_result(false, w, cx);
-                cx.stop_propagation();
-            }))
-            .on_action(cx.listener(|s, _: &OpenMatch, w, cx| {
-                s.open_chosen_hit(w, cx);
-                cx.stop_propagation();
-            }))
-            .flex_1()
-            .min_h_0()
-            .child(controls)
-            .when(self.special != Some(SpecialPlace::Recents), |body| {
-                body.child(self.search_scope_bar(cx))
-            });
-        let query = self.search.input.read(cx).value();
-        let empty = !query.trim().is_empty()
-            && self.search.ordinary_count() == 0
-            && !self.search.is_searching()
-            && !self.search.can_resume()
-            && !self.search.pages.partial;
-        let message = self.search.pages.error.clone().or_else(|| {
-            empty.then(|| {
-                if self.special == Some(SpecialPlace::Recents) {
-                    format!("No recent files match “{}”", query.trim())
-                } else {
-                    format!("No names or text match “{}”", query.trim())
-                }
-            })
-        });
-        if let Some(text) = message {
-            let error = self.search.pages.error.is_some();
-            body = body.child(
-                Description::new(
-                    "search-status",
-                    if error { Role::Alert } else { Role::Status },
-                    text.clone(),
-                )
-                .properties(|node| {
-                    node.set_live(if error { Live::Assertive } else { Live::Polite })
-                })
-                .wrap(caption(text).mx(px(12.)).my(px(5.))),
-            );
-        }
-        body = body.child(
-            Description::new("search-results", Role::ListBox, "Search results").wrap(
-                column()
-                    .flex_1()
-                    .min_h_0()
-                    .track_focus(&self.search.results_focus)
-                    .child(
-                        uniform_list(
-                            "match-list",
-                            self.search.ranked_header_rows()
-                                + self.search.ranked.len()
-                                + self.search.ordinary_count(),
-                            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                                range
-                                    .map(|row_index| {
-                                        let Some(i) =
-                                            row_index.checked_sub(this.search.ranked_header_rows())
-                                        else {
-                                            return row()
-                                                .h(px(44.))
-                                                .px(px(12.))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .child("Best Matches")
-                                                .into_any_element();
-                                        };
-                                        let hit = this.search.hit(i);
-                                        let hit_id = hit.id;
-                                        let target = hit.target.clone();
-                                        let dir = matches!(target, HitTarget::Folder(_));
-                                        let chat = matches!(target, HitTarget::Chat { .. });
-                                        let menu_target = match &target {
-                                            HitTarget::Folder(path) | HitTarget::File(path) => {
-                                                Some(path.clone())
-                                            }
-                                            HitTarget::Chat { .. } => None,
-                                        };
-                                        let view = cx.weak_entity();
-                                        let generation = this.search.generation;
-                                        let active = this
-                                            .search
-                                            .chosen
-                                            .as_ref()
-                                            .is_some_and(|hit| hit.id == hit_id);
-                                        let open_target = target.clone();
-                                        let row = row()
-                                            .id(("hit", i))
-                                            .key_context("SearchResult")
-                                            .on_action(cx.listener(
-                                                move |this, _: &OpenMatch, w, cx| {
-                                                    if this.search.open
-                                                        && this.search.generation == generation
-                                                    {
-                                                        this.open_search_result(
-                                                            open_target.clone(),
-                                                            w,
-                                                            cx,
-                                                        );
-                                                    }
-                                                    cx.stop_propagation();
-                                                },
-                                            ))
-                                            .h(px(44.))
-                                            .gap(px(9.))
-                                            .px(px(12.))
-                                            .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
-                                            .when(active, |d| {
-                                                d.bg(gpui::rgb(crate::appearance::selection_color(
-                                                    true,
-                                                )))
-                                                .text_color(gpui::rgb(
-                                                    crate::appearance::selection_text(),
-                                                ))
-                                            })
-                                            .control_feedback()
-                                            .when(!chat, |d| d.child(glyph(dir, false, 18.)))
-                                            .when(chat, |d| d.child(icon("chat", 18., BLUE)))
-                                            .child(
-                                                column()
-                                                    .min_w_0()
-                                                    .child(
-                                                        div().truncate().child(hit.title.clone()),
-                                                    )
-                                                    .child(caption(hit.detail.clone()).truncate()),
-                                            )
-                                            .when_some(hit.folder.clone(), |row, folder| {
-                                                row.child(
-                                                    caption(folder)
-                                                        .ml_auto()
-                                                        .max_w(px(180.))
-                                                        .truncate(),
-                                                )
-                                            });
-                                        let row = Description::new(
-                                            ("search-hit", hit_id),
-                                            Role::ListBoxOption,
-                                            hit.title.clone(),
-                                        )
-                                        .properties(|node| {
-                                            node.set_selected(active);
-                                            node.set_description(hit.detail.clone());
-                                        })
-                                        .press(
-                                            row,
-                                            cx.listener(
-                                                move |this, event: &gpui::ClickEvent, w, cx| {
-                                                    if this.search.generation != generation
-                                                        || !this.search.open
-                                                    {
-                                                        return;
-                                                    }
-                                                    if event.click_count() > 1 || chat {
-                                                        this.open_search_result(
-                                                            target.clone(),
-                                                            w,
-                                                            cx,
-                                                        );
-                                                    } else {
-                                                        this.select_search_result(
-                                                            hit_id,
-                                                            target.clone(),
-                                                            cx,
-                                                        );
-                                                        this.search.results_focus.focus(w);
-                                                    }
-                                                },
-                                            ),
-                                        );
-                                        match menu_target {
-                                            Some(path) => row
-                                                .context_menu(
-                                                    ("search-context-menu", hit_id),
-                                                    move |m, _, _| {
-                                                        super::commands::place_menu(
-                                                            m,
-                                                            view.clone(),
-                                                            path.clone(),
-                                                            dir,
-                                                        )
-                                                    },
-                                                )
-                                                .into_any_element(),
-                                            None => row.into_any_element(),
-                                        }
-                                    })
-                                    .collect()
-                            }),
-                        )
-                        .track_scroll(self.search.scroll.clone())
-                        .flex_1(),
-                    ),
-            ),
-        );
-        body.when(self.search.pages.partial && self.search.pages.error.is_none(), |body| {
-            body.child(caption("Some items were skipped because they couldn’t be read or changed during the search.").m(px(8.)))
-        })
-    }
-    pub(super) fn search_scope_bar(&self, cx: &Context<Self>) -> Div {
-        let place = self.place_name();
-        row()
-            .h(px(34.))
-            .flex_shrink_0()
-            .px(px(18.))
-            .gap(px(6.))
-            .text_size(px(crate::appearance::text_size() - 1.))
-            .text_color(rgb(MUTED))
-            .children(
-                [Scope::AllConnectedFolders, Scope::Here]
-                    .into_iter()
-                    .filter(|scope| *scope == Scope::Here || !self.folders.is_empty())
-                    .enumerate()
-                    .map(|(index, scope)| {
-                        let background = if self.search.scope == scope {
-                            ACTIVE
-                        } else {
-                            CONTROL
-                        };
-                        let label = scope.label(&place);
-                        Description::new(("search-scope", index), Role::Button, label.clone())
-                            .properties(|node| {
-                                node.set_toggled((self.search.scope == scope).into())
-                            })
-                            .press(
-                                div()
-                                    .id(("search-scope", index))
-                                    .h(px(24.))
-                                    .min_w_0()
-                                    .max_w(px(220.))
-                                    .flex()
-                                    .items_center()
-                                    .px(px(10.))
-                                    .rounded_full()
-                                    .filled_feedback(rgb(background))
-                                    .child(div().truncate().child(label)),
-                                cx.listener(move |this, _, _, cx| this.set_search_scope(scope, cx)),
-                            )
-                    }),
-            )
-    }
 
+fn grouped_count(count: usize) -> String {
+    if count < 1000 {
+        count.to_string()
+    } else {
+        format!("{},{:03}", grouped_count(count / 1000), count % 1000)
+    }
+}
+
+fn search_status(count: usize, selected: bool, running: bool, paused: bool) -> String {
+    let formatted = grouped_count(count);
+    match (running, paused, count, selected) {
+        (true, _, 0, _) => "Searching…".into(),
+        (true, _, _, _) => format!("Searching… {formatted} found"),
+        (_, true, 0, _) => "Search stopped".into(),
+        (_, true, _, true) => format!("1 of {formatted}+ selected"),
+        (_, true, _, false) => format!("{formatted}+ items"),
+        (_, _, _, true) => format!("1 of {formatted} selected"),
+        (_, _, 1, false) => "1 item".into(),
+        _ => format!("{formatted} items"),
+    }
+}
+
+impl FileManager {
     pub(super) fn set_search_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         if self.search.scope != scope {
             self.search.scope = scope;
@@ -697,7 +562,7 @@ impl FileManager {
             let next = self.search.hit(index);
             self.select_search_result(next.id, next.target.clone(), cx);
             self.search.scroll.scroll_to_item(
-                index + self.search.ranked_header_rows(),
+                self.search.list_row(index),
                 if forward {
                     gpui::ScrollStrategy::Bottom
                 } else {
@@ -728,7 +593,44 @@ impl FileManager {
     fn open_chosen_hit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(target) = self.search.chosen.as_ref().map(|hit| hit.target.clone()) {
             self.open_search_result(target, w, cx);
+        } else {
+            self.ask_to_find(w, cx);
         }
+    }
+
+    fn can_ask_to_find(&self, query: &str) -> bool {
+        !query.is_empty() && !self.search.running && self.special.is_none() && self.folder.is_some()
+    }
+
+    fn ask_to_find(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let query = self.search.input.read(cx).value();
+        let query = query.trim();
+        if !self.can_ask_to_find(query) {
+            return;
+        }
+        let Some(folder) = &self.folder else { return };
+        let context = if self.search.scope == Scope::AllConnectedFolders {
+            "here".into()
+        } else {
+            self.path
+                .strip_prefix(&folder.root)
+                .ok()
+                .filter(|path| !path.as_os_str().is_empty())
+                .map_or_else(|| "here".into(), |path| format!("in {}", path.display()))
+        };
+        let mut prompt = format!(
+            "Find this for me: “{query}”. Look through the files {context} (names and contents, including subfolders) and tell me which files match, with their paths."
+        );
+        if self.search.scope == Scope::AllConnectedFolders {
+            prompt.push_str(" If it might be in another Connected Folder, say which.");
+        }
+        self.toggle_search(w, cx);
+        self.stash_draft(cx);
+        self.chat.clear_conversation(w, cx);
+        self.chat.id = format!("conversation-{}", Uuid::new_v4());
+        self.panel = true;
+        self.enter_chat(w, cx);
+        self.send_suggestion(prompt, w, cx);
     }
 
     pub(super) fn open_search_result(
@@ -790,8 +692,7 @@ impl FileManager {
             self.search.generation += 1;
             self.search.page_work = None;
             self.search.ranking.clear();
-            self.search.hits.clear();
-            self.search.text_hits.clear();
+            self.search.ordinary = OrdinaryResults::default();
             self.search.ranked.clear();
             self.search.pages = Default::default();
             self.search.scroll = Default::default();
@@ -809,7 +710,7 @@ impl FileManager {
         if self.special == Some(SpecialPlace::Recents) {
             self.search.running = false;
             let query = query.to_lowercase();
-            self.search.hits = self
+            let matches = self
                 .entries
                 .iter()
                 .filter(|entry| entry.name.to_lowercase().contains(&query))
@@ -817,14 +718,12 @@ impl FileManager {
                     id: next_hit_id(),
                     target: HitTarget::File(entry.path.clone()),
                     title: entry.name.clone(),
-                    detail: entry
-                        .path
-                        .parent()
-                        .map_or_else(String::new, |path| path.display().to_string()),
-                    folder: None,
+                    detail: entry.modified.map(places::date).unwrap_or_default(),
+                    folder: Some(SharedString::from(self.recent_location(&entry.path))),
                     rank: None,
                 })
-                .collect();
+                .collect::<Vec<_>>();
+            self.search.ordinary.append_names(matches.into_iter());
             return;
         }
         let hidden = self.hidden;
@@ -863,7 +762,7 @@ impl FileManager {
             }
             loop {
                 let request = this.update(cx, |this, cx| {
-                    if this.search.generation != generation || !this.search.open {
+                    if this.search.generation != generation || !this.search.running {
                         return None;
                     }
                     let request = this.search.pages.pending.front().cloned()?;
@@ -878,19 +777,19 @@ impl FileManager {
                             cx,
                         );
                     }
-                    Some(request)
+                    Some((request, limit - this.search.ordinary_count()))
                 });
-                let Ok(Some(request)) = request else {
+                let Ok(Some((request, remaining))) = request else {
                     break;
                 };
                 let (state, query) = (state.clone(), query.clone());
                 let read = request.clone();
                 let page = cx
                     .background_executor()
-                    .spawn(async move { read.read(&state, &query, hidden) })
+                    .spawn(async move { read.read(&state, &query, hidden, remaining) })
                     .await;
                 let keep = this.update(cx, |this, cx| {
-                    if this.search.generation != generation {
+                    if this.search.generation != generation || !this.search.running {
                         return false;
                     }
                     if let Some((target, page)) = this.search.pages.finish(page, this.search.scope)
@@ -912,34 +811,43 @@ impl FileManager {
     }
     fn accept_page(&mut self, page: SearchPage, target: &SearchTarget) {
         let root = target.root();
-        let folder_label = match target {
-            SearchTarget::Connected { folder, .. }
-                if self.search.scope == Scope::AllConnectedFolders =>
-            {
-                Some(SharedString::from(folder.name.clone()))
+        let location = |path: &str| match target {
+            SearchTarget::Connected { folder, .. } => Some(SharedString::from(folder.name.clone())),
+            SearchTarget::Plain(root) => {
+                let parent = Path::new(path).parent().unwrap_or(Path::new(""));
+                let parts = std::iter::once(places::folder_name(root))
+                    .chain(
+                        parent
+                            .iter()
+                            .map(|component| component.to_string_lossy().into_owned()),
+                    )
+                    .collect::<Vec<_>>()
+                    .join(" › ");
+                Some(SharedString::from(parts))
             }
-            _ => None,
         };
-        self.search.hits.extend(page.names.into_iter().map(|m| Hit {
-            id: next_hit_id(),
-            target: if m.kind == "folder" {
-                HitTarget::Folder(root.join(&m.path))
-            } else {
-                HitTarget::File(root.join(&m.path))
-            },
-            title: m.name,
-            detail: m.path,
-            folder: folder_label.clone(),
-            rank: None,
-        }));
         self.search
-            .text_hits
-            .extend(page.files.into_iter().map(|m| Hit {
+            .ordinary
+            .append_names(page.names.into_iter().map(|m| Hit {
+                id: next_hit_id(),
+                target: if m.kind == "folder" {
+                    HitTarget::Folder(root.join(&m.path))
+                } else {
+                    HitTarget::File(root.join(&m.path))
+                },
+                title: m.name,
+                detail: m.path.clone(),
+                folder: location(&m.path),
+                rank: None,
+            }));
+        self.search
+            .ordinary
+            .append_texts(page.files.into_iter().map(|m| Hit {
                 id: next_hit_id(),
                 target: HitTarget::File(root.join(&m.path)),
-                title: format!("{} · {}", m.path, m.line),
+                title: places::folder_name(Path::new(&m.path)),
                 detail: m.preview,
-                folder: folder_label.clone(),
+                folder: location(&m.path),
                 rank: None,
             }));
     }
@@ -1070,6 +978,8 @@ struct Pages {
     pending: VecDeque<SearchRequest>,
     partial: bool,
     error: Option<String>,
+    nested: HashSet<String>,
+    files_read: usize,
 }
 
 impl Pages {
@@ -1081,6 +991,14 @@ impl Pages {
         let mut request = self.pending.pop_front()?;
         match result {
             Ok(mut page) => {
+                self.files_read = self.files_read.saturating_add(page.scanned_files);
+                self.nested.extend(
+                    page.connected_folders
+                        .take()
+                        .into_iter()
+                        .flatten()
+                        .map(|folder| folder.connected_folder_id),
+                );
                 request.cursor = page.next_cursor.take();
                 let target = request.target.clone();
                 if request.cursor.is_some() {

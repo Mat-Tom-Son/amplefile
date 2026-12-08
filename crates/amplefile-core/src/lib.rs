@@ -105,8 +105,9 @@ pub use appearance::{
 
 pub use checkpoint::{
     ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
-    TransferAnswer, TransferConflict, TransferReview, execute_transfer, recover_pending_transfers,
-    review_transfer, transfer_settled_folders,
+    TransferAnswer, TransferConflict, TransferReview, execute_transfer,
+    execute_transfer_with_progress, recover_pending_transfers, review_transfer,
+    transfer_settled_folders,
 };
 
 pub use checkpoint::{

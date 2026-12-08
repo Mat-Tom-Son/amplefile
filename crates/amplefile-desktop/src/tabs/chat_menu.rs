@@ -78,40 +78,35 @@ impl FileTabs {
                 )
                 .separator();
             }
-            let close = owner.clone();
-            let others = owner.clone();
-            let right = owner.clone();
-            menu.entry(PopupMenuItem::new("Close Tab").on_click(move |_, w, cx| {
-                let _ = close.update(cx, |tabs, cx| {
-                    if let Some(index) = tabs.index_of(tab_id) {
-                        tabs.close(index, w, cx);
+            tab_menu_items(has_others, has_right)
+                .into_iter()
+                .fold(menu, |menu, item| {
+                    let Some((command, label, enabled)) = item else {
+                        return menu.separator();
+                    };
+                    let item = PopupMenuItem::new(label).disabled(!enabled);
+                    if !enabled {
+                        return menu.entry(item);
                     }
-                });
-            }))
-            .entry(
-                PopupMenuItem::new("Close Other Tabs")
-                    .disabled(!has_others)
-                    .on_click(move |_, w, cx| {
-                        let _ = others.update(cx, |tabs, cx| {
-                            if let Some(index) = tabs.index_of(tab_id) {
-                                tabs.close_group(|i| i == index, 0, w, cx);
+                    let owner = owner.clone();
+                    menu.entry(item.on_click(move |_, w, cx| {
+                        let _ = owner.update(cx, |tabs, cx| {
+                            let Some(index) = tabs.index_of(tab_id) else {
+                                return;
+                            };
+                            match command {
+                                TabMenuCommand::Close => tabs.close(index, w, cx),
+                                TabMenuCommand::CloseOthers => {
+                                    tabs.close_group(|i| i == index, 0, w, cx)
+                                }
+                                TabMenuCommand::CloseRight => {
+                                    tabs.close_group(|i| i <= index, tabs.active.min(index), w, cx);
+                                }
+                                TabMenuCommand::Reopen => (),
                             }
                         });
-                    }),
-            )
-            .entry(
-                PopupMenuItem::new("Close Tabs to the Right")
-                    .disabled(!has_right)
-                    .on_click(move |_, w, cx| {
-                        let _ = right.update(cx, |tabs, cx| {
-                            if let Some(index) = tabs.index_of(tab_id) {
-                                tabs.close_group(|i| i <= index, tabs.active.min(index), w, cx);
-                            }
-                        });
-                    }),
-            )
-            .separator()
-            .entry(PopupMenuItem::new("Reopen Closed Tab").disabled(true))
+                    }))
+                })
         });
         self.tab_menu
             .show(position, popup, window, cx, |tabs| &mut tabs.tab_menu);
@@ -166,5 +161,62 @@ impl FileTabs {
             keep
         });
         self.activate(next, window, cx);
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "kebab-case"))]
+enum TabMenuCommand {
+    Close,
+    CloseOthers,
+    CloseRight,
+    Reopen,
+}
+
+fn tab_menu_items(others: bool, right: bool) -> [Option<(TabMenuCommand, &'static str, bool)>; 5] {
+    use TabMenuCommand::*;
+    [
+        Some((Close, "Close Tab", true)),
+        Some((CloseOthers, "Close Other Tabs", others)),
+        Some((CloseRight, "Close Tabs to the Right", right)),
+        None,
+        Some((Reopen, "Reopen Closed Tab", false)),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Case {
+        has_others: bool,
+        has_right: bool,
+        expected: Vec<Value>,
+    }
+
+    #[test]
+    fn folder_tab_menu_matches_the_release_order_and_enablement() -> Result<(), serde_json::Error> {
+        let cases: Vec<Case> = serde_json::from_str(include_str!(
+            "../../../../benchmarks/native/product-parity/file-window/tab-menu-contract.json"
+        ))?;
+        for case in cases {
+            let items: Vec<_> = tab_menu_items(case.has_others, case.has_right)
+                .into_iter()
+                .map(|item| match item {
+                    Some((command, label, true)) => {
+                        json!({"type":"item", "label":label, "command":command})
+                    }
+                    Some((command, label, false)) => {
+                        json!({"type":"item", "label":label, "command":command, "enabled":false})
+                    }
+                    None => json!({"type":"separator"}),
+                })
+                .collect();
+            assert_eq!(items, case.expected);
+        }
+        Ok(())
     }
 }

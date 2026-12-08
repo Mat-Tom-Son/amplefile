@@ -44,7 +44,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowfocus", &id])?;
     let click = |words: &[&str]| click_label(&id, evidence, words, None);
     let open_background = || xd(&["mousemove", "--window", &id, "370", "430", "click", "3"]);
-    let menu_position = |words| label_position(&id, evidence, words, Some((366, 426, 720, 740)));
+    let menu = Some((366, 426, 720, 740));
+    let menu_position = |words| label_position(&id, evidence, words, menu);
     open_background()?;
     let labels: &[&[&str]] = &[
         &["Open", "in", "New", "Tab"],
@@ -77,7 +78,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+v"])?;
     label_position(&id, evidence, &["before", "pasting"], None)?;
     label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     click_label_in(
         &id,
         evidence,
@@ -104,11 +105,15 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
     click(&["New", "Folder"])?;
-    xd(&["type", "Created", "key", "Return"])?;
+    label_position(&id, evidence, &["Name"], Some((390, 300, 610, 420)))?;
+    xd(&["key", "ctrl+a"])?;
+    xd(&["type", "Created"])?;
+    xd(&["key", "Return"])?;
     wait_until(
         || ordinary.join("Created").is_dir(),
         "new folder from the empty state",
     )?;
+    label_position(&id, evidence, &["Created"], Some((975, 48, 1248, 110)))?;
     open_background()?;
     let (_, new_y) = menu_position(&["New", "Folder", "Here"])?;
     let (_, paste_y) = menu_position(&["Paste", "Here"])?;
@@ -123,7 +128,14 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "Paste Here copied the file",
     )?;
     open_background()?;
-    click(&["Connect", "This", "Folder"])?;
+    click_label_in(
+        &id,
+        evidence,
+        &["Connect", "This", "Folder"],
+        None,
+        menu,
+        "1",
+    )?;
     wait_until(
         || {
             amplefile_core::Registry::load(&profile)
@@ -149,7 +161,14 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "subfolder inside a Connected Folder",
     )?;
     open_background()?;
-    click(&["Connect", "This", "Folder"])?;
+    click_label_in(
+        &id,
+        evidence,
+        &["Connect", "This", "Folder"],
+        None,
+        menu,
+        "1",
+    )?;
     let nested = ordinary.join("Created");
     wait_until(
         || {

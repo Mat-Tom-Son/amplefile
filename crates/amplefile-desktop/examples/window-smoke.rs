@@ -30,6 +30,12 @@ mod engine_lifetime;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/file_navigation.rs"]
 mod file_navigation;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/file_window.rs"]
+mod file_window;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/transfer_jobs.rs"]
+mod transfer_jobs;
 #[path = "window-smoke/archives.rs"]
 mod archives;
 #[cfg(target_os = "linux")]
@@ -359,11 +365,7 @@ fn label_position_excluding_suffix(
     region: Option<(u32, u32, u32, u32)>,
     excluded_suffix: Option<&str>,
 ) -> Result<(u32, u32)> {
-    let image = evidence.join("locate-control.png");
-    let until = Instant::now() + Duration::from_secs(12);
-    loop {
-        capture(window, evidence, "locate-control.png")?;
-        let words = image_words(&image, region)?;
+    let position = |words: &[(String, u32, u32)]| {
         for (start, matched) in words.windows(label.len()).enumerate() {
             if let Some(suffix) = excluded_suffix
                 && let Some(next) = words.get(start + label.len())
@@ -384,8 +386,25 @@ fn label_position_excluding_suffix(
                     .all(|word| word.2.abs_diff(matched[0].2) < 10)
             {
                 let (.., x, y) = matched[0];
-                return Ok((x, y));
+                return Some((x, y));
             }
+        }
+        None
+    };
+    let image = evidence.join("locate-control.png");
+    let until = Instant::now() + Duration::from_secs(12);
+    loop {
+        capture(window, evidence, "locate-control.png")?;
+        let words = image_words(&image, region)?;
+        if let Some(point) = position(&words) {
+            return Ok(point);
+        }
+        // Contrast normalization can erase white text on a selected blue row.
+        // Search the original frame with the same coordinate bounds as a fallback.
+        if region.is_some()
+            && let Some(point) = position(&image_words(&image, None)?)
+        {
+            return Ok(point);
         }
         if Instant::now() >= until {
             return Err(format!("Label {label:?} was not visible. Recognized {words:?}").into());
@@ -876,7 +895,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         },
         "Open Selection",
     )?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     wait_until(
         || {
             xd(&["getwindowname", &id])
@@ -993,7 +1012,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     wait_until(|| sample.join("Test Folder").is_dir(), "New Folder")?;
     thread::sleep(Duration::from_millis(170));
     capture(&id, evidence, "created-folder.png")?;
-    xd(&["key", "F2"])?;
+    xd(&["key", "Return"])?;
     thread::sleep(Duration::from_millis(140));
     capture(&id, evidence, "rename-editor.png")?;
     thread::sleep(Duration::from_millis(75));
@@ -1031,7 +1050,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     thread::sleep(Duration::from_millis(180));
     capture(&id, evidence, "attached-file.png")?;
     label_position(&id, evidence, &["DESIGN.md"], Some((975, 651, 1230, 713)))?;
-    xd(&["key", "ctrl+l"])?;
+    click_label_in(&id, evidence, &["Work", "in"], None, composer_region, "1")?;
     xd(&["type", "Echo this test message"])?;
     label_position(
         &id,
@@ -1117,7 +1136,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "Down"])?;
     thread::sleep(Duration::from_millis(150));
     capture(&id, evidence, "recents.png")?;
-    xd(&["key", "alt+Up"])?;
+    xd(&["key", "ctrl+Up"])?;
     at("Documents")?;
     xd(&["key", "space"])?;
     thread::sleep(Duration::from_millis(210));
@@ -1167,11 +1186,11 @@ fn scenario(evidence: &Path) -> Result<()> {
     click_label_in(&id,evidence,&["Show"],None,Some((232,85,720,185)),"1")?;
     at("b-target")?;
     first_row_with_color(&id, evidence, selection_color)?;
-    xd(&["key", "ctrl+x", "alt+Left"])?;
+    xd(&["key", "ctrl+x", "ctrl+bracketleft"])?;
     at("Trash")?;
-    xd(&["key", "alt+Right"])?;
+    xd(&["key", "ctrl+bracketright"])?;
     at("b-target")?;
-    xd(&["key", "alt+Up"])?;
+    xd(&["key", "ctrl+Up"])?;
     at("Desktop")?;
     click("300", "146")?;
     xd(&["key", "ctrl+Down"])?;
@@ -1352,6 +1371,18 @@ fn main() -> Result<()> {
         return file_navigation::scenario(&PathBuf::from(
             args.next()
                 .ok_or("Missing file navigation evidence directory")?,
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--file-window-display")) {
+        return file_window::scenario(&PathBuf::from(
+            args.next().ok_or("Missing file-window evidence directory")?,
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--transfer-jobs-display")) {
+        return transfer_jobs::scenario(&PathBuf::from(
+            args.next().ok_or("Missing transfer evidence directory")?,
         ));
     }
     #[cfg(target_os = "linux")]
