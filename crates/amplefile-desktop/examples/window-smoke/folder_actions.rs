@@ -64,15 +64,10 @@ pub fn scenario(ev: &Path) -> Result<()> {
         .ok()
         .filter(|s| !s.is_empty())
     };
-    wait_until(
-        || visible("^Studio$").is_some(),
-        "Studio file window",
-    )?;
+    wait_until(|| visible("^Studio$").is_some(), "Studio file window")?;
     let id = visible("^Studio$").unwrap();
     xd(&["windowfocus", &id])?;
-    let title = |name: &str| {
-        window_place(&id, ev, name)
-    };
+    let title = |name: &str| window_place(&id, ev, name);
     let sidebar = |name: &[&str], button: &str| {
         click_label_in(&id, ev, name, None, Some((0, 100, 225, 610)), button)
     };

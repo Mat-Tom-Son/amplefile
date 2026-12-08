@@ -123,10 +123,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     wait_until(|| visible("^AmpleFile$").is_some(), "second window")?;
     let second = visible("^AmpleFile$").unwrap();
     xd(&["windowfocus", &second, "key", "ctrl+w"])?;
-    wait_until(
-        || visible("^AmpleFile$").is_none(),
-        "closed second window",
-    )?;
+    wait_until(|| visible("^AmpleFile$").is_none(), "closed second window")?;
     assert!(notices.lock().unwrap().is_empty());
 
     xd(&["windowfocus", &id, "key", "ctrl+comma"])?;

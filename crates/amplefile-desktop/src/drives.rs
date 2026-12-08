@@ -203,18 +203,24 @@ mod tests {
 
         let path = "/org/freedesktop/UDisks2/block_devices/fixture";
         for member in ["InterfacesAdded", "InterfacesRemoved"] {
-            let event = Message::signal(path, "org.freedesktop.DBus.ObjectManager", member)?
-                .build(&())?;
+            let event =
+                Message::signal(path, "org.freedesktop.DBus.ObjectManager", member)?.build(&())?;
             assert!(drive_change(&event));
         }
         let interface = "org.freedesktop.UDisks2.Filesystem";
         let changes = |interface: &str, key: &str| {
-            Message::signal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged")?
-                .build(&(interface, HashMap::from([(key, Value::from(0_u64))]), Vec::<&str>::new()))
+            Message::signal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged")?.build(&(
+                interface,
+                HashMap::from([(key, Value::from(0_u64))]),
+                Vec::<&str>::new(),
+            ))
         };
         assert!(drive_change(&changes(interface, "MountPoints")?));
         assert!(!drive_change(&changes(interface, "Size")?));
-        assert!(!drive_change(&changes("org.freedesktop.UDisks2.Drive.Ata", "SmartUpdated")?));
+        assert!(!drive_change(&changes(
+            "org.freedesktop.UDisks2.Drive.Ata",
+            "SmartUpdated"
+        )?));
         Ok(())
     }
 }

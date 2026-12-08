@@ -1,30 +1,26 @@
 //! Drives the shipped window through X11 input. The executable doubles as a
 //! private Claude Code protocol fixture; this proof never spends a model turn.
-#[cfg(target_os="linux")]
-#[path = "window-smoke/folder_actions.rs"]
-mod folder_actions;
+#[path = "window-smoke/archives.rs"]
+mod archives;
 #[cfg(target_os = "linux")]
-#[path = "window-smoke/open_with.rs"]
-mod open_with;
+#[path = "support/atspi.rs"]
+mod atspi;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/background_menu.rs"]
 mod background_menu;
 #[cfg(target_os = "linux")]
-#[path = "window-smoke/rich_links.rs"]
-mod rich_links;
-#[cfg(target_os="linux")]
+#[path = "window-smoke/chat_focus.rs"]
+mod chat_focus;
+#[cfg(target_os = "linux")]
 #[path = "window-smoke/child_chats.rs"]
-#[cfg(target_os="linux")]
+#[cfg(target_os = "linux")]
 mod child_chats;
 #[cfg(target_os = "linux")]
-#[path = "window-smoke/trash_tab.rs"]
-mod trash_tab;
+#[path = "support/clipboard.rs"]
+mod clipboard;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/engine_crash.rs"]
 mod engine_crash;
-#[cfg(target_os="linux")]
-#[path = "window-smoke/chat_focus.rs"]
-mod chat_focus;
 #[path = "window-smoke/engine_lifetime.rs"]
 mod engine_lifetime;
 #[cfg(target_os = "linux")]
@@ -34,19 +30,14 @@ mod file_navigation;
 #[path = "window-smoke/file_window.rs"]
 mod file_window;
 #[cfg(target_os = "linux")]
-#[path = "window-smoke/transfer_jobs.rs"]
-mod transfer_jobs;
-#[path = "window-smoke/archives.rs"]
-mod archives;
-#[cfg(target_os = "linux")]
-#[path = "support/atspi.rs"]
-mod atspi;
-#[cfg(target_os = "linux")]
-#[path = "support/clipboard.rs"]
-mod clipboard;
+#[path = "window-smoke/folder_actions.rs"]
+mod folder_actions;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/long_chat.rs"]
 mod long_chat;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/open_with.rs"]
+mod open_with;
 #[path = "support/picture_fixture.rs"]
 mod picture_fixture;
 #[path = "window-smoke/pictures.rs"]
@@ -55,17 +46,26 @@ mod pictures;
 mod questions;
 #[path = "window-smoke/reference.rs"]
 mod reference;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/rich_links.rs"]
+mod rich_links;
 #[path = "window-smoke/setup.rs"]
 mod setup;
 #[cfg(target_os = "linux")]
-#[path = "window-smoke/tray.rs"]
-mod tray;
-#[cfg(target_os = "linux")]
 #[path = "window-smoke/still_running.rs"]
 mod still_running;
-#[cfg(target_os="linux")]
+#[cfg(target_os = "linux")]
 #[path = "window-smoke/tour.rs"]
 mod tour;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/transfer_jobs.rs"]
+mod transfer_jobs;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/trash_tab.rs"]
+mod trash_tab;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/tray.rs"]
+mod tray;
 #[path = "window-smoke/watch.rs"]
 mod watch;
 use serde_json::{Value, json};
@@ -94,11 +94,14 @@ fn peer() -> Result<()> {
         return Ok(());
     }
     let mut pending = false;
-    let mut native_child=false;
+    let mut native_child = false;
     for line in io::stdin().lock().lines() {
         let msg: Value = serde_json::from_str(&line?)?;
         if msg["request"]["subtype"] == "set_permission_mode" {
-            println!("{}", json!({"type":"control_response","response":{"request_id":msg["request_id"],"subtype":"success","response":{"mode":msg["request"]["mode"]}}}));
+            println!(
+                "{}",
+                json!({"type":"control_response","response":{"request_id":msg["request_id"],"subtype":"success","response":{"mode":msg["request"]["mode"]}}})
+            );
             continue;
         }
         if msg["type"] == "control_request" {
@@ -125,13 +128,16 @@ fn peer() -> Result<()> {
                 )?;
             }
             if msg.to_string().contains("Provider child acceptance") {
-                native_child=true;pending=true;
+                native_child = true;
+                pending = true;
                 for event in [
                     json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"provider-worker","name":"Agent","input":{"description":"Native researcher","prompt":"Review prices","model":"smoke-model"}}]}}),
                     json!({"type":"assistant","parent_tool_use_id":"provider-worker","message":{"content":[{"type":"tool_use","id":"provider-nested","name":"Agent","input":{"description":"Native reviewer","prompt":"Review tax","model":"smoke-model"}}]}}),
                     json!({"type":"assistant","uuid":"reply-step","parent_tool_use_id":"provider-nested","message":{"content":[{"type":"text","text":"The estimate includes tax."}]}}),
                     json!({"type":"control_request","request_id":"child-question","parent_tool_use_id":"provider-nested","request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"estimate.txt"}}}),
-                ] {println!("{event}");}
+                ] {
+                    println!("{event}");
+                }
                 continue;
             }
             if msg.to_string().contains("Echo this test message") {
@@ -148,7 +154,12 @@ fn peer() -> Result<()> {
             }
         } else if pending {
             if msg["type"] != "control_response"
-                || msg["response"]["request_id"] != if native_child {"child-question"} else {"native-question"}
+                || msg["response"]["request_id"]
+                    != if native_child {
+                        "child-question"
+                    } else {
+                        "native-question"
+                    }
             {
                 continue;
             }
@@ -156,13 +167,19 @@ fn peer() -> Result<()> {
                 return Err("Unexpected answer to the native question".into());
             }
             if native_child {
-                println!("{}",json!({"type":"user","parent_tool_use_id":"provider-worker","message":{"content":[{"type":"tool_result","tool_use_id":"provider-nested","content":"Tax checked."}]}}));
-                println!("{}",json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"provider-worker","content":"Prices checked."}]}}));
-            }else{
-            println!(
-                "{}",
-                json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool-1","content":"Read the fixture."}]}})
-            );
+                println!(
+                    "{}",
+                    json!({"type":"user","parent_tool_use_id":"provider-worker","message":{"content":[{"type":"tool_result","tool_use_id":"provider-nested","content":"Tax checked."}]}})
+                );
+                println!(
+                    "{}",
+                    json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"provider-worker","content":"Prices checked."}]}})
+                );
+            } else {
+                println!(
+                    "{}",
+                    json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool-1","content":"Read the fixture."}]}})
+                );
             }
         } else {
             continue;
@@ -196,10 +213,10 @@ fn xd(args: &[&str]) -> Result<String> {
     }
     Ok(String::from_utf8(run(cmd)?.stdout)?.trim().to_owned())
 }
-fn previously_onboarded(profile:&Path)->Result<()> {
-    let prefs=profile.join("native-window");
+fn previously_onboarded(profile: &Path) -> Result<()> {
+    let prefs = profile.join("native-window");
     fs::create_dir_all(&prefs)?;
-    fs::write(prefs.join("tour-done.json"),b"true")?;
+    fs::write(prefs.join("tour-done.json"), b"true")?;
     Ok(())
 }
 fn wait_until(mut ready: impl FnMut() -> bool, what: &str) -> Result<()> {
@@ -536,7 +553,20 @@ fn first_row_with_color(w: &str, evidence: &Path, selection_color: [u8; 3]) -> R
                 return true;
             }
             if last.elapsed() > Duration::from_millis(750) {
-                let _ = xd(&["mousemove", "--window", w, "300", "128", "click", "1", "mousemove", "--window", w, "600", "550"]);
+                let _ = xd(&[
+                    "mousemove",
+                    "--window",
+                    w,
+                    "300",
+                    "128",
+                    "click",
+                    "1",
+                    "mousemove",
+                    "--window",
+                    w,
+                    "600",
+                    "550",
+                ]);
                 last = Instant::now();
             }
             false
@@ -622,7 +652,13 @@ fn scenario(evidence: &Path) -> Result<()> {
     let mut id = String::new();
     wait_until(
         || {
-            id = xd(&["search", "--onlyvisible", "--name", "^(AmpleFile|ThinkPad-Desktop)$"]).unwrap_or_default();
+            id = xd(&[
+                "search",
+                "--onlyvisible",
+                "--name",
+                "^(AmpleFile|ThinkPad-Desktop)$",
+            ])
+            .unwrap_or_default();
             !id.is_empty()
         },
         "the AmpleFile window",
@@ -910,7 +946,12 @@ fn scenario(evidence: &Path) -> Result<()> {
         Ok(())
     };
     xd(&["key", "ctrl+shift+g"])?;
-    label_position(&id, evidence, &["Go", "to", "Folder"], Some((320, 75, 970, 340)))?;
+    label_position(
+        &id,
+        evidence,
+        &["Go", "to", "Folder"],
+        Some((320, 75, 970, 340)),
+    )?;
     xd(&["type", "--", "appe"])?;
     label_position(&id, evidence, &["appearance"], Some((320, 145, 970, 430)))?;
     xd(&["key", "Down", "Tab", "ctrl+a", "ctrl+c"])?;
@@ -968,7 +1009,11 @@ fn scenario(evidence: &Path) -> Result<()> {
         || xd(&["getwindowname", &id]).is_ok_and(|t| t == "Keyboard Workshop"),
         "New Connected Folder",
     )?;
-    enter_path("ctrl+shift+g", &["Go", "to", "Folder"], sample.to_str().ok_or("Invalid test path")?)?;
+    enter_path(
+        "ctrl+shift+g",
+        &["Go", "to", "Folder"],
+        sample.to_str().ok_or("Invalid test path")?,
+    )?;
     let returned = wait_until(
         || xd(&["getwindowname", &id]).is_ok_and(|t| t == "ThinkPad-Desktop"),
         "Return to the original Connected Folder",
@@ -1162,14 +1207,35 @@ fn scenario(evidence: &Path) -> Result<()> {
     capture(&id, evidence, "after-delete.png")?;
     click("49", "60")?;
     at("Trash")?;
-    click_label_in(&id,evidence,&["a-source.txt"],None,Some((232,100,720,220)),"1")?;
+    click_label_in(
+        &id,
+        evidence,
+        &["a-source.txt"],
+        None,
+        Some((232, 100, 720, 220)),
+        "1",
+    )?;
     capture(&id, evidence, "trash.png")?;
-    click_label_in(&id,evidence,&["Put","Back"],None,Some((232,64,720,125)),"1")?;
+    click_label_in(
+        &id,
+        evidence,
+        &["Put", "Back"],
+        None,
+        Some((232, 64, 720, 125)),
+        "1",
+    )?;
     wait_until(
         || fs::read(&pasted).ok().as_deref() == Some(b"Window clipboard bytes"),
         "Put Back from the original file window",
     )?;
-    click_label_in(&id,evidence,&["Show"],None,Some((232,85,720,185)),"1")?;
+    click_label_in(
+        &id,
+        evidence,
+        &["Show"],
+        None,
+        Some((232, 85, 720, 185)),
+        "1",
+    )?;
     at("b-target")?;
     first_row_with_color(&id, evidence, selection_color)?;
     xd(&["key", "ctrl+x", "ctrl+bracketleft"])?;
@@ -1362,7 +1428,8 @@ fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--file-window-display")) {
         return file_window::scenario(&PathBuf::from(
-            args.next().ok_or("Missing file-window evidence directory")?,
+            args.next()
+                .ok_or("Missing file-window evidence directory")?,
         ));
     }
     #[cfg(target_os = "linux")]
@@ -1386,24 +1453,46 @@ fn main() -> Result<()> {
     }
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--folder-actions-display")) {
-        return folder_actions::scenario(&PathBuf::from(args.next().ok_or("Missing folder action evidence directory")?));
+        return folder_actions::scenario(&PathBuf::from(
+            args.next()
+                .ok_or("Missing folder action evidence directory")?,
+        ));
     }
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--engine-crash-display")) {
-        return engine_crash::scenario(&PathBuf::from(args.next().ok_or("Missing crash evidence directory")?));
+        return engine_crash::scenario(&PathBuf::from(
+            args.next().ok_or("Missing crash evidence directory")?,
+        ));
     }
     if mode.as_deref() == Some(OsStr::new("--hold-test-desktop")) {
-        return engine_lifetime::hold(&PathBuf::from(args.next().ok_or("Missing state")?), &PathBuf::from(args.next().ok_or("Missing ready marker")?), args.next().as_deref() == Some(OsStr::new("--launch")));
+        return engine_lifetime::hold(
+            &PathBuf::from(args.next().ok_or("Missing state")?),
+            &PathBuf::from(args.next().ok_or("Missing ready marker")?),
+            args.next().as_deref() == Some(OsStr::new("--launch")),
+        );
     }
     if mode.as_deref() == Some(OsStr::new("--engine-lifetime")) {
-        return engine_lifetime::scenario(&PathBuf::from(args.next().ok_or("Missing Engine executable")?), &PathBuf::from(args.next().ok_or("Missing empty evidence directory")?));
+        return engine_lifetime::scenario(
+            &PathBuf::from(args.next().ok_or("Missing Engine executable")?),
+            &PathBuf::from(args.next().ok_or("Missing empty evidence directory")?),
+        );
     }
     #[cfg(target_os = "linux")]
-    if mode.as_deref()==Some(OsStr::new("--trash-display")){return trash_tab::scenario(&PathBuf::from(args.next().ok_or("Missing Trash evidence")?));}
+    if mode.as_deref() == Some(OsStr::new("--trash-display")) {
+        return trash_tab::scenario(&PathBuf::from(args.next().ok_or("Missing Trash evidence")?));
+    }
     #[cfg(target_os = "linux")]
-    if mode.as_deref()==Some(OsStr::new("--child-chats-display")){return child_chats::scenario(&PathBuf::from(args.next().ok_or("Missing child Chat evidence")?));}
-    #[cfg(target_os="linux")]
-    if mode.as_deref()==Some(OsStr::new("--chat-focus-display")){return chat_focus::scenario(&PathBuf::from(args.next().ok_or("Missing shortcut evidence")?));}
+    if mode.as_deref() == Some(OsStr::new("--child-chats-display")) {
+        return child_chats::scenario(&PathBuf::from(
+            args.next().ok_or("Missing child Chat evidence")?,
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--chat-focus-display")) {
+        return chat_focus::scenario(&PathBuf::from(
+            args.next().ok_or("Missing shortcut evidence")?,
+        ));
+    }
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--still-running-display")) {
         return still_running::scenario(&PathBuf::from(
@@ -1426,9 +1515,11 @@ fn main() -> Result<()> {
             args.next().ok_or("Missing evidence folder")?,
         ));
     }
-    #[cfg(target_os="linux")]
+    #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--rich-links-display")) {
-        return rich_links::scenario(&PathBuf::from(args.next().ok_or("Missing file link evidence directory")?));
+        return rich_links::scenario(&PathBuf::from(
+            args.next().ok_or("Missing file link evidence directory")?,
+        ));
     }
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--long-chat-display")) {
@@ -1444,8 +1535,10 @@ fn main() -> Result<()> {
             mode.as_deref() == Some(OsStr::new("--questions-accessible-display")),
         );
     }
-    #[cfg(target_os="linux")]
-    if mode.as_deref()==Some(OsStr::new("--tour-display")){return tour::scenario(&PathBuf::from(args.next().ok_or("Missing tour evidence")?));}
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--tour-display")) {
+        return tour::scenario(&PathBuf::from(args.next().ok_or("Missing tour evidence")?));
+    }
     if mode.as_deref() == Some(OsStr::new("--setup-display")) {
         return setup::scenario(&PathBuf::from(args.next().ok_or("Missing setup evidence")?));
     }
