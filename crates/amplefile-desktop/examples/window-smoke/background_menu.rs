@@ -3,6 +3,7 @@
 use super::*;
 
 pub fn scenario(evidence: &Path) -> Result<()> {
+    let accessibility = atspi::Session::start()?;
     let home = evidence.join("home");
     let docs = home.join("Documents");
     let ordinary = docs.join("Ordinary Folder");
@@ -103,8 +104,14 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "ordinary folder",
     )?;
     label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
-    click(&["New", "Folder"])?;
-    xd(&["type", "Created", "key", "Return"])?;
+    accessibility.activate(atspi::Role::Button, "New Folder…")?;
+    accessibility.find(atspi::Role::Dialog, "New Folder")?;
+    accessibility.find_when(atspi::Role::Entry, "Name", |entry| {
+        // ATSPI_STATE_FOCUSED
+        let state: Vec<u32> = entry.call("GetState", &())?;
+        Ok(state.first().is_some_and(|bits| bits & (1 << 12) != 0))
+    })?;
+    xd(&["key", "ctrl+a", "type", "Created", "key", "Return"])?;
     wait_until(
         || ordinary.join("Created").is_dir(),
         "new folder from the empty state",
