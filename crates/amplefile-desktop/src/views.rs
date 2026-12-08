@@ -636,9 +636,13 @@ impl Render for FileManager {
             .text_size(px(crate::appearance::text_size()))
             .on_action(cx.listener(|s, _: &OpenFolder, w, cx| s.pick(false, w, cx)))
             .on_action(cx.listener(|s, _: &ConnectExistingFolder, w, cx| s.pick(true, w, cx)))
-            .on_action(
-                cx.listener(|this, _: &super::search::FindFiles, w, cx| this.toggle_search(w, cx)),
-            )
+            .on_action(cx.listener(|this, _: &super::search::FindFiles, w, cx| {
+                if this.search.open {
+                    this.search.input.update(cx, |input, cx| input.focus(w, cx));
+                } else {
+                    this.toggle_search(w, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &super::search::CloseSearch, w, cx| {
                 if this.search.open {
                     this.toggle_search(w, cx)

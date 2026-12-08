@@ -618,7 +618,15 @@ impl FileManager {
         .on_action(cx.listener(|v, _: &UndoFile, w, cx| v.reverse_file_change(false, w, cx)))
         .on_action(cx.listener(|v, _: &RedoFile, w, cx| v.reverse_file_change(true, w, cx)))
         .on_action(cx.listener(|this, _: &NewFolder, w, cx| this.new_folder_here(w, cx)))
-        .on_action(cx.listener(|this, _: &RenameFile, w, cx| this.rename_selected(w, cx)))
+        .on_action(cx.listener(|this, _: &RenameFile, w, cx| {
+            if this.special == Some(SpecialPlace::Recents) {
+                if let Some(index) = this.cursor {
+                    this.open_entry(index, w, cx);
+                }
+            } else {
+                this.rename_selected(w, cx);
+            }
+        }))
         .on_action(cx.listener(|this, _: &CopyFiles, _, cx| {
             this.transfer(this.selected.iter().cloned().collect(), false, cx)
         }))

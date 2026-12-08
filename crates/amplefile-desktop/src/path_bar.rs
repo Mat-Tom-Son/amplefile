@@ -292,7 +292,7 @@ impl FileManager {
                 String::new()
             }
         } else if self.search.open {
-            format!("{} results", self.search.hits.len())
+            self.search.status()
         } else if self.selected.is_empty() {
             places::item_count(self.entries.len())
         } else {
