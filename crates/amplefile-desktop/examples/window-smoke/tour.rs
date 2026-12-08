@@ -298,12 +298,14 @@ cat "$2" >"$HOME/reviewed-install-command"
         evidence.join("fixture-models.json"),
         serde_json::to_vec_pretty(models)?,
     )?;
-    press("Worker Model")?;
+    accessibility.activate(atspi::Role::Button, "Worker Model, Fixture Model")?;
     expect("Search Models")?;
     xd(&["type", "Fixture"])?;
-    expect("Claude Code, Fixture Model").inspect_err(|_| {
-        let _ = capture(&win, evidence, "failed-filter.png");
-    })?;
+    accessibility
+        .find(atspi::Role::ListItem, "Fixture Model")
+        .inspect_err(|_| {
+            let _ = capture(&win, evidence, "failed-filter.png");
+        })?;
     painted(
         &win,
         evidence,
