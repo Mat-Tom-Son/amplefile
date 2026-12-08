@@ -444,6 +444,23 @@ fn data_limits(manifest: &Value, id: &str) -> io::Result<()> {
     }
     Ok(())
 }
+pub(super) fn managed_parent_path(state: &Path, root: &Path) -> io::Result<PathBuf> {
+    let base = managed_base(state)?.canonicalize()?;
+    let outside = || invalid("The managed folder is outside its registered content directory.");
+    if !root.is_absolute()
+        || root.components().any(|part| part == std::path::Component::ParentDir)
+    {
+        return Err(outside());
+    }
+    let parent = root.parent().ok_or_else(outside)?.canonicalize()?;
+    // An earlier release may have written the root through a symlinked
+    // configuration ancestor. The host itself uses the physical profile path.
+    if !parent.starts_with(&base) {
+        return Err(outside());
+    }
+    Ok(parent)
+}
+
 fn registered(state: &Path, change: &Change) -> io::Result<(Value, bool)> {
     let f = &change.folder;
     let (raw, data) = registry_data(state)?;
@@ -490,17 +507,22 @@ fn finish(
 ) -> io::Result<()> {
     let lease = locks.registry;
     let f = &change.folder;
-    let base = std::fs::canonicalize(managed_base(state)?)?;
+    let physical_parent = managed_parent_path(state, &f.root)?;
     if !valid_id(&f.id)
         || f.location.storage != "managed"
-        || f.root.parent() != Some(base.as_path())
         || leaf(Path::new(&change.leaf))? != change.leaf
     {
         return Err(invalid(
             "The managed folder is outside its registered content directory.",
         ));
     }
-    let parent = root_dir_no_link(&base)?;
+    let transfer_parent = if change.released_claim.is_some() {
+        managed_base(state)?.canonicalize()?
+    } else {
+        physical_parent.clone()
+    };
+    let parent = root_dir_no_link(&transfer_parent)?;
+    let parent_pin = pin(&parent)?;
     let (_, existing) = registered(state, change)?;
     let transaction = change
         .released_claim
@@ -574,7 +596,7 @@ fn finish(
             change.released_claim.as_deref().unwrap_or(physical),
             &payload,
             change.leaf.as_str(),
-            base.clone(),
+            transfer_parent.clone(),
         )
     };
     hold_manifest(
@@ -605,7 +627,14 @@ fn finish(
                 Ok(verified)
             })
         },
-        || registered(state, change).map(|_| ()),
+        || {
+            if managed_parent_path(state, &f.root)? != physical_parent
+                || pin(&root_dir_no_link(&transfer_parent)?)? != parent_pin
+            {
+                return Err(invalid("The managed folder's parent changed."));
+            }
+            registered(state, change).map(|_| ())
+        },
     );
     match released {
         Ok(Some(retained)) => {
@@ -990,8 +1019,9 @@ fn validate_entry_id(id: &str) -> io::Result<()> {
 }
 fn deletable(state: &Path, f: &ConnectedFolder) -> io::Result<OwnedFd> {
     let (_, data) = registry_data(state)?;
+    let parent = managed_parent_path(state, &f.root)?;
+    let physical = parent.join(leaf(&f.root)?);
     if f.location.storage != "managed"
-        || f.root.parent() != Some(std::fs::canonicalize(managed_base(state)?)?.as_path())
         || !data
             .connected_folders
             .iter()
@@ -1003,13 +1033,16 @@ fn deletable(state: &Path, f: &ConnectedFolder) -> io::Result<OwnedFd> {
         || data
             .connected_folders
             .iter()
-            .any(|r| r.id != f.id && r.root.starts_with(&f.root))
+            .any(|r| r.id != f.id && (
+                r.root.starts_with(&f.root)
+                    || r.root.canonicalize().is_ok_and(|path| path.starts_with(&physical))
+            ))
     {
         return Err(invalid(
             "Choose a managed Connected Folder with no nested registrations or pending removals.",
         ));
     }
-    let root = root_dir_no_link(&f.root)?;
+    let root = child_dir(&root_dir_no_link(&parent)?, leaf(&f.root)?)?;
     if identity_from(json_at(
         &child_dir(&root, ".amplefile")?,
         MANIFEST,
@@ -1057,11 +1090,7 @@ pub fn delete_managed_folder(
         m["sizeApproximate"] = json!(true);
     }
     let root_pin = pin(&root)?;
-    let parent = root_dir_no_link(
-        f.root
-            .parent()
-            .ok_or_else(|| invalid("Missing managed folder parent."))?,
-    )?;
+    let parent = root_dir_no_link(&managed_parent_path(state, &f.root)?)?;
     let (lease, store, entries, prepared) = if same_mount(&entries, &root)? {
         (lease, store, entries, None)
     } else {
@@ -1124,12 +1153,8 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
             .as_str()
             .ok_or_else(|| invalid("Invalid original managed folder path."))?,
     );
-    let base = std::fs::canonicalize(managed_base(state)?)?;
-    if original.parent() != Some(base.as_path()) {
-        return Err(invalid(
-            "Restore requires the original managed-content directory.",
-        ));
-    }
+    let physical_parent = managed_parent_path(state, &original)?;
+    let original_parent = original.parent().ok_or_else(|| invalid("Missing managed folder parent."))?;
     let (_, registry) = registry_data(state)?;
     if registry
         .connected_folders
@@ -1153,7 +1178,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
     if identity.id != m["connectedFolderId"] {
         return Err(invalid("The saved managed folder identity changed."));
     }
-    let parent = root_dir_no_link(&base)?;
+    let parent = root_dir_no_link(&physical_parent)?;
     let bucket = states(&lease)?;
     let stem = leaf(&original)?;
     let path = (1..=10000)
@@ -1161,7 +1186,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
             if i == 1 {
                 original.clone()
             } else {
-                base.join(format!("{stem}-{i}"))
+                original_parent.join(format!("{stem}-{i}"))
             }
         })
         .find(|p| {
@@ -1210,7 +1235,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
     let restored = if same_mount(&parent, &archive)? {
         run_new_transfer(state, &lease, store_lock, &entries, initial, None)?
     } else {
-        let prepared = staging::Prepare::new(&lease, staging::Area::Managed(base.clone()), parent)?;
+        let prepared = staging::Prepare::new(&lease, staging::Area::Managed(physical_parent), parent)?;
         drop(entries);
         drop(store_lock);
         drop(lease);

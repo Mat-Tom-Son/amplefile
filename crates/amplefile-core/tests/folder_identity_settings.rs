@@ -119,6 +119,56 @@ fn instructions_follow_identity_and_append_a_line_at_most_once() -> io::Result<(
 }
 
 #[test]
+fn released_managed_root_through_symlinked_config_can_be_deleted_and_restored() -> io::Result<()> {
+    use amplefile_core::{
+        create_managed_folder, delete_managed_folder, list_checkpoints, restore_managed_folder,
+        save_checkpoint,
+    };
+    let scratch = tempfile::tempdir()?;
+    let physical = scratch.path().join("physical-config");
+    let alias = scratch.path().join(".config");
+    let profile = physical.join("AmpleFile");
+    fs::create_dir_all(&profile)?;
+    symlink(&physical, &alias)?;
+    let created = create_managed_folder(&profile, "Project")?;
+    let base = profile.join("spaces");
+    let nested = base.join("Group");
+    fs::create_dir(&nested)?;
+    let actual = nested.join("project");
+    fs::rename(&created.root, &actual)?;
+    fs::write(actual.join("notes.txt"), "portable content")?;
+    let original = alias.join("AmpleFile/spaces/Group/project");
+    let registry_file = profile.join("connected-folder-registry.json");
+    let mut registry: serde_json::Value = serde_json::from_slice(&fs::read(&registry_file)?)?;
+    registry["connectedFolders"][0]["connectedFolderRoot"] = json!(original);
+    fs::write(&registry_file, serde_json::to_vec(&registry)?)?;
+    let registry = Registry::load(&profile)?;
+    let f = registry.select(&created.id)?;
+    let checkpoint = save_checkpoint(&profile, f, Some("Keep this History"))?;
+    let removal = delete_managed_folder(&profile, f, "remove-released-folder")?;
+    let entry = removal["recentlyDeleted"]["entryId"].as_str().unwrap();
+    assert!(!actual.exists());
+    let restored = restore_managed_folder(&profile, entry)?;
+    assert_eq!(restored["renamed"], false);
+    let registry = Registry::load(&profile)?;
+    let f = registry.select(&created.id)?;
+    assert_eq!(f.root, original);
+    assert_eq!(fs::read(actual.join("notes.txt"))?, b"portable content");
+    assert!(list_checkpoints(&profile, &original)?.iter().any(|row| {
+        row.checkpoint_id == checkpoint.checkpoint.checkpoint_id
+    }));
+
+    let outside = scratch.path().join("outside");
+    fs::create_dir(&outside)?;
+    fs::rename(&actual, outside.join("project"))?;
+    fs::remove_dir(&nested)?;
+    symlink(&outside, &nested)?;
+    assert!(delete_managed_folder(&profile, f, "refuse-escape").is_err());
+    assert_eq!(fs::read(outside.join("project/notes.txt"))?, b"portable content");
+    Ok(())
+}
+
+#[test]
 fn managed_removal_and_restore_keep_identity_chat_history_and_new_occupants() -> io::Result<()> {
     use amplefile_core::{
         create_managed_folder, delete_managed_folder, list_checkpoints, list_recently_deleted,
