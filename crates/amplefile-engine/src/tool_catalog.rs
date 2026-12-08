@@ -108,6 +108,12 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
             &["threadId"],
         ),
         tool(
+            crate::background_wait::NAME,
+            "Keep thread Working for a background shell/Monitor: pass `taskIds` once started (not subagents, delegates, dev servers). `waiting=false` clears.",
+            json!({"taskIds":{"type":"array","minItems":1,"maxItems":20,"items":text},"waiting":flag}),
+            &["taskIds"],
+        ),
+        tool(
             "amplefile_engine_pending_request",
             "List or read eligible live questions. Answer only a directly delegated child's question.",
             json!({"action":{"enum":["list","read","respond"]},"threadId":text,"requestId":text,"answers":{"type":"object"}}),
@@ -169,9 +175,9 @@ pub(crate) fn validate(schema: &Value, value: &Value) -> std::io::Result<()> {
         }
         Some("array") => {
             let a = value.as_array().ok_or_else(fail)?;
-            if schema["maxItems"]
-                .as_u64()
-                .is_some_and(|n| a.len() as u64 > n)
+            let len = a.len() as u64;
+            if schema["minItems"].as_u64().is_some_and(|min| len < min)
+                || schema["maxItems"].as_u64().is_some_and(|max| len > max)
             {
                 return Err(fail());
             }

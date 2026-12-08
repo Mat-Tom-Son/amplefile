@@ -25,6 +25,15 @@ After compaction, `chat_children` (CLI `chat children --connected-folder <id>
 --task <own-task-id> --json`) recovers the caller's delegated task handles so
 `chat_wait` can read a result again. It exposes no unrelated Chats.
 
+## Native background commands
+
+Claude Code and Antigravity can call `amplefile_engine_background_wait` to
+keep their Chat Working for a background command owned by the current
+harness turn. Pass up to 20 task IDs. The call returns the matched and
+unmatched IDs immediately. Passing `waiting: false` releases the matching
+wait. Use `job_start` for a command AmpleFile should manage and report after
+the turn.
+
 ## Asynchronous questions
 
 `chat_ask` with `asynchronous: true`, or `chat ask --asynchronous`, records a

@@ -18,6 +18,7 @@ pub(crate) struct ToolServer {
     token: String,
     task: Uuid,
     folder: Option<String>,
+    harness: crate::Harness,
     #[serde(default)]
     chat: String,
 }
@@ -49,6 +50,7 @@ impl ToolServer {
             token,
             task: record.request.id,
             folder: record.connected_folder_id.clone(),
+            harness: record.request.harness,
             chat: record.request.chat_id.clone(),
         })
     }
@@ -70,6 +72,9 @@ impl ToolServer {
     }
     pub fn catalog(&self) -> Vec<Value> {
         let mut list = Self::catalog_for(self.folder.is_some());
+        if !crate::background_wait::supported(self.harness) {
+            list.retain(|tool| tool["name"] != crate::background_wait::NAME);
+        }
         let prefix = crate::harness_tool::call_prefix(self.task);
         for tool in &mut list {
             let schema = &mut tool["inputSchema"];

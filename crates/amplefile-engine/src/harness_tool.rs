@@ -216,6 +216,7 @@ impl Engine {
                 .jobs
                 .tool_list(owner.connected_folder_id.as_deref(), &owner.request.chat_id),
             "recall" => crate::recall::run(self, &owner, &arguments)?,
+            crate::background_wait::NAME => self.background_wait(&owner, &arguments)?,
             "chat_children" if data.is_empty() => {
                 self.direct_children(task, owner.connected_folder_id.as_deref())?
             }

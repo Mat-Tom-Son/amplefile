@@ -32,6 +32,13 @@ fn human(event: Value) -> Value {
     io::stdin().read_line(&mut line).unwrap();
     serde_json::from_str(&line).unwrap()
 }
+fn background_fixture_gate(name: &str) {
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while !Path::new(name).is_file() {
+        assert!(Instant::now() < deadline, "Missing fixture signal {name}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
 fn peer(mode: &str) {
     let mut session = String::new();
     let mut held_turn = String::new();
@@ -126,6 +133,22 @@ fn peer(mode: &str) {
         }
         if mode == "claude" && v["type"] == "user" {
             let prompt = v["message"]["content"].as_str().unwrap_or_default();
+            if prompt.ends_with("verify native background wait") {
+                emit(json!({"type":"system","subtype":"init","session_id":"background-claude"}));
+                emit(json!({"type":"system","subtype":"task_started","session_id":"background-claude",
+                    "task_id":"fixture-child","task_type":"local_agent"}));
+                emit(json!({"type":"system","subtype":"task_started","session_id":"background-claude",
+                    "task_id":"fixture-shell","task_type":"local_bash","is_backgrounded":true}));
+                emit(json!({"type":"stream_event","event":{"type":"content_block_delta",
+                    "delta":{"type":"text_delta","text":"Background work started"}}}));
+                background_fixture_gate("return-from-prompt");
+                emit(json!({"type":"result","subtype":"success","is_error":false,
+                    "result":"The prompt returned","session_id":"background-claude"}));
+                background_fixture_gate("finish-background");
+                emit(json!({"type":"system","subtype":"task_notification","session_id":"background-claude",
+                    "task_id":"fixture-shell","status":"completed"}));
+                return;
+            }
             if let Some(expected) = prompt.rsplit("\n\n").next().unwrap_or(prompt).strip_prefix("expect-mode ") {
                 assert_eq!(claude_mode, expected);
             }
@@ -621,6 +644,22 @@ fn peer(mode: &str) {
             }
             Some("session/set_config_option") => response(id, json!({})),
             Some("session/prompt") => {
+                if text.ends_with("verify native background wait") {
+                    let update = |detail| note("session/update", json!({"sessionId":session,"update":detail}));
+                    update(json!({"sessionUpdate":"tool_call","toolCallId":"fixture-shell",
+                        "kind":"execute","title":"Test Suite","status":"in_progress"}));
+                    update(json!({"sessionUpdate":"tool_call","toolCallId":"fixture-daemon",
+                        "kind":"execute","rawInput":{"IsDaemon":true},"status":"in_progress"}));
+                    update(json!({"sessionUpdate":"agent_message_chunk",
+                        "content":{"type":"text","text":"Background work started"}}));
+                    background_fixture_gate("return-from-prompt");
+                    response(id, json!({"stopReason":"end_turn","usage":{"inputTokens":5}}));
+                    update(json!({"sessionUpdate":"agent_message_chunk",
+                        "content":{"type":"text","text":"\nThe prompt returned"}}));
+                    background_fixture_gate("finish-background");
+                    update(json!({"sessionUpdate":"tool_call_update","toolCallId":"fixture-shell","status":"completed"}));
+                    return;
+                }
                 if text == "/compact" {
                     assert!(!Path::new("no-acp-compaction").exists());
                     note(
@@ -1113,6 +1152,7 @@ fn main() {
         Some("acp" | "--acp") => peer("acp"),
         Some("native-child-protocols") => child_protocol_suite(),
         Some("product-tools") => product_tools(),
+        Some("native-background-wait") => native_background_wait_suite(),
         Some("turn-context") => turn_context_suite(),
         Some("runtime-permissions") => runtime_permissions(),
         Some("runtime-permissions-private") => runtime_permissions_private(),
@@ -1127,6 +1167,7 @@ fn main() {
             runtime_permissions();
             turn_context_suite();
             product_tools();
+            native_background_wait_suite();
             child_protocol_suite();
             suite();
             automatic_title_suite();
@@ -4206,4 +4247,53 @@ fn product_tools() {
     println!(
         "PASS named product tools: Worker tree recall found nested files and withheld sibling and nested Chat data; persisted checklist; Codex image child retained real PNG bytes with 2x3 dimensions in Chat and ordinary folder, digest tamper rejected; independent same-folder child, unrelated caller refused, normal wait delivered one result and Stop drained."
     );
+}
+
+fn native_background_wait_suite() {
+    for harness in [Harness::ClaudeCode, Harness::Antigravity] {
+        let scratch = tempfile::tempdir().unwrap();
+        let state = scratch.path().join("state");
+        let work = scratch.path().join("work");
+        fs::create_dir(&work).unwrap();
+        let folder = amplefile_core::Registry::connect(&state, &work).unwrap();
+        let engine = Engine::open_with_programs(
+            &state,
+            HashMap::from([(harness, env::current_exe().unwrap())]),
+        ).unwrap();
+        let turn = engine.start_worker(
+            request(&work, harness, "verify native background wait"),
+            &folder.id,
+        ).unwrap();
+        let task = turn.request.id;
+        wait(&engine, task, |record| record.reply == "Background work started");
+        let call = |args| {
+            engine.harness_tool(
+                task,
+                Uuid::new_v4(),
+                "amplefile_engine_background_wait".into(),
+                args
+            )
+        };
+        assert!(call(json!({"taskIds":[]})).is_err());
+        if harness == Harness::ClaudeCode {
+            assert!(call(json!({"taskIds":["fixture-child"]})).unwrap_err().to_string().contains("None of these IDs"));
+            let result = call(json!({"taskIds":["fixture-shell","fixture-child","fixture-shell"]})).unwrap();
+            assert_eq!(result["structuredContent"], json!({"matched":["fixture-shell"],"unmatched":["fixture-child"]}));
+        } else {
+            let cleared = call(json!({"taskIds":["shell-token-from-model"],"waiting":false})).unwrap();
+            assert_eq!(cleared["structuredContent"]["matched"], json!(["shell-token-from-model"]));
+            let reset = call(json!({"taskIds":["shell-token-from-model"]})).unwrap();
+            assert_eq!(reset["structuredContent"]["matched"], json!(["shell-token-from-model"]));
+        }
+        fs::write(work.join("return-from-prompt"), []).unwrap();
+        let received = wait(&engine, task, |record| record.reply.contains("The prompt returned"));
+        assert_eq!(received.status, TurnStatus::Running);
+        assert!(engine.wait_for_turn(task, Duration::from_millis(350)).unwrap().is_none());
+        fs::write(work.join("finish-background"), []).unwrap();
+        let completed = wait(&engine, task, |record| record.status.is_terminal());
+        assert_eq!(completed.status, TurnStatus::Succeeded, "{completed:?}");
+        assert!(call(json!({"taskIds":["fixture-shell"]})).is_err());
+        engine.shutdown();
+    }
+    println!("PASS Claude Code and Antigravity retain a Worker turn while its native background command is awaited.");
 }
