@@ -396,24 +396,25 @@ fn peer(mode: &str) {
                         ] {
                             assert!(standing.contains(snippet), "{snippet}");
                         }
-                        let checkpoint = input
+                        let wire_checkpoint = input
                             .split_once("History capture before this turn (host-owned):\n")
                             .unwrap()
                             .1
                             .lines()
                             .next()
                             .unwrap();
-                        let checkpoint: Value = serde_json::from_str(checkpoint).unwrap();
+                        let checkpoint: Value = serde_json::from_str(wire_checkpoint).unwrap();
                         let summaries = amplefile_core::list_checkpoints(
                             Path::new(expected["state"].as_str().unwrap()),
                             &env::current_dir().unwrap(),
                         )
                         .unwrap();
-                        assert!(
-                            summaries
-                                .iter()
-                                .any(|row| checkpoint["checkpointId"] == row.checkpoint_id)
-                        );
+                        let persisted = summaries
+                            .iter()
+                            .find(|row| checkpoint["checkpointId"] == row.checkpoint_id)
+                            .expect("History context references a persisted checkpoint");
+                        assert_eq!(checkpoint["fileCount"], persisted.file_count);
+                        assert_eq!(checkpoint["skippedFileCount"], persisted.skipped_file_count);
                         assert!(!input.contains(expected["unrelated"].as_str().unwrap()));
                         if prompt == "inspect Worker context" {
                             let fixture: Value = serde_json::from_str(include_str!(
@@ -423,7 +424,10 @@ fn peer(mode: &str) {
                             let golden = fixture["outputs"]["worker"].as_str().unwrap();
                             let seed = &fixture["seed"];
                             let current = input.strip_suffix("\n\ninspect Worker context").unwrap();
-                            let (_, body) = current.split_once('\n').unwrap();
+                            let (environment, body) = current.split_once('\n').unwrap();
+                            assert!(environment.starts_with(
+                                "Host environment at the start of this turn (host-owned): local time "
+                            ));
                             let (_, fields) = body
                                 .split_once("identity (host-owned; use these exact ids):\n")
                                 .unwrap();
@@ -459,8 +463,15 @@ fn peer(mode: &str) {
                                         .as_str()
                                         .unwrap(),
                                 )
-                                .replace(checkpoint.to_string().as_str(), expected_checkpoint);
-                            assert_eq!(normalized, golden);
+                                .replace(wire_checkpoint, expected_checkpoint);
+                            if normalized != golden {
+                                fs::write(
+                                    "context-mismatch.txt",
+                                    format!("actual:\n{normalized}\n\nexpected:\n{golden}"),
+                                )
+                                .unwrap();
+                                panic!("Worker context differs from linux-0.4.1.");
+                            }
                         }
                         if prompt == "inspect delegated context" {
                             assert!(input.contains(
@@ -1277,6 +1288,11 @@ fn turn_context_suite() {
         .unwrap();
     let finish = |id| {
         let done = wait(&engine, id, |r| r.status.is_terminal());
+        if done.status != TurnStatus::Succeeded && id == worker_id {
+            if let Ok(mismatch) = fs::read_to_string(work.join("context-mismatch.txt")) {
+                panic!("{mismatch}");
+            }
+        }
         assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
     };
     finish(worker_id);
