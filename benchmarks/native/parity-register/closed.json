@@ -1523,5 +1523,133 @@
     "merge": "dfaec2d7",
     "status": "blocked",
     "note": "Needs the released identity; blocked by the side-by-side decision"
+  },
+  "BE-DOM-002": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-003": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-004": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-064": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-065": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-103": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-105": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-106": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-107": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-108": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-110": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-114": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-115": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-116": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-117": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-118": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-119": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-120": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-121": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-122": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-123": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-124": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-125": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-126": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-129": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-130": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-131": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-132": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-133": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-134": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-135": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-139": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
   }
 }
