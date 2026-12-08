@@ -286,9 +286,15 @@ fn attach_display(evidence: &Path) -> Result<()> {
     xd(&["windowfocus", &id])?;
     let composer = label_position(&id, evidence, &["Work", "in"], Some((977, 709, 1260, 754)))?;
     let file = label_position(&id, evidence, &["Proposal"], Some((235, 112, 500, 160)))?;
+    let chip_region = Some((970, 648, 1260, 714));
     capture(&id, evidence, "before-drag.png")?;
+    let before = image_words(&evidence.join("before-drag.png"), chip_region)?;
+    assert!(
+        before.iter().all(|(word, ..)| !word.eq_ignore_ascii_case("Proposal")),
+        "the attachment chip was already visible before the drop: {before:?}"
+    );
     drag_to_composer(&id, file, composer)?;
-    label_position(&id, evidence, &["Proposal"], Some((970, 648, 1260, 714)))?;
+    label_position(&id, evidence, &["Proposal"], chip_region)?;
     capture(&id, evidence, "after-drag.png")?;
     Ok(())
 }
@@ -355,56 +361,7 @@ fn label_position_excluding_suffix(
     let until = Instant::now() + Duration::from_secs(12);
     loop {
         capture(window, evidence, "locate-control.png")?;
-        // A low-contrast placeholder can disappear during full-window text segmentation.
-        // Normalize only the searched region. Convert its coordinates back before clicking.
-        let (source, left, top, scale) = if let Some((l, t, r, b)) = region {
-            let source = evidence.join("locate-region.png");
-            let mut preprocess = Command::new("magick");
-            preprocess
-                .arg(&image)
-                .args([
-                    "-crop",
-                    &format!("{}x{}+{l}+{t}", r - l, b - t),
-                    "+repage",
-                    "-colorspace",
-                    "gray",
-                    "-auto-level",
-                    "-negate",
-                    "-resize",
-                    "200%",
-                ])
-                .arg(&source);
-            run(preprocess)?;
-            (source, l, t, 2)
-        } else {
-            (image.clone(), 0, 0, 1)
-        };
-        let words = Command::new("tesseract")
-            .arg(&source)
-            .args(["stdout", "--psm", "11", "tsv"])
-            .output()?;
-        if !words.status.success() {
-            return Err(String::from_utf8_lossy(&words.stderr).into_owned().into());
-        }
-        let tsv = String::from_utf8(words.stdout)?;
-        let words: Vec<_> = tsv
-            .lines()
-            .filter_map(|line| {
-                let fields: Vec<_> = line.splitn(12, '\t').collect();
-                if fields.len() != 12 || fields[0] != "5" {
-                    return None;
-                }
-                Some((
-                    fields[11]
-                        .trim()
-                        .trim_matches(['.', '…', '‘', '’', '“', '”', '\'', '"']),
-                    left + (fields[6].parse::<u32>().ok()? + fields[8].parse::<u32>().ok()? / 2)
-                        / scale,
-                    top + (fields[7].parse::<u32>().ok()? + fields[9].parse::<u32>().ok()? / 2)
-                        / scale,
-                ))
-            })
-            .collect();
+        let words = image_words(&image, region)?;
         for (start, matched) in words.windows(label.len()).enumerate() {
             if let Some(suffix) = excluded_suffix
                 && let Some(next) = words.get(start + label.len())
@@ -433,6 +390,62 @@ fn label_position_excluding_suffix(
         }
         thread::sleep(Duration::from_millis(100));
     }
+}
+fn image_words(
+    image: &Path,
+    region: Option<(u32, u32, u32, u32)>,
+) -> Result<Vec<(String, u32, u32)>> {
+    // A low-contrast placeholder can disappear during full-window text segmentation.
+    // Normalize only the searched region. Convert its coordinates back before clicking.
+    let (source, left, top, scale) = if let Some((l, t, r, b)) = region {
+        let source = image.with_file_name("locate-region.png");
+        let mut preprocess = Command::new("magick");
+        preprocess
+            .arg(image)
+            .args([
+                "-crop",
+                &format!("{}x{}+{l}+{t}", r - l, b - t),
+                "+repage",
+                "-colorspace",
+                "gray",
+                "-auto-level",
+                "-negate",
+                "-resize",
+                "200%",
+            ])
+            .arg(&source);
+        run(preprocess)?;
+        (source, l, t, 2)
+    } else {
+        (image.to_owned(), 0, 0, 1)
+    };
+    let words = Command::new("tesseract")
+        .arg(&source)
+        .args(["stdout", "--psm", "11", "tsv"])
+        .output()?;
+    if !words.status.success() {
+        return Err(String::from_utf8_lossy(&words.stderr).into_owned().into());
+    }
+    let tsv = String::from_utf8(words.stdout)?;
+    Ok(tsv
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<_> = line.splitn(12, '\t').collect();
+            if fields.len() != 12 || fields[0] != "5" {
+                return None;
+            }
+            Some((
+                fields[11]
+                    .trim()
+                    .trim_matches(['.', '…', '‘', '’', '“', '”', '\'', '"'])
+                    .to_owned(),
+                left + (fields[6].parse::<u32>().ok()? + fields[8].parse::<u32>().ok()? / 2)
+                    / scale,
+                top + (fields[7].parse::<u32>().ok()? + fields[9].parse::<u32>().ok()? / 2)
+                    / scale,
+            ))
+        })
+        .collect())
 }
 fn sample_pdf(path: &Path) -> Result<()> {
     use std::io::Write;
