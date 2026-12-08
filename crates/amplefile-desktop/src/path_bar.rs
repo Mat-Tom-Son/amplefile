@@ -4,11 +4,12 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
-use crate::menus::{ContextMenuExt, MenuItems};
+use crate::menus::ContextMenuExt;
+use crate::menus::PopupMenuItem;
 use crate::semantics::Description;
 use accesskit::{Action, Role};
 use gpui::{ClickEvent, ClipboardItem, SharedString, div, svg};
-use gpui_component::{menu::PopupMenuItem, tooltip::Tooltip};
+use gpui_component::tooltip::Tooltip;
 use std::rc::Rc;
 use std::{path::Path, time::Duration};
 
@@ -236,7 +237,7 @@ impl FileManager {
             let crumb = if opens {
                 let owner = cx.weak_entity();
                 crumb
-                    .context_menu(move |menu, _, _| {
+                    .context_menu(("path-context-menu", i), move |menu, _, _| {
                         let new_tab = owner.clone();
                         let tab = path.clone();
                         let window = path.clone();

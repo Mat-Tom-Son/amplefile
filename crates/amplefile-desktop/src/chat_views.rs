@@ -10,7 +10,7 @@ use crate::{
 use accesskit::{Action, ActionData, ActionRequest, Live, Role};
 use gpui::{Div, FontWeight, SharedString, Stateful, div};
 use gpui_component::{
-    Disableable, input::Input, menu::DropdownMenu, popover::Popover, tooltip::Tooltip,
+    Disableable, input::Input, popover::Popover, tooltip::Tooltip,
 };
 use std::rc::Rc;
 
@@ -668,13 +668,13 @@ impl FileManager {
                                 },
                             )
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
+                            .child(title.clone()),
                     )
                     .child(icon("chevron", 10., MUTED))
-                    .dropdown_menu(move |mut menu, w, cx| {
+                    .dropdown_menu(title.clone(), move |mut menu, w, cx| {
                         let new_view = view.clone();
-                        menu = menu.item(
-                            gpui_component::menu::PopupMenuItem::new("New Chat").on_click(
+                        menu = menu.entry(
+                            crate::menus::PopupMenuItem::new("New Chat").on_click(
                                 move |_, w, cx| {
                                     let _ =
                                         new_view.update(cx, |v, cx| v.new_worker_message(w, cx));

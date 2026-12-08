@@ -497,6 +497,7 @@ pub fn run() {
         .with_assets(crate::assets::Assets)
         .run(move |cx| {
             gpui_component::init(cx);
+            crate::menus::bind_keys(cx);
             appearance::load_system(cx);
             cx.spawn(async move |cx| {
                 let _connection = connection;

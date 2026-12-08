@@ -758,7 +758,7 @@ impl Render for FileTabs {
                                 }
                             }),
                         )
-                        .context_menu(menu),
+                        .context_menu(("tab-context-menu", tab_id), menu),
                 );
             }
             let add = Description::new("add-tab-control", Role::Button, "New Tab").press(

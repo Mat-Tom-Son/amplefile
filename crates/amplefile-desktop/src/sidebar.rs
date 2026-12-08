@@ -1,9 +1,10 @@
 //! The file window’s places, Drives, and Chats.
 use super::*;
+use crate::menus::{PopupMenu, PopupMenuItem};
 mod folder_tree;
 use crate::appearance::rgb;
 use crate::controls::ControlFeedback;
-use crate::menus::{ContextMenuExt, MenuButton, MenuItems};
+use crate::menus::{ContextMenuExt, MenuButton};
 use crate::semantics::{Click, Description, Press};
 use crate::views::{
     BLUE, MUTED, column, icon, row, selection_marker, styled_glyph, with_separator,
@@ -11,11 +12,7 @@ use crate::views::{
 use accesskit::Role;
 pub(super) use folder_tree::FolderTree;
 use gpui::{ClickEvent, Div, FontWeight, MouseButton, Stateful, WeakEntity, div};
-use gpui_component::{
-    Placement,
-    menu::{PopupMenu, PopupMenuItem},
-    tooltip::Tooltip,
-};
+use gpui_component::{Placement, tooltip::Tooltip};
 use std::io;
 use std::rc::Rc;
 
@@ -233,7 +230,7 @@ impl FileManager {
             .iter()
             .find(|f| connected && f.root == target)
             .cloned();
-        place.context_menu(move |menu, _, _| {
+        place.context_menu(("sidebar-place-menu", id), move |menu, _, _| {
             if !connected {
                 return standard_folder_menu(menu, &view, &target, added);
             }
@@ -288,21 +285,20 @@ impl FileManager {
                             cx,
                         )
                     })
-                    .context_menu({
+                    .context_menu("recents-context-menu", {
                         let view = cx.weak_entity();
                         move |menu, _, _| {
                             menu.entry(
-                                gpui_component::menu::PopupMenuItem::new("Open in New Tab")
-                                    .on_click({
-                                        let view = view.clone();
-                                        move |_, _, cx| {
-                                            let _ = view.update(cx, |_, cx| {
-                                                cx.emit(crate::tabs::TabEvent::OpenSpecial(
-                                                    SpecialPlace::Recents,
-                                                ))
-                                            });
-                                        }
-                                    }),
+                                crate::menus::PopupMenuItem::new("Open in New Tab").on_click({
+                                    let view = view.clone();
+                                    move |_, _, cx| {
+                                        let _ = view.update(cx, |_, cx| {
+                                            cx.emit(crate::tabs::TabEvent::OpenSpecial(
+                                                SpecialPlace::Recents,
+                                            ))
+                                        });
+                                    }
+                                }),
                             )
                         }
                     }),
@@ -328,7 +324,7 @@ impl FileManager {
                             cx,
                         )
                     })
-                    .context_menu(|menu, _, _| {
+                    .context_menu("trash-context-menu", |menu, _, _| {
                         menu.command("Open in New Tab", Box::new(crate::trash::OpenTrashTab))
                     }),
             );

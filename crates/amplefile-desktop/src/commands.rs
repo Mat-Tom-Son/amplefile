@@ -1,7 +1,6 @@
 use super::*;
-use crate::menus::MenuItems;
+use crate::menus::{PopupMenu, PopupMenuItem};
 use gpui::{ClipboardItem, WeakEntity};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use std::path::Path;
 
 actions!(

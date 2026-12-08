@@ -452,37 +452,6 @@ impl SettingsTree {
                                 None,
                             );
                         }
-                        for choice in appearance::CHOICES {
-                            for &(value, label) in choice.options {
-                                if cfg!(target_os = "macos")
-                                    && choice.key == "font"
-                                    && value == "stable"
-                                {
-                                    continue;
-                                }
-                                let current = &values[choice.key];
-                                let active = current.as_str() == Some(value)
-                                    || current.as_u64().is_some_and(|n| value.parse() == Ok(n));
-                                add(
-                                    format!("{}, {label}", choice.label),
-                                    Role::RadioButton,
-                                    Control::Choice(choice.key, value),
-                                    Some(active),
-                                );
-                            }
-                        }
-                        add(
-                            "Accent, Device Setting".into(),
-                            Role::RadioButton,
-                            Control::Choice("accent", "system"),
-                            Some(values["accent"] == "system"),
-                        );
-                        add(
-                            "Custom Color".into(),
-                            Role::RadioButton,
-                            Control::CustomAccent,
-                            Some(values["accent"] != "system"),
-                        );
                         if values["accent"] != "system" {
                             add(
                                 "Custom Accent".into(),

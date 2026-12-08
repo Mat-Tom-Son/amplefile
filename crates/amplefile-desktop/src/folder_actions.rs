@@ -1,12 +1,9 @@
 //! Actions pinned to the Connected Folder whose menu the person opened.
 use super::*;
-use crate::menus::MenuItems;
+use crate::menus::{PopupMenu, PopupMenuItem};
 use amplefile_host::{FolderAct, HostClient, Surface, folder_setup::Choice};
 use gpui::WeakEntity;
-use gpui_component::{
-    button::ButtonVariant,
-    menu::{PopupMenu, PopupMenuItem},
-};
+use gpui_component::button::ButtonVariant;
 
 pub fn menu(
     menu: PopupMenu,

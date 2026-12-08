@@ -839,6 +839,7 @@ fn main() {
     }
     application.run(move |cx| {
         gpui_component::init(cx);
+        crate::menus::bind_keys(cx);
         dialog::bind_keys(cx);
         transfers::bind(cx);
         path_sheet::bind_keys(cx);

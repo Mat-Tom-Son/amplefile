@@ -1,5 +1,5 @@
 use super::*;
-use crate::menus::{MenuButton, MenuItems};
+use crate::menus::MenuButton;
 use crate::semantics::Description;
 use accesskit::Role;
 

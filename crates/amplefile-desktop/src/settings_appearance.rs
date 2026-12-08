@@ -1,7 +1,7 @@
 use super::*;
 use crate::appearance::theme::Color;
 use crate::appearance::{self as app, Appearance, Palette, Preset};
-use gpui_component::menu::{DropdownMenu, PopupMenuItem};
+use crate::menus::PopupMenuItem;
 use std::{collections::VecDeque, io};
 pub(super) struct Controls {
     pub name: Entity<InputState>,
@@ -281,13 +281,13 @@ impl Settings {
                 .max_w_full()
                 .justify_between()
                 .label(format!("{}  ▾", choice_text(choice.key, &current, label)))
-                .dropdown_menu(move |mut menu, _, _| {
+                .dropdown_menu(choice.label, move |mut menu, _, _| {
                     for &(value, label) in choice.options {
                         if cfg!(target_os = "macos") && choice.key == "font" && value == "stable" {
                             continue;
                         }
                         let owned = view.clone();
-                        menu = menu.item(
+                        menu = menu.entry(
                             PopupMenuItem::new(choice_text(choice.key, value, label))
                                 .checked(value == current)
                                 .on_click(move |_, _, cx| {
@@ -327,14 +327,14 @@ impl Settings {
                     } else {
                         "Device Accent  ▾"
                     })
-                    .dropdown_menu(move |menu, _, _| {
+                    .dropdown_menu("Accent Color", move |menu, _, _| {
                         let system = view.clone();
                         let custom_view = view.clone();
                         let value = match p.preset(p.palette).accent {
                             app::Accent::Hex(v) => v,
                             app::Accent::System => theme::PREVIEW_SYSTEM_ACCENT,
                         };
-                        menu.item(
+                        menu.entry(
                             PopupMenuItem::new("Device Accent")
                                 .checked(!custom)
                                 .on_click(move |_, _, cx| {
@@ -343,7 +343,7 @@ impl Settings {
                                     });
                                 }),
                         )
-                        .item(
+                        .entry(
                             PopupMenuItem::new("Custom Color").checked(custom).on_click(
                                 move |_, w, cx| {
                                     let _ = custom_view.update(cx, |s, cx| {

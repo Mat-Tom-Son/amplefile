@@ -1,6 +1,5 @@
 use super::*;
 use crate::controls::Button;
-use crate::menus::MenuItems;
 use amplefile_engine::ChildChat;
 use gpui::{Div, SharedString, div};
 use std::collections::HashSet;
@@ -295,7 +294,7 @@ impl FileManager {
     }
 }
 
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use crate::menus::{PopupMenu, PopupMenuItem};
 use std::rc::Rc;
 
 pub fn chat_menu(

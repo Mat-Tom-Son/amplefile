@@ -356,17 +356,16 @@ impl FileManager {
             let menu_owner = cx.weak_entity();
             let menu_folder = folder.clone();
             let menu_chat = record.chat.clone();
-            let menu =
-                move |menu: gpui_component::menu::PopupMenu,
-                      _: &mut Window,
-                      _: &mut Context<gpui_component::menu::PopupMenu>| {
-                    crate::chat_lifecycle::sidebar_menu(
-                        menu,
-                        menu_owner.clone(),
-                        menu_folder.clone(),
-                        menu_chat.clone(),
-                    )
-                };
+            let menu = move |menu: crate::menus::PopupMenu,
+                             _: &mut Window,
+                             _: &mut Context<crate::menus::PopupMenu>| {
+                crate::chat_lifecycle::sidebar_menu(
+                    menu,
+                    menu_owner.clone(),
+                    menu_folder.clone(),
+                    menu_chat.clone(),
+                )
+            };
             let context_menu = menu.clone();
             let accessible_name = label.clone();
             let chat_row = row()
@@ -432,7 +431,10 @@ impl FileManager {
                     chat_row,
                     cx.listener(move |v, _, w, cx| v.visit_chat(folder.clone(), id.clone(), w, cx)),
                 )
-                .context_menu(context_menu),
+                .context_menu(
+                    SharedString::from(format!("chat-context-{key}")),
+                    context_menu,
+                ),
             );
             for branch in self.extras.branches.sidebar_rows(
                 &record.folder.id,

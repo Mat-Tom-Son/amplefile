@@ -7,7 +7,7 @@ use amplefile_core::FileVersion;
 use amplefile_host::{HostClient, WindowAction};
 use chrono::{DateTime, Local};
 use gpui::{Div, FontWeight, WeakEntity, div};
-use gpui_component::menu::{DropdownMenu, PopupMenuItem};
+use crate::menus::PopupMenuItem;
 use gpui_component::{Disableable as _, button::ButtonVariant, h_flex as row, v_flex as column};
 use std::io;
 
@@ -242,12 +242,12 @@ impl VersionHistory {
                 row().gap(px(8.)).child("Compare With").child(
                     Button::new("comparison-target")
                         .label(label.to_owned())
-                        .dropdown_menu(move |menu, _, _| {
+                        .dropdown_menu("Compare With", move |menu, _, _| {
                             std::iter::once((None, current.to_string()))
                                 .chain(targets.clone())
                                 .fold(menu, |menu, (id, label)| {
                                     let view = view.clone();
-                                    menu.item(PopupMenuItem::new(label).on_click(
+                                    menu.entry(PopupMenuItem::new(label).on_click(
                                         move |_, _, cx| {
                                             let _ = view.update(cx, |view, cx| {
                                                 view.set_comparison_target(id.clone(), cx);

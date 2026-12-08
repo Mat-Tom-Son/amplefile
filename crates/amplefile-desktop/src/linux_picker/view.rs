@@ -11,7 +11,7 @@ use accesskit::{Live, NodeId, Role, SortDirection};
 use amplefile_core::EntryKind;
 use gpui::{Context, Image, ImageFormat, Render, Window, div, img, prelude::*, px, uniform_list};
 use gpui_component::{
-    ActiveTheme, Disableable, Selectable, StyledExt, input::Input, menu::PopupMenuItem,
+    ActiveTheme, Disableable, Selectable, StyledExt, input::Input,
 };
 use std::{cell::OnceCell, path::Path, rc::Rc, sync::Arc};
 

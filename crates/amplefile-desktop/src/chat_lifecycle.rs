@@ -1,7 +1,7 @@
-use crate::menus::MenuItems;
 use super::*;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
+use crate::menus::{PopupMenu, PopupMenuItem};
 use amplefile_core::{ChatLifecycle as Lifecycle, ChatSummary};
 use amplefile_host::{ChatEdit, ConversationAct, FolderAct, HostClient, Surface};
 use chrono::{DateTime, Local, TimeDelta, TimeZone, Utc};
@@ -9,7 +9,6 @@ use gpui::{Div, WeakEntity, div};
 use gpui_component::{
     button::ButtonVariant,
     input::{Input, InputState},
-    menu::{PopupMenu, PopupMenuItem},
 };
 
 #[derive(Clone, Copy)]
@@ -154,7 +153,7 @@ pub(super) fn tab_menu(
                         continue;
                     };
                     let time = until.format("%-I:%M %p").to_string();
-                    let preset_item = PopupMenuItem::element(move |_, _| {
+                    let preset_item = PopupMenuItem::new(preset.label()).content(move |_, _| {
                         div()
                             .flex()
                             .flex_col()

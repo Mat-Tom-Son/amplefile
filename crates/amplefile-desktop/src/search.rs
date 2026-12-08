@@ -472,7 +472,7 @@ impl FileManager {
                                 );
                                 match menu_target {
                                     Some(path) => row
-                                        .context_menu(move |m, _, _| {
+                                        .context_menu(("search-context-menu", i), move |m, _, _| {
                                             super::commands::place_menu(
                                                 m,
                                                 view.clone(),

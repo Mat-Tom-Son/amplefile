@@ -566,14 +566,6 @@ impl Surface {
     }
 }
 
-type IsFocused = dyn Fn(&Window, &App) -> bool;
-
-#[derive(Clone)]
-pub(crate) struct MenuGroup {
-    pub id: NodeId,
-    pub label: String,
-    pub focused: Rc<IsFocused>,
-}
 
 pub(crate) struct Description {
     id: ElementId,
@@ -582,9 +574,8 @@ pub(crate) struct Description {
     focus: Option<FocusHandle>,
     callback: Option<Callback>,
     modal: bool,
-    kit_focus: Option<ElementId>,
     parent: Option<NodeId>,
-    menu: Option<(MenuGroup, bool)>,
+    overlay: bool,
     geometry: Option<Rc<dyn Fn() -> Option<Bounds<Pixels>>>>,
 }
 
@@ -599,9 +590,8 @@ impl Description {
             focus: None,
             callback: None,
             modal: false,
-            kit_focus: None,
             parent: None,
-            menu: None,
+            overlay: false,
             geometry: None,
         }
     }
@@ -618,11 +608,6 @@ impl Description {
 
     pub(crate) fn focused_with(mut self, focus: FocusHandle) -> Self {
         self.focus = Some(focus);
-        self
-    }
-
-    pub(crate) fn kit_focus(mut self, id: ElementId) -> Self {
-        self.kit_focus = Some(id);
         self
     }
 
@@ -660,9 +645,13 @@ impl Description {
         self
     }
 
-    pub(crate) fn in_menu(mut self, group: MenuGroup, first: bool) -> Self {
-        self.parent = Some(group.id);
-        self.menu = Some((group, first));
+    pub(crate) fn with_parent(mut self, parent: NodeId) -> Self {
+        self.parent = Some(parent);
+        self
+    }
+
+    pub(crate) fn overlay(mut self) -> Self {
+        self.overlay = true;
         self
     }
 
@@ -817,13 +806,6 @@ impl Element for SemanticElement {
         w: &mut Window,
         cx: &mut App,
     ) {
-        if let Some(key) = &self.description.kit_focus {
-            self.description.focus = Some(
-                w.use_keyed_state(key.clone(), cx, |_, cx| cx.focus_handle())
-                    .read(cx)
-                    .clone(),
-            );
-        }
         self.element.prepaint(w, cx);
     }
 
@@ -846,24 +828,14 @@ impl Element for SemanticElement {
                 .node_id
                 .unwrap_or_else(|| accessibility::id(("component", id)));
             let parent = frame.parent.replace(key);
-            if let Some((group, first)) = &desc.menu {
-                if !frame.children.contains_key(&group.id) {
-                    let mut menu = Node::new(Role::Menu);
-                    menu.set_label(group.label.clone());
-                    frame.nodes.push((group.id, menu));
-                    frame
-                        .children
-                        .entry(frame.modal.unwrap_or(ROOT))
-                        .or_default()
-                        .push(group.id);
-                }
-                if *first && (group.focused)(w, cx) {
-                    frame.focus = Some(key);
-                }
-            }
+            let owner = if desc.overlay {
+                frame.modal
+            } else {
+                desc.parent.or(parent)
+            };
             frame
                 .children
-                .entry(desc.parent.or(parent).unwrap_or(ROOT))
+                .entry(owner.unwrap_or(ROOT))
                 .or_default()
                 .push(key);
             if desc.modal {

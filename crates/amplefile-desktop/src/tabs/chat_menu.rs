@@ -1,6 +1,5 @@
 use super::*;
-use crate::menus::MenuItems;
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use crate::menus::{PopupMenu, PopupMenuItem};
 
 impl FileTabs {
     pub(super) fn tab_context_menu(
