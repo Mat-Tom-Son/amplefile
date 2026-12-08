@@ -77,7 +77,7 @@ fn bytes_path(bytes: Vec<u8>) -> Option<PathBuf> {
 }
 fn leaf(s: &str) -> io::Result<&str> {
     if s.is_empty() || matches!(s, "." | "..") || s.contains(['\0', '/']) || s.len() > 255 {
-        return Err(problem("Choose an ordinary filename."));
+        return Err(problem("Enter a file name without a slash."));
     }
     Ok(s)
 }
@@ -175,7 +175,7 @@ impl Request {
             return Ok(vec![self.save_target(folder, &s.save_name)?]);
         }
         if (!self.multiple && s.names.len() > 1) || s.names.len() > 4096 {
-            return Err(problem("Choose an allowed number of items."));
+            return Err(problem("Choose one item."));
         }
         let mut selected = vec![];
         for n in &s.names {
@@ -185,7 +185,7 @@ impl Request {
             } else {
                 !p.is_file()
             } {
-                return Err(problem("The selection changed. Choose an existing item."));
+                return Err(problem("The selection has changed. Choose an existing item."));
             }
             selected.push(p);
         }
@@ -193,7 +193,7 @@ impl Request {
             selected.push(folder.clone());
         }
         if selected.is_empty() {
-            return Err(problem("Choose an item."));
+            return Err(problem("The selection has changed. Choose an existing item."));
         }
         if !matches!(self.mode, Mode::SaveFiles) {
             return Ok(selected);

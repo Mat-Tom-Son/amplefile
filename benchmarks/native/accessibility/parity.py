@@ -617,6 +617,11 @@ def chooser(exe, folder, scratch):
         eventually("typing replaced the preselected Save name", lambda: value(filename) == "x")
         assert filename.queryEditableText().setTextContents("Parity note.txt")
         eventually("Save name restored through AT-SPI", lambda: value(filename) == "Parity note.txt")
+        assert filename.queryEditableText().setTextContents("nested/name")
+        eventually("invalid filename entered", lambda: value(filename) == "nested/name")
+        activate(named("Save", "button", save_window))
+        named("Enter a file name without a slash.", "alert", save_window)
+        assert not save(), "an invalid filename answered the Save request"
         alternative = named("Part10.py", "table row", save_window)
         pointer(alternative, "b1d")
         eventually("Save double-click only fills the field", lambda: value(filename) == "Part10.py")
@@ -627,6 +632,12 @@ def chooser(exe, folder, scratch):
         confirmation = named("Replace “Parity note.txt”?", "dialog", save_window)
         cancel = named("Cancel", "button", confirmation)
         eventually("Cancel is the default for replacement", lambda: focused(cancel))
+        activate(cancel)
+        eventually("Cancel returned focus to the Save name", lambda: focused(filename))
+        assert value(filename) == "Parity note.txt"
+        assert not save(), "Cancel in Replace answered the Save request"
+        activate(named("Save", "button", save_window))
+        confirmation = named("Replace “Parity note.txt”?", "dialog", save_window)
         activate(named("Replace", "button", confirmation))
         code, out = eventually("Save response", save)[0]
         assert code == 0 and out["uris"] == [(folder / "Parity note.txt").as_uri()], (code, out)

@@ -277,8 +277,8 @@ fn private_session_child() {
         assert!(!r.matches("image.png", 0));
         assert_eq!(r.filter, 1);
         assert_eq!(r.filters[r.filter], current);
-        // The frontend may pass an existing selection after changing a filter.
-        // The backend preserves the released chooser's file-type validation.
+        // Filters govern the listing. The portal validates the selected path
+        // independently and echoes the chosen filter in its reply.
         assert!(!r.matches("one.txt", r.filter));
         assert_eq!(r.choices[0].3, "view");
         let selection = || Selection {
