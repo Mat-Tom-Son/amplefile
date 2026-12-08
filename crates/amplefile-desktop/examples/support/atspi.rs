@@ -163,7 +163,10 @@ impl Item {
 
     pub(crate) fn activate(&self, bus: &Connection) -> Result<()> {
         let action = self.proxy(bus, "org.a11y.atspi.Action")?;
-        if !action.call::<_, _, bool>("DoAction", &(0i32,))? {
+        let accepted: bool = action
+            .call("DoAction", &(0i32,))
+            .map_err(|error| format!("AT-SPI could not activate {:?}: {error}", self.name))?;
+        if !accepted {
             return Err(format!("AT-SPI rejected activation of {:?}", self.name).into());
         }
         Ok(())
