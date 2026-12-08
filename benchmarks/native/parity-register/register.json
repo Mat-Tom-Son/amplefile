@@ -4111,8 +4111,12 @@
       },
       "closeWhen": "A parent row has a caret that hides its nested rows, survives relaunch, and reopens when a nested folder is visited.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-010",
@@ -4135,8 +4139,12 @@
       },
       "closeWhen": "A running Worker makes its folder's sidebar row pulse; an unread reply shows a green dot.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-013",
@@ -4832,8 +4840,12 @@
       },
       "closeWhen": "A failed paste shows a dismissible card with an icon and Close.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-066",
@@ -5084,11 +5096,15 @@
       },
       "closeWhen": "A Connected Folder search ends with a row that sends the query to the Worker.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-105",
@@ -14197,8 +14213,12 @@
       },
       "closeWhen": "Right-clicking a mounted drive offers Open in New Tab.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-016",
@@ -15515,8 +15535,12 @@
       },
       "closeWhen": "Pressing Stop during a search still shows Best Matches when they arrive.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-098",

@@ -8,17 +8,17 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 
 | Slice | P0 | P1 | P2 | P3 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| FE-WIN | 0 | 0 | 10 | 19 | 29 |
+| FE-WIN | 0 | 0 | 6 | 17 | 23 |
 | FE-PANEL | 0 | 2 | 0 | 2 | 4 |
 | FE-SET | 0 | 1 | 6 | 7 | 14 |
 | BE-ENG | 0 | 1 | 3 | 3 | 7 |
 | BE-DOM | 0 | 0 | 3 | 9 | 12 |
 | BE-PLAT | 0 | 0 | 6 | 8 | 14 |
-| **All** | **0** | **4** | **28** | **48** | **80** |
+| **All** | **0** | **4** | **24** | **46** | **74** |
 
-Kinds: different 35, missing 31, partial 11, rust-only 3.
+Kinds: different 33, missing 27, partial 11, rust-only 3.
 
-**Progress:** 747 closed, 27 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 753 closed, 27 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -37,15 +37,11 @@ Kinds: different 35, missing 31, partial 11, rust-only 3.
 
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
-| FE-WIN-009 | Sidebar | missing | Nested Connected Folders have no caret to show or hide them | A caret in the left gutter (or the arrow keys) shows and hides the Connected Folders inside; the sidebar remembers which are open and opening a nested folder opens its parents. | Every Connected Folder row is always shown; no caret, collapse state or remembered disclosure. | A parent row has a caret that hides its nested rows, survives relaunch, and reopens when a nested folder is visited. |
-| FE-WIN-010 | Sidebar | missing | Connected Folder rows have no activity dot | A Connected Folder's dot pulses while its Worker runs and turns green when a Chat has an unread reply; a closed parent shows its nested folders' activity. | place() draws the folder glyph and name only. | A running Worker makes its folder's sidebar row pulse; an unread reply shows a green dot. |
 | FE-WIN-013 | Sidebar | different | Eject unmounts one filesystem instead of ejecting the disk | Eject uses gio mount -e (or udisksctl) and takes the whole disk, so everything else mounted from it leaves too; with neither tool the window says so. | eject_drive runs udisksctl unmount on the selected block device only. | Ejecting one partition of a two-partition USB stick removes both rows and the device can be unplugged safely. |
 | FE-WIN-015 | Sidebar | different | Drive list is polled on demand instead of following device events | The host refreshes its lsblk inventory on udevadm monitor block events and findmnt --poll mount changes, with directory watches and a slow check as fallback, so a drive coming or going updates the list on its own. | refresh_drives re-runs lsblk only when called and at most every 15 s; no udev or mount monitor. | Plugging in a USB stick adds its row within a second without any window interaction. |
 | FE-WIN-017 | Sidebar | partial | Sidebar Chats lack the New Reply status and icon badges | Chat rows show Question, New Reply or Working in color with a badge at the icon's lower right, ordered by status group. | Rows prefix the caption with "Question · " or "Working · "; no New Reply state and no badge. | A Chat with an unread reply shows New Reply and a badge, and rows group Question, New Reply, Working. |
 | FE-WIN-020 | Sidebar | missing | No AI agent app update rows in the sidebar foot | One row per installed AI agent app with an available update (Update Claude Code) runs the update in place, shows progress and Try Again, and can be hidden per version; checked shortly after launch and every 30 minutes. | The sidebar foot holds only the Settings row. | With an outdated agent app installed, an Update row appears above Settings and runs the update. |
 | FE-WIN-030 | File list | missing | No selection rectangle | Dragging from empty space (or outside a list row's icon and name) draws a rectangle that selects what it touches, with Shift/Ctrl adding and edge autoscroll. | No marquee selection exists; dragging a row starts an item drag. | Dragging across empty space in icon view selects the tiles it crosses. |
-| FE-WIN-061 | File list | different | Window messages are a caption line, not notice cards | One notice card for everything: an icon for its kind, the words, one action, and Close, stacked over the list; errors stay longer with a red edge. | Errors and operation notices render as one red caption under the list with no Close or action (Trash's Show aside). | A failed paste shows a dismissible card with an icon and Close. |
-| FE-WIN-103 | Search | missing | No ask-the-Worker row at the end of results | Where a Worker exists, the last row asks the Worker to find it by what the person remembers; Return with nothing chosen does the same. | No such row. | A Connected Folder search ends with a row that sends the query to the Worker. |
 | FE-WIN-114 | Preview | different | PDF Preview depends on Poppler and pages through images | PDFs up to 200 MB open in the built-in PDF viewer inside the window, with no extra program. | Each page is rendered by spawning pdftoppm (poppler-utils is only Recommends); without it Preview says it needs Poppler; Previous/Next Page buttons. | Space on a PDF previews it on a system without poppler-utils, scrollable across pages. |
 | FE-SET-017 | Settings — Computer Control | missing | Computer Control on Linux lacks the screen-sharing guidance text | Wayland sharing section explains state: 'Share your screen with a Chat.' / 'Shared with all Chats and the AmpleFile Agent.', 'Choose Allow interaction to enable clicks and typing.', 'Full control is off. Share again with Allow interaction.', '{Worker\|AmpleFile Agent} is using your screen.', 'Choose a screen in the Linux dialog.', 'Stopping sharing…', and on niri the explanation that locking the screen ends access. | Shows a readiness title, 'Check Linux accessibility in this desktop session.' or the host detail, and Share Screen… / Stop Sharing buttons; none of the per-state guidance. | Each sharing state shows the same guidance sentence as 0.4.1. |
 | FE-SET-021 | Settings — Search | partial | Settings → Search collapses index phases to five summaries | Phase text includes 'Paused to Save Battery', 'Waiting for This Folder to Finish Another Task', 'Waiting for Another Folder to Finish', 'Checking for Changes', 'Reading Chats', 'Waiting to Start', 'Search Couldn’t Open', 'Reopen AmpleFile to Read the Remaining Files', 'Some Files Are Waiting', 'Folder Changes Couldn’t Be Watched', 'Search Is Up to Date'. | summary() returns only 'Paused', 'Getting Ready for Smart Search', 'Reading Files', 'Some Files Need Attention' or 'Up to Date'. | Each 0.4.1 phase shows its own wording in Settings → Search. |
@@ -71,7 +67,6 @@ Kinds: different 35, missing 31, partial 11, rust-only 3.
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
 | FE-WIN-011 | Sidebar | missing | Drive rows show no free and total space on hover | Hovering a drive shows its free and total space. | Drive rows have no tooltip except the Eject button's. | Hovering a drive row shows its free and total space. |
-| FE-WIN-012 | Sidebar | missing | Drive rows have no Open in New Tab menu | The Recents, Trash and drive sidebar menus offer Open in New Tab. | Drive rows have no context menu (Recents and Trash do). | Right-clicking a mounted drive offers Open in New Tab. |
 | FE-WIN-016 | Sidebar | different | Ejecting the drive shown goes to home instead of where the window opened | Ejecting the drive shown goes back to where the window opened. | After eject the view goes to $HOME. | Ejecting the drive shown returns the tab to the window's starting folder. |
 | FE-WIN-027 | File list | different | Icon names truncate to one line and never expand when selected | Icon view wraps names to two lines and expands a selected name in full. | Each tile shows one truncated line, selected or not. | A long name wraps to two lines and shows in full when its tile is selected. |
 | FE-WIN-052 | File list | different | Link rows have no arrow badge and Kind just says Link | A link has a small arrow on its icon and its Kind is Link to Folder, Link to PDF document or Broken Link. | The glyph is a plain file or folder and kind_label returns "Link". | A link row shows an arrow badge and Kind "Link to Folder". |
@@ -86,7 +81,6 @@ Kinds: different 35, missing 31, partial 11, rust-only 3.
 | FE-WIN-074 | Windows | missing | New windows are not offset from the front window | A new window opens a step down and to the right of the front one, never exactly on top. | A new SavedWindow has no bounds and gets the default placement. | Two Ctrl+N windows open visibly offset. |
 | FE-WIN-075 | Windows | different | Window title names every place instead of only Connected Folders | The window is titled by the Connected Folder it shows; for a plain folder, the computer, Trash or Recents it is titled AmpleFile. | Title is "<place name> — AmpleFile" for every place. | A window on ~/Downloads is titled AmpleFile. |
 | FE-WIN-083 | Menus | missing | No zoom or full-screen commands | View offers Actual Size, Zoom In, Zoom Out and Toggle Full Screen. | Not present. | View offers zoom and full screen. |
-| FE-WIN-097 | Search | different | Best Matches are dropped when Stop is pressed | Best Matches belong to the query and stay after Stop and through Keep Searching. | rank_search discards its result if the search was stopped before it arrived. | Pressing Stop during a search still shows Best Matches when they arrive. |
 | FE-WIN-109 | Trash | missing | Trash does not say which drives' Trash could not be checked | The list (and an empty result) names drives whose Trash could not be checked, with Try Again. | No unavailable-drive note in the Trash view. | With an unreadable drive Trash, the view names it and offers Try Again. |
 | FE-WIN-117 | Thumbnails | different | Thumbnails are cached per view in memory only | The host draws thumbnails and caches them by size and date; Info and a tile share one when they ask the same size. | Each FileManager keeps up to 128 thumbnails in memory, rendered in-process; nothing persists across tabs or launches. | Reopening a folder of pictures after relaunch shows cached thumbnails immediately. |
 | FE-PANEL-134 | Tour | different | Tour failures show raw errors instead of the reference's messages | 'AmpleFile couldn’t make the folder in Documents.', 'AmpleFile couldn’t find the folder in Documents.', 'AmpleFile couldn’t open that folder.', 'AmpleFile couldn’t connect this folder.' | Only 'AmpleFile couldn’t open Documents.' matches. Other failures show e.to_string() (crates/amplefile-desktop/src/tour.rs:361,446,483,520) | Each failure shows the reference's sentence |
@@ -225,6 +219,8 @@ Kinds: different 35, missing 31, partial 11, rust-only 3.
 | FE-WIN-005 | P2 | No + beside Connected Folders for New Connected Folder… and Connect Folder… | closed | 8a8fdb00 | File window parity, third pass |
 | FE-WIN-006 | P2 | Standard Folder sidebar menu lacks Connect This Folder | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
 | FE-WIN-008 | P2 | Nested Connected Folders get the same indent at any depth | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
+| FE-WIN-009 | P2 | Nested Connected Folders have no caret to show or hide them | closed | 54f0baa9 | File window, fourth pass |
+| FE-WIN-010 | P2 | Connected Folder rows have no activity dot | closed | 54f0baa9 | File window, fourth pass |
 | FE-WIN-018 | P2 | Sidebar Chats section cannot be folded | closed |  | persisted Chats disclosure with attention count |
 | FE-WIN-022 | P2 | Ctrl-click and middle-click on a sidebar place do not open a new tab | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
 | FE-WIN-028 | P2 | Left and Right arrows do nothing in icon view | closed | 8a8fdb00 | File window parity, third pass |
@@ -239,6 +235,7 @@ Kinds: different 35, missing 31, partial 11, rust-only 3.
 | FE-WIN-053 | P2 | Show Hidden Files is not remembered | closed | 8a8fdb00 | File window parity, third pass |
 | FE-WIN-058 | P2 | Unreadable folder offers no Try Again or Go to Enclosing Folder | closed | 8a8fdb00 | File window parity, third pass |
 | FE-WIN-060 | P2 | Enter in Recents starts a rename instead of opening | closed | ee6045b1 | File window parity, fourth pass |
+| FE-WIN-061 | P2 | Window messages are a caption line, not notice cards | closed | 54f0baa9 | File window, fourth pass |
 | FE-WIN-066 | P2 | No tab menu with Close Other Tabs and Close Tabs to the Right | closed | 8a8fdb00 | File window parity, third pass |
 | FE-WIN-068 | P2 | Items cannot be dropped on a tab | closed | 8a8fdb00 | File window parity, third pass |
 | FE-WIN-073 | P2 | New Window opens at home instead of the front window's folder | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
@@ -246,6 +243,7 @@ Kinds: different 35, missing 31, partial 11, rust-only 3.
 | FE-WIN-100 | P2 | Search never pauses at 10,000 matches | closed | ee6045b1 | File window parity, fourth pass |
 | FE-WIN-101 | P2 | Search results have no keyboard navigation | closed | 8a8fdb00 | File window parity, third pass |
 | FE-WIN-102 | P2 | Clicking a search result opens it at once; results cannot be selected | closed | 8a8fdb00 | File window parity, third pass |
+| FE-WIN-103 | P2 | No ask-the-Worker row at the end of results | closed | 54f0baa9 | File window, fourth pass |
 | FE-WIN-105 | P2 | Recents cannot be searched | closed | ee6045b1 | File window parity, fourth pass |
 | FE-WIN-111 | P2 | Cut items are not drawn dimmed | closed | ee6045b1 | File window parity, fourth pass |
 | FE-PANEL-002 | P2 | The Agent surface does not hide when it loses focus | closed | cca6f877 | AmpleFile Agent popover parity |
@@ -517,6 +515,7 @@ Kinds: different 35, missing 31, partial 11, rust-only 3.
 | BE-PLAT-134 | P2 | Quit and Engine-lifetime coordination have no unit tests | closed | 9f930b2d | CLI and platform parity, third pass |
 | FE-WIN-002 | P3 | Standard Folders are listed in a different order | closed | 8a8fdb00 | File window parity, third pass |
 | FE-WIN-007 | P3 | Sidebar and item menus add Open, Copy Path and Show in System File Manager that 0.4.1 omits on Linux | closed | a604dd1c | File window parity: menus contract, sidebar, search, tabs, eject |
+| FE-WIN-012 | P3 | Drive rows have no Open in New Tab menu | closed | 54f0baa9 | File window, fourth pass |
 | FE-WIN-019 | P3 | Sidebar Chats heading shows before any Chat exists | closed |  | empty sidebar without a Chats heading |
 | FE-WIN-023 | P3 | Action menu shows for every folder, not only Connected Folders | closed | ee6045b1 | File window parity, fourth pass |
 | FE-WIN-024 | P3 | Action menu carries file commands 0.4.1 keeps elsewhere | closed | ee6045b1 | File window parity, fourth pass |
@@ -550,6 +549,7 @@ Kinds: different 35, missing 31, partial 11, rust-only 3.
 | FE-WIN-092 | P3 | Alt+arrows and F2 are extra navigation and rename keys | closed | ee6045b1 | File window parity, fourth pass |
 | FE-WIN-093 | P3 | Search count is not pluralized | closed | ee6045b1 | File window parity, fourth pass |
 | FE-WIN-094 | P3 | Path bar does not count search progress | closed | ee6045b1 | File window parity, fourth pass |
+| FE-WIN-097 | P3 | Best Matches are dropped when Stop is pressed | closed | 54f0baa9 | File window, fourth pass |
 | FE-WIN-098 | P3 | Search results have no columns | closed | ee6045b1 | File window parity, fourth pass |
 | FE-WIN-099 | P3 | Name and text matches interleave page by page | closed | ee6045b1 | File window parity, fourth pass |
 | FE-WIN-104 | P3 | No note sending nested Connected Folders to their own search | closed | ee6045b1 | File window parity, fourth pass |

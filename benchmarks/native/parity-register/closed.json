@@ -2846,6 +2846,18 @@
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
  },
+ "FE-WIN-009": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
+ },
+ "FE-WIN-010": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
+ },
+ "FE-WIN-012": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
+ },
  "FE-WIN-014": {
   "merge": "ee6045b1",
   "note": "File window parity, fourth pass"
@@ -2997,6 +3009,10 @@
   "merge": "ee6045b1",
   "note": "File window parity, fourth pass"
  },
+ "FE-WIN-061": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
+ },
  "FE-WIN-065": {
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
@@ -3081,6 +3097,10 @@
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
  },
+ "FE-WIN-097": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
+ },
  "FE-WIN-098": {
   "merge": "ee6045b1",
   "note": "File window parity, fourth pass"
@@ -3100,6 +3120,10 @@
  "FE-WIN-102": {
   "merge": "8a8fdb00",
   "note": "File window parity, third pass"
+ },
+ "FE-WIN-103": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
  },
  "FE-WIN-104": {
   "merge": "ee6045b1",
