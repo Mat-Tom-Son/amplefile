@@ -48,12 +48,16 @@ picker and Preview File Reveal in Settings, quits the application, then
 runs a portal Open request and a preview `ShowItems` request in a private
 session. The driver passed on Fedora with a disposable launcher that started
 the preview in a fresh AppDir for each invocation. The real XDG frontend
-returned the selected fixture URI. Activation from a rebuilt type 2
-AppImage remains unverified.
+also activated a rebuilt type 2 AppImage after Quit removed its initial
+FUSE mount. The chooser returned the selected fixture URI and the preview
+File Reveal service started a new window for the fixture. The artifact used
+fresh preview application binaries and cached document, index and Wayland
+helpers. [Type 2 AppImage verification](linux-cli3-appimage.json)
 
 ```sh
-VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json LP_NUM_THREADS=2 \
-  python3 benchmarks/native/product-parity/appimage-activation.py "$appimage"
+AMPLEFILE_TEST_REQUIRE_FUSE=1 FUSERMOUNT_PROG=/usr/bin/fusermount3 \
+  VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json LP_NUM_THREADS=2 \
+  unshare -Ur -m -- python3 benchmarks/native/product-parity/appimage-activation.py "$appimage"
 ```
 
 ## Apple silicon
