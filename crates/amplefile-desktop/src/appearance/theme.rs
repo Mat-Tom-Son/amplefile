@@ -19,6 +19,7 @@ pub enum Color {
     Stripe,
     Text,
     TextMuted,
+    TextSubtle,
     Border,
     Button,
     ButtonHover,
@@ -31,6 +32,9 @@ pub enum Color {
     DangerText,
     SuccessText,
     WarningText,
+    ChatQuestion,
+    ChatQuestionBadge,
+    IndexProblem,
     DiffAdded,
     DiffRemoved,
     DiffGap,
@@ -51,6 +55,23 @@ pub const QUOTE_BORDER: u32 = 0x487ca7;
 pub const PROSE_RULE: u32 = 0x424247;
 pub const DARK_WARNING_TEXT: u32 = 0xe7a43c;
 pub const LIGHT_WARNING_TEXT: u32 = 0x875500;
+const LIGHT_ATTENTION: u32 = 0x9a6a00;
+const DARK_ATTENTION: u32 = 0xf6b516;
+
+pub(super) fn question_color(light: bool, foreground: u32, badge: bool) -> u32 {
+    let attention = if light {
+        LIGHT_ATTENTION
+    } else {
+        DARK_ATTENTION
+    };
+    let weight = if badge { 88 } else { 50 };
+    [16, 8, 0].into_iter().fold(0, |color, shift| {
+        let a = (attention >> shift) & 255;
+        let b = (foreground >> shift) & 255;
+        let channel = (weight * a + (100 - weight) * b + 50) / 100;
+        color << 8 | channel
+    })
+}
 
 pub const FOLDER_DEFAULT_COLORS: [u32; 12] = [
     0x60646c, 0xce2c31, 0xcc4e00, 0xab6400, 0x5c7c2e, 0x1a7f37, 0x0e7490, 0x0d74ce, 0x6550b9,
@@ -78,6 +99,7 @@ pub(super) struct Original {
     pub card: u32,
     pub text: u32,
     pub secondary: u32,
+    pub tertiary: u32,
     pub border: u32,
     pub button: u32,
     pub button_hover: u32,
@@ -93,6 +115,7 @@ pub(super) struct Original {
     pub diff_gap: u32,
     pub danger_text: u32,
     pub success_text: u32,
+    pub index_problem: u32,
 }
 
 pub(super) const DARK: Original = Original {
@@ -102,6 +125,7 @@ pub(super) const DARK: Original = Original {
     card: 0x28282c,
     text: 0xf1f1f4,
     secondary: 0xadadb4,
+    tertiary: 0xa2a2a9,
     border: 0x323235,
     button: 0x3c3c41,
     button_hover: 0x47474c,
@@ -117,6 +141,7 @@ pub(super) const DARK: Original = Original {
     diff_gap: 0x344359,
     danger_text: 0xffa39f,
     success_text: 0x86ca9e,
+    index_problem: 0xff453a,
 };
 pub(super) const LIGHT: Original = Original {
     window: 0xffffff,
@@ -125,6 +150,7 @@ pub(super) const LIGHT: Original = Original {
     card: 0xffffff,
     text: 0x1d1d1f,
     secondary: 0x5d5d62,
+    tertiary: 0x66666c,
     border: 0xeaeaec,
     button: 0xffffff,
     button_hover: 0xf6f6f8,
@@ -140,6 +166,7 @@ pub(super) const LIGHT: Original = Original {
     diff_gap: 0xe6edf7,
     danger_text: 0x9c2033,
     success_text: 0x216941,
+    index_problem: 0xd70015,
 };
 
 pub fn modal_backdrop(light: bool, high_contrast: bool) -> Rgba {
@@ -159,6 +186,20 @@ pub fn tour_backdrop(light: bool) -> Rgba {
     Rgba {
         a: if light { 163. / 255. } else { 199. / 255. },
         ..rgb(0)
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn original_question_words_and_badges_use_the_released_ink() {
+        assert_eq!(question_color(true, LIGHT.text, false), 0x5c4410);
+        assert_eq!(question_color(true, LIGHT.text, true), 0x8b6104);
+        assert_eq!(question_color(false, DARK.text, false), 0xf4d385);
+        assert_eq!(question_color(false, DARK.text, true), 0xf5bc31);
     }
 }
 

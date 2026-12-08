@@ -619,7 +619,7 @@ impl Render for FileTabs {
                         .rounded_md()
                         .map(|d| {
                             if i == self.active {
-                                d.filled_feedback(rgb(Color::ButtonHover))
+                                d.filled_feedback(rgb(Color::Button))
                             } else {
                                 d.control_feedback()
                             }

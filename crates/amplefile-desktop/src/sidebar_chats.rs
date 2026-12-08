@@ -95,9 +95,16 @@ impl Status {
 
     fn color(self) -> Color {
         match self {
-            Self::Question => Color::WarningText,
+            Self::Question => Color::ChatQuestion,
             Self::NewReply => Color::SuccessText,
             Self::Working => BLUE,
+        }
+    }
+
+    fn badge_color(self) -> Color {
+        match self {
+            Self::Question => Color::ChatQuestionBadge,
+            _ => self.color(),
         }
     }
 }
@@ -382,7 +389,7 @@ impl FileManager {
                                         .size(px(7.))
                                         .border_1()
                                         .border_color(rgb(SIDE))
-                                        .bg(rgb(status.color())),
+                                        .bg(rgb(status.badge_color())),
                                 )
                             }),
                     )
