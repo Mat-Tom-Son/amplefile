@@ -111,7 +111,7 @@ use uuid::Uuid;
 use chat::ChatPanel;
 use places::{FolderSnapshot, Sort, ViewMode};
 use recents::{Location, SpecialPlace};
-use views::OperationNotice;
+use window_notices::OperationNotice;
 
 actions!(
     file_manager,
@@ -172,7 +172,6 @@ struct FileManager {
     cursor: Option<usize>,
     anchor: Option<usize>,
     last_entry_click: Option<PathBuf>,
-    path_copied: Option<gpui::Task<()>>,
     direction: Vec<Location>,
     forward: Vec<Location>,
     special: Option<SpecialPlace>,
@@ -188,7 +187,7 @@ struct FileManager {
     folder_unavailable: bool,
     error: Option<String>,
     operation_notice: Option<OperationNotice>,
-    notice_timers: window_notices::NoticeTimers,
+    notices: window_notices::Notices,
     front_tab: bool,
     file_watch: Option<folder_watch::FileWatch>,
     item_info: item_info::SelectedInfo,
@@ -262,7 +261,6 @@ impl FileManager {
             cursor: None,
             anchor: None,
             last_entry_click: None,
-            path_copied: None,
             direction: Vec::new(),
             special: None,
             trash: Default::default(),
@@ -278,7 +276,7 @@ impl FileManager {
             folder_unavailable: false,
             error: None,
             operation_notice: None,
-            notice_timers: Default::default(),
+            notices: Default::default(),
             front_tab: !agent,
             file_watch: None,
             item_info: Default::default(),
@@ -449,7 +447,7 @@ impl FileManager {
                         this.sort = snapshot.view.sort;
                         this.descending = snapshot.view.descending;
                         this.chat.chats = snapshot.chats;
-                        this.error = snapshot.warning;
+                        this.report_folder_warning(snapshot.warning, cx);
                         if this.restoring.is_some() {
                             this.restore_tab(window, cx);
                         } else {
@@ -490,6 +488,7 @@ impl FileManager {
                     }
                     Err(error) => {
                         this.search.cancel_worker_search();
+                        this.clear_folder_warning();
                         this.entries.clear();
                         this.stash_draft(cx);
                         this.folder = None;
@@ -531,6 +530,7 @@ impl FileManager {
             self.focus.focus(window);
         }
         self.operation_notice = None;
+        self.clear_folder_warning();
         self.path = path;
         cx.emit(tabs::TabEvent::Navigated);
         self.folder = None;

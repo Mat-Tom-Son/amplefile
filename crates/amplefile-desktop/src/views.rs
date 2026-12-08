@@ -27,11 +27,6 @@ pub(super) const CONTROL: Color = Color::Button;
 pub(super) const ACTIVE: Color = Color::ButtonHover;
 pub(super) const BLUE: Color = Color::AccentText;
 
-pub(super) enum OperationNotice {
-    Notice(String),
-    Error(String),
-}
-
 fn announcement(id: &'static str, role: Role, message: &str) -> impl IntoElement + use<> {
     Description::new(id, role, message)
         .properties(|node| {
@@ -58,7 +53,9 @@ impl FileManager {
             .size_0()
             .children(error.map(|text| announcement("window-error", Role::Alert, &text)))
             .children(self.operation_notice.as_ref().map(|notice| match notice {
-                OperationNotice::Notice(text) => announcement("window-notice", Role::Status, text),
+                OperationNotice::Notice(text) | OperationNotice::Success(text) => {
+                    announcement("window-notice", Role::Status, text)
+                }
                 OperationNotice::Error(text) => announcement("operation-error", Role::Alert, text),
             }))
     }
@@ -643,7 +640,7 @@ impl Render for FileManager {
         }
         let panel = self.panel.then(|| self.inspector(window, cx));
         let preview = self.preview_overlay(cx);
-        let notices = self.notice_cards(cx);
+        let notices = self.notice_cards(window, cx);
         let inline_error = self
             .error
             .as_ref()
@@ -791,7 +788,7 @@ impl Render for FileManager {
             .children(self.history_toast(cx))
             .children(preview)
             .children(tour)
-            .child(notices)
+            .children(notices)
             .children(inline_error.map(|text| announcement("window-error", Role::Alert, &text)))
             .into_any_element()
     }

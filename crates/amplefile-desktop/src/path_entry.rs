@@ -4,8 +4,8 @@ use amplefile_host::{HostClient, ManagementAct, Surface};
 use std::io;
 
 pub(super) struct Destination {
-    folder: PathBuf,
-    selected: Option<PathBuf>,
+    pub(super) folder: PathBuf,
+    pub(super) selected: Option<PathBuf>,
 }
 fn expanded(base: &Path, value: &str) -> io::Result<PathBuf> {
     if value == "~" || value.starts_with("~/") {
@@ -62,10 +62,9 @@ impl FileManager {
             if self.search.open {
                 self.search.close(w, cx);
             }
-            if let Some(index) = target
-                .selected
-                .and_then(|p| self.entries.iter().position(|e| e.path == p))
-            {
+            if self.loading {
+                self.reveal_on_load = target.selected;
+            } else if let Some(index) = target.selected.and_then(|path| self.entries.index(&path)) {
                 self.select(index, false, false, w, cx);
             }
         } else {

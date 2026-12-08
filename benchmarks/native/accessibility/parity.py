@@ -655,14 +655,15 @@ def notice_cards(exe, folder, scratch):
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1100, 740))
-            named(f"{folder.name} contents", "list box")
+            listing = named(f"{folder.name} contents", "list box")
             message = "Copy files or folders before pasting."
             with announcements() as heard:
                 key("v", "Control_L")
                 notice = named(message, "notification")
                 heard(message, 2)
-            _, _, width, height = notice.queryComponent().getExtents(at.DESKTOP_COORDS)
-            assert width >= 180 and height >= 40, (width, height)
+            notice_geometry(notice, listing, named(f"{folder.name} — AmpleFile", "frame"))
+            eventually("the error card paints its red inset",
+                       lambda: notice_color_count(notice, 0, 4, "red") >= 8)
             activate(named("Dismiss Notification", "button", notice))
             eventually("the dismissed paste error disappears", lambda:
                        not any(n.name == message for n in tree()), timeout=3)
@@ -670,6 +671,130 @@ def notice_cards(exe, folder, scratch):
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=False)
     print("A failed paste showed a visible, assertive card with Dismiss Notification")
+
+
+def notice_geometry(notice, listing, frame):
+    x, y, width, height = notice.queryComponent().getExtents(at.DESKTOP_COORDS)
+    list_x, _, list_width, _ = listing.queryComponent().getExtents(at.DESKTOP_COORDS)
+    _, frame_y, _, frame_height = frame.queryComponent().getExtents(at.DESKTOP_COORDS)
+    assert 120 <= width <= min(560, list_width) and height >= 44, (width, height)
+    assert abs((x + width / 2) - (list_x + list_width / 2)) <= 3, (x, width, list_x, list_width)
+    assert abs((frame_y + frame_height) - (y + height) - 40) <= 2, (y, height, frame_height)
+
+
+def notice_color_count(notice, offset, width, channel):
+    x, y, _, height = notice.queryComponent().getExtents(at.DESKTOP_COORDS)
+    rgb = subprocess.check_output(["import", "-window", "root", "-crop",
+                                   f"{width}x8+{x + offset}+{y + height // 2 - 4}",
+                                   "-depth", "8", "rgb:-"], timeout=5)
+    pixels = zip(rgb[::3], rgb[1::3], rgb[2::3])
+    if channel == "red":
+        return sum(r > g + 35 and r > b + 25 for r, g, b in pixels)
+    return sum(g > r + 25 and g > b + 12 for r, g, b in pixels)
+
+
+def copy_notice(folder):
+    listing = named(f"{folder.name} contents", "list box")
+    pointer(named("Parity note.txt", "list item", listing), "b3c")
+    activate(named("Copy File Path", "menu item", named("Context Menu", "menu")))
+    return listing
+
+
+def ordinary_notice(exe, folder, scratch):
+    added = scratch / "home/Removable Sidebar Folder"
+    added.mkdir()
+    (scratch / "state/native-window/sidebar-folders.json").write_text(json.dumps([str(added)]))
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            listing = named(f"{folder.name} contents", "list box")
+            frame = named(f"{folder.name} — AmpleFile", "frame")
+            places = named("Standard Folders", "panel", named("Sidebar", "landmark"))
+            pointer(named(added.name, "button", places), "b3c")
+            with announcements() as heard:
+                activate(named("Remove from Sidebar", "menu item", named("Context Menu", "menu")))
+                message = f"{added.name} was removed from the sidebar. The folder is still on your computer."
+                notice = named(message, "status bar")
+                heard(message, 1)
+            notice_geometry(notice, listing, frame)
+            assert notice_color_count(notice, 0, 4, "red") == 0
+            assert added.is_dir()
+            with announcements() as heard:
+                copy_notice(folder)
+                success = named("Path copied", "status bar")
+                heard("Path copied", 1)
+            notice_geometry(success, listing, frame)
+            eventually("Path copied paints a green success mark",
+                       lambda: notice_color_count(success, 12, 20, "green") >= 8)
+            ordinary = named(message, "status bar")
+            assert ordinary.queryComponent().getExtents(at.DESKTOP_COORDS)[1] < (
+                success.queryComponent().getExtents(at.DESKTOP_COORDS)[1])
+            activate(named("Dismiss Notification", "button", ordinary))
+            named("Path copied", "status bar")
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("An ordinary notice and the Path copied success shared the centered, polite card")
+
+
+def notice_timeout(exe, folder, scratch):
+    import hashlib
+    settings = scratch / "state/native-window/views"
+    settings.mkdir()
+    key_hash = hashlib.sha256(b"space-0000000000000001\0").hexdigest()
+    (settings / f"{key_hash}.json").write_text("malformed")
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            listing = named(f"{folder.name} contents", "list box")
+            warning = eventually("folder preference warning", lambda: next(
+                (node for node in tree() if node.getRoleName() == "notification"
+                 and "line 1 column" in node.name), None))
+            message = warning.name
+            activate(named("Dismiss Notification", "button", warning))
+            key("r", "Control_L")
+            named("Parity note.txt", "list item", listing)
+            # Wait long enough for the asynchronous reload and subsequent expiry to be distinguishable.
+            until = time.monotonic() + .8
+            while time.monotonic() < until:
+                assert not any(node.name == message for node in tree())
+                time.sleep(.08)
+
+            copy_notice(folder)
+            notice = named("Path copied", "status bar")
+            pointer(notice, "abs")
+            time.sleep(5)
+            named("Path copied", "status bar")
+            pointer(listing, "abs")
+            eventually("the unhovered notice expires", lambda:
+                       not any(node.name == "Path copied" for node in tree()), timeout=6)
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("The folder warning stayed dismissed across reload, and the hovered notice expired after leaving")
+
+
+def trash_show(exe, folder, scratch):
+    origin = scratch / "home/Trash Test"
+    origin.mkdir()
+    item = origin / "Restore this file.txt"
+    item.write_text("A disposable Trash fixture.\n")
+    subprocess.run(["gio", "trash", str(item)], check=True, timeout=8)
+    assert not item.exists()
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            activate(named("Trash", "button", named("Sidebar", "landmark")))
+            listing = named("Trash contents", "list box")
+            activate(named(item.name, "list item", listing))
+            activate(named("Put Back", "button"))
+            notice = named(f"Put back “{item.name}”.", "status bar")
+            activate(named("Show", "button", notice))
+            listing = named(f"{origin.name} contents", "list box")
+            restored = named(item.name, "list item", listing)
+            eventually("Show reveals and selects the restored original", lambda: selected(restored))
+            assert item.read_text() == "A disposable Trash fixture.\n"
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("Trash Put Back offered Show and selected the restored file at its original path")
 
 
 def drive_menu(exe, folder, scratch):
@@ -1403,18 +1528,20 @@ def dialogs(exe, folder, scratch):
             activate(named("Cancel", "button", delete))
             first = trash / "files" / "Private discard.txt"
             assert first.is_file()
-            # An item arriving after review must invalidate an Empty Trash request.
-            activate(named("Empty Trash…", "button"))
-            confirm = named("Empty the Trash?", "dialog")
-            incoming = trash / "files" / "Arrived during review.txt"
-            incoming.write_text("Still in Trash.\n")
+            # Delete Immediately is tied to the selected identity. Empty Trash
+            # uses the current system-wide Trash as of confirmation.
+            activate(named("Delete Immediately…", "button"))
+            confirm = named("Delete “Private discard.txt” Immediately?", "dialog")
+            replacement = first.with_name("replacement")
+            replacement.write_text("A different item at the same path.\n")
+            replacement.replace(first)
             with announcements() as heard:
-                activate(named("Empty Trash", "button", confirm))
-                message = "This item in Trash changed. Refresh Trash and select it again."
-                named(message, "notification")
-                heard(message, 2)
-            assert first.is_file() and incoming.is_file()
-            print("Trash announced the failed reviewed empty operation assertively through AT-SPI")
+                activate(named("Delete Immediately", "button", confirm))
+                message = "Nothing was deleted. Already gone: 1 item."
+                named(message, "status bar")
+                heard(message, 1)
+            assert first.read_text() == "A different item at the same path.\n"
+            print("Trash preserved a replacement and announced the selected deletion result through AT-SPI")
 
             activate(named("Settings", "button"))
             tabs = named("Settings Pages", "page tab list")
@@ -2201,6 +2328,12 @@ def isolated(mode, exe):
                     search_worker(exe, folder, scratch)
                 elif mode == "notice-cards":
                     notice_cards(exe, folder, scratch)
+                elif mode == "ordinary-notice":
+                    ordinary_notice(exe, folder, scratch)
+                elif mode == "notice-timeout":
+                    notice_timeout(exe, folder, scratch)
+                elif mode == "trash-show":
+                    trash_show(exe, folder, scratch)
                 elif mode == "drive-menu":
                     drive_menu(exe, folder, scratch)
                 elif mode == "drives":
