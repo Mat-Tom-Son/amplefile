@@ -1,10 +1,7 @@
 //! Observe the dialog edge and overlay in the rendered window, including the first frame.
 use super::*;
 
-fn watch(d: &Display, id: u32, send: impl FnOnce() -> Result<()>) -> Result<Vec<(u128, Vec<u8>)>> {
-    // At the right of the title, this strip spans the top edge's whole 30 px trip.
-    // It contains a patch of the overlay and no live input or cursor pixels.
-    let read = || d.dialog_strip(id);
+fn watch(read: impl Fn() -> Result<Vec<u8>>, send: impl FnOnce() -> Result<()>) -> Result<Vec<(u128, Vec<u8>)>> {
     let mut frames = vec![(0, read()?)];
     let start = Instant::now();
     send()?;
@@ -37,10 +34,10 @@ fn summary(frames: &[(u128, Vec<u8>)]) -> Value {
     )
 }
 
-fn expect_entrance(frames: &[(u128, Vec<u8>)], mode: &str, reduced: bool) -> Result<()> {
+fn expect_entrance(frames: &[(u128, Vec<u8>)], dialog: &str, mode: &str, reduced: bool) -> Result<()> {
     if (reduced && frames.len() != 2) || (!reduced && frames.len() < 3) {
         return Err(format!(
-            "Unexpected dialog entrance in {mode}, reduced={reduced}: {}",
+            "Unexpected {dialog} entrance in {mode}, reduced={reduced}: {}",
             summary(frames)
         )
         .into());
@@ -49,18 +46,17 @@ fn expect_entrance(frames: &[(u128, Vec<u8>)], mode: &str, reduced: bool) -> Res
 }
 
 fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> Result<Value> {
-    let menu = || -> Result<()> {
-        d.point_at(id, 130, 390)?;
-        xd(&["click", "3"])?;
-        sleep(Duration::from_millis(180));
-        Ok(())
+    let backdrop = || d.dialog_strip(id, 755, 68, 78);
+    let menu = |title: &str, entry: &str| -> Result<(i16, i16)> {
+        activate("push button", &format!("Actions for {title}"))?;
+        d.control_center(id, "menu item", entry)
     };
-    menu()?;
-    let rename = watch(d, id, || d.click(id, 168, 407))?;
-    expect_entrance(&rename, mode, reduced)?;
+    let (x, y) = menu("Original title", "Rename…")?;
+    let rename = watch(backdrop, || d.click(id, x, y))?;
+    expect_entrance(&rename, "Rename Chat", mode, reduced)?;
     xd(&["key", "BackSpace", "Return"])?;
     sleep(Duration::from_millis(100));
-    if d.dialog_strip(id)? != rename.last().unwrap().1 {
+    if backdrop()? != rename.last().unwrap().1 {
         return Err("empty rename dismissed the dialog".into());
     }
     xd(&["type", "New title"])?;
@@ -74,15 +70,15 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
         "saved exact replacement chat title",
     )?;
     wait(
-        || Ok(d.dialog_strip(id)? == rename[0].1),
+        || Ok(backdrop()? == rename[0].1),
         "dismissed rename",
     )?;
-    menu()?;
-    let delete = watch(d, id, || d.click(id, 168, 437))?;
-    expect_entrance(&delete, mode, reduced)?;
+    let (x, y) = menu("New title", "Delete Chat")?;
+    let delete = watch(backdrop, || d.click(id, x, y))?;
+    expect_entrance(&delete, "Delete Chat", mode, reduced)?;
     d.click(id, 330, 300)?;
     sleep(Duration::from_millis(150));
-    if d.dialog_strip(id)? != delete.last().unwrap().1 {
+    if backdrop()? != delete.last().unwrap().1 {
         return Err("outside click dismissed destructive confirmation".into());
     }
     // Trap forward and backward traversal. From the frame with two buttons,
@@ -99,11 +95,12 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
             "Tab",
         ])?;
     }
-    let cancel = watch(d, id, || {
+    let (x, y) = d.control_center(id, "push button", "Cancel")?;
+    let cancel = watch(backdrop, || {
         if reduced {
             xd(&["key", "Return"])
         } else {
-            d.click(id, 720, 260)
+            d.click(id, x, y)
         }
     })?;
     if cancel.len() != 2 || cancel.last().unwrap().1 != delete[0].1 || !log.is_file() {
@@ -155,10 +152,13 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     let open = d.keys(&[0xffe3, 0xffe1, b'g' as u32])?;
     let escape = d.keys(&[0xff1b])?;
     let mut samples = Vec::new();
+    // The top edge of the anchored sheet moves between y=72 and y=80.
+    // Exclude the path entry so focus and suggestions cannot alter the sample.
+    let sheet_edge = || d.dialog_strip(id, 410, 68, 15);
     for keyboard in [true, false] {
-        let opening = watch(d, id, || d.chord(&open))?;
-        expect_entrance(&opening, mode, reduced)?;
-        let closing = watch(d, id, || {
+        let opening = watch(sheet_edge, || d.chord(&open))?;
+        expect_entrance(&opening, "Go to Folder", mode, reduced)?;
+        let closing = watch(sheet_edge, || {
             if keyboard {
                 d.chord(&escape)
             } else {
