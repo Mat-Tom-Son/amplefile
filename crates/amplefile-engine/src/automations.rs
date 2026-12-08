@@ -1174,7 +1174,7 @@ impl Automations {
         let old = st.suspended_ms.replace(offset);
         // Suspend-inclusive time advances during sleep. Monotonic time and a
         // wall-clock adjustment do not make an observer miss its baseline.
-        if st.suspended || old.is_none_or(|old| offset.saturating_sub(old) < 20) {
+        if old.is_none_or(|old| offset.saturating_sub(old) < 20) {
             return;
         }
         self.suspend_locked(&mut st);
@@ -1216,7 +1216,6 @@ impl Automations {
         if st.suspended && !st.quitting {
             st.suspended = false;
             st.missed_through = ms;
-            st.suspended_ms = suspend_offset();
         }
     }
 
@@ -1228,6 +1227,7 @@ impl Automations {
         let service = self.clone();
         crate::automation_power::PowerWatch::start(move |sleeping| {
             let mut state = lock(&service.inner.state);
+            state.suspended_ms = suspend_offset().or(state.suspended_ms);
             if sleeping {
                 service.suspend_locked(&mut state);
             } else {

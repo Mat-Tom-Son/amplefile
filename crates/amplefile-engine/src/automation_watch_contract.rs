@@ -227,6 +227,13 @@ fn suspension_interrupts_active_runs_and_resumes_each_due_slot_once() -> io::Res
     let pinned = Automations::declaration(doc.clone())?;
     let row = service.enable(Uuid::new_v4(), "cli", doc, field(&pinned, "digest")?)?;
     let id = "automation-powerslot";
+    let overdue_slot = now() - 30_000;
+    {
+        let mut state = lock(&service.inner.state);
+        record_mut(&mut state.file, id)?["lastScheduledAt"] = stamp(overdue_slot - 60_000).into();
+        service.save(&state.file)?;
+    }
+    let before_sleep = lock(&service.inner.state).suspended_ms.unwrap_or(0);
     amplefile_core::save_checkpoint(&profile, &b, None)?;
     let dest_state = fs::read_dir(profile.join("state/connected-folders"))?
         .find_map(|row| {
@@ -249,9 +256,14 @@ fn suspension_interrupts_active_runs_and_resumes_each_due_slot_once() -> io::Res
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(service.run_status(run)?["outcome"], "interrupted");
-    let wake = millis(&row["lastScheduledAt"]).unwrap() + 61_000;
-    service.tick_one(&row, wake)?;
-    assert!(service.run(Uuid::new_v4(), "cli", id).is_err());
+    service.observe_resume(Some(before_sleep));
+    service.tick_one(&row, now())?;
+    assert!(lock(&service.inner.state).suspended);
+    assert!(
+        service
+            .admit(Uuid::new_v4(), id, json!({"kind":"run-now"}))
+            .is_err()
+    );
     assert_eq!(
         service
             .receipts(Some(id))?
@@ -260,15 +272,19 @@ fn suspension_interrupts_active_runs_and_resumes_each_due_slot_once() -> io::Res
             .count(),
         2
     );
-    service.resume_locked(&mut lock(&service.inner.state), wake);
-    service.tick_one(&row, wake)?;
+    // logind sent PrepareForSleep(true), and its wake signal never arrived.
+    service.observe_resume(Some(before_sleep + 60_000));
+    assert!(!lock(&service.inner.state).suspended);
+    service.tick_one(&row, now())?;
     let receipts = service.receipts(Some(id))?;
     let catchup = receipts
         .iter()
         .find(|r| r["outcome"] == "accepted" && r["cause"]["kind"] == "resume")
         .expect("the missed slot starts as a resume run");
+    assert_eq!(catchup["cause"]["slotAt"], stamp(overdue_slot));
     wait_for_run(&service, field(catchup, "runId")?)?;
-    service.tick_one(&row, wake + 1)?;
+    service.observe_resume(Some(before_sleep + 60_000));
+    service.tick_one(&row, now())?;
     assert_eq!(
         service
             .receipts(Some(id))?
