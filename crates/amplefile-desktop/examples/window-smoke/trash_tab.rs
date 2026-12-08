@@ -114,9 +114,31 @@ pub fn scenario(ev: &Path) -> Result<()> {
     })?;
     only_owned(&host, &[notes.clone(), budget.clone()])?;
     let press = |name: &str| tour::press_control(&bus, name);
+    let both = ["Field notes.txt", "Trip budget.csv"];
+    let filtered = ["Trip budget.csv"];
+    let rows = |expected: &[&str], selected: bool| {
+        wait_until(
+            || {
+                atspi::flat(&bus).is_ok_and(|tree| {
+                    let items: Vec<_> = tree
+                        .iter()
+                        .filter(|item| item.has_role(&bus, atspi::Role::ListItem).unwrap_or(false))
+                        .collect();
+                    items.len() == expected.len()
+                        && expected.iter().all(|name| {
+                            items.iter().any(|item| {
+                                item.name == *name
+                                    && (!selected || item.is_selected(&bus).unwrap_or(false))
+                            })
+                        })
+                })
+            },
+            &format!("the exact Trash rows {expected:?}, selected when requested"),
+        )
+    };
     press("Trash")?;
     title(&id, "Trash")?;
-    atspi::wait_for(&bus, "2 items in Trash")?;
+    rows(&both, false)?;
     std::thread::sleep(Duration::from_millis(140));
     capture(&id, ev, "trash-list.png")?;
     press("Field notes.txt")?;
@@ -145,17 +167,17 @@ pub fn scenario(ev: &Path) -> Result<()> {
     xd(&["key", "Escape"])?;
     only_owned(&host, &[notes.clone(), budget.clone()])?;
     xd(&["key", "ctrl+a"])?;
-    atspi::wait_for(&bus, "2 items in the Trash")?;
+    rows(&both, true)?;
     press("Name")?;
     xd(&["key", "ctrl+f"])?;
     xd(&["type", "budget"])?;
-    atspi::wait_for(&bus, "1 item in Trash")?;
+    rows(&filtered, false)?;
     press("Trip budget.csv")?;
     xd(&["key", "ctrl+t"])?;
     title(&id, "Trash")?;
-    atspi::wait_for(&bus, "2 items in Trash")?;
+    rows(&both, false)?;
     xd(&["key", "ctrl+Tab"])?;
-    atspi::wait_for(&bus, "1 item in Trash")?;
+    rows(&filtered, false)?;
     press("Trip budget.csv")?;
     capture(&id, ev, "trash-two-tabs.png")?;
     xd(&["key", "ctrl+q"])?;
@@ -166,12 +188,12 @@ pub fn scenario(ev: &Path) -> Result<()> {
     app.0 = start("amplefile-desktop")?.spawn()?;
     let id = named("Trash")?;
     xd(&["windowactivate", "--sync", &id])?;
-    atspi::wait_for(&bus, "1 item in Trash")?;
+    rows(&filtered, true)?;
     atspi::wait_for(&bus, "Put Back")?;
     xd(&["key", "ctrl+Tab"])?;
-    atspi::wait_for(&bus, "2 items in Trash")?;
+    rows(&both, false)?;
     xd(&["key", "ctrl+w"])?;
-    atspi::wait_for(&bus, "1 item in Trash")?;
+    rows(&filtered, false)?;
     xd(&["key", "alt+Left"])?;
     title(&id, "Documents")?;
     xd(&["key", "alt+Right"])?;
