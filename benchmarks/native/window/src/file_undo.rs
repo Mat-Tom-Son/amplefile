@@ -14,6 +14,10 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
     let wm = d.manager()?.ok_or("Use a private window manager.")?;
     let t = TempDir::new()?;
     let folder = fixture(t.path())?;
+    // Leave an empty part of the list for the folder's background menu.
+    for n in 5..=1000 {
+        fs::remove_file(folder.join(format!("Item-{n:04}.txt")))?;
+    }
     profile(t.path(), &folder)?;
     let run = launch(exe, false, t.path(), &folder, "file-undo")?;
     let id = super::appearance::window(run.child.id(), "Window Trial", &[])?;
@@ -27,8 +31,17 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
         .arg(out.join("before.png"))
         .status()?;
     activate("list item", "Item-0001.txt")?;
-    activate("push button", "Action")?;
-    control("--wait", "menu item", "New Folder…")?;
+    let (x, y, width, height) = d.control_bounds(id, "list box", "Window Trial contents")?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &id.to_string(),
+        &(x + width / 2).to_string(),
+        &(y + height - 24).to_string(),
+        "click",
+        "3",
+    ])?;
+    control("--wait", "menu item", "New Folder Here…")?;
     if !Command::new("import")
         .args(["-window", &id.to_string()])
         .arg(out.join("file-menu.png"))
@@ -37,7 +50,7 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
     {
         return Err("Could not capture the File menu.".into());
     }
-    activate("menu item", "New Folder…")?;
+    activate("menu item", "New Folder Here…")?;
     control("--wait", "entry", "Folder Name")?;
     edit_name("First Folder")?;
     let created = folder.join("First Folder");
@@ -98,7 +111,7 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
     key("ctrl+z")?;
     control(
         "--wait",
-        "status",
+        "notification",
         "The items changed after this operation. They were left in place.",
     )?;
     if fs::read(created.join("kept-note.txt"))? != b"personal edit" {

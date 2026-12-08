@@ -15,6 +15,7 @@ ROLES = {
     "list box": Atspi.Role.LIST_BOX,
     "list item": Atspi.Role.LIST_ITEM,
     "menu item": Atspi.Role.MENU_ITEM,
+    "notification": Atspi.Role.NOTIFICATION,
     "page tab": Atspi.Role.PAGE_TAB,
     "push button": Atspi.Role.PUSH_BUTTON,
     "radio button": Atspi.Role.RADIO_BUTTON,
