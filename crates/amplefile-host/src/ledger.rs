@@ -1,6 +1,10 @@
 //! An act is admitted once. A crash between admission and completion leaves an
 //! observable, unresolved receipt, never an excuse to repeat the effect.
-use crate::receipt_journal::{Journal, background_read};
+use crate::{
+    Surface,
+    receipt_journal::{Journal, background_read},
+    wire::Response,
+};
 use chrono::{SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -10,12 +14,10 @@ use std::{
     io::{self, BufRead, BufReader},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 use uuid::Uuid;
 
-fn cli_surface() -> String {
-    "cli".into()
-}
 fn receipt_version() -> u8 {
     3
 }
@@ -26,11 +28,11 @@ pub(super) struct Entry {
     #[serde(default = "receipt_version")]
     v: u8,
     pub(super) at: String,
-    request_id: Uuid,
+    request_id: String,
     command: String,
     outcome: String,
-    #[serde(default = "cli_surface")]
-    surface: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    surface: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error_code: Option<String>,
     #[serde(default, flatten)]
@@ -47,8 +49,7 @@ pub struct Ledger {
     imported: Option<PathBuf>,
     imported_since: Option<String>,
     journals: [Journal; 2],
-    history: HashMap<Uuid, History>,
-    writable: bool,
+    history: HashMap<String, History>,
     active: HashSet<Uuid>,
 }
 impl Ledger {
@@ -66,12 +67,11 @@ impl Ledger {
             imported_since: None,
             journals,
             history,
-            writable: true,
             active: HashSet::new(),
         })
     }
-    fn index(history: &mut HashMap<Uuid, History>, e: Entry) {
-        let h = history.entry(e.request_id).or_default();
+    fn index(history: &mut HashMap<String, History>, e: Entry) {
+        let h = history.entry(e.request_id.clone()).or_default();
         match e.outcome.as_str() {
             "accepted" if h.accepted.is_none() => h.accepted = Some(e),
             "ok" | "error" if h.settled.is_none() => h.settled = Some(e),
@@ -107,7 +107,7 @@ impl Ledger {
                     break;
                 }
                 let v: Value = serde_json::from_str(&line)?;
-                let Some(id) = v["requestId"].as_str().and_then(|v| v.parse::<Uuid>().ok()) else {
+                let Some(id) = v["requestId"].as_str() else {
                     continue;
                 };
                 let mut e = Entry {
@@ -116,13 +116,13 @@ impl Ledger {
                         .as_str()
                         .ok_or_else(|| io::Error::other("Invalid receipt date."))?
                         .into(),
-                    request_id: id,
+                    request_id: id.to_string(),
                     command: v["command"]
                         .as_str()
                         .ok_or_else(|| io::Error::other("Invalid receipt command."))?
                         .into(),
                     outcome: v["outcome"].as_str().unwrap_or_default().into(),
-                    surface: v["surface"].as_str().unwrap_or("cli").into(),
+                    surface: v["surface"].as_str().map(str::to_owned),
                     error_code: v["errorCode"].as_str().map(str::to_owned),
                     fields: Default::default(),
                 };
@@ -148,7 +148,7 @@ impl Ledger {
                     }
                     first = false;
                 }
-                let h = self.history.entry(id).or_default();
+                let h = self.history.entry(id.to_owned()).or_default();
                 match e.outcome.as_str() {
                     "accepted" if h.accepted.is_none() => h.accepted = Some(e),
                     "ok" | "error" if h.settled.is_none() => h.settled = Some(e),
@@ -159,8 +159,21 @@ impl Ledger {
         }
         Ok(())
     }
-    pub fn reject_parent(&mut self, id: Uuid, name: &str, surface: &str, task: Uuid) -> io::Result<()> {
-        self.append(id, name, surface, "rejected", Some("conflict"), Some(&json!({"parentTaskId":task})))
+    pub fn reject_parent(
+        &mut self,
+        id: Uuid,
+        name: &str,
+        surface: &str,
+        task: Uuid,
+    ) -> io::Result<()> {
+        self.append(
+            id,
+            name,
+            surface,
+            "rejected",
+            Some("conflict"),
+            Some(&json!({"parentTaskId":task})),
+        )
     }
     pub fn begin(
         &mut self,
@@ -169,9 +182,18 @@ impl Ledger {
         surface: &str,
         parent: Option<Uuid>,
     ) -> io::Result<()> {
+        if self.journals.iter().any(|journal| {
+            journal
+                .damaged_until
+                .is_some_and(|until| Utc::now() < until)
+        }) {
+            return Err(io::Error::other(
+                "AmpleFile could not verify the act receipt journal.",
+            ));
+        }
         if self
             .history
-            .get(&id)
+            .get(&id.to_string())
             .is_some_and(|h| h.accepted.is_some() || h.settled.is_some())
         {
             self.append(id, name, surface, "rejected", Some("conflict"), None)?;
@@ -213,15 +235,12 @@ impl Ledger {
         error: Option<&str>,
         output: Option<&Value>,
     ) -> io::Result<()> {
-        if !self.writable {
-            return Err(io::Error::other("The receipt journal needs recovery"));
-        }
         let mut fields = output
             .map(|data| receipt_fields(name, data))
             .unwrap_or_default();
         if let Some(parent) = self
             .history
-            .get(&id)
+            .get(&id.to_string())
             .and_then(|h| h.accepted.as_ref())
             .and_then(|e| e.fields.get("parentTaskId"))
         {
@@ -230,17 +249,15 @@ impl Ledger {
         let e = Entry {
             v: 3,
             at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
-            request_id: id,
+            request_id: id.to_string(),
             command: name.into(),
             outcome: outcome.into(),
-            surface: surface.into(),
+            surface: Some(surface.into()),
             error_code: error.map(String::from),
             fields,
         };
         let mut bytes = serde_json::to_vec(&e)?;
         bytes.push(b'\n');
-        // If write or fsync fails, its outcome is ambiguous. Stop appending until reopened.
-        self.writable = false;
         let lane = usize::from(background_read(name));
         // Never discard a generation while an admitted action is still running.
         if self.active.is_empty() && self.journals[lane].rotate_if_due()? {
@@ -249,39 +266,143 @@ impl Ledger {
                 retained.import_prior(directory)?;
             }
             *self = retained;
-            self.writable = false;
         }
         self.journals[lane].append(&bytes)?;
         Self::index(&mut self.history, e);
-        self.writable = true;
         Ok(())
     }
     pub fn contains(&self, id: Uuid) -> bool {
-        self.history.contains_key(&id)
+        self.history.contains_key(&id.to_string())
     }
-    pub fn lookup(&self, id: Uuid) -> Value {
-        let h = self.history.get(&id);
+    pub fn lookup(&self, id: &str) -> Value {
+        let h = self.history.get(id);
         let accepted = h.and_then(|v| v.accepted.as_ref());
         let settled = h.and_then(|v| v.settled.as_ref());
         let rejected = h.and_then(|v| v.rejected.as_ref());
-        let e = settled.or(accepted).or(rejected);
-        let status = e.map_or("not_found", |v| v.outcome.as_str());
+        let entry = settled.or(accepted).or(rejected);
+        let state = entry.map_or("not_found", |v| v.outcome.as_str());
         let since = self
             .journals
             .iter()
-            .filter_map(|j| j.since.as_ref())
+            .filter_map(|journal| journal.since.as_ref().map(|(_, raw)| raw))
             .chain(self.imported_since.as_ref())
-            .max();
-        let receipt = e.map(|entry| {
+            .max_by_key(|raw| raw.parse::<chrono::DateTime<Utc>>().ok());
+        let active = id.parse().is_ok_and(|uuid| self.active.contains(&uuid));
+        let running = if state == "accepted"
+            && accepted
+                .is_some_and(|e| matches!(e.surface.as_deref(), Some("main-window" | "popover")))
+        {
+            None
+        } else {
+            Some(active)
+        };
+        let summary = if let Some(e) = entry {
+            let verb = e.command.replace('.', " ");
+            match state {
+                "ok" => format!("{verb} ran and succeeded at {}.", e.at),
+                "error" => {
+                    let error = e
+                        .error_code
+                        .as_ref()
+                        .map_or(String::new(), |code| format!(" ({code})"));
+                    format!(
+                        "{verb} ran and failed at {}{error}. It is not retried on its own.",
+                        e.at
+                    )
+                }
+                "accepted" => match running {
+                    Some(true) => format!(
+                        "{verb} is running: AmpleFile started it at {} and has not recorded how it ended yet.",
+                        e.at
+                    ),
+                    Some(false) => format!(
+                        "{verb} started at {}, but AmpleFile recorded no outcome and is no longer running it: it was interrupted, or its outcome could not be written. Check what it changes before running it again.",
+                        e.at
+                    ),
+                    None => {
+                        let surface = if e.surface.as_deref() == Some("popover") {
+                            "menu-bar popover"
+                        } else {
+                            "window"
+                        };
+                        format!(
+                            "{verb} started at {} from the {surface}; no outcome is recorded yet.",
+                            e.at
+                        )
+                    }
+                },
+                _ => {
+                    let reason = e
+                        .fields
+                        .get("detail")
+                        .and_then(Value::as_str)
+                        .or(e.error_code.as_deref())
+                        .unwrap_or("refused");
+                    format!(
+                        "AmpleFile refused {verb} at {} without running it ({reason}). Nothing changed.",
+                        e.at
+                    )
+                }
+            }
+        } else if let Some(since) = since {
+            format!(
+                "No receipt for this request id since {since}, where the receipt journal begins, and nothing is waiting to run under it: if it was sent after that, it never ran."
+            )
+        } else {
+            "No receipt for this request id, and nothing is waiting to run under it: it never ran."
+                .into()
+        };
+        let receipt = entry.map(|entry| {
             let mut value = json!(entry);
             value.as_object_mut().unwrap().remove("v");
             value
         });
-        json!({"requestId":id,"journalSince":since,"state":status,"command":e.map(|v|&v.command),
-            "running":self.active.contains(&id),"acceptedAt":accepted.map(|e|&e.at),
-            "settledAt":settled.map(|e|&e.at),"decideBy":null,"receipt":receipt,
-            "summary":match status{"ok"=>"The action succeeded.","error"=>"The action failed.","accepted"=>"Accepted; the final outcome is unconfirmed.","rejected"=>"The action was rejected.",_=>"No receipt was found."}})
+        json!({"requestId":id,"journalSince":since,"state":state,"command":entry.map(|v|&v.command),
+            "running":running,"acceptedAt":accepted.map(|e|&e.at),
+            "settledAt":settled.or(rejected.filter(|_| accepted.is_none())).map(|e|&e.at),"decideBy":null,
+            "receipt":receipt,"summary":summary})
     }
+}
+pub(super) fn perform<T: Serialize>(
+    ledger: &Mutex<Ledger>,
+    id: Uuid,
+    name: &str,
+    surface: Surface,
+    parent: Option<Uuid>,
+    effect: impl FnOnce() -> io::Result<T>,
+) -> Response {
+    let journal = || {
+        ledger
+            .lock()
+            .map_err(|_| io::Error::other("Receipt journal unavailable"))
+    };
+    let mut outcome_recorded = true;
+    let result = (|| {
+        journal()?.begin(id, name, surface.label(), parent)?;
+        let result = effect().and_then(|data| serde_json::to_value(data).map_err(io::Error::other));
+        let error = result.as_ref().err().map(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => "conflict",
+            io::ErrorKind::NotFound => "notFound",
+            io::ErrorKind::InvalidInput => "usage",
+            _ => "unavailable",
+        });
+        outcome_recorded = journal()
+            .and_then(|mut ledger| {
+                ledger.end(id, name, surface.label(), error, result.as_ref().ok())
+            })
+            .is_ok();
+        result
+    })();
+    let mut response = match result {
+        Ok(data) if !outcome_recorded => Response::ValueWithReceiptWarning(data),
+        result => Response::from_result(result),
+    };
+    if let Response::Error { receipt_id, .. } = &mut response
+        && ledger.lock().is_ok_and(|ledger| ledger.contains(id))
+    {
+        *receipt_id = Some(id);
+    }
+    response
 }
 fn receipt_fields(name: &str, data: &Value) -> serde_json::Map<String, Value> {
     let mut fields = serde_json::Map::new();
@@ -387,6 +508,68 @@ fn receipt_fields(name: &str, data: &Value) -> serde_json::Map<String, Value> {
 mod tests {
     use super::*;
     #[test]
+    fn damaged_complete_lines_delay_admission_based_on_the_next_date_or_mtime() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("act.jsonl");
+        let id = Uuid::new_v4();
+        let older = chrono::Utc::now() - chrono::Duration::minutes(7);
+        let row =
+            json!({"v":3,"at":older.to_rfc3339(),"requestId":id,"command":"chat.send","outcome":"accepted"});
+        fs::write(&path, format!("broken\n{row}\n"))?;
+        let mut ledger = Ledger::open(tmp.path())?;
+        assert_eq!(ledger.lookup(&id.to_string())["state"], "accepted");
+        ledger.begin(Uuid::new_v4(), "chat.send", "cli", None)?;
+        fs::write(&path, format!("{row}\nbroken\n"))?;
+        let mut ledger = Ledger::open(tmp.path())?;
+        assert_eq!(ledger.lookup(&id.to_string())["state"], "accepted");
+        assert_eq!(
+            ledger
+                .begin(Uuid::new_v4(), "chat.send", "cli", None)
+                .unwrap_err()
+                .to_string(),
+            "AmpleFile could not verify the act receipt journal."
+        );
+        let file = fs::File::options().write(true).open(path)?;
+        file.set_modified(std::time::SystemTime::from(older))?;
+        Ledger::open(tmp.path())?.begin(Uuid::new_v4(), "chat.send", "cli", None)
+    }
+
+    #[test]
+    fn torn_terminal_write_preserves_both_effect_results_and_future_admission() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let ledger = Mutex::new(Ledger::open(tmp.path())?);
+        let ok = Uuid::new_v4();
+        let response = perform(&ledger, ok, "files.create", Surface::Cli, None, || {
+            ledger.lock().unwrap().journals[0].fail_next_append = true;
+            Ok(json!({"path":"created"}))
+        });
+        assert!(
+            matches!(&response, Response::ValueWithReceiptWarning(data) if data["path"] == "created")
+        );
+        let failed = Uuid::new_v4();
+        let response = perform(&ledger, failed, "files.create", Surface::Cli, None, || {
+            ledger.lock().unwrap().journals[0].fail_next_append = true;
+            Err::<Value, _>(io::Error::new(
+                io::ErrorKind::NotFound,
+                "The source is missing.",
+            ))
+        });
+        let error = response.into_result::<Value>().unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(error.to_string(), "The source is missing.");
+
+        let next = Uuid::new_v4();
+        perform(&ledger, next, "files.create", Surface::Cli, None, || Ok(()))
+            .into_result::<()>()?;
+        drop(ledger);
+        let reopened = Ledger::open(tmp.path())?;
+        assert_eq!(reopened.lookup(&ok.to_string())["state"], "accepted");
+        assert_eq!(reopened.lookup(&failed.to_string())["state"], "accepted");
+        assert_eq!(reopened.lookup(&next.to_string())["state"], "ok");
+        Ok(())
+    }
+
+    #[test]
     fn public_lookup_survives_a_replayed_id_and_restart() -> io::Result<()> {
         let tmp = tempfile::tempdir()?;
         let id = Uuid::new_v4();
@@ -402,12 +585,11 @@ mod tests {
                 .kind(),
             io::ErrorKind::AlreadyExists
         );
-        assert_eq!(ledger.lookup(id)["state"], "ok");
+        assert_eq!(ledger.lookup(&id.to_string())["state"], "ok");
         Ok(())
     }
     #[test]
     fn reads_rotate_independently_and_report_the_retained_window() -> io::Result<()> {
-        use std::io::Write;
         let tmp = tempfile::tempdir()?;
         let prior = Uuid::new_v4();
         let old = Uuid::new_v4();
@@ -431,17 +613,17 @@ mod tests {
         let read = Uuid::new_v4();
         j.begin(read, "receipts.show", "cli", None)?;
         j.end(read, "receipts.show", "cli", None, None)?;
-        assert_eq!(j.lookup(act)["state"], "accepted");
-        assert_eq!(j.lookup(prior)["state"], "not_found");
-        assert_eq!(j.lookup(old)["journalSince"], "2026-02-01T00:00:00.000Z");
-        assert_eq!(j.lookup(read)["state"], "ok");
-        assert_eq!(Ledger::open(tmp.path())?.lookup(read)["state"], "ok");
-        // A writer never admits work on ambiguous complete records.
-        let mut file = OpenOptions::new()
-            .append(true)
-            .open(tmp.path().join("act.jsonl"))?;
-        file.write_all(b"broken\n")?;
-        assert!(Ledger::open(tmp.path()).is_err());
+        assert_eq!(j.lookup(&act.to_string())["state"], "accepted");
+        assert_eq!(j.lookup(&prior.to_string())["state"], "not_found");
+        assert_eq!(
+            j.lookup(&old.to_string())["journalSince"],
+            "2026-02-01T00:00:00.000Z"
+        );
+        assert_eq!(j.lookup(&read.to_string())["state"], "ok");
+        assert_eq!(
+            Ledger::open(tmp.path())?.lookup(&read.to_string())["state"],
+            "ok"
+        );
         Ok(())
     }
 
@@ -459,7 +641,10 @@ mod tests {
                 .kind(),
             io::ErrorKind::AlreadyExists
         );
-        assert_eq!(ledger.lookup(id)["receipt"]["undoRef"], prior["undoRef"]);
+        assert_eq!(
+            ledger.lookup(&id.to_string())["receipt"]["undoRef"],
+            prior["undoRef"]
+        );
         let created = Uuid::new_v4();
         ledger.begin(created, "files.create", "cli", None)?;
         ledger.end(
@@ -470,7 +655,7 @@ mod tests {
             Some(&json!({"path":"daybook"})),
         )?;
         assert_eq!(
-            ledger.lookup(created)["receipt"]["undoRef"],
+            ledger.lookup(&created.to_string())["receipt"]["undoRef"],
             json!({"kind":"created-path","value":"daybook"})
         );
         Ok(())

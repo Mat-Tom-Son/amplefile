@@ -1,0 +1,7 @@
+{"v":3,"at":"2026-01-10T12:00:00.000Z","requestId":"settings:7c99a5b4-941c-4d39-aa8c-fd811f02cbea","command":"files.delete","surface":"main-window","outcome":"accepted"}
+{"v":3,"at":"2026-01-10T12:00:00.100Z","requestId":"settings:7c99a5b4-941c-4d39-aa8c-fd811f02cbea","command":"files.delete","surface":"main-window","outcome":"ok","detail":"Deleted one file."}
+damaged complete line
+{"v":3,"at":"2026-01-10T12:00:01.000Z","requestId":"work-ui:28df5437-22de-4146-acfa-cc76af519b44","command":"chat.answer","surface":"popover","outcome":"accepted"}
+{"v":3,"at":"2026-01-10T12:00:01.100Z","requestId":"work-ui:28df5437-22de-4146-acfa-cc76af519b44","command":"chat.answer","surface":"popover","outcome":"error","detail":"This question was already answered."}
+{"v":3,"at":"2026-01-10T12:00:02.000Z","requestId":"81a99761-c423-4d88-a6dc-d8c6bc96bcfb","command":"chat.report","taskId":"0d136724-e258-4319-ae8c-47393d57a2f3","outcome":"accepted"}
+{"v":3,"at":"2026-01-10T12:00:02.100Z","requestId":"81a99761-c423-4d88-a6dc-d8c6bc96bcfb","command":"chat.report","taskId":"0d136724-e258-4319-ae8c-47393d57a2f3","outcome":"ok"}

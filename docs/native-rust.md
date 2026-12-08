@@ -24,7 +24,7 @@ target/debug/amplefile connected-folders register --path "$scratch/Test folder" 
 target/debug/amplefile connected-folders list --json
 ```
 
-The window starts the Engine for that profile. Closing the last window keeps the interactive app alive. If its process crashes, an idle Engine exits. A busy Engine finishes accepted work and persists its results. Reopening the app during a turn reattaches to the running Engine. [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. Each accepted act uses a request UUID and leaves a receipt. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
+The window starts the Engine for that profile. Closing the last window keeps the interactive app alive. If its process crashes, an idle Engine exits. A busy Engine finishes accepted work and persists its results. Reopening the app during a turn reattaches to the running Engine. [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. CLI acts use a request UUID and leave a receipt. `receipts show --id` also accepts the original receipt IDs from released Linux profiles, including `settings:<uuid>` and `work-ui:<uuid>`. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
 
 A Worker accepts files dropped onto its message box. Each file appears in the draft and can be removed before sending.
 

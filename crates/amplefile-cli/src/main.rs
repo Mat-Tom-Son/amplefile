@@ -344,7 +344,7 @@ enum Requests {
 enum Receipts {
     Show {
         #[arg(long)]
-        id: Uuid,
+        id: String,
         #[command(flatten)]
         receipt: ReceiptId,
     },
@@ -365,7 +365,9 @@ fn profile() -> io::Result<PathBuf> {
         .map_or_else(amplefile_core::state_root, std::path::absolute)
 }
 fn client(root: &Path) -> io::Result<HostClient> {
-    HostClient::connect_cli(root).map_err(|e| match e.kind() {
+    HostClient::connect_cli(root).map(|host| host.with_receipt_warning(|| {
+        eprintln!("AmpleFile: warning: the act outcome receipt could not be recorded.");
+    })).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => io::Error::new(
             io::ErrorKind::NotConnected,
             "Open AmpleFile to use this command.",

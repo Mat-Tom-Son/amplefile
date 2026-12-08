@@ -171,7 +171,7 @@ pub enum Command {
     },
     Receipt {
         id: Uuid,
-        target: Uuid,
+        target: String,
     },
     Get {
         id: Uuid,
@@ -243,6 +243,7 @@ impl std::error::Error for ReceiptError {}
 #[derive(Serialize, Deserialize)]
 pub enum Response {
     Value(serde_json::Value),
+    ValueWithReceiptWarning(serde_json::Value),
     Error {
         code: String,
         message: String,
@@ -263,7 +264,9 @@ impl Response {
     }
     pub fn into_result<T: DeserializeOwned>(self) -> io::Result<T> {
         match self {
-            Self::Value(v) => serde_json::from_value(v).map_err(io::Error::other),
+            Self::Value(v) | Self::ValueWithReceiptWarning(v) => {
+                serde_json::from_value(v).map_err(io::Error::other)
+            }
             Self::Error {
                 code,
                 message,

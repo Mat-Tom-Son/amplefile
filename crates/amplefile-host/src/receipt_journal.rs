@@ -14,7 +14,11 @@ pub(super) struct Journal {
     older: PathBuf,
     file: File,
     first: Option<DateTime<Utc>>,
-    pub since: Option<String>,
+    pub since: Option<(DateTime<Utc>, String)>,
+    pub damaged_until: Option<DateTime<Utc>>,
+    rollback_to: Option<u64>,
+    #[cfg(test)]
+    pub fail_next_append: bool,
 }
 
 pub(super) fn open_file(path: &Path, write: bool) -> io::Result<File> {
@@ -33,15 +37,21 @@ pub(super) fn open_file(path: &Path, write: bool) -> io::Result<File> {
     }
     Ok(file)
 }
-fn scan(
-    file: &mut File,
-    repair: bool,
-    visit: &mut impl FnMut(Entry),
-) -> io::Result<Option<String>> {
+const REPLAY_HORIZON: chrono::Duration = chrono::Duration::minutes(6);
+
+#[derive(Default)]
+struct Scan {
+    first: Option<(DateTime<Utc>, String)>,
+    damaged_until: Option<DateTime<Utc>>,
+}
+
+fn scan(file: &mut File, repair: bool, visit: &mut impl FnMut(Entry)) -> io::Result<Scan> {
+    let modified = DateTime::<Utc>::from(file.metadata()?.modified()?);
     let mut reader = BufReader::new(file);
     reader.seek(SeekFrom::Start(0))?;
-    let mut good = 0;
-    let mut first = None;
+    let mut complete = 0;
+    let mut scan = Scan::default();
+    let mut pending_damage = false;
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -51,51 +61,96 @@ fn scan(
         }
         if line.last() != Some(&b'\n') {
             if repair {
-                reader.get_ref().set_len(good)?;
-                reader.get_ref().sync_all()?;
+                reader.get_ref().set_len(complete)?;
+                reader.get_ref().sync_data()?;
             }
             break;
         }
-        let entry: Entry = serde_json::from_slice(&line)?;
-        if first.is_none() {
-            first = Some(entry.at.clone());
+        complete += size as u64;
+        if line == b"\n" {
+            continue;
         }
-        visit(entry);
-        good += size as u64;
+        let Ok(record) = serde_json::from_slice::<serde_json::Value>(&line) else {
+            pending_damage = true;
+            continue;
+        };
+        if let Some(raw) = record["at"].as_str()
+            && let Ok(at) = raw.parse::<DateTime<Utc>>()
+        {
+            scan.first.get_or_insert_with(|| (at, raw.to_owned()));
+            if pending_damage {
+                scan.damaged_until = scan.damaged_until.max(Some(at + REPLAY_HORIZON));
+                pending_damage = false;
+            }
+        }
+        if let Ok(entry) = serde_json::from_value(record) {
+            visit(entry);
+        }
     }
-    Ok(first)
+    if pending_damage {
+        scan.damaged_until = scan.damaged_until.max(Some(modified + REPLAY_HORIZON));
+    }
+    Ok(scan)
 }
+
 impl Journal {
     pub fn open(dir: &Path, name: &str, mut visit: impl FnMut(Entry)) -> io::Result<Self> {
         let path = dir.join(format!("{name}.jsonl"));
         let older = dir.join(format!("{name}.1.jsonl"));
-        let since = match open_file(&older, false) {
+        let prior = match open_file(&older, false) {
             Ok(mut f) => scan(&mut f, false, &mut visit)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Scan::default(),
             Err(e) => return Err(e),
         };
         let mut file = open_file(&path, true)?;
-        let first = scan(&mut file, true, &mut visit)?
-            .map(|s| s.parse())
-            .transpose()
-            .map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidData, "Invalid receipt timestamp.")
-            })?;
+        let live = scan(&mut file, true, &mut visit)?;
         Ok(Self {
             path,
             older,
             file,
-            first,
-            since,
+            first: live.first.map(|(at, _)| at),
+            since: prior.first,
+            damaged_until: prior.damaged_until.max(live.damaged_until),
+            rollback_to: None,
+            #[cfg(test)]
+            fail_next_append: false,
         })
     }
-    pub fn append(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.file.write_all(bytes)?;
-        self.file.sync_data()?;
-        self.first.get_or_insert_with(Utc::now);
+
+    fn recover_append(&mut self) -> io::Result<()> {
+        if let Some(offset) = self.rollback_to {
+            self.file.set_len(offset)?;
+            self.file.sync_data()?;
+            self.rollback_to = None;
+        }
         Ok(())
     }
-    pub fn rotate_if_due(&self) -> io::Result<bool> {
+
+    pub fn append(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.recover_append()?;
+        let offset = self.file.metadata()?.len();
+        let result = self.write_line(bytes);
+        if result.is_err() {
+            self.rollback_to = Some(offset);
+            let _ = self.recover_append();
+        } else {
+            self.first.get_or_insert_with(Utc::now);
+        }
+        result
+    }
+
+    fn write_line(&mut self, bytes: &[u8]) -> io::Result<()> {
+        #[cfg(test)]
+        if std::mem::take(&mut self.fail_next_append) {
+            self.file.write_all(&bytes[..bytes.len() / 2])?;
+            return Err(io::Error::other("injected receipt append failure"));
+        }
+        self.file.write_all(bytes)?;
+        self.file.sync_data()
+    }
+
+    pub fn rotate_if_due(&mut self) -> io::Result<bool> {
+        self.recover_append()?;
         if self.file.metadata()?.len() <= 8 * 1024 * 1024
             || self
                 .first

@@ -115,6 +115,7 @@ impl Endpoint {
 #[derive(Clone)]
 pub struct HostClient {
     parent: Option<Uuid>,
+    receipt_warning: Option<fn()>,
     socket: PathBuf,
     token: String,
 }
@@ -122,6 +123,10 @@ impl HostClient {
     /// Attribute subsequent CLI acts to the explicitly named turn.
     pub fn with_parent(mut self, parent: Option<Uuid>) -> Self {
         self.parent = parent;
+        self
+    }
+    pub fn with_receipt_warning(mut self, handler: fn()) -> Self {
+        self.receipt_warning = Some(handler);
         self
     }
     /// Attach to a running interactive session. Read-only CLI commands need no session.
@@ -143,6 +148,7 @@ impl HostClient {
             socket: Endpoint::for_root(root)?.socket,
             token: token.to_owned(),
             parent: None,
+            receipt_warning: None,
         })
     }
     fn attach(root: &Path, name: &str) -> io::Result<Self> {
@@ -152,6 +158,7 @@ impl HostClient {
             socket: endpoint.socket,
             token,
             parent: None,
+            receipt_warning: None,
         };
         client.call::<()>(Command::Ping)?;
         Ok(client)
@@ -219,7 +226,13 @@ impl HostClient {
                 command,
             },
         )?;
-        wire::read::<Response>(&mut stream)?.into_result()
+        let response = wire::read::<Response>(&mut stream)?;
+        if matches!(response, Response::ValueWithReceiptWarning(_))
+            && let Some(handler) = self.receipt_warning
+        {
+            handler();
+        }
+        response.into_result()
     }
     pub fn harness_updates(
         &self,
@@ -485,8 +498,8 @@ impl HostClient {
             surface,
         })
     }
-    pub fn receipt(&self, id: Uuid, target: Uuid) -> io::Result<serde_json::Value> {
-        self.call(Command::Receipt { id, target })
+    pub fn receipt(&self, id: Uuid, target: impl ToString) -> io::Result<serde_json::Value> {
+        self.call(Command::Receipt { id, target: target.to_string() })
     }
     pub fn stop_from(
         &self,
@@ -646,7 +659,7 @@ impl Server {
                 Ok(serde_json::json!({"id":folder.id,"name":folder.name,"connectedFolderRoot":folder.root}))
             }),
             Command::Receipt{id,target}=>self.perform(id,"receipts.show",Surface::Cli,||{
-                Ok(self.ledger.lock().map_err(|_|io::Error::other("Receipt journal unavailable"))?.lookup(target))
+                Ok(self.ledger.lock().map_err(|_|io::Error::other("Receipt journal unavailable"))?.lookup(&target))
             }),
             Command::Shutdown=>{
                 self.quitting.store(true,Ordering::Release);
@@ -709,31 +722,7 @@ impl Server {
         parent: Option<Uuid>,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> Response {
-        let journal = || {
-            self.ledger
-                .lock()
-                .map_err(|_| io::Error::other("Receipt journal unavailable"))
-        };
-        let result = (|| {
-            journal()?.begin(id, name, surface.label(), parent)?;
-            let result =
-                effect().and_then(|data| serde_json::to_value(data).map_err(io::Error::other));
-            let error = result.as_ref().err().map(|e| match e.kind() {
-                io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => "conflict",
-                io::ErrorKind::NotFound => "notFound",
-                io::ErrorKind::InvalidInput => "usage",
-                _ => "unavailable",
-            });
-            journal()?.end(id, name, surface.label(), error, result.as_ref().ok())?;
-            result
-        })();
-        let mut response = Response::from_result(result);
-        if let Response::Error { receipt_id, .. } = &mut response
-            && self.ledger.lock().is_ok_and(|ledger| ledger.contains(id))
-        {
-            *receipt_id = Some(id);
-        }
-        response
+        ledger::perform(&self.ledger, id, name, surface, parent, effect)
     }
     fn start(
         &self,
