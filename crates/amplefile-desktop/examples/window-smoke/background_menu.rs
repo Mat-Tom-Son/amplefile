@@ -105,6 +105,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
     click(&["New", "Folder"])?;
+    label_position(&id, evidence, &["Name"], Some((390, 300, 610, 420)))?;
+    xd(&["key", "ctrl+a"])?;
     xd(&["type", "Created"])?;
     xd(&["key", "Return"])?;
     wait_until(
