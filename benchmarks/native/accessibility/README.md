@@ -33,9 +33,10 @@ export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
 benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop
 ```
 
-The runner opens a separate D-Bus and Xvfb session for each journey. An
-optional second argument selects one journey from `window`, `dialogs`,
-`chooser`, or `chooser-keys`. The chooser walk checks that Escape in
+The runner opens a separate D-Bus and Xvfb session for each journey. It
+retries once in a fresh session if the initial AT-SPI window tree fails to
+arrive. An optional second argument selects one journey from `window`,
+`dialogs`, `chooser`, or `chooser-keys`. The chooser walk checks that Escape in
 either dropdown, an invalid Save name, and Cancel in Replace all leave the
 portal request pending. It also checks that an obsolete row action cannot
 select a different file.

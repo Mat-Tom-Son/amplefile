@@ -19,6 +19,11 @@ ROOT = Path(__file__).resolve().parents[3]
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
 PICKER_BUS = "org.freedesktop.impl.portal.desktop.amplefile_native"
 PICKER_INTERFACE = "org.freedesktop.impl.portal.FileChooser"
+observed_frame = False
+
+
+class InitialTreeUnavailable(RuntimeError):
+    pass
 
 
 @contextmanager
@@ -64,6 +69,8 @@ def walk(node):
 
 
 def tree(scope=None):
+    while GLib.MainContext.default().iteration(False):
+        pass
     root = scope if scope is not None else at.Registry.getDesktop(0)
     root.clearCache()
     return list(walk(root))
@@ -71,7 +78,10 @@ def tree(scope=None):
 
 def named(label, role, scope=None, description=None):
     def find():
-        matches = [n for n in tree(scope) if n.name == label and n.getRoleName() == role
+        global observed_frame
+        nodes = tree(scope)
+        observed_frame |= any(node.getRoleName() == "frame" for node in nodes)
+        matches = [n for n in nodes if n.name == label and n.getRoleName() == role
                    and (description is None or n.description == description)]
         return matches[0] if len(matches) == 1 else None
 
@@ -79,6 +89,10 @@ def named(label, role, scope=None, description=None):
         return eventually(f"{role} {label!r}", find)
     except AssertionError as error:
         actual = [(n.getRoleName(), n.name) for n in tree(scope)]
+        if not observed_frame and actual and all(
+            kind in ("desktop frame", "application") for kind, _ in actual
+        ):
+            raise InitialTreeUnavailable(f"The initial AT-SPI window tree did not arrive. {actual}") from error
         raise AssertionError(f"{error}\n{actual[:120]}") from error
 
 
@@ -485,20 +499,16 @@ def dialogs(exe, folder, scratch):
             eventually("path field is focused", lambda: focused(path_field))
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict"))
             completions = named("Completions", "list box", path_dialog)
-            option = named("Conflict source", "list item", completions)
-            at.Registry.generateKeyboardEvent(0xFF54, None, at.KEY_SYM)
-            try:
-                eventually("Go to Folder announces the active completion", lambda: any(
-                    node.getRoleName() == "list item" and node.name.startswith("Conflict ") and focused(node)
-                    for node in tree()
-                ))
-            except AssertionError:
-                print([(node.getRoleName(), node.name, selected(node), focused(node))
-                       for node in tree()][:80], file=sys.stderr)
-                raise
+            named("Conflict source", "list item", completions)
+            key("Down")
+            active = eventually("Go to Folder announces the active completion", lambda: next((
+                node for node in tree()
+                if node.getRoleName() == "list item" and node.name.startswith("Conflict ") and focused(node)
+            ), None))
             assert all(node.name != "Settings" for node in tree())
-            activate(option)
-            named("Conflict source — AmpleFile", "frame")
+            destination = active.name
+            activate(active)
+            named(f"{destination} — AmpleFile", "frame")
             activate(named(folder.name, "button", named("Sidebar", "landmark")))
             named(f"{folder.name} — AmpleFile", "frame")
             named("Settings", "button", named("Sidebar", "landmark"))
@@ -518,6 +528,12 @@ def dialogs(exe, folder, scratch):
             assert "Plain text, Jan 1, 2024 at 12:00 AM" in note.description, note.description
             activate(note)
             eventually("Preview target selected", lambda: selected(note))
+            activate(named("Version History", "button"))
+            versions = named("Version History", "dialog")
+            assert all(node.name != "Settings" for node in tree())
+            activate(named("Close Version History", "button", versions))
+            named("Settings", "button", named("Sidebar", "landmark"))
+            activate(named("Parity note.txt", "list item"))
             key("space")
             preview = named("Preview of Parity note.txt", "dialog")
             activate(named("Close Preview", "button", preview))
@@ -559,7 +575,13 @@ def dialogs(exe, folder, scratch):
             page = named("Automations", "scroll pane")
             activate(named("Limits", "button", page))
             named("Model spending for one request, No limit", "label", page)
-            print("View toggles, column sorting, Preview, Trash confirmations, and Settings limits passed")
+            activate(named("About", "page tab", tabs))
+            activate(named("Take the Tour", "button"))
+            named("Start Tour", "button")
+            assert all(node.name != "Sidebar" for node in tree())
+            activate(named("Skip", "button"))
+            named("Settings", "button", named("Sidebar", "landmark"))
+            print("Go to Folder, Version History, Preview, Trash, Settings, and tour passed")
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
@@ -605,6 +627,8 @@ def ask_portal(options, title="Choose a File", method="OpenFile", parent=""):
 
 @contextmanager
 def chooser_backend(exe, scratch):
+    global observed_frame
+    observed_frame = False
     with process(exe, "--file-picker-portal", stderr=(scratch / "picker.log").open("a")) as backend:
         eventually("chooser owns its portal backend", lambda: PICKER_BUS in portal_frontend().call_sync(
             "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
@@ -665,6 +689,8 @@ def chooser(exe, folder, scratch):
         for header in ("Name", "Date Modified", "Size", "Kind"):
             named(header, "column header", items)
         stale_row = named("Part10.py", "table row", items)
+        named("Part10.py", "table cell", stale_row)
+        named("Python source", "table cell", stale_row)
         stale_action = stale_row.queryAction()
         hidden = named("Hidden files", "check box")
         assert not hidden.getState().contains(at.STATE_CHECKED)
@@ -761,6 +787,7 @@ def chooser(exe, folder, scratch):
         cancel = named("Cancel", "button", confirmation)
         eventually("Cancel is the default for replacement", lambda: focused(cancel))
         activate(cancel)
+        filename = named("File name", "entry", save_window)
         eventually("Cancel returned focus to the Save name", lambda: focused(filename))
         assert value(filename) == "Parity note.txt"
         assert not save(), "Cancel in Replace answered the Save request"
@@ -982,6 +1009,7 @@ def isolated(mode, exe):
                     "Get", GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled")),
                     None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
                 ).unpack()[0])
+                at.Registry.getDesktop(0)
                 try:
                     if mode == "window":
                         file_window(exe, folder, scratch)
@@ -1004,4 +1032,8 @@ def isolated(mode, exe):
 
 
 if __name__ == "__main__":
-    isolated(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+    try:
+        isolated(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+    except InitialTreeUnavailable as error:
+        print(error, file=sys.stderr)
+        sys.exit(75)

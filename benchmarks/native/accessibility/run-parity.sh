@@ -7,9 +7,23 @@ desktop=${1:-target/debug/amplefile-desktop}
 mode=${2:-all}
 [[ -x "$desktop" ]] || { echo "Build the desktop and Engine first." >&2; exit 2; }
 
-walk() {
+private_session() {
     dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' \
         /usr/bin/python3 benchmarks/native/accessibility/parity.py "$1" "$desktop"
+}
+
+walk() {
+    local status
+    if private_session "$1"; then
+        return
+    else
+        status=$?
+    fi
+    if [[ $status -ne 75 ]]; then
+        return "$status"
+    fi
+    echo "Retrying $1 once in a fresh session after the initial AT-SPI tree failed to arrive." >&2
+    private_session "$1"
 }
 
 case "$mode" in

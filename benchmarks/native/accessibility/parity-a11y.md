@@ -6,7 +6,8 @@ registered GPUI window and retains the preview application ID and registry.
 The comparison covers the Places sidebar, lockup, path field, aligned columns,
 and footer. The screenshots remain local under `target/lane-tmp/`.
 
-The [AT-SPI driver](parity.py) covers the window, dialog, and chooser journeys.
+The [private-session runner](run-parity.sh) runs the window, dialog, chooser,
+and chooser keyboard journeys against a built desktop.
 The [private D-Bus integration tests](../../../crates/amplefile-platform/tests/file_manager_bus.rs)
 exercise portal options, cancellation, selection responses, failure response 2,
 and a failed ReloadConfig against disposable state.
@@ -17,7 +18,7 @@ Numeric IDs have the `FE-SET-` prefix.
 
 | IDs | Status | Evidence or remaining work |
 | --- | --- | --- |
-| 062, 124 | Closed | The chooser walk discovers Places and Connected Folders, enters a Connected Folder using its accessible row, selects a file, and checks the returned URI. |
+| 062, 124 | Closed | The chooser walk discovers Places buttons and the file grid, verifies the Connected Folder eligibility and recency rules, exercises both dropdowns, and checks selection and the returned URI. Escape and obsolete row actions leave the request pending. |
 | 115 | Closed | The window walk invokes New Tab, checks selected and inactive tabs, activates an inactive tab, and closes the active tab through its Close Tab button. |
 | 116 | Partial | The Drives group has named Mount and Eject actions that use the device command. Exercise both actions with a removable device. |
 | 118 | Partial | The Action button opens its accessible menu. AccessKit stores `HasPopup::Menu`. The pinned Unix adapter omits that AT-SPI state, so the button also describes the menu. |
@@ -32,8 +33,8 @@ Numeric IDs have the `FE-SET-` prefix.
 | IDs | Status | Evidence or remaining work |
 | --- | --- | --- |
 | FE-PANEL-078 | Partial | The visible Chat publishes a polite reply announcement when an observed turn settles successfully. Verify the emitted announcement count through a complete live turn. |
-| 064–068 | Closed | The chooser walk checks the columns and sorting, picks options from the filter and choice menus, toggles a checkbox, and confirms Save replacement with Cancel focused initially. |
-| 071 | Partial | The backend preserves the modal flag. X11 sets the modal hint on a transient dialog. Verify the hint under a window manager. GPUI's Wayland handle exposes the surface and lacks the toplevel object required by the dialog protocol. |
+| 064–068 | Closed | The chooser walk checks columns and sorting, picks filter and option values, toggles a checkbox, and invokes Cancel then Replace. Cancel returns focus to File name and leaves the portal request pending. |
+| 071 | Partial | The Xvfb probe verifies `WM_TRANSIENT_FOR` and observes the EWMH modal request after MapNotify. Window-manager enforcement and Wayland modality remain unverified. GPUI's Wayland handle exposes the surface; the modal protocol needs the toplevel. |
 | 073 | Partial | Device appearance supplies the chooser colors. The X11 comparison verifies light appearance. Exercise a live light-to-dark transition. |
 | 077, 078, 080, 082 | Closed | The keyboard walk exercises Ctrl+H, Ctrl+L, Home, End, type-to-select, Space, Ctrl+A, Return, Ctrl+Return, and a file path beginning with `~`. |
 | 079 | Closed | The keyboard walk Shift-clicks through AT-SPI from a named anchor to the last row and verifies every row in the range is selected. The selection tests verify the anchor across successive ranges. |
@@ -61,26 +62,57 @@ Numeric IDs have the `FE-SET-` prefix.
 | 083 | Closed | The chooser walk verifies initial focus and types over the selected Save name. |
 | 088, 089, 090 | Closed | The portal integration test checks existing selection and SaveFile directory behavior. The chooser walk checks SaveFile's visible files and the disabled Parent folder action at root. |
 | 092 | Partial | The chooser walk waits for the GPUI backend to exit and sends another request to a fresh process. Verify service activation after exit through a private portal installation. |
-| 093, 094 | Closed | Real D-Bus tests cover the failure reply and check that a ReloadConfig failure restores the previous preference and activation files. |
-| 128–130 | Partial | Trash headers publish the active direction, file descriptions include the shown kind and date, and icon tiles set row and column indices. Verify their coverage and AT-SPI projection, especially the icon indices. |
-| 132 | Partial | Standard Folders, Connected Folders, and Drives are grouped. Chats still shares the mixed file-window tree. |
+| 093, 094 | Closed | Real D-Bus tests cover the failure reply. A failing preference write and a failed ReloadConfig both restore prior preferences and owned activation files. |
+| 128, 129 | Closed | The dialog walk changes the Trash sort, verifies the previous header clears its direction, and checks a regular file's displayed kind and fixed modification date in the row description. |
+| 130 | Partial | Icon tiles set row and column indices in the projection. Verify the positions in the external AT-SPI tree. |
+| 132 | Closed | The dialog walk finds Standard Folders, Connected Folders, Drives and Chats grouped under Sidebar. |
 | 136–138 | Closed | The window walk checks disabled Back and Forward, the reference's search name, and opens a selected folder through the Path navigation group. |
 | 150–153 | Partial | Transcript and composer semantics cover message text, model choices, Context details, and Send Message. Verify those paths with a populated live Chat and check the Unix adapter's expansion state. |
 | 157 | Closed | The dialog walk enters Settings through the selected tab and finds the page's tab panel. |
 | 158 | Partial | The dialog walk verifies that Limits reveals the existing labels and values. Verify expansion as an AT-SPI state. |
-| 160, 161 | Partial | Errors and notices have distinct alert and status roles. Go to Folder publishes its combobox and completions. Verify event priority and active suggestion in the external tree. |
+| 160 | Partial | Errors and notices use distinct roles. The Save walk sees the released invalid-name message as a notification. Verify event priority across file-window errors and notices. |
+| 161 | Partial | The Go to Folder walk checks focus on its active completion and activates a named suggestion. The combobox sets expanded and controls relationships in AccessKit. The pinned Unix adapter omits the expanded state. |
 
 ## Final verification
 
-The window, dialogs, chooser, and chooser-keys walks passed under private
-D-Bus and Xvfb sessions. The workspace all-target check passed. The desktop
-ran 49 tests and the platform ran 15 tests, including the private D-Bus tests.
-The native executable used for the final walks had SHA-256
-`452a17fe48f2a7f03df0746f2b21eae12aca5dda7a80a03334e99f5acd25ee10`.
+The workspace all-target check passed. The complete desktop and platform
+suites passed with 54 and 16 tests respectively, including the private
+D-Bus integration cases. Cargo built and ran the complete window benchmark
+test targets, which contain no Rust tests.
+
+The final desktop used for the AT-SPI walks and the idle comparison has
+SHA-256 `edc02ac1f4ad2c7cf61773b88605fc9967338c67c772a5c28b7f45d9b9d000e1`.
+The dialog walk checks that Go to Folder, Version History, and the guided
+tour each hide the controls behind them. An initial AT-SPI window export
+occasionally stalled in both builds. The runner allows one fresh session
+when only the initial tree is missing. The supplemental Rust
+`accessibility_smoke` example could not start its private `org.a11y.Bus`
+service on this machine. The Python walks start the registry directly.
+
+### Caret idle
+
+Two eight-second trials per variant and scenario used the window benchmark's
+process-family CPU sampler, with AT-SPI enabled and the input caret changing
+pixels. The baseline is the desktop immediately after merging
+`codex/rust-rebuild`. The candidate includes the other review changes as
+well as caching.
+
+| Application process-family CPU time | Baseline median | Candidate median |
+| --- | ---: | ---: |
+| File window Search | 975 ms | 945 ms |
+| Chooser Save name | 650 ms | 830 ms |
+
+The chooser used more CPU in this comparison even though unchanged paints
+skip semantic collection and publication. The trial measures the full
+process family and does not isolate the cost of the accessibility tree.
+[Measurements and executable hashes](caret-idle-review.json)
 
 ## Remaining architecture
 
-New descriptions attach to the rendered GPUI element and share its activation
-callback. The file, picker, and Agent windows use the same frame collector.
-The existing `accessibility.rs` projections still supply virtualized rows and
-several older surfaces. Settings and Customize still have their own publishers.
+Descriptions attach to rendered GPUI elements in the file, chooser and
+Agent windows. The toolbar, sidebar, tabs, Search, path bar, Go to Folder,
+Trash and Worker receipts own their descriptions. Settings and Customize
+still have their own publishers. The legacy file-window projection still
+supplies ordinary and Recents file rows, splitters, the guided tour, Version
+History, parts of Info and History, parts of the Chat transcript and composer,
+and the AmpleFile Agent history and Chat controls.
