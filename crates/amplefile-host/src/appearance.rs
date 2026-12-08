@@ -22,13 +22,14 @@ pub enum AppearanceAct {
         icon: Option<String>,
         banner_image: Option<PathBuf>,
     },
+    Import(PathBuf),
     Reset,
     Undo,
 }
 impl AppearanceAct {
     pub fn name(&self) -> &'static str {
         match self {
-            Self::Apply { .. } => "connected-folders.appearance.apply",
+            Self::Apply { .. } | Self::Import(_) => "connected-folders.appearance.apply",
             Self::Reset => "connected-folders.appearance.reset",
             Self::Undo => "connected-folders.appearance.undo",
         }
@@ -41,7 +42,7 @@ pub(crate) struct Slot {
 fn invalid(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s)
 }
-fn bounded(path: &Path, max: usize) -> io::Result<Vec<u8>> {
+fn bounded(path: &Path, max: usize, too_large: &str) -> io::Result<Vec<u8>> {
     if !path.is_absolute() {
         return Err(invalid("Choose an absolute path."));
     }
@@ -55,12 +56,16 @@ fn bounded(path: &Path, max: usize) -> io::Result<Vec<u8>> {
     let mut bytes = vec![];
     file.take(max as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > max {
-        return Err(invalid("The appearance input exceeds the size limit."));
+        return Err(invalid(too_large));
     }
     Ok(bytes)
 }
 fn banner(path: &Path) -> io::Result<String> {
-    let input = bounded(path, 25 * 1024 * 1024)?;
+    let input = bounded(
+        path,
+        25 * 1024 * 1024,
+        "The appearance input exceeds the size limit.",
+    )?;
     let mut reader = ImageReader::new(Cursor::new(input)).with_guessed_format()?;
     if !matches!(
         reader.format(),
@@ -106,6 +111,42 @@ fn banner(path: &Path) -> io::Result<String> {
         );
     }
 }
+
+fn imported_proposal(path: &Path) -> io::Result<(Value, String)> {
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+    {
+        return Err(invalid("Choose an AmpleFile appearance proposal (.json)."));
+    }
+    let bytes = bounded(path, 850_000, "Appearance proposal is too large.")?;
+    let proposal: Value = serde_json::from_slice(&bytes)?;
+    if !proposal.is_object() {
+        return Err(invalid("This is not an AmpleFile appearance proposal."));
+    }
+    if proposal["kind"] != "amplefile.connected-folder-appearance" || proposal["version"] != 1 {
+        return Err(invalid(
+            "This appearance proposal uses an unsupported format.",
+        ));
+    }
+    let label: String = proposal["name"]
+        .as_str()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(80)
+        .collect();
+    if label.is_empty() {
+        return Err(invalid("An appearance proposal name is required."));
+    }
+    let next = normalize_appearance(&proposal["customization"], true);
+    if next.is_null() {
+        return Err(invalid("The appearance proposal is empty."));
+    }
+    Ok((next, label))
+}
 impl Server {
     pub(crate) fn appearance(
         &self,
@@ -119,6 +160,18 @@ impl Server {
         let mut change = None;
         let result = update_appearance(&self.root, &folder.id, |current| {
             let (next, result) = match act {
+                AppearanceAct::Import(path) => {
+                    // The picker pins the receiving folder. A preset's optional
+                    // target describes where it was exported from.
+                    let (next, label) = imported_proposal(&path)?;
+                    let result = json!({
+                        "applied": true,
+                        "proposalName": label,
+                        "appearanceRef": appearance_ref(&next),
+                        "priorAppearanceRef": appearance_ref(current),
+                    });
+                    (next, result)
+                }
                 AppearanceAct::Apply {
                     proposal,
                     color,
@@ -131,7 +184,11 @@ impl Server {
                                 "Choose one proposal or individual appearance parts.",
                             ));
                         }
-                        let v: Value = serde_json::from_slice(&bounded(&path, 1048576)?)?;
+                        let v: Value = serde_json::from_slice(&bounded(
+                            &path,
+                            1_048_576,
+                            "The appearance input exceeds the size limit.",
+                        )?)?;
                         if v["kind"] != "amplefile.connected-folder-appearance" || v["version"] != 1
                         {
                             return Err(invalid("Unsupported appearance proposal."));

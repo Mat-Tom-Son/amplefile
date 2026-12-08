@@ -420,12 +420,35 @@ fn appearance_and_setup_share_the_native_session_and_keep_undo() -> io::Result<(
     fs::write(&proposal,br#"{"kind":"amplefile.connected-folder-appearance","version":1,"name":"Wrong target","target":{"connectedFolderId":"different"},"customization":{"iconName":"star"}}"#)?;
     assert!(
         edit(AppearanceAct::Apply {
-            proposal: Some(proposal),
+            proposal: Some(proposal.clone()),
             color: None,
             icon: None,
             banner_image: None
         })
         .is_err()
+    );
+    assert_eq!(amplefile_core::read_appearance(&profile, id)?, appearance);
+    let import = |path| {
+        window.act(
+            Uuid::new_v4(),
+            id,
+            FolderAct::Appearance(AppearanceAct::Import(path)),
+            Surface::MainWindow,
+        )
+    };
+    assert!(import(proposal.clone())?["applied"] == true);
+    assert_eq!(
+        amplefile_core::read_appearance(&profile, id)?["iconName"],
+        "star"
+    );
+    assert!(edit(AppearanceAct::Undo)?["restored"] == true);
+    assert_eq!(amplefile_core::read_appearance(&profile, id)?, appearance);
+    fs::write(&proposal, br#"{"kind":"amplefile.connected-folder-appearance","version":1,"name":"Empty","customization":{"css":"invalid"}}"#)?;
+    let error = import(proposal.clone()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("The appearance proposal is empty.")
     );
     assert_eq!(amplefile_core::read_appearance(&profile, id)?, appearance);
     assert_eq!(
