@@ -53,6 +53,8 @@ fn peer(mode: &str) {
             .to_owned();
         if text.ends_with("verify attachment") {
             assert!(text.contains("explicit-picture.png"));
+            assert!(text.contains("an explicit note about saffron"));
+            assert!(!text.contains("a private unselected note"));
             let (data, prefix) = match mode {
                 "claude" => (p[1]["source"]["data"].as_str().unwrap(), "iVBOR"),
                 "codex" => (p[1]["url"].as_str().unwrap(), "data:image/png;base64,iVBOR"),
@@ -124,11 +126,16 @@ fn peer(mode: &str) {
                 assert_eq!(claude_mode, expected);
             }
             if prompt.contains("expect-mode ") {
-                let reply = human(json!({"type":"control_request","request_id":"claude-permission",
-                    "request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"notes.txt"}}}));
-                assert_eq!(reply["response"]["response"], json!({
-                    "behavior":"deny","message":"Ask the person through AmpleFile’s chat ask verb."
-                }));
+                let reply = human(
+                    json!({"type":"control_request","request_id":"claude-permission",
+                    "request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"notes.txt"}}}),
+                );
+                assert_eq!(
+                    reply["response"]["response"],
+                    json!({
+                        "behavior":"deny","message":"Ask the person through AmpleFile’s chat ask verb."
+                    })
+                );
             }
             if prompt.ends_with("vendor-expired-grant") || prompt.ends_with("vendor-unavailable") {
                 let result = if prompt.ends_with("vendor-expired-grant") {
@@ -162,7 +169,10 @@ fn peer(mode: &str) {
                     json!({"type":"control_request","request_id":"claude-q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which format?","options":[{"label":"Text"}]}]}}}),
                 );
                 assert_eq!(answer["response"]["response"]["behavior"], "allow");
-                assert_eq!(answer["response"]["response"]["updatedInput"]["answers"]["Which format?"], "Text");
+                assert_eq!(
+                    answer["response"]["response"]["updatedInput"]["answers"]["Which format?"],
+                    "Text"
+                );
                 emit(
                     json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"action","name":"Read"}]}}),
                 );
@@ -253,12 +263,18 @@ fn peer(mode: &str) {
                 json!({"data":[{"id":"fast","displayName":"Fast","isDefault":true},{"id":"deep","displayName":"Deep","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}],"defaultReasoningEffort":"low"}]}),
             ),
             Some("thread/start" | "thread/fork") => {
-                standing = params["developerInstructions"].as_str().unwrap_or_default().into();
+                standing = params["developerInstructions"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .into();
                 session = Uuid::new_v4().to_string();
                 response(id, json!({"thread":{"id":session},"model":"fixture"}));
             }
             Some("thread/resume") => {
-                standing = params["developerInstructions"].as_str().unwrap_or_default().into();
+                standing = params["developerInstructions"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .into();
                 session = params["threadId"].as_str().unwrap().into();
                 response(id, json!({"thread":{"id":session},"model":"fixture"}));
             }
@@ -293,15 +309,38 @@ fn peer(mode: &str) {
                 let turn = Uuid::new_v4().to_string();
                 let input = params["input"][0]["text"].as_str().unwrap();
                 let prompt = input.rsplit("\n\n").next().unwrap();
-                if matches!(prompt, "inspect Worker context" | "inspect Agent context" | "inspect delegated context" | "metric continuation") {
-                    assert!(input.starts_with("Host environment at the start of this turn (host-owned): local time "), "{input}");
-                    let expected: Value = serde_json::from_slice(&fs::read("context-fixture.json").unwrap()).unwrap();
+                if matches!(
+                    prompt,
+                    "inspect Worker context"
+                        | "inspect Agent context"
+                        | "inspect delegated context"
+                        | "metric continuation"
+                ) {
+                    assert!(
+                        input.starts_with(
+                            "Host environment at the start of this turn (host-owned): local time "
+                        ),
+                        "{input}"
+                    );
+                    let expected: Value =
+                        serde_json::from_slice(&fs::read("context-fixture.json").unwrap()).unwrap();
                     assert!(standing.contains("## Observing the result of your work"));
                     assert!(!standing.contains("browser_read"));
                     assert!(!standing.contains("`amplefile "));
                     if prompt == "inspect Agent context" {
                         assert!(standing.starts_with("You are the AmpleFile Agent in AmpleFile"));
-                        for section in ["See", "Receipts, not gates", "Act", "Long commands", "Automations", "Delegate and follow up", "Attached material", "Report", "Inventory", "Place and organize material"] {
+                        for section in [
+                            "See",
+                            "Receipts, not gates",
+                            "Act",
+                            "Long commands",
+                            "Automations",
+                            "Delegate and follow up",
+                            "Attached material",
+                            "Report",
+                            "Inventory",
+                            "Place and organize material",
+                        ] {
                             assert!(standing.contains(&format!("## {section}")), "{section}");
                         }
                         assert!(standing.contains("Settings → Computer Control"));
@@ -310,17 +349,44 @@ fn peer(mode: &str) {
                         assert!(input.contains("rolePurpose"));
                         assert!(input.contains("parentConnectedFolderId"));
                     } else {
-                        assert!(standing.starts_with("You are this Connected Folder's Worker in AmpleFile"));
-                        for snippet in ["## Working with AmpleFile", "### This turn", "### Report, ask, answer, hand off", "### Long commands", "### Stay inside this Connected Folder", "### Work in this Connected Folder", "### Finish", "new task subfolder named with this turn's task id", "--append", "Route by Role", "Keep your own Role true", "set-up-connected-folder.md"] {
+                        assert!(
+                            standing
+                                .starts_with("You are this Connected Folder's Worker in AmpleFile")
+                        );
+                        for snippet in [
+                            "## Working with AmpleFile",
+                            "### This turn",
+                            "### Report, ask, answer, hand off",
+                            "### Long commands",
+                            "### Stay inside this Connected Folder",
+                            "### Work in this Connected Folder",
+                            "### Finish",
+                            "new task subfolder named with this turn's task id",
+                            "--append",
+                            "Route by Role",
+                            "Keep your own Role true",
+                            "set-up-connected-folder.md",
+                        ] {
                             assert!(standing.contains(snippet), "{snippet}");
                         }
-                        let checkpoint = input.split_once("History capture before this turn (host-owned):\n").unwrap().1.lines().next().unwrap();
+                        let checkpoint = input
+                            .split_once("History capture before this turn (host-owned):\n")
+                            .unwrap()
+                            .1
+                            .lines()
+                            .next()
+                            .unwrap();
                         let checkpoint: Value = serde_json::from_str(checkpoint).unwrap();
                         let summaries = amplefile_core::list_checkpoints(
                             Path::new(expected["state"].as_str().unwrap()),
                             &env::current_dir().unwrap(),
-                        ).unwrap();
-                        assert!(summaries.iter().any(|row| checkpoint["checkpointId"] == row.checkpoint_id));
+                        )
+                        .unwrap();
+                        assert!(
+                            summaries
+                                .iter()
+                                .any(|row| checkpoint["checkpointId"] == row.checkpoint_id)
+                        );
                         assert!(!input.contains(expected["unrelated"].as_str().unwrap()));
                         if prompt == "inspect Worker context" {
                             assert!(input.contains(expected["nested"].as_str().unwrap()));
@@ -328,16 +394,26 @@ fn peer(mode: &str) {
                             assert!(input.contains("The person addressed these Workers with @"));
                         }
                         if prompt == "inspect delegated context" {
-                            assert!(input.contains("Another request delegated this work. Refer to it as parent-"));
+                            assert!(input.contains(
+                                "Another request delegated this work. Refer to it as parent-"
+                            ));
                             assert!(input.contains("Your assignment is the message in this turn."));
                             assert!(input.contains("report back with chat report"));
                             assert!(input.contains("chat ask --to parent"));
                             assert!(!input.contains(expected["parent"].as_str().unwrap()));
                         }
                         if prompt == "metric continuation" {
-                            assert!(input.contains(&format!("This turn continues question {}", expected["question"].as_str().unwrap())));
+                            assert!(input.contains(&format!(
+                                "This turn continues question {}",
+                                expected["question"].as_str().unwrap()
+                            )));
                         }
                     }
+                }
+                if prompt == "provider refuses credentials" {
+                    emit(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,
+                        "message":"HTTP 401: private account details"}}));
+                    return;
                 }
                 if prompt == "carry history" {
                     assert!(input.contains("Earlier messages from this Chat"));
@@ -376,8 +452,13 @@ fn peer(mode: &str) {
                         "url":"https://example.invalid","elicitationId":"sign-in"
                     }}));
                     assert_eq!(answer["result"], json!({"action":"decline"}));
-                    for method in ["item/commandExecution/requestApproval", "item/fileChange/requestApproval"] {
-                        let answer = human(json!({"id":3003,"method":method,"params":{"threadId":session,"turnId":turn}}));
+                    for method in [
+                        "item/commandExecution/requestApproval",
+                        "item/fileChange/requestApproval",
+                    ] {
+                        let answer = human(
+                            json!({"id":3003,"method":method,"params":{"threadId":session,"turnId":turn}}),
+                        );
                         assert_eq!(answer["result"], json!({"decision":"decline"}));
                     }
                 }
@@ -496,9 +577,32 @@ fn peer(mode: &str) {
             }
             Some("session/load") => {
                 session = params["sessionId"].as_str().unwrap().into();
-                response(id, json!({}));
+                let available = if Path::new("no-acp-compaction").exists() {
+                    json!([])
+                } else {
+                    json!([{"name":"compact"}])
+                };
+                note(
+                    "session/update",
+                    json!({"sessionId":session,"update":{"sessionUpdate":"available_commands_update",
+                    "availableCommands":available}}),
+                );
+                response(
+                    id,
+                    json!({"configOptions":[{"id":"model","category":"model","currentValue":"small",
+                    "options":[{"name":"Small","value":"small"}]}]}),
+                );
             }
             Some("session/prompt") => {
+                if text == "/compact" {
+                    assert!(!Path::new("no-acp-compaction").exists());
+                    note(
+                        "session/update",
+                        json!({"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"private compaction status"}}}),
+                    );
+                    response(id, json!({"stopReason":"end_turn"}));
+                    return;
+                }
                 if text.ends_with("inspect child protocol") {
                     for (id, mcp) in [("native-worker", false), ("unrelated", true)] {
                         note("session/update",json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":id,"kind":"other","title":"invoke_subagent","status":"in_progress","rawInput":{"Role":"Reviewer","Prompt":"Check tax"},"_meta":{"is_mcp_tool_call":mcp}}}));
@@ -528,16 +632,35 @@ fn peer(mode: &str) {
                         {"optionId":"always","name":"Allow always","kind":"allow_always"},
                         {"optionId":"once","name":"Allow once","kind":"allow_once"}
                     ]);
-                    let permission = |session: &str, kind| human(json!({
+                    let permission = |session: &str, kind| {
+                        human(json!({
                         "jsonrpc":"2.0","id":999,"method":"session/request_permission",
                         "params":{"sessionId":session,"toolCall":{"kind":kind},"options":options}
-                    }))["result"]["outcome"].clone();
-                    assert_eq!(permission("foreign", "execute"), json!({"outcome":"cancelled"}));
+                    }))["result"]["outcome"].clone()
+                    };
+                    assert_eq!(
+                        permission("foreign", "execute"),
+                        json!({"outcome":"cancelled"})
+                    );
                     for kind in ["execute", "edit"] {
-                        assert_eq!(permission(&session, kind), json!({"outcome":"selected","optionId":"once"}));
+                        assert_eq!(
+                            permission(&session, kind),
+                            json!({"outcome":"selected","optionId":"once"})
+                        );
                     }
-                    assert!(std::process::Command::new("sh").args(["-c", "printf shell > acp-worker.txt"]).status().unwrap().success());
-                    fs::OpenOptions::new().append(true).open("acp-worker.txt").unwrap().write_all(b" and edit").unwrap();
+                    assert!(
+                        std::process::Command::new("sh")
+                            .args(["-c", "printf shell > acp-worker.txt"])
+                            .status()
+                            .unwrap()
+                            .success()
+                    );
+                    fs::OpenOptions::new()
+                        .append(true)
+                        .open("acp-worker.txt")
+                        .unwrap()
+                        .write_all(b" and edit")
+                        .unwrap();
                     note(
                         "session/update",
                         json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":"action","title":"Read","status":"in_progress"}}),
@@ -987,48 +1110,116 @@ fn turn_context_suite() {
     let owner = amplefile_core::Registry::connect(&state, &work).unwrap();
     let nested = amplefile_core::Registry::connect(&state, &nested_path).unwrap();
     let unrelated = amplefile_core::Registry::connect(&state, &unrelated_path).unwrap();
-    amplefile_core::change_role(&nested, Some(amplefile_core::RoleFields {
-        purpose: Some("Nested control fixture".into()),
-        ..Default::default()
-    })).unwrap();
-    let engine = Engine::open_with_programs(&state, HashMap::from([(Harness::Codex, env::current_exe().unwrap())])).unwrap();
+    amplefile_core::change_role(
+        &nested,
+        Some(amplefile_core::RoleFields {
+            purpose: Some("Nested control fixture".into()),
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    let engine = Engine::open_with_programs(
+        &state,
+        HashMap::from([(Harness::Codex, env::current_exe().unwrap())]),
+    )
+    .unwrap();
     let worker = request(&work, Harness::Codex, "inspect Worker context");
     let worker_id = worker.id;
-    let fixture = json!({"state":state,"nested":nested.id,"unrelated":unrelated.id,"parent":worker_id});
-    let write = |cwd: &Path, data: &Value| fs::write(cwd.join("context-fixture.json"), data.to_string()).unwrap();
+    let fixture =
+        json!({"state":state,"nested":nested.id,"unrelated":unrelated.id,"parent":worker_id});
+    let write = |cwd: &Path, data: &Value| {
+        fs::write(cwd.join("context-fixture.json"), data.to_string()).unwrap()
+    };
     write(&work, &fixture);
     write(&nested_path, &fixture);
     fs::create_dir(state.join("management")).unwrap();
     write(&state.join("management"), &fixture);
-    engine.start_worker_message(worker, &owner.id, "main-window", None, &[], &[nested.id.clone()]).unwrap();
+    engine
+        .start_worker_message(
+            worker,
+            &owner.id,
+            "main-window",
+            None,
+            &[],
+            &[nested.id.clone()],
+        )
+        .unwrap();
     let finish = |id| {
         let done = wait(&engine, id, |r| r.status.is_terminal());
         assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
     };
     finish(worker_id);
-    let agent = engine.start_agent(request(&work, Harness::Codex, "inspect Agent context"), "popover", None).unwrap();
+    let agent = engine
+        .start_agent(
+            request(&work, Harness::Codex, "inspect Agent context"),
+            "popover",
+            None,
+        )
+        .unwrap();
     finish(agent.request.id);
-    let parent = engine.start_worker(request(&work, Harness::Codex, "wait"), &owner.id).unwrap();
+    let parent = engine
+        .start_worker(request(&work, Harness::Codex, "wait"), &owner.id)
+        .unwrap();
     let child = request(&nested_path, Harness::Codex, "inspect delegated context");
     let mut fixture = fixture;
     fixture["parent"] = json!(parent.request.id);
     write(&nested_path, &fixture);
     let id = child.id;
-    engine.start_worker_from(child, &nested.id, "system", Some(parent.request.id)).unwrap();
+    engine
+        .start_worker_from(child, &nested.id, "system", Some(parent.request.id))
+        .unwrap();
     finish(id);
     engine.stop(parent.request.id).unwrap();
     wait(&engine, parent.request.id, |r| r.status.is_terminal());
 
-    let question_turn = engine.start_worker(request(&work, Harness::Codex, "wait"), &owner.id).unwrap();
-    let asked = engine.ask(Uuid::new_v4(), Some(&owner.id), question_turn.request.id, "Which units?", &[], "person").unwrap();
+    let question_turn = engine
+        .start_worker(request(&work, Harness::Codex, "wait"), &owner.id)
+        .unwrap();
+    let asked = engine
+        .ask(
+            Uuid::new_v4(),
+            Some(&owner.id),
+            question_turn.request.id,
+            "Which units?",
+            &[],
+            "person",
+        )
+        .unwrap();
     let question = asked["questionId"].as_str().unwrap();
     fixture["question"] = json!(question);
     write(&work, &fixture);
-    let answer = engine.answer(Uuid::new_v4(), Some(&owner.id), question, "metric continuation").unwrap();
+    let answer = engine
+        .answer(
+            Uuid::new_v4(),
+            Some(&owner.id),
+            question,
+            "metric continuation",
+        )
+        .unwrap();
     finish(answer.request.id);
-    assert!(!amplefile_core::read_chat(&work, &answer.request.chat_id).unwrap()
-        .iter().any(|m| m.content.contains("Host environment at the start")));
-    println!("PASS Worker and Agent guides, host-owned context, scoped Role routing, delegation and durable answer context on the provider wire.");
+    assert!(
+        !amplefile_core::read_chat(&work, &answer.request.chat_id)
+            .unwrap()
+            .iter()
+            .any(|m| m.content.contains("Host environment at the start"))
+    );
+    let failed = engine
+        .start_worker(
+            request(&work, Harness::Codex, "provider refuses credentials"),
+            &owner.id,
+        )
+        .unwrap();
+    let failed = wait(&engine, failed.request.id, |r| r.status.is_terminal());
+    assert_eq!(failed.status, TurnStatus::Failed);
+    assert_eq!(
+        failed.error.as_deref(),
+        Some(
+            "The model provider rejected the harness’s sign-in (HTTP 401). Check the AI agent app in Settings → AI Providers, then try again."
+        )
+    );
+    println!(
+        "PASS Worker and Agent guides, host-owned context, scoped Role routing, delegation and durable answer context on the provider wire."
+    );
 }
 
 fn runtime_permissions() {
@@ -1099,10 +1290,13 @@ fn runtime_permissions_private() {
         wait(&engine, id, |r| {
             assert!(r.interaction.is_none());
             r.status.is_terminal()
-        }).status,
+        })
+        .status,
         TurnStatus::Succeeded
     );
-    println!("PASS Codex and Claude decline permission callbacks in-band, including during policy fallback.");
+    println!(
+        "PASS Codex and Claude decline permission callbacks in-band, including during policy fallback."
+    );
 }
 
 fn collaboration_suite() {
@@ -1166,8 +1360,14 @@ fn collaboration_suite() {
             let live = wait(&engine, id, |r| r.interaction.is_some());
             let q = live.interaction.unwrap();
             assert_eq!(q.kind, "question");
-            assert!(engine.answer_interaction(id, &q.id, json!({"unknown":"yes"})).is_err());
-            engine.answer_interaction(id, &q.id, answer.clone()).unwrap();
+            assert!(
+                engine
+                    .answer_interaction(id, &q.id, json!({"unknown":"yes"}))
+                    .is_err()
+            );
+            engine
+                .answer_interaction(id, &q.id, answer.clone())
+                .unwrap();
         }
         let finish = wait(&engine, id, |r| {
             if answer.is_none() {
@@ -1178,7 +1378,10 @@ fn collaboration_suite() {
         assert_eq!(finish.status, TurnStatus::Succeeded, "{finish:?}");
         assert!(finish.interaction.is_none());
         if matches!(h, Harness::Copilot | Harness::Antigravity) {
-            assert_eq!(fs::read_to_string(docs.join("acp-worker.txt")).unwrap(), "shell and edit");
+            assert_eq!(
+                fs::read_to_string(docs.join("acp-worker.txt")).unwrap(),
+                "shell and edit"
+            );
             fs::remove_file(docs.join("acp-worker.txt")).unwrap();
         }
         assert!(
@@ -1617,6 +1820,25 @@ fn background_jobs_suite() {
     let receipt = Uuid::new_v4();
     let first = e.operate(receipt, owner, op.clone()).unwrap();
     let job = first["job"]["jobId"].as_str().unwrap().to_owned();
+    let mut observer = request(&cwd, Harness::Codex, "wait");
+    observer.chat_id = "job-observer".into();
+    let observer = e.start_worker(observer, &folder.id).unwrap();
+    let list_jobs = || {
+        e.harness_tool(
+            observer.request.id,
+            Uuid::new_v4(),
+            "job_output".into(),
+            json!({}),
+        )
+        .unwrap()
+    };
+    assert!(
+        list_jobs()["structuredContent"]["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|listed| listed["jobId"] == job)
+    );
     assert_eq!(e.operate(receipt, owner, op).unwrap()["job"]["jobId"], job);
     assert!(
         e.operate(
@@ -1662,6 +1884,14 @@ fn background_jobs_suite() {
     let done = e
         .operate(Uuid::new_v4(), owner, output(None, Some(task)))
         .unwrap();
+    assert!(
+        !list_jobs()["structuredContent"]["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|listed| listed["jobId"] == job)
+    );
+    e.stop(observer.request.id).unwrap();
     assert_eq!(done["job"]["exitCode"], 0, "{done}");
     assert_eq!(done["job"]["history"]["status"], "captured", "{done}");
     assert_eq!(done["job"]["delivery"]["by"], "read");
@@ -1774,7 +2004,9 @@ fn background_jobs_suite() {
     e.shutdown();
     drop(e);
     let fresh = Engine::open_with_programs(&state, programs).unwrap();
-    assert_eq!(fresh.list(None).unwrap().len(), 3);
+    let records = fresh.list(None).unwrap();
+    assert_eq!(records.len(), 4);
+    assert!(records.iter().any(|record| record.request.id == observer.request.id));
     println!(
         "PASS real PTY input, bounded scoped job reads, immutable admission, History, request Stop and exactly one background-job wake."
     );
@@ -1820,25 +2052,6 @@ fn working_copy_suite() {
     let parent = e
         .start_worker(request(&repo, Harness::Codex, "wait"), &source.id)
         .unwrap();
-    let mut observer = request(&cwd, Harness::Codex, "wait");
-    observer.chat_id = "job-observer".into();
-    let observer = e.start_worker(observer, &folder.id).unwrap();
-    let list_jobs = || {
-        e.harness_tool(
-            observer.request.id,
-            Uuid::new_v4(),
-            "job_output".into(),
-            json!({}),
-        )
-        .unwrap()
-    };
-    assert!(
-        list_jobs()["structuredContent"]["jobs"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|listed| listed["jobId"] == job)
-    );
     wait(&e, parent.request.id, |r| r.reply == "Hel");
     let op = |action, id: Option<&str>| EngineOperation::Worktree {
         task: parent.request.id,
@@ -1884,14 +2097,6 @@ fn working_copy_suite() {
             .select(pin)
             .is_err()
     );
-    assert!(
-        !list_jobs()["structuredContent"]["jobs"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|listed| listed["jobId"] == job)
-    );
-    e.stop(observer.request.id).unwrap();
     assert_eq!(
         fs::read_to_string(copy.join("private.txt")).unwrap(),
         "preserved"
@@ -1943,16 +2148,30 @@ fn attachments_suite() {
         )
         .is_err()
     );
+    fs::write(cwd.join("note.txt"), "an explicit note about saffron").unwrap();
+    fs::write(cwd.join("private.txt"), "a private unselected note").unwrap();
     for h in Harness::ALL {
         let req = request(&cwd, h, "verify attachment");
         let t = e
-            .start_worker_message(req.clone(), &f.id, "cli", None, &[name.into()], &[])
+            .start_worker_message(
+                req.clone(),
+                &f.id,
+                "cli",
+                None,
+                &[name.into(), "note.txt".into()],
+                &[],
+            )
             .unwrap();
         let r = wait(&e, t.request.id, |r| r.status.is_terminal());
         assert_eq!(r.status, TurnStatus::Succeeded, "{r:?}");
         assert_eq!(r.attachments[0].target, name);
         let chat = amplefile_core::read_chat(&cwd, &t.request.chat_id).unwrap();
         assert_eq!(chat[0].details["attachments"][0]["sourcePath"], name);
+        assert!(
+            !serde_json::to_string(&chat)
+                .unwrap()
+                .contains("an explicit note about saffron")
+        );
         assert!(!e.start_worker(req, &f.id).is_ok());
     }
     for h in [Harness::Codex, Harness::Pi, Harness::Antigravity] {
@@ -1988,10 +2207,25 @@ fn attachments_suite() {
     println!(
         "PASS Codex, Pi and Antigravity live steering, scoped acknowledgement, same turn identity and portable history."
     );
-    for h in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+    let custom_refusal = e
+        .compact(
+            Uuid::new_v4(),
+            Some(&f.id),
+            &format!("chat-{}", Harness::ClaudeCode.id()),
+            Some("Keep the plan"),
+        )
+        .unwrap_err();
+    assert_eq!(
+        custom_refusal.to_string(),
+        "This harness takes no compaction instructions. Compact the Chat without instructions."
+    );
+    for h in Harness::ALL {
         let chat = format!("chat-{}", h.id());
         let before = amplefile_core::read_chat(&cwd, &chat).unwrap();
-        let task = e.compact(Uuid::new_v4(), Some(&f.id), &chat, None).unwrap();
+        let instructions = (h == Harness::Pi).then_some("Keep the plan");
+        let task = e
+            .compact(Uuid::new_v4(), Some(&f.id), &chat, instructions)
+            .unwrap();
         let done = wait(&e, task.request.id, |r| r.status.is_terminal());
         assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
         assert!(done.compaction);
@@ -2004,8 +2238,17 @@ fn attachments_suite() {
             serde_json::to_value(before).unwrap()
         );
     }
+    fs::write(cwd.join("no-acp-compaction"), "").unwrap();
+    let refused = e
+        .compact(Uuid::new_v4(), Some(&f.id), "chat-copilot", None)
+        .unwrap();
+    let refused = wait(&e, refused.request.id, |r| r.status.is_terminal());
+    assert_eq!(
+        refused.error.as_deref(),
+        Some("This harness does not offer /compact for this Chat.")
+    );
     println!(
-        "PASS vendor-confirmed silent compaction in Codex, Claude and Pi fixtures with portable transcript retained."
+        "PASS silent compaction for five harnesses, including advertised ACP commands, Pi instructions and explicit refusals."
     );
     let prompt = request(&cwd, Harness::Codex, "verify Agent references");
     fs::write(cwd.join("agent.txt"), "explicit-agent-attachment-body").unwrap();
@@ -2897,6 +3140,55 @@ fn product_tools() {
         refusal.to_string(),
         "This Chat runs on Codex: make the picture with your own image tool. It shows in the Chat under the step that made it."
     );
+    assert!(
+        e.direct_children(parent.request.id, Some(&own.id)).unwrap()["children"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let mut request_image = request(&root, Harness::Pi, "wait to steer");
+    request_image.chat_id = "picture-owner".into();
+    let image_turn = e.start_worker(request_image, &own.id).unwrap();
+    let picture_task = image_turn.request.id;
+    wait(&e, picture_task, |r| r.can_steer);
+    let image = |args| call(picture_task, Uuid::new_v4(), "generate_image", args);
+    #[cfg(target_os = "linux")]
+    let (original, meta) = {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        fs::create_dir(root.join("Pictures")).unwrap();
+        let file = root.join("Pictures/orchid.png");
+        fs::write(&file, b"original").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        let original = fs::File::open(&file).unwrap();
+        rustix::fs::fsetxattr(
+            &original,
+            "user.fixture",
+            b"keep",
+            rustix::fs::XattrFlags::empty(),
+        )
+        .unwrap();
+        let meta = original.metadata().unwrap();
+        assert_eq!(meta.nlink(), 1);
+        (original, meta)
+    };
+    let path_checked = root.join("Picture refs");
+    fs::create_dir(&path_checked).unwrap();
+    image::RgbImage::new(1, 1)
+        .save(path_checked.join("reference.png"))
+        .unwrap();
+    let alias = temp.path().join("reference alias");
+    std::os::unix::fs::symlink(&path_checked, &alias).unwrap();
+    let mut refs = direct.clone();
+    refs["references"] = json!([alias.join("reference.png")]);
+    let result = e
+        .harness_tool(picture_task, Uuid::new_v4(), "generate_image".into(), refs)
+        .unwrap();
+    assert_eq!(
+        result["content"][0]["text"],
+        "Made the image (2×3) with Codex (codex). It shows in the Chat. Saved it to Pictures/orchid.png in this folder."
+    );
+    let produced = result["structuredContent"].clone();
     assert_eq!(produced["width"], 2, "{produced}");
     assert_eq!(produced["height"], 3);
     let image_id = produced["imageId"].as_str().unwrap();
@@ -2941,8 +3233,59 @@ fn product_tools() {
             root.join("Pictures/orchid.png"),
             root.join("Pictures/link.png"),
         )
-        .is_err()
+        .unwrap();
+        assert_eq!(
+            image(direct.clone()).unwrap_err().to_string(),
+            "Choose an ordinary image file with a single link."
+        );
+    }
+    assert!(
+        e.child_chats(std::slice::from_ref(&own.id))
+            .unwrap()
+            .iter()
+            .any(|child| child.parent == image_turn.request.chat_id
+                && child.title == "Picture"
+                && child.status == "Done")
     );
+    assert!(image(json!({"prompt":"outside","path":"../outside.png"})).is_err());
+    assert_eq!(
+        image(json!({"prompt":"outside","path":".git/x.png"}))
+            .unwrap_err()
+            .to_string(),
+        "Choose an image path outside hidden Git folders."
+    );
+    let named = image(json!({"prompt":"A calm teal banner, no text","shape":"wide","model":{"provider":"codex","id":"codex"}})).unwrap();
+    assert_eq!(named["name"], "A calm teal banner.png");
+    let missing = image(json!({"prompt":"none","references":["missing.png"]})).unwrap_err();
+    assert_eq!(missing.to_string(), "There is no picture at missing.png.");
+    let mut delegated = request(&root, Harness::Pi, "wait to steer");
+    delegated.chat_id = "delegated-picture-fixture".into();
+    let delegated = e
+        .start_worker_from(delegated, &own.id, "system", Some(parent.request.id))
+        .unwrap();
+    let mut delegated_image = direct;
+    delegated_image.as_object_mut().unwrap().remove("path");
+    let refused = call(
+        delegated.request.id,
+        Uuid::new_v4(),
+        "generate_image",
+        delegated_image,
+    )
+    .unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .starts_with("Only a Chat's own turn can ask Codex for a picture."),
+        "{refused}"
+    );
+    e.steer(
+        Uuid::new_v4(),
+        Some(&own.id),
+        picture_task,
+        "Use the new instructions",
+    )
+    .unwrap();
+    wait(&e, picture_task, |r| r.status.is_terminal());
     let child = act(
         "delegate_task",
         json!({"task":"wait","title":"Independent review","mode":"async"}),
@@ -3015,19 +3358,7 @@ fn product_tools() {
             "checklist",
             json!({"items":[]})
         )
-        .unwrap();
-        assert_eq!(
-            image(direct.clone()).unwrap_err().to_string(),
-            "Choose an ordinary image file with a single link."
-        );
-    }
-    assert!(
-        e.child_chats(std::slice::from_ref(&own.id))
-            .unwrap()
-            .iter()
-            .any(|child| child.parent == image_turn.request.chat_id
-                && child.title == "Picture"
-                && child.status == "Done")
+        .is_err()
     );
     let history = amplefile_core::read_chat(&root, &image_turn.request.chat_id).unwrap();
     let delivered = history.iter().find(|m| m.role == "assistant").unwrap();
@@ -3048,91 +3379,3 @@ fn product_tools() {
         "PASS named product tools: Worker tree recall found nested files and withheld sibling and nested Chat data; persisted checklist; Codex image child retained real PNG bytes with 2x3 dimensions in Chat and ordinary folder, digest tamper rejected; independent same-folder child, unrelated caller refused, normal wait delivered one result and Stop drained."
     );
 }
-    assert!(
-        e.direct_children(parent.request.id, Some(&own.id)).unwrap()["children"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-
-    let mut request_image = request(&root, Harness::Pi, "wait to steer");
-    request_image.chat_id = "picture-owner".into();
-    let image_turn = e.start_worker(request_image, &own.id).unwrap();
-    let picture_task = image_turn.request.id;
-    wait(&e, picture_task, |r| r.can_steer);
-    let image = |args| call(picture_task, Uuid::new_v4(), "generate_image", args);
-    #[cfg(target_os = "linux")]
-    let (original, meta) = {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        fs::create_dir(root.join("Pictures")).unwrap();
-        let file = root.join("Pictures/orchid.png");
-        fs::write(&file, b"original").unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
-        let original = fs::File::open(&file).unwrap();
-        rustix::fs::fsetxattr(
-            &original,
-            "user.fixture",
-            b"keep",
-            rustix::fs::XattrFlags::empty(),
-        )
-        .unwrap();
-        let meta = original.metadata().unwrap();
-        assert_eq!(meta.nlink(), 1);
-        (original, meta)
-    };
-    let path_checked = root.join("Picture refs");
-    fs::create_dir(&path_checked).unwrap();
-    image::RgbImage::new(1, 1)
-        .save(path_checked.join("reference.png"))
-        .unwrap();
-    let alias = temp.path().join("reference alias");
-    std::os::unix::fs::symlink(&path_checked, &alias).unwrap();
-    let mut refs = direct.clone();
-    refs["references"] = json!([alias.join("reference.png")]);
-    let result = e
-        .harness_tool(picture_task, Uuid::new_v4(), "generate_image".into(), refs)
-        .unwrap();
-    assert_eq!(
-        result["content"][0]["text"],
-        "Made the image (2×3) with Codex (codex). It shows in the Chat. Saved it to Pictures/orchid.png in this folder."
-    );
-    let produced = result["structuredContent"].clone();
-    assert!(image(json!({"prompt":"outside","path":"../outside.png"})).is_err());
-    assert_eq!(
-        image(json!({"prompt":"outside","path":".git/x.png"}))
-            .unwrap_err()
-            .to_string(),
-        "Choose an image path outside hidden Git folders."
-    );
-    let named = image(json!({"prompt":"A calm teal banner, no text","shape":"wide","model":{"provider":"codex","id":"codex"}})).unwrap();
-    assert_eq!(named["name"], "A calm teal banner.png");
-    let missing = image(json!({"prompt":"none","references":["missing.png"]})).unwrap_err();
-    assert_eq!(missing.to_string(), "There is no picture at missing.png.");
-    let mut delegated = request(&root, Harness::Pi, "wait to steer");
-    delegated.chat_id = "delegated-picture-fixture".into();
-    let delegated = e
-        .start_worker_from(delegated, &own.id, "system", Some(parent.request.id))
-        .unwrap();
-    let mut delegated_image = direct;
-    delegated_image.as_object_mut().unwrap().remove("path");
-    let refused = call(
-        delegated.request.id,
-        Uuid::new_v4(),
-        "generate_image",
-        delegated_image,
-    )
-    .unwrap_err();
-    assert!(
-        refused
-            .to_string()
-            .starts_with("Only a Chat's own turn can ask Codex for a picture."),
-        "{refused}"
-    );
-    e.steer(
-        Uuid::new_v4(),
-        Some(&own.id),
-        picture_task,
-        "Use the new instructions",
-    )
-    .unwrap();
-    wait(&e, picture_task, |r| r.status.is_terminal());

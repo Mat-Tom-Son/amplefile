@@ -73,7 +73,11 @@ pub(crate) struct Lineage {
     pub checklist: Option<Value>,
 }
 
-pub(crate) fn turn(engine: &Engine, record: &TurnRecord, before: Option<&str>) -> io::Result<String> {
+pub(crate) fn turn(
+    engine: &Engine,
+    record: &TurnRecord,
+    before: Option<&str>,
+) -> io::Result<String> {
     let Some(request_id) = &record.request_id else {
         return Ok(String::new());
     };
@@ -93,7 +97,9 @@ pub(crate) fn turn(engine: &Engine, record: &TurnRecord, before: Option<&str>) -
         if let Some(id) = before {
             lines.push(format!("History capture before this turn (host-owned):\n{}\nA captured checkpoint may reuse identical saved content. Coverage is limited to the files captured; skipped entries are not backed up by this checkpoint. Use history read/diff to inspect saved content without restoring. Do not make another save solely to duplicate this checkpoint.", json!({"checkpointId":id})));
         } else {
-            lines.push("History capture before this turn (host-owned): no checkpoint was recorded.".into());
+            lines.push(
+                "History capture before this turn (host-owned): no checkpoint was recorded.".into(),
+            );
         }
         if let Some(parent) = lineage.parent_task {
             let digest = format!("{:x}", Sha256::digest(format!("{request_id} {parent}")));
@@ -106,9 +112,16 @@ pub(crate) fn turn(engine: &Engine, record: &TurnRecord, before: Option<&str>) -
         }
         let mut nested = Vec::new();
         for folder in registry.folders() {
-            if registry.parent(folder).is_some_and(|parent| &parent.id == owner) {
-                let relative = folder.root.strip_prefix(&record.request.cwd).map_err(io::Error::other)?;
-                let mut row = json!({"connectedFolderId":folder.id,"name":folder.name,"path":relative});
+            if registry
+                .parent(folder)
+                .is_some_and(|parent| &parent.id == owner)
+            {
+                let relative = folder
+                    .root
+                    .strip_prefix(&record.request.cwd)
+                    .map_err(io::Error::other)?;
+                let mut row =
+                    json!({"connectedFolderId":folder.id,"name":folder.name,"path":relative});
                 if let Some(role) = read_role(&folder.root) {
                     row["role"] = serde_json::to_value(role.fields)?;
                 }
@@ -120,23 +133,32 @@ pub(crate) fn turn(engine: &Engine, record: &TurnRecord, before: Option<&str>) -
         }
         lines.push("Work only in this Connected Folder. Other Connected Folders' folders, unselected results and the AmpleFile Agent's conversation are not yours to read. Read selected child results through chat result; hand off or ask for other help.".into());
     } else if record.is_agent {
-        let folders: Vec<_> = registry.folders().iter().map(|folder| {
-            let mut row = json!({"connectedFolderId":folder.id,"name":folder.name,"root":folder.root});
-            if let Some(parent) = registry.parent(folder) {
-                row["parentConnectedFolderId"] = json!(parent.id);
-            }
-            if let Some(purpose) = read_role(&folder.root).and_then(|role| role.fields.purpose) {
-                row["rolePurpose"] = json!(purpose);
-            }
-            row
-        }).collect();
+        let folders: Vec<_> = registry
+            .folders()
+            .iter()
+            .map(|folder| {
+                let mut row =
+                    json!({"connectedFolderId":folder.id,"name":folder.name,"root":folder.root});
+                if let Some(parent) = registry.parent(folder) {
+                    row["parentConnectedFolderId"] = json!(parent.id);
+                }
+                if let Some(purpose) = read_role(&folder.root).and_then(|role| role.fields.purpose)
+                {
+                    row["rolePurpose"] = json!(purpose);
+                }
+                row
+            })
+            .collect();
         lines.push(format!("Current AmpleFile profile snapshot for this exact request (authoritative):\n{}\nThis snapshot replaces every Connected Folder name, id, and path from earlier conversation messages or tool results. Use the current snapshot and rerun `amplefile-native connected-folders list --json` before making registry claims. If the CLI result disagrees, report that it reached a different AmpleFile profile. Route by rolePurpose; parentConnectedFolderId marks a Connected Folder owned by its own Worker.", serde_json::to_string_pretty(&json!({"connectedFolders":folders}))?));
     }
     if let Some(question) = lineage.answered_question {
         lines.push(format!("This turn continues question {question}: the message in this turn is that question's answer. Carry on the work that question stopped."));
     }
     if let Some(items) = lineage.checklist {
-        lines.push(format!("Current request checklist:\n{}", serde_json::to_string(&items)?));
+        lines.push(format!(
+            "Current request checklist:\n{}",
+            serde_json::to_string(&items)?
+        ));
     }
     if let Some(context) = crate::addressed_workers::context(
         &registry,

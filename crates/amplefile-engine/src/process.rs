@@ -34,6 +34,7 @@ pub(crate) struct Wire {
     session: Option<String>,
     steering: Option<crate::steering::Steering>,
     external_turn: Option<String>,
+    acp_compaction: Option<(String, bool)>,
 }
 impl Wire {
     pub(crate) fn launch_command(
@@ -83,6 +84,7 @@ impl Wire {
             session: None,
             steering: None,
             external_turn: None,
+            acp_compaction: None,
         };
         std::thread::Builder::new()
             .name("harness-stdin".into())
@@ -300,7 +302,44 @@ impl Wire {
         self.pending = Some(p);
         Ok(true)
     }
+    pub fn wait_for_acp_compact(&mut self, session: &str) -> io::Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some((id, offered)) = &self.acp_compaction
+                && id == session
+            {
+                return if *offered {
+                    Ok(())
+                } else {
+                    Err(crate::invalid(
+                        "This harness does not offer /compact for this Chat.",
+                    ))
+                };
+            }
+            match self.next(Some(deadline)) {
+                Ok(event) => self.handle_server_request(&event)?,
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+                    return Err(crate::invalid(
+                        "This harness does not offer /compact for this Chat.",
+                    ));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
     pub fn handle_server_request(&mut self, value: &Value) -> io::Result<()> {
+        let params = &value["params"];
+        if value["method"] == "session/update"
+            && params["update"]["sessionUpdate"] == "available_commands_update"
+            && let Some(id) = params["sessionId"].as_str()
+            && self.session.as_deref().is_none_or(|session| session == id)
+            && let Some(commands) = params["update"]["availableCommands"].as_array()
+        {
+            let offered = commands
+                .iter()
+                .any(|command| matches!(command["name"].as_str(), Some("compact" | "/compact")));
+            self.acp_compaction = Some((id.to_owned(), offered));
+        }
         if self.interaction(value)? {
             return Ok(());
         }
@@ -350,7 +389,6 @@ impl Wire {
             }
         })
     }
-
 }
 impl Drop for Wire {
     fn drop(&mut self) {
@@ -394,13 +432,10 @@ pub(crate) fn read_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Re
 }
 pub(crate) fn result(value: &Value) -> io::Result<Value> {
     if let Some(e) = value.get("error") {
-        return Err(io::Error::other(
+        return Err(protocol::provider_error(
             e["message"]
                 .as_str()
-                .unwrap_or("The harness rejected the request.")
-                .chars()
-                .take(2048)
-                .collect::<String>(),
+                .unwrap_or("The harness rejected the request."),
         ));
     }
     value.get("result").cloned().ok_or_else(|| {
@@ -584,12 +619,12 @@ pub(crate) fn run(
     }
     let standing = crate::turn_context::standing(&engine.inner.store.base, &prepared)?;
     let context = crate::turn_context::turn(engine, &prepared, before)?;
-    if !context.is_empty() {
-        prepared.request.prompt = format!("{context}\n\n{}", prepared.request.prompt);
-    }
     let (refs, pictures) = crate::attachments::context(engine, &prepared)?;
     if !refs.is_empty() {
         prepared.request.prompt = format!("{refs}\n\n{}", prepared.request.prompt);
+    }
+    if !context.is_empty() {
+        prepared.request.prompt = format!("{context}\n\n{}", prepared.request.prompt);
     }
     let record = &prepared;
     let mut sink = Sink {
@@ -724,7 +759,10 @@ pub(crate) fn run(
             .tempfile_in(&engine.inner.store.root)?;
         extension.write_all(include_bytes!("../resources/pi/amplefile-tools.ts"))?;
         extension.flush()?;
-        args.extend(["--extension".into(), extension.path().as_os_str().to_owned()]);
+        args.extend([
+            "--extension".into(),
+            extension.path().as_os_str().to_owned(),
+        ]);
         command.env("AMPLEFILE_TOOL_CONTEXT", tools.context()?);
         command.env("AMPLEFILE_TOOL_SERVER", &tools.host);
         Some(extension)

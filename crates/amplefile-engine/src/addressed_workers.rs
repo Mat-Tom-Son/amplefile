@@ -9,14 +9,17 @@ pub(crate) struct Worker {
     name: String,
 }
 
-pub(crate) fn resolve(registry: &Registry, scope: Option<&str>, addressed: &[String]) -> Vec<Worker> {
+pub(crate) fn resolve(
+    registry: &Registry,
+    scope: Option<&str>,
+    addressed: &[String],
+) -> Vec<Worker> {
     let ids: BTreeSet<_> = addressed
         .iter()
         .map(|id| id.trim())
         .filter(|id| Some(*id) != scope)
         .collect();
-    ids
-        .into_iter()
+    ids.into_iter()
         .filter_map(|id| {
             let folder = registry.folders().iter().find(|f| f.id == id)?;
             Some(Worker {

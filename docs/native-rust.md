@@ -76,6 +76,10 @@ Workers receive the release’s operations, scratch, Role and tool feedback guid
 
 The Engine adds the host clock, task and request identities and the applicable History checkpoint before the user's message. A Worker sees the Roles of its directly nested Connected Folders and the Workers named by the composer. Delegation identifies the parent with an opaque handle and carries the assignment and report instruction. The AmpleFile Agent receives the current registry. An accepted answer identifies its question in the new turn’s context. The portable transcript stores the actual message.
 
+An imported Chat, or a Chat whose saved vendor session no longer corresponds to its transcript, continues by sending settled portable user and assistant messages to a fresh harness session. The replay budget is 8 MiB of serialized message records. A Chat above that budget asks the person to start a new Chat. Lower-level transport and selected model context limits can still apply. Worker and AmpleFile Agent attachments keep their explicit references, and selected small UTF-8 files share a 64 KiB inline text budget.
+
+Compact Chat checks the stored model selection and uses its saved session. Pi accepts custom compaction instructions. ACP sessions compact only when their loaded command list offers `/compact`.
+
 Once a Worker reply is saved, the selected provider can name the Chat in a separate request. The sidebar and open Chat share that title. The sidebar Chat Actions menu offers **Rename…** and **Delete…**. A folder tab showing a Chat also offers **Make a Copy**. A manual title takes precedence if the provider answers later.
 
 Expand a Chat in the sidebar to see its delegated work. Open a child to read its progress or answer a question it has asked. Back follows the same branch to its parent. The folder model applies to new Chats. A reasoning choice made inside a Chat applies to that Chat’s next turns.
@@ -152,6 +156,12 @@ env -u WAYLAND_DISPLAY AMPLEFILE_TEST_X11_FOCUS="$(command -v xdotool)" \
 ```
 
 The separate `vendor_loopback` Engine example exercises real installed provider executables against scripted local model peers. Pass `--product-bin /absolute/path/to/target/release` to include Claude Code's call through the native MCP server and CLI. Its output identifies which vendors actually ran.
+
+## Computer Control on Linux
+
+The person chooses the monitor in the desktop's Wayland chooser. Stop on a controlling turn, screen lock and a sleep notification revoke the grant. A new turn needs a new share. A malformed action or an ordinary helper refusal leaves the grant active. The model uses the current image's pixel coordinates and follows successful actions with their successor image. The tool catalog only offers a Shared Screen root in Wayland sessions. [Wayland qualification](../benchmarks/native/computer-control/wayland-parity.json)
+
+Application observations show a folded outline with up to 150 rendered nodes. On X11, explicit physical clicks and keypresses can activate their observed window. A coordinate action requires an image from that observation. Desktop setup status ages to Last Check Passed after five minutes.
 
 ## Build a complete local Fedora bundle
 
