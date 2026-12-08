@@ -20,13 +20,17 @@ type Pending = Arc<Mutex<Changes>>;
 enum WatchedNames {
     FolderEntries { show_hidden: bool },
     ChatTranscripts,
+    Role,
 }
 
 impl WatchedNames {
     fn includes(&self, folder: &Path, name: &std::ffi::OsStr) -> bool {
         match self {
             Self::FolderEntries { show_hidden } => entry_visible(folder, name, *show_hidden),
-            Self::ChatTranscripts => name.to_str().and_then(|n| n.strip_suffix(".jsonl"))
+            Self::Role => name == "role.json",
+            Self::ChatTranscripts => name
+                .to_str()
+                .and_then(|n| n.strip_suffix(".jsonl"))
                 .is_some_and(amplefile_core::valid_chat_id),
         }
     }
@@ -204,11 +208,23 @@ impl Subscription {
     }
 
     pub(crate) fn open(folder: PathBuf, hidden: bool) -> io::Result<Self> {
-        Self::subscribe(folder, WatchedNames::FolderEntries { show_hidden: hidden })
+        Self::subscribe(
+            folder,
+            WatchedNames::FolderEntries {
+                show_hidden: hidden,
+            },
+        )
     }
 
     pub(crate) fn chat_transcripts(root: &Path) -> io::Result<Self> {
-        Self::subscribe(root.join(".amplefile/conversations"), WatchedNames::ChatTranscripts)
+        Self::subscribe(
+            root.join(".amplefile/conversations"),
+            WatchedNames::ChatTranscripts,
+        )
+    }
+
+    pub(crate) fn role(root: &Path) -> io::Result<Self> {
+        Self::subscribe(root.join(".amplefile"), WatchedNames::Role)
     }
 
     fn subscribe(folder: PathBuf, names: WatchedNames) -> io::Result<Self> {

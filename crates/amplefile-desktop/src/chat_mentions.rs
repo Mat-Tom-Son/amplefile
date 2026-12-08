@@ -46,9 +46,10 @@ impl Mention {
     }
 }
 
-struct Worker<'a> {
-    folder: &'a ConnectedFolder,
+struct Worker {
+    folder: ConnectedFolder,
     name: String,
+    normalized: String,
     depth: usize,
 }
 
@@ -56,7 +57,7 @@ fn contains(parent: &ConnectedFolder, child: &ConnectedFolder) -> bool {
     child.root != parent.root && child.root.starts_with(&parent.root)
 }
 
-fn workers<'a>(folders: &'a [ConnectedFolder], source: &ConnectedFolder) -> Vec<Worker<'a>> {
+fn workers(folders: &[ConnectedFolder], source: &ConnectedFolder) -> Vec<Worker> {
     let mut inside = Vec::new();
     let mut containing = Vec::new();
     let mut others = Vec::new();
@@ -88,10 +89,14 @@ fn workers<'a>(folders: &'a [ConnectedFolder], source: &ConnectedFolder) -> Vec<
         .iter()
         .map(|f| (*f, inside.iter().filter(|p| contains(p, f)).count()))
         .chain(containing.into_iter().chain(others).map(|f| (f, 0)))
-        .map(|(folder, depth)| Worker {
-            folder,
-            name: qualified_name(folder, folders),
-            depth,
+        .map(|(folder, depth)| {
+            let name = qualified_name(folder, folders);
+            Worker {
+                folder: folder.clone(),
+                normalized: name.to_lowercase(),
+                name,
+                depth,
+            }
         })
         .collect()
 }
@@ -133,12 +138,13 @@ fn qualified_name(folder: &ConnectedFolder, folders: &[ConnectedFolder]) -> Stri
     label
 }
 
-fn matching<'a>(workers: Vec<Worker<'a>>, query: &str) -> Vec<Worker<'a>> {
+fn matching(workers: &[Worker], query: &str) -> Vec<usize> {
     let query = query.to_lowercase();
     let mut matches: Vec<_> = workers
-        .into_iter()
-        .filter_map(|worker| {
-            let name = worker.name.to_lowercase();
+        .iter()
+        .enumerate()
+        .filter_map(|(index, worker)| {
+            let name = &worker.normalized;
             let rank = if name.starts_with(&query) {
                 0
             } else if name
@@ -151,7 +157,7 @@ fn matching<'a>(workers: Vec<Worker<'a>>, query: &str) -> Vec<Worker<'a>> {
             } else {
                 return None;
             };
-            Some((rank, worker))
+            Some((rank, index))
         })
         .collect();
     matches.sort_by_key(|(rank, _)| *rank);
@@ -162,14 +168,17 @@ fn matching<'a>(workers: Vec<Worker<'a>>, query: &str) -> Vec<Worker<'a>> {
         .collect()
 }
 
-fn addressed(text: &str, workers: &[Worker<'_>]) -> Vec<String> {
+fn addressed(text: &str, workers: &[Worker]) -> Vec<String> {
+    if !text.contains('@') {
+        return Vec::new();
+    }
     let lower = text.to_lowercase();
     let mut by_length: Vec<_> = workers.iter().collect();
     by_length.sort_by_key(|worker| std::cmp::Reverse(worker.name.encode_utf16().count()));
     let mut claimed: Vec<Range<usize>> = Vec::new();
     let mut found = BTreeSet::new();
     for worker in by_length {
-        let token = format!("@{}", worker.name.to_lowercase());
+        let token = format!("@{}", worker.normalized);
         for (start, _) in lower.match_indices(&token) {
             let end = start + token.len();
             let starts_word = lower[..start]
@@ -194,28 +203,67 @@ fn addressed(text: &str, workers: &[Worker<'_>]) -> Vec<String> {
         .collect()
 }
 
+#[derive(PartialEq, Eq)]
+struct RegistryVersion {
+    source: String,
+    folders: Vec<(String, String, PathBuf)>,
+}
+
+#[derive(Default)]
+pub(super) struct WorkerRegistry {
+    version: Option<RegistryVersion>,
+    workers: Vec<Worker>,
+}
+
 #[derive(Default)]
 pub(super) struct Menu {
     mention: Option<Mention>,
     dismissed: bool,
     selected: usize,
+    options: Vec<usize>,
+    pub(super) draft_addresses_worker: bool,
 }
 
 #[derive(Default)]
 pub(super) struct RolePurposes {
     names: HashMap<String, String>,
-    targets: Vec<(String, PathBuf)>,
-    observation: Option<gpui::Task<()>>,
+    targets: HashMap<String, (PathBuf, gpui::Task<()>)>,
 }
 
 impl FileManager {
     pub(super) fn addressed_workers(&self, text: &str) -> Vec<String> {
-        if !text.contains('@') {
+        if self.folder.is_none() {
             return Vec::new();
         }
-        self.folder
+        addressed(text, &self.worker_registry.workers)
+    }
+
+    pub(super) fn refresh_worker_registry(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let version = self.folder.as_ref().map(|source| RegistryVersion {
+            source: source.id.clone(),
+            folders: self
+                .folders
+                .iter()
+                .map(|folder| (folder.id.clone(), folder.name.clone(), folder.root.clone()))
+                .collect(),
+        });
+        if self.worker_registry.version == version {
+            return;
+        }
+        self.worker_registry.version = version;
+        self.worker_registry.workers = self
+            .folder
             .as_ref()
-            .map_or_else(Vec::new, |f| addressed(text, &workers(&self.folders, f)))
+            .map_or_else(Vec::new, |source| workers(&self.folders, source));
+        self.refresh_draft_addressing(cx);
+        self.update_mention_options(cx);
+        self.refresh_worker_mentions(window, cx);
+    }
+
+    pub(super) fn refresh_draft_addressing(&mut self, cx: &App) -> bool {
+        let text = self.chat.input.read(cx).value();
+        let addressed = !self.addressed_workers(&text).is_empty();
+        std::mem::replace(&mut self.chat.mentions.draft_addresses_worker, addressed) != addressed
     }
 
     pub(super) fn refresh_worker_mentions(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -227,11 +275,10 @@ impl FileManager {
                 None
             };
         if self.chat.mentions.mention != mention {
-            self.chat.mentions = Menu {
-                mention,
-                ..Menu::default()
-            };
-            self.observe_mention_roles(cx);
+            self.chat.mentions.mention = mention;
+            self.chat.mentions.dismissed = false;
+            self.chat.mentions.selected = 0;
+            self.update_mention_options(cx);
             cx.notify();
         }
     }
@@ -244,89 +291,115 @@ impl FileManager {
         }
     }
 
-    fn observe_mention_roles(&mut self, cx: &mut Context<Self>) {
-        let targets = self
+    fn update_mention_options(&mut self, cx: &mut Context<Self>) {
+        let menu = &mut self.chat.mentions;
+        menu.options = menu.mention.as_ref().map_or_else(Vec::new, |mention| {
+            matching(&self.worker_registry.workers, &mention.query)
+        });
+        let targets: HashMap<_, _> = self
             .mention_options()
-            .into_iter()
-            .map(|w| (w.folder.id.clone(), w.folder.root.clone()))
-            .collect::<Vec<_>>();
-        let state = &mut self.chat.role_purposes;
-        if state.targets == targets {
-            return;
-        }
-        state.targets = targets.clone();
-        state.observation = None;
-        if targets.is_empty() {
-            return;
-        }
-        // A role may be changed by another Worker or CLI. Read only the
-        // visible options and only while the mention menu needs the data.
-        state.observation = Some(cx.spawn(async move |view, cx| {
-            loop {
-                let roots = targets.clone();
-                let purposes = cx
+            .map(|worker| (worker.folder.id.clone(), worker.folder.root.clone()))
+            .collect();
+        let purposes = &mut self.chat.role_purposes;
+        purposes
+            .targets
+            .retain(|id, (root, _)| targets.get(id) == Some(root));
+        purposes
+            .names
+            .retain(|id, _| purposes.targets.contains_key(id));
+        let generation = self.chat.generation;
+        for (id, root) in targets {
+            if purposes.targets.contains_key(&id) {
+                continue;
+            }
+            let path = root.clone();
+            let target = id.clone();
+            let task = cx.spawn(async move |view, cx| {
+                let watch_root = root.clone();
+                // Subscribe first so an atomic replacement during the read is also observed.
+                let watch = cx
                     .background_executor()
-                    .spawn(async move {
-                        roots
-                            .into_iter()
-                            .filter_map(|(id, root)| {
-                                Some((id, amplefile_core::read_role_purpose(&root).ok()??))
-                            })
-                            .collect::<HashMap<_, _>>()
-                    })
+                    .spawn(async move { crate::folder_watch::Subscription::role(&watch_root).ok() })
                     .await;
-                if view
-                    .update(cx, |v, cx| {
-                        if v.chat.role_purposes.names != purposes {
-                            v.chat.role_purposes.names = purposes;
+                loop {
+                    let root = root.clone();
+                    let purpose = cx
+                        .background_executor()
+                        .spawn(
+                            async move { amplefile_core::read_role_purpose(&root).ok().flatten() },
+                        )
+                        .await;
+                    let update = view.update(cx, |v, cx| {
+                        if v.chat.generation != generation {
+                            return false;
+                        }
+                        let names = &mut v.chat.role_purposes.names;
+                        if names.get(&id) != purpose.as_ref() {
+                            match purpose {
+                                Some(name) => {
+                                    names.insert(id.clone(), name);
+                                }
+                                None => {
+                                    names.remove(&id);
+                                }
+                            }
                             cx.notify();
                         }
-                    })
-                    .is_err()
-                {
-                    break;
+                        true
+                    });
+                    if !matches!(update, Ok(true))
+                        || !matches!(&watch, Some(watch) if watch.changed_children().await.is_ok())
+                    {
+                        break;
+                    }
                 }
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(750))
-                    .await;
-            }
-        }));
+            });
+            purposes.targets.insert(target, (path, task));
+        }
     }
 
-    fn mention_options(&self) -> Vec<Worker<'_>> {
-        let (Some(mention), Some(folder)) = (&self.chat.mentions.mention, &self.folder) else {
-            return Vec::new();
+    fn mention_options(&self) -> impl ExactSizeIterator<Item = &Worker> {
+        let menu = &self.chat.mentions;
+        let options = if menu.dismissed {
+            &[]
+        } else {
+            menu.options.as_slice()
         };
-        if self.chat.mentions.dismissed {
-            return Vec::new();
-        }
-        matching(workers(&self.folders, folder), &mention.query)
+        options
+            .iter()
+            .map(|&index| &self.worker_registry.workers[index])
     }
 
     pub(super) fn choose_worker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let options = self.mention_options();
-        if options.is_empty() {
+        let mut options = self.mention_options();
+        let Some(worker) = options.nth(
+            self.chat
+                .mentions
+                .selected
+                .min(options.len().saturating_sub(1)),
+        ) else {
             return;
-        }
-        let worker = &options[self.chat.mentions.selected.min(options.len() - 1)];
+        };
         let input = self.chat.input.read(cx);
         let value = input.value();
         let Some(mention) = Mention::at(&value, input.cursor()) else {
             return;
         };
         let (range, replacement) = mention.replacement(&value, &worker.name);
+        drop(options);
         self.chat.input.update(cx, |input, cx| {
             input.focus(window, cx);
             input.replace_text_in_range(Some(range), &replacement, window, cx);
         });
         self.chat.mentions = Menu::default();
+        self.refresh_draft_addressing(cx);
         self.chat.role_purposes = RolePurposes::default();
         cx.notify();
     }
 
     pub(super) fn worker_mentions(&self, cx: &Context<Self>) -> Option<Div> {
         let options = self.mention_options();
-        if options.is_empty() {
+        if options.len() == 0 {
             return None;
         }
         let selected = self.chat.mentions.selected.min(options.len() - 1);
@@ -339,7 +412,7 @@ impl FileManager {
                 .bg(rgb(0x2e2e33))
                 .border_1()
                 .border_color(rgb(0x46464c))
-                .children(options.into_iter().enumerate().map(|(index, worker)| {
+                .children(options.enumerate().map(|(index, worker)| {
                     let purpose = self
                         .chat
                         .role_purposes
@@ -369,7 +442,7 @@ impl FileManager {
                                 .flex()
                                 .flex_col()
                                 .min_w_0()
-                                .child(div().truncate().child(worker.name))
+                                .child(div().truncate().child(worker.name.clone()))
                                 .when_some(purpose, |text, purpose| {
                                     text.child(crate::views::caption(purpose).truncate())
                                 }),

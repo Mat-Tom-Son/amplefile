@@ -127,11 +127,10 @@ impl FileManager {
         !self.agent && self.running_turn().is_some_and(|turn| !turn.compaction)
     }
 
-    pub(super) fn can_steer(&self, text: &str) -> bool {
+    fn steering_available(&self) -> bool {
         self.running_turn()
             .is_some_and(|turn| turn.can_steer && !turn.compaction)
-            && self.effective_references().is_empty()
-            && self.addressed_workers(text).is_empty()
+            && !self.has_references()
     }
 
     pub(super) fn send_during_turn(
@@ -140,7 +139,7 @@ impl FileManager {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.can_steer(&text) {
+        if self.steering_available() && self.addressed_workers(&text).is_empty() {
             self.steer_message(text, window, cx);
         } else if self.can_queue() {
             self.queue_message(text, window, cx);
@@ -420,8 +419,7 @@ impl FileManager {
         if self.request_stop_task().is_none() || !self.chat.has_message {
             return None;
         }
-        let text = self.chat.input.read(cx).value();
-        let can_steer = self.can_steer(&text);
+        let can_steer = self.steering_available() && !self.chat.mentions.draft_addresses_worker;
         let can_queue = self.can_queue();
         let busy = self.chat.delivery.pending();
         if !can_steer && !can_queue {
@@ -452,7 +450,7 @@ impl FileManager {
                             .disabled(busy)
                             .on_click(cx.listener(|v, _, w, cx| {
                                 let text = v.chat.input.read(cx).value().trim().to_owned();
-                                if v.can_steer(&text) {
+                                if v.steering_available() && v.addressed_workers(&text).is_empty() {
                                     v.steer_message(text, w, cx);
                                 }
                             })),
@@ -479,7 +477,7 @@ impl FileManager {
 }
 
 impl Delivery {
-    pub(super) fn queued_message(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn queued_message(&self, cx: &Context<FileManager>) -> Option<Div> {
         let queue = &self.queue;
         let message = queue.draft.as_ref()?;
         let label = if queue.held {

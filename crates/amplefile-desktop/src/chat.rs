@@ -77,8 +77,12 @@ impl ChatPanel {
             }
             if matches!(ev, InputEvent::Change) {
                 this.schedule_draft_write(cx);
+                let addressing_changed = this.refresh_draft_addressing(cx);
                 let has_message = !this.chat.input.read(cx).value().trim().is_empty();
-                if this.chat.has_message != has_message || this.accessibility.is_listening() {
+                if this.chat.has_message != has_message
+                    || addressing_changed
+                    || this.accessibility.is_listening()
+                {
                     this.chat.has_message = has_message;
                     cx.notify();
                 }

@@ -187,6 +187,10 @@ impl FileManager {
                     .is_none_or(|folder| !self.selected.contains(&folder.root.join(path)))
         })
     }
+    pub(super) fn has_references(&self) -> bool {
+        !self.inspector_references().is_empty() || !self.chat.refs.items.is_empty()
+    }
+
     pub(super) fn effective_references(&self) -> Vec<String> {
         self.inspector_references()
             .iter()

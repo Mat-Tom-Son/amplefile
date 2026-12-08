@@ -126,6 +126,7 @@ struct FileManager {
     folder: Option<ConnectedFolder>,
     extras: folder_panel::FolderPanel,
     folders: Vec<ConnectedFolder>,
+    worker_registry: chat_mentions::WorkerRegistry,
     entries: Vec<FileEntry>,
     drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
@@ -201,6 +202,7 @@ impl FileManager {
             path,
             folder: None,
             folders: Vec::new(),
+            worker_registry: Default::default(),
             entries: Vec::new(),
             drive_space: None,
             selected: BTreeSet::new(),
@@ -337,6 +339,7 @@ impl FileManager {
                         }
                         this.read_smart_search(cx);
                         this.folders = snapshot.folders;
+                        this.refresh_worker_registry(window, cx);
                         this.read_sidebar_chats(false, cx);
                         this.read_templates(false, cx);
                         this.refresh_worker_receipt(false,cx);
