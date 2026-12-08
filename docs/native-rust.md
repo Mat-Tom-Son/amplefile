@@ -45,28 +45,29 @@ Click a segment in the path bar to copy its absolute path. Double-click a folder
 
 ### Linux accessibility and the file chooser
 
-Native controls can publish their role, name, state, focus, and activation
-alongside their GPUI element. The description uses the painted control's
-bounds and the command it already invokes. The toolbar, sidebar, folder tabs,
-Search, path bar, Go to Folder, visible file rows, pane splitters, Info and
-History tabs, folder size, and Worker receipts describe their own controls.
-The Worker and AmpleFile Agent share descriptions for the composer, rendered
-messages, Work progress, questions, and work steps. The window-level
-projection still supplies the guided tour, Version History, Info details and
-setup, History entries and restore controls, Chat navigation and pictures,
-reference removal, model and Context controls, Agent Chat history, and
-file-window notices. Settings publishes its page and Customize publishes the
-controls in its file-window dialog.
-The Role editor and Recently Deleted attach their descriptions and actions to
-the visible controls. Only the front modal exposes controls and focus.
-The file window and chooser
-reuse their trees across unchanged paints and send AccessKit the nodes whose
-semantics changed. AT-SPI scrolling moves the file viewport while keeping
-the current selection.
+Native controls publish role, name, state, focus and activation with their
+GPUI elements. The file window collects those descriptions from the painted
+controls. The guided tour, Version History, Info and History content, Worker
+and AmpleFile Agent Chats, model and Context controls, and operation notices
+use that collection. Customize uses the file window's dialog collection.
+Settings keeps its page publisher for controls that still use its
+projection. Its painted model selectors, Limits, File Manager rows,
+Automation actions and notices join the same Settings page tree.
 
-A drive row is temporarily inactive during a mount or eject so both pointer
-and accessibility actions wait for a usable mount point. The device command
-already serializes mount and eject by drive ID.
+The front modal exposes its own controls and focus. File-window menus and
+the chooser publish command rows, disabled and checked states, and the
+focused item. The arrow keys, Home and End move between enabled commands.
+Escape returns focus to the trigger. AccessKit carries popup and expansion
+properties that its pinned Linux adapter does not currently send to AT-SPI.
+
+The file window and chooser reuse their trees across unchanged paints and
+send AccessKit the nodes whose semantics changed. AT-SPI scrolling moves
+the file viewport while keeping the current selection. Icon view groups
+its visible file cells by row.
+
+Drives exposes separate open and Eject buttons for a mounted volume, or a
+Mount button for a mountable volume. The row waits for the device command
+to settle before it offers another action.
 
 **Choose Files in Other Apps** uses the preview's portal backend and its own
 Connected Folder registry. The chooser lists Places and Connected Folders

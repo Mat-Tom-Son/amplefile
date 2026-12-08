@@ -428,7 +428,22 @@ def drives(exe, folder, scratch):
             subprocess.run([*command, "--quit"], timeout=8, check=False)
 
 
+def cli(exe, *args, cwd=None):
+    result = subprocess.run(
+        [str(Path(exe).with_name("amplefile")), *args, "--json"],
+        cwd=cwd, check=True, capture_output=True, timeout=15,
+    )
+    return json.loads(result.stdout)
+
+
 def file_window(exe, folder, scratch):
+    agent_logs = scratch / "state" / "management" / ".amplefile" / "conversations"
+    agent_logs.mkdir(parents=True)
+    (agent_logs / "conversation-agent-fixture.jsonl").write_text("\n".join(map(json.dumps, [
+        {"id": "agent-user", "role": "user", "content": "Review the agenda", "createdAt": "2026-01-01T00:00:00Z"},
+        {"id": "agent-title", "role": "system", "kind": "conversation_title",
+         "content": "Project Agenda", "createdAt": "2026-01-01T00:00:00Z"},
+    ])) + "\n")
     scroll_fixture = folder / "Scrolling fixture"
     scroll_fixture.mkdir()
     (scroll_fixture / "Measurement fixture.bin").write_bytes(bytes(3072))
@@ -601,6 +616,8 @@ def file_window(exe, folder, scratch):
             activate(named("Rename", "button", rename))
             activate(named(f"Updated Plan — {folder.name}", "button"))
             named("Plan the project", "paragraph")
+            send = named("Send Message", "button")
+            assert not send.getState().contains(at.STATE_SENSITIVE)
             composer = named("Message Worker", "entry")
             assert composer.queryEditableText().setTextContents("A disposable Worker draft")
             eventually("Worker composer accepted editable text",
@@ -613,6 +630,7 @@ def file_window(exe, folder, scratch):
             activate(inactive)
             eventually("Chat tab selected", lambda: selected(inactive))
             assert inactive.queryComponent().grabFocus()
+            eventually("tab trigger is focused before opening its menu", lambda: focused(inactive))
             pointer(inactive, "b3c")
             context = named("Context Menu", "menu")
             snooze = named("Snooze", "menu item", context)
@@ -629,8 +647,30 @@ def file_window(exe, folder, scratch):
             key("Escape")
             eventually("Escape closes only the submenu", lambda: focused(snooze))
             key("Escape")
-            eventually("tab context menu returned focus", lambda: focused(inactive))
-            print("Chat rename, transcript, and Worker composer passed")
+            def restored_tab_focus():
+                if focused(inactive):
+                    return True
+                focus = [(n.getRoleName(), n.name) for n in tree() if focused(n)]
+                raise RuntimeError(f"Current focus: {focus}")
+            eventually("tab context menu returned focus", restored_tab_focus)
+            chats = named("Chats", "panel", named("Sidebar", "landmark"))
+            activate(named("New Chat", "button", chats))
+            eventually("new Worker Chat starts with an empty composer", lambda: value(named("Work in Conflict destination", "entry")) == "")
+
+            subprocess.run([exe, "--agent"], check=True, timeout=8)
+            focus_window("AmpleFile Agent")
+            agent = named("AmpleFile Agent", "frame")
+            activate(named("Chats", "button", agent))
+            search = named("Search Chats", "entry", agent)
+            assert search.queryEditableText().setTextContents("Project Agenda")
+            activate(named("Project Agenda", "button", agent))
+            named("Review the agenda", "paragraph", agent)
+            activate(named("New Chat", "button", agent))
+            entry = named("Message the AmpleFile Agent", "entry", agent)
+            eventually("Agent New Chat replaced the saved conversation", lambda:
+                       value(entry) == "" and not any(n.name == "Review the agenda" for n in tree(agent)))
+            assert not named("Send Message", "button", agent).getState().contains(at.STATE_SENSITIVE)
+            print("Chat rename, transcript, and both New Chat commands passed")
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
@@ -646,11 +686,13 @@ def domain_controls(exe, folder, scratch):
             focus_window("AmpleFile", (1280, 800))
             named("Settings", "button", named("Sidebar", "landmark"))
             activate(named("Customize", "button"))
-            focus_window("Customize Connected Folder")
-            purpose = named("Role Purpose", "entry")
+            customize = named("Customize Connected Folder", "dialog")
+            role_editor = named("Role", "panel", customize)
+            activate(named("Add Role", "button", role_editor))
+            purpose = named("Purpose", "entry", role_editor)
             assert purpose.queryEditableText().setTextContents("Review new notes")
             eventually("Role carries the edited value", lambda: value(purpose) == "Review new notes")
-            activate(named("Save Role", "button"))
+            activate(named("Save", "button", role_editor))
             role = folder / ".amplefile" / "role.json"
             eventually("Role saved via AT-SPI", lambda: role.exists()
                        and json.loads(role.read_text()).get("purpose") == "Review new notes")
@@ -692,10 +734,15 @@ def dialogs(exe, folder, scratch):
             eventually("path field is focused", lambda: focused(path_field))
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict"))
             completions = named("Completions", "list box", path_dialog)
-            named("Conflict source", "list item", completions)
+            source = named("Conflict source", "list item", completions)
             assert all(node.name != "Settings" for node in tree())
-            key("Escape")
-            named("Settings", "button", named("Sidebar", "landmark"))
+            key("Down")
+            eventually("a path suggestion is active", lambda: any(selected(n) for n in walk(completions)))
+            activate(source)
+            named("Conflict source — AmpleFile", "frame")
+            sidebar = named("Sidebar", "landmark")
+            activate(named(folder.name, "button", sidebar))
+            named(f"{folder.name} — AmpleFile", "frame")
             tabs = named("Panel", "page tab list")
             info = named("Info", "page tab", tabs)
             history = named("History", "page tab", tabs)
@@ -717,6 +764,15 @@ def dialogs(exe, folder, scratch):
             assert listing.getState().contains(at.STATE_PRESSED)
             activate(icons)
             eventually("Icons pressed", lambda: icons.getState().contains(at.STATE_PRESSED))
+            grid = named(f"{folder.name} contents", "table")
+            first = named("Row 1", "table row", grid)
+            cells = [node for node in walk(first) if node.getRoleName() == "table cell"]
+            assert [node.name for node in cells] == [
+                "Conflict destination", "Conflict source", "Parity note.txt",
+            ]
+            assert cells[2].getIndexInParent() == 2
+            activate(cells[2])
+            eventually("the icon cell is selectable", lambda: selected(cells[2]))
             activate(listing)
             eventually("List pressed", lambda: listing.getState().contains(at.STATE_PRESSED))
             header = named("Size", "column header")
@@ -727,9 +783,36 @@ def dialogs(exe, folder, scratch):
             assert "Plain text, Jan 1, 2024 at 12:00 AM" in note.description, note.description
             activate(note)
             eventually("Preview target selected", lambda: selected(note))
-            activate(named("Version History", "button"))
+            note_path = folder / "Parity note.txt"
+            saved = note_path.read_bytes()
+            cli(exe, "history", "save", "--connected-folder", "space-0000000000000001",
+                "--label", "Accessibility fixture", cwd=folder)
+            live = b"Current file replacement.\n"
+            note_path.write_bytes(live)
+            assert note.queryComponent().grabFocus()
+            key("F10", "Shift_L")
+            activate(named("Version History", "menu item", named("Context Menu", "menu")))
             versions = named("Version History", "dialog")
             assert all(node.name != "Settings" for node in tree())
+            compare = eventually("Compare saved version", lambda: next(
+                (n for n in tree(versions) if n.name.startswith("Compare version from ")), None))
+            activate(compare)
+            named("File Changed", "label", versions)
+            activate(named("Technical Details", "button", versions))
+            named(note_path.name, "label", versions)
+            activate(named("Back to Versions", "button", versions))
+            restore = eventually("Restore saved version", lambda: next(
+                (n for n in tree(versions) if n.name.startswith("Restore version from ")), None))
+            activate(restore)
+            confirm = eventually("restore confirmation", lambda: next(
+                (n for n in tree() if n.getRoleName() == "dialog" and n.name.startswith("Restore ")), None))
+            activate(named("Restore", "button", confirm))
+            eventually("Version History restored saved bytes", lambda: note_path.read_bytes() == saved)
+            versions = named("Version History", "dialog")
+            undo = named("Undo", "button", versions)
+            eventually("Undo is enabled after restoring", lambda: undo.getState().contains(at.STATE_SENSITIVE))
+            activate(undo)
+            eventually("Version History undo restored live bytes", lambda: note_path.read_bytes() == live)
             activate(named("Close Version History", "button", versions))
             named("Settings", "button", named("Sidebar", "landmark"))
             activate(named("Parity note.txt", "list item"))

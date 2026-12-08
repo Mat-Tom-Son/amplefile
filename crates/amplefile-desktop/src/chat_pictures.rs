@@ -1,11 +1,11 @@
 //! Generated picture references can travel with a Chat; their bytes are local.
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
+use crate::controls::Button;
 use crate::views::caption;
 use amplefile_engine::{ChatToolImage, generated_image_path, read_generated_image};
 use amplefile_host::HostClient;
 use gpui::{AnyElement, Image, ObjectFit, SharedString, div};
-use crate::controls::Button;
 use gpui_component::{Disableable, Sizable};
 use std::{
     collections::{HashSet, VecDeque},
@@ -30,9 +30,6 @@ pub struct Pictures {
 impl Pictures {
     pub fn ready(&self, id: &str) -> bool {
         self.ready.iter().any(|v| v.id == id && v.preview.is_some())
-    }
-    pub fn placed(&self, id: &str) -> bool {
-        self.ready.iter().any(|v| v.id == id && v.placed)
     }
 }
 
@@ -251,24 +248,30 @@ impl FileManager {
                 ..
             }) => {
                 let open = key.clone();
+                let id = SharedString::from(format!("chat-picture-{row}-{key}"));
                 card = card.child(
-                    div()
-                        .id(SharedString::from(format!("chat-picture-{row}-{key}")))
-                        .w_full()
-                        .h(px(154.))
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(gpui::transparent_black())
-                        .cursor_default()
-                        .hover(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
-                        .child(
-                            gpui::img(image.clone())
-                                .size_full()
-                                .object_fit(ObjectFit::Contain),
-                        )
-                        .on_click(
-                            cx.listener(move |v, _, _, cx| v.open_chat_picture(open.clone(), cx)),
-                        ),
+                    crate::semantics::Description::new(
+                        id.clone(),
+                        accesskit::Role::Button,
+                        format!("Open {label}"),
+                    )
+                    .press(
+                        div()
+                            .id(id)
+                            .w_full()
+                            .h(px(154.))
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(gpui::transparent_black())
+                            .cursor_default()
+                            .hover(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
+                            .child(
+                                gpui::img(image.clone())
+                                    .size_full()
+                                    .object_fit(ObjectFit::Contain),
+                            ),
+                        cx.listener(move |v, _, _, cx| v.open_chat_picture(open.clone(), cx)),
+                    ),
                 );
                 let copy = key.clone();
                 let copied = state.copied.as_ref().is_some_and(|(id, _)| id == &key);

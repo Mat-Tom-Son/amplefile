@@ -1,6 +1,8 @@
 use super::*;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
+use crate::semantics::{self, Description};
+use accesskit::Role;
 use amplefile_engine::HarnessReadiness;
 use gpui::KeyDownEvent;
 use gpui_component::input::Input;
@@ -176,9 +178,22 @@ impl FileManager {
             .min_h_0()
             .gap(px(4.))
             .track_focus(&picker.focus)
-            .child(heading("Model for Next Message"));
+            .child(
+                Description::new(
+                    "composer-model-heading",
+                    Role::Heading,
+                    "Model for Next Message",
+                )
+                .wrap(heading("Model for Next Message")),
+            );
         if picker.filterable() {
-            panel = panel.child(Input::new(&picker.filter).small());
+            panel = panel.child(semantics::input(
+                "composer-model-search",
+                "Search Chat Models",
+                &picker.filter,
+                cx,
+                Input::new(&picker.filter).small(),
+            ));
         }
         let mut actions = Vec::new();
         let mut scroll_rows = Vec::new();
@@ -189,49 +204,83 @@ impl FileManager {
             .max_h(px(260.))
             .overflow_y_scroll()
             .track_scroll(&picker.scroll);
-        for (label, items) in picker.groups(&query, !self.agent) {
-            if !label.is_empty() {
-                list = list.child(heading(label));
-                line += 1;
+        for (group_index, (label, items)) in
+            picker.groups(&query, !self.agent).into_iter().enumerate()
+        {
+            if items.is_empty() {
+                continue;
             }
+            let group =
+                crate::accessibility::id(("composer-model-group", cx.entity_id(), group_index));
+            let label_element = if label.is_empty() {
+                div().h_0()
+            } else {
+                heading(label.clone())
+            };
+            list = list.child(
+                Description::new(("composer-model-group", group_index), Role::Group, label)
+                    .identified_by(group)
+                    .wrap(label_element),
+            );
+            line += 1;
             for item in items {
                 let index = actions.len();
                 let action = item.action;
                 actions.push(action.clone());
                 scroll_rows.push(line);
                 line += 1;
-                list = list.child(
-                    div()
-                        .id(("composer-model", index))
-                        .w_full()
-                        .min_w_0()
-                        .h(px(27.))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .px(px(7.))
-                        .rounded(px(5.))
-                        .map(|d| {
-                            if picker.cursor == Some(index) {
-                                d.filled_feedback(crate::appearance::rgb(Color::ButtonHover))
-                            } else if item.selected {
-                                d.filled_feedback(crate::appearance::rgb(Color::SelectedSurface))
-                            } else {
-                                d.control_feedback()
+                let role = if matches!(action, Pick::Model(_)) {
+                    Role::ListBoxOption
+                } else {
+                    Role::Button
+                };
+                let desc =
+                    Description::new(("composer-model-option", index), role, item.title.clone())
+                        .with_parent(group)
+                        .properties(|node| {
+                            if role == Role::ListBoxOption {
+                                node.set_selected(item.selected);
                             }
-                        })
-                        .child(div().flex_1().min_w_0().truncate().child(item.title))
-                        .when_some(item.status, |d, status| {
-                            d.child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(crate::appearance::rgb(Color::TextMuted))
-                                    .child(status),
-                            )
-                        })
-                        .on_click(cx.listener(move |this, _, w, cx| {
+                            if let Some(status) = item.status {
+                                node.set_description(status);
+                            }
+                        });
+                list = list.child(
+                    desc.press(
+                        div()
+                            .id(("composer-model", index))
+                            .w_full()
+                            .min_w_0()
+                            .h(px(27.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .px(px(7.))
+                            .rounded(px(5.))
+                            .map(|d| {
+                                if picker.cursor == Some(index) {
+                                    d.filled_feedback(crate::appearance::rgb(Color::ButtonHover))
+                                } else if item.selected {
+                                    d.filled_feedback(crate::appearance::rgb(
+                                        Color::SelectedSurface,
+                                    ))
+                                } else {
+                                    d.control_feedback()
+                                }
+                            })
+                            .child(div().flex_1().min_w_0().truncate().child(item.title))
+                            .when_some(item.status, |d, status| {
+                                d.child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(crate::appearance::rgb(Color::TextMuted))
+                                        .child(status),
+                                )
+                            }),
+                        cx.listener(move |this, _, w, cx| {
                             this.pick_composer_option(action.clone(), w, cx)
-                        })),
+                        }),
+                    ),
                 );
             }
         }
@@ -244,7 +293,9 @@ impl FileManager {
                 "No Matching Models"
             }));
         }
-        panel = panel.child(list);
+        panel = panel.child(
+            Description::new("composer-model-list", Role::ListBox, "Chat Models").wrap(list),
+        );
         if let Some(choice) = &picker.selected
             && let Some(reasoning) =
                 model_info(&picker.catalog, choice).and_then(|m| m.reasoning.as_ref())
@@ -256,9 +307,12 @@ impl FileManager {
                 let mut next = choice.clone();
                 next.thinking = Some(level.clone());
                 let action = Pick::Model(Some(next));
+                let checked = current == Some(level);
                 actions.push(action.clone());
                 levels = levels.child(
                     Button::new(("composer-reasoning", index))
+                        .accessible_as(Role::RadioButton, level_name(level))
+                        .accessible_properties(move |node| node.set_toggled(checked.into()))
                         .ghost()
                         .compact()
                         .small()
@@ -290,6 +344,7 @@ impl FileManager {
         panel
             .child(
                 Button::new("model-settings")
+                    .accessible_as(Role::Button, "Model Settings")
                     .ghost()
                     .compact()
                     .small()
@@ -549,7 +604,19 @@ impl FileManager {
         } else {
             label.clone()
         };
+        let expanded = self.chat.models.context_open;
+        let description = tooltip.clone();
         let button = Button::new("conversation-context")
+            .accessible_as(Role::Button, "Context")
+            .accessible_properties(move |node| {
+                node.set_description(description);
+                node.set_expanded(expanded);
+            })
+            .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
+                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                    v.set_context_open(!v.chat.models.context_open, w, cx);
+                }
+            }))
             .tooltip(tooltip)
             .ghost()
             .compact()
@@ -566,18 +633,27 @@ impl FileManager {
                     }),
             )
             .child(context_ring(percent));
+        let title = if compacting {
+            "Compacting…".into()
+        } else {
+            label
+        };
         let details = div()
             .w(px(216.))
             .flex()
             .flex_col()
             .gap(px(6.))
-            .child(heading(if compacting {
-                "Compacting…".into()
-            } else {
-                label
-            }))
+            .child(semantics::text(
+                "context-detail",
+                title.clone(),
+                heading(title),
+            ))
             .when_some(processed, |details, line| {
-                details.child(crate::views::caption(line))
+                details.child(semantics::text(
+                    "context-processed",
+                    line.clone(),
+                    crate::views::caption(line),
+                ))
             })
             .when_some(percent, |d, p| {
                 d.child(
@@ -596,6 +672,7 @@ impl FileManager {
             })
             .child(
                 Button::new("compact-chat")
+                    .accessible_as(Role::Button, "Compact Chat")
                     .compact()
                     .small()
                     .disabled(!self.can_compact_chat())
@@ -611,14 +688,19 @@ impl FileManager {
             .anchor(gpui::Corner::BottomRight)
             .open(self.chat.models.context_open)
             .trigger(button)
-            .on_open_change(cx.listener(|v, open, _, cx| {
-                v.chat.models.context_open = *open;
-                if *open {
-                    v.chat.models.open = false;
-                }
-                cx.notify();
-            }))
-            .child(details)
+            .on_open_change(cx.listener(|v, open, w, cx| v.set_context_open(*open, w, cx)))
+            .child(
+                Description::new("context-details", Role::Group, "Context Details").wrap(details),
+            )
+    }
+
+    fn set_context_open(&mut self, open: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.chat.models.context_open = open;
+        if open {
+            self.chat.models.open = false;
+        }
+        w.refresh();
+        cx.notify();
     }
 }
 

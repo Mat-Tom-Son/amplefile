@@ -2,8 +2,10 @@ use super::{history::Edit, history_model::HistoryRow, *};
 use crate::{
     appearance::{rgb, theme::Color},
     controls::Button,
+    semantics::{self, Description},
     views::{ACTIVE, BLUE, CONTROL, caption, column, icon, row},
 };
+use accesskit::Role;
 use gpui::{Animation, AnimationExt, AnyElement, Div, FontWeight, SharedString, Stateful, div};
 use gpui_component::{Disableable, input::Input};
 
@@ -28,6 +30,11 @@ impl FileManager {
                         .min_w_0()
                         .when(selected, |b| b.bg(rgb(ACTIVE)))
                         .tooltip(label.clone())
+                        .accessible_as(Role::Button, status.map_or_else(|| label.clone(), |status| format!("{label} · {status}")))
+                        .accessible_properties({
+                            let detail = detail.clone();
+                            move |node| { node.set_selected(selected); node.set_description(detail); }
+                        })
                         .child(
                             row()
                                 .w_full()
@@ -51,6 +58,11 @@ impl FileManager {
                         .compact()
                         .label("⋯")
                         .tooltip(format!("Actions for {label}"))
+                        .accessible_as(Role::Button, format!("Actions for {label}"))
+                        .accessible_properties({
+                            let open = matches!(self.agent_history.as_ref().and_then(|h| h.editing.as_ref()), Some(Edit::Menu(open)) if open == &id);
+                            move |node| node.set_expanded(open)
+                        })
                         .disabled(
                             status == Some("Working")
                                 || self.agent_history.as_ref().is_some_and(|h| h.busy),
@@ -74,6 +86,7 @@ impl FileManager {
                                 Button::new("agent-rename")
                                     .compact()
                                     .label("Rename")
+                                    .accessible()
                                     .on_click(cx.listener(move |this, _, w, cx| {
                                         this.begin_agent_rename(rename.clone(), w, cx)
                                     })),
@@ -82,6 +95,7 @@ impl FileManager {
                                 Button::new("agent-delete")
                                     .compact()
                                     .label("Delete Chat")
+                                    .accessible()
                                     .disabled(
                                         history.busy
                                             || matches!(
@@ -101,11 +115,18 @@ impl FileManager {
                         row()
                             .gap(px(5.))
                             .px(px(6.))
-                            .child(div().flex_1().child(Input::new(&history.rename)))
+                            .child(div().flex_1().child(semantics::input(
+                                "agent-chat-title-entry",
+                                "Chat Title",
+                                &history.rename,
+                                cx,
+                                Input::new(&history.rename),
+                            )))
                             .child(
                                 Button::new("agent-save-title")
                                     .compact()
                                     .label("Save")
+                                    .accessible()
                                     .disabled(
                                         history.busy
                                             || history.rename.read(cx).value().trim().is_empty(),
@@ -118,6 +139,7 @@ impl FileManager {
                                 Button::new("agent-cancel-title")
                                     .compact()
                                     .label("Cancel")
+                                    .accessible()
                                     .disabled(history.busy)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some(history) = &mut this.agent_history {
@@ -155,6 +177,15 @@ impl FileManager {
                                 .ghost()
                                 .compact()
                                 .label(format!("{} · {}", child.title, self.child_meta(child)))
+                                .accessible()
+                                .accessible_properties({
+                                    let current = self
+                                        .chat
+                                        .child
+                                        .as_ref()
+                                        .is_some_and(|open| open.chat == child.chat);
+                                    move |node| node.set_selected(current)
+                                })
                                 .on_click(cx.listener(move |this, _, w, cx| {
                                     this.select_agent_chat(child_id.clone(), w, cx)
                                 })),
@@ -177,16 +208,29 @@ impl FileManager {
             .overflow_y_scroll()
             .p(px(12.))
             .gap(px(8.))
-            .child(Input::new(&history.query).prefix(icon("search", 14., BLUE)));
+            .child(semantics::input(
+                "search-agent-chats",
+                "Search Chats",
+                &history.query,
+                cx,
+                Input::new(&history.query).prefix(icon("search", 14., BLUE)),
+            ));
         if let Some(error) = &history.error {
             body = body.child(
-                row().gap(px(7.)).child(caption(error.clone())).child(
-                    Button::new("retry-agent-chats")
-                        .ghost()
-                        .compact()
-                        .label("Try Again")
-                        .on_click(cx.listener(|this, _, _, cx| this.read_agent_chat_list(cx))),
-                ),
+                row()
+                    .gap(px(7.))
+                    .child(
+                        Description::new("agent-history-error", Role::Alert, error.clone())
+                            .wrap(caption(error.clone())),
+                    )
+                    .child(
+                        Button::new("retry-agent-chats")
+                            .ghost()
+                            .compact()
+                            .label("Try Again")
+                            .accessible()
+                            .on_click(cx.listener(|this, _, _, cx| this.read_agent_chat_list(cx))),
+                    ),
             );
         } else if groups.is_empty() && !show_draft {
             body = body.child(caption(if history.last_query.trim().is_empty() {
@@ -200,6 +244,7 @@ impl FileManager {
                 Button::new("agent-resume-draft")
                     .ghost()
                     .label("New Chat · Draft")
+                    .accessible()
                     .on_click(cx.listener(|this, _, w, cx| this.new_agent_chat(w, cx))),
             );
         }
@@ -232,6 +277,7 @@ impl FileManager {
         let id = background.id.clone();
         Some(
             Button::new("agent-background-work")
+                .accessible_as(Role::Button, background.label.clone())
                 .ghost()
                 .disabled(self.agent_send_pending())
                 .child(

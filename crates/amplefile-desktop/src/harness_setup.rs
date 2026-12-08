@@ -1,7 +1,7 @@
 //! Settings and the tour share the harness actions. Each code field is bound to a
 //! particular vendor operation. The Engine owns the operation across windows.
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
 use amplefile_engine::{
     Harness, HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState,
 };
@@ -165,7 +165,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                             rows.into_iter().map(|a| (a.harness, a)).collect()
                     }
                     Err(e) if this.on_provider_surface() => {
-                        this.provider_error(Some(e.to_string()))
+                        this.provider_error(Some(format!("Couldn’t read update status. {e}")))
                     }
                     _ => (),
                 }
@@ -240,7 +240,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                             active
                         }
                         Err(e) => {
-                            this.provider_error(Some(e.to_string()));
+                            this.provider_error(Some(format!("Couldn’t read update status. {e}")));
                             cx.notify();
                             false
                         }
@@ -359,7 +359,9 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                             this.refresh_providers(cx);
                         }
                     }
-                    Err(e) => this.provider_error(Some(e.to_string())),
+                    Err(e) => {
+                        this.provider_error(Some(format!("Couldn’t read update status. {e}")))
+                    }
                 }
                 cx.notify()
             });
@@ -397,6 +399,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
             actions = actions.child(
                 self.provider_action(("cancel-setup", h as usize), "Cancel")
                     .disabled(disabled)
+                    .accessible_as(accesskit::Role::Button, format!("Cancel {}", h.label()))
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.request_setup(h, SetupRequest::Cancel { id }, cx)
                     })),
@@ -411,6 +414,10 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                         if retry { "Try Again" } else { label },
                     )
                     .disabled(disabled)
+                    .accessible_as(
+                        accesskit::Role::Button,
+                        format!("{} {}", if retry { "Try Again" } else { label }, h.label()),
+                    )
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.request_setup(
                             h,
@@ -435,6 +442,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                     )
                     .tooltip(format!("Version {version} is available."))
                     .disabled(disabled)
+                    .accessible_as(accesskit::Role::Button, format!("Update {}", h.label()))
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.request_setup(
                             h,
@@ -481,6 +489,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                                 "Copy"
                             })
                             .tooltip(format!("Copy {} Command", h.label()))
+                            .accessible()
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.terminal_command(h, action, true, cx)
                             })),
@@ -494,6 +503,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                             } else {
                                 "Show Command"
                             })
+                            .accessible()
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.terminal_command(h, action, false, cx)
                             })),
@@ -523,10 +533,28 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                     .child(note("Code or full URL from the Antigravity sign-in page"))
                     .child(
                         row()
-                            .child(div().flex_1().min_w_0().child(Input::new(code)))
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    crate::semantics::input(
+                                        ("provider-sign-in-code", h as usize),
+                                        format!("Sign-in code for {}", h.label()),
+                                        code,
+                                        cx,
+                                        Input::new(code),
+                                    )
+                                    .properties(|node| {
+                                        node.set_role(accesskit::Role::PasswordInput);
+                                        node.clear_value();
+                                    }),
+                                ),
+                            )
                             .child(
                                 self.provider_action(("submit-code", h as usize), "Submit Code")
                                     .disabled(disabled || code.read(cx).value().trim().is_empty())
+                                    .accessible_as(
+                                        accesskit::Role::Button,
+                                        format!("Submit Code for {}", h.label()),
+                                    )
                                     .on_click(cx.listener(move |s, _, w, cx| {
                                         s.submit_provider_code(h, id, w, cx)
                                     })),
@@ -711,7 +739,11 @@ fn provider_row_layout(
                         div()
                             .flex_shrink_0()
                             .text_size(px(12.))
-                            .text_color(rgb(if ready { Color::SuccessText } else { Color::TextMuted }))
+                            .text_color(rgb(if ready {
+                                Color::SuccessText
+                            } else {
+                                Color::TextMuted
+                            }))
                             .child(status),
                     )
                     .child(actions.min_w(px(76.)).justify_end()),
@@ -747,9 +779,7 @@ fn provider_row_layout(
                     note(status)
                         .flex_shrink_0()
                         .text_size(px(crate::appearance::text_size() - 1.))
-                        .when(ready, |v| {
-                            v.text_color(rgb(Color::SuccessText))
-                        }),
+                        .when(ready, |v| v.text_color(rgb(Color::SuccessText))),
                 )
                 .child(actions.min_w(px(96.)).justify_end()),
         )

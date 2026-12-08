@@ -12,6 +12,8 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::{Button, ControlFeedback, icon_button, text_button};
+use crate::semantics::{self, Description};
+use accesskit::Role;
 use amplefile_core::EntryKind;
 use gpui::{
     ClickEvent, Div, ElementId, FontWeight, SharedString, Stateful, div, svg, uniform_list,
@@ -260,6 +262,7 @@ impl FileManager {
             .as_ref()
             .filter(|_| connected)
             .and_then(|f| self.extras.styles.get(&f.id));
+        let name = self.place_name();
         let mut content = column()
             .w_full()
             .items_center()
@@ -267,13 +270,15 @@ impl FileManager {
             .pt(px(32.))
             .child(styled_glyph(true, connected, style, 108.))
             .child(
-                row()
-                    .w_full()
-                    .justify_center()
-                    .mt(px(22.))
-                    .text_size(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.place_name()),
+                Description::new("folder-info-heading", Role::Heading, name.clone()).wrap(
+                    row()
+                        .w_full()
+                        .justify_center()
+                        .mt(px(22.))
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(name),
+                ),
             )
             .child(
                 row()
@@ -318,15 +323,20 @@ impl FileManager {
             content = content.children(self.automation_read_notice(cx));
             let templates = self.suggested_automations();
             if !templates.is_empty() {
+                let expanded = !self.extras.templates_collapsed;
                 let automations = column().w_full().mt(px(10.)).child(
-                    row()
-                        .id("automation-disclosure")
-                        .justify_between()
-                        .control_feedback()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Automations")
-                        .child(crate::motion::disclosure_chevron(disclosure))
-                        .on_click(cx.listener(|v, _, _, cx| v.toggle_automation_list(cx))),
+                    Description::new("info-automations", Role::Button, "Automations")
+                        .properties(|node| node.set_expanded(expanded))
+                        .press(
+                            row()
+                                .id("automation-disclosure")
+                                .justify_between()
+                                .control_feedback()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Automations")
+                                .child(crate::motion::disclosure_chevron(disclosure)),
+                            cx.listener(|v, _, _, cx| v.toggle_automation_list(cx)),
+                        ),
                 );
                 let total_height = templates.len() as f32 * 37.;
                 let mut body = column().w_full().gap(px(5.)).pt(px(5.));
@@ -337,40 +347,47 @@ impl FileManager {
                     let template = t.clone();
                     let enabled = t["enabled"].as_bool().unwrap_or(false);
                     let title = t["title"].as_str().unwrap_or("Automation").to_string();
-                    body = body.child(
-                        row()
-                            .id(("template", i))
-                            .w_full()
-                            .h(px(32.))
-                            .px(px(10.))
-                            .rounded(px(7.))
-                            .filled_feedback(rgb(CONTROL))
-                            .justify_between()
-                            .when_some(
-                                t["description"].as_str().map(str::to_owned),
-                                |row, description| {
-                                    row.tooltip(move |w, cx| {
-                                        Tooltip::new(description.clone()).build(w, cx)
-                                    })
-                                },
-                            )
-                            .child(title)
-                            .child(
-                                row()
-                                    .w(px(34.))
-                                    .h(px(19.))
-                                    .px(px(2.))
-                                    .rounded_full()
-                                    .when(enabled, |d| d.justify_end())
-                                    .bg(rgb(if enabled { Color::SwitchOn } else { ACTIVE }))
-                                    .child(div().size(px(15.)).rounded_full().bg(rgb(TEXT))),
-                            )
-                            .when(!self.extras.templates_collapsed, |r| {
-                                r.on_click(cx.listener(move |this, _, _, cx| {
-                                    this.toggle_template(template.clone(), !enabled, cx)
-                                }))
-                            }),
-                    );
+                    let control = row()
+                        .id(("template", i))
+                        .w_full()
+                        .h(px(32.))
+                        .px(px(10.))
+                        .rounded(px(7.))
+                        .filled_feedback(rgb(CONTROL))
+                        .justify_between()
+                        .when_some(
+                            t["description"].as_str().map(str::to_owned),
+                            |row, description| {
+                                row.tooltip(move |w, cx| {
+                                    Tooltip::new(description.clone()).build(w, cx)
+                                })
+                            },
+                        )
+                        .child(title.clone())
+                        .child(
+                            row()
+                                .w(px(34.))
+                                .h(px(19.))
+                                .px(px(2.))
+                                .rounded_full()
+                                .when(enabled, |d| d.justify_end())
+                                .bg(rgb(if enabled { Color::SwitchOn } else { ACTIVE }))
+                                .child(div().size(px(15.)).rounded_full().bg(rgb(TEXT))),
+                        );
+                    body = if expanded {
+                        body.child(
+                            Description::new(("info-automation", i), Role::Switch, title)
+                                .properties(|node| node.set_toggled(enabled.into()))
+                                .press(
+                                    control,
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.toggle_template(template.clone(), !enabled, cx)
+                                    }),
+                                ),
+                        )
+                    } else {
+                        body.child(control)
+                    };
                 }
                 content = content.child(
                     automations.child(
@@ -448,6 +465,7 @@ impl FileManager {
                                 .ghost()
                                 .compact()
                                 .child(icon("back", 14., MUTED))
+                                .accessible_as(Role::Button, format!("Back to {parent}"))
                                 .label(parent)
                                 .on_click(cx.listener(|v, _, w, cx| v.chat_back(w, cx))),
                         ),
@@ -459,12 +477,23 @@ impl FileManager {
                         .gap(px(3.))
                         .when(!self.agent, |column| {
                             column.child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(child.title.clone()),
+                                Description::new(
+                                    "worker-child-title",
+                                    Role::Heading,
+                                    child.title.clone(),
+                                )
+                                .wrap(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(child.title.clone()),
+                                ),
                             )
                         })
-                        .child(caption(self.child_meta(&child))),
+                        .child(semantics::text(
+                            "child-chat-status",
+                            self.child_meta(&child),
+                            caption(self.child_meta(&child)),
+                        )),
                 );
             if let Some((task, key)) = &child.native {
                 let current = self
@@ -556,19 +585,22 @@ impl FileManager {
                 for (i, label) in self.suggested_requests().into_iter().enumerate() {
                     let prompt = label.clone();
                     footer = footer.child(crate::motion::suggestion(
-                        row()
-                            .id(("suggestion", i))
-                            .w_full()
-                            .h(px(31.))
-                            .gap(px(7.))
-                            .px(px(10.))
-                            .rounded(px(6.))
-                            .filled_feedback(rgb(ACTIVE))
-                            .child(icon("chat", 13., BLUE))
-                            .child(div().truncate().child(label))
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.send_suggestion(prompt.clone(), w, cx)
-                            })),
+                        Description::new(("suggested-request", i), Role::Button, label.clone())
+                            .press(
+                                row()
+                                    .id(("suggestion", i))
+                                    .w_full()
+                                    .h(px(31.))
+                                    .gap(px(7.))
+                                    .px(px(10.))
+                                    .rounded(px(6.))
+                                    .filled_feedback(rgb(ACTIVE))
+                                    .child(icon("chat", 13., BLUE))
+                                    .child(div().truncate().child(label)),
+                                cx.listener(move |this, _, w, cx| {
+                                    this.send_suggestion(prompt.clone(), w, cx)
+                                }),
+                            ),
                         i,
                     ));
                 }
@@ -588,9 +620,10 @@ impl Render for FileManager {
         }
         self.sync_tour(window, cx);
         self.prepare_agent_history();
-        self.accessibility.update(self, window, cx);
+        self.accessibility.update(self, cx);
         if self.agent {
-            return self.render_agent(window, cx);
+            return crate::accessibility::file_window(self.render_agent(window, cx))
+                .into_any_element();
         }
         let tour = self.tour_overlay(window, cx);
         if !self.panel {
@@ -727,5 +760,6 @@ impl Render for FileManager {
             .children(self.history_toast(cx))
             .children(preview)
             .children(tour)
+            .into_any_element()
     }
 }

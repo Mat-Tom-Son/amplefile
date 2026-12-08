@@ -80,7 +80,6 @@ fn modules(group: &str) -> &[&str] {
             "history_panel.rs",
             "history_comparison.rs",
             "version_history.rs",
-            "version_history_accessibility.rs",
             "dialog.rs",
         ],
         "delete" => &["file_delete_dialog.rs", "dialog.rs"],

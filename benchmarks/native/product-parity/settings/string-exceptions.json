@@ -354,8 +354,9 @@
   ],
   "versionHistory": [
     {
-      "reason": "The native History panel and comparison surface organize these version controls differently.",
+      "reason": "The shared dialog composes the two accessible names from its title and prompt.",
       "strings": [
+        "Close Version History",
         "Restore \"{}\" to the version from {}? AmpleFile saves a restore point first, so you can undo this."
       ]
     }

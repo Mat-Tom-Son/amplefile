@@ -9,9 +9,7 @@ use crate::{
 };
 use accesskit::{Action, ActionData, ActionRequest, Live, Role};
 use gpui::{Div, FontWeight, SharedString, Stateful, div};
-use gpui_component::{
-    Disableable, input::Input, popover::Popover, tooltip::Tooltip,
-};
+use gpui_component::{Disableable, input::Input, popover::Popover, tooltip::Tooltip};
 use std::rc::Rc;
 
 #[path = "chat_announcement.rs"]
@@ -623,26 +621,19 @@ impl FileManager {
             .px(px(12.))
             .gap(px(6.))
             .child(
-                row()
-                    .id("back-from-chat")
-                    .w(px(28.))
-                    .h(px(26.))
-                    .flex_shrink_0()
-                    .justify_center()
-                    .rounded_full()
-                    .control_feedback()
-                    .focusable()
-                    .tooltip(move |w, cx| Tooltip::new(back_label).build(w, cx))
-                    .child(icon("back", 16., MUTED))
-                    .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, w, cx| {
-                        if matches!(e.keystroke.key.as_str(), "enter" | "space") {
-                            v.show_folder_panel(v.chat.return_to_history, w, cx);
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .on_click(cx.listener(|v, _, w, cx| {
-                        v.show_folder_panel(v.chat.return_to_history, w, cx)
-                    })),
+                Description::new("back-from-chat", Role::Button, back_label).press(
+                    row()
+                        .id("back-from-chat")
+                        .w(px(28.))
+                        .h(px(26.))
+                        .flex_shrink_0()
+                        .justify_center()
+                        .rounded_full()
+                        .control_feedback()
+                        .tooltip(move |w, cx| Tooltip::new(back_label).build(w, cx))
+                        .child(icon("back", 16., MUTED)),
+                    cx.listener(|v, _, w, cx| v.show_folder_panel(v.chat.return_to_history, w, cx)),
+                ),
             )
             .child(
                 Button::new("worker-chat-title")
@@ -673,14 +664,11 @@ impl FileManager {
                     .child(icon("chevron", 10., MUTED))
                     .dropdown_menu(title.clone(), move |mut menu, w, cx| {
                         let new_view = view.clone();
-                        menu = menu.entry(
-                            crate::menus::PopupMenuItem::new("New Chat").on_click(
-                                move |_, w, cx| {
-                                    let _ =
-                                        new_view.update(cx, |v, cx| v.new_worker_message(w, cx));
-                                },
-                            ),
-                        );
+                        menu = menu.entry(crate::menus::PopupMenuItem::new("New Chat").on_click(
+                            move |_, w, cx| {
+                                let _ = new_view.update(cx, |v, cx| v.new_worker_message(w, cx));
+                            },
+                        ));
                         crate::child_chats::chat_menu(menu, view.clone(), w, cx)
                     }),
             )
@@ -867,20 +855,32 @@ impl FileManager {
 
     fn model_control(&self, cx: &Context<Self>) -> Div {
         let picker = &self.chat.models;
+        let setup = picker.needs_setup();
+        let caption_text = if self.agent && setup {
+            "Choose Model".into()
+        } else {
+            picker.label()
+        };
+        let name = if setup {
+            caption_text.clone()
+        } else {
+            format!("Model, {caption_text}")
+        };
+        let expanded = picker.open;
         let control = Button::new("harness-picker")
+            .accessible_as(Role::Button, name)
+            .accessible_properties(move |node| {
+                if !setup {
+                    node.set_has_popup(accesskit::HasPopup::Listbox);
+                    node.set_expanded(expanded);
+                }
+            })
             .relative()
             .children(self.tour.mark(tour::Step::Model, cx))
             .compact()
             .ghost()
             .disabled(self.chat.running().is_some() || self.chat.busy)
-            .child(
-                caption(if self.agent && picker.needs_setup() {
-                    "Choose Model".into()
-                } else {
-                    picker.label()
-                })
-                .truncate(),
-            );
+            .child(caption(caption_text).truncate());
         if picker.needs_setup() {
             return row().child(
                 control
@@ -896,7 +896,15 @@ impl FileManager {
                     .anchor(gpui::Corner::BottomLeft)
                     .open(picker.open)
                     .track_focus(&picker.focus)
-                    .trigger(control.child(icon("chevron", 12., MUTED)))
+                    .trigger(
+                        control
+                            .child(icon("chevron", 12., MUTED))
+                            .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
+                                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                                    v.show_models(false, w, cx);
+                                }
+                            })),
+                    )
                     .on_open_change(cx.listener(|v, open, w, cx| {
                         if *open != v.chat.models.open {
                             v.show_models(false, w, cx);

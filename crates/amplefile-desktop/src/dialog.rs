@@ -1,7 +1,6 @@
 //! File-window dialogs share a focus stack, command buttons and motion policy.
 use crate::appearance::theme::Color;
 use crate::semantics::{self, Description};
-use crate::version_history::HistoryDialog;
 use crate::{controls::Button, motion::DialogEntrance, tabs::FileTabs};
 use accesskit::Role;
 use gpui::{
@@ -53,7 +52,6 @@ pub struct FileDialog {
     sheet_top: Option<f32>,
     on_dismiss: Option<DismissFn>,
     on_back: Option<DismissFn>,
-    history: Option<HistoryDialog>,
     width: f32,
 }
 
@@ -79,7 +77,6 @@ impl FileDialog {
             sheet_top: None,
             on_dismiss: None,
             on_back: None,
-            history: None,
             width: 480.,
         }
     }
@@ -103,11 +100,6 @@ impl FileDialog {
 
     pub fn on_back(mut self, back: impl Fn(&mut Window, &mut App) -> bool + 'static) -> Self {
         self.on_back = Some(Box::new(back));
-        self
-    }
-
-    pub(super) fn history(mut self, history: HistoryDialog) -> Self {
-        self.history = Some(history);
         self
     }
 
@@ -247,35 +239,6 @@ fn notify_file_view(w: &Window, cx: &mut App) {
     {
         let id = view.entity_id();
         cx.notify(id);
-    }
-}
-
-pub(super) fn current_history(
-    w: &Window,
-    cx: &App,
-) -> Option<(EntityId, HistoryDialog, SharedString)> {
-    let layer = layer(w, cx)?;
-    let entry = layer.read(cx).stack.last()?;
-    Some((
-        entry.dialog.owner?,
-        entry.dialog.history.clone()?,
-        entry.dialog.title.clone(),
-    ))
-}
-
-pub(super) fn accept_history(owner: EntityId, w: &mut Window, cx: &mut App) {
-    let Some(layer) = layer(w, cx) else { return };
-    let scope = layer
-        .read(cx)
-        .stack
-        .last()
-        .filter(|entry| {
-            entry.dialog.owner == Some(owner)
-                && matches!(entry.dialog.history, Some(HistoryDialog::Restore(_)))
-        })
-        .map(|entry| entry.focus.clone());
-    if let Some(scope) = scope {
-        submit(&layer, &scope, w, cx);
     }
 }
 
@@ -653,7 +616,7 @@ impl Render for DialogLayer {
                         .on_click(|_, w, cx| dismiss(w, cx)),
                 );
             }
-            let card = if i == last && dialog.settings.is_none() && dialog.history.is_none() {
+            let card = if i == last && dialog.settings.is_none() {
                 Description::new(("modal", i), Role::Dialog, dialog.title.to_string())
                     .focused_with(entry.focus.clone())
                     .modal()

@@ -1,5 +1,7 @@
 use super::*;
 use crate::appearance::{rgb, theme::Color};
+use crate::semantics::{self, Description};
+use accesskit::Role;
 
 impl FileManager {
     pub(crate) fn agent_chat_title(&self) -> String {
@@ -11,10 +13,6 @@ impl FileManager {
             .iter()
             .find(|chat| chat.id == self.chat.id)
             .map_or_else(|| "New Chat".into(), |chat| chat.title.clone())
-    }
-
-    pub(crate) fn agent_load_error(&self) -> Option<&str> {
-        self.agent_state.load_error.as_deref()
     }
 
     fn agent_header(&self, cx: &Context<Self>) -> gpui::Div {
@@ -42,6 +40,7 @@ impl FileManager {
                 .p_0()
                 .child(icon(glyph, 14., MUTED))
                 .tooltip(label)
+                .accessible_as(Role::Button, label)
         };
         let pane = row()
             .w_full()
@@ -51,27 +50,36 @@ impl FileManager {
             .gap(px(5.))
             .when(history, |pane| {
                 pane.child(
-                    cap("agent-back", "Back", "back")
+                    cap("agent-back", "Back to Chat", "back")
                         .on_click(cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx))),
                 )
             })
             .when(!history && child.is_some(), |pane| {
                 pane.child(
                     cap("agent-parent", "Back to Parent Chat", "back")
+                        .accessible_as(
+                            Role::Button,
+                            child.map_or_else(
+                                || "Back to Parent Chat".to_owned(),
+                                |child| format!("Back to {}", self.parent_chat_title(child)),
+                            ),
+                        )
                         .on_click(cx.listener(|this, _, w, cx| this.chat_back(w, cx))),
                 )
             })
             .child(
-                gpui::div()
-                    .id("agent-title")
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(title.clone())
-                    .when(!history, |label| {
-                        label.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-                    }),
+                Description::new("agent-chat-title", Role::Heading, title.clone()).wrap(
+                    gpui::div()
+                        .id("agent-title")
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(title.clone())
+                        .when(!history, |label| {
+                            label.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                        }),
+                ),
             )
             .when(!history, |pane| {
                 pane.child(
@@ -81,7 +89,6 @@ impl FileManager {
             })
             .child(
                 cap("agent-new-chat", "New Chat", "agent-new-chat")
-                    .accessible_as(accesskit::Role::Button, "New Chat")
                     .disabled(self.agent_send_pending())
                     .on_click(cx.listener(|this, _, w, cx| this.new_agent_chat(w, cx))),
             )
@@ -129,17 +136,33 @@ impl FileManager {
                 column()
                     .p(px(12.))
                     .gap(px(7.))
-                    .child("The AmpleFile Agent is unavailable.")
-                    .child(caption(error.clone()))
+                    .child(
+                        Description::new(
+                            "agent-load-error",
+                            Role::Alert,
+                            format!("The AmpleFile Agent is unavailable. {error}"),
+                        )
+                        .wrap(
+                            column()
+                                .child("The AmpleFile Agent is unavailable.")
+                                .child(caption(error.clone())),
+                        ),
+                    )
                     .child(
                         Button::new("retry-agent")
                             .compact()
                             .label("Try Again")
+                            .accessible()
                             .on_click(cx.listener(|this, _, w, cx| this.load_agent(w, cx))),
                     ),
             )
         } else if self.agent_state.loading_chat {
-            pane.child(column().p(px(12.)).child(caption("Loading Chat…")))
+            pane.child(
+                column().p(px(12.)).child(
+                    Description::new("agent-loading-chat", Role::Status, "Loading Chat…")
+                        .wrap(caption("Loading Chat…")),
+                ),
+            )
         } else if let Some(history) = self.agent_history_contents(cx) {
             pane.child(history)
         } else if self.chat.unavailable {
@@ -147,11 +170,16 @@ impl FileManager {
                 column()
                     .p(px(12.))
                     .gap(px(7.))
-                    .child("This Chat is unavailable.")
+                    .child(semantics::text(
+                        "agent-missing-chat",
+                        "This Chat is unavailable.",
+                        gpui::div().child("This Chat is unavailable."),
+                    ))
                     .child(
                         Button::new("choose-agent-chat")
                             .compact()
                             .label("Choose Another Chat")
+                            .accessible()
                             .on_click(cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx))),
                     ),
             )
