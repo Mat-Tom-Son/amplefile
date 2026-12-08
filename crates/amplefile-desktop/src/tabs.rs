@@ -205,6 +205,10 @@ pub struct FileTabs {
     state: PathBuf,
 }
 impl FileTabs {
+    fn index_of(&self, id: u64) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.id == id)
+    }
+
     pub fn new(
         target: OpenTarget,
         state: PathBuf,
@@ -605,8 +609,8 @@ impl Render for FileTabs {
             use crate::semantics::Description;
             use accesskit::Role;
             for (i, tab) in self.tabs.iter().enumerate() {
-                let menu = self.tab_context_menu(i, cx);
                 let tab_id = tab.id;
+                let menu = self.tab_context_menu(tab_id, cx);
                 let name = tab.view.as_ref().map_or_else(
                     || {
                         tab.saved.special().map_or_else(
@@ -621,7 +625,7 @@ impl Render for FileTabs {
                     Description::new(("close-tab-control", tab_id), Role::Button, "Close Tab")
                         .press(
                             div()
-                                .id(("close-tab", i))
+                                .id(("close-tab", tab_id))
                                 .flex()
                                 .justify_center()
                                 .items_center()
@@ -631,11 +635,13 @@ impl Render for FileTabs {
                                 .child(svg().path("close").size(px(12.))),
                             cx.listener(move |this, _, w, cx| {
                                 cx.stop_propagation();
-                                this.close(i, w, cx);
+                                if let Some(index) = this.index_of(tab_id) {
+                                    this.close(index, w, cx);
+                                }
                             }),
                         );
                 let tab = div()
-                    .id(("folder-tab", i))
+                    .id(("folder-tab", tab_id))
                     .flex()
                     .min_w(px(85.))
                     .max_w(px(205.))
@@ -663,7 +669,11 @@ impl Render for FileTabs {
                         .properties(|node| node.set_selected(selected))
                         .press(
                             tab,
-                            cx.listener(move |this, _, w, cx| this.activate(i, w, cx)),
+                            cx.listener(move |this, _, w, cx| {
+                                if let Some(index) = this.index_of(tab_id) {
+                                    this.activate(index, w, cx);
+                                }
+                            }),
                         )
                         .context_menu(menu),
                 );

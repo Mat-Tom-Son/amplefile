@@ -5,17 +5,21 @@ use gpui_component::menu::{PopupMenu, PopupMenuItem};
 impl FileTabs {
     pub(super) fn tab_context_menu(
         &self,
-        index: usize,
+        tab_id: u64,
         cx: &Context<Self>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let owner = cx.weak_entity();
-        let has_others = self.tabs.len() > 1;
-        let has_right = index + 1 < self.tabs.len();
         move |mut menu, window, cx| {
-            if let Some((folder, chat, view)) = owner
-                .upgrade()
-                .and_then(|tabs| tabs.read(cx).shown_chat(index, cx))
-            {
+            let Some(tabs) = owner.upgrade() else {
+                return menu;
+            };
+            let tabs = tabs.read(cx);
+            let Some(index) = tabs.index_of(tab_id) else {
+                return menu;
+            };
+            let has_others = tabs.tabs.len() > 1;
+            let has_right = index + 1 < tabs.tabs.len();
+            if let Some((folder, chat, view)) = tabs.shown_chat(index, cx) {
                 menu = crate::chat_lifecycle::tab_menu(menu, view, folder, chat, window, cx)
                     .separator();
             }
@@ -23,14 +27,21 @@ impl FileTabs {
             let others = owner.clone();
             let right = owner.clone();
             menu.entry(PopupMenuItem::new("Close Tab").on_click(move |_, w, cx| {
-                let _ = close.update(cx, |tabs, cx| tabs.close(index, w, cx));
+                let _ = close.update(cx, |tabs, cx| {
+                    if let Some(index) = tabs.index_of(tab_id) {
+                        tabs.close(index, w, cx);
+                    }
+                });
             }))
             .entry(
                 PopupMenuItem::new("Close Other Tabs")
                     .disabled(!has_others)
                     .on_click(move |_, w, cx| {
-                        let _ = others
-                            .update(cx, |tabs, cx| tabs.close_group(|i| i == index, 0, w, cx));
+                        let _ = others.update(cx, |tabs, cx| {
+                            if let Some(index) = tabs.index_of(tab_id) {
+                                tabs.close_group(|i| i == index, 0, w, cx);
+                            }
+                        });
                     }),
             )
             .entry(
@@ -38,7 +49,9 @@ impl FileTabs {
                     .disabled(!has_right)
                     .on_click(move |_, w, cx| {
                         let _ = right.update(cx, |tabs, cx| {
-                            tabs.close_group(|i| i <= index, tabs.active.min(index), w, cx);
+                            if let Some(index) = tabs.index_of(tab_id) {
+                                tabs.close_group(|i| i <= index, tabs.active.min(index), w, cx);
+                            }
                         });
                     }),
             )

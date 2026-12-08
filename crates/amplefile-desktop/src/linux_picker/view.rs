@@ -1,4 +1,4 @@
-use super::{Dialog, Mode};
+use super::{Dialog, Mode, listing};
 use crate::{
     appearance::{self, rgb, theme::Color},
     controls::{Button, ControlFeedback},
@@ -205,20 +205,25 @@ impl Dialog {
                         let entry = &this.entries[i];
                         let directory = entry.kind == EntryKind::Folder;
                         let chosen = this.selected.names.contains(&entry.name);
+                        let path = entry.path.clone();
                         let click: Click =
                             Rc::new(cx.listener(move |this, event: &gpui::ClickEvent, w, cx| {
+                                let Some(index) = listing::Selection::row_index(&this.entries, &path)
+                                else {
+                                    return;
+                                };
                                 let modifiers = event.modifiers();
                                 this.focus.focus(w);
-                                this.choose(
-                                    i,
+                                let directory = this.choose(
+                                    index,
                                     modifiers.shift,
                                     modifiers.control || modifiers.platform,
                                     w,
                                     cx,
-                                );
+                                ).is_some_and(|entry| entry.kind == EntryKind::Folder);
                                 if event.click_count() > 1 {
                                     if directory {
-                                        this.navigate(this.entries[i].path.clone(), w, cx);
+                                        this.navigate(path.clone(), w, cx);
                                     } else if this.request.mode == Mode::Open {
                                         this.accept(false, w, cx);
                                     }
@@ -241,7 +246,7 @@ impl Dialog {
                         .click(click.clone())
                         .wrap(
                             div()
-                                .id(("file", i))
+                                .id(("file", crate::accessibility::id(&entry.path).0))
                                 .w_full()
                                 .h(px(26.))
                                 .px_3()
@@ -584,12 +589,12 @@ impl Render for Dialog {
             .flex()
             .relative()
             .capture_key_down(cx.listener(Self::key))
+            .on_key_down(cx.listener(Self::escape))
             .bg(rgb(Color::Window))
             .text_color(rgb(Color::Text))
             .font_family(appearance::interface_family())
             .text_size(px(appearance::text_size()))
             .child(self.sidebar(cx))
-            .on_key_down(cx.listener(Self::escape))
             .child(
                 div()
                     .flex_1()

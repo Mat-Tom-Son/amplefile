@@ -77,15 +77,20 @@ pub(super) struct Selection {
 }
 
 impl Selection {
-    pub fn choose(
+    pub fn row_index(entries: &[FileEntry], path: &Path) -> Option<usize> {
+        entries.iter().position(|entry| entry.path == path)
+    }
+
+    pub fn choose<'a>(
         &mut self,
-        entries: &[FileEntry],
+        entries: &'a [FileEntry],
         index: usize,
         multiple: bool,
         extend: bool,
         toggle: bool,
-    ) {
-        let name = &entries[index].name;
+    ) -> Option<&'a FileEntry> {
+        let entry = entries.get(index)?;
+        let name = &entry.name;
         self.cursor = Some(name.clone());
         if multiple && extend {
             let start = self
@@ -106,6 +111,7 @@ impl Selection {
                 self.names.remove(name);
             }
         }
+        Some(entry)
     }
 
     pub fn cursor_index(&self, entries: &[FileEntry]) -> Option<usize> {
@@ -148,6 +154,25 @@ mod tests {
                 modified: None,
             })
             .collect()
+    }
+
+    #[test]
+    fn queued_row_selection_resolves_the_original_path_in_the_current_listing() {
+        let original = files(&["notes.txt", "report.txt"]);
+        let clicked = original[1].path.clone();
+        let mut selected = Selection::default();
+        let mut invoke = |entries: &[FileEntry]| {
+            let i = Selection::row_index(entries, &clicked)?;
+            selected.choose(entries, i, false, false, false)?;
+            selected.cursor.clone()
+        };
+
+        assert_eq!(invoke(&[]), None);
+        assert_eq!(invoke(&files(&["notes.txt", "different.txt"])), None);
+        assert_eq!(
+            invoke(&files(&["report.txt", "notes.txt"])).as_deref(),
+            Some("report.txt"),
+        );
     }
 
     #[test]

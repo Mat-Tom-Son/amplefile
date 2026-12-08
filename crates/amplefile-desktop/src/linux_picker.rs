@@ -264,16 +264,17 @@ impl Dialog {
         toggle: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        self.selected
-            .choose(&self.entries, i, self.request.multiple, extend, toggle);
-        let entry = &self.entries[i];
+    ) -> Option<&FileEntry> {
+        let entry = self
+            .selected
+            .choose(&self.entries, i, self.request.multiple, extend, toggle)?;
         if self.request.mode == Mode::Save && entry.kind == EntryKind::File {
             self.name
                 .update(cx, |input, cx| input.set_value(entry.name.clone(), w, cx));
         }
         self.error = None;
         cx.notify();
+        Some(entry)
     }
 
     fn can_accept(&self, cx: &gpui::App) -> bool {
@@ -345,7 +346,6 @@ impl Dialog {
         cx.notify();
     }
 
-    fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
     fn escape(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.key == "escape" {
             if !self.dropdowns.dismiss(cx) {
@@ -356,6 +356,7 @@ impl Dialog {
         }
     }
 
+    fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         if self.replace.is_some() {
             match stroke.key.as_str() {

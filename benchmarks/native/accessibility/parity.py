@@ -537,7 +537,8 @@ def chooser(exe, folder, scratch):
         items = named("Folder contents", "list box")
         for header in ("Name", "Date Modified", "Size", "Kind"):
             named(header, "column header", items)
-        named("Part10.py", "list item", items)
+        stale_row = named("Part10.py", "list item", items)
+        stale_action = stale_row.queryAction()
         hidden = named("Hidden files", "check box")
         assert not hidden.getState().contains(at.STATE_CHECKED)
         activate(hidden)
@@ -566,6 +567,12 @@ def chooser(exe, folder, scratch):
         eventually("changed filter hides markdown and Python", lambda: not any(
             node.name in ("part2.md", "Part10.py") for node in walk(items)
         ))
+        try:
+            stale_action.doAction(0)
+        except GLib.Error:
+            pass  # The filtered-out AT-SPI object may already be gone.
+        assert not named("Open", "button").getState().contains(at.STATE_SENSITIVE)
+        assert not reply(), "a filtered-out row unexpectedly answered the request"
         activate(named("Preview Changes", "check box"))
         activate(named("Output Format", "combo box"))
         options = named("Output Format", "menu")
