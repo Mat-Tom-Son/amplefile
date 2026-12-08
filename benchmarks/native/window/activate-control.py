@@ -9,8 +9,10 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, Gio, GLib
 
 ROLES = {
+    "check box": Atspi.Role.CHECK_BOX,
     "combo box": Atspi.Role.COMBO_BOX,
     "entry": Atspi.Role.ENTRY,
+    "list box": Atspi.Role.LIST_BOX,
     "list item": Atspi.Role.LIST_ITEM,
     "menu item": Atspi.Role.MENU_ITEM,
     "page tab": Atspi.Role.PAGE_TAB,
@@ -31,8 +33,10 @@ def control(operation, role, label):
     Atspi.set_timeout(1200, 1200)
     until = time.monotonic() + 10
     focused = []
+    controls = []
     while time.monotonic() < until:
         focused.clear()
+        controls.clear()
         stack = [Atspi.get_desktop(0)]
         while stack:
             node = stack.pop()
@@ -41,7 +45,10 @@ def control(operation, role, label):
             try:
                 if operation == "--focused" and node.get_state_set().contains(Atspi.StateType.FOCUSED):
                     focused.append((node.get_role_name(), node.get_name()))
-                if node.get_role() == expected_role and node.get_name() == label:
+                name = node.get_name() if node.get_role() == expected_role else None
+                if name and operation == "--activate":
+                    controls.append(name)
+                if name == label:
                     node.clear_cache_single()
                     if operation == "--wait":
                         return
@@ -63,6 +70,8 @@ def control(operation, role, label):
     message = f"Could not {operation[2:]} {role} {label!r} in the private accessibility tree."
     if operation == "--focused":
         message += f" Focused controls: {focused!r}."
+    elif operation == "--activate":
+        message += f" Controls with this role: {controls!r}."
     raise SystemExit(message)
 
 

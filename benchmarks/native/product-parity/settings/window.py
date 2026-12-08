@@ -94,6 +94,13 @@ def command(*args):
     return json.loads(result.stdout)
 
 
+def accessible_control(operation, role, name):
+    subprocess.run(
+        [sys.executable, REPO / "benchmarks/native/window/activate-control.py", operation, role, name],
+        check=True,
+    )
+
+
 def prepare_standard_window():
     preferences = STATE / "native-window"
     preferences.mkdir()
@@ -191,12 +198,20 @@ def transfer_journey(win, scratch):
     assert sorted(path.read_text() for path in destination.iterdir()) == [
         "copy 0", "copy 1", "copy 2", "existing 0", "existing 1", "existing 2",
     ]
+    accessible_control("--wait", "list box", "z-destination contents")
     keys("Control_L+v")
-    time.sleep(0.6)
-    click(414, 440)
-    click(724, 479)
+    try:
+        accessible_control("--activate", "check box", "Apply to all 3 items with the same name")
+        accessible_control("--activate", "push button", "Keep Both")
+    except subprocess.CalledProcessError:
+        capture(win, "native-conflict-apply-to-all-failure")
+        raise
     settle(lambda: len(list(destination.iterdir())) == 9, "Apply to all did not copy all three files")
     assert [(destination / f"{index}.txt").read_text() for index in range(3)] == [
+        "existing 0", "existing 1", "existing 2",
+    ]
+    assert sorted(path.read_text() for path in destination.iterdir()) == [
+        "copy 0", "copy 0", "copy 1", "copy 1", "copy 2", "copy 2",
         "existing 0", "existing 1", "existing 2",
     ]
     print("Stop, sequential Keep Both and Apply to all preserved originals", flush=True)
