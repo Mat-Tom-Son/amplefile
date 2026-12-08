@@ -3,7 +3,7 @@ use crate::{
     HostClient, Server, Surface,
     wire::{Command, Response},
 };
-use amplefile_engine::{TurnRequest, TurnStatus};
+use amplefile_engine::{ChatBusy, TurnRequest, TurnStatus};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -76,6 +76,12 @@ fn unavailable() -> io::Error {
 
 pub fn queue_event(state: &Path) -> PathBuf {
     state.join(QUEUE_EVENT)
+}
+
+enum FollowUp {
+    Sent,
+    WaitFor(Uuid),
+    Failed(String),
 }
 
 impl Server {
@@ -228,46 +234,89 @@ impl Server {
             queues.waiters.remove(&key);
             drop(queues);
             self.queue_changed();
-            if let Some(draft) = send {
-                let result = self.send_follow_up(&key.0, key.1.clone(), draft.clone());
-                if let Response::Error { message, .. } = result
-                    && let Ok(mut queues) = self.chat_queues.lock()
-                    && let Some(current) = queues.rows.get_mut(&key)
-                    && current.revision == revision
-                {
-                    current.draft = Some(draft);
-                    current.error = Some(message);
-                    current.revision += 1;
+            let Some(draft) = send else {
+                return;
+            };
+            let result = self.send_follow_up(&key.0, &key.1, &draft);
+            if matches!(result, FollowUp::Sent) {
+                return;
+            }
+            let Ok(mut queues) = self.chat_queues.lock() else {
+                return;
+            };
+            let Some(current) = queues.rows.get_mut(&key) else {
+                return;
+            };
+            if current.revision != revision {
+                return;
+            }
+            current.draft = Some(draft);
+            current.revision += 1;
+            match result {
+                FollowUp::WaitFor(active) => {
+                    task = active;
+                    queues.waiters.insert(key.clone(), task);
                     self.queue_changed();
                 }
+                FollowUp::Failed(message) => {
+                    current.error = Some(message);
+                    self.queue_changed();
+                    return;
+                }
+                FollowUp::Sent => return,
             }
-            return;
         }
     }
 
-    fn send_follow_up(&self, folder: &str, chat: String, draft: QueuedMessage) -> Response {
+    fn send_follow_up(&self, folder: &str, chat: &str, draft: &QueuedMessage) -> FollowUp {
         let id = Uuid::new_v4();
-        self.perform(id, "chat.send", Surface::MainWindow, || {
+        let mut busy = None;
+        let mut accepted = false;
+        let result = self.perform(id, "chat.send", Surface::MainWindow, || {
             let registry = amplefile_core::Registry::load(&self.root)?;
             let root = registry.select(folder)?.root.clone();
-            let choice = self.engine.resolve_model(Some(folder), Some(&chat))?;
+            let choice = self.engine.resolve_model(Some(folder), Some(chat))?;
             let request = TurnRequest {
                 id,
-                chat_id: chat,
+                chat_id: chat.into(),
                 cwd: root,
                 harness: choice.id,
                 model: Some(choice.model),
-                prompt: draft.content,
+                prompt: draft.content.clone(),
             };
-            self.start(
+            let admission = self.start(
                 request,
                 Some(folder),
                 Surface::MainWindow,
                 None,
                 &draft.attachments,
                 &draft.addressed_connected_folder_ids,
-            )
-        })
+            );
+            match &admission {
+                Ok(_) => accepted = true,
+                Err(error) => {
+                    busy = error
+                        .get_ref()
+                        .and_then(|cause| cause.downcast_ref::<ChatBusy>())
+                        .map(|cause| cause.0);
+                }
+            }
+            admission
+        });
+        // A journal error after admission must never put a submitted message back in the queue.
+        if accepted || self.engine.get(id).is_ok() {
+            return FollowUp::Sent;
+        }
+        if let Some(active) = busy {
+            // Admission reports the exact winning turn while holding the Engine lock.
+            // It may already have settled by the time the receipt is written.
+            return FollowUp::WaitFor(active);
+        }
+        if let Response::Error { message, .. } = result {
+            FollowUp::Failed(message)
+        } else {
+            FollowUp::Sent
+        }
     }
 
     fn queue_changed(&self) {

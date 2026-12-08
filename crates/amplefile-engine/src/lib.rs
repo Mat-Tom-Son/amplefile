@@ -248,6 +248,18 @@ pub fn turn_updates_dir(state: &std::path::Path) -> std::path::PathBuf {
     state.join("native-engine-v1/turns")
 }
 
+/// Turn that held the Chat when another turn tried to enter it.
+#[derive(Debug)]
+pub struct ChatBusy(pub Uuid);
+
+impl std::fmt::Display for ChatBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("This Chat already has a running turn.")
+    }
+}
+
+impl std::error::Error for ChatBusy {}
+
 impl Engine {
     pub fn open(state_root: impl AsRef<Path>) -> io::Result<Self> {
         Self::open_with_programs(state_root, HashMap::new())
@@ -417,12 +429,12 @@ impl Engine {
         if !request.cwd.is_dir() {
             return Err(invalid("The Chat folder must be a directory."));
         }
-        if state.active.values().any(|a| {
+        if let Some(active) = state.active.values().find(|a| {
             a.record.request.chat_id == request.chat_id && a.record.request.cwd == request.cwd
         }) {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
-                "This Chat already has a running turn.",
+                ChatBusy(active.record.request.id),
             ));
         }
         if expected.is_some_and(|folder| {
