@@ -845,8 +845,8 @@ impl FileManager {
         let target = file.path.clone();
         let view = cx.weak_entity();
         out.on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .context_menu(move |menu, w, cx| {
-                super::commands::entry_menu(menu, view.clone(), target.clone(), folder, w, cx)
+            .context_menu(move |menu, _, cx| {
+                super::commands::entry_menu(menu, view.clone(), target.clone(), file.kind, cx)
             })
             .into_any_element()
     }

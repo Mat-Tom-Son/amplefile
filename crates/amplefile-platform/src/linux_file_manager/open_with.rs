@@ -1,5 +1,7 @@
 //! File-handler discovery is read-only. Launch accepts only an entry returned by
 //! discovery or a path selected in the application's file picker.
+mod children;
+mod exec;
 mod icons;
 
 use super::{config::setting, desktop_entry};
@@ -302,9 +304,16 @@ fn lineage(mime: String, desktop: &Desktop) -> Vec<String> {
             .unwrap_or_else(|| name.to_owned())
     };
     let parents = records("subclasses");
-    let mut pending = VecDeque::from([canonical(&mime)]);
+    let canonical_mime = canonical(&mime);
+    let mut pending = VecDeque::from([canonical_mime.clone()]);
     let mut ordered = Vec::new();
+    if mime != canonical_mime {
+        ordered.push(mime);
+    }
     while let Some(kind) = pending.pop_front() {
+        if ordered.len() >= 32 {
+            break;
+        }
         if !ordered.contains(&kind) {
             pending.extend(
                 parents
@@ -312,10 +321,30 @@ fn lineage(mime: String, desktop: &Desktop) -> Vec<String> {
                     .filter(|(from, _)| *from == kind)
                     .map(|(_, to)| canonical(to)),
             );
+            if kind.starts_with("text/") && kind != "text/plain" {
+                pending.push_back("text/plain".into());
+            }
             ordered.push(kind);
         }
     }
+    if canonical_mime != "application/octet-stream" {
+        ordered.retain(|mime| mime != "application/octet-stream");
+    }
     ordered
+}
+
+fn shown_on_desktop(entry: &str, desktops: &[String]) -> bool {
+    let only = setting(entry, ENTRY, "OnlyShowIn");
+    let excluded = setting(entry, ENTRY, "NotShowIn");
+    for desktop in desktops {
+        if list(only).any(|s| s == desktop) {
+            return true;
+        }
+        if list(excluded).any(|s| s == desktop) {
+            return false;
+        }
+    }
+    only.is_none()
 }
 
 fn associated(desktop: &Desktop, mime: String) -> (Option<String>, Vec<Handler>) {
@@ -327,11 +356,8 @@ fn associated(desktop: &Desktop, mime: String) -> (Option<String>, Vec<Handler>)
     }
     let lists = desktop.associations();
     let shown = |app: &Handler| {
-        let get = |key| setting(&app.text, ENTRY, key);
-        get("NoDisplay") != Some("true")
-            && get("OnlyShowIn")
-                .is_none_or(|v| list(Some(v)).any(|n| desktop.names.iter().any(|d| d == n)))
-            && !list(get("NotShowIn")).any(|n| desktop.names.iter().any(|d| d == n))
+        setting(&app.text, ENTRY, "NoDisplay") != Some("true")
+            && shown_on_desktop(&app.text, &desktop.names)
     };
     let mut default = None;
     let mut ids = Vec::new();
@@ -349,9 +375,7 @@ fn associated(desktop: &Desktop, mime: String) -> (Option<String>, Vec<Handler>)
                     .find(|id| {
                         !removed.contains(id)
                             && handlers.iter().any(|app| {
-                                app.id == *id
-                                    && (shown(app)
-                                        || setting(&app.text, ENTRY, "NoDisplay") == Some("true"))
+                                app.id == *id && shown_on_desktop(&app.text, &desktop.names)
                             })
                     })
                     .map(str::to_owned);
@@ -397,8 +421,17 @@ pub fn file_mime_type(path: &Path) -> String {
 /// application directories, which may contain nested desktop entries.
 pub fn discovery_locations() -> Vec<(PathBuf, bool)> {
     let desktop = Desktop::current();
-    desktop.data.iter().flat_map(|base| [(base.join("applications"), true), (base.join("mime"), false)])
-        .chain(desktop.config.into_iter().map(|base| (base, false))).collect()
+    desktop
+        .data
+        .iter()
+        .flat_map(|base| {
+            [
+                (base.join("applications"), true),
+                (base.join("mime"), false),
+            ]
+        })
+        .chain(desktop.config.into_iter().map(|base| (base, false)))
+        .collect()
 }
 
 pub fn applications_for_mime(mime: &str) -> Vec<Application> {
@@ -439,68 +472,95 @@ pub fn applications_for_mime(mime: &str) -> Vec<Application> {
         .collect()
 }
 
-pub fn launch(app: &Application, files: &[PathBuf]) -> io::Result<()> {
-    launch_entry(&app.entry, files)
+pub fn launch(app: &Application, file: &Path) -> io::Result<()> {
+    launch_entry(&app.entry, file)
 }
 
-pub fn launch_picked(path: &Path, files: &[PathBuf]) -> io::Result<()> {
+pub fn launch_picked(path: &Path, file: &Path) -> io::Result<()> {
     if path.extension().is_some_and(|ext| ext == "desktop") {
-        return launch_entry(path, files);
+        return launch_entry(path, file);
     }
+    let label = path
+        .file_stem()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    check_file(file)?;
     if !path.is_absolute() || !executable(path) {
-        return Err(io::Error::other(
-            "That file isn't an app AmpleFile can start.",
-        ));
+        return Err(open_error(&label, None));
     }
-    check_files(files)?;
-    let mut child = launch_command(path).args(files).spawn()?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
+    spawn_picked(launch_command(path).arg(file), &label)
 }
 
-fn check_files(files: &[PathBuf]) -> io::Result<()> {
-    if files.is_empty()
-        || files
-            .iter()
-            .any(|path| !path.is_absolute() || !path.is_file())
-    {
-        return Err(io::Error::other("Choose files that are still available."));
+fn spawn_picked(command: &mut Command, name: &str) -> io::Result<()> {
+    let reaper = children::reaper().map_err(|e| open_error(name, Some(e)))?;
+    let child = command.spawn().map_err(|e| open_error(name, Some(e)))?;
+    if let Err(mut failed) = reaper.send(child) {
+        let _ = failed.0.wait();
     }
     Ok(())
 }
 
-fn launch_entry(path: &Path, files: &[PathBuf]) -> io::Result<()> {
-    check_files(files)?;
+fn check_file(file: &Path) -> io::Result<()> {
+    if !file.is_absolute() || !file.is_file() {
+        return Err(io::Error::other("Choose a file that is still available."));
+    }
+    Ok(())
+}
+
+fn open_error(name: &str, error: Option<io::Error>) -> io::Error {
+    let mut message = format!("Couldn't open with {name}.");
+    if let Some(error) = error {
+        message.push(' ');
+        message.push_str(&error.to_string());
+    }
+    io::Error::other(message)
+}
+
+fn launch_entry(path: &Path, file: &Path) -> io::Result<()> {
+    check_file(file)?;
     let app = path
         .is_absolute()
         .then(|| read_handler(String::new(), path.into()))
         .flatten()
         .ok_or_else(|| io::Error::other("That file isn't an app AmpleFile can start."))?;
-    let gio = find_executable(Path::new("gio")).ok_or_else(|| {
-        if setting(&app.text, ENTRY, "Terminal") == Some("true") {
-            io::Error::other(format!(
-                "{} runs in a terminal, and no terminal launcher is available.",
-                app.name
-            ))
+    if let Some(gio) = find_executable(Path::new("gio")) {
+        let status = launch_command(&gio)
+            .arg("launch")
+            .arg(&app.path)
+            .arg(file)
+            .status()
+            .map_err(|e| open_error(&app.name, Some(e)))?;
+        return if status.success() {
+            Ok(())
         } else {
-            io::Error::other(format!("{} requires the desktop launcher (gio).", app.name))
-        }
-    })?;
-    let status = launch_command(&gio)
-        .arg("launch")
-        .arg(&app.path)
-        .args(files)
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other(format!(
-            "AmpleFile couldn’t open the files with {}.",
-            app.name
-        )))
+            Err(open_error(&app.name, None))
+        };
     }
+    let args = exec::arguments(&app, file).map_err(|e| open_error(&app.name, Some(e)))?;
+    let Some((program, rest)) = args.split_first() else {
+        return Err(open_error(&app.name, None));
+    };
+    let mut command = if setting(&app.text, ENTRY, "Terminal") == Some("true") {
+        let terminal = find_executable(Path::new("xdg-terminal-exec")).ok_or_else(|| {
+            open_error(&app.name, Some(io::Error::other(format!(
+                "{} runs in a terminal, and no terminal launcher (gio or xdg-terminal-exec) is available.", app.name
+            ))))
+        })?;
+        let mut command = launch_command(&terminal);
+        command.args(args);
+        command
+    } else {
+        let mut command = launch_command(Path::new(program));
+        command.args(rest);
+        command
+    };
+    if let Some(directory) = setting(&app.text, ENTRY, "Path")
+        .map(Path::new)
+        .filter(|p| p.is_absolute())
+    {
+        command.current_dir(directory);
+    }
+    spawn_picked(&mut command, &app.name)
 }
 
 fn launch_command(program: &Path) -> Command {

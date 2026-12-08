@@ -14,16 +14,6 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "XDG_DOCUMENTS_DIR=\"$HOME/Documents\"\n",
     )?;
     fs::write(docs.join("Source.txt"), b"clipboard bytes\n")?;
-    fs::write(home.join("Added.txt"), b"picker bytes\n")?;
-    let picked = url::Url::from_file_path(home.join("Added.txt"))
-        .map_err(|_| "Could not encode picker fixture")?;
-    let _picker = zbus::blocking::connection::Builder::session()?
-        .name("org.freedesktop.portal.Desktop")?
-        .serve_at(
-            "/org/freedesktop/portal/desktop",
-            super::open_with::Picker(picked.to_string()),
-        )?
-        .build()?;
     previously_onboarded(&profile)?;
     let bin = env::current_exe()?
         .parent()
@@ -63,7 +53,6 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         &["Copy", "Folder", "Path"],
         &["Get", "Info"],
         &["New", "Folder", "Here"],
-        &["Add", "Files", "Here"],
         &["Refresh"],
         &["Connect", "This", "Folder"],
     ];
@@ -109,19 +98,15 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     open_background()?;
     let (_, new_y) = menu_position(&["New", "Folder", "Here"])?;
     let (_, paste_y) = menu_position(&["Paste", "Here"])?;
-    let (_, add_y) = menu_position(&["Add", "Files", "Here"])?;
-    assert!(new_y < paste_y && paste_y < add_y);
+    let (_, refresh_y) = menu_position(&["Refresh"])?;
+    assert!(new_y < paste_y && paste_y < refresh_y);
+    let menu_text = crate::window_words(&id, evidence)?;
+    assert!(!menu_text.contains("Add Files Here"));
     capture(&id, evidence, "file-clipboard.png")?;
     click(&["Paste", "Here"])?;
     wait_until(
         || fs::read(ordinary.join("Source.txt")).is_ok_and(|b| b == b"clipboard bytes\n"),
         "Paste Here copied the file",
-    )?;
-    open_background()?;
-    click(&["Add", "Files", "Here"])?;
-    wait_until(
-        || fs::read(ordinary.join("Added.txt")).is_ok_and(|b| b == b"picker bytes\n"),
-        "Add Files Here copied the picked file",
     )?;
     open_background()?;
     click(&["Connect", "This", "Folder"])?;
@@ -169,7 +154,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             "entryGetInfo": true,
             "emptyStateCreatesFolder": true,
             "pasteHereCopiedTheFile": true,
-            "addFilesHereCopiedTheFile": true
+            "addFilesHereAbsent": true
         }))?,
     )?;
     Ok(())

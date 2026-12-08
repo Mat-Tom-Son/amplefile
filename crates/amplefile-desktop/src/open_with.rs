@@ -93,7 +93,7 @@ fn choices(
         let target = target.clone();
         let view = view.clone();
         menu = menu.item(item.on_click(move |_, _, cx| {
-            launch(&view, Some(app.clone()), None, vec![target.clone()], cx);
+            launch(&view, Choice::Associated(app.clone()), target.clone(), cx);
         }));
     }
     menu.separator().item(
@@ -109,8 +109,7 @@ fn choices(
             w.spawn(cx, async move |cx| match picker.await {
                 Ok(Ok(Some(picked))) => {
                     if let Some(path) = picked.into_iter().next() {
-                        let _ =
-                            cx.update(|_, cx| launch(&view, None, Some(path), vec![target], cx));
+                        let _ = cx.update(|_, cx| launch(&view, Choice::Picked(path), target, cx));
                     }
                 }
                 Ok(Err(error)) => {
@@ -123,22 +122,18 @@ fn choices(
     )
 }
 
-fn launch(
-    view: &WeakEntity<FileManager>,
-    app: Option<Application>,
-    picked: Option<PathBuf>,
-    files: Vec<PathBuf>,
-    cx: &mut App,
-) {
+enum Choice {
+    Associated(Application),
+    Picked(PathBuf),
+}
+
+fn launch(view: &WeakEntity<FileManager>, choice: Choice, file: PathBuf, cx: &mut App) {
     let Some(view) = view.upgrade() else { return };
     view.update(cx, |_, cx| {
         let run = cx.background_executor().spawn(async move {
-            if let Some(app) = app {
-                open_with::launch(&app, &files)
-            } else if let Some(path) = picked {
-                open_with::launch_picked(&path, &files)
-            } else {
-                Ok(())
+            match choice {
+                Choice::Associated(app) => open_with::launch(&app, &file),
+                Choice::Picked(path) => open_with::launch_picked(&path, &file),
             }
         });
         cx.spawn(async move |view, cx| {
@@ -152,7 +147,7 @@ fn launch(
 
 fn show_error(view: &WeakEntity<FileManager>, error: String, cx: &mut App) {
     let _ = view.update(cx, |this, cx| {
-        this.error = Some(error);
+        this.operation_notice = Some(error);
         cx.notify();
     });
 }

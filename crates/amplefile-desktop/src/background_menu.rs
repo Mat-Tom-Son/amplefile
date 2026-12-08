@@ -113,27 +113,6 @@ impl FileManager {
         }));
         cx.notify();
     }
-
-    fn add_files_here(&mut self, destination: PathBuf, w: &Window, cx: &mut Context<Self>) {
-        let picker = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some("Add Files Here…".into()),
-        });
-        cx.spawn_in(w, async move |view, cx| {
-            let result = picker.await;
-            let _ = view.update_in(cx, |this, w, cx| match result {
-                Ok(Ok(Some(paths))) => this.review_transfer(paths, destination, false, w, cx),
-                Ok(Err(error)) => {
-                    this.error = Some(error.to_string());
-                    cx.notify();
-                }
-                _ => {}
-            });
-        })
-        .detach();
-    }
 }
 
 fn make_menu(
@@ -148,8 +127,6 @@ fn make_menu(
     let terminal_path = path.clone();
     let copy_path = path.clone();
     let info = view.clone();
-    let add = view.clone();
-    let add_path = path.clone();
     let tab = view.clone();
     let tab_path = path.clone();
     let window_path = path.clone();
@@ -192,13 +169,7 @@ fn make_menu(
     } else {
         menu
     };
-    let menu = menu
-        .item(
-            PopupMenuItem::new("Add Files Here…").on_click(move |_, w, cx| {
-                let _ = add.update(cx, |this, cx| this.add_files_here(add_path.clone(), w, cx));
-            }),
-        )
-        .menu("Refresh", Box::new(Refresh));
+    let menu = menu.menu("Refresh", Box::new(Refresh));
     if connect {
         menu.separator()
             .item(

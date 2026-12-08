@@ -15,6 +15,25 @@ fn pdf_handlers_follow_isolated_xdg_and_launch_the_chosen_entry() {
     if let Some(root) = env::var_os(var) {
         let root = Path::new(&root);
         let files = [root.join("a & b.pdf"), root.join("-second.pdf")];
+        if env::var_os("AMPLEFILE_TEST_OPEN_WITH_FALLBACK").is_some() {
+            let terminal = root.join("elsewhere/terminal.desktop");
+            let failure = launch_picked(&terminal, &files[0]).unwrap_err();
+            assert_eq!(
+                failure.to_string(),
+                "Couldn't open with Terminal Viewer. Terminal Viewer runs in a terminal, and no terminal launcher (gio or xdg-terminal-exec) is available."
+            );
+            launch_picked(&root.join("elsewhere/picked.desktop"), &files[1]).unwrap();
+            let expected = format!("picked\n{}\nclean:GNOME\n", files[1].display());
+            let log = root.join("launch.log");
+            for _ in 0..100 {
+                if fs::read_to_string(&log).is_ok_and(|s| s == expected) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert_eq!(fs::read_to_string(&log).unwrap(), expected);
+            return;
+        }
         let apps = applications(&files[0]);
         assert_eq!(
             apps.iter()
@@ -31,14 +50,10 @@ fn pdf_handlers_follow_isolated_xdg_and_launch_the_chosen_entry() {
             apps[0].icon,
             Some(root.join("data/icons/Inherited/scalable/apps/viewer.svg"))
         );
-        launch(&apps[1], &files).unwrap();
+        launch(&apps[1], &files[0]).unwrap();
         let log = root.join("launch.log");
-        let assert_launch = |app: &str| {
-            let expect = format!(
-                "{app}\n{}\n{}\nclean:GNOME\n",
-                files[0].display(),
-                files[1].display()
-            );
+        let assert_launch = |app: &str, file: &Path| {
+            let expect = format!("{app}\n{}\nclean:GNOME\n", file.display());
             for _ in 0..100 {
                 if fs::read_to_string(&log).is_ok_and(|s| s == expect) {
                     return;
@@ -47,11 +62,18 @@ fn pdf_handlers_follow_isolated_xdg_and_launch_the_chosen_entry() {
             }
             assert_eq!(fs::read_to_string(&log).unwrap(), expect);
         };
-        assert_launch("another");
-        launch_picked(&root.join("elsewhere/picked.desktop"), &files).unwrap();
-        assert_launch("picked");
-        launch_picked(&root.join("executable"), &files).unwrap();
-        assert_launch("executable");
+        assert_launch("another", &files[0]);
+        launch_picked(&root.join("elsewhere/picked.desktop"), &files[1]).unwrap();
+        assert_launch("picked", &files[1]);
+        launch_picked(&root.join("executable"), &files[0]).unwrap();
+        assert_launch("executable", &files[0]);
+        assert_eq!(
+            applications(&root.join("table.csv"))
+                .iter()
+                .map(|a| a.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Plain Editor (Default)"]
+        );
         return;
     }
 
@@ -87,7 +109,7 @@ fn pdf_handlers_follow_isolated_xdg_and_launch_the_chosen_entry() {
             "system/applications/another.desktop",
             "Viewer",
             "another",
-            "MimeType=application/pdf;",
+            "MimeType=application/pdf;\nOnlyShowIn=GNOME;\nNotShowIn=KDE;",
         ),
         (
             "system/applications/removed.desktop",
@@ -100,6 +122,18 @@ fn pdf_handlers_follow_isolated_xdg_and_launch_the_chosen_entry() {
             "Hidden",
             "hidden",
             "MimeType=application/pdf;",
+        ),
+        (
+            "system/applications/wrong-desktop.desktop",
+            "Wrong Desktop",
+            "wrong",
+            "MimeType=application/pdf;\nOnlyShowIn=KDE;\nNotShowIn=GNOME;",
+        ),
+        (
+            "system/applications/plain-editor.desktop",
+            "Plain Editor",
+            "plain",
+            "MimeType=text/plain;",
         ),
         (
             "system/applications/parent.desktop",
@@ -132,7 +166,11 @@ fn pdf_handlers_follow_isolated_xdg_and_launch_the_chosen_entry() {
         "system/mime/subclasses",
         "application/pdf application/document\n",
     );
-    write(root, "system/mime/globs2", "50:application/pdf:*.pdf\n");
+    write(
+        root,
+        "system/mime/globs2",
+        "50:application/pdf:*.pdf\n50:text/csv:*.csv\n",
+    );
     write(
         root,
         "data/icons/Fixture/index.theme",
@@ -152,6 +190,12 @@ fn pdf_handlers_follow_isolated_xdg_and_launch_the_chosen_entry() {
         write(root, path, "%PDF-1.7\n");
     }
 
+    write(root, "table.csv", "one,two\n");
+    write(
+        root,
+        "elsewhere/terminal.desktop",
+        &entry("Terminal Viewer", "terminal", "Terminal=true"),
+    );
     let status = Command::new(env::current_exe().unwrap())
         .args([
             "--exact",
@@ -164,7 +208,7 @@ fn pdf_handlers_follow_isolated_xdg_and_launch_the_chosen_entry() {
         .env("XDG_DATA_DIRS", root.join("system"))
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_CONFIG_DIRS", root.join("system-config"))
-        .env("XDG_CURRENT_DESKTOP", "GNOME")
+        .env("XDG_CURRENT_DESKTOP", "GNOME:KDE")
         .env("ORIGINAL_XDG_CURRENT_DESKTOP", "GNOME")
         .env("GDK_BACKEND", "fixture")
         .env("XDG_ICON_THEME", "Fixture")
@@ -172,4 +216,18 @@ fn pdf_handlers_follow_isolated_xdg_and_launch_the_chosen_entry() {
         .status()
         .unwrap();
     assert!(status.success());
+    let fallback = Command::new(env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "pdf_handlers_follow_isolated_xdg_and_launch_the_chosen_entry",
+        ])
+        .env_clear()
+        .env("PATH", root.join("no-programs"))
+        .env("HOME", root)
+        .env("XDG_CURRENT_DESKTOP", "GNOME")
+        .env("AMPLEFILE_TEST_OPEN_WITH_FALLBACK", "1")
+        .env(var, root)
+        .status()
+        .unwrap();
+    assert!(fallback.success());
 }

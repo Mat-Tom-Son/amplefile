@@ -90,6 +90,7 @@ printf 'Fixture\n'
     let trace = evidence.join("discovery");
     let pdf = files.join("Estimate.pdf");
     fs::write(&pdf, b"%PDF-1.7\n")?;
+    fs::write(files.join("Second.pdf"), b"%PDF-1.7\n")?;
     let launcher = home.join("viewer");
     fs::write(
         &launcher,
@@ -166,7 +167,12 @@ printf 'Fixture\n'
     )?;
     xd(&["windowfocus", &id])?;
     click_label_in(&id, evidence, &["Estimate.pdf"], None, None, "3")?;
-    label_position(&id, evidence, &["Open", "With"], None)?;
+    let menu = Some((260, 120, 650, 420));
+    let (_, open) = label_position(&id, evidence, &["Open"], menu)?;
+    let (_, with) = label_position(&id, evidence, &["Open", "With"], menu)?;
+    let (_, path) = label_position(&id, evidence, &["Copy", "File", "Path"], menu)?;
+    let (_, info) = label_position(&id, evidence, &["Get", "Info"], menu)?;
+    assert!(open < with && with < path && path < info);
     assert!(!trace.exists(), "building the file menu started a lookup");
     click_label(&id, evidence, &["Open", "With"], None)?;
     let (_, default_y) = label_position(&id, evidence, &["Default", "Viewer", "(Default)"], None)?;
@@ -227,6 +233,30 @@ printf 'Fixture\n'
         2,
         "editing a desktop entry invalidated cached choices"
     );
+    xd(&["key", "Escape"])?;
+    let (x, y) = label_position(&id, evidence, &["Estimate.pdf"], Some((230, 110, 510, 150)))?;
+    let x = x.to_string();
+    let y = y.to_string();
+    xd(&[
+        "mousemove",
+        "--window",
+        &id,
+        &x,
+        &y,
+        "click",
+        "1",
+        "key",
+        "ctrl+a",
+    ])?;
+    xd(&["mousemove", "--window", &id, &x, &y, "click", "3"])?;
+    label_position(
+        &id,
+        evidence,
+        &["Copy", "Paths"],
+        Some((313, 139, 435, 200)),
+    )?;
+    capture(&id, evidence, "multi-selection.png")?;
+    assert!(!crate::window_words(&id, evidence)?.contains("Open With"));
     fs::write(
         evidence.join("open-with.json"),
         serde_json::to_vec_pretty(&json!({
@@ -234,6 +264,8 @@ printf 'Fixture\n'
             "discoveryWaitedForActivation": true,
             "cachedByMimeType": true,
             "desktopEntryEditsInvalidateCache": true,
+            "singleFileMenuOrder": true,
+            "openWithAbsentForMultiSelection": true,
             "menuOrder": ["Default Viewer (Default)", "Chosen Viewer", "Other Application…"],
             "chosenApplicationReceivedSelectedPdf": true,
             "portalPickedDesktopEntryReceivedSelectedPdf": true
