@@ -186,6 +186,10 @@ impl Item {
         Ok(state.first().is_some_and(|part| part & FOCUSED != 0))
     }
 
+    pub(crate) fn in_active_window(&self, bus: &Connection) -> Result<bool> {
+        in_active_window(&self.proxy(bus, "org.a11y.atspi.Accessible")?)
+    }
+
     pub(crate) fn screen_bounds(&self, bus: &Connection) -> Result<(i32, i32, i32, i32)> {
         let (bounds,): ((i32, i32, i32, i32),) = self
             .proxy(bus, "org.a11y.atspi.Component")?
@@ -248,6 +252,27 @@ pub(crate) fn flat(bus: &Connection) -> Result<Vec<Item>> {
 }
 
 pub(crate) fn inside(item: &Proxy<'_>, ancestor: &str) -> Result<bool> {
+    ancestor_matches(item, |parent| {
+        Ok(parent.get_property::<String>("Name")? == ancestor)
+    })
+}
+
+pub(crate) fn in_active_window(item: &Proxy<'_>) -> Result<bool> {
+    const FRAME: u32 = 23;
+    const ACTIVE: u32 = 1 << 1;
+    ancestor_matches(item, |parent| {
+        if parent.call::<_, _, u32>("GetRole", &())? != FRAME {
+            return Ok(false);
+        }
+        let state: Vec<u32> = parent.call("GetState", &())?;
+        Ok(state.first().is_some_and(|part| part & ACTIVE != 0))
+    })
+}
+
+fn ancestor_matches(
+    item: &Proxy<'_>,
+    mut test: impl FnMut(&Proxy<'_>) -> Result<bool>,
+) -> Result<bool> {
     let mut parent: (String, OwnedObjectPath) = item.get_property("Parent")?;
     while parent.1.as_str() != "/org/a11y/atspi/null" && !parent.0.is_empty() {
         let proxy = Proxy::new(
@@ -256,7 +281,7 @@ pub(crate) fn inside(item: &Proxy<'_>, ancestor: &str) -> Result<bool> {
             parent.1.as_str(),
             "org.a11y.atspi.Accessible",
         )?;
-        if proxy.get_property::<String>("Name")? == ancestor {
+        if test(&proxy)? {
             return Ok(true);
         }
         let next = proxy.get_property("Parent")?;

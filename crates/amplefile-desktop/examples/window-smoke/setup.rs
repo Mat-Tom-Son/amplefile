@@ -5,6 +5,12 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let _wm = super::questions::private_manager(evidence)?;
     #[cfg(target_os = "linux")]
     let accessibility = atspi::Session::start()?;
+    #[cfg(target_os = "linux")]
+    let activate = |role, name| {
+        accessibility
+            .find_when(role, name, atspi::in_active_window)?
+            .activate(&accessibility.bus)
+    };
     let exe = env::current_exe()?;
     let desktop = exe
         .parent()
@@ -63,7 +69,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let second = &windows[1];
     xd(&["windowactivate", "--sync", first])?;
     #[cfg(target_os = "linux")]
-    accessibility.activate(atspi::Role::Button, "Connect This Folder")?;
+    activate(atspi::Role::Button, "Connect This Folder")?;
     #[cfg(not(target_os = "linux"))]
     click_label(first, evidence, &["Connect", "This", "Folder"], None)?;
     wait_until(
@@ -79,7 +85,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let ctx = registry.context(&folder).unwrap();
     xd(&["windowactivate", "--sync", second, "key", "ctrl+r"])?;
     #[cfg(target_os = "linux")]
-    accessibility.activate(atspi::Role::Button, "Set Up for Me")?;
+    activate(atspi::Role::Button, "Set Up for Me")?;
     #[cfg(not(target_os = "linux"))]
     click_label(second, evidence, &["Set", "Up", "for", "Me"], None)?;
     let host = HostClient::connect(&state)?;
@@ -102,6 +108,27 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "consumed setup card",
     )?;
     xd(&["windowactivate", "--sync", first])?;
+    #[cfg(target_os = "linux")]
+    {
+        accessibility.find_when(
+            atspi::Role::ToggleButton,
+            "Weekly Tidy-Up",
+            atspi::in_active_window,
+        )?;
+        wait_until(
+            || {
+                atspi::flat(&accessibility.bus).is_ok_and(|tree| {
+                    !tree.iter().any(|item| {
+                        matches!(item.name.as_str(), "No Thanks" | "Set Up for Me")
+                            && item.in_active_window(&accessibility.bus).unwrap_or(true)
+                    })
+                })
+            },
+            "the other window loses the answered setup card",
+        )?;
+        capture(first, evidence, "after-setup.png")?;
+    }
+    #[cfg(not(target_os = "linux"))]
     wait_until(
         || {
             if capture(first, evidence, "after-setup.png").is_err() {
@@ -128,7 +155,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     {
         let sidebar_folder =
             accessibility.find_when(atspi::Role::Button, "Setup Workshop", |proxy| {
-                atspi::inside(proxy, "Sidebar")
+                Ok(atspi::in_active_window(proxy)? && atspi::inside(proxy, "Sidebar")?)
             })?;
         let (x, y, width, height) = sidebar_folder.screen_bounds(&accessibility.bus)?;
         xd(&[
@@ -138,7 +165,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             "click",
             "3",
         ])?;
-        accessibility.activate(atspi::Role::MenuItem, "Organize")?;
+        activate(atspi::Role::MenuItem, "Organize")?;
     }
     #[cfg(not(target_os = "linux"))]
     {
