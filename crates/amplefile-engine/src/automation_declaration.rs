@@ -41,7 +41,38 @@ fn validate_folder(v: &Value, key: &str) -> io::Result<()> {
     Ok(())
 }
 pub(crate) fn relative(s: &str, root: bool) -> io::Result<()> {
-    normalize_target_path(s, root).map(drop)
+    TargetPaths::Stored.normalize(s, root).map(drop)
+}
+
+#[derive(Clone, Copy)]
+enum TargetPaths {
+    New,
+    Stored,
+}
+
+impl TargetPaths {
+    fn normalize(self, path: &str, root: bool) -> io::Result<Cow<'_, str>> {
+        if matches!(self, Self::New) {
+            return normalize_target_path(path, root);
+        }
+        // A stored grant pins its original declaration. Older native builds
+        // accepted these relative paths before enforcing the released rule.
+        if normalize_target_path(path, root).is_ok_and(|normalized| normalized == path)
+            || (!path.is_empty()
+                && path.len() <= 4096
+                && path.split('/').all(|part| {
+                    !part.is_empty()
+                        && !matches!(part, "." | ".." | ".amplefile" | ".pi" | ".work-fold")
+                        && !part.contains('\\')
+                        && !part.chars().any(char::is_control)
+                }))
+        {
+            return Ok(Cow::Borrowed(path));
+        }
+        Err(invalid(
+            "Choose an ordinary relative path in a Connected Folder.",
+        ))
+    }
 }
 
 fn normalize_target_path(s: &str, root: bool) -> io::Result<Cow<'_, str>> {
@@ -109,7 +140,7 @@ fn extensions(v: &Value) -> io::Result<()> {
     }
     Ok(())
 }
-fn tree(v: &Value, root: bool) -> io::Result<()> {
+fn tree(v: &Value, root: bool, paths: TargetPaths) -> io::Result<()> {
     keys(v, &["kind", "path", "extensions", "recursive"])?;
     if v["kind"] != "tree" || !v["recursive"].is_boolean() {
         return Err(invalid("Invalid tree selector."));
@@ -117,7 +148,7 @@ fn tree(v: &Value, root: bool) -> io::Result<()> {
     let path = v["path"]
         .as_str()
         .ok_or_else(|| invalid("Invalid folder selector."))?;
-    relative(path, root)?;
+    paths.normalize(path, root)?;
     if (path.is_empty() || path == ".") && v["recursive"] != false {
         return Err(invalid("A top-level watch cannot be recursive."));
     }
@@ -142,11 +173,19 @@ pub(crate) fn placeholders(text: &str) -> io::Result<Vec<(&str, &str)>> {
     }
     Ok(refs)
 }
-pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
-    fn clean_definition(def: &mut Value) -> io::Result<()> {
-        fn clean_path(value: &mut Value, root: bool) -> io::Result<()> {
+pub(crate) fn normalize(v: Value) -> io::Result<Value> {
+    normalize_declaration(v, TargetPaths::New)
+}
+
+pub(crate) fn normalize_stored(v: Value) -> io::Result<Value> {
+    normalize_declaration(v, TargetPaths::Stored)
+}
+
+fn normalize_declaration(mut v: Value, paths: TargetPaths) -> io::Result<Value> {
+    fn clean_definition(def: &mut Value, policy: TargetPaths) -> io::Result<()> {
+        fn clean_path(value: &mut Value, root: bool, policy: TargetPaths) -> io::Result<()> {
             if let Some(path) = value.as_str() {
-                let path = normalize_target_path(path, root)?;
+                let path = policy.normalize(path, root)?;
                 if let Cow::Owned(path) = path {
                     *value = json!(path);
                 }
@@ -182,7 +221,7 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
         if let Some(w) = def["trigger"].get_mut("watch") {
             clean_extensions(w)?;
             if let Some(path) = w.get_mut("path") {
-                clean_path(path, true)?;
+                clean_path(path, true, policy)?;
             }
         }
         if let Some(steps) = def["steps"].as_array_mut() {
@@ -193,16 +232,16 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
                 if let Some(from) = s.get_mut("from") {
                     clean_extensions(from)?;
                     if let Some(path) = from.get_mut("path") {
-                        clean_path(path, false)?;
+                        clean_path(path, false, policy)?;
                     }
                     if let Some(paths) = from.get_mut("paths").and_then(Value::as_array_mut) {
                         for path in paths {
-                            clean_path(path, false)?;
+                            clean_path(path, false, policy)?;
                         }
                     }
                 }
                 if let Some(to) = s.get_mut("to") {
-                    clean_path(to, false)?;
+                    clean_path(to, false, policy)?;
                 }
             }
         }
@@ -227,7 +266,7 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
             return Err(invalid("Automation name exceeds 120 characters."));
         }
         v["name"] = name.into();
-        clean_definition(&mut v["automation"])?;
+        clean_definition(&mut v["automation"], paths)?;
         let id = format!("automation-{}", &digest(&v)?[..16]);
         v = json!({"kind":"amplefile.automation","version":v["version"],"id":id,"createdAt":v["createdAt"],"createdBy":v["createdBy"],"title":v["automation"]["title"],"trigger":v["automation"]["trigger"],"steps":v["automation"]["steps"]});
     }
@@ -253,7 +292,7 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
         return Err(invalid("Invalid Automation declaration."));
     }
     let version = number(&v, "version", 1, 6)?;
-    clean_definition(&mut v)?;
+    clean_definition(&mut v, paths)?;
     if let Some(id) = v["id"].as_str() {
         v["id"] = id.trim().to_ascii_lowercase().into();
     }
@@ -291,7 +330,7 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
                 ],
             )?;
             validate_folder(tr, "connectedFolder")?;
-            tree(&tr["watch"], version >= 6)?;
+            tree(&tr["watch"], version >= 6, paths)?;
             number(tr, "debounceSeconds", 1, 3600)?;
             number(tr, "cooldownMinutes", 0, 10080)?;
             if tr.get("ifMissed").is_some()
@@ -379,7 +418,7 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
                         "A files handoff needs two distinct Connected Folders.",
                     ));
                 }
-                relative(
+                paths.normalize(
                     step["to"]
                         .as_str()
                         .ok_or_else(|| invalid("Missing destination."))?,
@@ -389,18 +428,18 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
                 match field(source, "kind")? {
                     "paths" => {
                         keys(source, &["kind", "paths"])?;
-                        let paths = source["paths"]
+                        let from_paths = source["paths"]
                             .as_array()
                             .filter(|p| !p.is_empty())
                             .ok_or_else(|| invalid("Select paths to hand off."))?;
-                        for p in paths {
-                            relative(
+                        for p in from_paths {
+                            paths.normalize(
                                 p.as_str().ok_or_else(|| invalid("Invalid source path."))?,
                                 false,
                             )?;
                         }
                     }
-                    "tree" => tree(source, false)?,
+                    "tree" => tree(source, false, paths)?,
                     "step-created-files" => {
                         keys(
                             source,
@@ -523,5 +562,105 @@ mod tests {
                 assert_eq!(actual, expected, "{field}: {path:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_saved_automation_keeps_its_grant_and_reports_filename_errors_at_the_file_hop() {
+        use crate::{Automations, Engine};
+        use serde_json::json;
+        use std::{
+            collections::HashMap,
+            fs, thread,
+            time::{Duration, Instant},
+        };
+
+        let temp = tempfile::tempdir().unwrap();
+        let state = temp.path().join("state");
+        let source = temp.path().join("source");
+        let destination = temp.path().join("destination");
+        fs::create_dir(&source).unwrap();
+        fs::create_dir(&destination).unwrap();
+        fs::create_dir(destination.join("incoming")).unwrap();
+        let from = amplefile_core::Registry::connect(&state, &source).unwrap();
+        let to = amplefile_core::Registry::connect(&state, &destination).unwrap();
+        let declaration = |id: &str, path: &str| {
+            json!({
+                "kind":"amplefile.automation", "version":1, "id":id, "createdBy":"human",
+                "createdAt":"2026-01-01T00:00:00.000Z", "title":"Copy Notes", "trigger":{"kind":"manual"},
+                "steps":[{
+                    "kind":"files", "id":"copy", "fromConnectedFolder":from.id,
+                    "from":{"kind":"paths", "paths":[path]}, "toConnectedFolder":to.id, "to":"incoming"
+                }]
+            })
+        };
+        // A declaration accepted by the older preview keeps its pinned digest.
+        let legacy_id = "automation-legacy-notes";
+        let legacy = declaration(legacy_id, "notes:old.md");
+        let legacy_digest = digest(&legacy).unwrap();
+        let authority = state.join("automations/automations.json");
+        fs::create_dir_all(authority.parent().unwrap()).unwrap();
+        fs::write(
+            authority,
+            json!({
+                "schemaVersion":3,
+                "automations":[{
+                    "declaration":legacy, "digest":legacy_digest, "health":"enabled",
+                    "grants":[{
+                        "digest":legacy_digest, "requestId":uuid::Uuid::new_v4(),
+                        "enabledAt":"2026-01-01T00:00:00.000Z", "surface":"cli"
+                    }]
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let engine = Engine::open_with_programs(&state, HashMap::new()).unwrap();
+        let automations = Automations::open(&state, engine.clone()).unwrap();
+        assert_eq!(
+            automations.show(legacy_id).unwrap()["digest"],
+            legacy_digest
+        );
+
+        let new_id = "automation-new-notes";
+        let fresh = declaration(new_id, "Notes?.md");
+        let normalized = Automations::declaration(fresh.clone()).unwrap();
+        automations
+            .enable(
+                uuid::Uuid::new_v4(),
+                "cli",
+                fresh,
+                normalized["digest"].as_str().unwrap(),
+            )
+            .unwrap();
+        for (id, name) in [(legacy_id, "notes:old.md"), (new_id, "Notes?.md")] {
+            let original = source.join(name);
+            fs::write(&original, b"keep my notes").unwrap();
+            let accepted = automations.run(uuid::Uuid::new_v4(), "cli", id).unwrap();
+            assert_eq!(accepted["outcome"], "accepted");
+            let id = accepted["runId"].as_str().unwrap();
+            let until = Instant::now() + Duration::from_secs(3);
+            let outcome = loop {
+                let status = automations.run_status(id).unwrap();
+                if status["outcome"] != "accepted" {
+                    break status;
+                }
+                assert!(
+                    Instant::now() < until,
+                    "the file hop did not finish: {status}"
+                );
+                thread::sleep(Duration::from_millis(10));
+            };
+            assert_eq!(outcome["outcome"], "failed", "{outcome}");
+            assert!(
+                outcome["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains("permitted filename")
+            );
+            assert_eq!(fs::read(&original).unwrap(), b"keep my notes");
+            assert!(!destination.join("incoming").join(name).exists());
+        }
+        automations.shutdown();
+        engine.shutdown();
     }
 }
