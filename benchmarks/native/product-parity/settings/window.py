@@ -170,6 +170,8 @@ def transfer_journey(win, scratch):
         time.sleep(0.6)
 
     go("z-incoming/")
+    # Focus a painted file row before issuing file-window clipboard shortcuts.
+    click(310, 135)
     keys("Control_L+a", "Control_L+c")
     go("../z-destination/")
     keys("Control_L+v")
