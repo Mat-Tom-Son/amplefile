@@ -295,22 +295,21 @@ impl Automations {
             )?;
         }
         if models {
-            for step in v["steps"].as_array().unwrap() {
-                if let Some(m) = step.get("model") {
-                    let h = field(m, "provider")?.parse::<Harness>()?;
-                    let id = field(m, "id")?;
-                    if !self.inner.engine.model_catalog(false).iter().any(|p| {
-                        p.status.harness == h
-                            && p.ready()
-                            && p.models
-                                .iter()
-                                .any(|m| m.id == id || m.aliases.iter().any(|a| a == id))
-                    }) {
-                        return Err(invalid(
-                            "The declared Automation step model is unavailable.",
-                        ));
-                    }
-                }
+            let catalog = self.inner.engine.model_catalog(false);
+            Self::check_models(v, &catalog)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_models(v: &Value, catalog: &[crate::HarnessModels]) -> io::Result<()> {
+        for model in v["steps"].as_array().into_iter().flatten().filter_map(|step| step.get("model")) {
+            let harness = field(model, "provider")?.parse::<Harness>()?;
+            let id = field(model, "id")?;
+            if !catalog.iter().any(|provider| {
+                provider.status.harness == harness && provider.ready()
+                    && provider.models.iter().any(|model| model.id == id || model.aliases.iter().any(|alias| alias == id))
+            }) {
+                return Err(invalid("The declared Automation step model is unavailable."));
             }
         }
         Ok(())

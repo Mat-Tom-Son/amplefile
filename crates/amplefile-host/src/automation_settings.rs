@@ -25,7 +25,7 @@ impl Server {
         folder: Option<&str>,
         proposals: bool,
     ) -> io::Result<Value> {
-        let mut rows = self.automations.summaries()?;
+        let mut rows = self.automations.settings_summaries()?;
         let registry = Registry::load(&self.root)?;
         let mut ids = BTreeSet::new();
         for row in &mut rows {
@@ -60,7 +60,10 @@ impl Server {
             .map(|id| {
                 let mut detail = self.automations.details(id)?;
                 detail["fileWatch"] = json!(self.automations.file_watch_status(id));
-                detail["nextScheduledAt"] = json!(self.automations.next_scheduled_run(id));
+                if let Some(row) = rows.iter().find(|row| row["automationId"] == id) {
+                    detail["nextScheduledAt"] = row["nextScheduledAt"].clone();
+                    detail["modelProblem"] = row["modelProblem"].clone();
+                }
                 Ok::<_, io::Error>(detail)
             })
             .transpose()?;

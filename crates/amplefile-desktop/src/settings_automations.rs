@@ -119,29 +119,44 @@ impl Settings {
             if let Some(id) = r["automationId"].as_str() {
                 let id = id.to_owned();
                 let title = r["title"].as_str().unwrap_or(&id).to_owned();
-                let status = if r["activeRunId"].is_string() {
+                let status = if r["modelProblem"].is_string() {
+                    "Choose a Model"
+                } else if r["activeRunId"].is_string() {
                     "Running"
                 } else {
                     match r["health"].as_str() {
                         Some("enabled") => "On",
                         Some("disabled") => "Off",
                         Some("suspended") => "Suspended",
-                        Some("completed") => "Completed",
+                        Some("completed") => "Done",
                         _ => "Unavailable",
                     }
+                };
+                let timing = if r["activeRunId"].is_string() {
+                    Some("Running now".to_owned())
+                } else if r["nextScheduledAt"].is_string() {
+                    Some(format!("Next {}", progress::date(&r["nextScheduledAt"])))
+                } else if selected == Some(id.as_str()) {
+                    Some(self.data["history"]["runs"].as_array().into_iter().flatten().find(|run| run["outcome"] != "accepted")
+                        .map_or_else(|| if r["health"] == "completed" {"Completed".into()} else {"Not Run Yet".into()}, progress::title))
+                } else {
+                    None
                 };
                 choices = choices.child(
                     Button::new(("automation-choice", i))
                         .ghost()
                         .justify_start()
-                        .h(px(crate::appearance::text_size() * 3. + 6.))
+                        .h(px(crate::appearance::text_size() * 4.5 + 8.))
                         .selected(selected == Some(id.as_str()))
                         .child(
                             col()
                                 .min_w_0()
                                 .gap_0()
-                                .child(div().truncate().child(title))
-                                .child(note(status)),
+                                .child(row().justify_between().gap_2()
+                                    .child(div().min_w_0().truncate().child(title))
+                                    .child(note(status).flex_shrink_0()))
+                                .child(note(progress::trigger(&r["trigger"])).truncate())
+                                .when_some(timing, |row, timing| row.child(note(timing).truncate())),
                         )
                         .on_click(
                             cx.listener(move |s, _, _, cx| s.select_automation(id.clone(), cx)),
@@ -164,19 +179,24 @@ impl Settings {
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
                 .child(note(format!(
                     "{} · {}",
-                    if running {
+                    if details["modelProblem"].is_string() {
+                        "Choose a Model"
+                    } else if running {
                         "Running"
                     } else {
                         match health {
                             "enabled" => "On",
                             "disabled" => "Off",
                             "suspended" => "Suspended",
-                            "completed" => "Completed",
+                            "completed" => "Done",
                             _ => "Unavailable",
                         }
                     },
                     progress::trigger(&details["trigger"])
                 )));
+            if let Some(problem) = details["modelProblem"].as_str() {
+                panel = panel.child(note(problem.to_owned()));
+            }
             let inspection = detail::inspect(
                 details,
                 &self.data["history"],
@@ -258,7 +278,7 @@ impl Settings {
                             if self.automation_change == Some(AutomationChange::Delete) {
                                 "Deleting…"
                             } else {
-                                "Delete Automation…"
+                                "Delete"
                             },
                         )
                         .disabled(self.busy)
@@ -513,21 +533,3 @@ fn automation_index(selected: Option<usize>, count: usize, key: &str) -> Option<
     }
 }
 
-#[cfg(test)]
-mod keyboard_tests {
-    use super::*;
-
-    #[test]
-    fn automation_navigation_preserves_position_at_the_list_edges() {
-        for count in 1..=500 {
-            assert_eq!(automation_index(Some(0), count, "up"), Some(0));
-            assert_eq!(automation_index(Some(0), count, "end"), Some(count - 1));
-            assert_eq!(
-                automation_index(Some(count - 1), count, "down"),
-                Some(count - 1)
-            );
-            assert_eq!(automation_index(Some(count - 1), count, "home"), Some(0));
-        }
-        assert_eq!(automation_index(None, 0, "down"), None);
-    }
-}

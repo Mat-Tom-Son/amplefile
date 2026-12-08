@@ -48,6 +48,25 @@ impl Automations {
     pub fn summaries(&self) -> io::Result<Vec<Value>> {
         Ok(self.list()?.iter().map(summary).collect())
     }
+    pub fn settings_summaries(&self) -> io::Result<Vec<Value>> {
+        let rows = self.list()?;
+        let mut catalog = None;
+        Ok(rows.iter().map(|row| {
+            let mut projected = summary(row);
+            if let Some(next) = next_run(row) {
+                projected["nextScheduledAt"] = next.into();
+            }
+            if row["health"] == "enabled"
+                && row["declaration"]["steps"].as_array().into_iter().flatten().any(|step| step.get("model").is_some())
+            {
+                let catalog = catalog.get_or_insert_with(|| self.inner.engine.model_catalog(false));
+                if let Err(problem) = Self::check_models(&row["declaration"], catalog) {
+                    projected["modelProblem"] = problem.to_string().into();
+                }
+            }
+            projected
+        }).collect())
+    }
     pub fn details(&self, id: &str) -> io::Result<Value> {
         let row = self.show(id)?;
         let mut value = summary(&row);
@@ -95,19 +114,7 @@ impl Automations {
     pub fn next_scheduled_run(&self, id: &str) -> Option<String> {
         let state = crate::lock(&self.inner.state);
         let row = super::record(&state.file, id).ok()?;
-        if row["health"] != "enabled" {
-            return None;
-        }
-        let trigger = &row["declaration"]["trigger"];
-        match trigger["kind"].as_str()? {
-            "at" => trigger["at"].as_str().map(str::to_owned),
-            "interval" => {
-                let last = super::millis(&row["lastScheduledAt"])?;
-                let interval = trigger["intervalMinutes"].as_u64()?.checked_mul(60_000)?;
-                last.checked_add(interval).map(super::stamp)
-            }
-            _ => None,
-        }
+        next_run(row)
     }
     /// Ephemeral status for the desktop inspector. Reading it performs no scan.
     pub fn file_watch_status(&self, id: &str) -> Option<Value> {
@@ -172,5 +179,21 @@ impl Automations {
             None => return Err(not_found()),
         }
         Ok(json!({"automationId":id,"title":title,"run":view}))
+    }
+}
+
+fn next_run(row: &Value) -> Option<String> {
+    if row["health"] != "enabled" {
+        return None;
+    }
+    let trigger = &row["declaration"]["trigger"];
+    match trigger["kind"].as_str()? {
+        "at" => trigger["at"].as_str().map(str::to_owned),
+        "interval" => {
+            let last = super::millis(&row["lastScheduledAt"])?;
+            let interval = trigger["intervalMinutes"].as_u64()?.checked_mul(60_000)?;
+            last.checked_add(interval).map(super::stamp)
+        }
+        _ => None,
     }
 }
