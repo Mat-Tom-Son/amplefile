@@ -113,6 +113,8 @@ clipboard journey starts its own nested compositor.
 ```sh
 cargo build --locked --offline -j 3 -p amplefile-desktop -p amplefile-host -p amplefile-cli \
   --bins --example window-smoke --example accessibility_smoke
+cargo build --locked --offline -j 3 -p amplefile-host -p amplefile-computer \
+  --example native_smoke --example private_display
 cargo build --locked --offline -j 3 --manifest-path benchmarks/native/window/Cargo.toml \
   --target-dir target --bin profile_journey --bin record_journeys
 cargo build --locked --offline -j 3 --manifest-path benchmarks/native/Cargo.toml \
@@ -134,6 +136,10 @@ Chat checks and the profile-upgrade journey, set
 `linux-0.4.1` versions of `linux-installed-smoke.mjs` and
 `linux-smoke-pi.mjs`. Set `AMPLEFILE_JOURNEY_NPM_CACHE` to a disposable copy
 of a primed npm cache to seed the real Pi fixture offline.
+Set `AMPLEFILE_JOURNEY_PI` to the independently provisioned Pi executable for
+the installed-bundle and Pi native-tool drivers. The Worker permissions driver
+needs Codex, Claude Code and bubblewrap as described in its
+[qualification instructions](../benchmarks/native/engine/worker-permissions/README.md).
 
 ### File window and Worker Chats
 

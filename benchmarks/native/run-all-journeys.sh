@@ -218,6 +218,21 @@ profile_upgrade() {
         "$release" "$release_cli" "$profile" "$evidence/release-turn.json"
 }
 
+pi_journey() {
+    local driver=$1 pi=${AMPLEFILE_JOURNEY_PI:-}
+    if [[ -z $pi ]]; then pi=$(command -v pi || :); fi
+    [[ -x $pi ]] || {
+        echo "Set AMPLEFILE_JOURNEY_PI to an independently provisioned Pi executable." >&2
+        return 2
+    }
+    if [[ $driver == native-smoke ]]; then
+        AMPLEFILE_TEST_X11_FOCUS=$(command -v xdotool) \
+            "$build/examples/native_smoke" "$build" "$pi" "$evidence.json"
+    else
+        /usr/bin/python3 "$native/engine/pi-native-tools/run.py" "$build" "$pi" "$evidence.json"
+    fi
+}
+
 # Run commands from this inventory only. A size means the command needs a
 # display. "self" means the documented wrapper owns its Xvfb and session bus.
 if [[ $child_entry == 1 ]]; then
@@ -288,6 +303,10 @@ for workload in contract mutate chats cli-flags; do
     journey "cli-$workload" self cli_contract "$workload"
 done
 journey profile-upgrade self profile_upgrade
+journey native-installed-smoke 1280x800 pi_journey native-smoke
+journey pi-native-tools 1280x800 pi_journey native-tools
+journey computer-control-x11 self bash "$native/computer-control/private-display.sh" "$build/examples/private_display"
+journey worker-permissions 1280x800 /usr/bin/python3 -B "$native/engine/worker-permissions/run.py" "$build/amplefile-engine" '{evidence}'
 journey linux-wayland 1280x800 cargo test --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 3
 journey harness_protocols 1280x800 cargo test --locked --offline -j 3 -p amplefile-engine --test harness_protocols
 
