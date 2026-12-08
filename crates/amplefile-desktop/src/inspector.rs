@@ -196,7 +196,7 @@ impl FileManager {
                 } else {
                     "Its Trash record can’t be read."
                 };
-                Some(caption(note))
+                Some(semantics::text("trash-put-back-note", note, caption(note)))
             } else {
                 None
             })
