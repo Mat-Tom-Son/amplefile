@@ -263,7 +263,10 @@ pub(crate) fn temporary_picture(bytes: &[u8], name: &str) -> io::Result<ChatTool
     let (mime, width, height) = picture_dimensions(bytes)?;
     let name = picture_name(name, mime)?;
     let root = temporary_root();
-    fs::DirBuilder::new().mode(0o700).recursive(true).create(&root)?;
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(&root)?;
     let info = fs::symlink_metadata(&root)?;
     if !info.is_dir() || info.uid() != rustix::process::geteuid().as_raw() {
         return Err(invalid("The temporary picture folder is unavailable."));
@@ -271,9 +274,15 @@ pub(crate) fn temporary_picture(bytes: &[u8], name: &str) -> io::Result<ChatTool
     let directory = tempfile::Builder::new().prefix("").tempdir_in(root)?;
     fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700))?;
     let file = directory.path().join(&name);
-    let path = file.to_str().ok_or_else(|| invalid("Invalid temporary picture path."))?;
-    OpenOptions::new().create_new(true).write(true).mode(0o600)
-        .open(&file)?.write_all(bytes)?;
+    let path = file
+        .to_str()
+        .ok_or_else(|| invalid("Invalid temporary picture path."))?;
+    OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&file)?
+        .write_all(bytes)?;
     let _ = directory.keep();
     Ok(ChatToolImage {
         id: Uuid::new_v4().simple().to_string(),
@@ -286,14 +295,23 @@ pub(crate) fn temporary_picture(bytes: &[u8], name: &str) -> io::Result<ChatTool
 }
 
 fn take_temporary_picture(image: &ChatToolImage) -> io::Result<Vec<u8>> {
-    let file = image.path.as_deref().map(Path::new).ok_or_else(|| invalid("Codex returned no picture."))?;
-    if let Some(folder) = file.parent().filter(|dir| dir.parent() == Some(temporary_root().as_path())) {
+    let file = image
+        .path
+        .as_deref()
+        .map(Path::new)
+        .ok_or_else(|| invalid("Codex returned no picture."))?;
+    if let Some(folder) = file
+        .parent()
+        .filter(|dir| dir.parent() == Some(temporary_root().as_path()))
+    {
         let result = read_file(crate::attachments::opened(file)?, MAX_BYTES);
         let _ = fs::remove_file(file);
         let _ = fs::remove_dir(folder);
         result
     } else {
-        Err(invalid("Codex returned a picture outside its temporary folder."))
+        Err(invalid(
+            "Codex returned a picture outside its temporary folder.",
+        ))
     }
 }
 

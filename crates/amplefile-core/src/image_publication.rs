@@ -68,13 +68,19 @@ fn management_scope(state: &Path) -> io::Result<Scope> {
     let root = child_dir(&lease, "management")?;
     let path = state.join("management");
     let raw = registry_data(state)?.1;
-    let nested = raw.connected_folders.iter()
+    let nested = raw
+        .connected_folders
+        .iter()
         .filter_map(|folder| folder.root.strip_prefix(&path).ok().map(Path::to_owned))
         .collect();
-    let nested_ids = raw.connected_folders.iter().filter_map(|folder| {
-        let meta = std::fs::metadata(&folder.root).ok()?;
-        Some((meta.dev(), meta.ino()))
-    }).collect();
+    let nested_ids = raw
+        .connected_folders
+        .iter()
+        .filter_map(|folder| {
+            let meta = std::fs::metadata(&folder.root).ok()?;
+            Some((meta.dev(), meta.ino()))
+        })
+        .collect();
     Ok(Scope {
         _state_lease: Some(lease),
         root,
@@ -97,7 +103,11 @@ impl ImagePublication {
     }
 
     /// The AmpleFile Agent saves only in its own profile's management folder.
-    pub fn prepare_agent(state: &Path, requested: &Path, replace_named_image: bool) -> io::Result<Self> {
+    pub fn prepare_agent(
+        state: &Path,
+        requested: &Path,
+        replace_named_image: bool,
+    ) -> io::Result<Self> {
         Self::prepare_in(&management_scope(state)?, requested, replace_named_image)
     }
 
