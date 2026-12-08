@@ -11,7 +11,7 @@ use amplefile_core::{ConnectedFolder, Registry};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     fs::{self, File},
     io::{self, BufRead, BufReader, Write},
     os::unix::fs::DirBuilderExt,
@@ -30,6 +30,9 @@ mod schedule;
 
 #[path = "automation_receipt.rs"]
 mod receipt;
+
+#[path = "automation_queue.rs"]
+mod queue;
 
 #[path = "automation_views.rs"]
 mod views;
@@ -150,6 +153,7 @@ impl Watch {
 struct State {
     file: Value,
     active: HashMap<String, Active>,
+    queued: VecDeque<queue::Admission>,
     removing: HashSet<String>,
     watch: HashMap<String, Watch>,
     watch_epoch: u64,
@@ -161,6 +165,7 @@ struct State {
 #[path = "automation_history.rs"]
 mod history;
 struct Inner {
+    capacity: usize,
     history: Mutex<history::Cache>,
     journal: RwLock<receipt::Journal>,
     root: PathBuf,
@@ -176,16 +181,22 @@ pub struct Automations {
 }
 impl Automations {
     pub fn open(root: impl AsRef<Path>, engine: Engine) -> io::Result<Self> {
+        Self::open_with_capacity(root, engine, crate::limits::RUNNING_AUTOMATIONS)
+    }
+
+    fn open_with_capacity(root: impl AsRef<Path>, engine: Engine, capacity: usize) -> io::Result<Self> {
         let root = root.as_ref().canonicalize()?;
         let (file, damage_reason) = authority::load(&root.join("automations/automations.json"));
         let svc = Self {
             inner: Arc::new(Inner {
+                capacity,
                 root,
                 damage_reason,
                 engine,
                 state: Mutex::new(State {
                     file,
                     active: HashMap::new(),
+                    queued: VecDeque::new(),
                     removing: HashSet::new(),
                     watch: HashMap::new(),
                     watch_epoch: 0,
@@ -525,6 +536,8 @@ impl Automations {
         self.append(json!({"scope":"automation","outcome":"enabled","automationId":id,"digest":sum,"requestId":receipt,"surface":surface,"title":v["title"]}))?;
         self.save(&next)?;
         state.file = next;
+        self.cancel_queued(&mut state, |admission| admission.automation == id,
+            "This automation's declaration changed before the run could start; an edited automation never coasts on a stale enablement.");
         if v["trigger"]["ifMissed"] != "run" {
             saved_snapshot::Saved::new(&self.inner.root, id, &v["trigger"])?.remove()?;
         }
@@ -564,6 +577,8 @@ impl Automations {
         self.append(json!({"scope":"automation","outcome":"disabled","automationId":id,"digest":row["digest"],"requestId":receipt,"surface":surface}))?;
         self.save(&next)?;
         state.file = next;
+        self.cancel_queued(&mut state, |admission| admission.automation == id,
+            "Automation was disabled before this run could start.");
         state.watch_epoch = state.watch_epoch.wrapping_add(1);
         state.watch.remove(id);
         for active in state.active.values_mut().filter(|a| a.automation == id) {
@@ -660,14 +675,18 @@ impl Automations {
         mut state: std::sync::MutexGuard<'a, State>,
     ) -> io::Result<Value> {
         let run_id = format!("run-{key}");
-        if record(&state.file, id).is_ok_and(|row| row["health"] == "enabled")
+        if state.queued.is_empty()
+            && state.active.len() < self.inner.capacity
+            && record(&state.file, id).is_ok_and(|row| row["health"] == "enabled")
             && self.run_status(&run_id).is_err()
         {
             state = self.take_first_looks(state);
         }
         if let Ok(result) = self.run_status(&run_id) {
             if result["automationId"] == id {
-                self.claim_slot(&mut state, id, &result)?;
+                if result["outcome"] != "queued" {
+                    self.claim_slot(&mut state, id, &result)?;
+                }
                 return Ok(result);
             }
             return Err(invalid("This run id belongs to another Automation."));
@@ -682,7 +701,7 @@ impl Automations {
             ));
         }
         self.preflight_models(&row["declaration"])?;
-        let overlaps = state.active.values().any(|a| a.automation == id);
+        let overlaps = Self::pending_or_active(&state, id);
         if overlaps && cause["kind"] == "run-now" && !state.quitting {
             return self.append(json!({
                 "scope":"run","outcome":"skipped","automationId":id,"runId":run_id,
@@ -690,12 +709,30 @@ impl Automations {
                 "detail":"Another run of this automation is already pending or active."
             }));
         }
-        if state.quitting || state.active.len() >= crate::limits::RUNNING_AUTOMATIONS || overlaps {
+        if state.quitting || overlaps {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "This Automation is busy.",
             ));
         }
+        if state.active.len() >= self.inner.capacity || !state.queued.is_empty() {
+            let admission = queue::Admission::new(run_id, id, cause, &row);
+            let result = admission.receipt("queued");
+            lock(&self.inner.runs).insert(admission.run.clone(), result.clone());
+            state.queued.push_back(admission);
+            return Ok(result);
+        }
+        self.launch_locked(state, run_id, id, cause, row)
+    }
+
+    fn launch_locked(
+        &self,
+        mut state: std::sync::MutexGuard<'_, State>,
+        run_id: String,
+        id: &str,
+        cause: Value,
+        row: Value,
+    ) -> io::Result<Value> {
         for watcher in state.file["automations"]
             .as_array()
             .into_iter()
@@ -767,6 +804,7 @@ impl Automations {
                     Err(io::Error::other("Automation executor exited unexpectedly."))
                 });
                 service.finish(&run, ctx, success);
+                service.drain_queue();
             })
         {
             self.finish(&run_id, accepted.clone(), Err(e));
@@ -1194,6 +1232,7 @@ impl Automations {
     pub fn shutdown(&self) {
         let mut state = lock(&self.inner.state);
         state.quitting = true;
+        self.cancel_queued(&mut state, |_| true, "Automation service is closed.");
         for active in state.active.values_mut() {
             active.cancel.store(true, Ordering::Release);
         }
@@ -1226,6 +1265,7 @@ impl Automations {
         }
         st.suspended = true;
         st.watch_epoch = st.watch_epoch.wrapping_add(1);
+        self.cancel_queued(st, |_| true, "Automation scheduling is suspended.");
         let State {
             file,
             watch,
@@ -1285,6 +1325,7 @@ impl Automations {
     }
 
     fn tick_at(&self, ms: u64) -> io::Result<()> {
+        self.drain_queue();
         let mut rows = self.list()?;
         let missed_through = lock(&self.inner.state).missed_through;
         rows.sort_by_cached_key(|row| {
@@ -1350,7 +1391,7 @@ impl Automations {
                 let mut state = lock(&self.inner.state);
                 if state.quitting
                     || state.suspended
-                    || state.active.values().any(|a| a.automation == id)
+                    || Self::pending_or_active(&state, id)
                 {
                     return Ok(());
                 }
@@ -1378,13 +1419,15 @@ impl Automations {
                     self.append(json!({"scope":"automation","outcome":"completed","automationId":id,"digest":row["digest"],"runId":missed}))?;
                     return Ok(());
                 }
-                if state.active.len() >= crate::limits::RUNNING_AUTOMATIONS {
-                    return Ok(());
-                }
                 let kind = if due.resume { "resume" } else { "scheduled" };
+                let key = if due.resume {
+                    occurrence(&format!("{slot}:{}", state.missed_through))
+                } else {
+                    occurrence(&slot)
+                };
                 return self
                     .admit_locked(
-                        occurrence(&slot),
+                        key,
                         id,
                         json!({"kind":kind,"slotAt":slot}),
                         state,
@@ -1526,7 +1569,7 @@ impl Automations {
                 ));
             }
             _reservation = FolderRemoval {
-                state: &self.inner.state,
+                service: self,
                 id,
             };
             state.watch_epoch = state.watch_epoch.wrapping_add(1);
@@ -1548,6 +1591,8 @@ impl Automations {
             .and_then(|registry| registry.select(id).ok().map(|folder| folder.name.clone()));
         let outcome = effect()?;
         let mut st = lock(&self.inner.state);
+        self.cancel_queued(&mut st, |run| run.folders.iter().any(|folder| folder == id),
+            "Automation registration changed before this run could start.");
         let mut next = st.file.clone();
         let mut missing = vec![];
         for r in next["automations"]
@@ -1626,11 +1671,12 @@ impl Automations {
 }
 
 struct FolderRemoval<'a> {
-    state: &'a Mutex<State>,
+    service: &'a Automations,
     id: &'a str,
 }
 impl Drop for FolderRemoval<'_> {
     fn drop(&mut self) {
-        lock(self.state).removing.remove(self.id);
+        lock(&self.service.inner.state).removing.remove(self.id);
+        self.service.drain_queue();
     }
 }
