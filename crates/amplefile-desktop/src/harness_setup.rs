@@ -9,6 +9,23 @@ use std::{
     collections::{HashMap, HashSet},
     time::Duration,
 };
+#[derive(Default)]
+struct TerminalCommand {
+    action: Option<SetupAction>,
+    text: Option<String>,
+    expanded: bool,
+    copied: bool,
+    opened: bool,
+}
+fn uses_terminal(harness: Harness, action: SetupAction) -> bool {
+    matches!(
+        (harness, action),
+        (
+            Harness::ClaudeCode,
+            SetupAction::Install | SetupAction::SignIn | SetupAction::Update
+        ) | (Harness::Pi | Harness::Copilot, SetupAction::SignIn)
+    )
+}
 pub(crate) struct Controls {
     pub(crate) states: HashMap<Harness, SetupState>,
     pub(crate) submitting: HashSet<Harness>,
@@ -18,6 +35,7 @@ pub(crate) struct Controls {
     pub(crate) updates: HashMap<Harness, HarnessUpdate>,
     pub(crate) other_open: bool,
     pub(super) refresh_on_return: bool,
+    terminal: HashMap<Harness, TerminalCommand>,
     checking: bool,
     check_generation: u64,
 }
@@ -58,6 +76,7 @@ impl Controls {
             updates: HashMap::new(),
             other_open: false,
             refresh_on_return: false,
+            terminal: HashMap::new(),
             checking: false,
             check_generation: 0,
         }
@@ -236,11 +255,80 @@ pub(crate) trait ProviderSurface: Sized + 'static {
         })
         .detach();
     }
+    fn terminal_command(
+        &mut self,
+        h: Harness,
+        action: SetupAction,
+        copy: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let terminal = self.provider_controls_mut().terminal.entry(h).or_default();
+        if terminal.action != Some(action) {
+            *terminal = TerminalCommand {
+                action: Some(action),
+                ..Default::default()
+            };
+        }
+        if !copy {
+            terminal.expanded = !terminal.expanded;
+            if !terminal.expanded {
+                cx.notify();
+                return;
+            }
+        }
+        let state = self.provider_state().to_owned();
+        let read = cx
+            .background_executor()
+            .spawn(async move { amplefile_engine::terminal_setup_command(&state, h, action) });
+        cx.spawn(async move |this, cx| {
+            let result = read.await;
+            let _ = this.update(cx, |s, cx| {
+                let Some(terminal) = s.provider_controls_mut().terminal.get_mut(&h) else {
+                    return;
+                };
+                if terminal.action != Some(action) {
+                    return;
+                }
+                match result {
+                    Ok(text) => {
+                        if copy {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+                            terminal.copied = true;
+                        }
+                        terminal.text = Some(text);
+                    }
+                    Err(error) => s.provider_error(Some(error.to_string())),
+                }
+                cx.notify();
+            });
+            if copy {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1800))
+                    .await;
+                let _ = this.update(cx, |s, cx| {
+                    if let Some(terminal) = s.provider_controls_mut().terminal.get_mut(&h)
+                        && terminal.action == Some(action)
+                    {
+                        terminal.copied = false;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+        cx.notify();
+    }
     fn request_setup(&mut self, h: Harness, request: SetupRequest, cx: &mut Context<Self>) {
         if !self.provider_controls_mut().submitting.insert(h) {
             return;
         }
         self.provider_error(None);
+        let action = match request {
+            SetupRequest::Install => Some(SetupAction::Install),
+            SetupRequest::SignIn => Some(SetupAction::SignIn),
+            SetupRequest::Update { .. } => Some(SetupAction::Update),
+            _ => None,
+        };
         let state = self.provider_state().to_owned();
         let call = cx
             .background_executor()
@@ -257,6 +345,12 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                         this.read_setup_states(cx);
                     }
                     Ok(None) => {
+                        if let Some(action) = action.filter(|a| uses_terminal(h, *a)) {
+                            let terminal =
+                                this.provider_controls_mut().terminal.entry(h).or_default();
+                            terminal.action = Some(action);
+                            terminal.opened = true;
+                        }
                         let mut current = this.provider_controls().states.clone();
                         current.remove(&h);
                         this.replace_setup_states(current, cx);
@@ -368,13 +462,64 @@ pub(crate) trait ProviderSurface: Sized + 'static {
             actions,
             self.compact_providers(),
         );
+        if let Some((_, action)) = primary_action(models).filter(|(_, a)| uses_terminal(h, *a)) {
+            let terminal = self
+                .provider_controls()
+                .terminal
+                .get(&h)
+                .filter(|saved| saved.action == Some(action));
+            result = result.child(
+                row()
+                    .gap_2()
+                    .child(
+                        Button::new(("copy-terminal-command", h as usize))
+                            .compact()
+                            .label(if terminal.is_some_and(|saved| saved.copied) {
+                                "Copied"
+                            } else {
+                                "Copy"
+                            })
+                            .tooltip(format!("Copy {} Command", h.label()))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.terminal_command(h, action, true, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new(("show-terminal-command", h as usize))
+                            .compact()
+                            .ghost()
+                            .label(if terminal.is_some_and(|saved| saved.expanded) {
+                                "Hide Command"
+                            } else {
+                                "Show Command"
+                            })
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.terminal_command(h, action, false, cx)
+                            })),
+                    ),
+            );
+            if let Some(terminal) = terminal {
+                if terminal.opened {
+                    result = result.child(note("Continue in Terminal."));
+                }
+                if terminal.expanded
+                    && let Some(text) = &terminal.text
+                {
+                    result = result.child(
+                        div()
+                            .font_family(crate::appearance::code_family())
+                            .child(text.clone()),
+                    );
+                }
+            }
+        }
         if let Some(op) = active.filter(|op| op.phase == SetupPhase::Code) {
             let id = op.id;
             let code = &self.provider_controls().codes[&h];
             result = result.child(
                 col()
                     .gap(px(4.))
-                    .child(note("Code or full URL from the sign-in page"))
+                    .child(note("Code or full URL from the Antigravity sign-in page"))
                     .child(
                         row()
                             .child(div().flex_1().min_w_0().child(Input::new(code)))

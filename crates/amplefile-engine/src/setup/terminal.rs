@@ -10,28 +10,40 @@ use std::{
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\"'\"'"))
 }
+fn command(
+    h: Harness,
+    action: SetupAction,
+    installed: impl FnOnce() -> Option<PathBuf>,
+) -> io::Result<String> {
+    if (h, action) == (Harness::ClaudeCode, SetupAction::Install) {
+        return Ok("curl -fsSL https://claude.ai/install.sh | bash".into());
+    }
+    let program = installed().ok_or_else(|| invalid("This AI agent app is not installed."))?;
+    let cmd = quote(
+        program
+            .to_str()
+            .ok_or_else(|| invalid("Invalid executable path."))?,
+    );
+    match (h, action) {
+        (Harness::ClaudeCode, SetupAction::Update) => Ok(format!("{cmd} update")),
+        (Harness::Copilot, SetupAction::SignIn) => Ok(format!("{cmd} login")),
+        (Harness::ClaudeCode | Harness::Pi, SetupAction::SignIn) => Ok(cmd),
+        _ => Err(invalid("Unsupported terminal setup action.")),
+    }
+}
+
+pub fn terminal_setup_command(
+    state: &Path,
+    harness: Harness,
+    action: SetupAction,
+) -> io::Result<String> {
+    command(harness, action, || {
+        crate::installed::executable_from(state, harness)
+    })
+}
+
 pub(super) fn launch(engine: &Engine, h: Harness, action: SetupAction) -> io::Result<()> {
-    let run = match (h, action) {
-        (Harness::ClaudeCode, SetupAction::Install) => {
-            "curl -fsSL https://claude.ai/install.sh | bash".into()
-        }
-        (_, a) => {
-            let program = engine
-                .executable(h)
-                .ok_or_else(|| invalid("This AI agent app is not installed."))?;
-            let cmd = quote(
-                program
-                    .to_str()
-                    .ok_or_else(|| invalid("Invalid executable path."))?,
-            );
-            match (h, a) {
-                (Harness::ClaudeCode, SetupAction::Update) => format!("exec {cmd} update"),
-                (Harness::Copilot, SetupAction::SignIn) => format!("exec {cmd} login"),
-                (Harness::ClaudeCode | Harness::Pi, SetupAction::SignIn) => format!("exec {cmd}"),
-                _ => return Err(invalid("Unsupported terminal setup action.")),
-            }
-        }
-    };
+    let run = command(h, action, || engine.executable(h))?;
     let stage = tempfile::Builder::new()
         .prefix("amplefile-setup-")
         .tempdir()?;
