@@ -327,13 +327,13 @@ fn identity(m: &Metadata) -> String {
 }
 struct Policy<'a> {
     scope: &'a Scope,
-    configured: Gitignore,
+    configured: IgnoreRules,
 }
 impl<'a> Policy<'a> {
     fn new(scope: &'a Scope) -> io::Result<Self> {
         let configured = match &scope.folder_state {
-            Some(dir) => configured_rules(dir, &scope.path)?,
-            None => Gitignore::empty(),
+            Some(dir) => IgnoreRules::new(&read_patterns(dir, true)?)?,
+            None => IgnoreRules::default(),
         };
         Ok(Self { scope, configured })
     }
@@ -345,7 +345,7 @@ impl<'a> Policy<'a> {
             || name.contains('\\')
             || office_lock(name)
             || self.scope.contains(path).is_err()
-            || self.configured.matched(&full, is_dir).is_ignore()
+            || self.configured.ignores(path)
             || git
                 .iter()
                 .rev()

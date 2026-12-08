@@ -875,3 +875,53 @@ fn chat_index_reuses_bounded_prefixes_and_reports_partial_coverage() -> io::Resu
     }
     Ok(())
 }
+
+#[test]
+fn released_ignore_rules_control_live_and_ranked_results_up_to_the_500_rule_limit() -> io::Result<()>
+{
+    use amplefile_core::{SearchOptions, search_files};
+
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("work");
+    fs::create_dir_all(root.join("nested/build"))?;
+    let folder = Registry::connect(&state, &root)?;
+    set_smart_search_enabled(&state, &folder, true)?;
+    fs::write(root.join("last.txt"), "albatross retained")?;
+    amplefile_core::save_checkpoint(&state, &folder, None)?;
+    let folder_state = fs::read_dir(state.join("state/connected-folders"))?
+        .next()
+        .expect("Connected Folder state")?
+        .path();
+    let mut patterns = vec!["/build".to_owned(), "a[1].txt".to_owned()];
+    patterns.extend((0..498).map(|i| format!("never-{i}")));
+    patterns.push("last.txt".into());
+    fs::write(
+        folder_state.join("ignore.json"),
+        serde_json::to_vec(&serde_json::json!({"version": 1, "patterns": patterns}))?,
+    )?;
+    for (name, text) in [
+        ("nested/build/generated.txt", "albatross generated"),
+        ("a[1].txt", "albatross bracket"),
+        ("a1.txt", "albatross note"),
+        ("last.txt", "albatross retained"),
+    ] {
+        fs::write(root.join(name), text)?;
+    }
+
+    let page = search_files(&state, &folder, "albatross", &SearchOptions::default())?;
+    let mut paths: Vec<_> = page.files.iter().map(|row| row.path.as_str()).collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["a1.txt", "last.txt"]);
+
+    refresh_smart_search(&state, &folder)?;
+    let recall = smart_search(&state, &folder, "albatross", 10)?;
+    let mut paths: Vec<_> = recall
+        .hits
+        .iter()
+        .filter_map(|hit| hit.path.as_deref())
+        .collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["a1.txt", "last.txt"]);
+    Ok(())
+}

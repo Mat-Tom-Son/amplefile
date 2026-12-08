@@ -237,13 +237,13 @@ fn safety(scope: &Scope, history: &OwnedFd, cp: &Checkpoint) -> io::Result<Affec
         let mut walker = Walker {
             scope,
             history,
-            configured: configured_rules(
+            configured: IgnoreRules::new(&read_patterns(
                 scope
                     .folder_state
                     .as_ref()
                     .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))?,
-                &scope.path,
-            )?,
+                false,
+            )?)?,
             git: vec![],
             capture,
             cache: None,

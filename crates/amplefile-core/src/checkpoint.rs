@@ -170,6 +170,9 @@ fn relative(path: &Path) -> io::Result<&str> {
     Ok(text)
 }
 
+mod ignore_rules;
+use ignore_rules::{IgnoreRules, read_patterns};
+
 mod file_versions;
 pub use file_versions::{
     current_version_hash, list_file_versions, read_file_version, restore_file_version,
@@ -603,19 +606,6 @@ fn excluded(name: &str) -> bool {
 fn office_lock(name: &str) -> bool {
     name.starts_with("~$") || (name.starts_with(".~lock.") && name.ends_with('#'))
 }
-fn configured_rules(folder_state: &OwnedFd, base: &Path) -> io::Result<Gitignore> {
-    let mut builder = GitignoreBuilder::new(base);
-    let data: Option<serde_json::Value> =
-        optional(json_at(folder_state, "ignore.json", 1024 * 1024))?;
-    if let Some(data) = data
-        && let Some(patterns) = data["patterns"].as_array()
-    {
-        for rule in patterns.iter().filter_map(serde_json::Value::as_str) {
-            builder.add_line(None, rule).map_err(io::Error::other)?;
-        }
-    }
-    builder.build().map_err(io::Error::other)
-}
 fn read_gitignore(dir: &OwnedFd, base: &Path) -> io::Result<Option<Gitignore>> {
     let Some(file) = optional(file_at(dir, ".gitignore"))? else {
         return Ok(None);
@@ -633,7 +623,7 @@ fn read_gitignore(dir: &OwnedFd, base: &Path) -> io::Result<Option<Gitignore>> {
 struct Walker<'a> {
     scope: &'a Scope,
     history: &'a OwnedFd,
-    configured: Gitignore,
+    configured: IgnoreRules,
     git: Vec<Gitignore>,
     capture: Capture,
     cache: Option<capture_cache::Cache>,
@@ -696,7 +686,7 @@ impl Walker<'_> {
                     if excluded(name)
                         || always_hidden(name)
                         || git_ignored
-                        || self.configured.matched(&full, true).is_ignore()
+                        || self.configured.ignores(&relative)
                     {
                         self.capture.skip(text, 0, "excluded");
                         continue;
@@ -1000,13 +990,13 @@ fn full_checkpoint(
     let mut walker = Walker {
         scope: &scope,
         history: &history,
-        configured: configured_rules(
+        configured: IgnoreRules::new(&read_patterns(
             scope
                 .folder_state
                 .as_ref()
                 .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))?,
-            &scope.path,
-        )?,
+            false,
+        )?)?,
         git: Vec::new(),
         capture: Capture::default(),
         cache: capture_cache::Cache::open(&scope, &history, started),
