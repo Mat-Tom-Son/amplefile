@@ -174,11 +174,23 @@ impl Graph {
             self.result_files(record, &mut files)?
         };
         let mut children = Vec::new();
+        let mut registry = None;
         for child in rows(record, "childRequestIds").filter_map(|id| self.records.get(id.as_str()?))
         {
             children.push(WorkChild {
                 title: child["owner"]["connectedFolderName"]
                     .as_str()
+                    .or_else(|| {
+                        let id = child["owner"]["connectedFolderId"].as_str()?;
+                        let registry = registry
+                            .get_or_insert_with(|| {
+                                self.base
+                                    .parent()
+                                    .and_then(|state| amplefile_core::Registry::load(state).ok())
+                            })
+                            .as_ref()?;
+                        Some(registry.select(id).ok()?.name.as_str())
+                    })
                     .unwrap_or("AmpleFile")
                     .into(),
                 label: self.label(child).into(),
