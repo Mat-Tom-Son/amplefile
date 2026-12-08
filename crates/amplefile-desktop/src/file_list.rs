@@ -445,15 +445,18 @@ impl FileManager {
                 }),
             );
         }
+        let unavailable = self.special.is_none() && self.folder_unavailable;
         if self.entries.is_empty() {
-            let message = if self.loading {
-                "Loading…"
-            } else if self.folder_unavailable {
-                "Folder unavailable"
+            let message: SharedString = if self.loading {
+                "Loading…".into()
+            } else if unavailable {
+                self.error
+                    .clone()
+                    .map_or_else(|| "Couldn’t load this folder.".into(), Into::into)
             } else if self.special == Some(SpecialPlace::Recents) {
-                "Nothing has changed in the last 30 days."
+                "Nothing has changed in the last 30 days.".into()
             } else {
-                "This folder is empty."
+                "This folder is empty.".into()
             };
             list = list.child(
                 column()
@@ -461,7 +464,7 @@ impl FileManager {
                     .items_center()
                     .gap_2()
                     .child(caption(message))
-                    .when(self.folder_unavailable && !self.loading, |body| {
+                    .when(unavailable && !self.loading, |body| {
                         body.child(
                             Description::new("retry-folder", Role::Button, "Try Again").press(
                                 text_button("retry-folder", "Try Again"),
@@ -488,7 +491,7 @@ impl FileManager {
                         )
                     })
                     .when(
-                        !self.loading && !self.folder_unavailable && self.special.is_none(),
+                        !self.loading && !unavailable && self.special.is_none(),
                         |empty| {
                             empty.child(text_button("empty-new-folder", "New Folder…").on_click(
                                 cx.listener(|this, _, w, cx| this.new_folder_here(w, cx)),
@@ -590,7 +593,7 @@ impl FileManager {
                 self.focus.clone(),
             )));
         area = area.child(listing);
-        if let Some(error) = &self.error {
+        if let Some(error) = self.error.as_ref().filter(|_| !unavailable) {
             area = area.child(
                 caption(error.clone())
                     .m(px(9.))
