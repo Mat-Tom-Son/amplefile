@@ -658,8 +658,16 @@ fn peer(mode: &str) {
                         json!({"outcome":"cancelled"})
                     );
                     for kind in [
-                        "read", "edit", "delete", "move", "search", "execute", "think", "fetch",
-                        "switch_mode", "other",
+                        "read",
+                        "edit",
+                        "delete",
+                        "move",
+                        "search",
+                        "execute",
+                        "think",
+                        "fetch",
+                        "switch_mode",
+                        "other",
                     ] {
                         assert_eq!(
                             permission(&session, kind),
@@ -2443,6 +2451,18 @@ fn codex_catalog_suite() {
         assert_eq!(entry.status.readiness, readiness);
         assert_eq!(!entry.models.is_empty(), has_models);
         assert_eq!(fs::read_to_string(&processes).unwrap(), "app-server\n");
+        if readiness == HarnessReadiness::SignInNeeded {
+            let work = tempfile::tempdir().unwrap();
+            let owner = amplefile_core::Registry::connect(temp.path(), work.path()).unwrap();
+            let turn = engine.start_worker(request(work.path(), Harness::Codex, "wait"), &owner.id).unwrap();
+            wait(&engine, turn.request.id, |t| t.reply == "Hel");
+            assert_eq!(engine.image_settings().unwrap()["models"], json!([]));
+            let picture = |input| engine.harness_tool(turn.request.id, Uuid::new_v4(), "generate_image".into(), input).unwrap_err().to_string();
+            assert_eq!(picture(json!({"prompt":"Draw a tree"})), "No picture maker is set up. If you have a picture tool of your own, make the picture with that. Otherwise tell the person that pictures need Codex signed in (Settings → AI Providers → AI Agent Apps) or an OpenAI or Google API key (Settings → AI Providers → Image Providers).");
+            assert_eq!(picture(json!({"prompt":"Draw a tree", "model":{"provider":"codex","id":"codex"}})), "Codex is not ready to make pictures. Leave the model out to use another, or ask the person to sign in to Codex in Settings → AI Providers.");
+            engine.stop(turn.request.id).unwrap();
+            wait(&engine, turn.request.id, |t| t.status.is_terminal());
+        }
     }
     engine.shutdown();
     println!(
