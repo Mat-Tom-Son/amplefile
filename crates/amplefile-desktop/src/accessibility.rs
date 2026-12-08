@@ -439,7 +439,7 @@ fn build(
         return TreeUpdate { nodes: t.rows, tree: Some(TreeInfo::new(ROOT)), tree_id: TreeId::ROOT, focus: t.focus };
     }
     if let Some(step)=v.visible_tour() {
-        let (title,body)=v.tour.copy(step);
+        let (title,body)=v.tour_copy(step);
         let mut tutorial=Node::new(Role::Dialog);
         tutorial.set_label(title);
         t.text(&mut tutorial,("tour-progress",step),v.tour.progress(step));
