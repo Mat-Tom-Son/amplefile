@@ -7,6 +7,11 @@ pub(super) fn scenario(
     profile: &Path,
     home: &Path,
 ) -> Result<()> {
+    fs::create_dir_all(home.join(".codex/skills/amplefile"))?;
+    let released_skill = home.join(".codex/skills/amplefile/SKILL.md");
+    let released_text = "---\nname: amplefile\n---\nReleased Skill";
+    fs::write(&released_skill, released_text)?;
+
     let open = || {
         xd(&["key", "ctrl+comma"])?;
         accessibility.find(atspi::Role::Button, "Close Settings")?;
@@ -40,10 +45,6 @@ pub(super) fn scenario(
         || home.join(".local/bin/amplefile-native").is_file(),
         "Install Command",
     )?;
-    fs::create_dir_all(home.join(".codex/skills/amplefile"))?;
-    let released_skill = home.join(".codex/skills/amplefile/SKILL.md");
-    let released_text = "---\nname: amplefile\n---\nReleased Skill";
-    fs::write(&released_skill, released_text)?;
     accessibility.activate(atspi::Role::Button, "Add Codex Skill")?;
     wait_until(
         || {
