@@ -57,9 +57,7 @@ impl Dialog {
     fn sidebar(&self, cx: &Context<Self>) -> impl IntoElement {
         let sidebar = div()
             .id("picker-sidebar")
-            .w(px(179.))
-            .flex_shrink_0()
-            .h_full()
+            .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.sidebar_scroll)
             .flex()
@@ -104,11 +102,10 @@ impl Dialog {
 
     fn input_header(&self, cx: &Context<Self>) -> impl IntoElement {
         div()
+            .size_full()
             .flex()
             .items_center()
             .gap_2()
-            .h(px(56.))
-            .flex_shrink_0()
             .p_3()
             .child(
                 Button::new("parent")
@@ -342,7 +339,7 @@ impl Dialog {
             .wrap(
                 div()
                     .id("picker-list")
-                    .flex_1()
+                    .size_full()
                     .min_h_0()
                     .flex()
                     .flex_col()
@@ -688,13 +685,14 @@ impl Render for Dialog {
         );
         // A fresh accessibility snapshot needs every section to paint. Between
         // model changes, GPUI can reuse the sections outside the blinking input.
-        let section = |entity: &gpui::Entity<Section>, mut layout: gpui::Div| {
+        let section = |entity: &gpui::Entity<Section>, layout: gpui::Div| {
             let view = gpui::AnyView::from(entity.clone());
-            if plan.collects_nodes() {
+            let view = if plan.collects_nodes() {
                 view
             } else {
-                view.cached(layout.style().clone())
-            }
+                view.cached(div().size_full().style().clone())
+            };
+            layout.child(view)
         };
         let body = div()
             .size_full()

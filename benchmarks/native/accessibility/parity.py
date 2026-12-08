@@ -870,6 +870,14 @@ def chooser_keys(exe, folder, scratch):
         row = named("Report.pdf", "table row", items)
         assert items.queryComponent().grabFocus()
         eventually("chooser listing focused", lambda: focused(items))
+        path = named("Folder path", "entry")
+        key("l", "Control_L")
+        eventually("Control+L focused the path field", lambda: focused(path))
+        key("End")
+        wait_for_caret("Chooser path", path, named("Choose a File — AmpleFile", "frame"))
+        pointer(row, "b1c")
+        eventually("the painted file row responds after an idle caret blink",
+                   lambda: selected(row) and focused(row))
         key("h", "Control_L")
         named(".hidden", "table row", items)
         key("h", "Control_L")
@@ -955,27 +963,30 @@ def chooser_keys(exe, folder, scratch):
     print("Chooser list, filter, path, folder shortcuts and virtualized scrolling passed")
 
 
+def wait_for_caret(phase, entry, frame):
+    try:
+        rectangle = entry.queryComponent().getExtents(at.DESKTOP_COORDS)
+    except NotImplementedError:
+        rectangle = frame.queryComponent().getExtents(at.DESKTOP_COORDS)
+    x, y, width, height = rectangle
+    assert width > 0 and height > 0
+    capture = ["import", "-window", "root", "-crop", f"{width}x{height}+{x}+{y}", "rgb:-"]
+    time.sleep(0.6)
+    image = subprocess.check_output(capture)
+    deadline = time.monotonic() + 4
+    while time.monotonic() < deadline:
+        time.sleep(0.15)
+        if image != subprocess.check_output(capture):
+            return
+    raise AssertionError(f"{phase} caret did not change the input's pixels")
+
+
 def caret_idle(exe, folder, scratch, chooser_only=False):
     sampler = os.environ["AMPLEFILE_WINDOW_CPU_SAMPLER"]
 
     def sample(phase, child, entry, frame, tag):
         eventually(f"{phase} input focused", lambda: focused(entry))
-        try:
-            rectangle = entry.queryComponent().getExtents(at.DESKTOP_COORDS)
-        except NotImplementedError:
-            rectangle = frame.queryComponent().getExtents(at.DESKTOP_COORDS)
-        x, y, width, height = rectangle
-        assert width > 0 and height > 0
-        crop = f"{width}x{height}+{x}+{y}"
-        time.sleep(0.6)
-        image = subprocess.check_output(["import", "-window", "root", "-crop", crop, "rgb:-"])
-        deadline = time.monotonic() + 4
-        while time.monotonic() < deadline:
-            time.sleep(0.15)
-            if image != subprocess.check_output(["import", "-window", "root", "-crop", crop, "rgb:-"]):
-                break
-        else:
-            raise AssertionError(f"{phase} caret did not change the input's pixels")
+        wait_for_caret(phase, entry, frame)
         observation = json.loads(subprocess.check_output(
             [sampler, "--sample-cpu", str(child.pid), tag, "8"],
             env={key: value for key, value in os.environ.items() if key != "AMPLEFILE_WINDOW_TRIAL"},
