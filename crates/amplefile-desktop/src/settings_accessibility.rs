@@ -309,6 +309,7 @@ impl SettingsTree {
                 let mut nodes = vec![];
                 let mut focus = root;
                 let navigation_bounds = self.navigation_bounds.borrow();
+                let focused_page = s.navigation.focused_page(w).map(|index| Page::ALL[index]);
                 let mut add = |label: String, role: Role, act: Control, selected: Option<bool>| {
                     let key = platform::id(&act);
                     let mut node = Node::new(role);
@@ -316,10 +317,13 @@ impl SettingsTree {
                         node.set_value(label.clone());
                     }
                     node.set_label(label);
-                    if let Control::Page(page) = &act
-                        && let Some((bounds, _)) = navigation_bounds.get(page)
-                    {
-                        node.set_bounds(*bounds);
+                    if let Control::Page(page) = &act {
+                        if let Some((bounds, _)) = navigation_bounds.get(page) {
+                            node.set_bounds(*bounds);
+                        }
+                        if focused_page == Some(*page) {
+                            focus = key;
+                        }
                     }
                     if let Some(v) = selected {
                         if matches!(role, Role::Switch | Role::RadioButton | Role::CheckBox) {

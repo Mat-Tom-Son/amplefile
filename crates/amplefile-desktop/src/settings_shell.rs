@@ -10,6 +10,10 @@ pub(super) struct Navigation {
     viewport: Option<gpui::Size<gpui::Pixels>>,
 }
 impl Navigation {
+    pub(super) fn focused_page(&self, w: &Window) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.is_focused(w))
+    }
+
     pub fn new(cx: &App) -> Self {
         Self {
             tabs: Page::ALL.iter().map(|_| cx.focus_handle()).collect(),
@@ -97,7 +101,7 @@ impl Settings {
                 }
             })
             .on_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, w, cx| {
-                let Some(i) = s.navigation.tabs.iter().position(|tab| tab.is_focused(w)) else {
+                let Some(i) = s.navigation.focused_page(w) else {
                     return;
                 };
                 let count = Page::ALL.len();

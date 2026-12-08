@@ -34,7 +34,25 @@ pub(super) fn scenario(
     open()?;
     capture(window, evidence, "settings-models.png")?;
     // A page tab is one keyboard stop. Arrow keys navigate the Settings sections.
+    let wait_for_page = |name: &str| -> Result<()> {
+        wait_until(
+            || {
+                atspi::flat(&accessibility.bus).is_ok_and(|items| {
+                    items.into_iter().any(|item| {
+                        item.name == name
+                            && item
+                                .has_role(&accessibility.bus, atspi::Role::PageTab)
+                                .unwrap_or(false)
+                            && item.is_selected(&accessibility.bus).unwrap_or(false)
+                            && item.is_focused(&accessibility.bus).unwrap_or(false)
+                    })
+                })
+            },
+            &format!("the selected and focused Settings page {name}"),
+        )
+    };
     page("Appearance")?;
+    wait_for_page("Appearance")?;
     for (key, name) in [
         ("Home", "Appearance"),
         ("Down", "AI Providers"),
@@ -45,20 +63,7 @@ pub(super) fn scenario(
         ("Down", "Command Line"),
     ] {
         xd(&["key", key])?;
-        wait_until(
-            || {
-                atspi::flat(&accessibility.bus).is_ok_and(|items| {
-                    items.into_iter().any(|item| {
-                        item.name == name
-                            && item
-                                .has_role(&accessibility.bus, atspi::Role::PageTab)
-                                .unwrap_or(false)
-                            && item.is_selected(&accessibility.bus).unwrap_or(false)
-                    })
-                })
-            },
-            &format!("selected {name} after {key}"),
-        )?;
+        wait_for_page(name)?;
     }
     accessibility.find(atspi::Role::Button, "Add to Terminal")?;
     capture(window, evidence, "settings-command-line.png")?;
