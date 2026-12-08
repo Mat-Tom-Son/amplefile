@@ -21,13 +21,13 @@ impl FileMenuPopup {
             .with_priority(1)
         })
     }
-    pub(super) fn show(
+    pub(super) fn show<T: 'static>(
         &mut self,
         position: Point<Pixels>,
         menu: Entity<PopupMenu>,
         window: &mut Window,
-        cx: &mut Context<FileManager>,
-        slot: fn(&mut FileManager) -> &mut Self,
+        cx: &mut Context<T>,
+        slot: fn(&mut T) -> &mut Self,
     ) {
         let dismiss = cx.subscribe(&menu, move |this, _, _: &DismissEvent, cx| {
             *slot(this) = Self::default();

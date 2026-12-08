@@ -3,7 +3,6 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
-use crate::menus::ContextMenuExt;
 use amplefile_platform::OpenTarget;
 use gpui::{EventEmitter, Subscription, div, svg};
 use serde::{Deserialize, Serialize};
@@ -201,6 +200,7 @@ impl Tab {
 pub struct FileTabs {
     pub(super) dialogs: Entity<crate::dialog::DialogLayer>,
     jobs: Entity<crate::file_jobs::FileJobs>,
+    tab_menu: crate::file_menu_popup::FileMenuPopup,
     tabs: Vec<Tab>,
     active: usize,
     show_bar: bool,
@@ -260,6 +260,7 @@ impl FileTabs {
         let mut view = Self {
             dialogs: cx.new(|_| crate::dialog::DialogLayer::default()),
             jobs: cx.new(|_| crate::file_jobs::FileJobs::new(state.clone())),
+            tab_menu: Default::default(),
             tabs,
             active,
             show_bar: saved.show_bar,
@@ -310,6 +311,7 @@ impl FileTabs {
         if index >= self.tabs.len() {
             return;
         }
+        self.tab_menu = Default::default();
         let first = self.mark_ready && self.tabs.iter().all(|tab| tab.view.is_none());
 
         for (i, tab) in self.tabs.iter().enumerate() {
@@ -750,7 +752,6 @@ impl Render for FileTabs {
             use accesskit::Role;
             for (i, tab) in self.tabs.iter().enumerate() {
                 let tab_id = tab.id;
-                let menu = self.tab_context_menu(tab_id, cx);
                 let name = tab.view.as_ref().map_or_else(
                     || {
                         tab.saved.special().map_or_else(
@@ -813,6 +814,13 @@ impl Render for FileTabs {
                                 tabs.close(index, w, cx);
                             }
                         }),
+                    )
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |tabs, event: &gpui::MouseDownEvent, w, cx| {
+                            cx.stop_propagation();
+                            tabs.open_tab_menu(tab_id, event.position, w, cx);
+                        }),
                     );
                 let tab = tab
                     .on_drop(
@@ -837,8 +845,7 @@ impl Render for FileTabs {
                                     this.activate(index, w, cx);
                                 }
                             }),
-                        )
-                        .context_menu(menu),
+                        ),
                 );
             }
             let add = Description::new("add-tab-control", Role::Button, "New Tab").press(
@@ -882,6 +889,7 @@ impl Render for FileTabs {
                 .relative()
                 .size_full()
                 .child(body)
+                .children(self.tab_menu.render())
                 .child(self.dialogs.clone()),
         )
     }
