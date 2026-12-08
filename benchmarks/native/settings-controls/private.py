@@ -220,7 +220,7 @@ try:
     assert mime.read_text()==original
     capture(dialog,"file-manager");passed("File Manager named the current and previous folder handler, then restored the exact private MIME associations")
     tab("Appearance")
-    for menu_label, choice in (("Color Mode", "Light"), ("Text Size", "Large")):
+    for menu_label, choice in (("Color Mode", "Light"), ("Text Size", "Large · 18 px")):
         press(menu_label)
         option = eventually(lambda: node(choice, Atspi.Role.RADIO_MENU_ITEM), choice)
         assert option.get_action_iface().do_action(0), choice
