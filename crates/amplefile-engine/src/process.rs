@@ -769,25 +769,14 @@ pub(crate) fn run(
     }
     let mut command = engine.external_command(request.harness, program)?;
     command.env("AMPLEFILE_CLI_STATE_DIR", &engine.inner.store.base);
-    let pi_extension = if request.harness == Harness::Pi
+    if request.harness == Harness::Pi
         && let Some(tools) = &tool_server
     {
-        let mut extension = tempfile::Builder::new()
-            .prefix("amplefile-tools-")
-            .suffix(".ts")
-            .tempfile_in(&engine.inner.store.root)?;
-        extension.write_all(include_bytes!("../resources/pi/amplefile-tools.ts"))?;
-        extension.flush()?;
-        args.extend([
-            "--extension".into(),
-            extension.path().as_os_str().to_owned(),
-        ]);
+        let extension = engine.inner.pi_extension.path(&engine.inner.store.root)?;
+        args.extend(["--extension".into(), extension.into_os_string()]);
         command.env("AMPLEFILE_TOOL_CONTEXT", tools.context()?);
         command.env("AMPLEFILE_TOOL_SERVER", &tools.host);
-        Some(extension)
-    } else {
-        None
-    };
+    }
     let claude_login = (request.harness == Harness::ClaudeCode)
         .then(|| engine.claude_turn_login())
         .flatten();
@@ -817,7 +806,6 @@ pub(crate) fn run(
             &pictures,
         ),
     };
-    drop(pi_extension);
     drop(instruction_file);
     result
 }

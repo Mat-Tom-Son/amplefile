@@ -41,6 +41,7 @@ pub use generated_image::{
 };
 pub use image_provider::ImageModelChoice;
 mod installed;
+mod pi_extension;
 mod probe;
 mod process;
 pub use probe::{HarnessReadiness, HarnessStatus};
@@ -228,6 +229,7 @@ struct Inner {
     catalog_stale: AtomicBool,
     image_keys: Mutex<HashMap<String, zeroize::Zeroizing<String>>>,
     computer: amplefile_computer::ComputerControl,
+    pi_extension: pi_extension::Cache,
     store: store::Store,
     state: Mutex<State>,
     drained: Condvar,
@@ -312,6 +314,7 @@ impl Engine {
                 catalog_stale: AtomicBool::new(false),
                 image_keys: Mutex::default(),
                 computer: amplefile_computer::ComputerControl::for_profile(&store.base),
+                pi_extension: Default::default(),
                 graph,
                 parent_handle_salt: Uuid::new_v4(),
                 jobs,
@@ -748,6 +751,7 @@ impl Engine {
                 })
                 .unwrap_or_else(|p| p.into_inner()),
         );
+        self.inner.pi_extension.clear();
     }
 
     fn update<F>(&self, id: Uuid, persist: bool, update: F) -> io::Result<()>
