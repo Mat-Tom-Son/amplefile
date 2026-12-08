@@ -6996,11 +6996,15 @@
       },
       "closeWhen": "Set Up AI opens an in-place dialog that ends with the Worker Model set.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-064",
@@ -7473,8 +7477,12 @@
       },
       "closeWhen": "Hovering a long folder listing shows a draggable scrollbar.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-102",
@@ -17317,8 +17325,12 @@
       },
       "closeWhen": "Icon Credits names every third-party artwork the rebuild ships, with its license.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-009",
@@ -17367,8 +17379,12 @@
       },
       "closeWhen": "Shortcut Keys lists the keys that move through and open search results.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-011",
@@ -17501,8 +17517,12 @@
       },
       "closeWhen": "The wording and Reload action match.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-018",
@@ -18219,8 +18239,12 @@
       },
       "closeWhen": "New Connected Folder asks in a dialog with Create Folder and refuses names over 80 characters.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-063",
@@ -18763,8 +18787,12 @@
       },
       "closeWhen": "With GNOME's accent set to green and Accent: System, file-window selection stays #0a64d6.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-100",
@@ -18790,8 +18818,12 @@
       },
       "closeWhen": "On a GNOME desktop with Adwaita Sans as the UI font, Default draws the window in Adwaita Sans.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-104",
@@ -18987,8 +19019,12 @@
       },
       "closeWhen": "Turning on GNOME's High Contrast while AmpleFile is focused raises its contrast without refocusing.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-111",
