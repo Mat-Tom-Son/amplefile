@@ -18,6 +18,7 @@ struct State {
     target: Option<String>,
     devices: u64,
     owner: Option<String>,
+    last_owner: Option<String>,
     lease: Option<String>,
     root: Option<String>,
     observed: Option<Observation>,
@@ -47,6 +48,16 @@ impl Sharing {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .owner
+            .as_deref()?
+            .parse()
+            .ok()
+    }
+
+    pub fn scope_task(&self) -> Option<Uuid> {
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .last_owner
             .as_deref()?
             .parse()
             .ok()
@@ -142,7 +153,7 @@ impl Sharing {
     }
     pub(super) fn revoke(&self, key: &str) -> Option<Arc<Transport>> {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        if state.owner.as_deref() != Some(key) {
+        if state.last_owner.as_deref() != Some(key) {
             return None;
         }
         std::mem::take(&mut *state).wire
@@ -254,15 +265,13 @@ impl Sharing {
             } else {
                 None
             };
-            let wire = s
-                .wire
-                .clone()
-                .ok_or_else(|| fail("Screen sharing has ended."))?;
+            let wire = s.wire.clone().ok_or_else(|| fail("Screen sharing has ended."))?;
             let root = s
                 .root
                 .get_or_insert_with(|| format!("@rshare-{}", Uuid::new_v4().simple()))
                 .clone();
             s.owner = Some(key.into());
+            s.last_owner = Some(key.into());
             s.busy = true;
             (
                 wire,

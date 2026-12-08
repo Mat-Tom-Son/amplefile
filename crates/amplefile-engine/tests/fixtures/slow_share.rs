@@ -261,7 +261,24 @@ pub(super) fn exercise_stop() {
         thread::sleep(Duration::from_millis(10));
     }
     fs::write(dir.join("release-helper"), []).unwrap();
-    engine.computer_controls().stop_sharing().unwrap();
+    engine
+        .while_chat_settled(&folder.id, "a different Chat", || Ok(()))
+        .unwrap();
+    assert_eq!(
+        engine.computer_controls().status()["computerSession"]["state"],
+        "active"
+    );
+    let chat = &turn.request.chat_id;
+    engine
+        .while_chat_settled(&folder.id, chat, || {
+            assert_eq!(
+                engine.computer_controls().status()["computerSession"]["state"],
+                "idle"
+            );
+            amplefile_core::delete_chat(&state, &folder, chat, &Uuid::new_v4().to_string())
+        })
+        .unwrap();
+    assert!(amplefile_core::chat_summary(&folder.root, chat).is_err());
     fs::remove_file(dir.join("release-helper")).unwrap();
     fs::remove_file(dir.join("helper-stopping")).unwrap();
     fs::write(dir.join("hold-chooser"), []).unwrap();
