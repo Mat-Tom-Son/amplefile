@@ -483,5 +483,206 @@
   "FE-SET-135": {
     "merge": "f331f470",
     "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+  },
+  "FE-SET-001": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-002": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-009": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-011": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-012": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-013": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-015": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-018": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-022": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-023": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-024": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-025": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-026": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-027": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-028": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-029": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-030": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-032": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-034": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-039": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-041": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-042": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-043": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-044": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-045": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-047": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-048": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-049": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-050": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-051": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-052": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-053": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-054": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-055": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-056": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-057": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-060": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-095": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-096": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-107": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-111": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-112": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-113": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-114": {
+    "merge": "b76328ce",
+    "note": "Settings and dialog parity"
+  },
+  "FE-SET-020": {
+    "merge": "b76328ce",
+    "status": "blocked",
+    "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+  },
+  "FE-SET-105": {
+    "merge": "b76328ce",
+    "status": "blocked",
+    "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+  },
+  "FE-SET-106": {
+    "merge": "b76328ce",
+    "status": "blocked",
+    "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+  },
+  "FE-SET-108": {
+    "merge": "b76328ce",
+    "status": "blocked",
+    "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+  },
+  "FE-SET-109": {
+    "merge": "b76328ce",
+    "status": "blocked",
+    "note": "Blocked in the settings lane; see product-parity/settings/README.md"
   }
 }

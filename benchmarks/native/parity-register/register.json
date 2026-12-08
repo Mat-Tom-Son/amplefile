@@ -1342,11 +1342,15 @@
       },
       "closeWhen": "A folder-change Automation's details say what folder it watches and whether watching works now.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-DOM"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-045",
@@ -1370,12 +1374,16 @@
       },
       "closeWhen": "Deleting a folder in a Connected Folder shows the confirmation with the History / Recently Deleted sentence.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-DOM",
         "FE-WIN"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-046",
@@ -6034,8 +6042,12 @@
       },
       "closeWhen": "Opening Settings shows it over the window it came from and that window does not take input until Settings closes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-002",
@@ -6059,8 +6071,12 @@
       },
       "closeWhen": "Pressing Ctrl+, while Settings is open focuses the existing Settings window and shows the requested page; only one Settings window exists.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-003",
@@ -6139,11 +6155,15 @@
       },
       "closeWhen": "A Terminal-set-up app row lets the person copy and view its setup command.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-ENG"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-017",
@@ -6192,8 +6212,13 @@
       },
       "closeWhen": "An indexing folder in Settings → Search shows progress and a time estimate.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "blocked",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "status": "blocked",
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+      }
     },
     {
       "id": "FE-SET-021",
@@ -6238,8 +6263,12 @@
       },
       "closeWhen": "Details list the unreadable files with reasons and let the person show one.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-026",
@@ -6261,8 +6290,12 @@
       },
       "closeWhen": "An Automation with ifMissed run shows its last catch-up.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-027",
@@ -6285,8 +6318,12 @@
       },
       "closeWhen": "A scheduled Automation's details show when it runs next and how its last run ended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-028",
@@ -6309,8 +6346,12 @@
       },
       "closeWhen": "A suspended Automation names what made it stop.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-029",
@@ -6334,8 +6375,12 @@
       },
       "closeWhen": "Each step shows its source, destination and model, and residuals appear while the Automation is on.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-037",
@@ -6387,8 +6432,12 @@
       },
       "closeWhen": "A three-clash paste asks about the first clash, offers Apply to all, and answers with one click.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-048",
@@ -6410,8 +6459,12 @@
       },
       "closeWhen": "The conflict question stays above its file window and blocks it until answered.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-049",
@@ -6434,8 +6487,12 @@
       },
       "closeWhen": "Choosing Replace for a folder clash is preceded by text saying the folder and its contents are replaced.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-052",
@@ -6457,11 +6514,15 @@
       },
       "closeWhen": "Merging into a folder whose inside clashes were not counted still asks what to do with same-named items.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-DOM"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-058",
@@ -6882,8 +6943,12 @@
       },
       "closeWhen": "A PDF, a .py file and a .docx each show their distinct type icon in the file list.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-096",
@@ -6909,8 +6974,12 @@
       },
       "closeWhen": "A Connected Folder saved with iconName 'rocket' in 0.4.1 shows the rocket symbol on its folder in the rebuild's sidebar.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-101",
@@ -16139,8 +16208,12 @@
       },
       "closeWhen": "Each Shortcut Keys row describes its effect as 0.4.1 does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-010",
@@ -16187,8 +16260,12 @@
       },
       "closeWhen": "The rows match 0.4.1, or the additions are documented as intended.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-012",
@@ -16211,11 +16288,15 @@
       },
       "closeWhen": "Every surface says 'Shortcut Keys'.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "FE-WIN"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-014",
@@ -16261,8 +16342,12 @@
       },
       "closeWhen": "The code field names the app whose sign-in page gives the code.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-016",
@@ -16308,8 +16393,12 @@
       },
       "closeWhen": "Labels match, including the niri variant.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-019",
@@ -16355,8 +16444,12 @@
       },
       "closeWhen": "The label follows the 0.4.1 rule.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-024",
@@ -16379,8 +16472,12 @@
       },
       "closeWhen": "The additions are documented as intended or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-030",
@@ -16402,8 +16499,12 @@
       },
       "closeWhen": "Automations can be moved through with arrow keys and show their state in the list.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-031",
@@ -16449,8 +16550,12 @@
       },
       "closeWhen": "The confirmation body matches.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-033",
@@ -16495,8 +16600,12 @@
       },
       "closeWhen": "Wording matches, including the AppImage and Worker-shell sentences.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-035",
@@ -16591,8 +16700,12 @@
       },
       "closeWhen": "The note appears after a change, as in 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-040",
@@ -16638,8 +16751,12 @@
       },
       "closeWhen": "The title and body match.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-042",
@@ -16661,8 +16778,12 @@
       },
       "closeWhen": "The message matches.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-043",
@@ -16684,8 +16805,12 @@
       },
       "closeWhen": "Units match the rest of the app.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-044",
@@ -16707,8 +16832,12 @@
       },
       "closeWhen": "Wording matches.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-050",
@@ -16731,8 +16860,12 @@
       },
       "closeWhen": "Clash item dates read like the file list's dates and labels match.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-051",
@@ -16755,8 +16888,12 @@
       },
       "closeWhen": "Labels and default button match.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-053",
@@ -16780,11 +16917,15 @@
       },
       "closeWhen": "Rename asks in a dialog with a Rename button.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "FE-WIN"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-054",
@@ -16806,8 +16947,12 @@
       },
       "closeWhen": "Typing right after Rename replaces the old name.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-055",
@@ -16830,8 +16975,12 @@
       },
       "closeWhen": "New Folder produces the same default name and flow as 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-056",
@@ -16853,11 +17002,15 @@
       },
       "closeWhen": "Documented as intended or removed.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "FE-WIN"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-057",
@@ -16879,8 +17032,12 @@
       },
       "closeWhen": "A resolved path with no completions shows the hint.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-060",
@@ -16902,8 +17059,12 @@
       },
       "closeWhen": "The doc and the code agree.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-061",
@@ -17491,8 +17652,13 @@
       },
       "closeWhen": "Opening a file's context menu visibly grows it from the pointer side within 150ms.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "blocked",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "status": "blocked",
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+      }
     },
     {
       "id": "FE-SET-106",
@@ -17515,8 +17681,13 @@
       },
       "closeWhen": "Holding the mouse on a text button visibly shrinks it slightly, and hover fills ease in.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "blocked",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "status": "blocked",
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+      }
     },
     {
       "id": "FE-SET-107",
@@ -17539,8 +17710,12 @@
       },
       "closeWhen": "Switching Settings pages rises the page 4px over 180ms.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-108",
@@ -17565,8 +17740,13 @@
       },
       "closeWhen": "Copying a message shows the check popping once, and a Worker's dot pops in when its turn starts.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "blocked",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "status": "blocked",
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+      }
     },
     {
       "id": "FE-SET-109",
@@ -17589,8 +17769,13 @@
       },
       "closeWhen": "Opening a subfolder slides its listing in from the right.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "blocked",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "status": "blocked",
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+      }
     },
     {
       "id": "FE-SET-110",
@@ -17637,8 +17822,12 @@
       },
       "closeWhen": "Toolbar icon buttons show no fill until hovered.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-112",
@@ -17662,8 +17851,12 @@
       },
       "closeWhen": "The extra migrations are documented as intentional, or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-113",
@@ -17689,8 +17882,12 @@
       },
       "closeWhen": "The rebuild's visual-design.md names its Rust token and motion sources and states only behavior the GPUI app has.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-114",
@@ -17716,8 +17913,12 @@
       },
       "closeWhen": "The rebuild doc describes only the native-window files and the read-only migration from the released store.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-128",
