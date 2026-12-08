@@ -166,7 +166,7 @@ impl FileManager {
                         uniform_list(
                             "match-list",
                             self.search.ranked_header_rows()
-                                + self.search.ranked.len()
+                                + self.search.work.ranked.len()
                                 + 1
                                 + self.search.ordinary_count(),
                             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
@@ -205,7 +205,7 @@ impl FileManager {
                                             HitTarget::Chat { .. } => None,
                                         };
                                         let view = cx.weak_entity();
-                                        let generation = this.search.generation;
+                                        let generation = this.search.work.generation;
                                         let active = this
                                             .search
                                             .chosen
@@ -219,7 +219,7 @@ impl FileManager {
                                             .on_action(cx.listener(
                                                 move |this, _: &OpenMatch, w, cx| {
                                                     if this.search.open
-                                                        && this.search.generation == generation
+                                                        && this.search.work.generation == generation
                                                     {
                                                         this.open_search_result(
                                                             open_target.clone(),
@@ -299,7 +299,7 @@ impl FileManager {
                                             row,
                                             cx.listener(
                                                 move |this, event: &gpui::ClickEvent, w, cx| {
-                                                    if this.search.generation != generation
+                                                    if this.search.work.generation != generation
                                                         || !this.search.open
                                                     {
                                                         return;

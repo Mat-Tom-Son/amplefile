@@ -219,7 +219,7 @@ The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 | Closed | 059–060, 105 | The window driver checks the empty wording, the fixed result columns, name filtering, and Return to a recording default opener both with and without Search. |
 | Partial | 083 | The View command entered and exited full screen in X11. The F11 exit check did not pass, and whole-window Zoom remains open. |
 | Closed | 093–094, 098–100, 104, 106–107 | Search assertions cover the count states, result headers, promotion of duplicate text hits, the 10,000-result pause, resumption to 10,003, nested-folder wording and scope, empty results, and exclusion of Chats from ordinary matches. |
-| Partial | 097 | Stop leaves ranked work attached to the current query. A deterministic assertion for a ranked reply arriving after Stop is still open. |
+| Closed | 097 | Stop keeps published Best Matches and cancels outstanding ranked work, as in 0.4.1. The deterministic test delivers an old reply after Stop and again after Keep Searching has retried that folder. Only the new reply changes Best Matches. |
 | Closed | 103 | The AT-SPI journey clicks the named Worker row from plain-folder Search and presses Return in Connected Folder Search. Each creates a Chat in the intended Connected Folder. Commit `bbc5032f`. |
 | Closed | 112–113 | Transfer progress uses the existing window strip. The isolated driver checks fast copy, a Cut move, and a slow copy with its current item and Stop above the path bar. Core and Engine process tests cover both sides of publication, merge cleanup and the act receipt. Commits `60b7778d`, `7fd5873f`. |
 | Blocked | 026 | The owner deferred the in-app Browser. |

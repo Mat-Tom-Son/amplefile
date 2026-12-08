@@ -10,6 +10,7 @@ use std::{
 };
 
 const RESULTS_PER_RUN: usize = 10_000;
+const BEST_MATCH_LIMIT: usize = 8;
 
 #[derive(
     Clone, Copy, Debug, Default, Hash, PartialEq, Eq, serde::Deserialize, serde::Serialize,
@@ -39,6 +40,60 @@ mod tests {
         ] {
             assert_eq!(search_status(count, selected, running, paused), expected);
         }
+    }
+
+    #[test]
+    fn stop_keeps_published_best_matches_and_rejects_a_late_ranked_reply() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let mut work = SearchWork::default();
+        let mut begin_ranking = |name| -> io::Result<String> {
+            let path = fixture.path().join(name);
+            std::fs::create_dir(&path)?;
+            let folder = Registry::connect(&state, &path)?;
+            let id = folder.id.clone();
+            work.rankings.insert(
+                id.clone(),
+                Ranking {
+                    folder,
+                    within: None,
+                    work: Some(Task::ready(())),
+                    complete: false,
+                },
+            );
+            Ok(id)
+        };
+        let first = begin_ranking("First")?;
+        let second = begin_ranking("Second")?;
+        let hit = |id, title: &str, score| Hit {
+            id,
+            target: HitTarget::File(title.into()),
+            title: title.into(),
+            detail: "Query match".into(),
+            folder: None,
+            rank: Some((true, score)),
+        };
+        let before_stop = work.generation;
+        assert!(work.accept_ranking(before_stop, &first, Ok(vec![hit(1, "Already shown", 2.)])));
+
+        work.stop();
+        assert!(work.rankings[&first].complete);
+        assert!(!work.rankings[&second].complete);
+        assert!(work.rankings[&second].work.is_none());
+        assert!(!work.accept_ranking(before_stop, &second, Ok(vec![hit(2, "Late", 9.)])));
+        assert_eq!(
+            work.ranked.iter().map(|hit| hit.id).collect::<Vec<_>>(),
+            [1]
+        );
+
+        work.rankings.get_mut(&second).unwrap().work = Some(Task::ready(()));
+        assert!(!work.accept_ranking(before_stop, &second, Ok(vec![hit(2, "Late", 9.)])));
+        assert!(work.accept_ranking(work.generation, &second, Ok(vec![hit(3, "Resumed", 3.)])));
+        assert_eq!(
+            work.ranked.iter().map(|hit| hit.id).collect::<Vec<_>>(),
+            [3, 1]
+        );
+        Ok(())
     }
 
     #[test]
@@ -384,17 +439,68 @@ pub struct FileSearch {
     pub running: bool,
     pub stopped: bool,
     ordinary: OrdinaryResults,
-    pub ranked: Vec<Hit>,
     pub(super) scope: Scope,
     pages: Pages,
     chosen: Option<ChosenHit>,
     pub scroll: gpui::UniformListScrollHandle,
     results_focus: FocusHandle,
     limited: bool,
-    generation: u64,
-    page_work: Option<Task<()>>,
-    ranking: HashMap<String, Ranking>,
+    work: SearchWork,
     pending_worker_search: Option<(String, String)>,
+}
+
+#[derive(Default)]
+struct SearchWork {
+    generation: u64,
+    page: Option<Task<()>>,
+    rankings: HashMap<String, Ranking>,
+    ranked: Vec<Hit>,
+}
+
+impl SearchWork {
+    fn stop(&mut self) {
+        self.generation += 1;
+        self.page = None;
+        for ranking in self.rankings.values_mut() {
+            ranking.work = None;
+        }
+    }
+
+    fn clear(&mut self) {
+        self.stop();
+        self.rankings.clear();
+        self.ranked.clear();
+    }
+
+    fn accept_ranking(
+        &mut self,
+        generation: u64,
+        folder: &str,
+        result: io::Result<Vec<Hit>>,
+    ) -> bool {
+        if self.generation != generation {
+            return false;
+        }
+        let Some(ranking) = self.rankings.get_mut(folder) else {
+            return false;
+        };
+        if ranking.work.take().is_none() {
+            return false;
+        }
+        ranking.complete = true;
+        if let Ok(hits) = result {
+            self.ranked.extend(hits);
+            self.ranked.sort_by(|a, b| {
+                let (a_strong, a_score) = a.rank.unwrap_or_default();
+                let (b_strong, b_score) = b.rank.unwrap_or_default();
+                b_strong
+                    .cmp(&a_strong)
+                    .then_with(|| b_score.total_cmp(&a_score))
+            });
+            self.ranked.truncate(BEST_MATCH_LIMIT);
+        }
+        true
+    }
 }
 
 struct Ranking {
@@ -419,30 +525,24 @@ impl FileSearch {
             running: false,
             stopped: false,
             ordinary: OrdinaryResults::default(),
-            ranked: vec![],
             scope: Scope::default(),
             pages: Default::default(),
             chosen: None,
             scroll: Default::default(),
             results_focus: cx.focus_handle(),
             limited: false,
-            generation: 0,
-            page_work: None,
-            ranking: HashMap::new(),
+            work: SearchWork::default(),
             pending_worker_search: None,
         }
     }
     pub fn close(&mut self, w: &mut Window, cx: &mut Context<FileManager>) {
-        self.generation += 1;
-        self.page_work = None;
-        self.ranking.clear();
+        self.work.clear();
         self.open = false;
         self.running = false;
         self.stopped = false;
         self.limited = false;
         self.ordinary = OrdinaryResults::default();
         self.pending_worker_search = None;
-        self.ranked.clear();
         self.pages = Default::default();
         self.chosen = None;
         if self.input.read(cx).text().len() > 0 {
@@ -450,20 +550,20 @@ impl FileSearch {
         }
     }
     fn ranked_header_rows(&self) -> usize {
-        usize::from(!self.ranked.is_empty())
+        usize::from(!self.work.ranked.is_empty())
     }
 
     fn ordinary_header_row(&self) -> usize {
-        self.ranked_header_rows() + self.ranked.len()
+        self.ranked_header_rows() + self.work.ranked.len()
     }
 
     fn list_row(&self, index: usize) -> usize {
-        self.ranked_header_rows() + index + usize::from(index >= self.ranked.len())
+        self.ranked_header_rows() + index + usize::from(index >= self.work.ranked.len())
     }
 
     fn is_name_match(&self, index: usize) -> bool {
         index
-            .checked_sub(self.ranked.len())
+            .checked_sub(self.work.ranked.len())
             .is_some_and(|i| i < self.ordinary.names.len())
     }
 
@@ -472,13 +572,13 @@ impl FileSearch {
     }
 
     fn is_searching(&self) -> bool {
-        self.running || self.ranking.values().any(|rank| rank.work.is_some())
+        self.running || self.work.rankings.values().any(|rank| rank.work.is_some())
     }
 
     fn stop(&mut self) {
         self.stopped = true;
         self.running = false;
-        self.page_work = None;
+        self.work.stop();
     }
 
     fn ordinary_count(&self) -> usize {
@@ -486,8 +586,8 @@ impl FileSearch {
     }
 
     fn hit(&self, index: usize) -> &Hit {
-        let Some(index) = index.checked_sub(self.ranked.len()) else {
-            return &self.ranked[index];
+        let Some(index) = index.checked_sub(self.work.ranked.len()) else {
+            return &self.work.ranked[index];
         };
         self.ordinary.hit(index)
     }
@@ -549,7 +649,7 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let count = self.search.ranked.len() + self.search.ordinary_count();
+        let count = self.search.work.ranked.len() + self.search.ordinary_count();
         let current = self
             .search
             .chosen
@@ -731,11 +831,8 @@ impl FileManager {
         let query = self.search.input.read(cx).value().trim().to_owned();
         if !resume {
             let was_inspecting = self.search.chosen.take().is_some();
-            self.search.generation += 1;
-            self.search.page_work = None;
-            self.search.ranking.clear();
+            self.search.work.clear();
             self.search.ordinary = OrdinaryResults::default();
-            self.search.ranked.clear();
             self.search.pages = Default::default();
             self.search.scroll = Default::default();
             if was_inspecting {
@@ -769,7 +866,7 @@ impl FileManager {
             return;
         }
         let hidden = self.hidden;
-        let generation = self.search.generation;
+        let generation = self.search.work.generation;
         let state = self.state.clone();
         if !resume {
             self.search.pages.pending = SearchTarget::for_scope(
@@ -782,7 +879,8 @@ impl FileManager {
         if resume {
             let owed: Vec<_> = self
                 .search
-                .ranking
+                .work
+                .rankings
                 .values()
                 .filter(|rank| !rank.complete)
                 .map(|rank| (rank.folder.clone(), rank.within.clone()))
@@ -796,7 +894,7 @@ impl FileManager {
             return;
         }
         let limit = self.search.ordinary_count().saturating_add(RESULTS_PER_RUN);
-        self.search.page_work = Some(cx.spawn(async move |this, cx| {
+        self.search.work.page = Some(cx.spawn(async move |this, cx| {
             if !resume {
                 cx.background_executor()
                     .timer(Duration::from_millis(180))
@@ -804,7 +902,7 @@ impl FileManager {
             }
             loop {
                 let request = this.update(cx, |this, cx| {
-                    if this.search.generation != generation || !this.search.running {
+                    if this.search.work.generation != generation || !this.search.running {
                         return None;
                     }
                     let request = this.search.pages.pending.front().cloned()?;
@@ -831,7 +929,7 @@ impl FileManager {
                     .spawn(async move { read.read(&state, &query, hidden, remaining) })
                     .await;
                 let keep = this.update(cx, |this, cx| {
-                    if this.search.generation != generation || !this.search.running {
+                    if this.search.work.generation != generation || !this.search.running {
                         return false;
                     }
                     if let Some((target, page)) = this.search.pages.finish(page, this.search.scope)
@@ -902,11 +1000,11 @@ impl FileManager {
         generation: u64,
         cx: &mut Context<Self>,
     ) {
-        const LIMIT: usize = 8;
         let id = folder.id.clone();
         let ranking = self
             .search
-            .ranking
+            .work
+            .rankings
             .entry(id.clone())
             .or_insert_with(|| Ranking {
                 folder: folder.clone(),
@@ -925,7 +1023,7 @@ impl FileManager {
                 return Ok(Vec::new());
             }
             let options = amplefile_core::RecallOptions {
-                limit: LIMIT,
+                limit: BEST_MATCH_LIMIT,
                 path: within,
                 ..Default::default()
             };
@@ -972,25 +1070,9 @@ impl FileManager {
         ranking.work = Some(cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                if this.search.generation != generation {
-                    return;
+                if this.search.work.accept_ranking(generation, &id, result) {
+                    cx.notify();
                 }
-                if let Some(rank) = this.search.ranking.get_mut(&id) {
-                    rank.complete = true;
-                    rank.work = None;
-                }
-                if let Ok(hits) = result {
-                    this.search.ranked.extend(hits);
-                    this.search.ranked.sort_by(|a, b| {
-                        let (a_strong, a_score) = a.rank.unwrap_or_default();
-                        let (b_strong, b_score) = b.rank.unwrap_or_default();
-                        b_strong
-                            .cmp(&a_strong)
-                            .then_with(|| b_score.total_cmp(&a_score))
-                    });
-                    this.search.ranked.truncate(LIMIT);
-                }
-                cx.notify();
             });
         }));
     }
