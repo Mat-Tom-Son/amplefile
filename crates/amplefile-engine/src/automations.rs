@@ -25,6 +25,8 @@ use std::{
 
 #[path = "automation_observation.rs"]
 mod observation;
+#[path = "automation_schedule.rs"]
+mod schedule;
 
 #[path = "automation_receipt.rs"]
 mod receipt;
@@ -1241,9 +1243,25 @@ impl Automations {
     /// per automation. Files are observed only for enabled, pinned watches.
     pub fn tick(&self) -> io::Result<()> {
         self.observe_resume(suspend_offset());
-        let ms = now();
+        self.tick_at(now())
+    }
+
+    fn tick_at(&self, ms: u64) -> io::Result<()> {
+        let mut rows = self.list()?;
+        let missed_through = lock(&self.inner.state).missed_through;
+        rows.sort_by_cached_key(|row| {
+            let ready =
+                schedule::due_slot(row, ms, missed_through).map_or(u64::MAX, |slot| slot.ready_at);
+            (
+                ready,
+                row["declaration"]["id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            )
+        });
         let mut problem = None;
-        for row in self.list()? {
+        for row in rows {
             if row["health"] != "enabled" {
                 continue;
             }
@@ -1294,7 +1312,6 @@ impl Automations {
                 let mut state = lock(&self.inner.state);
                 if state.quitting
                     || state.suspended
-                    || state.active.len() >= crate::limits::RUNNING_AUTOMATIONS
                     || state.active.values().any(|a| a.automation == id)
                 {
                     return Ok(());
@@ -1304,45 +1321,29 @@ impl Automations {
                 if current["health"] != "enabled" || current["digest"] != row["digest"] {
                     return Ok(());
                 }
-                let slot = if trigger["kind"] == "interval" {
-                    let freq = trigger["intervalMinutes"]
-                        .as_u64()
-                        .ok_or_else(|| invalid("Invalid interval."))?
-                        * 60000;
-                    let last = millis(&current["lastScheduledAt"])
-                        .ok_or_else(|| invalid("Invalid interval anchor."))?;
-                    if last.saturating_add(freq) > ms {
-                        return Ok(());
-                    }
-                    last + (ms - last) / freq * freq
-                } else {
-                    let when =
-                        millis(&trigger["at"]).ok_or_else(|| invalid("Invalid occurrence."))?;
-                    if when > ms || current.get("atOccurrence").is_some() {
-                        return Ok(());
-                    }
-                    let slot = stamp(when);
-                    if when <= state.missed_through && trigger["ifMissed"] == "skip" {
-                        current["health"] = "completed".into();
-                        let missed = format!("missed-{id}-{when}");
-                        current["atOccurrence"] =
-                            at_occurrence(id, field(row, "digest")?, &slot, &missed, ms);
-                        current["atOccurrence"]["finishedAt"] = stamp(ms).into();
-                        self.append(json!({"scope":"run","outcome":"skipped","automationId":id,"runId":missed,"digest":row["digest"],"cause":{"kind":"resume","slotAt":slot}}))?;
-                        self.save(&next)?;
-                        state.file = next;
-                        self.append(json!({"scope":"automation","outcome":"completed","automationId":id,"digest":row["digest"],"runId":missed}))?;
-                        return Ok(());
-                    }
-
-                    when
+                let Some(due) = schedule::due_slot(current, ms, state.missed_through) else {
+                    return Ok(());
                 };
-                let kind = if slot <= state.missed_through {
-                    "resume"
-                } else {
-                    "scheduled"
-                };
-                let slot = stamp(slot);
+                if due.ready_at > ms {
+                    return Ok(());
+                }
+                let slot = stamp(due.at);
+                if due.skip {
+                    current["health"] = "completed".into();
+                    let missed = format!("missed-{id}-{}", due.at);
+                    current["atOccurrence"] =
+                        at_occurrence(id, field(row, "digest")?, &slot, &missed, ms);
+                    current["atOccurrence"]["finishedAt"] = stamp(ms).into();
+                    self.append(json!({"scope":"run","outcome":"skipped","automationId":id,"runId":missed,"digest":row["digest"],"cause":{"kind":"resume","slotAt":slot}}))?;
+                    self.save(&next)?;
+                    state.file = next;
+                    self.append(json!({"scope":"automation","outcome":"completed","automationId":id,"digest":row["digest"],"runId":missed}))?;
+                    return Ok(());
+                }
+                if state.active.len() >= crate::limits::RUNNING_AUTOMATIONS {
+                    return Ok(());
+                }
+                let kind = if due.resume { "resume" } else { "scheduled" };
                 return self
                     .admit_locked(
                         occurrence(&slot),

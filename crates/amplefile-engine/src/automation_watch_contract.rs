@@ -174,7 +174,8 @@ fn interval_run_takes_an_owed_folder_baseline_before_copying() -> io::Result<()>
     )?;
 
     let service = Automations::open(&profile, engine.clone())?;
-    let ms = now();
+    let ms = lock(&service.inner.state).missed_through
+        + schedule::catch_up_delay("automation-firstslot");
     service.tick_one(&interval, ms)?;
     let runs = service.receipts(Some("automation-firstslot"))?;
     let run = runs.iter().find(|r| r["outcome"] == "accepted").unwrap();
@@ -275,7 +276,15 @@ fn suspension_interrupts_active_runs_and_resumes_each_due_slot_once() -> io::Res
     // logind sent PrepareForSleep(true), and its wake signal never arrived.
     service.observe_resume(Some(before_sleep + 60_000));
     assert!(!lock(&service.inner.state).suspended);
-    service.tick_one(&row, now())?;
+    let ready = lock(&service.inner.state).missed_through + schedule::catch_up_delay(id);
+    service.tick_one(&row, ready - 1)?;
+    assert!(
+        service
+            .receipts(Some(id))?
+            .iter()
+            .all(|r| r["cause"]["kind"] != "resume")
+    );
+    service.tick_one(&row, ready)?;
     let receipts = service.receipts(Some(id))?;
     let catchup = receipts
         .iter()
@@ -505,5 +514,73 @@ fn snapshot_cleanup_failure_does_not_fail_folder_removal_or_suspension() -> io::
         assert!(!marker.exists());
         assert!(snapshot.is_dir());
     }
+    Ok(())
+}
+
+#[test]
+fn overdue_intervals_launch_in_release_stagger_order() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let profile = temp.path().join("profile");
+    let input = temp.path().join("input");
+    let output = temp.path().join("output");
+    fs::create_dir(&input)?;
+    fs::create_dir(&output)?;
+    fs::write(input.join("item.txt"), b"scheduled bytes")?;
+    let source = Registry::connect(&profile, &input)?;
+    let target = Registry::connect(&profile, &output)?;
+    let engine = Engine::open_with_programs(&profile, HashMap::new())?;
+    let service = Automations::open(&profile, engine.clone())?;
+    let slow = "automation-slow-slot";
+    let fast = "automation-fast-slot";
+    let latest = now() - 30_000;
+    for (id, dir) in [(slow, "slow"), (fast, "fast")] {
+        let doc = json!({
+            "kind":"amplefile.automation","version":6,"id":id,"createdBy":"human",
+            "createdAt":"2025-01-01T00:00:00.000Z","title":id,
+            "trigger":{"kind":"interval","intervalMinutes":1},
+            "steps":[{"kind":"files","id":"copy","fromConnectedFolder":source.id,
+                "from":{"kind":"paths","paths":["item.txt"]},"toConnectedFolder":target.id,"to":dir}]
+        });
+        let pinned = Automations::declaration(doc.clone())?;
+        service.enable(Uuid::new_v4(), "cli", doc, field(&pinned, "digest")?)?;
+        let mut state = lock(&service.inner.state);
+        record_mut(&mut state.file, id)?["lastScheduledAt"] = stamp(latest - 180_000).into();
+        service.save(&state.file)?;
+    }
+    service.shutdown();
+    let service = Automations::open(&profile, engine)?;
+    let launch = lock(&service.inner.state).missed_through;
+    let accepted = || -> io::Result<Vec<Value>> {
+        Ok(service
+            .receipts(None)?
+            .into_iter()
+            .filter(|r| r["scope"] == "run" && r["outcome"] == "accepted")
+            .collect())
+    };
+    // Recorded from ampleFileSchedulerCatchUpStagger in linux-0.4.1.
+    assert_eq!(schedule::catch_up_delay(fast), 8565);
+    assert_eq!(schedule::catch_up_delay(slow), 21552);
+    service.tick_at(launch + 8564)?;
+    assert!(accepted()?.is_empty());
+    // Both are now due. The one declared second has the earlier admission.
+    service.tick_at(launch + 21552)?;
+    let runs = accepted()?;
+    assert_eq!(
+        runs.iter()
+            .map(|r| r["automationId"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [fast, slow]
+    );
+    for run in &runs {
+        assert_eq!(
+            run["cause"],
+            json!({"kind":"resume","slotAt":stamp(latest)})
+        );
+        wait_for_run(&service, field(run, "runId")?)?;
+    }
+    service.tick_at(launch + 21553)?;
+    assert_eq!(accepted()?.len(), 2);
+    assert_eq!(fs::read(output.join("fast/item.txt"))?, b"scheduled bytes");
+    assert_eq!(fs::read(output.join("slow/item.txt"))?, b"scheduled bytes");
     Ok(())
 }
