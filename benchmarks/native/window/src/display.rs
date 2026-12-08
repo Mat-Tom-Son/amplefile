@@ -217,7 +217,10 @@ impl Display {
         if self.manager()?.is_some() {
             // A mapped GPUI client on Xvfb can keep its black backing store
             // until the first foreground activation and pointer event.
-            xd(&["windowactivate", "--sync", &id.to_string()])?;
+            let active = self.c.intern_atom(false, b"_NET_ACTIVE_WINDOW")?.reply()?.atom;
+            let request = ClientMessageEvent::new(32, id, active, [2, CURRENT_TIME, 0, 0, 0]);
+            self.c.send_event(false, self.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, request)?.check()?;
+            wait(|| Ok(self.c.get_input_focus()?.reply()?.focus == id), "foreground client focus")?;
             self.point_at(id, 400, 280)?;
         }
         wait(|| self.painted(id), description)
