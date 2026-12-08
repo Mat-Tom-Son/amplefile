@@ -1,0 +1,90 @@
+AmpleFile Linux integration
+Base 83d93981  |  Integration lane 00331943  |  81 journeys
+65 passed, 15 failed, 1 blocked, 0 pending.
+Latest completed result for each row across serial runs and incremental fixes.
+Private Xvfb and D-Bus sessions used disposable profiles. Evidence paths are local to the integration worktree.
+Use benchmarks/native/run-all-journeys.sh --list for the case commands.
+Managed X11 tests used a local EWMH test manager because Openbox is unavailable.
+
+Journey                                        Result     Evidence log                                                                Detail
+window-smoke                                   PASS       target/j.2zfDN6/window-smoke.log
+window-folder-actions                          PASS       target/j.bwPA0j/window-folder-actions.log
+window-file-navigation                         PASS       target/j.mZhaDM/window-file-navigation.log
+window-background-menu                         PASS       target/j.Hkd8ng/window-background-menu.log
+window-open-with                               PASS       target/j.mZhaDM/window-open-with.log
+window-engine-crash                            PASS       target/j.mZhaDM/window-engine-crash.log
+window-trash                                   PASS       target/j.awlpqZ/window-trash.log
+window-child-chats                             FAIL (1)   target/j.GiVwAe/window-child-chats.log                                      Error: "Timed out waiting for the Estimates file window"
+window-chat-focus                              PASS       target/j.7Nu291/window-chat-focus.log
+window-still-running                           PASS       target/j.W5KsSf/window-still-running.log
+window-tray                                    PASS       target/j.mZhaDM/window-tray.log
+window-archives                                PASS       target/j.CYhhij/window-archives.log
+window-watch                                   PASS       target/j.kFDOsJ/window-watch.log
+window-rich-links                              FAIL (1)   target/j.umaSyD/window-rich-links.log                                       Error: "Timed out waiting for the Link Workshop file window"
+window-long-chat                               PASS       target/j.mZhaDM/window-long-chat.log
+window-tour                                    PASS       target/j.8afOEJ/window-tour.log
+window-setup                                   PASS       target/j.rkjF4Z/window-setup.log
+window-pictures                                PASS       target/j.A6pJea/window-pictures.log
+window-attach                                  PASS       target/j.mZhaDM/window-attach.log
+window-questions                               PASS       target/j.uHlKpN/window-questions.log
+window-questions-accessible                    PASS       target/j.HIsNh5/window-questions-accessible.log
+window-reference                               PASS       target/j.bFa8Bd/window-reference.log
+engine-lifetime                                PASS       target/j.mZhaDM/engine-lifetime.log
+window-recorder                                FAIL (1)   target/j.A5hUnp/window-recorder.log                                         Error: "File manager and harness interaction exit status: 1\nError: \"Native window smoke exit status: 1. Inspect /home/mat/Documents/Dev/amplefile-rust-lanes/integration/target/t.
+window-recorder-setup                          PASS       target/j.LxCij3/window-recorder-setup.log
+window-recorder-questions                      PASS       target/j.CQZjIg/window-recorder-questions.log
+window-recorder-accessible-question            PASS       target/j.dtBzCg/window-recorder-accessible-question.log
+window-recorder-pictures                       PASS       target/j.Ar2FOv/window-recorder-pictures.log
+window-dialog-motion                           FAIL (1)   target/j.XgNJl0/window-dialog-motion.log                                    Error: "Timeout at file window paint"
+window-panel-motion                            FAIL (1)   target/j.mW5Gsg/window-panel-motion.log                                     Error: "Timeout at first file window paint"
+window-pointer-feedback                        FAIL (1)   target/j.XEy0ki/window-pointer-feedback.log                                 Error: "Timeout at painted window"
+window-file-undo                               FAIL (1)   target/j.KSp3Vy/window-file-undo.log                                        Error: "Timeout at first frame"
+window-file-undo-burst                         FAIL (1)   target/j.Go2qYZ/window-file-undo-burst.log                                  Error: "Timeout at first frame"
+window-appearance                              FAIL (1)   target/j.zJMpHp/window-appearance.log                                       Error: "Timeout at first native file window"
+accessibility-smoke                            PASS       target/j.wDl9UJ/accessibility-smoke.log
+accessibility-window                           PASS       target/j.mZhaDM/accessibility-window.log
+accessibility-dialogs                          PASS       target/j.mZhaDM/accessibility-dialogs.log
+accessibility-chooser                          PASS       target/j.mZhaDM/accessibility-chooser.log
+accessibility-chooser-keys                     PASS       target/j.mZhaDM/accessibility-chooser-keys.log
+accessibility-request-work                     PASS       target/j.mZhaDM/accessibility-request-work.log
+accessibility-caret-idle                       PASS       target/j.mZhaDM/accessibility-caret-idle.log
+accessibility-caret-idle-chooser               PASS       target/j.mZhaDM/accessibility-caret-idle-chooser.log
+panel-history                                  PASS       target/j.mZhaDM/panel-history.log
+panel-customize                                PASS       target/j.mZhaDM/panel-customize.log
+panel-inspector                                PASS       target/j.Uo0v3N/panel-inspector.log
+panel-worker                                   PASS       target/j.iuJMmq/panel-worker.log
+request-work                                   PASS       target/j.mZhaDM/request-work.log
+request-work-no-ai                             PASS       target/j.mZhaDM/request-work-no-ai.log
+request-work-question-card                     PASS       target/j.mZhaDM/request-work-question-card.log
+request-work-single-choice                     PASS       target/j.mZhaDM/request-work-single-choice.log
+request-work-panel-history                     PASS       target/j.mZhaDM/request-work-panel-history.log
+request-work-folder-size                       PASS       target/j.mZhaDM/request-work-folder-size.log
+request-work-tour                              PASS       target/j.mZhaDM/request-work-tour.log
+request-work-customize-model                   PASS       target/j.mZhaDM/request-work-customize-model.log
+request-work-transcript-navigation             PASS       target/j.mZhaDM/request-work-transcript-navigation.log
+request-work-steps                             PASS       target/j.mZhaDM/request-work-steps.log
+request-work-interrupted-reply                 PASS       target/j.mZhaDM/request-work-interrupted-reply.log
+request-work-compaction                        PASS       target/j.mZhaDM/request-work-compaction.log
+settings-controls                              FAIL (1)   target/j.J3LwO2/settings-controls.log                                       The Search details check still expects Update Index, Sketchbook.
+automation-settings                            PASS       target/j.HJUgde/automation-settings.log
+agent-native                                   PASS       target/j.prnblk/agent-native.log
+worker-chat-native                             FAIL (1)   target/j.xgWZfP/worker-chat-native.log                                      The fixture reaches sent attachments, then chat send rejects --attach.
+settings-native                                PASS       target/j.mZhaDM/settings-native.log
+agent-release                                  PASS       target/j.mZhaDM/agent-release.log
+worker-chat-release                            PASS       target/j.mZhaDM/worker-chat-release.log
+settings-release                               PASS       target/j.mZhaDM/settings-release.log
+launch-paths-native                            PASS       target/j.mZhaDM/launch-paths-native.log
+launch-paths-release                           PASS       target/j.mZhaDM/launch-paths-release.log
+clipboard-x11                                  PASS       target/j.Ly92d4/clipboard-x11.log
+clipboard-wayland                              BLOCKED    target/j.mZhaDM/clipboard-wayland.log                                       wtype is unavailable
+cli-contract                                   FAIL (1)   target/j.X1b9fg/cli-contract.log                                            23/25 matched. The preview adds data.damaged and data.request.actions.
+cli-mutate                                     FAIL (1)   target/j.C9fFXd/cli-mutate.log                                              25/26 matched. The preview adds delete recovery fields.
+cli-chats                                      PASS       target/j.mZhaDM/cli-chats.log
+cli-cli-flags                                  FAIL (1)   target/j.mZhaDM/cli-cli-flags.log                                           20/23 matched. The CLI help text digests differ in three cases.
+profile-upgrade                                PASS       target/j.mZhaDM/profile-upgrade.log
+native-installed-smoke                         PASS       target/j.cOZGOD/native-installed-smoke.log
+pi-native-tools                                PASS       target/j.6Il4o2/pi-native-tools.log
+computer-control-x11                           PASS       target/j.Nv3Lox/computer-control-x11.log
+worker-permissions                             FAIL (1)   target/j.uXMRIK/worker-permissions.log                                      The managed Claude case completed without the expected Deny interaction.
+linux-wayland                                  PASS       target/j.mZhaDM/linux-wayland.log
+harness_protocols                              PASS       target/j.mZhaDM/harness_protocols.log
