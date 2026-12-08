@@ -408,7 +408,7 @@ impl FileManager {
                             if this.front_tab
                                 && let Some(folder) = &snapshot.folder
                             {
-                                application_menu::record_recent(&this.state, folder);
+                                application_menu::record_recent(folder, cx);
                             }
                             this.stash_draft(cx);
                             this.chat.reset(window, cx);
@@ -938,7 +938,7 @@ fn main() {
             KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
         ]);
         #[cfg(target_os = "linux")]
-        application_menu::bind(cx);
+        application_menu::bind(&state, cx);
         #[cfg(not(target_os = "linux"))]
         cx.set_menus(vec![
             Menu {

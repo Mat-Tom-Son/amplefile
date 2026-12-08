@@ -5,10 +5,12 @@ use crate::semantics::Description;
 use accesskit::Role;
 use gpui::{Div, WeakEntity, div};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use std::sync::{Arc, Mutex};
 
 actions!(application_menu, [CloseWindow, ToggleFullscreen]);
 
-pub(super) fn bind(cx: &mut App) {
+pub(super) fn bind(state: &Path, cx: &mut App) {
+    RecentFolders::install(state, cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-w", CloseWindow, None),
         KeyBinding::new("f11", ToggleFullscreen, None),
@@ -76,12 +78,13 @@ fn file_menu(
 ) -> PopupMenu {
     let view = owner.upgrade();
     let current = view.as_ref().map(|view| view.read(cx));
-    let terminal = current.is_some_and(|view| view.special.is_none() && !view.folder_unavailable);
+    let terminal = current.is_some_and(|view| view.special.is_none());
     let new_chat = current.is_some_and(|view| view.special.is_none() && view.folder.is_some());
     let recent = current
-        .map(|view| recent_entries(&view.state, &view.folders))
+        .map(|view| recent_entries(&cx.global::<RecentFolders>().ids(), &view.folders))
         .unwrap_or_default();
     let owner_for_items = owner.clone();
+    let terminal_owner = owner.clone();
     menu.command("New Window", Box::new(NewWindow))
         .command("New Tab", Box::new(tabs::NewTab))
         .command("New Connected Folder", Box::new(NewConnectedFolder))
@@ -107,20 +110,34 @@ fn file_menu(
                         PopupMenuItem::new("Clear Menu")
                             .disabled(recent.is_empty())
                             .on_click(move |_, _, cx| {
-                                let _ = owner.update(cx, |view, cx| {
-                                    if let Err(error) = save_recents(&view.state, &[]) {
-                                        view.error = Some(error.to_string());
-                                        cx.notify();
+                                let (answer, result) = async_channel::bounded(1);
+                                if !cx.global::<RecentFolders>().send(RecentChange::Clear(answer)) {
+                                    return;
+                                }
+                                let owner = owner.clone();
+                                cx.spawn(async move |cx| {
+                                    if let Ok(Err(error)) = result.recv().await {
+                                        let _ = owner.update(cx, |view, cx| {
+                                            view.error = Some(error.to_string());
+                                            cx.notify();
+                                        });
                                     }
-                                });
+                                })
+                                .detach();
                             }),
                     )
             })
         })
         .entry(
             PopupMenuItem::new("Open Terminal Here")
-                .action(Box::new(commands::Terminal))
-                .disabled(!terminal),
+                .disabled(!terminal)
+                .on_click(move |_, w, cx| {
+                    let _ = terminal_owner.update(cx, |view, cx| {
+                        if view.special.is_none() {
+                            view.terminal_here(view.path.clone(), w, cx);
+                        }
+                    });
+                }),
         )
         .separator()
         .entry(
@@ -138,36 +155,94 @@ fn file_menu(
         .command("Quit", Box::new(Quit))
 }
 
-fn recent_path(state: &Path) -> PathBuf {
-    state.join("native-window/recent-connected-folders.json")
+enum RecentChange {
+    Visit(String),
+    Clear(async_channel::Sender<std::io::Result<()>>),
 }
 
-fn load_recents(state: &Path) -> Vec<String> {
-    preferences::read(&recent_path(state))
-        .ok()
-        .flatten()
-        .unwrap_or_default()
+struct RecentFolders {
+    saved: Arc<Mutex<Vec<String>>>,
+    changes: async_channel::Sender<RecentChange>,
 }
 
-fn save_recents(state: &Path, ids: &[String]) -> std::io::Result<()> {
-    preferences::write(&recent_path(state), &ids)
-}
+impl gpui::Global for RecentFolders {}
 
-pub(super) fn record_recent(state: &Path, folder: &ConnectedFolder) {
-    let mut ids = load_recents(state);
-    if ids.first() == Some(&folder.id) {
-        return;
+impl RecentFolders {
+    fn install(state: &Path, cx: &mut App) {
+        let path = state.join("native-window/recent-connected-folders.json");
+        let (changes, queue) = async_channel::unbounded();
+        let saved = Arc::new(Mutex::new(Vec::new()));
+        let snapshot = saved.clone();
+        let (finished, done) = async_channel::bounded(1);
+        cx.background_executor()
+            .spawn(async move {
+                let mut ids: Vec<String> =
+                    preferences::read(&path).ok().flatten().unwrap_or_default();
+                publish_recent(&snapshot, &ids);
+                while let Ok(change) = queue.recv().await {
+                    let next = match &change {
+                        RecentChange::Visit(id) if ids.first() == Some(id) => continue,
+                        RecentChange::Visit(id) => std::iter::once(id.clone())
+                            .chain(ids.iter().filter(|saved| *saved != id).cloned())
+                            .take(10)
+                            .collect(),
+                        RecentChange::Clear(_) => Vec::new(),
+                    };
+                    let result = preferences::write(&path, &next);
+                    if result.is_ok() {
+                        ids = next;
+                        publish_recent(&snapshot, &ids);
+                    }
+                    match change {
+                        RecentChange::Clear(answer) => {
+                            let _ = answer.try_send(result);
+                        }
+                        RecentChange::Visit(_) => {
+                            if let Err(error) = result {
+                                eprintln!("Could not save Open Recent: {error}");
+                            }
+                        }
+                    }
+                }
+                let _ = finished.try_send(());
+            })
+            .detach();
+        cx.set_global(Self {
+            saved,
+            changes: changes.clone(),
+        });
+        cx.on_app_quit(move |_| {
+            changes.close();
+            let done = done.clone();
+            async move {
+                let _ = done.recv().await;
+            }
+        })
+        .detach();
     }
-    ids.retain(|id| id != &folder.id);
-    ids.insert(0, folder.id.clone());
-    ids.truncate(10);
-    if let Err(error) = save_recents(state, &ids) {
-        eprintln!("Could not save Open Recent: {error}");
+
+    fn send(&self, change: RecentChange) -> bool {
+        self.changes.try_send(change).is_ok()
+    }
+
+    fn ids(&self) -> Vec<String> {
+        self.saved
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
     }
 }
 
-fn recent_entries(state: &Path, registry: &[ConnectedFolder]) -> Vec<(String, String)> {
-    let ids = load_recents(state);
+fn publish_recent(snapshot: &Mutex<Vec<String>>, ids: &[String]) {
+    *snapshot.lock().unwrap_or_else(|error| error.into_inner()) = ids.to_vec();
+}
+
+pub(super) fn record_recent(folder: &ConnectedFolder, cx: &App) {
+    cx.global::<RecentFolders>()
+        .send(RecentChange::Visit(folder.id.clone()));
+}
+
+fn recent_entries(ids: &[String], registry: &[ConnectedFolder]) -> Vec<(String, String)> {
     let folders: Vec<_> = ids
         .iter()
         .filter_map(|id| registry.iter().find(|f| &f.id == id))

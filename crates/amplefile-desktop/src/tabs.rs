@@ -395,7 +395,7 @@ impl FileTabs {
         if view.special.is_none()
             && let Some(folder) = &view.folder
         {
-            crate::application_menu::record_recent(&self.state, folder);
+            crate::application_menu::record_recent(folder, cx);
         }
         window.set_window_title(&format!("{} — AmpleFile", view.place_name()));
         view.focus.focus(window);
