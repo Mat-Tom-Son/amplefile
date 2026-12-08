@@ -384,7 +384,10 @@ The last command prints the immutable bundle directory. Launch its `amplefile-de
 
 A historical disposable profile fixture completed a release → Rust → release journey including Worker and task recovery. Lexical and hybrid search have separate accuracy and timing receipts on the released evaluation corpus. [Profile qualification](../benchmarks/native/profile/README.md) · [Smart Search](../benchmarks/native/search/README.md) · [Native screenshot](../benchmarks/native/window/reference/native.png)
 
-After checking the folder, Smart Search reads the queued files and commits each finished file. Long files write up to 250 chunks at a time and become searchable when their final group commits. An interrupted scan reuses completed files on the next pass. Lexical results are available during embedding. On Linux, the index service shares up to one eighth of the user’s inotify watch allowance across indexed folders, at most 8,192 watches including its profile watcher. When the watch budget is exhausted, the index service also polls for changes. Linux pauses background indexing in Power Saver or when a discharging battery is below 20 percent. Saved results remain searchable. Ranked results record Markdown headings, and coverage reports truncated Chat transcripts and partially indexed JSON exports.
+Smart Search counts files during its folder walk and records pending reads in a
+temporary SQLite table. It retains the progress total while reading files one
+at a time. A file that changes between the walk and the read stays pending
+until the next pass. Smart Search commits each finished file. Long files write up to 250 chunks at a time and become searchable when their final group commits. An interrupted scan reuses completed files on the next pass. Lexical results are available during embedding. On Linux, the index service shares up to one eighth of the user’s inotify watch allowance across indexed folders, at most 8,192 watches including its profile watcher. When the watch budget is exhausted, the index service also polls for changes. Linux pauses background indexing in Power Saver or when a discharging battery is below 20 percent. Saved results remain searchable. Ranked results record Markdown headings, and coverage reports truncated Chat transcripts and partially indexed JSON exports.
 
 The Linux CLI comparison checks 66 released read, refusal and mutation responses, including file bytes, Automation copy counts and Chat archive, snooze and resume. The window also observes replies submitted by the installed CLI. A person can answer a durable question from either window showing its Worker Chat, with one continuation. [CLI contracts](../benchmarks/native/contracts/README.md) · [Window journeys](../benchmarks/native/window/journeys/receipt.json) · [Two-window questions](../benchmarks/native/window/person-questions/receipt.json)
 
@@ -400,7 +403,7 @@ Copy and move operations that run for at least 600 ms show progress above the pa
 
 Recents uses Name, Date Modified and Where columns. Search filters Recents by name. Return opens the selected file in its default app. Folder Search groups name matches before text matches, counts a path once, and pauses after 10,000 results per run. Keep Searching resumes the saved cursor. A Connected Folder's Search can send the query to its Worker in a new Chat.
 
-Trash opens in the current file tab. Select an item to see its original location, deletion date and size. Put Back restores the selected items. Delete Immediately and Empty Trash ask for confirmation. A running deletion can be stopped between items.
+Trash opens in the current file tab. Select an item to see its original location, deletion date and size. Put Back restores the selected items. Delete Immediately and Empty Trash ask for confirmation. Empty Trash reads the current Trash contents after confirmation and checks the identity of each item before removing it. A running deletion can be stopped between items.
 
 Connected Folder changes use targeted History or Recently Deleted. An ordinary file can be renamed or moved back to its original location. On Linux the host can take a new item to the system Trash and put the exact item back on Redo. A newer file occupying the original place stays in place. The window reports partial moves and retains a reverse action for the portion that succeeded. An item that Replace sent to the system Trash is recovered through Trash. A full History restore can be undone while the captured file set and contents still match the result of that restore.
 Deleting a file or folder from a Connected Folder uses History when it captured all the file contents and the item has ordinary permissions. Recently Deleted retains items with private or executable modes, hard links, extended attributes, or other metadata a byte-only checkpoint cannot reproduce. It also keeps the whole item when History skips material. Files restored from a byte-only deletion checkpoint and folders it recreates use owner-only permissions. Window deletions record a receipt for each selected Connected Folder row. An ordinary Recently Deleted item can be restored while a Worker runs. The recovery destination is excluded from the Worker’s changes and from created-files handoffs. **Delete Now** asks for confirmation and records one act. Ordinary recovery uses a 65,536-entry budget for size measurement and marks over-budget trees Held when permanent deletion cannot verify them.
@@ -433,6 +436,16 @@ If Recently Deleted is unavailable, Disconnect keeps the cache until
 recovery can finish. Older in-folder stages created across mounts predate
 the ownership record and stay in the Connected Folder.
 
+The preview creates managed folders and new portable metadata with owner-only
+permissions. The portable identity, Role and Chat directory stay private by
+default, even when a linked folder's ordinary files are shared through its
+filesystem permissions.
+
+The preview requires a Connected Folder root that can round-trip through the
+UTF-8 registry and CLI protocol. Connect also rejects roots in reserved
+`.amplefile`, `.pi` and `.work-fold` folders, including through an alias.
+This keeps hidden application and harness data outside a Worker's content scope.
+
 Window and CLI content acts refresh the Connected Folder's portable and registry timestamps. Copies retain project configuration such as `.pi/` and `.work-fold/` and omit `.amplefile/` identity. Full History captures reuse verified source and blob identities on supported local volumes. Restore checks the stored bytes. [Domain parity pass 3](../benchmarks/native/product-parity/domain3/README.md)
 
 
@@ -446,6 +459,11 @@ cannot recover every part of the original, Recently Deleted keeps it whole
 and the transfer result names the recovery entry. The preview leaves an
 original in place when cross-volume verification cannot preserve ownership,
 extended attributes, flags or hard-link identity.
+
+The preview reserves `.amplefile-copy-<UUID>` for private transfer staging.
+File listings and search omit these names even with Show Hidden Files, so
+incomplete transfers and recovery stages cannot be selected as ordinary
+content. Other hidden names with that prefix follow the ordinary visibility rule.
 
 Cross-filesystem Cut operations intentionally record their transfer state in the preview. After an interruption, the Engine uses those records to reconcile the transfer and holds an interrupted transfer when the saved identities cannot be verified.
 

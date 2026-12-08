@@ -74,7 +74,11 @@ fn corrupt_blob_busy_destination_and_uncaptured_current_bytes_change_nothing() -
     let outside = temp.path().join("outside");
     fs::write(&outside, "mine")?;
     symlink(&outside, root.join("a/link"))?;
-    assert!(restore_checkpoint(&state, &f, &entry.safety_checkpoint_id).is_err());
+    let error = restore_checkpoint(&state, &f, &entry.safety_checkpoint_id).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Restore refused: current content cannot be recovered: a/link (symbolic_link). No files were changed."
+    );
     assert_eq!(fs::read_link(root.join("a/link"))?, outside);
     fs::write(root.join("one"), "saved")?;
     let cp = save_checkpoint(&state, &f, None)?.checkpoint;
@@ -161,4 +165,45 @@ fn full_restore_stages_in_history_when_content_shares_its_mount() -> io::Result<
             }
         }
     }
+}
+
+#[test]
+fn restore_names_folder_collisions_nested_owners_and_unavailable_versions() -> io::Result<()> {
+    let fixture = tempdir()?;
+    let state = fixture.path().join("profile");
+    let root = fixture.path().join("work");
+    fs::create_dir_all(root.join("child"))?;
+    let folder = Registry::connect(&state, &root)?;
+    fs::write(root.join("note"), b"saved")?;
+    fs::write(root.join("child/shared"), b"saved child")?;
+    let checkpoint = save_checkpoint(&state, &folder, None)?
+        .checkpoint
+        .checkpoint_id;
+    fs::remove_file(root.join("note"))?;
+    fs::create_dir(root.join("note"))?;
+    assert_eq!(
+        restore_checkpoint(&state, &folder, &checkpoint)
+            .unwrap_err()
+            .to_string(),
+        "Cannot restore file over folder: note"
+    );
+    let Err(unavailable) =
+        amplefile_core::restore_file_version(&state, &folder, Path::new("note"), &"0".repeat(64))
+    else {
+        panic!("an unavailable version was accepted");
+    };
+    assert_eq!(
+        unavailable.to_string(),
+        "This version is unavailable for the selected file. Refresh Version History and choose a listed version."
+    );
+    Registry::connect(&state, &root.join("child"))?;
+    fs::write(root.join("child/shared"), b"later child")?;
+    let error = restore_checkpoint(&state, &folder, &checkpoint).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Restore refused: child/shared belongs to or contains another registered Connected Folder. No files were changed."
+    );
+    assert_eq!(fs::read(root.join("child/shared"))?, b"later child");
+    assert!(root.join("note").is_dir());
+    Ok(())
 }

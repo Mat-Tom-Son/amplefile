@@ -537,10 +537,8 @@ pub(super) fn delete_pinned(
 ) -> io::Result<DeletedEntry> {
     let scope = Scope::new(state, folder, true)?;
     let text = relative(path)?;
+    scope.check_nested(path, true)?;
     let (parent, name) = scope.parent(path)?;
-    if scope.nested.iter().any(|nested| nested.starts_with(path)) {
-        return Err(invalid("This item contains a Connected Folder."));
-    }
     let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let stat = fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;

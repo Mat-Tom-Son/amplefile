@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrashItem {
     pub id: String,
@@ -16,6 +16,46 @@ pub struct TrashItem {
     pub deleted_at: Option<i64>,
     pub size_bytes: Option<u64>,
     pub directory: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashItemDetails {
+    #[serde(flatten)]
+    pub item: TrashItem,
+    pub kind: TrashKind,
+    pub trash: TrashSource,
+    pub volume_path: Option<PathBuf>,
+    pub can_put_back: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub put_back_note: Option<String>,
+    pub deleted_at_iso: Option<String>,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrashKind {
+    File,
+    Folder,
+    Link,
+    #[default]
+    Other,
+}
+impl From<&fs::Metadata> for TrashKind {
+    fn from(metadata: &fs::Metadata) -> Self {
+        match metadata.file_type() {
+            kind if kind.is_dir() => Self::Folder,
+            kind if kind.is_file() => Self::File,
+            kind if kind.is_symlink() => Self::Link,
+            _ => Self::Other,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrashSource {
+    #[default]
+    Home,
+    Volume,
 }
 fn conflict() -> io::Error {
     io::Error::new(
@@ -66,14 +106,16 @@ mod linux {
             .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
             .ok_or_else(|| io::Error::other("Cannot locate the system Trash."))
     }
-    fn private(path: &Path) -> io::Result<()> {
+    fn ensure_trash_directory(path: &Path, home_trash: bool) -> io::Result<()> {
         match fs::DirBuilder::new().mode(0o700).create(path) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
         }
         let m = fs::symlink_metadata(path)?;
-        if !m.is_dir() || m.uid() != rustix::process::getuid().as_raw() || m.mode() & 0o077 != 0 {
+        let forbidden = if home_trash { 0o022 } else { 0o077 };
+        if !m.is_dir() || m.uid() != rustix::process::getuid().as_raw() || m.mode() & forbidden != 0
+        {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "The system Trash directory is not private.",
@@ -87,7 +129,8 @@ mod linux {
             .recursive(true)
             .mode(0o700)
             .create(&home)?;
-        let (trash, recorded) = if fs::metadata(&home)?.dev() == entry.dev {
+        let home_trash = fs::metadata(&home)?.dev() == entry.dev;
+        let (trash, recorded) = if home_trash {
             (home.join("Trash"), entry.path.clone())
         } else {
             let mut top = entry.path.parent().ok_or_else(conflict)?;
@@ -118,7 +161,7 @@ mod linux {
         let files = trash.join("files");
         let info = trash.join("info");
         for dir in [&trash, &files, &info] {
-            private(dir)?;
+            ensure_trash_directory(dir, home_trash)?;
         }
         if entry.path.starts_with(&trash) || trash.starts_with(&entry.path) {
             return Err(io::Error::new(
@@ -215,7 +258,7 @@ fn records() -> io::Result<Vec<Record>> {
     let root = PathBuf::from(env::var_os("HOME").ok_or_else(conflict)?).join(".Trash");
     let mut roots = vec![];
     if fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir()) {
-        roots.push(root);
+        roots.push((root, None));
     }
     if let Ok(volumes) = fs::read_dir("/Volumes") {
         for volume in volumes {
@@ -231,12 +274,12 @@ fn records() -> io::Result<Vec<Record>> {
             if [&shared, &personal].iter().all(|p| {
                 fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.dev() == top_meta.dev())
             }) {
-                roots.push(personal);
+                roots.push((personal, Some(top)));
             }
         }
     }
     let mut result = Vec::new();
-    for root in roots {
+    for (root, volume_path) in roots {
         let entries = match fs::read_dir(root) {
             Ok(list) => list,
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
@@ -249,18 +292,26 @@ fn records() -> io::Result<Vec<Record>> {
             if row.file_name() == ".DS_Store" {
                 continue;
             }
-            let item = TrashItem {
+            let item = TrashItemDetails {
+                item: TrashItem {
                 id: identifier(&path, &meta),
                 name: row.file_name().to_string_lossy().into_owned(),
                 original_path: None,
                 deleted_at: None,
                 size_bytes: meta.is_file().then_some(meta.len()),
                 directory: meta.is_dir(),
+                },
+                kind: TrashKind::from(&meta),
+                trash: if volume_path.is_some() { TrashSource::Volume } else { TrashSource::Home },
+                volume_path: volume_path.clone(),
+                can_put_back: false,
+                put_back_note: Some("Put this back from the Trash in Finder. AmpleFile can’t read where macOS recorded it came from.".into()),
+                deleted_at_iso: None,
             };
             result.push(Record {
                 path,
                 info: None,
-                row: item,
+                details: item,
             });
         }
     }
@@ -277,13 +328,13 @@ pub fn put_back(_: &str, _: impl Fn(&Path) -> io::Result<()>) -> io::Result<Path
 struct Record {
     path: PathBuf,
     info: Option<PathBuf>,
-    row: TrashItem,
+    details: TrashItemDetails,
 }
 const MAX_LISTED: usize = 10_000;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Listing {
-    pub items: Vec<TrashItem>,
+pub struct Listing<T = TrashItem> {
+    pub items: Vec<T>,
     pub truncated: bool,
     pub total_items: usize,
     pub stray_records: usize,
@@ -348,16 +399,16 @@ fn digest<'a>(
     }
     format!("{:x}", hash.finalize())
 }
-pub fn listing() -> io::Result<Listing> {
+pub fn listing() -> io::Result<Listing<TrashItemDetails>> {
     let mut items = records()?;
     let stray = leftovers()?;
     let token = digest(
-        items.iter().map(|r| r.row.id.as_str()),
+        items.iter().map(|r| r.details.item.id.as_str()),
         &stray,
         &size_caches(&items)?,
     );
     items.sort_by(|first, second| {
-        let (a, b) = (&first.row, &second.row);
+        let (a, b) = (&first.details.item, &second.details.item);
         b.deleted_at
             .cmp(&a.deleted_at)
             .then_with(|| a.name.cmp(&b.name))
@@ -368,7 +419,7 @@ pub fn listing() -> io::Result<Listing> {
     #[cfg(target_os = "linux")]
     linux_records::measure_visible(&mut items);
     Ok(Listing {
-        items: items.into_iter().map(|r| r.row).collect(),
+        items: items.into_iter().map(|r| r.details).collect(),
         total_items: total,
         truncated: total > MAX_LISTED,
         stray_records: stray.len(),
@@ -377,7 +428,7 @@ pub fn listing() -> io::Result<Listing> {
     })
 }
 pub fn list() -> io::Result<Vec<TrashItem>> {
-    Ok(listing()?.items)
+    Ok(listing()?.items.into_iter().map(|row| row.item).collect())
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -394,22 +445,30 @@ pub struct PurgeResult {
 
 pub enum PurgeSelection<'a> {
     Items(&'a [String]),
-    Empty { reviewed_token: &'a str },
+    Empty,
 }
 
 /// The callback runs at each item boundary, before touching its payload or
-/// recovery record. Stopping retains the rest of the person's reviewed set.
+/// recovery record. Empty Trash takes a fresh snapshot at the start.
 pub fn purge(
     selection: PurgeSelection<'_>,
+    begin_item: impl FnMut(usize, usize, &str) -> bool,
+) -> io::Result<PurgeResult> {
+    purge_records(selection, records()?, leftovers, begin_item)
+}
+
+fn purge_records(
+    selection: PurgeSelection<'_>,
+    rows: Vec<Record>,
+    stray_records: impl FnOnce() -> io::Result<Vec<(PathBuf, String)>>,
     mut begin_item: impl FnMut(usize, usize, &str) -> bool,
 ) -> io::Result<PurgeResult> {
-    let rows = records()?;
     let mut result = PurgeResult::default();
     let (chosen, strays, caches) = match selection {
         PurgeSelection::Items(ids) => {
             let mut slots = rows
                 .into_iter()
-                .map(|s| (s.row.id.clone(), s))
+                .map(|s| (s.details.item.id.clone(), s))
                 .collect::<std::collections::HashMap<_, _>>();
             let mut seen = std::collections::HashSet::new();
             let mut chosen = Vec::new();
@@ -422,23 +481,23 @@ pub fn purge(
             }
             (chosen, Vec::new(), Vec::new())
         }
-        PurgeSelection::Empty { reviewed_token } => {
-            let strays = leftovers()?;
+        PurgeSelection::Empty => {
+            let strays = stray_records()?;
             let caches = size_caches(&rows)?;
-            if digest(rows.iter().map(|r| r.row.id.as_str()), &strays, &caches) != reviewed_token {
-                return Err(conflict());
-            }
             (rows, strays, caches)
         }
     };
     let total = chosen.len() + strays.len();
     for (index, slot) in chosen.iter().enumerate() {
-        if !begin_item(index, total, &slot.row.name) {
+        if !begin_item(index, total, &slot.details.item.name) {
             result.cancelled = true;
-            result.not_done = chosen[index..].iter().map(|s| s.row.id.clone()).collect();
+            result.not_done = chosen[index..]
+                .iter()
+                .map(|s| s.details.item.id.clone())
+                .collect();
             return Ok(result);
         }
-        let id = &slot.row.id;
+        let id = &slot.details.item.id;
         let effect = (|| -> io::Result<()> {
             let entry = Entry::open(&slot.path)?;
             let current = identifier(&slot.path, &fs::symlink_metadata(&slot.path)?);
@@ -481,7 +540,7 @@ pub fn purge(
         }
     }
     // Newly arrived files or a rebuilt size cache belong to the next listing.
-    // Only remove a reviewed cache when its payload directory is truly empty.
+    // Only remove the same cache when its payload directory is truly empty.
     #[cfg(target_os = "linux")]
     if !result.cancelled {
         for (path, id) in caches {

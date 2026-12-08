@@ -96,6 +96,38 @@ fn words_index_reads_changes_and_respects_ownership_and_live_exclusions() -> io:
     Ok(())
 }
 
+#[test]
+fn ranked_search_from_the_folder_root_honors_the_window_limit() -> io::Result<()> {
+    use amplefile_core::{RecallOptions, smart_search_scoped};
+
+    let fixture = tempfile::tempdir()?;
+    let state = fixture.path().join("profile");
+    let root = fixture.path().join("work");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    for number in 0..12 {
+        fs::write(
+            root.join(format!("note-{number:02}.txt")),
+            format!("Kingfisher report section {number}."),
+        )?;
+    }
+    set_smart_search_enabled(&state, &folder, true)?;
+    refresh_smart_search(&state, &folder)?;
+    let global = smart_search(&state, &folder, "kingfisher", 12)?;
+    assert_eq!(global.hits.len(), 12);
+    let options = RecallOptions {
+        limit: 8,
+        path: Some(std::path::PathBuf::new()),
+        ..Default::default()
+    };
+    let at_root = smart_search_scoped(&state, &folder, "kingfisher", &options)?;
+    assert_eq!(
+        at_root.hits.iter().map(|h| &h.path).collect::<Vec<_>>(),
+        global.hits[..8].iter().map(|h| &h.path).collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
 /// Uses the independent built release for both FTS candidate ranking and SQLite interchange.
 #[test]
 #[ignore = "requires released JavaScript modules and the original relevance set"]
