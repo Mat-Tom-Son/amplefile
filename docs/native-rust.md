@@ -110,7 +110,8 @@ window size, including the modal file dialogs and live watched-folder state.
 
 Run the [serial journey inventory](../benchmarks/native/run-all-journeys.sh) on
 the merged preview. It records each command's output under `target/`, prints
-the pass/fail table and exits unsuccessfully if a journey fails. Each case uses
+the result table and exits with `1` for failures or `77` when a dependency
+blocks a journey and every executed check passes. Each case uses
 a private Xvfb display, D-Bus session and disposable profile. The Wayland
 clipboard journey starts its own nested compositor.
 
@@ -130,9 +131,11 @@ benchmarks/native/run-all-journeys.sh
 ```
 
 Use the Linux dependencies in the linked driver READMEs, including Xvfb, AT-SPI,
-xdotool, Openbox, ImageMagick, Tesseract with English training data, GTK 3
-Python bindings, and Mesa lavapipe. Set `AMPLEFILE_PILOT_OPENBOX` if the window
-manager is outside PATH. The clipboard drivers also need Nautilus and the
+xdotool, ImageMagick, Tesseract with English training data, GTK 3 Python
+bindings, and Mesa lavapipe. Managed X11 journeys use Openbox, or build their
+local fixture manager with a C compiler and the libX11 development files.
+`AMPLEFILE_PILOT_OPENBOX` can supply a different private window manager. The
+clipboard drivers also need Nautilus and the
 Wayland tools listed in the [window pilot instructions](../benchmarks/native/window/README.md).
 The paired runs use the installed 0.4.1 RPM. For the CLI reads, mutations and
 Chat checks and the profile-upgrade journey, set
@@ -144,6 +147,8 @@ Set `AMPLEFILE_JOURNEY_PI` to the independently provisioned Pi executable for
 the installed-bundle and Pi native-tool drivers. The Worker permissions driver
 needs Codex, Claude Code and bubblewrap as described in its
 [qualification instructions](../benchmarks/native/engine/worker-permissions/README.md).
+Set `AMPLEFILE_JOURNEY_APPIMAGE` to the built preview AppImage for the cold
+activation journey.
 
 ### File window and Worker Chats
 

@@ -95,6 +95,12 @@ journey() {
                 fi
             done
             ;;
+        appimage-activation)
+            if [[ ! -x ${AMPLEFILE_JOURNEY_APPIMAGE:-} ]]; then
+                echo 'blocked: needs a built AppImage (set AMPLEFILE_JOURNEY_APPIMAGE)' >"$output/$name.log"
+                status=77
+            fi
+            ;;
     esac
     if [[ -z ${status:-} ]] && AMPLEFILE_PILOT_OPENBOX="${manager:-${AMPLEFILE_PILOT_OPENBOX:-}}" \
         AMPLEFILE_JOURNEY_CHILD=1 /usr/bin/python3 "$native/journey-process.py" \
@@ -181,6 +187,10 @@ agent() {
 
 launch_paths() {
     /usr/bin/python3 "$parity/launch-paths.py" "$1" "$(dirname "$evidence")" "$2"
+}
+
+terminal_window() {
+    /usr/bin/python3 "$parity/terminal-window.py" "$build/amplefile-desktop" "$(dirname "$evidence")"
 }
 
 worker_chat() {
@@ -334,8 +344,16 @@ for side in native release; do
     journey "worker-chat-$side" self worker_chat "$side"
     journey "settings-$side" self bash "$parity/settings/run.sh" "$side"
 done
+for mode in index connect device; do
+    journey "settings-native-$mode" self bash "$parity/settings/run.sh" "native-$mode"
+done
+for mode in rename move answer identity disconnect role recovery templates; do
+    journey "domain2-$mode" self bash "$parity/domain2/run-window.sh" '{evidence}' "$build" "$mode"
+done
 journey launch-paths-native 1280x900 launch_paths "$build/amplefile-desktop" native
 journey launch-paths-release 1280x900 launch_paths "$release" released
+journey terminal-window 1280x900 terminal_window
+journey appimage-activation self /usr/bin/python3 "$parity/appimage-activation.py" "${AMPLEFILE_JOURNEY_APPIMAGE:-}"
 journey clipboard-x11 self /usr/bin/python3 "$native/window/clipboard/nautilus-x11.py" "$build/amplefile-desktop" '{evidence}'
 journey clipboard-wayland self bash "$native/window/qualify-wayland-clipboard.sh" "$build" '{evidence}'
 
