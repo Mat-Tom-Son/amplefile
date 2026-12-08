@@ -52,6 +52,11 @@ def check_jobs(prompt):
     assert failure["isError"], failure
     assert "exited with code 7" in failure["content"][0]["text"]
     assert "Next offset: 2." in failure["content"][0]["text"]
+    timeout = tool_call(prefix, 4, command="sleep 8", wait=1.5, timeout=0.25)
+    assert timeout["isError"] and timeout["structuredContent"]["state"] == "timed_out", timeout
+    assert "stopped by its timeout" in timeout["content"][0]["text"]
+    invalid = tool_call(prefix, 5, command="touch must-not-start.txt", timeout=0)
+    assert invalid["isError"] and not Path("must-not-start.txt").exists(), invalid
     Path(os.environ["HOME"], "service-id").write_text(service["structuredContent"]["jobId"])
     return "Job start contract checked."
 
