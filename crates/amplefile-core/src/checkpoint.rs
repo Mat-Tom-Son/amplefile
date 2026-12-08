@@ -196,9 +196,9 @@ pub use restore::{
 mod recovery;
 pub use recovery::{
     DeletedEntry, MoveParents, RecentlyDeletedListing, RecoveryMove, RestoredEntry, RetentionPurge,
-    delete_agent_chat, delete_chat, delete_entry, delete_recently_deleted, list_recently_deleted, move_recovery_payload,
-    purge_expired_recently_deleted, recreate_move_parents, restore_deleted_file_checkpoint,
-    restore_recently_deleted, set_recently_deleted_retention,
+    delete_agent_chat, delete_chat, delete_entry, delete_recently_deleted, list_recently_deleted,
+    move_recovery_payload, purge_expired_recently_deleted, recreate_move_parents,
+    restore_deleted_file_checkpoint, restore_recently_deleted, set_recently_deleted_retention,
     with_put_back_checkpoint,
 };
 
@@ -679,7 +679,9 @@ impl Walker<'_> {
     fn visit(&mut self, dir: &OwnedFd, path: &Path) -> io::Result<()> {
         // A local ignore file is optional policy for ordinary History. An
         // unreadable or oversized one must leave this subtree capturable.
-        let local = read_gitignore(dir, &self.scope.path.join(path)).ok().flatten();
+        let local = read_gitignore(dir, &self.scope.path.join(path))
+            .ok()
+            .flatten();
         let pushed = local.is_some();
         if let Some(rule) = local {
             self.git.push(rule)

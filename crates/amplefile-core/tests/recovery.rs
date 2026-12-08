@@ -43,7 +43,11 @@ fn deletion_uses_history_for_covered_files_with_modes_links_and_attributes() -> 
     let root = temp.path().join("root");
     fs::create_dir(&root)?;
     let folder = Registry::connect(&state, &root)?;
-    for (name, mode) in [("private.txt", 0o600), ("shared.txt", 0o664), ("linked.txt", 0o644)] {
+    for (name, mode) in [
+        ("private.txt", 0o600),
+        ("shared.txt", 0o664),
+        ("linked.txt", 0o644),
+    ] {
         let path = root.join(name);
         fs::write(&path, name)?;
         fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
@@ -58,7 +62,10 @@ fn deletion_uses_history_for_covered_files_with_modes_links_and_attributes() -> 
         restore_deleted_file_checkpoint(&state, &folder, &deleted.safety_checkpoint_id)?;
         assert_eq!(fs::read_to_string(&path)?, name);
     }
-    assert_eq!(fs::read_to_string(temp.path().join("outside.txt"))?, "linked.txt");
+    assert_eq!(
+        fs::read_to_string(temp.path().join("outside.txt"))?,
+        "linked.txt"
+    );
     assert!(list_recently_deleted(&state)?.entries.is_empty());
     Ok(())
 }
@@ -151,8 +158,14 @@ fn a_partial_checkpoint_names_the_actual_uncovered_paths() -> io::Result<()> {
     assert_eq!(deleted.entries[0]["uncovered"], uncovered);
     restore_recently_deleted(&state, id)?;
     assert_eq!(fs::read(selected.join("notes.txt"))?, b"captured notes");
-    assert_eq!(fs::metadata(selected.join("raw.dat"))?.len(), 128 * 1024 * 1024);
-    assert_eq!(fs::read_link(selected.join("latest"))?, Path::new("notes.txt"));
+    assert_eq!(
+        fs::metadata(selected.join("raw.dat"))?.len(),
+        128 * 1024 * 1024
+    );
+    assert_eq!(
+        fs::read_link(selected.join("latest"))?,
+        Path::new("notes.txt")
+    );
     Ok(())
 }
 
@@ -325,7 +338,10 @@ fn retention_holds_a_payload_past_the_release_walk_budget() -> io::Result<()> {
     let exact = list_recently_deleted(&state)?;
     assert!(exact.entries[0]["sizeApproximate"].is_null());
     assert_eq!(exact.entries[0]["sizeBytes"], 65_534 + "absent".len());
-    fs::hard_link(scratch.path().join("shared-bytes-0"), payload.join("additional"))?;
+    fs::hard_link(
+        scratch.path().join("shared-bytes-0"),
+        payload.join("additional"),
+    )?;
     incomplete()?;
     let approximate = list_recently_deleted(&state)?;
     assert_eq!(approximate.entries[0]["sizeApproximate"], true);
@@ -340,8 +356,16 @@ fn retention_holds_a_payload_past_the_release_walk_budget() -> io::Result<()> {
     let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&manifest)?)?;
     record.as_object_mut().unwrap().remove("held");
     fs::write(&manifest, serde_json::to_vec(&record)?)?;
-    assert_eq!(amplefile_core::delete_recently_deleted(&state, id).unwrap_err().kind(), io::ErrorKind::WouldBlock);
-    assert_eq!(list_recently_deleted(&state)?.entries[0]["held"]["reason"], "unreadable");
+    assert_eq!(
+        amplefile_core::delete_recently_deleted(&state, id)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert_eq!(
+        list_recently_deleted(&state)?.entries[0]["held"]["reason"],
+        "unreadable"
+    );
     Ok(())
 }
 
@@ -378,8 +402,14 @@ fn permanent_deletion_erases_only_the_selected_entry_and_refuses_a_held_record()
     fs::write(&manifest, serde_json::to_vec(&v)?)?;
     let held = delete_recently_deleted(&state, b).unwrap_err();
     assert_eq!(held.kind(), io::ErrorKind::WouldBlock);
-    assert!(held.to_string().contains("AmpleFile could not look through everything in this item"));
-    assert_eq!(fs::read(manifest.parent().unwrap().join("payload/beta/page"))?, b"beta");
+    assert!(
+        held.to_string()
+            .contains("AmpleFile could not look through everything in this item")
+    );
+    assert_eq!(
+        fs::read(manifest.parent().unwrap().join("payload/beta/page"))?,
+        b"beta"
+    );
     assert_eq!(
         list_recently_deleted(&state)?.entries[0]["restorable"],
         "blocked"

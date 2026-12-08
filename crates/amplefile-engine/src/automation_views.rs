@@ -82,9 +82,10 @@ impl Automations {
     fn last_settled_runs(&self) -> std::collections::HashMap<String, Value> {
         let receipts = crate::lock(&self.inner.runs);
         let mut latest: std::collections::HashMap<String, Value> = Default::default();
-        for run in receipts.values().filter(|run| {
-            !matches!(run["outcome"].as_str(), Some("accepted" | "queued"))
-        }) {
+        for run in receipts
+            .values()
+            .filter(|run| !matches!(run["outcome"].as_str(), Some("accepted" | "queued")))
+        {
             let Some(id) = run["automationId"].as_str() else {
                 continue;
             };

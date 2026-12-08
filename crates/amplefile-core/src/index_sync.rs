@@ -195,7 +195,10 @@ impl Sync<'_, '_> {
                 continue;
             };
             let ty = DiskType::from_raw_mode(stat.st_mode);
-            if self.policy.index_excluded(&path, ty == DiskType::Directory, git) {
+            if self
+                .policy
+                .index_excluded(&path, ty == DiskType::Directory, git)
+            {
                 continue;
             }
             match ty {

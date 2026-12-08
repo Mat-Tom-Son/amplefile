@@ -549,11 +549,19 @@ pub(super) fn delete_pinned(
     let mut capture = Capture::default();
     restore::targeted(&scope, &history, text, &mut capture)?;
     capture.skipped.sort_by(|a, b| a.path.cmp(&b.path));
-    let uncovered: Vec<_> = capture.skipped.iter().map(|entry| {
-        json!({"path":entry.path,"reason":entry.reason})
-    }).collect();
-    let tree_pin = if uncovered.is_empty() { tree_before.transpose()? } else { None };
-    let file_hash = capture.files.first()
+    let uncovered: Vec<_> = capture
+        .skipped
+        .iter()
+        .map(|entry| json!({"path":entry.path,"reason":entry.reason}))
+        .collect();
+    let tree_pin = if uncovered.is_empty() {
+        tree_before.transpose()?
+    } else {
+        None
+    };
+    let file_hash = capture
+        .files
+        .first()
         .filter(|record| record.path == text)
         .map(|record| record.hash_sha256.clone());
     let saved = persist(
@@ -611,7 +619,8 @@ pub(super) fn delete_pinned(
             }
             let mut original = file_at(&stage.dir, &name)?;
             let meta = original.metadata()?;
-            let hash = file_hash.as_deref()
+            let hash = file_hash
+                .as_deref()
                 .ok_or_else(|| invalid("History did not capture the selected file."))?;
             let mut archived = object(&history, hash)?;
             if meta.dev() != crate::portable::device(&stat)
@@ -1070,10 +1079,14 @@ fn purge_record(
 /// Permanently remove one confirmed item, using the same pinned erasure as retention.
 pub fn delete_recently_deleted(state: &Path, id: &str) -> io::Result<Value> {
     if !valid_id(id) {
-        return Err(io::Error::new(io::ErrorKind::NotFound,
-            "That item is no longer in Recently deleted."));
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "That item is no longer in Recently deleted.",
+        ));
     }
-    let Some(store) = optional(root_dir(state).and_then(|root| child_dir(&root, "recently-deleted")))? else {
+    let Some(store) =
+        optional(root_dir(state).and_then(|root| child_dir(&root, "recently-deleted")))?
+    else {
         return Ok(json!({"removed":false}));
     };
     fs::flock(&store, FlockOperation::LockExclusive)?;
@@ -1085,12 +1098,16 @@ pub fn delete_recently_deleted(state: &Path, id: &str) -> io::Result<Value> {
     }
     match purge_record(&entries, id, Utc::now(), false) {
         Ok(Some(true)) => Ok(json!({"removed":true})),
-        Ok(_) => Err(io::Error::new(io::ErrorKind::WouldBlock, format!(
-            "AmpleFile could not look through everything in this item, so it will not erase it. Open its folder to handle it yourself: {}",
-            state.join("recently-deleted/entries").join(id).display()
-        ))),
-        Err(error) if error.kind() == io::ErrorKind::NotFound
-            && optional(child_dir(&entries, id))?.is_none() =>
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            format!(
+                "AmpleFile could not look through everything in this item, so it will not erase it. Open its folder to handle it yourself: {}",
+                state.join("recently-deleted/entries").join(id).display()
+            ),
+        )),
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                && optional(child_dir(&entries, id))?.is_none() =>
         {
             Ok(json!({"removed":false}))
         }

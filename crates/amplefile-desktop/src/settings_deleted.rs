@@ -175,7 +175,9 @@ impl Settings {
                     .compact()
                     .label("Delete Now")
                     .disabled(self.busy || !e["held"].is_null())
-                    .on_click(cx.listener(move |s, _, w, cx| s.confirm_deleted_item(id.clone(), w, cx))),
+                    .on_click(
+                        cx.listener(move |s, _, w, cx| s.confirm_deleted_item(id.clone(), w, cx)),
+                    ),
             );
             let mut panel = col().mt_2().gap_1().child(actions);
             for detail in details(e) {
@@ -198,11 +200,19 @@ impl Settings {
             }
         }
     }
-    pub(super) fn confirm_deleted_item(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_deleted_item(
+        &mut self,
+        id: String,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy {
             return;
         }
-        let Some(item) = self.data["entries"].as_array().into_iter().flatten()
+        let Some(item) = self.data["entries"]
+            .as_array()
+            .into_iter()
+            .flatten()
             .find(|item| item["id"] == id && item["held"].is_null())
         else {
             return;
@@ -221,7 +231,8 @@ impl Settings {
                     view.act(ManagementAct::DeleteRecentlyDeleted { id }, cx);
                 });
             }
-        }).detach();
+        })
+        .detach();
     }
 }
 

@@ -76,7 +76,10 @@ pub(super) fn targeted(
         .components()
         .any(|c| c.as_os_str().to_str().is_some_and(excluded))
         || scope.contains(absolute).is_err()
-        || absolute.file_name().and_then(|name| name.to_str()).is_some_and(office_lock)
+        || absolute
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(office_lock)
     {
         capture.skip(path, 0, "excluded");
         return Ok(());

@@ -179,7 +179,10 @@ fn reconnect_uses_the_registry_when_the_portable_id_was_replaced() -> io::Result
     let repaired: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
     assert_eq!(repaired["id"], connected.id);
     assert_eq!(repaired["futureOption"], portable["futureOption"]);
-    assert_eq!(fs::read_to_string(root.join("note.txt"))?, "keep these bytes");
+    assert_eq!(
+        fs::read_to_string(root.join("note.txt"))?,
+        "keep these bytes"
+    );
     assert!(!root.join("unapproved.txt").exists());
     assert_eq!(amplefile_core::Registry::load(&state)?.folders().len(), 1);
     Ok(())
@@ -228,14 +231,29 @@ fn startup_settles_released_requests_and_allows_deleting_their_chats() -> io::Re
     fs::create_dir_all(state.join("turns"))?;
     let original = "2026-01-05T10:20:30.000Z";
     let inputs = [
-        ("req-20260105102030-02020202", "chat-interrupted", "turn-old-running"),
-        ("req-20260105102030-03030303", "chat-completed", "turn-old-completed"),
+        (
+            "req-20260105102030-02020202",
+            "chat-interrupted",
+            "turn-old-running",
+        ),
+        (
+            "req-20260105102030-03030303",
+            "chat-completed",
+            "turn-old-completed",
+        ),
     ];
     let mut requests = String::new();
     for (request, chat, task) in inputs {
         amplefile_core::append_chat_message_pinned(
-            &root, &folder.id, chat,
-            &amplefile_core::ChatMessage::turn("question".into(), "user", "Keep this transcript.".into(), 1),
+            &root,
+            &folder.id,
+            chat,
+            &amplefile_core::ChatMessage::turn(
+                "question".into(),
+                "user",
+                "Keep this transcript.".into(),
+                1,
+            ),
         )?;
         requests.push_str(&format!("{}\n", serde_json::json!({
             "schema":"amplefile.request.v1","requestId":request,"kind":"connected-folder",
@@ -252,13 +270,19 @@ fn startup_settles_released_requests_and_allows_deleting_their_chats() -> io::Re
         })));
     }
     fs::write(state.join("requests/requests.jsonl"), requests)?;
-    fs::write(state.join("turns/turns.jsonl"), format!("{}\n", serde_json::json!({
-        "schema":"amplefile.turn.v1","turnId":inputs[1].2,"requestId":"released-act",
-        "requestDigest":"fixture","connectedFolderId":folder.id,"conversationId":inputs[1].1,
-        "status":"succeeded","userMessageId":"question","userMessageCreatedAt":original,
-        "userMessagePersisted":true,"acceptedAt":original,"updatedAt":original,
-        "messageId":"completed-reply","assistantText":"Done.","actorKind":"person"
-    })))?;
+    fs::write(
+        state.join("turns/turns.jsonl"),
+        format!(
+            "{}\n",
+            serde_json::json!({
+                "schema":"amplefile.turn.v1","turnId":inputs[1].2,"requestId":"released-act",
+                "requestDigest":"fixture","connectedFolderId":folder.id,"conversationId":inputs[1].1,
+                "status":"succeeded","userMessageId":"question","userMessageCreatedAt":original,
+                "userMessagePersisted":true,"acceptedAt":original,"updatedAt":original,
+                "messageId":"completed-reply","assistantText":"Done.","actorKind":"person"
+            })
+        ),
+    )?;
 
     let (_session, window, _) = start(&state, &home, &home.join("data"))?;
     let read = |id| window.request_read(Uuid::new_v4(), &home, Some(id));
@@ -266,18 +290,30 @@ fn startup_settles_released_requests_and_allows_deleting_their_chats() -> io::Re
     assert_eq!(interrupted["request"]["state"], "failed");
     assert!(interrupted["request"]["reconciledAt"].is_string());
     assert_eq!(interrupted["request"]["turns"][0]["state"], "interrupted");
-    assert_eq!(interrupted["request"]["turns"][0]["error"], "AmpleFile closed before this turn finished.");
+    assert_eq!(
+        interrupted["request"]["turns"][0]["error"],
+        "AmpleFile closed before this turn finished."
+    );
     let completed = read(inputs[1].0)?;
     assert_eq!(completed["request"]["state"], "done");
     assert_eq!(completed["request"]["turns"][0]["state"], "succeeded");
-    assert!(window.list(None)?.is_empty(), "startup dispatched an old request");
+    assert!(
+        window.list(None)?.is_empty(),
+        "startup dispatched an old request"
+    );
     let result = window.act(
-        Uuid::new_v4(), &folder.id,
+        Uuid::new_v4(),
+        &folder.id,
         FolderAct::ChatEdit(amplefile_host::ChatEdit::Delete(inputs[0].1.into())),
         Surface::MainWindow,
     )?;
     assert!(result["recentlyDeleted"]["entryId"].is_string());
-    assert!(!root.join(".amplefile/conversations").join(format!("{}.jsonl", inputs[0].1)).exists());
+    assert!(
+        !root
+            .join(".amplefile/conversations")
+            .join(format!("{}.jsonl", inputs[0].1))
+            .exists()
+    );
     Ok(())
 }
 
@@ -368,7 +404,8 @@ fn window_delete_records_one_recoverable_receipt_per_selected_row() -> io::Resul
 }
 
 #[test]
-fn role_editor_guards_changed_fields_and_clears_one_list_without_losing_other_edits() -> io::Result<()> {
+fn role_editor_guards_changed_fields_and_clears_one_list_without_losing_other_edits()
+-> io::Result<()> {
     use amplefile_core::RoleFields;
 
     let scratch = tempfile::tempdir()?;
@@ -384,29 +421,46 @@ fn role_editor_guards_changed_fields_and_clears_one_list_without_losing_other_ed
         ..Default::default()
     };
     act(&cli, &folder.id, FolderAct::RoleSet(initial.clone()))?;
-    act(&cli, &folder.id, FolderAct::RoleSet(RoleFields {
-        purpose: Some("Review notes".into()),
-        ..Default::default()
-    }))?;
-    let save = |original, fields| window.act(
-        Uuid::new_v4(), &folder.id,
-        FolderAct::RoleEdit { original, fields },
-        Surface::MainWindow,
-    );
+    act(
+        &cli,
+        &folder.id,
+        FolderAct::RoleSet(RoleFields {
+            purpose: Some("Review notes".into()),
+            ..Default::default()
+        }),
+    )?;
+    let save = |original, fields| {
+        window.act(
+            Uuid::new_v4(),
+            &folder.id,
+            FolderAct::RoleEdit { original, fields },
+            Surface::MainWindow,
+        )
+    };
     let manifest = root.join(".amplefile/role.json");
     let before = fs::read(&manifest)?;
-    let error = save(initial.clone(), RoleFields {
-        purpose: Some("Write notes".into()),
-        ..initial.clone()
-    }).unwrap_err();
+    let error = save(
+        initial.clone(),
+        RoleFields {
+            purpose: Some("Write notes".into()),
+            ..initial.clone()
+        },
+    )
+    .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
-    assert_eq!(error.to_string(), "The purpose changed since you began editing. Copy any edits you want to keep, then cancel and reopen the Role to see the current value.");
+    assert_eq!(
+        error.to_string(),
+        "The purpose changed since you began editing. Copy any edits you want to keep, then cancel and reopen the Role to see the current value."
+    );
     assert_eq!(fs::read(&manifest)?, before);
 
-    save(initial.clone(), RoleFields {
-        produces: Some(vec![]),
-        ..initial
-    })?;
+    save(
+        initial.clone(),
+        RoleFields {
+            produces: Some(vec![]),
+            ..initial
+        },
+    )?;
     let saved: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
     assert_eq!(saved["purpose"], "Review notes");
     assert!(saved.get("produces").is_none());
@@ -424,13 +478,26 @@ fn search_continues_only_with_its_unmodified_cursor_in_the_same_engine_session()
     let scope = amplefile_core::Registry::connect(&profile, &root)?.id;
     fs::write(root.join("alpha.txt"), "quasar one\nquasar two\n")?;
     fs::write(root.join("beta.txt"), "quasar three\nquasar four\n")?;
-    let search = |client: &HostClient, cursor: Option<String>| act(client, &scope, FolderAct::Search {
-        scope: "files".into(), ranked: false, query: "quasar".into(), path: None,
-        cursor, limit: Some(1)
-    });
+    let search = |client: &HostClient, cursor: Option<String>| {
+        act(
+            client,
+            &scope,
+            FolderAct::Search {
+                scope: "files".into(),
+                ranked: false,
+                query: "quasar".into(),
+                path: None,
+                cursor,
+                limit: Some(1),
+            },
+        )
+    };
     let assert_expired = |error: io::Error| {
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
-        assert_eq!(error.to_string(), "This continuation cursor is invalid or expired. Start the retrieval again.");
+        assert_eq!(
+            error.to_string(),
+            "This continuation cursor is invalid or expired. Start the retrieval again."
+        );
     };
     let cursor = {
         let (_session, _window, cli) = start(&profile, &home, &data)?;
@@ -1868,7 +1935,13 @@ done
 
     let deleted_link = folder.join("saved-link");
     std::os::unix::fs::symlink(path, &deleted_link)?;
-    let removed = act(&cli, folder_id, FolderAct::Delete { path: "saved-link".into() })?;
+    let removed = act(
+        &cli,
+        folder_id,
+        FolderAct::Delete {
+            path: "saved-link".into(),
+        },
+    )?;
     let recovery_id = removed["recovery"]["entryId"].as_str().unwrap().to_owned();
 
     let worker = start_worker()?;

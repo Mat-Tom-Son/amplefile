@@ -195,7 +195,10 @@ impl Journal {
         }
         self.terminal(&record)
     }
-    pub(super) fn latest_for(&self, ids: &std::collections::HashSet<&str>) -> io::Result<HashMap<String, Value>> {
+    pub(super) fn latest_for(
+        &self,
+        ids: &std::collections::HashSet<&str>,
+    ) -> io::Result<HashMap<String, Value>> {
         let mut latest = HashMap::new();
         if ids.is_empty() {
             return Ok(latest);

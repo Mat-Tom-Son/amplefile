@@ -140,11 +140,31 @@ pub fn edit_role(
     let mut edited = RoleFields::default();
     edited.apply(edit, true)?;
     update_role(folder, false, |mut current| {
-        merge_role_field(&mut current.purpose, original.purpose, edited.purpose, "The purpose")?;
+        merge_role_field(
+            &mut current.purpose,
+            original.purpose,
+            edited.purpose,
+            "The purpose",
+        )?;
         for (field, before, after, label) in [
-            (&mut current.ask_for, original.ask_for, edited.ask_for, "Ask for"),
-            (&mut current.produces, original.produces, edited.produces, "Produces"),
-            (&mut current.accepts, original.accepts, edited.accepts, "Accepts"),
+            (
+                &mut current.ask_for,
+                original.ask_for,
+                edited.ask_for,
+                "Ask for",
+            ),
+            (
+                &mut current.produces,
+                original.produces,
+                edited.produces,
+                "Produces",
+            ),
+            (
+                &mut current.accepts,
+                original.accepts,
+                edited.accepts,
+                "Accepts",
+            ),
         ] {
             merge_role_field(field, before, after, label)?;
         }
@@ -160,9 +180,12 @@ fn merge_role_field<T: PartialEq>(
 ) -> io::Result<()> {
     if edited != original {
         if *current != original {
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!(
-                "{label} changed since you began editing. Copy any edits you want to keep, then cancel and reopen the Role to see the current value."
-            )));
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!(
+                    "{label} changed since you began editing. Copy any edits you want to keep, then cancel and reopen the Role to see the current value."
+                ),
+            ));
         }
         *current = edited;
     }

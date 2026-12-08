@@ -177,7 +177,9 @@ impl Server {
             FolderAct::ChatEdit(edit) => self.edit_chat(id, f, edit)?,
             FolderAct::RoleShow => json!({"role":amplefile_core::read_role(root)}),
             FolderAct::RoleSet(fields) => amplefile_core::change_role(f, Some(fields))?,
-            FolderAct::RoleEdit { original, fields } => amplefile_core::edit_role(f, original, fields)?,
+            FolderAct::RoleEdit { original, fields } => {
+                amplefile_core::edit_role(f, original, fields)?
+            }
             FolderAct::RoleClear => amplefile_core::change_role(f, None)?,
             FolderAct::WorkerInstructions { text, append } => {
                 amplefile_core::set_worker_instructions(&self.root, &f.id, &text, append)?

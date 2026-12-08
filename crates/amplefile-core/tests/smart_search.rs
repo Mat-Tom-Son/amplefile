@@ -637,7 +637,11 @@ fn oversized_and_linked_gitignore_hide_only_their_own_index_subtrees() -> io::Re
     fs::write(&big, "# Invalid index policy.\n".repeat(90_000))?;
     let before = smart_search(&state, &folder, "quasar", 10)?;
     assert_eq!(before.hits[0].path.as_deref(), Some("visible/note.txt"));
-    assert_eq!(before.hits.len(), 1, "live recall kept an unverified subtree");
+    assert_eq!(
+        before.hits.len(),
+        1,
+        "live recall kept an unverified subtree"
+    );
 
     refresh_smart_search(&state, &folder)?;
     let after = smart_search(&state, &folder, "quasar", 10)?;
@@ -662,12 +666,19 @@ fn smart_search_indexes_gitignored_files_but_skips_gitignored_directories() -> i
     fs::create_dir_all(root.join("generated"))?;
     fs::write(root.join(".gitignore"), "*.txt\ngenerated/\n")?;
     fs::write(root.join("personal.txt"), "Quasar calibration worksheet")?;
-    fs::write(root.join("generated/generated.txt"), "Quasar telescope firmware")?;
+    fs::write(
+        root.join("generated/generated.txt"),
+        "Quasar telescope firmware",
+    )?;
     let folder = Registry::connect(&state, &root)?;
     set_smart_search_enabled(&state, &folder, true)?;
     refresh_smart_search(&state, &folder)?;
     let report = smart_search(&state, &folder, "quasar", 10)?;
-    let paths: Vec<_> = report.hits.iter().filter_map(|hit| hit.path.as_deref()).collect();
+    let paths: Vec<_> = report
+        .hits
+        .iter()
+        .filter_map(|hit| hit.path.as_deref())
+        .collect();
     assert_eq!(paths, ["personal.txt"]);
     Ok(())
 }

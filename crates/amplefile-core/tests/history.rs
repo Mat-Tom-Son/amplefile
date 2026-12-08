@@ -367,7 +367,10 @@ fn full_history_keeps_capturing_beside_an_oversized_gitignore() -> io::Result<()
     let state = scratch.path().join("state");
     fs::create_dir_all(root.join("reports"))?;
     fs::write(root.join("reports/notes.txt"), "Current work")?;
-    fs::write(root.join(".gitignore"), "# Reports are important.\n".repeat(90_000))?;
+    fs::write(
+        root.join(".gitignore"),
+        "# Reports are important.\n".repeat(90_000),
+    )?;
     let folder = Registry::connect(&state, &root)?;
     let saved = save_checkpoint(&state, &folder, None)?;
     assert_eq!(saved.checkpoint.file_count, 2);

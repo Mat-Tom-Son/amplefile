@@ -273,7 +273,8 @@ impl Graph {
                     sizes[index]
                 }
             };
-            self.compact_after[index] = JOURNAL_COMPACT_BYTES.max(size.saturating_add(JOURNAL_COMPACT_BYTES / 2));
+            self.compact_after[index] =
+                JOURNAL_COMPACT_BYTES.max(size.saturating_add(JOURNAL_COMPACT_BYTES / 2));
         }
         Ok(())
     }
@@ -557,8 +558,7 @@ impl Graph {
         ) && let Some(pending) = self.person_reply_request(
             record.connected_folder_id.as_deref(),
             &record.request.chat_id,
-        )
-        {
+        ) {
             let mut request = pending.clone();
             let owner = record.connected_folder_id.as_deref();
             let answer = crate::limits::answer_projection(&record.request.prompt);
@@ -1518,30 +1518,55 @@ impl Graph {
     }
 
     fn recover_released(&mut self, store: &Store) -> io::Result<()> {
-        let mut requests: Vec<_> = self.records.values().filter(|row| {
-            row["schema"] == "amplefile.request.v1"
-                && row["requestId"].as_str().is_some_and(|id| !self.owners.join(id).is_file())
-                && matches!(row["state"].as_str(), Some("working" | "handed_off" | "waiting"))
-        }).collect();
+        let mut requests: Vec<_> = self
+            .records
+            .values()
+            .filter(|row| {
+                row["schema"] == "amplefile.request.v1"
+                    && row["requestId"]
+                        .as_str()
+                        .is_some_and(|id| !self.owners.join(id).is_file())
+                    && matches!(
+                        row["state"].as_str(),
+                        Some("working" | "handed_off" | "waiting")
+                    )
+            })
+            .collect();
         requests.sort_unstable_by_key(|row| {
-            (std::cmp::Reverse(row["depth"].as_u64()), row["createdAt"].as_str(), row["requestId"].as_str())
+            (
+                std::cmp::Reverse(row["depth"].as_u64()),
+                row["createdAt"].as_str(),
+                row["requestId"].as_str(),
+            )
         });
-        let wanted = requests.iter().flat_map(|row| rows(row, "turns"))
+        let wanted = requests
+            .iter()
+            .flat_map(|row| rows(row, "turns"))
             .filter(|turn| matches!(turn["state"].as_str(), Some("running" | "accepted")))
-            .filter_map(|turn| turn["taskId"].as_str()).collect();
+            .filter_map(|turn| turn["taskId"].as_str())
+            .collect();
         let journal = store.journal.latest_for(&wanted)?;
-        let requests: Vec<_> = requests.iter().filter_map(|row| row["requestId"].as_str().map(str::to_owned)).collect();
+        let requests: Vec<_> = requests
+            .iter()
+            .filter_map(|row| row["requestId"].as_str().map(str::to_owned))
+            .collect();
         let at = stamp(now());
         for request in requests {
             let mut row = self.records[&request].clone();
-            if !matches!(row["state"].as_str(), Some("working" | "handed_off" | "waiting"))
-                || row["reconciledAt"].as_str().is_some()
-                && !rows(&row, "turns").any(|turn| matches!(turn["state"].as_str(), Some("running" | "accepted")))
+            if !matches!(
+                row["state"].as_str(),
+                Some("working" | "handed_off" | "waiting")
+            ) || row["reconciledAt"].as_str().is_some()
+                && !rows(&row, "turns")
+                    .any(|turn| matches!(turn["state"].as_str(), Some("running" | "accepted")))
             {
                 continue;
             }
             reconcile_released_request(&mut row, &journal, &at)?;
-            self.commit(Changes { records: vec![row], ..Default::default() })?;
+            self.commit(Changes {
+                records: vec![row],
+                ..Default::default()
+            })?;
             self.refresh(&request)?;
         }
         Ok(())
@@ -1554,16 +1579,28 @@ fn reconcile_released_request(
     at: &str,
 ) -> io::Result<()> {
     const INTERRUPTED: &str = "AmpleFile closed before this turn finished.";
-    let scope = row["owner"]["connectedFolderId"].as_str()
-        .unwrap_or("amplefile-agent").to_owned();
+    let scope = row["owner"]["connectedFolderId"]
+        .as_str()
+        .unwrap_or("amplefile-agent")
+        .to_owned();
     let chat = string(&row["owner"], "conversationId")?;
     let mut usage = row["usage"].clone();
     if let Some(turns) = row["turns"].as_array_mut() {
-        for turn in turns.iter_mut().filter(|turn| matches!(turn["state"].as_str(), Some("running" | "accepted"))) {
-            let recovered = turn["taskId"].as_str().and_then(|task| journal.get(task)).filter(|turn| {
-                turn["connectedFolderId"] == scope && turn["conversationId"] == chat
-                    && matches!(turn["status"].as_str(), Some("succeeded" | "failed" | "aborted" | "interrupted"))
-            });
+        for turn in turns
+            .iter_mut()
+            .filter(|turn| matches!(turn["state"].as_str(), Some("running" | "accepted")))
+        {
+            let recovered = turn["taskId"]
+                .as_str()
+                .and_then(|task| journal.get(task))
+                .filter(|turn| {
+                    turn["connectedFolderId"] == scope
+                        && turn["conversationId"] == chat
+                        && matches!(
+                            turn["status"].as_str(),
+                            Some("succeeded" | "failed" | "aborted" | "interrupted")
+                        )
+                });
             if let Some(recovered) = recovered {
                 turn["state"] = recovered["status"].clone();
                 turn["settledAt"] = recovered["updatedAt"].as_str().unwrap_or(at).into();
@@ -1602,7 +1639,9 @@ fn reconcile_released_request(
 }
 
 fn compact_journal(path: &Path, records: &BTreeMap<String, Value>) -> io::Result<u64> {
-    let directory = path.parent().ok_or_else(|| invalid("Missing request journal directory."))?;
+    let directory = path
+        .parent()
+        .ok_or_else(|| invalid("Missing request journal directory."))?;
     let mut snapshot = tempfile::NamedTempFile::new_in(directory)?;
     let mut rows: Vec<_> = records.iter().collect();
     rows.sort_unstable_by_key(|(id, row)| (row["updatedAt"].as_str(), *id));
@@ -1633,10 +1672,13 @@ mod journal_tests {
         let stamp = "2026-01-01T00:00:00.000Z";
         fs::write(
             base.join("requests.1.jsonl"),
-            format!("{}\n", json!({
-                "schema":"amplefile.request.v1","requestId":old,"state":"done","updatedAt":stamp,
-                "owner":{"conversationId":"retained"}
-            })),
+            format!(
+                "{}\n",
+                json!({
+                    "schema":"amplefile.request.v1","requestId":old,"state":"done","updatedAt":stamp,
+                    "owner":{"conversationId":"retained"}
+                })
+            ),
         )?;
         let mut graph = Graph::open(&store, None)?;
         let large_content = "a".repeat(350_000);

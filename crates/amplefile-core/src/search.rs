@@ -624,18 +624,91 @@ fn scan(
 
 fn scan_candidate(page: &mut SearchPage, path: &str, meta: &Metadata) -> Option<Position> {
     if page.coverage.standard {
-        let extension = Path::new(path).extension().and_then(|ext| ext.to_str())
-            .unwrap_or_default().to_ascii_lowercase();
-        if matches!(extension.as_str(),
-            "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "heif" | "tif" | "tiff" | "bmp"
-            | "ico" | "icns" | "raw" | "cr2" | "nef" | "dng" | "psd" | "mp3" | "m4a" | "aac"
-            | "wav" | "flac" | "ogg" | "opus" | "aiff" | "mp4" | "m4v" | "mov" | "avi" | "mkv"
-            | "webm" | "wmv" | "zip" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "7z" | "rar"
-            | "tar" | "dmg" | "iso" | "pkg" | "deb" | "rpm" | "appimage" | "pdf" | "docx"
-            | "xlsx" | "pptx" | "doc" | "xls" | "ppt" | "odt" | "ods" | "odp" | "pages"
-            | "numbers" | "key" | "epub" | "exe" | "dll" | "so" | "dylib" | "o" | "a"
-            | "class" | "jar" | "wasm" | "pyc" | "node" | "sqlite" | "db" | "woff" | "woff2"
-            | "ttf" | "otf"
+        let extension = Path::new(path)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if matches!(
+            extension.as_str(),
+            "png"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "webp"
+                | "heic"
+                | "heif"
+                | "tif"
+                | "tiff"
+                | "bmp"
+                | "ico"
+                | "icns"
+                | "raw"
+                | "cr2"
+                | "nef"
+                | "dng"
+                | "psd"
+                | "mp3"
+                | "m4a"
+                | "aac"
+                | "wav"
+                | "flac"
+                | "ogg"
+                | "opus"
+                | "aiff"
+                | "mp4"
+                | "m4v"
+                | "mov"
+                | "avi"
+                | "mkv"
+                | "webm"
+                | "wmv"
+                | "zip"
+                | "gz"
+                | "tgz"
+                | "bz2"
+                | "xz"
+                | "zst"
+                | "7z"
+                | "rar"
+                | "tar"
+                | "dmg"
+                | "iso"
+                | "pkg"
+                | "deb"
+                | "rpm"
+                | "appimage"
+                | "pdf"
+                | "docx"
+                | "xlsx"
+                | "pptx"
+                | "doc"
+                | "xls"
+                | "ppt"
+                | "odt"
+                | "ods"
+                | "odp"
+                | "pages"
+                | "numbers"
+                | "key"
+                | "epub"
+                | "exe"
+                | "dll"
+                | "so"
+                | "dylib"
+                | "o"
+                | "a"
+                | "class"
+                | "jar"
+                | "wasm"
+                | "pyc"
+                | "node"
+                | "sqlite"
+                | "db"
+                | "woff"
+                | "woff2"
+                | "ttf"
+                | "otf"
         ) {
             page.coverage.binary += 1;
             return None;
@@ -690,12 +763,20 @@ pub fn search_standard_folder(
     crate::assert_plain_path(state, root, false)?;
     let root = std::fs::canonicalize(root)?;
     let data = registry_data(state)?.1;
-    let owners = data.connected_folders.iter().filter(|folder| {
-        !data.pending_removals.iter().any(|removal| removal.connected_folder_id == folder.id)
-    }).filter_map(|folder| {
-        let metadata = std::fs::metadata(&folder.root).ok()?;
-        Some(((metadata.dev(), metadata.ino()), folder.id.clone()))
-    }).collect();
+    let owners = data
+        .connected_folders
+        .iter()
+        .filter(|folder| {
+            !data
+                .pending_removals
+                .iter()
+                .any(|removal| removal.connected_folder_id == folder.id)
+        })
+        .filter_map(|folder| {
+            let metadata = std::fs::metadata(&folder.root).ok()?;
+            Some(((metadata.dev(), metadata.ino()), folder.id.clone()))
+        })
+        .collect();
     let private = crate::connect::projected_path(state)?;
     let protected = std::iter::once(private)
         .chain(data.connected_folders.into_iter().map(|f| f.root))
@@ -816,8 +897,10 @@ fn run_search(
                 .as_ref()
                 .is_some_and(|p| p.path.is_empty() || !permitted(&p.path) || p.undecoded.len() > 3)
         {
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists,
-                "This cursor belongs to a different search. Start the search again."));
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "This cursor belongs to a different search. Start the search again.",
+            ));
         }
         cursor
     } else {
@@ -1006,9 +1089,13 @@ fn run_search(
                 {
                     if name.to_lowercase().contains(&needle) {
                         let child = child_dir(&dir, &name)?;
-                        page.names.push(row(text, &name, &File::from(child).metadata()?)?);
+                        page.names
+                            .push(row(text, &name, &File::from(child).metadata()?)?);
                     }
-                    seen.push(EncounteredFolder { connected_folder_id: id.clone(), path: text.into() });
+                    seen.push(EncounteredFolder {
+                        connected_folder_id: id.clone(),
+                        path: text.into(),
+                    });
                     continue;
                 }
                 if scope.contains(&path).is_err() {

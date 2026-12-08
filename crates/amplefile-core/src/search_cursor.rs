@@ -67,20 +67,28 @@ pub(super) fn decode(encoded: &str) -> io::Result<Cursor> {
         if actual.len() != expected.len() {
             return None;
         }
-        let difference = actual.iter().zip(expected).fold(0, |bits, (a, b)| bits | (a ^ b));
+        let difference = actual
+            .iter()
+            .zip(expected)
+            .fold(0, |bits, (a, b)| bits | (a ^ b));
         if difference != 0 {
             return None;
         }
         let bytes = URL_SAFE_NO_PAD.decode(data).ok()?;
         let mut text = Vec::new();
-        DeflateDecoder::new(bytes.as_slice()).take(MAX_UNCOMPRESSED + 1).read_to_end(&mut text).ok()?;
+        DeflateDecoder::new(bytes.as_slice())
+            .take(MAX_UNCOMPRESSED + 1)
+            .read_to_end(&mut text)
+            .ok()?;
         if text.len() as u64 > MAX_UNCOMPRESSED {
             return None;
         }
         serde_json::from_slice(&text).ok()
     }
-    parse(encoded).ok_or_else(|| io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "This continuation cursor is invalid or expired. Start the retrieval again.",
-    ))
+    parse(encoded).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "This continuation cursor is invalid or expired. Start the retrieval again.",
+        )
+    })
 }

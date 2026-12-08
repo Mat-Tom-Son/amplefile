@@ -404,13 +404,17 @@ impl Customize {
             produces: Some(lines(2).unwrap_or_default()),
             accepts: Some(lines(3).unwrap_or_default()),
         };
-        let act = FolderAct::RoleEdit { original: self.original_role.clone(), fields };
+        let act = FolderAct::RoleEdit {
+            original: self.original_role.clone(),
+            fields,
+        };
         self.busy = true;
         self.notice = None;
         let id = self.folder.id.clone();
         let state = self.state.clone();
         let save = cx.background_executor().spawn(async move {
-            let mut result = HostClient::connect(&state)?.act(Uuid::new_v4(), &id, act, Surface::MainWindow)?;
+            let mut result =
+                HostClient::connect(&state)?.act(Uuid::new_v4(), &id, act, Surface::MainWindow)?;
             let role: Option<amplefile_core::Role> = serde_json::from_value(result["role"].take())?;
             Ok::<_, std::io::Error>(role.map(|role| role.fields).unwrap_or_default())
         });

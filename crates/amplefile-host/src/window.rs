@@ -184,7 +184,8 @@ impl Server {
                 "path": result.path,
                 "receiptId": receipt,
             }))
-        }).into_result()
+        })
+        .into_result()
     }
 
     pub(super) fn window_scope<'a>(
