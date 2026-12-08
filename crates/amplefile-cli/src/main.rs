@@ -526,7 +526,7 @@ fn read_prompt(path: PathBuf) -> io::Result<String> {
     }
     Ok(text)
 }
-fn collaboration_help(command: &clap::Command) -> String {
+fn collaboration_help(command: &clap::Command) -> io::Result<String> {
     let mut text = String::from("Collaborate through AmpleFile\n\n");
     for (group, verb, description) in [
         (
@@ -589,14 +589,14 @@ fn collaboration_help(command: &clap::Command) -> String {
         let verb = command
             .find_subcommand(group)
             .and_then(|group| group.find_subcommand(verb))
-            .expect("collaboration command");
+            .ok_or_else(|| invalid("Unknown collaboration help topic."))?;
         text.push_str(&verb.clone().render_usage().to_string());
         text.push('\n');
         text.push_str(description);
         text.push_str("\n\n");
     }
     text.push_str("Example\nSend a Worker a task with 'amplefile-native chat send --connected-folder Projects --new --message \"Summarize the drafts\" --json'. Pass its task id to 'amplefile-native chat wait --connected-folder Projects --task <task-id> --json'. If it is waiting, send the answer with 'amplefile-native chat answer'. When it settles, read 'amplefile-native chat result'.\n");
-    text
+    Ok(text)
 }
 
 const RECEIPTS_HELP: &str =
@@ -619,7 +619,7 @@ fn execute(cli: Action) -> io::Result<Output> {
             command.build();
             let help = if matches!(topic.as_slice(), [name] if matches!(name.as_str(), "collaborate" | "collaboration"))
             {
-                collaboration_help(&command)
+                collaboration_help(&command)?
             } else if matches!(topic.as_slice(), [name] if name == "request-id") {
                 RECEIPTS_HELP.to_owned()
             } else {
@@ -1040,7 +1040,7 @@ mod tests {
                 );
             }
         }
-        let text = collaboration_help(&command);
+        let text = collaboration_help(&command).unwrap();
         for command in [
             "report", "ask", "answer", "handoff", "steer", "copy", "wait",
         ] {

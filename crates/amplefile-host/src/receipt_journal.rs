@@ -161,7 +161,9 @@ impl Journal {
             return Ok(false);
         }
         fs::rename(&self.path, &self.older)?;
-        File::open(self.path.parent().unwrap())?.sync_all()?;
+        if let Some(directory) = self.path.parent() {
+            File::open(directory)?.sync_all()?;
+        }
         Ok(true)
     }
 }

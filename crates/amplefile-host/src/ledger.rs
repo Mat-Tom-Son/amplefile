@@ -152,6 +152,19 @@ impl Ledger {
         parent: Option<&str>,
         accepting: impl FnOnce(Uuid) -> bool,
     ) -> io::Result<Option<Uuid>> {
+        self.verify_admission(id, name, surface)?;
+        let task = self.resolve_parent(id, name, surface, parent, accepting)?;
+        let context = task.map(|task| json!({"parentTaskId":task}));
+        self.append(id, name, surface, "accepted", None, context.as_ref())
+            .map_err(|_| {
+                io::Error::other(
+                    "AmpleFile could not record the act receipt, so the command was not run.",
+                )
+            })?;
+        self.active.insert(id);
+        Ok(task)
+    }
+    fn verify_admission(&mut self, id: Uuid, name: &str, surface: &str) -> io::Result<()> {
         if self.journals.iter().filter_map(|journal| journal.damaged_until)
             .chain(self.imported_damage)
             .any(|until| Utc::now() < until) {
@@ -185,39 +198,30 @@ impl Ledger {
                 ),
             ));
         }
-        let task = if let Some(raw) = parent {
-            match raw.parse::<Uuid>().ok().filter(|id| accepting(*id)) {
-                Some(task) => Some(task),
-                None => {
-                    let _ = self.append(
-                        id,
-                        name,
-                        surface,
-                        "rejected",
-                        Some("conflict"),
-                        Some(&json!({
-                            "parentTaskId":raw,"detail":"inactive AmpleFile Agent parent"
-                        })),
-                    );
-                    return Err(io::Error::new(
-                        io::ErrorKind::AlreadyExists,
-                        "The AmpleFile Agent request named by --parent-task is no longer active.",
-                    ));
-                }
-            }
-        } else {
-            None
-        };
-        let context = task.map(|task| json!({"parentTaskId":task}));
-        self.append(id, name, surface, "accepted", None, context.as_ref())
-            .map_err(|_| {
-                io::Error::other(
-                    "AmpleFile could not record the act receipt, so the command was not run.",
-                )
-            })?;
-        self.active.insert(id);
-        Ok(task)
+        Ok(())
     }
+
+    fn resolve_parent(
+        &mut self, id: Uuid, name: &str, surface: &str, parent: Option<&str>,
+        accepting: impl FnOnce(Uuid) -> bool,
+    ) -> io::Result<Option<Uuid>> {
+        let Some(raw) = parent else {
+            return Ok(None);
+        };
+        if let Some(task) = raw.parse::<Uuid>().ok().filter(|id| accepting(*id)) {
+            return Ok(Some(task));
+        }
+
+        let _ = self.append(
+            id, name, surface, "rejected", Some("conflict"),
+            Some(&json!({"parentTaskId":raw, "detail":"inactive AmpleFile Agent parent"})),
+        );
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "The AmpleFile Agent request named by --parent-task is no longer active.",
+        ))
+    }
+
     pub fn end(
         &mut self,
         id: Uuid,
@@ -316,11 +320,26 @@ impl Ledger {
         } else {
             Some(active)
         };
-        let summary = if unknown_admission {
+        let summary = receipt_summary(entry, running, since.map(String::as_str), unknown_admission);
+        let receipt = entry.map(|entry| {
+            let mut value = json!(entry);
+            if let Some(fields) = value.as_object_mut() {
+                fields.remove("v");
+            }
+            value
+        });
+        json!({"requestId":id,"journalSince":since,"state":state,"command":entry.map(|v|&v.command),
+            "running":running,"acceptedAt":accepted.map(|e|&e.at),
+            "settledAt":settled.or(rejected.filter(|_| state == "rejected")).map(|e|&e.at),"decideBy":null,
+            "receipt":receipt,"summary":summary})
+    }
+}
+fn receipt_summary(entry: Option<&Entry>, running: Option<bool>, since: Option<&str>, unknown_admission: bool) -> String {
+        if unknown_admission {
             "AmpleFile accepted this request id. Its command or outcome could not be read. Check what it changed before running it again.".into()
         } else if let Some(e) = entry {
             let verb = e.command.replace('.', " ");
-            match state {
+            match e.outcome.as_str() {
                 "ok" => format!("{verb} ran and succeeded at {}.", e.at),
                 "error" => {
                     let error = e
@@ -373,18 +392,9 @@ impl Ledger {
         } else {
             "No receipt for this request id, and nothing is waiting to run under it: it never ran."
                 .into()
-        };
-        let receipt = entry.map(|entry| {
-            let mut value = json!(entry);
-            value.as_object_mut().unwrap().remove("v");
-            value
-        });
-        json!({"requestId":id,"journalSince":since,"state":state,"command":entry.map(|v|&v.command),
-            "running":running,"acceptedAt":accepted.map(|e|&e.at),
-            "settledAt":settled.or(rejected.filter(|_| state == "rejected")).map(|e|&e.at),"decideBy":null,
-            "receipt":receipt,"summary":summary})
-    }
+        }
 }
+
 pub(super) fn perform<T: Serialize>(
     ledger: &Mutex<Ledger>,
     id: Uuid,

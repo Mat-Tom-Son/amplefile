@@ -52,8 +52,12 @@ fn skill(home: &Path, target: &str) -> io::Result<PathBuf> {
         .join("SKILL.md"))
 }
 
+fn containing_directory(path: &Path) -> io::Result<&Path> {
+    path.parent().ok_or_else(|| io::Error::other("The installation path must have a directory."))
+}
+
 fn read_skill(path: &Path) -> io::Result<Option<String>> {
-    match fs::symlink_metadata(path.parent().unwrap()) {
+    match fs::symlink_metadata(containing_directory(path)?) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => {
             return Err(io::Error::new(
@@ -216,7 +220,7 @@ impl CommandLine {
                 .as_deref()
                 .ok_or_else(|| io::Error::other(self.unavailable()))?;
             if self.packaged.is_none() && !self.installed() {
-                fs::create_dir_all(self.local.parent().unwrap())?;
+                fs::create_dir_all(containing_directory(&self.local)?)?;
                 symlink(binary, &self.local).map_err(|error| {
                     if error.kind() == io::ErrorKind::AlreadyExists {
                         io::Error::new(
@@ -257,7 +261,7 @@ impl CommandLine {
             plans.push((path, existing));
         }
         for (path, existing) in plans {
-            let directory = path.parent().unwrap();
+            let directory = containing_directory(&path)?;
             fs::create_dir_all(directory)?;
             let mut temp = tempfile::NamedTempFile::new_in(directory)?;
             temp.write_all(text.as_bytes())?;
