@@ -78,6 +78,8 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
         "saved exact replacement chat title",
     )?;
     wait(|| Ok(backdrop()? == rename[0].1), "dismissed rename")?;
+    let bare_window = backdrop()?;
+    let renamed_chat = fs::read(log)?;
     let (x, y) = menu("New title", "Delete…")?;
     let delete = watch(backdrop, || d.click(id, x, y))?;
     expect_entrance(&delete, "Delete Chat", mode, reduced)?;
@@ -108,7 +110,10 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
             d.click(id, x, y)
         }
     })?;
-    if cancel.len() != 2 || cancel.last().unwrap().1 != delete[0].1 || !log.is_file() {
+    if cancel.len() != 2
+        || cancel.last().unwrap().1 != bare_window
+        || fs::read(log)? != renamed_chat
+    {
         return Err(format!(
             "Cancel failed to return to the unchanged chat: {}",
             summary(&cancel)
