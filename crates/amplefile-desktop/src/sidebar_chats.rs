@@ -10,7 +10,12 @@ const SEEN: &str = "native-window/chat-replies-seen.json";
 pub(crate) struct ChatList {
     folded: bool,
     seen: SeenReplies,
-    held_order: Vec<(String, String)>,
+    held_order: Option<Vec<(String, String)>>,
+    pointer_inside: bool,
+    focus_inside: bool,
+    focus: Option<FocusHandle>,
+    _focus_events: Vec<gpui::Subscription>,
+    window_active: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -37,7 +42,7 @@ impl ChatList {
                 .flatten()
                 .unwrap_or(false),
             seen,
-            held_order: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -113,13 +118,35 @@ impl FileManager {
         }
     }
 
-    pub(super) fn mark_current_reply_seen(&mut self, window: &Window) {
+    pub(super) fn observe_chat_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = cx.focus_handle();
+        self.extras.sidebar_chats.focus = Some(focus.clone());
+        self.extras.sidebar_chats._focus_events = vec![
+            cx.on_focus_in(&focus, window, |v, _, cx| {
+                v.extras.sidebar_chats.focus_inside = true;
+                v.update_chat_order(cx);
+            }),
+            cx.on_focus_out(&focus, window, |v, _, _, cx| {
+                v.extras.sidebar_chats.focus_inside = false;
+                v.update_chat_order(cx);
+            }),
+        ];
+        self.chat_window_activation(window);
+    }
+
+    pub(super) fn chat_window_activation(&mut self, window: &Window) {
+        self.extras.sidebar_chats.window_active = window.is_window_active();
+        self.mark_current_reply_seen();
+    }
+
+    pub(super) fn mark_current_reply_seen(&mut self) {
         if self.chat.opening
+            || self.chat.unavailable
             || !self.front_tab
             || !self.panel
             || self.chat.tab != PanelTab::Chat
             || self.chat.child.is_some()
-            || !window.is_window_active()
+            || !self.extras.sidebar_chats.window_active
         {
             return;
         }
@@ -146,8 +173,24 @@ impl FileManager {
         if let Ok(Some(seen)) = preferences::read::<SeenReplies>(&path) {
             list.seen = seen;
         }
-        list.seen.replies.insert(key, at);
-        let _ = preferences::write(&path, &list.seen);
+        if list.is_unread(record) {
+            list.seen.replies.insert(key, at);
+            let _ = preferences::write(&path, &list.seen);
+        }
+    }
+
+    pub(super) fn update_chat_order(&mut self, cx: &mut Context<Self>) {
+        let list = &self.extras.sidebar_chats;
+        let order = (list.pointer_inside || list.focus_inside).then(|| {
+            self.ordered_chats()
+                .into_iter()
+                .map(|(row, _)| (row.folder.id.clone(), row.chat.id.clone()))
+                .collect::<Vec<_>>()
+        });
+        if self.extras.sidebar_chats.held_order != order {
+            self.extras.sidebar_chats.held_order = order;
+            cx.notify();
+        }
     }
 
     fn ordered_chats(&self) -> Vec<(&SidebarChat, Option<Status>)> {
@@ -155,6 +198,8 @@ impl FileManager {
             .extras
             .sidebar_chats
             .held_order
+            .as_deref()
+            .unwrap_or_default()
             .iter()
             .enumerate()
             .map(|(index, (folder, chat))| ((folder.as_str(), chat.as_str()), index))
@@ -192,7 +237,7 @@ impl FileManager {
             return None;
         }
         let rows = self.ordered_chats();
-        let folded = self.extras.sidebar_chats.folded;
+        let folded = self.extras.sidebar_chats.folded && self.tour.step.is_none();
         let attention = rows
             .iter()
             .filter(|(_, status)| matches!(status, Some(Status::Question | Status::NewReply)))
@@ -201,16 +246,12 @@ impl FileManager {
             .id("sidebar-chats")
             .relative()
             .flex_shrink_0()
+            .when_some(self.extras.sidebar_chats.focus.as_ref(), |chats, focus| {
+                chats.track_focus(focus)
+            })
             .on_hover(cx.listener(|v, hovered: &bool, _, cx| {
-                v.extras.sidebar_chats.held_order = if *hovered {
-                    v.ordered_chats()
-                        .into_iter()
-                        .map(|(row, _)| (row.folder.id.clone(), row.chat.id.clone()))
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                cx.notify();
+                v.extras.sidebar_chats.pointer_inside = *hovered;
+                v.update_chat_order(cx);
             }))
             .child(
                 row()
@@ -228,8 +269,8 @@ impl FileManager {
                             .when(folded && attention > 0, |button| {
                                 button.child(caption(attention.to_string()))
                             })
-                            .on_click(cx.listener(|v, _, _, cx| {
-                                v.extras.sidebar_chats.folded = !v.extras.sidebar_chats.folded;
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                v.extras.sidebar_chats.folded = !folded;
                                 if let Err(e) = preferences::write(
                                     &v.state.join(FOLDED),
                                     &v.extras.sidebar_chats.folded,
@@ -293,6 +334,9 @@ impl FileManager {
             chats = chats.child(
                 row()
                     .id(SharedString::from(key.clone()))
+                    .focusable()
+                    .tab_index(0)
+                    .in_focus(|row| row.bg(rgb(ACTIVE)))
                     .h(px(42.))
                     .gap(px(8.))
                     .px(px(10.))

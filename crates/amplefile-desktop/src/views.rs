@@ -359,7 +359,6 @@ impl FileManager {
             }
             body = body.child(entry);
         }
-        self.mark_current_reply_seen(window);
         let chats = self.sidebar_chats(frame_time, cx);
         column()
             .flex_shrink_0()
@@ -461,6 +460,7 @@ impl FileManager {
                     button("recent-panel", "Show or Hide Panel", "panel", self.panel).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.panel = !this.panel;
+                            this.mark_current_reply_seen();
                             cx.notify()
                         }),
                     ),
@@ -569,6 +569,7 @@ impl FileManager {
                 button("panel", "Show or Hide Panel", "panel", self.panel).on_click(cx.listener(
                     |this, _, _, cx| {
                         this.panel = !this.panel;
+                        this.mark_current_reply_seen();
                         cx.notify()
                     },
                 )),
@@ -1541,6 +1542,7 @@ impl Render for FileManager {
             }))
             .on_action(cx.listener(|this, _: &TogglePanel, _, cx| {
                 this.panel = !this.panel;
+                this.mark_current_reply_seen();
                 cx.notify()
             }))
             .on_action(

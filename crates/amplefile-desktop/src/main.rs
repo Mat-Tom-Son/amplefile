@@ -252,7 +252,9 @@ impl FileManager {
             })
             .detach();
         if !agent {
+            view.observe_chat_sidebar(window, cx);
             cx.observe_window_activation(window, |view, w, cx|{
+                view.chat_window_activation(w);
                 if w.is_window_active(){
                     if view.front_tab && view.is_trash() { view.read_trash(w, cx); }
                     if view.tour.step==Some(tour::Step::Model){view.read_tour_apps(cx);}

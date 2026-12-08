@@ -286,6 +286,7 @@ impl FileTabs {
                 manager.update(cx, |m, cx| {
                     if m.front_tab != (i == index) {
                         m.front_tab = i == index;
+                        m.chat_window_activation(window);
                         if !m.front_tab {
                             m.extras.suggestion_read = None;
                         }
