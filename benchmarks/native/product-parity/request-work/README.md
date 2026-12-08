@@ -41,3 +41,5 @@ Pass `--acp-peer PATH` with the Engine’s `harness_protocols` test executable t
 Hovering the disabled Compact Chat control says **This harness does not offer compaction**. [Compaction tooltip receipt](compaction-hint.json)
 
 Pass `--folder-size` to drive the Info panel with ordinary folders. The driver selects a folder and reads its size without clicking a measurement action. [Automatic measurement receipt](automatic-size.json)
+
+The partial measurement checks **More than 2 items** and the tooltip after an unreadable child is skipped. [Partial size receipt](partial-size.json)
