@@ -276,13 +276,14 @@ def run(work, bins, action):
             if action == "identity":
                 adopted = json.loads(manifest.read_text())
                 assert adopted["id"] == scope == identity
-                assert adopted["version"] == 1 and adopted["createdAt"] == "2024-05-01"
+                assert adopted["version"] == 2 and adopted["createdAt"] == "2024-05-01"
                 adopted["id"] = "space-0000000000000043"
                 manifest.write_text(json.dumps(adopted))
                 registration = cli("connected-folders", "register", "--path", str(folder))
                 assert registration["connectedFolder"]["id"] == identity
                 repaired = json.loads(manifest.read_text())
                 assert repaired["id"] == identity and repaired["x"] == adopted["x"]
+                assert repaired["version"] == 2
             if action == "templates":
                 cli("connected-folders", "worker", "model", "--connected-folder", scope,
                     "--provider", "claude", "--model", "smoke-model")

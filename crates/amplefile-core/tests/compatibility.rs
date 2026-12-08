@@ -195,6 +195,7 @@ fn connecting_adopts_a_release_identity_with_a_version_or_date_variant() -> io::
             "id":id,"name":"Imported","createdAt":created_at,
             "updatedAt":"2024-05-02","futureField":{"value":serial}
         });
+        let expected_version = version.clone().unwrap_or(json!(1));
         if let Some(version) = version {
             original["version"] = version;
         }
@@ -204,9 +205,37 @@ fn connecting_adopts_a_release_identity_with_a_version_or_date_variant() -> io::
         assert_eq!(registered.id, id);
         assert_eq!(registered.created_at, created_at);
         let canonical: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
-        assert_eq!(canonical["version"], 1);
+        assert_eq!(canonical["version"], expected_version);
         assert_eq!(canonical["futureField"], original["futureField"]);
+        assert_eq!(read_identity(&root)?.unwrap().version, expected_version.as_u64().unwrap() as u32);
+        let renamed = amplefile_core::rename_connected_folder(&state, &registered, "Renamed")?;
+        assert_eq!(renamed.id, id);
+        let saved: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+        assert_eq!(saved["version"], expected_version);
+        assert_eq!(saved["futureField"], original["futureField"]);
     }
+    Ok(())
+}
+
+#[test]
+fn a_registered_path_cannot_reconnect_over_another_registered_identity() -> io::Result<()> {
+    let fixture = tempdir()?;
+    let state = fixture.path().join("profile");
+    let first = mkdir(fixture.path(), "First");
+    let second = mkdir(fixture.path(), "Second");
+    let first_id = Registry::connect(&state, &first)?.id;
+    let second_id = Registry::connect(&state, &second)?.id;
+    let first_manifest = first.join(".amplefile/connected-folder.json");
+    let second_manifest = second.join(".amplefile/connected-folder.json");
+    let original = fs::read(&second_manifest)?;
+    fs::write(&first_manifest, &original)?;
+    let refusal = Registry::connect_with_identity(&state, &first).unwrap_err();
+    assert_eq!(refusal.to_string(), "This Connected Folder identity is already registered to another folder.");
+    assert_eq!(fs::read(&first_manifest)?, original);
+    assert_eq!(fs::read(&second_manifest)?, original);
+    let registry = Registry::load(&state)?;
+    assert_eq!(registry.select(&first_id)?.root, first);
+    assert_eq!(registry.select(&second_id)?.root, second);
     Ok(())
 }
 

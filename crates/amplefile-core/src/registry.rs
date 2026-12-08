@@ -58,7 +58,10 @@ pub(crate) fn valid_id(id: &str) -> bool {
 pub(crate) fn identity_from(mut value: Value) -> io::Result<FolderIdentity> {
     // The released identity reader only checks the identity and dates. A
     // manifest with an unfamiliar or absent version can still carry them.
-    if let Some(fields) = value.as_object_mut() {
+    if let Some(fields) = value.as_object_mut()
+        && fields.get("version").and_then(Value::as_u64)
+            .is_none_or(|v| !(1..=u64::from(u32::MAX)).contains(&v))
+    {
         fields.insert("version".into(), 1.into());
     }
     let mut id: FolderIdentity = serde_json::from_value(value)?;

@@ -184,6 +184,14 @@ impl Registry {
         let metadata = ensure_dir_at(&dir, ".amplefile")?;
         let manifest = manifest_document(&metadata)?;
         if let Some(existing) = existing {
+            if let Some(id) = manifest.as_ref().and_then(|document| document["id"].as_str())
+                && id != existing.id
+                && data.connected_folders.iter().any(|folder| folder.id == id)
+            {
+                return Err(invalid(
+                    "This Connected Folder identity is already registered to another folder.",
+                ));
+            }
             write_registered_identity(&metadata, existing, manifest)?;
             return Ok((existing.clone(), false));
         }
@@ -314,7 +322,10 @@ pub(crate) fn write_registered_identity(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    if let Value::Object(identity) = updated {
+    if let Value::Object(mut identity) = updated {
+        if fields.get("version").and_then(Value::as_u64).is_some_and(|v| v > 1) {
+            identity.remove("version");
+        }
         fields.extend(identity);
     }
     let merged = Value::Object(fields);
