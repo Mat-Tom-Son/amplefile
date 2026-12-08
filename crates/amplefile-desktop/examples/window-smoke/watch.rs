@@ -66,7 +66,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     let first = windows[0].clone();
     xd(&["windowfocus", &first])?;
-    accessibility.activate(atspi::Role::ListItem, "Sample.png")?;
+    let first_image = accessibility.find(atspi::Role::ListItem, "Sample.png")?;
+    first_image.activate(&accessibility.bus)?;
     wait_until(|| selected_image(1), "first window selected the image")?;
     xd(&["key", "ctrl+n"])?;
     let mut new_window = String::new();
@@ -123,8 +124,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         };
         let folder = rows(folder_name)?;
         let image = rows("Sample.png")?;
-        Ok(selected_image(2)
-            && folder.len() == 2
+        Ok(folder.len() == 2
             && image.len() == 2
             && folder.into_iter().zip(image).all(|(folder_y, image_y)| {
                 if folder_first {
@@ -135,7 +135,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             }))
     };
     wait_until(
-        || rows_reordered("A folder", true).unwrap_or(false),
+        || selected_image(2) && rows_reordered("A folder", true).unwrap_or(false),
         "both windows reflect external creation and preserve selected file",
     )?;
     capture(&second, evidence, "external-create.png")?;
@@ -172,14 +172,27 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let renamed = folder.join("Z folder");
     fs::rename(&new, &renamed)?;
     wait_until(
-        || rows_reordered("Z folder", false).unwrap_or(false),
+        || selected_image(2) && rows_reordered("Z folder", false).unwrap_or(false),
         "external rename reorders selection",
     )?;
     fs::remove_dir(&renamed)?;
     // Create in the second window, then open the resulting folder from
     // the first without a refresh. Neither window receives a navigation hint.
-    xd(&["key", "ctrl+shift+n"])?;
-    thread::sleep(Duration::from_millis(100));
+    xd(&["windowraise", &second, "windowfocus", &second])?;
+    let action = accessibility.find(atspi::Role::Button, "Action")?;
+    let (x, y, width, height) = action.screen_bounds(&accessibility.bus)?;
+    xd(&[
+        "mousemove",
+        &(x + width / 2).to_string(),
+        &(y + height / 2).to_string(),
+        "click",
+        "1",
+    ])?;
+    accessibility.activate(atspi::Role::MenuItem, "New Folder…")?;
+    accessibility.find_when(atspi::Role::Entry, "Name", |entry| {
+        let state: Vec<u32> = entry.call("GetState", &())?;
+        Ok(state.first().is_some_and(|bits| bits & (1 << 12) != 0))
+    })?;
     xd(&["key", "ctrl+a"])?;
     xd(&["type", "A cross-window folder"])?;
     xd(&["key", "Return"])?;
@@ -189,10 +202,13 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["windowfocus", &first])?;
     wait_until(
-        || rows_reordered("A cross-window folder", true).unwrap_or(false),
+        || {
+            first_image.is_selected(&accessibility.bus).unwrap_or(false)
+                && rows_reordered("A cross-window folder", true).unwrap_or(false)
+        },
         "other window sees the new folder",
     )?;
-    xd(&["key", "Home", "Return"])?;
+    xd(&["key", "Home", "ctrl+Down"])?;
     wait_until(
         || xd(&["getwindowname", &first]).is_ok_and(|n| n.starts_with("A cross-window folder")),
         "open added folder from the other window",
