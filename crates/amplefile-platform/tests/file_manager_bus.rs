@@ -130,7 +130,9 @@ fn private_session_child() {
         Some("System file manager")
     );
     assert!(restored.previous_folder_handler_name.is_none());
-    assert_eq!(fs::read_to_string(&mime).unwrap(), prior);
+    let restored = fs::read_to_string(&mime).unwrap();
+    assert!(restored.contains("inode/directory=original.desktop;"));
+    assert!(restored.contains("text/plain=old.desktop;"));
     legacy_cleanup(&root, &launcher, &state, &service);
     picker_coexistence(&root, &service);
     let (_backend, requests) = picker::start().unwrap();

@@ -138,6 +138,7 @@ fn dirs(k: &str, fallback: &str) -> Vec<PathBuf> {
 fn run(program: &str, args: &[&str]) -> io::Result<String> {
     let mut child = Command::new(program)
         .args(args)
+        .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -167,6 +168,32 @@ fn run(program: &str, args: &[&str]) -> io::Result<String> {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+const FOLDER_MIME: &str = "inode/directory";
+const MISSING_MIME_TOOLS: &str = "Changing how folders open needs xdg-mime (from xdg-utils) or gio (from GLib), and neither is installed.";
+
+fn mime_with_tools<T>(
+    xdg: impl FnOnce() -> io::Result<T>,
+    gio: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
+    match xdg() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => match gio() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Err(problem(MISSING_MIME_TOOLS))
+            }
+            result => result,
+        },
+        result => result,
+    }
+}
+
+fn set_folder_handler(id: &str) -> io::Result<()> {
+    mime_with_tools(
+        || run("xdg-mime", &["default", id, FOLDER_MIME]),
+        || run("gio", &["mime", FOLDER_MIME, id]),
+    )
+    .map(drop)
+}
+
 fn first_choice(value: Option<&str>) -> Option<&str> {
     value?.split(';').map(str::trim).find(|id| !id.is_empty())
 }
@@ -265,16 +292,24 @@ impl Paths {
             .map(str::to_owned)
     }
     pub fn handler(&self) -> io::Result<Option<String>> {
-        match run("xdg-mime", &["query", "default", "inode/directory"]) {
-            Ok(ref v) if !v.is_empty() => Ok(Some(v.to_string())),
-            _ => Ok(setting(
-                &text(&self.user_mime())?.unwrap_or_default(),
-                "Default Applications",
-                "inode/directory",
-            )
-            .and_then(|v| v.split(';').find(|v| !v.is_empty()))
-            .map(str::to_owned)),
-        }
+        mime_with_tools(
+            || {
+                let result = run("xdg-mime", &["query", "default", FOLDER_MIME])?;
+                Ok(result.lines().next().unwrap_or("").trim().to_owned())
+            },
+            || {
+                let result = run("gio", &["mime", FOLDER_MIME])?;
+                Ok(result
+                    .lines()
+                    .find_map(|line| {
+                        let (label, id) = line.split_once(':')?;
+                        label.starts_with("Default application").then(|| id.trim())
+                    })
+                    .unwrap_or("")
+                    .to_owned())
+            },
+        )
+        .map(|id| super::desktop_entry::valid_id(&id).then_some(id))
     }
     pub fn folder(&self, on: bool) -> io::Result<()> {
         let path = self.user_mime();
@@ -297,18 +332,18 @@ impl Paths {
                     &json!({"version":1,"folderHandler":{"userEntry":old,"effective":effective}}),
                 )?,
             )?;
-            write(
-                &path,
-                replace(
-                    &body,
-                    "Default Applications",
-                    "inode/directory",
-                    Some(DESKTOP_ID),
-                )
-                .as_bytes(),
-            )?;
-            if self.handler()?.as_deref() != Some(DESKTOP_ID) {
-                write(&path, body.as_bytes())?;
+            if let Err(error) = set_folder_handler(DESKTOP_ID) {
+                let _ = fs::remove_file(state);
+                return Err(error);
+            }
+            if self.handler().as_deref().ok() != Some(Some(DESKTOP_ID)) {
+                // Only restore the folder line. The tools can also add the
+                // preview to Open With, and other settings may change meanwhile.
+                let updated = text(&path)?.unwrap_or_default();
+                write(
+                    &path,
+                    replace(&updated, "Default Applications", FOLDER_MIME, old).as_bytes(),
+                )?;
                 let _ = fs::remove_file(state);
                 return Err(problem(
                     "A higher priority desktop setting still owns the folder default.",
@@ -334,6 +369,11 @@ impl Paths {
             )?;
             if state.try_exists()? {
                 fs::remove_file(state)?;
+            }
+            if self.handler()?.as_deref() == Some(DESKTOP_ID) {
+                return Err(problem(
+                    "Folders still open with AmpleFile: the desktop's own default names it. Choose another app in your desktop's settings.",
+                ));
             }
         }
         Ok(())
@@ -651,5 +691,42 @@ mod tests {
         fs::write(&app, "[Desktop Entry]\nName=Hidden Files\nHidden=true\n").unwrap();
         assert_eq!(name().as_deref(), Some("org.example.Files"));
         assert!(paths.handler_name("../secret.desktop").is_none());
+    }
+}
+
+#[cfg(test)]
+mod mime_tests {
+    use super::*;
+
+    #[test]
+    fn gio_is_used_when_xdg_is_missing_and_errors_remain_actionable() {
+        let missing = || {
+            Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "missing executable",
+            ))
+        };
+        assert_eq!(
+            mime_with_tools(missing, || Ok(FOLDER_MIME)).unwrap(),
+            FOLDER_MIME
+        );
+        assert_eq!(
+            mime_with_tools::<()>(missing, missing)
+                .unwrap_err()
+                .to_string(),
+            MISSING_MIME_TOOLS
+        );
+        let denied = || {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "desktop denied",
+            ))
+        };
+        assert_eq!(
+            mime_with_tools(denied, || Ok(FOLDER_MIME))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 }
