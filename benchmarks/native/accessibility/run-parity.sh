@@ -10,7 +10,8 @@ mode=${2:-all}
 private_session() {
     local size=1440x900
     if [[ "$1" == request-work || "$1" == domain-controls || "$1" == settings-controls || "$1" == tour-failures || "$1" == app-updates ]]; then size=1280x800; fi
-    dbus-run-session -- xvfb-run -a -s "-screen 0 ${size}x24" \
+    local display=$((1000 + RANDOM))
+    dbus-run-session -- xvfb-run -a -n "$display" -s "-screen 0 ${size}x24" \
         /usr/bin/python3 benchmarks/native/accessibility/parity.py "$1" "$desktop"
 }
 
