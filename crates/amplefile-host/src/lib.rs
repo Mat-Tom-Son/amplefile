@@ -3,6 +3,7 @@
 mod appearance;
 mod chat_edit;
 mod chat_queue;
+mod cli_input;
 pub use chat_queue::{ChatQueue, QueueEdit, QueueVersion, QueuedMessage, queue_event};
 mod desktop_lifetime;
 pub use desktop_lifetime::own_desktop_session;
@@ -14,6 +15,7 @@ pub use appearance::AppearanceAct;
 pub use chat_edit::{ChatEdit, desktop_chat_draft_path};
 pub use person_questions::PersonQuestion;
 mod folder_act;
+pub use cli_input::ActText;
 pub use conversation::{ConversationAct, Selection};
 mod history;
 mod window;

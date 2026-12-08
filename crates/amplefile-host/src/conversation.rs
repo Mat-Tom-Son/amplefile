@@ -1,6 +1,6 @@
 //! Worker and AmpleFile Agent conversations share their lifecycle. The owner
 //! determines the transcript, model choice, and which tasks may be observed.
-use crate::{Server, Surface, folder_ref};
+use crate::{ActText, Server, Surface, cli_input, folder_ref};
 use amplefile_core::{ChatMessage, ConnectedFolder, Registry};
 use amplefile_engine::{Harness, TurnRecord, TurnRequest, TurnStatus};
 use chrono::{DateTime, SecondsFormat};
@@ -51,7 +51,7 @@ pub enum ConversationAct {
     },
     Ask {
         task: Uuid,
-        question: String,
+        question: ActText,
         options: Vec<String>,
         respondent: String,
         #[serde(default)]
@@ -59,11 +59,15 @@ pub enum ConversationAct {
     },
     Answer {
         question: String,
-        answer: String,
+        answer: ActText,
     },
     Report {
         task: Uuid,
-        envelope: Value,
+        summary: ActText,
+        outcome: String,
+        files: Vec<String>,
+        data: Option<Value>,
+        data_file: Option<std::path::PathBuf>,
     },
     Handoff {
         #[serde(default)]
@@ -611,6 +615,11 @@ impl Server {
                 respondent,
                 asynchronous,
             } => {
+                let question = question.resolve(
+                    "--question-file",
+                    amplefile_engine::limits::QUESTION_BYTES,
+                    "Question text can be at most 4 MiB.",
+                )?;
                 let asked = self.engine.ask_with_options(
                     id,
                     scope,
@@ -635,6 +644,11 @@ impl Server {
                 json!({"taskId":task,"redirectedToPerson":respondent=="parent" && asked["respondent"]=="person","question":question_ref(&asked),"request":request})
             }
             ConversationAct::Answer { question, answer } => {
+                let answer = answer.resolve(
+                    "--answer-file",
+                    amplefile_engine::limits::ANSWER_BYTES,
+                    "Answer text can be at most 4 MiB.",
+                )?;
                 let _fence = self
                     .work_fence
                     .read()
@@ -656,7 +670,28 @@ impl Server {
                 }
                 result
             }
-            ConversationAct::Report { task, envelope } if !agent => {
+            ConversationAct::Report {
+                task,
+                summary,
+                outcome,
+                files,
+                data,
+                data_file,
+            } if !agent => {
+                let summary = summary.resolve(
+                    "--summary-file",
+                    amplefile_engine::limits::SUMMARY_BYTES,
+                    "Result summary can be at most 4 MiB.",
+                )?;
+                let mut envelope = json!({"summary":summary,"outcome":outcome,"files":files});
+                if let Some(data) = data_file
+                    .as_deref()
+                    .map(cli_input::result_data)
+                    .transpose()?
+                    .or(data)
+                {
+                    envelope["data"] = data;
+                }
                 json!({"result":self.engine.report(id,scope,task,envelope)?})
             }
             ConversationAct::Handoff {

@@ -1,8 +1,7 @@
 use super::{Output, ReceiptId, client, invalid, read_prompt};
 use amplefile_engine::Harness;
-use amplefile_host::{ConversationAct, Selection, Surface};
+use amplefile_host::{ActText, ConversationAct, Selection, Surface};
 use clap::{Args, Subcommand};
-use serde_json::{Value, json};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -186,8 +185,14 @@ pub enum Chat {
         scope: Scope,
         #[arg(long)]
         task: Uuid,
+        #[arg(
+            long,
+            required_unless_present = "question_file",
+            conflicts_with = "question_file"
+        )]
+        question: Option<String>,
         #[arg(long)]
-        question: String,
+        question_file: Option<PathBuf>,
         #[arg(long = "option")]
         options: Vec<String>,
         #[arg(long, default_value = "person")]
@@ -200,8 +205,14 @@ pub enum Chat {
         scope: Scope,
         #[arg(long)]
         question: String,
+        #[arg(
+            long,
+            required_unless_present = "answer_file",
+            conflicts_with = "answer_file"
+        )]
+        answer: Option<String>,
         #[arg(long)]
-        answer: String,
+        answer_file: Option<PathBuf>,
     },
     Report {
         #[arg(long)]
@@ -210,8 +221,14 @@ pub enum Chat {
         scope: Scope,
         #[arg(long)]
         task: Uuid,
+        #[arg(
+            long,
+            required_unless_present = "summary_file",
+            conflicts_with = "summary_file"
+        )]
+        summary: Option<String>,
         #[arg(long)]
-        summary: String,
+        summary_file: Option<PathBuf>,
         #[arg(long, default_value = "succeeded")]
         outcome: String,
         #[arg(long)]
@@ -305,8 +322,14 @@ pub enum Agent {
         receipt: ReceiptId,
         #[arg(long)]
         task: Uuid,
+        #[arg(
+            long,
+            required_unless_present = "question_file",
+            conflicts_with = "question_file"
+        )]
+        question: Option<String>,
         #[arg(long)]
-        question: String,
+        question_file: Option<PathBuf>,
         #[arg(long = "option")]
         options: Vec<String>,
         #[arg(long, default_value = "person")]
@@ -319,8 +342,14 @@ pub enum Agent {
         receipt: ReceiptId,
         #[arg(long)]
         question: String,
+        #[arg(
+            long,
+            required_unless_present = "answer_file",
+            conflicts_with = "answer_file"
+        )]
+        answer: Option<String>,
         #[arg(long)]
-        answer: String,
+        answer_file: Option<PathBuf>,
     },
 }
 pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
@@ -398,6 +427,7 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
             receipt,
             task,
             question,
+            question_file,
             options,
             to,
         } => Chat::Ask {
@@ -406,6 +436,7 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
             scope: scope(receipt),
             task,
             question,
+            question_file,
             options,
             to,
         },
@@ -414,15 +445,27 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
             receipt,
             question,
             answer,
+            answer_file,
         } => Chat::Answer {
             parent_task,
             scope: scope(receipt),
             question,
             answer,
+            answer_file,
         },
     };
     execute(root, chat, true)
 }
+fn act_text(text: Option<String>, file: Option<PathBuf>) -> io::Result<ActText> {
+    match (text, file) {
+        (Some(text), None) => Ok(ActText::Inline(text)),
+        (None, Some(path)) => Ok(ActText::File {
+            path: std::path::absolute(path)?,
+        }),
+        _ => Err(invalid("Provide exactly one text source.")),
+    }
+}
+
 fn check_scope(agent: bool, id: Option<&str>) -> io::Result<()> {
     if agent && id.is_some() {
         return Err(invalid("AmpleFile Agent commands have their own scope."));
@@ -506,7 +549,11 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
                 conversation,
                 instructions: None,
             };
-            let data = client(root)?.with_parent(parent).engine_operation(id, scope.connected_folder.as_deref(), op)?;
+            let data = client(root)?.with_parent(parent).engine_operation(
+                id,
+                scope.connected_folder.as_deref(),
+                op,
+            )?;
             return Ok(Output::act("chat.compact", id, data));
         }
         Chat::Create(scope) => return edit(scope, amplefile_host::ChatEdit::Create),
@@ -621,6 +668,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             scope,
             task,
             question,
+            question_file,
             options,
             to,
         } => (
@@ -628,7 +676,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             ConversationAct::Ask {
                 asynchronous,
                 task,
-                question,
+                question: act_text(question, question_file)?,
                 options,
                 respondent: to,
             },
@@ -638,22 +686,52 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             scope,
             question,
             answer,
-        } => (scope, ConversationAct::Answer { question, answer }),
+            answer_file,
+        } => (
+            scope,
+            ConversationAct::Answer {
+                question,
+                answer: act_text(answer, answer_file)?,
+            },
+        ),
         Chat::Report {
             parent_task: _,
             scope,
             task,
             summary,
+            summary_file,
             outcome,
             data,
             files,
         } => {
-            let mut envelope = json!({"summary":summary,"outcome":outcome,"files":files});
-            if let Some(raw) = data {
-                envelope["data"] = serde_json::from_str::<Value>(&raw)
-                    .map_err(|_| invalid("--data must contain valid JSON."))?;
-            }
-            (scope, ConversationAct::Report { task, envelope })
+            let (data, data_file) = match data.as_deref().map(str::trim) {
+                None => (None, None),
+                Some(raw) if raw.starts_with('@') => {
+                    let path = raw[1..].trim();
+                    if path.is_empty() {
+                        return Err(invalid("Provide --data <json> or --data @<path>."));
+                    }
+                    (None, Some(std::path::absolute(path)?))
+                }
+                Some(raw) => (
+                    Some(
+                        serde_json::from_str(raw)
+                            .map_err(|_| invalid("--data must contain valid JSON."))?,
+                    ),
+                    None,
+                ),
+            };
+            (
+                scope,
+                ConversationAct::Report {
+                    task,
+                    summary: act_text(summary, summary_file)?,
+                    outcome,
+                    files,
+                    data,
+                    data_file,
+                },
+            )
         }
         Chat::Handoff {
             parent_task: _,

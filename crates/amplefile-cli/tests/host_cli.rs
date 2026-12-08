@@ -752,6 +752,23 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
     let mut profile = Profile::new()?;
     profile.pi()?;
     let host = profile.start()?;
+    // Larger than Linux's per-argument limit, with UTF-8 and a final newline.
+    let summary = "Résumé and notes. ".repeat(9000) + "\n";
+    let result_data = serde_json::json!({"drafts": [1, 3], "ready": true});
+    fs::write(profile.scratch.join("summary.txt"), &summary)?;
+    fs::write(
+        profile.scratch.join("result.json"),
+        serde_json::to_vec(&result_data)?,
+    )?;
+    fs::write(
+        profile.scratch.join("worker-question.txt"),
+        "Use the shorter draft?",
+    )?;
+    fs::write(
+        profile.scratch.join("agent-question.txt"),
+        "File the notes?",
+    )?;
+    fs::write(profile.scratch.join("answer.txt"), "Yes")?;
     host.choose_model(
         None,
         None,
@@ -833,7 +850,7 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
             "Add detail.",
         ],
     )?;
-    attributed(
+    let report = attributed(
         &profile,
         task,
         &[
@@ -843,10 +860,14 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
             first,
             "--task",
             child_task,
-            "--summary",
-            "Notes ready.",
+            "--summary-file",
+            "summary.txt",
+            "--data",
+            "@result.json",
         ],
     )?;
+    assert!(report["result"]["envelope"]["summary"].as_str() == Some(&summary));
+    assert_eq!(report["result"]["envelope"]["data"], result_data);
     let job = attributed(
         &profile,
         task,
@@ -910,11 +931,12 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
             "--task",
             child_task,
             "--asynchronous",
-            "--question",
-            "Use the shorter draft?",
+            "--question-file",
+            "worker-question.txt",
         ],
     )?;
-    attributed(
+    assert_eq!(ask["question"]["text"], "Use the shorter draft?");
+    let answer = attributed(
         &profile,
         task,
         &[
@@ -924,10 +946,11 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
             first,
             "--question",
             field(&ask["question"], "questionId"),
-            "--answer",
-            "Yes",
+            "--answer-file",
+            "answer.txt",
         ],
     )?;
+    assert_eq!(answer["question"]["answer"], "Yes");
     let ask = attributed(
         &profile,
         task,
@@ -937,11 +960,12 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
             "--task",
             task,
             "--asynchronous",
-            "--question",
-            "File the notes?",
+            "--question-file",
+            "agent-question.txt",
         ],
     )?;
-    attributed(
+    assert_eq!(ask["question"]["text"], "File the notes?");
+    let answer = attributed(
         &profile,
         task,
         &[
@@ -949,10 +973,11 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
             "answer",
             "--question",
             field(&ask["question"], "questionId"),
-            "--answer",
-            "Yes",
+            "--answer-file",
+            "answer.txt",
         ],
     )?;
+    assert_eq!(answer["question"]["answer"], "Yes");
 
     let lifecycle = profile.success(&[
         "chat",
