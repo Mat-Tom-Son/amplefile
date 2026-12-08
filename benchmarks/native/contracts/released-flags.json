@@ -1506,6 +1506,34 @@
       "ok": false,
       "stream": "stderr"
     },
+    "provider-set": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Unknown command: provider set\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "humanText": "Unknown command: provider set\nRun 'amplefile help' for usage.\n",
+      "ok": false,
+      "stream": "stderr"
+    },
     "receipts-show": {
       "command": "receipts.show",
       "envelope": {

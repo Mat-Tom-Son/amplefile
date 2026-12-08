@@ -1506,6 +1506,34 @@
       "ok": false,
       "stream": "stderr"
     },
+    "provider-set": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Unknown command: provider set\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "humanText": "Unknown command: provider set\nRun 'amplefile help' for usage.\n",
+      "ok": false,
+      "stream": "stderr"
+    },
     "receipts-show": {
       "command": "receipts.show",
       "envelope": {
@@ -1816,8 +1844,8 @@
       "stream": "stdout"
     }
   },
-  "cliSha256": "d1b0afb7b12e0741149c1b6e17e38b691ca0e388277b8e2d3ec9e5b52c09f727",
-  "desktopSha256": "97629c637c89555743d5b53e6033cf6922a3b8a7630cb1d2196397a05be7c852",
+  "cliSha256": "a9fa42fb882ae3688022ccf54764560a91bd5106f72f4ebab47fb8a375af5a16",
+  "desktopSha256": "7c9b7f4b2620a81321267be4b05a0353a28d129f4e870741a1dbd58e2efe9957",
   "scenario": "CLI flag, default and refusal contract",
   "variant": "native"
 }

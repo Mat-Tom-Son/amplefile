@@ -38,12 +38,11 @@ the preview command name, generated folder and task identifiers, and the
 replay receipt's time. It checks three non-JSON mutations against the
 released Terminal output and looks up each printed receipt.
 
-All 57 cases matched the installed Linux 0.4.1 CLI. The run covers all
-released help families and selected usage and host refusals. The help pages
-and errors refer to `amplefile-native` in the preview. The setup-family
-test in the CLI crate uses the preview's explicit setup-only refusal.
-The installed Fedora shim classifies `provider set` as an unknown command
-before it reaches the released act parser's setup-only refusal.
+All 58 cases matched the installed Linux 0.4.1 CLI. They cover every released
+help family and selected usage and host refusals. The help pages and errors refer to `amplefile-native` in
+the preview. The `provider set` case checks the unknown-command message on
+stderr and exit 2 in Terminal and JSON. Both shipped shims route this
+family through the same command selection as other unrecognized verbs.
 [Released](released-flags.json) · [Native](native-flags.json) · [Comparison](flags.json)
 
 Build the existing `profile_journey` and `compare_contracts` tools. For each
