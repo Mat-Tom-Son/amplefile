@@ -18,6 +18,7 @@ pub enum Line {
     Picture(usize, usize),
     Steps(usize),
     Question,
+    Queued,
 }
 pub struct Transcript {
     pub focus: FocusHandle,
@@ -29,6 +30,7 @@ pub struct Transcript {
     interruptions: HashSet<String>,
     pictures: HashSet<String>,
     tail: Vec<Line>,
+    queued: bool,
     follow: Rc<Cell<bool>>,
 }
 impl Transcript {
@@ -52,6 +54,7 @@ impl Transcript {
             interruptions: HashSet::new(),
             pictures: HashSet::new(),
             tail: vec![],
+            queued: false,
         }
     }
     pub fn load(&mut self, messages: &[ChatMessage], turns: &[TurnRecord]) {
@@ -76,7 +79,8 @@ impl Transcript {
             .map(|m| m.id.clone())
             .collect();
         self.tail.clear();
-        self.list.reset(self.portable.len());
+        self.list
+            .reset(self.portable.len() + usize::from(self.queued));
         self.update(turns, true);
     }
     pub fn update(&mut self, turns: &[TurnRecord], jump: bool) {
@@ -227,12 +231,29 @@ impl Transcript {
     pub fn virtualized(&self) -> bool {
         self.len() > SMALL_THREAD
     }
-    pub fn len(&self) -> usize {
+    pub fn set_queued(&mut self, queued: bool) {
+        if queued != self.queued {
+            let following = !self.away_from_latest();
+            let messages = self.message_count();
+            self.list.splice(messages..self.len(), usize::from(queued));
+            self.queued = queued;
+            if following {
+                self.end();
+            }
+        }
+    }
+
+    pub fn message_count(&self) -> usize {
         self.portable.len() + self.tail.len()
+    }
+    pub fn len(&self) -> usize {
+        self.message_count() + usize::from(self.queued)
     }
     pub fn line(&self, index: usize) -> Option<Line> {
         if let Some(i) = self.portable.get(index) {
             Some(Line::Portable(*i))
+        } else if index == self.message_count() && self.queued {
+            Some(Line::Queued)
         } else {
             self.tail.get(index - self.portable.len()).copied()
         }

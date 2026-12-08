@@ -1,5 +1,5 @@
 use super::*;
-use crate::{appearance::rgb, controls::Button};
+use crate::{appearance, controls::Button, views::caption};
 use amplefile_engine::TurnRecord;
 use amplefile_host::{
     ChatQueue, ConversationAct, HostClient, QueueEdit, QueueVersion, QueuedMessage, Surface,
@@ -26,6 +26,10 @@ pub(super) struct Delivery {
 }
 
 impl Delivery {
+    pub(super) fn has_queued(&self) -> bool {
+        self.queue.draft.is_some()
+    }
+
     fn refresh(&mut self, snapshot: ChatQueue) -> bool {
         if self.queue == snapshot {
             return false;
@@ -474,32 +478,39 @@ impl FileManager {
         Some(
             div()
                 .flex()
-                .flex_col()
-                .max_h(px(150.))
-                .px(px(10.))
-                .py(px(6.))
-                .gap(px(4.))
-                .rounded(px(12.))
-                .bg(rgb(0x2e2e33))
+                .items_end()
+                .justify_end()
+                .gap(px(6.))
                 .child(
                     div()
                         .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(crate::views::caption(label))
+                        .flex_col()
+                        .min_w_0()
+                        .max_w(gpui::relative(0.85))
+                        .px(px(12.))
+                        .py(px(7.))
+                        .gap(px(4.))
+                        .rounded(px(16.))
+                        .bg(appearance::chat_bubble())
+                        .child(caption(label))
                         .child(
-                            Button::new("edit-queued-message")
-                                .label("Edit")
-                                .compact()
-                                .tooltip("Edit Queued Message")
-                                .disabled(self.chat.delivery.editing)
-                                .on_click(cx.listener(|v, _, w, cx| v.edit_queued_message(w, cx))),
-                        ),
+                            div()
+                                .font_family(appearance::reading_family())
+                                .text_size(px(appearance::reading_size()))
+                                .child(message.content.clone()),
+                        )
+                        .when_some(queue.error.clone(), |card, error| {
+                            card.child(caption(error))
+                        }),
                 )
-                .child(div().truncate().child(message.content.clone()))
-                .when_some(queue.error.clone(), |card, error| {
-                    card.child(crate::views::caption(error))
-                }),
+                .child(
+                    Button::new("edit-queued-message")
+                        .label("Edit")
+                        .compact()
+                        .tooltip("Return to Message Box")
+                        .disabled(self.chat.delivery.editing)
+                        .on_click(cx.listener(|v, _, w, cx| v.edit_queued_message(w, cx))),
+                ),
         )
     }
 }

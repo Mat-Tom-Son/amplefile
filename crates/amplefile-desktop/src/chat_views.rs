@@ -7,6 +7,9 @@ impl FileManager {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         use crate::transcript::{FirstMessage, LastMessage, PageDownMessages, PageUpMessages};
+        self.chat
+            .transcript
+            .set_queued(self.chat.delivery.has_queued());
         self.chat.transcript.update_appearance(&self.chat.turns);
         let focus = self.chat.transcript.focus.clone();
         let mut log = column()
@@ -127,8 +130,9 @@ impl FileManager {
         let mut steered = false;
         let mut chips = None;
         let mut steps = None;
-        let latest = index + 1 == self.chat.transcript.len();
+        let latest = index + 1 == self.chat.transcript.message_count();
         let text = match line {
+            Line::Queued => return wrap.children(self.queued_message(cx)).into_any_element(),
             Line::Portable(i) => {
                 let m = &self.chat.messages[i];
                 match m.kind.as_deref() {
@@ -439,7 +443,6 @@ impl FileManager {
         let mention_keys = mentions.is_some();
         footer
             .when(chat_panel, |footer| footer.px(px(22.)))
-            .children(self.queued_message(cx))
             .children(mentions)
             .children(self.reference_chips(cx))
             .child(
