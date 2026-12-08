@@ -572,7 +572,7 @@ def main():
             time.sleep(.45)
             capture(window, "work-trail")
             placement = accessible("Copied Attachment fixture.txt to Research")
-            delegated_row = accessible("Research · Finished")
+            delegated_row = accessible("Research, Finished", role=Atspi.Role.LABEL)
             assert accessible("Files and Connected Folders").get_index_in_parent() < placement.get_index_in_parent()
             assert placement.get_index_in_parent() < delegated_row.get_index_in_parent()
             checks["delegationAndPlacement"] = True
