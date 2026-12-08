@@ -2535,6 +2535,12 @@ fn automation_suite() {
         .to_owned();
     assert_eq!(settled(&svc, &claim)["outcome"], "succeeded");
     assert!(svc.next_scheduled_run("automation-onetime1").is_none());
+    let summaries = svc.settings_summaries().unwrap();
+    let finished = summaries.iter().find(|row| row["automationId"] == "automation-onetime1").unwrap();
+    assert_eq!(finished["health"], "completed");
+    assert_eq!(finished["lastRun"]["outcome"], "succeeded");
+    assert!(finished["lastRun"]["startedAt"].is_string());
+    assert!(finished["nextScheduledAt"].is_null());
     svc.tick().unwrap();
     assert_eq!(
         svc.receipts(Some("automation-onetime1"))

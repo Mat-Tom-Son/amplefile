@@ -133,14 +133,15 @@ impl Settings {
                     }
                 };
                 let timing = if r["activeRunId"].is_string() {
-                    Some("Running now".to_owned())
+                    "Running now".into()
                 } else if r["nextScheduledAt"].is_string() {
-                    Some(format!("Next {}", progress::date(&r["nextScheduledAt"])))
-                } else if selected == Some(id.as_str()) {
-                    Some(self.data["history"]["runs"].as_array().into_iter().flatten().find(|run| run["outcome"] != "accepted")
-                        .map_or_else(|| if r["health"] == "completed" {"Completed".into()} else {"Not Run Yet".into()}, progress::title))
+                    format!("Next {}", progress::list_date(&r["nextScheduledAt"]))
+                } else if r["lastRun"].is_object() {
+                    progress::title(&r["lastRun"])
+                } else if r["health"] == "completed" {
+                    "Completed".into()
                 } else {
-                    None
+                    "Not Run Yet".into()
                 };
                 choices = choices.child(
                     Button::new(("automation-choice", i))
@@ -156,7 +157,7 @@ impl Settings {
                                     .child(div().min_w_0().truncate().child(title))
                                     .child(note(status).flex_shrink_0()))
                                 .child(note(progress::trigger(&r["trigger"])).truncate())
-                                .when_some(timing, |row, timing| row.child(note(timing).truncate())),
+                                .child(note(timing).truncate()),
                         )
                         .on_click(
                             cx.listener(move |s, _, _, cx| s.select_automation(id.clone(), cx)),
@@ -532,4 +533,3 @@ fn automation_index(selected: Option<usize>, count: usize, key: &str) -> Option<
         _ => None,
     }
 }
-

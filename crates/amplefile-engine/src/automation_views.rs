@@ -50,9 +50,13 @@ impl Automations {
     }
     pub fn settings_summaries(&self) -> io::Result<Vec<Value>> {
         let rows = self.list()?;
+        let last_runs = self.last_settled_runs();
         let mut catalog = None;
         Ok(rows.iter().map(|row| {
             let mut projected = summary(row);
+            if let Some(last) = row["declaration"]["id"].as_str().and_then(|id| last_runs.get(id)) {
+                projected["lastRun"] = last.clone();
+            }
             if let Some(next) = next_run(row) {
                 projected["nextScheduledAt"] = next.into();
             }
@@ -67,6 +71,22 @@ impl Automations {
             projected
         }).collect())
     }
+    /// Use the run index populated on startup and when the Engine records a
+    /// receipt. One pass gives every row its latest terminal run without I/O.
+    fn last_settled_runs(&self) -> std::collections::HashMap<String, Value> {
+        let receipts = crate::lock(&self.inner.runs);
+        let mut latest: std::collections::HashMap<String, Value> = Default::default();
+        for run in receipts.values().filter(|run| run["outcome"] != "accepted") {
+            let Some(id) = run["automationId"].as_str() else { continue };
+            let Some(start) = run["startedAt"].as_str().or_else(|| run["at"].as_str()) else { continue };
+            let value = latest.entry(id.to_owned()).or_insert(Value::Null);
+            if value["startedAt"].as_str().is_none_or(|old| old < start) {
+                *value = json!({"startedAt":start,"outcome":run["outcome"],"partial":run["partial"]});
+            }
+        }
+        latest
+    }
+
     pub fn details(&self, id: &str) -> io::Result<Value> {
         let row = self.show(id)?;
         let mut value = summary(&row);
