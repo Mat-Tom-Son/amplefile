@@ -326,7 +326,7 @@ impl FileManager {
             .min_w_0()
             .items_center()
             .rounded(px(5.))
-            .overflow_hidden()
+            .when(!grid, |d| d.overflow_hidden())
             .map(|d| {
                 if selected {
                     d.bg(gpui::rgb(crate::appearance::selection_color(focused)))
@@ -356,48 +356,59 @@ impl FileManager {
                 }
             }));
         if grid {
+            let picture = self.thumbnail(&file, cx);
+            let glyph = picture.map_or_else(
+                || self.list_entry_glyph(&file, 46.).into_any_element(),
+                |pic| {
+                    gpui::img(pic)
+                        .w(px(74.))
+                        .h(px(48.))
+                        .object_fit(gpui::ObjectFit::Contain)
+                        .into_any_element()
+                },
+            );
+            let color = gpui::rgb(crate::appearance::selection_color(focused));
+            let name = div()
+                .w_full()
+                .text_center()
+                .text_size(px(12.))
+                .line_height(px(15.))
+                .px(px(3.))
+                .whitespace_normal()
+                .when(!selected, |d| d.line_clamp(2).overflow_hidden())
+                .when(selected, |d| d.rounded(px(4.)).bg(color))
+                .when_some(name_opacity, |name, opacity| name.opacity(opacity))
+                .when(changed, |name| {
+                    name.child(worker_change_dot(i, selected && focused))
+                })
+                .child(file.name.clone());
             out = out
+                .relative()
                 .w(px(selection_rectangle::GRID_WIDTH))
                 .h(px(selection_rectangle::GRID_HEIGHT))
                 .flex_col()
-                .justify_center()
-                .gap(px(7.))
-                .child(self.thumbnail(&file, cx).map_or_else(
-                    || {
-                        self.list_entry_glyph(&file, 46.)
-                            .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
-                            .into_any_element()
-                    },
-                    |pic| {
-                        gpui::img(pic)
-                            .w(px(74.))
-                            .h(px(48.))
-                            .object_fit(gpui::ObjectFit::Contain)
-                            .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
-                            .into_any_element()
-                    },
-                ))
-                .child(if changed {
+                .child(
                     row()
-                        .w(px(96.))
-                        .min_w_0()
+                        .relative()
                         .justify_center()
-                        .gap(px(3.))
-                        .child(worker_change_dot(i, selected && focused))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .when_some(name_opacity, |name, opacity| name.opacity(opacity))
-                                .child(file.name.clone()),
-                        )
-                } else {
+                        .w(px(74.))
+                        .h(px(55.))
+                        .mt(px(4.))
+                        .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
+                        .child(glyph),
+                )
+                .child(
                     div()
-                        .max_w(px(96.))
-                        .truncate()
-                        .when_some(name_opacity, |name, opacity| name.opacity(opacity))
-                        .child(file.name.clone())
-                });
+                        .absolute()
+                        .top(px(61.))
+                        .left(px(3.))
+                        .right(px(3.))
+                        .child(if selected {
+                            gpui::deferred(name).into_any_element()
+                        } else {
+                            name.into_any_element()
+                        }),
+                );
         } else if self.special == Some(SpecialPlace::Recents) {
             out = out
                 .h(px(crate::appearance::row_height()))
