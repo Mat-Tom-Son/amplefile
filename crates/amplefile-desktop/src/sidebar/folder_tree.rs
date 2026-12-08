@@ -169,15 +169,15 @@ impl VisibleFolder<'_> {
     pub(super) fn activity(
         &self,
         folders: &[ConnectedFolder],
-        activity: &HashMap<&str, Activity>,
+        activity: &impl Fn(&str) -> Option<Activity>,
     ) -> Option<Activity> {
-        let own = activity.get(self.folder.id.as_str()).copied();
+        let own = activity(&self.folder.id);
         if self.open || own == Some(Activity::Working) {
             return own;
         }
         self.descendants
             .iter()
-            .filter_map(|row| activity.get(folders[row.folder].id.as_str()).copied())
+            .filter_map(|row| activity(&folders[row.folder].id))
             .chain(own)
             .max()
     }
@@ -218,17 +218,22 @@ impl FileManager {
         folder: &str,
         open: bool,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let mut expanded = (*cx.global::<ExpandedFolders>().0).clone();
         let changed = if open {
             expanded.insert(folder.to_owned())
         } else {
             expanded.remove(folder)
         };
-        if changed && let Err(error) = ExpandedFolders::save(expanded, &self.state, cx) {
+        if !changed {
+            return false;
+        }
+        if let Err(error) = ExpandedFolders::save(expanded, &self.state, cx) {
             self.operation_notice = Some(OperationNotice::Error(error.to_string()));
             cx.notify();
+            return false;
         }
+        true
     }
 }
 

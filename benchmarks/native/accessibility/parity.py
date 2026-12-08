@@ -523,7 +523,7 @@ def folder_activity(exe, folder, scratch):
     gates = scratch / "home/peer"
     gates.mkdir()
     release = gates / f"{child.name}-release"
-    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as desktop:
         try:
             focus_window("AmpleFile", (1100, 740))
             places = named("Connected Folders", "panel", named("Sidebar", "landmark"))
@@ -539,6 +539,23 @@ def folder_activity(exe, folder, scratch):
                        f"16x10+{x + width - 26}+{y + (height - 10) // 2}", "-depth", "8", "rgb:-"]
             first = subprocess.check_output(capture)
             eventually("the painted Worker dot pulses", lambda: subprocess.check_output(capture) != first)
+            if sample_path := os.environ.get("AMPLEFILE_ACTIVITY_CPU_SAMPLE"):
+                def cpu_seconds():
+                    fields = Path(f"/proc/{desktop.pid}/stat").read_text().rsplit(")", 1)[1].split()
+                    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+                # Leave the Worker parked at its fixture gate, with zero input or screenshots.
+                time.sleep(.8)
+                load = Path("/proc/loadavg").read_text().strip()
+                start = time.monotonic()
+                before = cpu_seconds()
+                time.sleep(6)
+                elapsed = time.monotonic() - start
+                used = cpu_seconds() - before
+                assert not release.exists()
+                Path(sample_path).write_text(json.dumps({
+                    "elapsedSeconds": elapsed, "desktopCpuSeconds": used,
+                    "desktopCpuPercent": 100 * used / elapsed, "oneMinuteLoad": float(load.split()[0]),
+                }) + "\n")
             release.touch()
             cli(exe, "chat", "wait", *scope, "--task", task, "--timeout", "10")
             named(folder.name, "button", places, description="New Reply")

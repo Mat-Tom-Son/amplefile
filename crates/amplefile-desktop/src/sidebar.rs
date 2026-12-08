@@ -13,6 +13,7 @@ use crate::views::{
 };
 use accesskit::Role;
 use activity::Activity;
+pub(crate) use activity::FolderActivity;
 pub(super) use folder_tree::FolderTree;
 use folder_tree::VisibleFolder;
 use gpui::{ClickEvent, Div, FontWeight, MouseButton, Stateful, WeakEntity, div};
@@ -21,6 +22,41 @@ use std::io;
 use std::rc::Rc;
 
 pub(super) const ADD_STANDARD_FOLDER: &str = "Add a Folder to the Sidebar";
+
+fn disclosure_key(key: &str, modified: bool, open: bool, caret: bool) -> Option<bool> {
+    if modified {
+        return None;
+    }
+    match key {
+        "left" if open => Some(false),
+        "right" if !open => Some(true),
+        "enter" | "space" if caret => Some(!open),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn disclosure_keys_only_consume_a_change() {
+    for (key, modified, open, caret, expected) in [
+        ("left", false, false, false, None),
+        ("left", false, true, false, Some(false)),
+        ("right", false, false, false, Some(true)),
+        ("right", false, true, false, None),
+        ("left", true, true, false, None),
+        ("right", true, false, false, None),
+        ("enter", false, true, false, None),
+        ("enter", false, true, true, Some(false)),
+        ("space", false, false, true, Some(true)),
+        ("down", false, true, true, None),
+    ] {
+        assert_eq!(
+            disclosure_key(key, modified, open, caret),
+            expected,
+            "{key}"
+        );
+    }
+}
 
 #[derive(Default)]
 pub(super) struct AddedFolders(Vec<PathBuf>);
@@ -209,25 +245,22 @@ impl FileManager {
                 d.children(self.tour.mark(tour::Step::Storage, cx))
             })
             .child(div().min_w_0().truncate().child(label.clone()))
-            .children(activity.map(|activity| activity.dot(id)));
+            .children(activity.map(|activity| activity.dot(id, self.sidebar_activity.opacity())));
         let parent = connected
             .filter(|(item, _)| item.parent)
             .map(|(item, _)| (item.folder.id.clone(), item.open));
         let place = place.when_some(parent.clone(), |place, (id, open)| {
             place.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
-                if event.keystroke.modifiers.modified() {
-                    return;
+                if let Some(next) = disclosure_key(
+                    &event.keystroke.key,
+                    event.keystroke.modifiers.modified(),
+                    open,
+                    false,
+                ) && this.expand_sidebar_folder(&id, next, cx)
+                {
+                    w.prevent_default();
+                    cx.stop_propagation();
                 }
-                let next = match event.keystroke.key.as_str() {
-                    "left" => false,
-                    "right" => true,
-                    _ => return,
-                };
-                if next != open {
-                    this.expand_sidebar_folder(&id, next, cx);
-                }
-                w.prevent_default();
-                cx.stop_propagation();
             }))
         });
         let place = sidebar_navigation(
@@ -267,7 +300,8 @@ impl FileManager {
             crate::folder_actions::sidebar_menu(menu, view.clone(), folder.clone())
         })
     }
-    pub(super) fn sidebar(&mut self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn sidebar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.update_folder_activity_pulse(cx);
         let frame_time = self.extras.branches.motion.update(window);
         let mut body = column()
             .id("sidebar-places")
@@ -405,7 +439,14 @@ impl FileManager {
                     },
                 )),
         );
-        let activity = activity::folders(self);
+        let running = self.running_folder_for_dot();
+        let activity = |folder: &str| {
+            if running == Some(folder) {
+                Some(Activity::Working)
+            } else {
+                self.sidebar_activity.get(folder)
+            }
+        };
         for item in self.sidebar_folders(cx) {
             let f = item.folder;
             let mut row = row().pl(px(3. + 12. * item.row.depth as f32));
@@ -425,7 +466,7 @@ impl FileManager {
                     let focus = focus.clone();
                     move |this, _, w, cx| {
                         focus.focus(w);
-                        this.expand_sidebar_folder(&id, !open, cx)
+                        this.expand_sidebar_folder(&id, !open, cx);
                     }
                 }));
                 let caret = div()
@@ -442,15 +483,17 @@ impl FileManager {
                     .focus(|s| s.border_1().border_color(rgb(BLUE)))
                     .child(if open { "▾" } else { "▸" })
                     .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
-                    .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
-                        let next = match event.keystroke.key.as_str() {
-                            "left" => false,
-                            "right" => true,
-                            "enter" | "space" => !open,
-                            _ => return,
-                        };
-                        this.expand_sidebar_folder(&key_id, next, cx);
-                        cx.stop_propagation();
+                    .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
+                        if let Some(next) = disclosure_key(
+                            &event.keystroke.key,
+                            event.keystroke.modifiers.modified(),
+                            open,
+                            true,
+                        ) && this.expand_sidebar_folder(&key_id, next, cx)
+                        {
+                            w.prevent_default();
+                            cx.stop_propagation();
+                        }
                     }))
                     .on_click({
                         let click = click.clone();
