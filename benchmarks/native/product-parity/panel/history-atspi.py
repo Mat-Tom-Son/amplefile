@@ -54,10 +54,10 @@ def scroll_saved_text(dialog):
         row = initial.queryComponent().getExtents(at.DESKTOP_COORDS)
         if panel.y + 48 < row.y < panel.y + panel.height - 100:
             break
-        # Scroll the dialog's margin to bring the nested Saved Text list into view.
-        scroll_at(panel.x + panel.width - 14, panel.y + panel.height // 2)
+        # Scroll above the nested lists, inside the dialog's scrollable body.
+        scroll_at(panel.x + panel.width - 33, panel.y + panel.height // 4)
     else:
-        raise AssertionError("The first saved-text row did not scroll into the dialog")
+        raise AssertionError(f"Saved Text stayed outside the dialog viewport: row {row}, dialog {panel}")
 
     for expected in ("Keep line 16", "Keep line 31", "Second revision"):
         for _ in range(20):
