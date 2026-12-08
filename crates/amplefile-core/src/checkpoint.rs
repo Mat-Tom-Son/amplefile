@@ -467,8 +467,19 @@ fn capture_file(
     name: &str,
     path: &str,
 ) -> io::Result<(RecordedFile, Metadata)> {
-    let mut source = file_at(parent, name)?;
+    let source = file_at(parent, name)?;
     let before = source.metadata()?;
+    capture_open_file(history, parent, name, path, source, before)
+}
+
+fn capture_open_file(
+    history: &OwnedFd,
+    parent: &OwnedFd,
+    name: &str,
+    path: &str,
+    mut source: File,
+    before: Metadata,
+) -> io::Result<(RecordedFile, Metadata)> {
     if before.len() > limit() {
         return Err(invalid("The file exceeds the History size limit."));
     }
@@ -715,6 +726,7 @@ struct Walker<'a> {
     configured: Gitignore,
     git: Vec<Gitignore>,
     capture: Capture,
+    cache: Option<capture_cache::Cache>,
 }
 impl Walker<'_> {
     fn visit(&mut self, dir: &OwnedFd, path: &Path) -> io::Result<()> {
@@ -810,8 +822,12 @@ impl Walker<'_> {
                         self.capture.skip(text, size, "not_downloaded");
                         continue;
                     }
-                    match capture_file(self.history, dir, name, text) {
-                        Ok((record, _)) => self.capture.files.push(record),
+                    let captured = match &mut self.cache {
+                        Some(cache) => cache.capture(self.scope, self.history, dir, name, text),
+                        None => capture_file(self.history, dir, name, text).map(|(record, _)| record),
+                    };
+                    match captured {
+                        Ok(record) => self.capture.files.push(record),
                         Err(_) => self.capture.skip(text, size, "unreadable"),
                     }
                 }
@@ -1061,6 +1077,7 @@ fn full_checkpoint(
     reason: &'static str,
     label: Option<&str>,
 ) -> io::Result<SavedCheckpoint> {
+    let started = SystemTime::now();
     let scope = Scope::new(state, folder, true)?;
     let history = scope.history(true)?.unwrap();
     fs::flock(&history, FlockOperation::LockExclusive)?;
@@ -1070,9 +1087,10 @@ fn full_checkpoint(
         configured: configured_rules(scope.folder_state.as_ref().unwrap(), &scope.path)?,
         git: Vec::new(),
         capture: Capture::default(),
+        cache: capture_cache::Cache::open(&scope, &history, started),
     };
     walker.visit(&scope.root, Path::new(""))?;
-    persist(
+    let result = persist(
         &scope,
         &history,
         walker.capture,
@@ -1084,8 +1102,15 @@ fn full_checkpoint(
             roots: vec![],
             delete: vec![],
         },
-    )
+    )?;
+    if let Some(cache) = walker.cache {
+        cache.save(&history);
+    }
+    Ok(result)
 }
+
+#[path = "history_capture_cache.rs"]
+mod capture_cache;
 
 /// Callers hold the application's active-work reservation until this returns.
 /// The registry read lease also prevents a nested registration from appearing
