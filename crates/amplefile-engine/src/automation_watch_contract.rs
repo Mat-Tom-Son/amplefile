@@ -162,6 +162,12 @@ fn interval_run_takes_an_owed_folder_baseline_before_copying() -> io::Result<()>
     let watch = enable(watch)?;
     service.shutdown();
     drop(service);
+    let store = profile.join("automations/automations.json");
+    let mut saved: Value = serde_json::from_slice(&fs::read(&store)?)?;
+    let missed_slot = now() - 30_000;
+    record_mut(&mut saved, "automation-firstslot")?["lastScheduledAt"] =
+        stamp(missed_slot - 60_000).into();
+    fs::write(&store, serde_json::to_vec(&saved)?)?;
     fs::write(
         destination.join("Inbox/while-closed.md"),
         b"arrived while closed",
@@ -169,11 +175,15 @@ fn interval_run_takes_an_owed_folder_baseline_before_copying() -> io::Result<()>
 
     let service = Automations::open(&profile, engine.clone())?;
     let ms = now();
-    service.tick_one(&interval, ms + 61000)?;
+    service.tick_one(&interval, ms)?;
     let runs = service.receipts(Some("automation-firstslot"))?;
     let run = runs.iter().find(|r| r["outcome"] == "accepted").unwrap();
+    assert_eq!(
+        run["cause"],
+        json!({"kind":"resume","slotAt":stamp(missed_slot)})
+    );
     wait_for_run(&service, field(run, "runId")?)?;
-    service.tick_one(&watch, ms + 62000)?;
+    service.tick_one(&watch, ms + 1000)?;
     let runs = service.receipts(Some("automation-owedwatch"))?;
     let run = runs.iter().find(|r| r["outcome"] == "accepted").unwrap();
     assert_eq!(
