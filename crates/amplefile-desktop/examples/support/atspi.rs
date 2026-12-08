@@ -16,6 +16,7 @@ pub(crate) enum Role {
     CheckBox = 7,
     ComboBox = 11,
     Dialog = 16,
+    Label = 29,
     ListItem = 32,
     MenuItem = 35,
     PageTab = 37,

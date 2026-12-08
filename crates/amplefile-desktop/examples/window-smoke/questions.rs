@@ -1,5 +1,5 @@
 use super::*;
-use amplefile_engine::{Harness, TurnRequest};
+use amplefile_engine::{Harness, TurnRequest, TurnStatus};
 use amplefile_host::{ConversationAct, HostClient, Surface};
 use std::os::unix::ffi::OsStrExt;
 
@@ -245,9 +245,13 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     wait_until(
         || {
             host.person_questions(Some(&folder.id), chat)
-                .is_ok_and(|q| q.is_empty())
+                .is_ok_and(|rows| {
+                    rows.iter().any(|row| {
+                        row.question_id == qid && row.saved_answer.as_deref() == Some(answer)
+                    })
+                })
         },
-        "the option clicked in the second Chat",
+        "the exact saved answer while its turn remains active",
     )?;
     let history = || -> Result<Vec<Value>> {
         let raw = fs::read_to_string(profile.join("requests/questions.jsonl"))?;
@@ -263,22 +267,39 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         .ok_or("Missing answer")?;
     assert_eq!(answered["answer"], answer);
     assert!(answered["continuationTaskId"].is_null());
+    assert_eq!(host.get(fresh)?.status, TurnStatus::Running);
+    assert_eq!(host.list(Some(chat))?.len(), 1);
     xd(&["windowactivate", "--sync", &wins[0]])?;
+    accessibility.find_when(
+        atspi::Role::Label,
+        &format!("Your saved answer, {answer}"),
+        atspi::in_active_window,
+    )?;
     wait_until(
         || {
-            accessibility
-                .visible(atspi::Role::Button, "Choose Amber")
-                .is_ok_and(|visible| !visible)
-                && option_ink(amber) < 60
+            ["Choose Amber", "Choose Indigo"].iter().all(|option| {
+                matches!(
+                    accessibility.visible(atspi::Role::Button, option),
+                    Ok(false)
+                )
+            })
         },
-        "the answered question removed from the other window",
+        "the answer options removed from both windows",
     )?;
+    accessibility.find_when(atspi::Role::Button, "Continue with Saved Answer", |proxy| {
+        const ENABLED: u32 = 1 << 8;
+        let state: Vec<u32> = proxy.call("GetState", &())?;
+        Ok(
+            atspi::in_active_window(proxy)?
+                && state.first().is_some_and(|part| part & ENABLED == 0),
+        )
+    })?;
     capture(&wins[0], evidence, "after-answer-other-window.png")?;
     fs::write(home.join("release-turn"), "Continue")?;
     wait_until(
         || {
             host.list(Some(chat))
-                .is_ok_and(|r| r.len() == 2 && r.iter().all(|t| t.status.is_terminal()))
+                .is_ok_and(|r| r.len() == 2 && r.iter().all(|t| t.status == TurnStatus::Succeeded))
         },
         "exactly one continuation after releasing the active turn",
     )?;
@@ -287,10 +308,13 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         .filter(|q| q["questionId"] == qid)
         .last()
         .ok_or("Missing continuation")?;
-    assert!(answered["continuationTaskId"].as_str().is_some());
+    let continuation: Uuid = serde_json::from_value(answered["continuationTaskId"].clone())?;
+    assert_ne!(continuation, fresh);
+    assert_eq!(host.get(continuation)?.request.prompt, answer);
+    assert!(host.person_questions(Some(&folder.id), chat)?.is_empty());
     println!(
         "{}",
-        json!({"evidence":evidence,"twoWindows":true,"otherScopesEmpty":true,"removedFromBothWindows":true,"queuedDuringActiveTurn":true,"userAnswer":answer,"atspiFocusedTextInput":accessible,"exactlyOneContinuation":true})
+        json!({"evidence":evidence,"twoWindows":true,"otherScopesEmpty":true,"optionsRemovedFromBothWindows":true,"savedAnswerVisibleWhileQueued":true,"queuedDuringActiveTurn":true,"userAnswer":answer,"atspiFocusedTextInput":accessible,"exactlyOneContinuation":true})
     );
     Ok(())
 }
