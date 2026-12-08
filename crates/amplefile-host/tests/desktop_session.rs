@@ -2780,3 +2780,39 @@ fn a_cut_out_of_a_connected_folder_receipts_each_departure_and_refusal() -> io::
     }
     Ok(())
 }
+
+#[test]
+fn nested_connect_refuses_hidden_and_owned_locations_in_the_parent_window() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let parent = home.join("Parent");
+    let child = parent.join("Nested");
+    fs::create_dir_all(child.join("Inside"))?;
+    fs::create_dir(parent.join(".pi"))?;
+    fs::create_dir(parent.join("New"))?;
+    let folder = amplefile_core::Registry::connect(&state, &parent)?;
+    amplefile_core::Registry::connect(&state, &child)?;
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+    for (relative, message) in [
+        (".pi", "That folder is hidden AmpleFile or Pi data."),
+        ("Nested", "Nested already has its own Worker."),
+        (
+            "Nested/Inside",
+            "Nested/Inside belongs to the Nested Connected Folder. Open that Connected Folder to do this.",
+        ),
+    ] {
+        let path = parent.join(relative);
+        assert_eq!(
+            window
+                .register_nested(Uuid::new_v4(), folder.id.clone(), &path)
+                .unwrap_err()
+                .to_string(),
+            message
+        );
+    }
+    let registered = window.register_nested(Uuid::new_v4(), folder.id, &parent.join("New"))?;
+    assert_eq!(registered["name"], "New");
+    assert!(!child.join("Inside/.amplefile").exists());
+    Ok(())
+}

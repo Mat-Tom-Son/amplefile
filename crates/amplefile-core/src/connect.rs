@@ -136,6 +136,70 @@ impl Registry {
     pub fn connect(state: &Path, folder: &Path) -> io::Result<ConnectedFolder> {
         Self::connect_with_identity(state, folder).map(|(folder, _)| folder)
     }
+    /// The file window can connect a child using its open registration as
+    /// the trust root. It may not connect through another Worker's boundary.
+    pub fn connect_nested_with_identity(
+        state: &Path,
+        container: &str,
+        target: &Path,
+    ) -> io::Result<(ConnectedFolder, bool)> {
+        let registry = Self::load(state)?;
+        let parent = registry.select(container)?;
+        Self::repair_identity(state, parent)?;
+        let target = crate::registry::lexical(target)?;
+        let relative = parent
+            .relative_path(&target)
+            .ok()
+            .filter(|path| !path.as_os_str().is_empty())
+            .ok_or_else(|| invalid("Choose a folder inside this Connected Folder."))?;
+        if relative.components().any(|part| {
+            part.as_os_str()
+                .to_str()
+                .is_some_and(crate::folder::always_hidden)
+        }) {
+            return Err(invalid("That folder is hidden AmpleFile or Pi data."));
+        }
+
+        let missing = || {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "That folder no longer exists here.",
+            )
+        };
+        let mut directory = root_dir_no_link(&parent.root)?;
+        for part in relative.components() {
+            directory = child_dir(&directory, part.as_os_str().to_str().ok_or_else(missing)?)
+                .map_err(|_| missing())?;
+        }
+        let written = parent.root.join(relative);
+        let physical = fs::canonicalize(&written)?;
+        let (_, data) = registry_data(state)?;
+        let nested = data
+            .connected_folders
+            .iter()
+            .filter(|folder| folder.id != parent.id)
+            .filter_map(|folder| {
+                let root = fs::canonicalize(&folder.root).ok()?;
+                let within = parent.relative_path(&root).ok()?;
+                (!within.as_os_str().is_empty() && physical.starts_with(&root))
+                    .then(|| (within.to_owned(), root == physical))
+            })
+            .min_by_key(|(path, exact)| (!exact, path.components().count()));
+        if let Some((nested, exact)) = nested {
+            let path = relative.display();
+            let message = if exact {
+                format!("{path} already has its own Worker.")
+            } else {
+                format!(
+                    "{path} belongs to the {} Connected Folder. Open that Connected Folder to do this.",
+                    nested.display()
+                )
+            };
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, message));
+        }
+        Self::connect_with_identity(state, &written)
+    }
+
     /// Reports whether this registration minted the portable identity while
     /// holding the registry lease. Restoring or moving an identity returns false.
     pub fn connect_with_identity(
