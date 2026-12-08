@@ -14,8 +14,6 @@ access versions
 access compare
 capture history-current-again
 access technical
-input click 963 740 5
-input click 963 740 5
 capture history-saved-text
 input key Alt_L+Left
 access versions
