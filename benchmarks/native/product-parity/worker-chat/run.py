@@ -501,9 +501,13 @@ def main():
             display.key("Control_L+Return")
             until(lambda: (draft := queue()["draft"]) and draft["content"] == "return to composer",
                   "the follow-up queued before Stop")
+            native_button("Return to Message Box")
             display.key("Control_L+period")
-            until(lambda: queue()["draft"] is None and saved_draft() == "return to composer",
-                  "Stop restored the follow-up to the Message Box")
+            try:
+                until(lambda: queue()["draft"] is None and saved_draft() == "return to composer",
+                      "Stop restored the follow-up to the Message Box")
+            except AssertionError as error:
+                raise AssertionError(f"{error}. Queue: {queue()!r}. Message Box draft: {saved_draft()!r}") from error
             assert not stored("return to composer")
             send_draft()
             until(lambda: stored("return to composer"), "queued draft restored by Stop")
