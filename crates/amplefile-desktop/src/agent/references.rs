@@ -1,0 +1,129 @@
+use super::*;
+use gpui_component::input::Paste;
+
+impl FileManager {
+    pub(super) fn capture_agent_paste(
+        &mut self,
+        _: &Paste,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.chat.input.read(cx).focus_handle(cx).is_focused(w)
+            || !self.chat.input.read(cx).value().trim().is_empty()
+        {
+            return;
+        }
+        if let Some(link) = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .and_then(|text| lone_link(&text))
+        {
+            cx.stop_propagation();
+            self.stage_agent_references(vec![link], cx);
+        }
+    }
+
+    pub(super) fn drop_agent_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let references = paths
+            .iter()
+            .map(|path| {
+                path.to_str().map(str::to_owned).ok_or_else(|| {
+                    std::io::Error::other("This filename cannot be sent to the harness.")
+                })
+            })
+            .collect::<std::io::Result<Vec<_>>>();
+        match references {
+            Ok(paths) => self.stage_agent_references(paths, cx),
+            Err(error) => {
+                self.chat.error = Some(error.to_string());
+                cx.notify();
+            }
+        }
+    }
+
+    fn stage_agent_references(&mut self, references: Vec<String>, cx: &mut Context<Self>) {
+        if self.chat.id.is_empty() || self.chat.child.is_some() || references.is_empty() {
+            return;
+        }
+        let state = self.state.clone();
+        let generation = self.chat.generation;
+        let key = (SCOPE.to_owned(), self.chat.id.clone());
+        self.chat.refs.checking += 1;
+        let read = cx
+            .background_executor()
+            .spawn(async move { amplefile_engine::agent_references(&state, &references) });
+        cx.spawn(async move |view, cx| {
+            let result = read.await;
+            let _ = view.update(cx, |view, cx| {
+                if view.chat.generation == generation {
+                    view.chat.refs.checking = view.chat.refs.checking.saturating_sub(1);
+                    match result {
+                        Ok(references) => merge(&mut view.chat.refs.items, references),
+                        Err(error) => view.chat.error = Some(error.to_string()),
+                    }
+                    view.schedule_draft_write(cx);
+                    cx.notify();
+                } else if let Ok(references) = result
+                    && (view.chat.chats.iter().any(|chat| chat.id == key.1)
+                        || view.agent_state.new_chat.as_ref() == Some(&key.1))
+                {
+                    let draft = view.drafts.entry(key.clone()).or_insert_with(|| {
+                        crate::chat_drafts::read(&view.state, &key).unwrap_or_default()
+                    });
+                    merge(&mut draft.items, references);
+                    if let Err(error) = crate::chat_drafts::write(&view.state, &key, Some(draft)) {
+                        eprintln!("Could not save the AmpleFile Agent draft: {error}");
+                    }
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
+fn merge(items: &mut Vec<String>, references: Vec<amplefile_engine::Attachment>) {
+    for reference in references {
+        if items.len() == 1000 {
+            break;
+        }
+        if !items.contains(&reference.target) {
+            items.push(reference.target);
+        }
+    }
+}
+
+fn lone_link(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.chars().any(char::is_whitespace) || text.len() > 4096 {
+        return None;
+    }
+    let url = url::Url::parse(text).ok()?;
+    (matches!(url.scheme(), "http" | "https")
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then(|| text.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lone_link;
+
+    #[test]
+    fn lone_links_stage_without_capturing_pasted_instructions() {
+        for (text, expected) in [
+            (
+                " https://example.com/a?x=1#h\n",
+                Some("https://example.com/a?x=1#h"),
+            ),
+            ("http://localhost:3100", Some("http://localhost:3100")),
+            ("Read https://example.com", None),
+            ("https://example.com\nhttps://example.org", None),
+            ("file:///home/mat/example.txt", None),
+            ("www.example.com", None),
+        ] {
+            assert_eq!(lone_link(text).as_deref(), expected);
+        }
+    }
+}

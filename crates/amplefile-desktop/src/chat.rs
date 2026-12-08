@@ -207,7 +207,11 @@ impl ChatPanel {
         self.receipt_ticket += 1;
     }
 
-    fn clear_conversation(&mut self, window: &mut Window, cx: &mut Context<FileManager>) {
+    pub(super) fn clear_conversation(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<FileManager>,
+    ) {
         self.events = None;
         self.draft_write = None;
         self.pictures = Default::default();
@@ -426,7 +430,6 @@ impl FileManager {
             root_chat = c.parent.clone();
         }
         self.chat_for_folder.insert(folder_id.clone(), root_chat);
-        self.overview.open = false;
         self.chat.id = id.clone();
         self.panel = true;
         self.chat.busy = true;
@@ -568,7 +571,7 @@ impl FileManager {
             };
             Ok::<_, SendError>((
                 if agent {
-                    client.start_agent_attached(request, send_refs)?
+                    client.start_agent_message(request, send_refs, addressed)?
                 } else {
                     client.start_worker_message(request, &scope, send_refs, addressed)?
                 },
@@ -578,8 +581,12 @@ impl FileManager {
         cx.spawn_in(window, async move |this, window| {
             let result = work.await;
             let _ = this.update_in(window, |this, window, cx| {
-                if result.is_ok() && !this.agent {
-                    this.read_sidebar_chats(true, cx);
+                if result.is_ok() {
+                    if this.agent {
+                        this.refresh_chat_list(cx);
+                    } else {
+                        this.read_sidebar_chats(true, cx);
+                    }
                 }
                 if consume_draft
                     && result.is_ok()
@@ -632,7 +639,11 @@ impl FileManager {
         .detach();
         cx.notify()
     }
-    pub(super) fn refresh_chat_list(&self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_chat_list(&mut self, cx: &mut Context<Self>) {
+        if self.agent {
+            self.read_agent_chat_list(cx);
+            return;
+        }
         let Some((root, id)) = self.chat_context() else {
             return;
         };
@@ -756,11 +767,28 @@ impl FileManager {
                     amplefile_host::ManagementAct::StopAgent {
                         task: id.to_string(),
                     },
-                    amplefile_host::Surface::MainWindow,
+                    amplefile_host::Surface::Popover,
                 )
-                .map(|_| ())
+                .map(|receipt| {
+                    if receipt["stopped"] == false {
+                        return Some("The work had already ended.".to_owned());
+                    }
+                    let mut names = Vec::new();
+                    if receipt["ampleFileAgentAborted"] == true {
+                        names.push("AmpleFile Agent".to_owned());
+                    }
+                    names.extend(receipt["children"].as_array().into_iter().flatten().map(
+                        |child| {
+                            child["connectedFolderName"]
+                                .as_str()
+                                .unwrap_or("Worker")
+                                .to_owned()
+                        },
+                    ));
+                    (!names.is_empty()).then(|| format!("Stopped {}", names.join(", ")))
+                })
             } else {
-                host.stop(id).map(|_| ())
+                host.stop(id).map(|_| None)
             };
             Ok::<_, io::Error>((taken, stopped))
         });
@@ -778,9 +806,16 @@ impl FileManager {
                     Err(error) => Err(error),
                 };
                 if current {
-                    if let Err(error) = stopped {
-                        v.chat.stopping = false;
-                        v.chat.error = Some(error.to_string());
+                    match stopped {
+                        Ok(Some(notice)) => {
+                            v.chat.stopping = false;
+                            v.chat.error = Some(notice);
+                        }
+                        Ok(None) => {}
+                        Err(error) => {
+                            v.chat.stopping = false;
+                            v.chat.error = Some(error.to_string());
+                        }
                     }
                     cx.notify();
                 }

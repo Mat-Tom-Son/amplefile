@@ -85,7 +85,35 @@ The [Linux file window and Chat parity inventory](../benchmarks/native/product-p
 window's top-right corner or the tray-supplied point, and requests
 exclusion from the taskbar and pager. Wayland gives GPUI a floating
 toplevel whose position and taskbar treatment are controlled by the
-compositor. StatusNotifier does not expose the tray icon rectangle.
+compositor. StatusNotifier does not expose the tray icon rectangle. The Agent menu
+entry uses the current pointer on X11. Clicking the tray item itself
+brings the file manager forward. **Open AmpleFile** and **Quit AmpleFile**
+are in the same menu. The system package manager supplies RPM updates.
+
+The popover closes on focus loss or Escape. Escape first closes any open
+Chat actions or clears the **Search Chats** field, then returns from **Chats**
+to the current Chat. Ctrl+N starts a new Agent Chat. In **Chats**, search
+saved titles, browse date groups, and open a Chat or its recorded children.
+The row action renames an idle Chat or moves it into Recently Deleted.
+**Restore** there puts the Chat back under its original id. A Chat with
+unfinished work cannot be deleted.
+
+The Agent composer saves each Chat's draft and supports `@` Worker
+mentions with Role purposes. Drop files or folders on the popover, or
+paste a single HTTP or HTTPS link into its empty message box, to stage a
+reference. GPUI's Linux drop event provides local file paths. Browser
+link drags need a GPUI text or URI drop event. During a supported running
+turn, Return steers with plain text. The request view shows **Delegated
+Work** and **Files and Connected Folders** when the request records them.
+
+The overview is available through `amplefile-native agent overview --json`
+and on-demand narration inside an Agent Chat. The popover renders the
+conversation. Its window actions leave the overview seen markers as they were.
+
+The native desktop executable takes a folder argument or `--new-window`
+to open a file window. `--agent` toggles the popover for the active
+preview profile and opens it if the preview has no window. `--quit`
+ends that preview session.
 
 ### Tour and folder settings
 

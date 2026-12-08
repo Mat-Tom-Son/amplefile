@@ -169,7 +169,8 @@ struct FileManager {
     panel: bool,
     panel_motion: motion::PanelMotion,
     chat: ChatPanel,
-    overview: agent::Overview,
+    agent_state: agent::State,
+    agent_history: Option<agent::History>,
     search: search::FileSearch,
     smart: smart_search::SmartSearch,
     edits: file_actions::NameEditor,
@@ -197,6 +198,7 @@ impl FileManager {
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window);
+        let agent_history = agent.then(|| agent::History::new(&state, window, cx));
         let mut view = Self {
             tour: tour::Guide::new(cx),
             accessibility: accessibility::Accessibility::new(window, cx),
@@ -246,7 +248,8 @@ impl FileManager {
             panel: true,
             panel_motion: Default::default(),
             chat: ChatPanel::new(window, cx),
-            overview: Default::default(),
+            agent_state: Default::default(),
+            agent_history,
             search: search::FileSearch::new(window, cx),
             smart: Default::default(),
             edits: file_actions::NameEditor::new(window, cx),
@@ -257,15 +260,15 @@ impl FileManager {
         folder_setup::observe(cx);
         trash::observe(window, cx);
         smart_search::observe(cx);
-        let host_state = view.state.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Err(e) = amplefile_host::HostClient::launch(&host_state) {
-                    eprintln!("Could not start the AmpleFile Engine: {e}");
-                }
-            })
-            .detach();
         if !agent {
+            let host_state = view.state.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    if let Err(e) = amplefile_host::HostClient::launch(&host_state) {
+                        eprintln!("Could not start the AmpleFile Engine: {e}");
+                    }
+                })
+                .detach();
             view.observe_chat_sidebar(window, cx);
             cx.observe_window_activation(window, |view, w, cx|{
                 view.chat_window_activation(w);
@@ -759,6 +762,7 @@ fn main() {
         chat_delivery::bind(cx);
         preview::bind(cx);
         file_actions::bind(cx);
+        agent::bind(cx);
         appearance::load(&state, cx);
         let cmd = if cfg!(target_os = "macos") {
             "cmd"

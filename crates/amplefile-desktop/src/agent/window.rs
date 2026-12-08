@@ -1,36 +1,61 @@
 use super::*;
 use gpui::{Pixels, Point, WindowKind, point};
 
-pub(super) fn options(anchor: Option<(i32, i32)>, cx: &mut App) -> WindowOptions {
-    let cursor = anchor
-        .filter(|&(x, y)| x != 0 || y != 0)
-        .map(|(x, y)| point(px(x as f32), px(y as f32)));
-    let invoking = if cursor.is_none() {
+pub(super) fn options(
+    anchor: Option<(i32, i32)>,
+    source: Option<Bounds<Pixels>>,
+    cx: &mut App,
+) -> WindowOptions {
+    #[cfg(target_os = "linux")]
+    let x11 = x11_desktop(anchor == Some((0, 0)));
+    let cursor = anchor.and_then(|(x, y)| {
+        if (x, y) != (0, 0) {
+            return Some(point(px(x as f32), px(y as f32)));
+        }
+        #[cfg(target_os = "linux")]
+        return x11.and_then(|(cursor, _)| cursor);
+        #[cfg(not(target_os = "linux"))]
+        None
+    });
+    let invoking = source.or_else(|| {
+        if anchor.is_some() {
+            return None;
+        }
         cx.active_window().and_then(|handle| {
             handle
-                .update(cx, |_, window, cx| {
-                    Some((window.window_bounds().get_bounds(), window.display(cx)?))
-                })
+                .update(cx, |_, window, _| window.window_bounds().get_bounds())
                 .ok()
-                .flatten()
         })
-    } else {
-        None
-    };
-    let display = invoking
-        .as_ref()
-        .map(|(_, display)| display.clone())
-        .or_else(|| {
-            let cursor = cursor?;
+    });
+    let nearest = cursor.or_else(|| invoking.map(|bounds| bounds.center()));
+    let display = nearest
+        .and_then(|near| {
             cx.displays()
                 .into_iter()
-                .find(|display| display.bounds().contains(&cursor))
+                .find(|display| display.bounds().contains(&near))
         })
         .or_else(|| cx.primary_display());
     let desired = size(px(400.), px(560.));
     let mut bounds = Bounds::centered(None, desired, cx);
     if let Some(display) = &display {
-        bounds = place(display.bounds(), invoking.map(|(b, _)| b), cursor);
+        let screen = display.bounds();
+        #[cfg(target_os = "linux")]
+        let area = x11
+            .and_then(|(_, work)| work)
+            .and_then(|work| {
+                let x = screen.origin.x.max(work.origin.x);
+                let y = screen.origin.y.max(work.origin.y);
+                let right = screen.right().min(work.right());
+                let bottom = screen.bottom().min(work.bottom());
+                (right > x && bottom > y).then(|| Bounds {
+                    origin: point(x, y),
+                    size: size(right - x, bottom - y),
+                })
+            })
+            .unwrap_or(screen);
+        #[cfg(not(target_os = "linux"))]
+        let area = screen;
+        bounds = place(area, invoking, cursor);
     }
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -90,20 +115,136 @@ fn place(
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn skip_taskbar(window: &Window) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+fn x11_desktop(read_pointer: bool) -> Option<(Option<Point<Pixels>>, Option<Bounds<Pixels>>)> {
+    use x11rb::{
+        connection::Connection,
+        protocol::xproto::{AtomEnum, ConnectionExt},
+    };
+    if std::env::var_os("WAYLAND_DISPLAY").is_some()
+        || std::env::var_os("WAYLAND_SOCKET").is_some()
+        || std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland")
+    {
+        return None;
+    }
+    let (connection, screen) = x11rb::connect(None).ok()?;
+    let root = connection.setup().roots.get(screen)?.root;
+    let scale: f32 = std::env::var("GPUI_X11_SCALE_FACTOR")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|scale: &f32| scale.is_finite() && *scale > 0.)
+        .unwrap_or(1.);
+    let pointer = read_pointer
+        .then(|| {
+            let position = connection.query_pointer(root).ok()?.reply().ok()?;
+            Some(point(
+                px(f32::from(position.root_x) / scale),
+                px(f32::from(position.root_y) / scale),
+            ))
+        })
+        .flatten();
+    let work_area = (|| {
+        let atom = |name: &[u8]| {
+            connection
+                .intern_atom(true, name)
+                .ok()?
+                .reply()
+                .ok()
+                .map(|reply| reply.atom)
+        };
+        let current = connection
+            .get_property(
+                false,
+                root,
+                atom(b"_NET_CURRENT_DESKTOP")?,
+                AtomEnum::CARDINAL,
+                0,
+                1,
+            )
+            .ok()?
+            .reply()
+            .ok()?
+            .value32()?
+            .next()?;
+        let area = connection
+            .get_property(
+                false,
+                root,
+                atom(b"_NET_WORKAREA")?,
+                AtomEnum::CARDINAL,
+                current.checked_mul(4)?,
+                4,
+            )
+            .ok()?
+            .reply()
+            .ok()?;
+        let mut area = area.value32()?;
+        let origin = point(
+            px(area.next()? as i32 as f32 / scale),
+            px(area.next()? as i32 as f32 / scale),
+        );
+        let size = size(
+            px(area.next()? as f32 / scale),
+            px(area.next()? as f32 / scale),
+        );
+        Some(Bounds { origin, size })
+    })();
+    Some((pointer, work_area))
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn set_x11_hints() {
     use x11rb::{connection::Connection, protocol::xproto::*, wrapper::ConnectionExt as _};
 
-    fn apply(window: u32) -> Result<(), Box<dyn std::error::Error>> {
+    fn find(
+        connection: &impl Connection,
+        parent: u32,
+        pid: Atom,
+    ) -> Result<Option<u32>, Box<dyn std::error::Error>> {
+        for window in connection
+            .query_tree(parent)?
+            .reply()?
+            .children
+            .into_iter()
+            .rev()
+        {
+            let name = connection
+                .get_property(false, window, AtomEnum::WM_NAME, AtomEnum::ANY, 0, 12)?
+                .reply()?;
+            if name.value == b"AmpleFile Agent" {
+                let owner = connection
+                    .get_property(false, window, pid, AtomEnum::CARDINAL, 0, 1)?
+                    .reply()?;
+                if owner.value32().and_then(|mut words| words.next()) == Some(std::process::id()) {
+                    return Ok(Some(window));
+                }
+            }
+            if let Some(window) = find(connection, window, pid)? {
+                return Ok(Some(window));
+            }
+        }
+        Ok(None)
+    }
+
+    fn apply() -> Result<(), Box<dyn std::error::Error>> {
         let (connection, screen) = x11rb::connect(None)?;
         let atom = |name: &[u8]| -> Result<Atom, Box<dyn std::error::Error>> {
             Ok(connection.intern_atom(false, name)?.reply()?.atom)
         };
+        let root = connection.setup().roots[screen].root;
+        let Some(window) = find(&connection, root, atom(b"_NET_WM_PID")?)? else {
+            return Ok(());
+        };
+        let geometry = connection.get_geometry(window)?.reply()?;
+        let fixed = (i32::from(geometry.width), i32::from(geometry.height));
+        let mut size_hints = x11rb::properties::WmSizeHints::new();
+        size_hints.min_size = Some(fixed);
+        size_hints.max_size = Some(fixed);
+        size_hints.set_normal_hints(&connection, window)?;
         let state = atom(b"_NET_WM_STATE")?;
         let skip_taskbar = atom(b"_NET_WM_STATE_SKIP_TASKBAR")?;
         let skip_pager = atom(b"_NET_WM_STATE_SKIP_PAGER")?;
-        // Seed the state for a window being managed and send the EWMH request
-        // for window managers that have already mapped it.
+        // GPUI 0.2.2's X11 HasWindowHandle panics. GPUI publishes the title
+        // and PID before invoking the root view builder.
         connection.change_property32(
             PropMode::APPEND,
             window,
@@ -114,7 +255,7 @@ pub(super) fn skip_taskbar(window: &Window) {
         let event = ClientMessageEvent::new(32, window, state, [1, skip_taskbar, skip_pager, 1, 0]);
         connection.send_event(
             false,
-            connection.setup().roots[screen].root,
+            root,
             EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
             event,
         )?;
@@ -122,15 +263,11 @@ pub(super) fn skip_taskbar(window: &Window) {
         Ok(())
     }
 
-    if let Ok(handle) = HasWindowHandle::window_handle(window) {
-        let id = match handle.as_raw() {
-            RawWindowHandle::Xcb(handle) => handle.window.get(),
-            RawWindowHandle::Xlib(handle) => handle.window as u32,
-            _ => return,
-        };
-        if let Err(error) = apply(id) {
-            eprintln!("Could not set AmpleFile Agent taskbar hints: {error}");
-        }
+    if std::env::var_os("DISPLAY").is_some()
+        && std::env::var_os("WAYLAND_DISPLAY").is_none()
+        && let Err(error) = apply()
+    {
+        eprintln!("Could not set AmpleFile Agent taskbar hints: {error}");
     }
 }
 

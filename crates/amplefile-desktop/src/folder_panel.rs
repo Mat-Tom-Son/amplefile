@@ -93,8 +93,12 @@ impl FileManager {
     }
 
     pub fn read_sidebar_chats(&mut self, force: bool, cx: &mut Context<Self>) {
-        let roots = self
-            .folders
+        let folders = if self.agent {
+            Vec::new()
+        } else {
+            self.folders.clone()
+        };
+        let roots = folders
             .iter()
             .map(|f| (f.id.clone(), f.root.clone()))
             .collect::<Vec<_>>();
@@ -113,8 +117,7 @@ impl FileManager {
         self.extras.last = Some(Instant::now());
         self.extras.scan += 1;
         let scan = self.extras.scan;
-        let folders = self.folders.clone();
-        let current_folder=self.folder.as_ref().map(|f|f.id.clone());
+        let current_folder = self.folder.as_ref().map(|f| f.id.clone());
         let state = self.state.clone();
         let agent=self.agent;
         let need_watch=self.extras.branches.watcher.is_none();

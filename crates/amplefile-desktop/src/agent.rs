@@ -1,36 +1,101 @@
 use super::*;
+mod history;
+mod history_view;
+mod references;
+mod view;
 mod window;
 use amplefile_host::HostClient;
 use gpui::Global;
+pub(super) use history::{Edit as HistoryEdit, History};
 pub const SCOPE: &str = "amplefile-agent";
 actions!(management, [OpenAgent]);
 struct AgentHandle(gpui::AnyWindowHandle, gpui::WeakEntity<FileManager>);
 impl Global for AgentHandle {}
+pub fn bind(cx: &mut App) {
+    // A popover-level New Chat shortcut also applies when a text input has focus.
+    cx.intercept_keystrokes(|event, w, cx| {
+        let modifiers = event.keystroke.modifiers;
+        let command = if cfg!(target_os = "macos") {
+            modifiers.platform
+        } else {
+            modifiers.control
+        };
+        if event.keystroke.key != "n" || !command || modifiers.number_of_modifiers() != 1 {
+            return;
+        }
+        if let Some(AgentHandle(_, view)) = cx
+            .try_global::<AgentHandle>()
+            .filter(|handle| handle.0 == w.window_handle())
+        {
+            let view = view.clone();
+            let _ = view.update(cx, |agent, cx| agent.new_agent_chat(w, cx));
+            cx.stop_propagation();
+        }
+    })
+    .detach();
+}
+
 pub fn toggle(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
+    toggle_at(state, anchor, None, cx);
+}
+
+pub fn toggle_from(state: PathBuf, w: &Window, cx: &mut App) {
+    toggle_at(state, None, Some(w.window_bounds().get_bounds()), cx);
+}
+
+fn toggle_at(
+    state: PathBuf,
+    anchor: Option<(i32, i32)>,
+    source: Option<Bounds<gpui::Pixels>>,
+    cx: &mut App,
+) {
     if let Some(handle) = cx.try_global::<AgentHandle>().map(|h| h.0)
-        && handle.update(cx, |_, w, cx| {
-            if let Some(AgentHandle(_, view)) = cx.try_global::<AgentHandle>() {
-                let view = view.clone();
-                let _ = view.update(cx, |this, cx| this.stash_draft(cx));
-            }
-            w.remove_window();
-        }).is_ok()
+        && handle
+            .update(cx, |_, w, cx| {
+                if let Some(AgentHandle(_, view)) = cx.try_global::<AgentHandle>() {
+                    let view = view.clone();
+                    let _ = view.update(cx, |this, cx| this.stash_draft(cx));
+                }
+                w.remove_window();
+            })
+            .is_ok()
     {
         return;
     }
-    open_at(state, anchor, cx);
+    show(state, anchor, source, cx);
 }
+
 pub fn open_at(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
+    show(state, anchor, None, cx);
+}
+
+fn show(
+    state: PathBuf,
+    anchor: Option<(i32, i32)>,
+    source: Option<Bounds<gpui::Pixels>>,
+    cx: &mut App,
+) {
     if let Some(handle) = cx.try_global::<AgentHandle>().map(|h| h.0)
         && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
     {
         return;
     }
-    let options = window::options(anchor, cx);
+    let options = window::options(anchor, source, cx);
     if let Err(e) = cx.open_window(options, move |w, cx| {
         #[cfg(target_os = "linux")]
-        window::skip_taskbar(w);
-        let view = cx.new(|cx| FileManager::surface(state.join("management"), state, true, w, cx));
+        window::set_x11_hints();
+        let view = cx.new(|cx| {
+            let view = FileManager::surface(state.join("management"), state, true, w, cx);
+            cx.observe_window_activation(w, |this, w, cx| {
+                if w.is_window_active() {
+                    this.agent_state.has_received_focus = true;
+                } else if this.agent_state.has_received_focus {
+                    this.dismiss_agent(w, cx);
+                }
+            })
+            .detach();
+            view
+        });
         cx.set_global(AgentHandle(w.window_handle(), view.downgrade()));
         cx.new(|cx| Root::new(view, w, cx))
     }) {
@@ -51,8 +116,8 @@ pub fn open_draft(state: PathBuf, text: String, cx: &mut App) -> std::io::Result
     window
         .update(cx, move |_, w, cx| {
             view.update(cx, |s, cx| {
-                s.overview.pending_drafts.push(text);
-                if !s.overview.loading_chat {
+                s.agent_state.pending_drafts.push(text);
+                if !s.agent_state.loading_chat {
                     s.stage_agent_drafts(w, cx);
                 }
             })
@@ -61,22 +126,23 @@ pub fn open_draft(state: PathBuf, text: String, cx: &mut App) -> std::io::Result
         .map_err(std::io::Error::other)
 }
 #[derive(Default)]
-pub struct Overview {
-    loading_chat: bool,
+pub struct State {
+    pub(super) loading_chat: bool,
     pending_drafts: Vec<String>,
-    pub open: bool,
-    pub data: Option<serde_json::Value>,
-    pub error: Option<String>,
-    pub busy: bool,
+    load_error: Option<String>,
+    has_received_focus: bool,
+    new_chat: Option<String>,
 }
 impl FileManager {
     fn stage_agent_drafts(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.overview.pending_drafts.is_empty() {
+        if self.agent_state.pending_drafts.is_empty() {
             return;
         }
-        self.overview.open = false;
+        if let Some(history) = &mut self.agent_history {
+            history.open = false;
+        }
         self.chat.tab = chat::PanelTab::Chat;
-        let staged = std::mem::take(&mut self.overview.pending_drafts);
+        let staged = std::mem::take(&mut self.agent_state.pending_drafts);
         self.chat.input.update(cx, |input, cx| {
             let mut text = input.value().to_string();
             for draft in staged {
@@ -90,71 +156,6 @@ impl FileManager {
         });
         cx.notify();
     }
-    pub fn show_overview(&mut self, cx: &mut Context<Self>) {
-        if self.overview.open {
-            self.overview.open = false;
-            cx.notify();
-            return;
-        }
-        self.overview.open = true;
-        self.read_overview(cx);
-    }
-    pub fn read_overview(&mut self, cx: &mut Context<Self>) {
-        if self.overview.busy {
-            return;
-        }
-        self.overview.busy = true;
-        let state = self.state.clone();
-        let job = cx.background_executor().spawn(async move {
-            HostClient::connect(&state)?.management(
-                Uuid::new_v4(),
-                amplefile_host::ManagementAct::AgentOverview,
-                amplefile_host::Surface::Popover,
-            )
-        });
-        cx.spawn(async move |this, cx| {
-            let result = job.await;
-            let _ = this.update(cx, |this, cx| {
-                this.overview.busy = false;
-                this.overview.error = None;
-                match result {
-                    Ok(data) => this.overview.data = Some(data),
-                    Err(e) => this.overview.error = Some(e.to_string()),
-                }
-                cx.notify()
-            });
-        })
-        .detach();
-        cx.notify()
-    }
-    pub fn mark_overview_seen(&mut self, cursor: String, cx: &mut Context<Self>) {
-        if self.overview.busy {
-            return;
-        }
-        self.overview.busy = true;
-        let state = self.state.clone();
-        let job = cx.background_executor().spawn(async move {
-            HostClient::connect(&state)?.management(
-                Uuid::new_v4(),
-                amplefile_host::ManagementAct::MarkOverviewSeen { cursor },
-                amplefile_host::Surface::Popover,
-            )
-        });
-        cx.spawn(async move |this, cx| {
-            let result = job.await;
-            let _ = this.update(cx, |this, cx| {
-                this.overview.busy = false;
-                match result {
-                    Ok(_) => this.read_overview(cx),
-                    Err(e) => this.overview.error = Some(e.to_string()),
-                };
-                cx.notify()
-            });
-        })
-        .detach();
-        cx.notify()
-    }
-
     pub fn chat_context(&self) -> Option<(PathBuf, String)> {
         if self.agent {
             Some((self.state.join("management"), SCOPE.into()))
@@ -162,9 +163,52 @@ impl FileManager {
             self.folder.as_ref().map(|f| (f.root.clone(), f.id.clone()))
         }
     }
+    pub(crate) fn new_agent_chat(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.agent_state.loading_chat || self.agent_state.load_error.is_some() {
+            return;
+        }
+        let draft = self
+            .agent_state
+            .new_chat
+            .as_ref()
+            .filter(|id| {
+                !self.chat.chats.iter().any(|chat| &chat.id == *id)
+                    && !(self.chat.id == **id && !self.chat.turns.is_empty())
+            })
+            .cloned()
+            .unwrap_or_else(|| format!("conversation-{}", Uuid::new_v4()));
+        let _ = preferences::write(&self.state.join("native-window/agent-draft.json"), &draft);
+        self.agent_state.new_chat = Some(draft.clone());
+        self.select_agent_chat(draft, w, cx);
+    }
+
+    pub(super) fn is_agent_new_draft(&self) -> bool {
+        self.agent && self.agent_state.new_chat.as_ref() == Some(&self.chat.id)
+    }
+
+    fn agent_has_unsaved_draft(&self) -> bool {
+        let Some(id) = &self.agent_state.new_chat else {
+            return false;
+        };
+        if self.chat.chats.iter().any(|chat| &chat.id == id) {
+            return false;
+        }
+        if self.chat.id == *id {
+            self.chat.has_message || !self.chat.refs.items.is_empty()
+        } else {
+            let key = (SCOPE.to_owned(), id.clone());
+            self.drafts
+                .get(&key)
+                .cloned()
+                .or_else(|| crate::chat_drafts::read(&self.state, &key))
+                .is_some_and(|draft| !draft.text.trim().is_empty() || !draft.items.is_empty())
+        }
+    }
+
     pub fn load_agent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.read_sidebar_chats(true,cx);
-        self.overview.loading_chat = true;
+        self.read_sidebar_chats(true, cx);
+        self.agent_state.loading_chat = true;
+        self.agent_state.load_error = None;
         self.chat.tab = chat::PanelTab::Chat;
         self.chat.busy = true;
         self.chat.input.update(cx, |s, cx| {
@@ -175,35 +219,58 @@ impl FileManager {
             let client = HostClient::launch(&state)?;
             let records = client.list_agent()?;
             let chats = amplefile_core::list_chats(&state.join("management"))?;
+            let folders = amplefile_core::Registry::load(&state)?.folders().to_vec();
             let saved =
                 crate::preferences::read::<String>(&state.join("native-window/agent-chat.json"))?;
+            let saved_draft =
+                crate::preferences::read::<String>(&state.join("native-window/agent-draft.json"))?
+                    .filter(|id| {
+                        amplefile_core::valid_chat_id(id)
+                            && !chats.iter().any(|chat| &chat.id == id)
+                    });
             let latest = records
                 .iter()
+                .filter(|record| chats.iter().any(|chat| chat.id == record.request.chat_id))
                 .max_by_key(|r| r.started_at_ms)
                 .map(|r| r.request.chat_id.clone());
             let id = saved
-                .filter(|id| chats.iter().any(|c| &c.id == id))
+                .filter(|id| saved_draft.as_ref() == Some(id) || chats.iter().any(|c| &c.id == id))
                 .or(latest)
-                .or_else(|| chats.first().map(|c| c.id.clone()))
-                .unwrap_or_else(|| format!("conversation-{}", Uuid::new_v4()));
-            Ok::<_, std::io::Error>((id, chats))
+                .or_else(|| chats.first().map(|c| c.id.clone()));
+            Ok::<_, std::io::Error>((id, saved_draft, chats, folders))
         });
         cx.spawn_in(w, async move |this, w| {
             let result = work.await;
             let _ = this.update_in(w, |this, w, cx| {
                 this.chat.busy = false;
-                this.overview.loading_chat = false;
+                this.agent_state.loading_chat = false;
                 match result {
-                    Ok((id, chats)) => {
+                    Ok((id, saved_draft, chats, folders)) => {
+                        this.agent_state.load_error = None;
+                        this.agent_state.new_chat = saved_draft;
                         this.chat.chats = chats;
-                        this.open_chat(id, w, cx)
+                        this.folders = folders;
+                        this.refresh_worker_registry(w, cx);
+                        this.observe_agent_activity(cx);
+                        if let Some(id) = id {
+                            this.open_chat(id, w, cx);
+                        } else {
+                            this.new_agent_chat(w, cx);
+                        }
                     }
-                    Err(e) => this.chat.error = Some(e.to_string()),
+                    Err(e) => this.agent_state.load_error = Some(e.to_string()),
                 }
                 this.stage_agent_drafts(w, cx);
                 cx.notify()
             });
         })
         .detach()
+    }
+}
+
+impl FileManager {
+    fn dismiss_agent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.stash_draft(cx);
+        w.remove_window();
     }
 }

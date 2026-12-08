@@ -3,7 +3,7 @@ use crate::{
     appearance::rgb,
     chat::PanelTab,
     controls::{Button, ControlFeedback, icon_button},
-    views::{ACTIVE, CONTROL, MUTED, caption, column, glyph, icon, row},
+    views::{ACTIVE, BLUE, CONTROL, MUTED, caption, column, glyph, icon, row},
 };
 use gpui::{Div, FontWeight, SharedString, Stateful, div};
 use gpui_component::{
@@ -446,7 +446,17 @@ impl FileManager {
         };
         // GPUI's text input needs a measured width for its text and caret layout.
         let chat_panel = !self.agent && self.chat.tab == PanelTab::Chat;
-        let input_width = px((panel_width - if chat_panel { 94. } else { 68. }).max(1.));
+        let input_width = px((panel_width
+            - if chat_panel {
+                94.
+            } else if self.agent {
+                72.
+            } else {
+                68.
+            })
+        .max(1.));
+        let agent_focused =
+            self.agent && self.chat.input.read(cx).focus_handle(cx).is_focused(window);
         let mentions = self.worker_mentions(cx);
         let mention_keys = mentions.is_some();
         footer
@@ -497,7 +507,7 @@ impl FileManager {
                     .bg(rgb(CONTROL))
                     .rounded(px(17.))
                     .border_1()
-                    .border_color(rgb(ACTIVE))
+                    .border_color(rgb(if agent_focused { BLUE } else { ACTIVE }))
                     .p(px(3.))
                     .pl(px(10.))
                     .child(
@@ -519,7 +529,11 @@ impl FileManager {
                             if self.chat.stopping {
                                 "Stopping (Ctrl+.)"
                             } else if running {
-                                "Stop Worker (Ctrl+.)"
+                                if self.agent {
+                                    "Stop"
+                                } else {
+                                    "Stop Worker (Ctrl+.)"
+                                }
                             } else {
                                 "Send Message (Return)"
                             },
@@ -553,10 +567,22 @@ impl FileManager {
             .compact()
             .ghost()
             .disabled(self.chat.running().is_some() || self.chat.busy)
-            .child(caption(picker.label()).truncate());
+            .child(
+                caption(if self.agent && picker.needs_setup() {
+                    "Choose Model".into()
+                } else {
+                    picker.label()
+                })
+                .truncate(),
+            );
         if picker.needs_setup() {
-            return row()
-                .child(control.on_click(cx.listener(|v, _, w, cx| v.show_models(false, w, cx))));
+            return row().child(
+                control
+                    .when(self.agent, |button| {
+                        button.child(icon("chevron", 12., MUTED))
+                    })
+                    .on_click(cx.listener(|v, _, w, cx| v.show_models(false, w, cx))),
+            );
         }
         row()
             .child(
@@ -573,7 +599,7 @@ impl FileManager {
                     .when(picker.open, |p| p.child(self.model_picker(cx).w(px(280.)))),
             )
             .when(
-                self.chat.tab == PanelTab::Chat && picker.selected.is_some(),
+                !self.agent && self.chat.tab == PanelTab::Chat && picker.selected.is_some(),
                 |row| row.justify_between().child(self.context_control(cx)),
             )
     }

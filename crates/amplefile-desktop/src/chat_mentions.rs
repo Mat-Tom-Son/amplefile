@@ -57,14 +57,17 @@ fn contains(parent: &ConnectedFolder, child: &ConnectedFolder) -> bool {
     child.root != parent.root && child.root.starts_with(&parent.root)
 }
 
-fn workers(folders: &[ConnectedFolder], source: &ConnectedFolder) -> Vec<Worker> {
+fn workers(folders: &[ConnectedFolder], source: Option<&ConnectedFolder>) -> Vec<Worker> {
     let mut inside = Vec::new();
     let mut containing = Vec::new();
     let mut others = Vec::new();
-    for f in folders.iter().filter(|f| f.id != source.id) {
-        if contains(source, f) {
+    for f in folders
+        .iter()
+        .filter(|f| source.is_none_or(|source| f.id != source.id))
+    {
+        if source.is_some_and(|source| contains(source, f)) {
             inside.push(f);
-        } else if contains(f, source) {
+        } else if source.is_some_and(|source| contains(f, source)) {
             containing.push(f);
         } else {
             others.push(f);
@@ -74,7 +77,7 @@ fn workers(folders: &[ConnectedFolder], source: &ConnectedFolder) -> Vec<Worker>
     inside.sort_by_cached_key(|f| {
         let mut ancestors: Vec<_> = folders
             .iter()
-            .filter(|p| contains(source, p) && contains(p, f))
+            .filter(|p| source.is_some_and(|source| contains(source, p)) && contains(p, f))
             .collect();
         ancestors.sort_by_key(|p| p.root.components().count());
         ancestors
@@ -231,16 +234,34 @@ pub(super) struct RolePurposes {
 }
 
 impl FileManager {
+    pub(super) fn agent_escape_in_composer(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let view = self.chat.input.clone();
+        let input = view.update(cx, |input, cx| input.marked_text_range(w, cx));
+        if input.is_some() {
+            return true;
+        }
+        if self.mention_options().len() > 0 {
+            self.dismiss_worker_mentions(cx);
+            return true;
+        }
+        self.chat.models.open || self.chat.models.context_open
+    }
+
     pub(super) fn addressed_workers(&self, text: &str) -> Vec<String> {
-        if self.folder.is_none() {
+        if !self.agent && self.folder.is_none() {
             return Vec::new();
         }
         addressed(text, &self.worker_registry.workers)
     }
 
     pub(super) fn refresh_worker_registry(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let version = self.folder.as_ref().map(|source| RegistryVersion {
-            source: source.id.clone(),
+        let source = self.folder.as_ref();
+        let version = (self.agent || source.is_some()).then(|| RegistryVersion {
+            source: source.map_or_else(|| crate::agent::SCOPE.into(), |source| source.id.clone()),
             folders: self
                 .folders
                 .iter()
@@ -251,10 +272,11 @@ impl FileManager {
             return;
         }
         self.worker_registry.version = version;
-        self.worker_registry.workers = self
-            .folder
-            .as_ref()
-            .map_or_else(Vec::new, |source| workers(&self.folders, source));
+        self.worker_registry.workers = if self.agent || source.is_some() {
+            workers(&self.folders, source)
+        } else {
+            Vec::new()
+        };
         self.refresh_draft_addressing(cx);
         self.update_mention_options(cx);
         self.refresh_worker_mentions(window, cx);
@@ -269,7 +291,7 @@ impl FileManager {
     pub(super) fn refresh_worker_mentions(&mut self, window: &Window, cx: &mut Context<Self>) {
         let input = self.chat.input.read(cx);
         let mention =
-            if !self.agent && self.folder.is_some() && input.focus_handle(cx).is_focused(window) {
+            if (self.agent || self.folder.is_some()) && input.focus_handle(cx).is_focused(window) {
                 Mention::at(&input.value(), input.cursor())
             } else {
                 None
@@ -538,7 +560,7 @@ mod tests {
                 amplefile_core::Registry::connect(&state, &path)
             })
             .collect::<std::io::Result<Vec<_>>>()?;
-        let options = workers(&folders, &folders[0]);
+        let options = workers(&folders, Some(&folders[0]));
         assert_eq!(
             options
                 .iter()

@@ -178,7 +178,11 @@ impl FileManager {
                         caller: None,
                         text,
                     },
-                    Surface::MainWindow,
+                    if agent {
+                        Surface::Popover
+                    } else {
+                        Surface::MainWindow
+                    },
                 )
             });
             let messages = amplefile_core::read_chat(&root, &chat);
