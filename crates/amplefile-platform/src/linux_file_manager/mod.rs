@@ -168,7 +168,7 @@ impl LinuxFileManager {
         } else {
             None
         };
-        let picker = self.0.paths.picker_status()?;
+        let picker = self.0.paths.picker_status(&self.0.launcher)?;
         Ok(Status {
             show_files: on,
             show_files_state,
