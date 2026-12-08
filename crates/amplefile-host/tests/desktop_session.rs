@@ -1727,6 +1727,10 @@ fn transfer_stop_during_publication_keeps_the_move_and_settles_its_receipt() -> 
     let receipt = cli.receipt(Uuid::new_v4(), accepted["requestId"].as_str().unwrap())?;
     assert_eq!(receipt["command"], "files.move");
     assert_eq!(receipt["state"], "ok");
+    let replaced = result["replaced"][0]["receiptId"].as_str().unwrap();
+    let deletion = cli.receipt(Uuid::new_v4(), replaced)?;
+    assert_eq!(deletion["command"], "files.delete");
+    assert_eq!(deletion["receipt"]["connectedFolderId"], folder.id);
     assert!(window.file_operation_status(id)?.is_none());
     window.shutdown()?;
     assert!(session.child.wait()?.success());
@@ -2773,7 +2777,13 @@ fn a_cut_out_of_a_connected_folder_receipts_each_departure_and_refusal() -> io::
             .iter()
             .filter(|row| row["connectedFolderId"] == folder.id)
             .count(),
-        2
+        3
+    );
+    assert!(
+        departures[1]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("retained")
     );
     for row in departures {
         assert!(

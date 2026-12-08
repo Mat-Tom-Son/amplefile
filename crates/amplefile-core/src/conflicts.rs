@@ -769,6 +769,7 @@ impl Staged {
         state: &Path,
         reg: &Registry,
         receipt: &str,
+        journal: &mut Option<&mut dyn DepartureJournal>,
         dispose: &mut impl FnMut(&Path, u64, u64) -> io::Result<String>,
         answer: &mut TransferAnswer,
     ) -> io::Result<()> {
@@ -786,22 +787,43 @@ impl Staged {
             let record = if let Some(scope) = &dest.scope {
                 let folder = reg.select(&scope.id)?;
                 let relative = scope.physical_relative(&dest.path)?;
-                let r = super::super::recovery::delete_pinned(
+                let replacement = journal
+                    .as_deref_mut()
+                    .map(|journal| journal.begin(&dest.path, Some(&scope.id), None))
+                    .transpose()?;
+                let deleted = super::super::recovery::delete_pinned(
                     state,
                     folder,
                     relative,
-                    receipt,
+                    replacement.as_deref().unwrap_or(receipt),
                     DeletionVerification {
                         pin: Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
                         ..Default::default()
                     },
                     || Ok(()),
-                )?;
+                );
+                let settlement = match &deleted {
+                    Ok(row) if row.deleted => Ok(json!({
+                        "connectedFolderId": scope.id,
+                        "path": row.path,
+                        "safetyCheckpointId": row.safety_checkpoint_id,
+                        "recovery": row.recovery,
+                    })),
+                    Ok(_) => Err(invalid(
+                        "The prior item was only partly moved to Recently Deleted.",
+                    )),
+                    Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
+                };
+                let settled = finish_departure(journal, replacement.as_deref(), settlement);
+                let r = deleted?;
                 let mut record = r.recovery;
                 record["recovery"] = record["kind"].take();
                 record["path"] = json!(&dest.path);
                 record["checkpointId"] = json!(&r.safety_checkpoint_id);
                 record["connectedFolderId"] = json!(&scope.id);
+                if let Some(replacement) = replacement {
+                    record["receiptId"] = json!(replacement);
+                }
                 answer.restore_points.push(
                     json!({"connectedFolderId":scope.id,"checkpointId":r.safety_checkpoint_id}),
                 );
@@ -811,6 +833,7 @@ impl Staged {
                         "The prior item was only partly moved to Recently Deleted.",
                     ));
                 }
+                settled?;
                 record
             } else {
                 let recovery = dispose(&dest.path, pin.device, pin.inode)?;
@@ -1462,7 +1485,7 @@ fn execute_transfer_plan(
     if publish_staged(
         state,
         &reg,
-        receipt,
+        (receipt, &mut departures),
         progress,
         &mut staged,
         &mut dispose_plain,
@@ -1540,7 +1563,7 @@ fn finish_direct_move(
 fn publish_staged(
     state: &Path,
     reg: &Registry,
-    receipt: &str,
+    (receipt, journal): (&str, &mut Option<&mut dyn DepartureJournal>),
     progress: Option<&FileOperation>,
     staged: &mut [Staged],
     dispose_plain: &mut impl FnMut(&Path, u64, u64) -> io::Result<String>,
@@ -1577,7 +1600,7 @@ fn publish_staged(
     if answer.failed.is_none() {
         staged.sort_by_key(|s| s.unit.existing.is_some());
         for s in staged.iter_mut() {
-            if let Err(e) = s.commit(state, reg, receipt, dispose_plain, answer) {
+            if let Err(e) = s.commit(state, reg, receipt, journal, dispose_plain, answer) {
                 answer.failed = Some(json!({"path":s.unit.target,"error":e.to_string()}));
                 break;
             }
@@ -1761,7 +1784,7 @@ mod tests {
         assert!(!publish_staged(
             &state,
             &registry,
-            &receipt,
+            (&receipt, &mut None),
             Some(&progress),
             &mut staged,
             &mut |_, _, _| panic!("a stopped transfer cannot dispose of the original target"),

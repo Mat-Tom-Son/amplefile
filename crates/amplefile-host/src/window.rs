@@ -179,41 +179,69 @@ fn selection(paths: &[PathBuf]) -> io::Result<Vec<Entry>> {
 }
 struct TransferReceipts<'a> {
     host: &'a Server,
-    active: std::collections::HashMap<uuid::Uuid, &'static str>,
+    active: std::collections::HashMap<uuid::Uuid, TransferReceipt>,
+}
+
+struct TransferReceipt {
+    command: &'static str,
+    source: PathBuf,
+    owner: String,
 }
 
 impl amplefile_core::DepartureJournal for TransferReceipts<'_> {
-    fn begin(&mut self, _: &Path, from: Option<&str>, _: Option<&str>) -> io::Result<String> {
+    fn begin(&mut self, source: &Path, from: Option<&str>, to: Option<&str>) -> io::Result<String> {
         let id = uuid::Uuid::new_v4();
         let name = if from.is_some() {
             "files.delete"
         } else {
             "files.move"
         };
+        let owner = from
+            .or(to)
+            .ok_or_else(|| invalid("A Connected Folder is required for a departure receipt."))?;
         self.host
             .ledger
             .lock()
             .map_err(|_| io::Error::other("Receipt journal unavailable"))?
             .admit(id, name, Surface::MainWindow.label(), None, |_| true, None)?;
-        self.active.insert(id, name);
+        self.active.insert(
+            id,
+            TransferReceipt {
+                command: name,
+                source: source.into(),
+                owner: owner.into(),
+            },
+        );
         Ok(id.to_string())
     }
 
     fn finish(&mut self, receipt: &str, result: io::Result<Value>) -> io::Result<()> {
         let id: uuid::Uuid = receipt.parse().map_err(io::Error::other)?;
-        let name = self
+        let receipt = self
             .active
             .remove(&id)
             .ok_or_else(|| io::Error::other("Missing departure receipt"))?;
         let (error, data) = match result {
             Ok(data) => (None, data),
-            Err(error) => (Some("unavailable"), json!({"detail": error.to_string()})),
+            Err(error) => (
+                Some("unavailable"),
+                json!({
+                    "connectedFolderId": receipt.owner,
+                    "detail": format!("{}: {error}", receipt.source.display()),
+                }),
+            ),
         };
         self.host
             .ledger
             .lock()
             .map_err(|_| io::Error::other("Receipt journal unavailable"))?
-            .end(id, name, Surface::MainWindow.label(), error, Some(&data))
+            .end(
+                id,
+                receipt.command,
+                Surface::MainWindow.label(),
+                error,
+                Some(&data),
+            )
     }
 }
 
