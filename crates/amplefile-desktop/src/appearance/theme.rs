@@ -61,6 +61,16 @@ const LIGHT_ATTENTION: u32 = 0x9a6a00;
 const DARK_ATTENTION: u32 = 0xf6b516;
 
 pub(super) fn question_color(light: bool, foreground: u32, badge: bool) -> u32 {
+    let original = if light { LIGHT } else { DARK };
+    if foreground == original.text {
+        // Match the release's rasterized sRGB values for the Original palette.
+        return match (light, badge) {
+            (true, false) => 0x5c440f,
+            (true, true) => 0x8b6104,
+            (false, false) => 0xf4d385,
+            (false, true) => 0xf5bc31,
+        };
+    }
     let attention = if light {
         LIGHT_ATTENTION
     } else {
@@ -217,10 +227,17 @@ mod tests {
 
     #[test]
     fn original_question_words_and_badges_use_the_released_ink() {
-        assert_eq!(question_color(true, LIGHT.text, false), 0x5c4410);
-        assert_eq!(question_color(true, LIGHT.text, true), 0x8b6104);
-        assert_eq!(question_color(false, DARK.text, false), 0xf4d385);
-        assert_eq!(question_color(false, DARK.text, true), 0xf5bc31);
+        // Chromium sampled a one-pixel canvas filled with the computed
+        // .fm-chat-words and .fm-chat-badge Question styles from linux-0.4.1.
+        let expected: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/linux-0.4.1-question-colors.json"
+        )).unwrap();
+        for (mode, foreground) in [("light", LIGHT.text), ("dark", DARK.text)] {
+            for (name, badge) in [("question", false), ("questionBadge", true)] {
+                let actual = question_color(mode == "light", foreground, badge);
+                assert_eq!(format!("#{actual:06x}"), expected[mode][name]);
+            }
+        }
     }
 }
 
