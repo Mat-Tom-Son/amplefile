@@ -84,9 +84,6 @@ pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, show_files: boo
             ..Default::default()
         })
     }
-    let front = saved.front.clone();
-    saved.windows.sort_by_key(|w| w.id == front);
-    let windows = saved.windows.clone();
     cx.set_global(Book {
         state: state.clone(),
         saved,
@@ -100,6 +97,21 @@ pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, show_files: boo
         cx.global_mut::<Book>().restoring = false;
         return;
     }
+    restore_saved(paths, home, cx);
+}
+
+fn restoration_order(saved: &Saved) -> Vec<SavedWindow> {
+    let mut windows = saved.windows.clone();
+    windows.sort_by_key(|w| w.id == saved.front);
+    if windows.is_empty() {
+        windows.push(SavedWindow { id: "primary".into(), ..Default::default() });
+    }
+    windows
+}
+
+fn restore_saved(paths: Vec<PathBuf>, home: PathBuf, cx: &mut App) {
+    let windows = restoration_order(&cx.global::<Book>().saved);
+    cx.global_mut::<Book>().restoring = true;
     let n = windows.len();
     for (index, s) in windows.into_iter().enumerate() {
         let path = (index + 1 == n).then(|| paths.first()).flatten().cloned();
@@ -373,6 +385,37 @@ pub(super) fn front_window(cx: &App) -> Option<AnyWindowHandle> {
     book.active.get(&book.saved.front).map(|entry| entry.handle)
 }
 
+pub(super) fn ensure_front_window(cx: &mut App) -> Option<AnyWindowHandle> {
+    if let Some(window) = front_window(cx) {
+        return Some(window);
+    }
+    if cx.try_global::<Book>()?.active.is_empty() {
+        let home = env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+        restore_saved(Vec::new(), home, cx);
+    }
+    front_window(cx)
+}
+
+#[cfg(test)]
+mod restoration_tests {
+    use super::*;
+
+    #[test]
+    fn restores_saved_file_window_identities_and_raises_the_last_front() {
+        let saved: Saved = serde_json::from_value(serde_json::json!({
+            "front": "primary",
+            "windows": [
+                {"id": "primary", "bounds": [30., 40., 900., 700.], "maximized": false},
+                {"id": "second", "bounds": null, "maximized": true}
+            ]
+        })).unwrap();
+        let restored = restoration_order(&saved);
+        assert_eq!(restored[0].id, "second");
+        assert!(restored[0].maximized);
+        assert_eq!(restored[1].id, "primary");
+        assert_eq!(restored[1].bounds, Some([30., 40., 900., 700.]));
+    }
+}
 
 pub(super) fn replay_tour(cx:&mut App) {
     if cx.try_global::<Book>().is_none(){return;}

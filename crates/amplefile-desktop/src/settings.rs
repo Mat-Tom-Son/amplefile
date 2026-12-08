@@ -550,23 +550,19 @@ pub fn open_destination(
     cx: &mut App,
 ) {
     let active = cx.active_window();
-    let front = crate::window_book::front_window(cx);
     // Dispatch after the originating control finishes updating its view.
     cx.defer(move |cx| {
-        let mut candidates = [active, front].into_iter().flatten();
-        let mut window = candidates.find(|handle| {
+        let requesting_file_window = active.filter(|handle| {
             handle
                 .update(cx, |_, w, cx| crate::dialog::can_show(w, cx))
                 .unwrap_or(false)
         });
-        if window.is_none() {
-            let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
-            crate::window_book::new(home, cx);
-            window = crate::window_book::front_window(cx);
-        }
-        if let Some(window) = window {
+        if let Some(window) = requesting_file_window.or_else(|| crate::window_book::ensure_front_window(cx)) {
             let _ = window.update(cx, |_, w, cx| {
-                open_in(state, folder, page, model_scope, w, cx)
+                if crate::dialog::can_show(w, cx) {
+                    w.activate_window();
+                    open_in(state, folder, page, model_scope, w, cx);
+                }
             });
         }
     });
