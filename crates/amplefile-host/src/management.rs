@@ -371,6 +371,11 @@ impl Server {
                         )?))
                     });
                 }
+                if entry["reason"] == "files.delete" {
+                    // An ordinary restore adds back a pinned item under the
+                    // folder's History lease and never replaces an occupant.
+                    return Ok(json!(amplefile_core::restore_recently_deleted(&self.root, &id)?));
+                }
                 let folder = entry["connectedFolderId"]
                     .as_str()
                     .or_else(|| entry["sourceConnectedFolderId"].as_str())
