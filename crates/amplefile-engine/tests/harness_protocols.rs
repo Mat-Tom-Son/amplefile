@@ -1250,12 +1250,9 @@ fn collaboration_suite() {
     engine.shutdown();
     drop(engine);
     let reopened = Engine::open_with_programs(&state, paths).unwrap();
-    assert_eq!(
-        reopened
-            .request(child.request_id.as_deref().unwrap())
-            .unwrap()["record"]["state"],
-        "partial"
-    );
+    let recovered = reopened.request(child.request_id.as_deref().unwrap()).unwrap();
+    assert_eq!(recovered["record"]["state"], "done");
+    assert_eq!(recovered["results"], result["results"]);
     assert_eq!(reopened.requests(Some(&a.id)).unwrap().len(), 6);
     println!(
         "PASS machine-local Agent Chat, request lineage, folder-scoped handoff, report file digest, exactly-once answer, stopped questions, and restart."
