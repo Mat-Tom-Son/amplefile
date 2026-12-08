@@ -289,13 +289,28 @@ def exercise_native():
     try:
         capture(win, "native-file-icons")
         click(310, 135)
-        keys("Delete")
+
+        def center_pixels():
+            return subprocess.check_output([
+                "magick", "import", "-window", "root", "-crop", "80x48+600+374", "rgb:-",
+            ])
+
+        file_view = center_pixels()
+
+        def open_delete():
+            if center_pixels() != file_view:
+                return True
+            keys("Delete")
+            return False
+
+        settle(open_delete, "The Delete confirmation did not paint")
         time.sleep(0.4)
         capture(win, "native-delete")
         assert victim.exists(), "Opening the confirmation deleted the directory"
         keys("Return")
+        settle(lambda: center_pixels() == file_view, "Return did not dismiss the Delete confirmation")
         assert victim.exists(), "The default Return should cancel"
-        keys("Delete")
+        settle(open_delete, "The second Delete confirmation did not paint")
         time.sleep(0.4)
         keys("Tab", "Return")
         settle(lambda: not victim.exists(), "Explicit confirmation did not delete the folder")

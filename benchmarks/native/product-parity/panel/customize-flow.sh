@@ -29,10 +29,10 @@ input key Control_L+a
 input type 'Discarded'
 input key Escape
 capture customize-name-escape
-input click 535 265
+input click 535 248
 input type coffee
 capture customize-search
-input click 360 341
+python3 "$PANEL_SCRIPT_DIR/atspi.py" select-icon Coffee
 sleep .35
 appearance() {
     python3 - "$AMPLEFILE_DESKTOP_STATE_DIR/appearance.json" "$id" "$@" <<'PY'
@@ -46,7 +46,7 @@ PY
 }
 appearance icon coffee
 capture customize-icon
-input click 730 415
+python3 "$PANEL_SCRIPT_DIR/atspi.py" select-color Rose
 sleep .35
 appearance color '#f43f5e'
 capture customize-preset
@@ -62,9 +62,9 @@ INNER
     sleep .4
     python3 "$PANEL_SCRIPT_DIR/atspi.py" recovered-role
 fi
-input click 680 197
+input click 680 187
 capture customize-options
-input click 482 318
+input click 482 303
 export_path="$base/field-notes-appearance.connected-folder.json"
 for _ in $(seq 1 25); do
     test ! -e "$export_path" || break
@@ -84,15 +84,15 @@ assert proposal["customization"]["iconName"] == "coffee"
 assert proposal["customization"]["primary"]["referenceHex"] == "#f43f5e"
 PYTHON
 cp "$export_path" "$base/field-notes-appearance.proposal"
-input click 382 415
+python3 "$PANEL_SCRIPT_DIR/atspi.py" select-color Slate
 sleep .35
 appearance color '#64748b'
-input click 680 197
-input click 483 289
+input click 680 187
+input click 483 276
 sleep .6
 appearance color '#f43f5e'
 capture customize-imported
-input click 916 572
+input click 916 519
 capture customize-color
 input click 784 698
 input key Control_L+a
