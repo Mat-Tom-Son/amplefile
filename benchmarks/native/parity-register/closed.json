@@ -2079,5 +2079,10 @@
     "merge": "a1b95bb4",
     "status": "blocked",
     "note": "Whole-window text scaling across fixed-pixel and rem layouts"
+  },
+  "BE-ENG-041": {
+    "merge": "",
+    "status": "invalid",
+    "note": "0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release"
   }
 }
