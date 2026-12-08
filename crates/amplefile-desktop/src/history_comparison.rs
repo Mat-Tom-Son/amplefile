@@ -1,8 +1,11 @@
 //! Presentation of the bounded comparison produced by the shared History reader.
 use super::*;
+#[path = "history_text.rs"]
+mod history_text;
 use crate::{appearance::rgb, controls::Button, views::caption};
 use gpui::{Div, FontWeight, SharedString, div, uniform_list};
 use gpui_component::{Selectable as _, h_flex, v_flex};
+use history_text::HistoryText;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -26,7 +29,7 @@ struct Observation {
     hash_sha256: Option<String>,
     #[serde(default)]
     hash_verified: bool,
-    text: Option<String>,
+    text: Option<HistoryText>,
 }
 
 #[derive(Deserialize)]
@@ -125,7 +128,7 @@ impl Change {
 
 #[derive(Deserialize)]
 struct Difference {
-    text: Option<String>,
+    text: Option<HistoryText>,
     reason: Option<String>,
     truncated: bool,
 }
@@ -214,7 +217,7 @@ pub(super) fn read(
     let value = amplefile_core::compare_history_file(state, folder, path, from, to)?;
     let mut comparison: Comparison = serde_json::from_value(value)?;
     if let Some(text) = &comparison.diff.text {
-        comparison.lines = Lines::parse(text);
+        comparison.lines = Lines::parse(text.as_str());
     }
     Ok(comparison)
 }
@@ -374,15 +377,10 @@ fn technical(
                 let text = text.clone();
                 details = details.child(Button::new(label).label(label).compact().on_click(
                     move |_, w, cx| {
-                        let text: SharedString = text.clone().into();
-                        crate::dialog::FileDialog::new(label, move || {
-                            div()
-                                .font_family("monospace")
-                                .whitespace_normal()
-                                .child(text.clone())
-                        })
-                        .width(680.)
-                        .show(w, cx);
+                        let text = text.clone();
+                        crate::dialog::FileDialog::new(label, move || text.render())
+                            .width(680.)
+                            .show(w, cx);
                     },
                 ));
             }
@@ -430,8 +428,14 @@ mod tests {
                 .iter()
                 .any(|(kind, text)| *kind == Kind::Add && text.as_ref() == "second")
         );
-        assert_eq!(saved.before.text.as_deref(), Some("keep\nfirst\n"));
-        assert_eq!(saved.after.text.as_deref(), Some("keep\nsecond\n"));
+        assert_eq!(
+            saved.before.text.as_ref().map(HistoryText::as_str),
+            Some("keep\nfirst\n")
+        );
+        assert_eq!(
+            saved.after.text.as_ref().map(HistoryText::as_str),
+            Some("keep\nsecond\n")
+        );
 
         fs::write(&file, b"binary\0content")?;
         let binary = read(&state, &folder, path, &first, None)?;
