@@ -160,7 +160,9 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowactivate", "--sync", &win])?;
     tour::press_control(&bus, "First Workshop Chat — Focus Workshop")?;
     atspi::wait_for(&bus, "Back to Info")?;
-    let (x, y) = label_position(&win, evidence, &["Second", "Workshop", "Chat"], None)?;
+    let second =
+        accessibility.find(atspi::Role::Button, "Second Workshop Chat — Focus Workshop")?;
+    let (x, y, width, height) = second.screen_bounds(&bus)?;
     let pid = engine.0.id().to_string();
     // Only stop the child launched above, and resume before any host assertion.
     assert!(
@@ -178,10 +180,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let resume = Resume(pid.clone());
     xd(&[
         "mousemove",
-        "--window",
-        &win,
-        &x.to_string(),
-        &y.to_string(),
+        &(x + width / 2).to_string(),
+        &(y + height / 2).to_string(),
         "click",
         "1",
         "key",
@@ -189,39 +189,16 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     ])?;
     xd(&["type", "Shortcut sends once"])?;
     atspi::wait_for(&bus, "Send Message")?;
-    let crop = evidence.join("typed-crop.png");
+    let composer = accessibility.find(atspi::Role::Entry, "Message Worker")?;
     wait_until(
         || {
-            if capture(&win, evidence, "typed-draft.png").is_err() {
-                return false;
-            }
-            if !Command::new("magick")
-                .arg(evidence.join("typed-draft.png"))
-                .args([
-                    "-crop",
-                    "242x32+984+688",
-                    "+repage",
-                    "-colorspace",
-                    "Gray",
-                    "-negate",
-                    "-resize",
-                    "300%",
-                    "-auto-level",
-                ])
-                .arg(&crop)
-                .status()
-                .is_ok_and(|v| v.success())
-            {
-                return false;
-            }
-            Command::new("tesseract")
-                .arg(&crop)
-                .args(["stdout", "--psm", "7"])
-                .output()
-                .is_ok_and(|r| String::from_utf8_lossy(&r.stdout).contains("Shortcut sends once"))
+            composer
+                .text(&bus)
+                .is_ok_and(|text| text == "Shortcut sends once")
         },
-        "typed draft visibly painted while the Engine is suspended",
+        "the exact draft in the visible Message Box while the Engine is suspended",
     )?;
+    capture(&win, evidence, "typed-draft.png")?;
     xd(&["key", "Return", "Return"])?;
     capture(&win, evidence, "draft-during-initial-read.png")?;
     drop(resume);
@@ -258,7 +235,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     );
     // After the live reply settles in the window, submit again through the focused Chat.
     wait_until(
-        || atspi::flat(&bus).is_ok_and(|nodes| !nodes.iter().any(|n| n.name == "Stop")),
+        || atspi::flat(&bus).is_ok_and(|nodes| !nodes.iter().any(|n| n.name == "Stop Worker")),
         "window observes the settled reply",
     )?;
     xd(&["key", "ctrl+l", "type", "Focus still here"])?;
