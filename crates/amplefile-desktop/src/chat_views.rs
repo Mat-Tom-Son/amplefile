@@ -892,6 +892,9 @@ impl FileManager {
                 if !setup {
                     node.set_has_popup(accesskit::HasPopup::Listbox);
                     node.set_expanded(expanded);
+                    if expanded {
+                        node.set_controls(vec![crate::accessibility::id("composer-model-list")]);
+                    }
                 }
             })
             .relative()

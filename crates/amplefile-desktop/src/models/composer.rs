@@ -35,7 +35,7 @@ impl Item {
     }
 }
 impl ModelPicker {
-    fn groups(&self, query: &str, show_setup: bool) -> Vec<(String, Vec<Item>)> {
+    fn groups(&self, query: &str, show_setup: bool) -> Vec<(String, bool, Vec<Item>)> {
         let mut groups = BTreeMap::<String, Vec<Item>>::new();
         let mut current = None;
         let mut all_groups = std::collections::BTreeSet::new();
@@ -64,18 +64,21 @@ impl ModelPicker {
         }
         let mut rows = Vec::new();
         if let Some(current) = current {
-            let label = if !self.overridden {
-                "Default"
-            } else if groups.is_empty() {
-                ""
-            } else {
+            let label = if self.overridden {
                 "Current"
+            } else {
+                "Default"
             };
-            rows.push((label.into(), vec![current]));
+            rows.push((
+                label.into(),
+                !self.overridden || !groups.is_empty(),
+                vec![current],
+            ));
         }
         if self.overridden && query.is_empty() {
             rows.push((
                 String::new(),
+                false,
                 vec![Item {
                     title: "Use Default".into(),
                     status: None,
@@ -84,16 +87,11 @@ impl ModelPicker {
                 }],
             ));
         }
-        rows.extend(groups.into_iter().map(|(name, items)| {
-            (
-                if all_groups.len() > 1 {
-                    name
-                } else {
-                    String::new()
-                },
-                items,
-            )
-        }));
+        rows.extend(
+            groups
+                .into_iter()
+                .map(|(name, items)| (name, all_groups.len() > 1, items)),
+        );
         if show_setup && query.is_empty() {
             let waiting = self
                 .catalog
@@ -110,7 +108,7 @@ impl ModelPicker {
                     }),
                 })
                 .collect();
-            rows.push((String::new(), waiting));
+            rows.push((String::new(), false, waiting));
         }
         rows
     }
@@ -204,7 +202,7 @@ impl FileManager {
             .max_h(px(260.))
             .overflow_y_scroll()
             .track_scroll(&picker.scroll);
-        for (group_index, (label, items)) in
+        for (group_index, (label, show_heading, items)) in
             picker.groups(&query, !self.agent).into_iter().enumerate()
         {
             if items.is_empty() {
@@ -212,10 +210,10 @@ impl FileManager {
             }
             let group =
                 crate::accessibility::id(("composer-model-group", cx.entity_id(), group_index));
-            let label_element = if label.is_empty() {
-                div().h_0()
-            } else {
+            let label_element = if show_heading {
                 heading(label.clone())
+            } else {
+                div().h_0()
             };
             list = list.child(
                 Description::new(("composer-model-group", group_index), Role::Group, label)
@@ -294,7 +292,9 @@ impl FileManager {
             }));
         }
         panel = panel.child(
-            Description::new("composer-model-list", Role::ListBox, "Chat Models").wrap(list),
+            Description::new("composer-model-list", Role::ListBox, "Chat Models")
+                .identified_by(crate::accessibility::id("composer-model-list"))
+                .wrap(list),
         );
         if let Some(choice) = &picker.selected
             && let Some(reasoning) =
@@ -328,13 +328,14 @@ impl FileManager {
                         })),
                 );
             }
-            panel = panel
-                .child(heading(if self.chat.tab == crate::chat::PanelTab::Chat {
-                    "Reasoning for This Chat"
-                } else {
-                    "Reasoning"
-                }))
-                .child(levels);
+            let label = if self.chat.tab == crate::chat::PanelTab::Chat {
+                "Reasoning for This Chat"
+            } else {
+                "Reasoning"
+            };
+            panel = panel.child(heading(label)).child(
+                Description::new("composer-reasoning", Role::RadioGroup, label).wrap(levels),
+            );
         }
         if let Some(error) = &picker.error {
             panel = panel.child(heading(error.clone()));
