@@ -26,6 +26,7 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 type AcceptFn = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
+type DismissFn = Box<dyn Fn(&mut Window, &mut App) -> bool>;
 
 pub struct FileDialog {
     title: SharedString,
@@ -33,6 +34,8 @@ pub struct FileDialog {
     input: Option<Entity<InputState>>,
     confirm: Option<(SharedString, ButtonVariant, AcceptFn)>,
     on_close: Option<Box<dyn FnOnce(&mut App)>>,
+    on_dismiss: Option<DismissFn>,
+    width: f32,
 }
 
 impl FileDialog {
@@ -46,7 +49,19 @@ impl FileDialog {
             input: None,
             confirm: None,
             on_close: None,
+            on_dismiss: None,
+            width: 480.,
         }
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    pub fn on_dismiss(mut self, dismiss: impl Fn(&mut Window, &mut App) -> bool + 'static) -> Self {
+        self.on_dismiss = Some(Box::new(dismiss));
+        self
     }
 
     pub fn select_input(mut self, input: Entity<InputState>) -> Self {
@@ -170,6 +185,18 @@ impl DialogLayer {
             cx.notify();
         }
     }
+
+    fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.stack.last().is_some_and(|entry| {
+            entry
+                .dialog
+                .on_dismiss
+                .as_ref()
+                .is_none_or(|dismiss| dismiss(w, cx))
+        }) {
+            self.pop(w, cx);
+        }
+    }
 }
 
 impl Render for DialogLayer {
@@ -211,12 +238,12 @@ impl Render for DialogLayer {
                     cx.listener(move |s, _, w, cx| {
                         cx.stop_propagation();
                         if dismissible && i + 1 == s.stack.len() {
-                            s.pop(w, cx);
+                            s.dismiss(w, cx);
                         }
                     }),
                 );
             let width = (w.viewport_size().width - px(32.))
-                .min(px(480.))
+                .min(px(dialog.width))
                 .max(px(1.));
             let top = w.viewport_size().height / 10. + px(30. * fraction + i as f32 * 16.);
             let mut card = v_flex()
@@ -245,7 +272,7 @@ impl Render for DialogLayer {
                     cx.stop_propagation();
                 }))
                 .on_action(cx.listener(|s, _: &Dismiss, w, cx| {
-                    s.pop(w, cx);
+                    s.dismiss(w, cx);
                     cx.stop_propagation();
                 }))
                 .child(
@@ -299,6 +326,7 @@ impl Render for DialogLayer {
                             ),
                     );
             } else {
+                let layer = cx.weak_entity();
                 card = card.child(
                     IconButton::new("close")
                         .absolute()
@@ -307,7 +335,9 @@ impl Render for DialogLayer {
                         .small()
                         .ghost()
                         .icon(IconName::Close)
-                        .on_click(|_, w, cx| close(w, cx)),
+                        .on_click(move |_, w, cx| {
+                            let _ = layer.update(cx, |layer, cx| layer.dismiss(w, cx));
+                        }),
                 );
             }
             layer = layer.child(

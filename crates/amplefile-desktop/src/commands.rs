@@ -232,6 +232,20 @@ pub fn entry_menu(
                 let _ = info.update(cx, |this, cx| this.menu_info(Some(&info_path), w, cx));
             }),
     );
+    let menu = if kind == EntryKind::File
+        && owner.read(cx).version_history_folder(&path).is_some()
+        && !(owner.read(cx).selected.contains(&path) && owner.read(cx).selected.len() > 1)
+    {
+        let view = view.clone();
+        let path = path.clone();
+        menu.item(
+            PopupMenuItem::new("Version History").on_click(move |_, w, cx| {
+                let _ = view.update(cx, |this, cx| this.open_version_history(&path, w, cx));
+            }),
+        )
+    } else {
+        menu
+    };
     let mut menu = menu.separator();
     for (label, action) in [
         ("Copy", 0),

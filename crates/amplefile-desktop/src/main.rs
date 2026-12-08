@@ -25,6 +25,8 @@ mod folder_suggestions;
 mod folder_setup;
 mod folder_watch;
 mod history_panel;
+mod history_comparison;
+mod version_history;
 mod instance;
 mod interactions;
 mod item_info;
