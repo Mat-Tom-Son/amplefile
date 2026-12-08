@@ -150,6 +150,73 @@ def answer_in_composer(cli, profile, scope, task):
                       "sameRequest": True, "continuationTaskIdPresent": True}))
 
 
+def window_deletions(cli, work, profile, folder, scope, start_worker):
+    inbox = folder / "Inbox"
+    notes = folder / "notes.txt"
+    link_a, link_b = folder / "z-link-a", folder / "z-link-b"
+    notes.chmod(0o600)
+    (inbox / "outline.md").write_text("Recover this outline.\n")
+    for link in (link_a, link_b):
+        link.symlink_to("notes.txt")
+    time.sleep(0.6)
+    click(308, 134)
+    keys("Shift_L+Down", "Delete")
+    time.sleep(0.4)
+    keys("Tab", "Return")
+    wait_for(lambda: not inbox.exists() and not notes.exists(), "the window's two History deletes")
+
+    wait_for(lambda: any(row["command"] == "files.trash" and row["outcome"] == "ok"
+                         for row in saved_acts(profile)), "the completed window deletion")
+    history = [row for row in saved_acts(profile) if row["command"] == "files.delete" and row["outcome"] == "ok"]
+    assert len(history) == 2
+    for row in history:
+        looked_up = cli("receipts", "show", "--id", row["requestId"])["receipt"]
+        assert looked_up["surface"] == "main-window"
+        assert looked_up["connectedFolderId"] == scope
+        assert looked_up["undoRef"]["kind"] == "safety-checkpoint"
+    assert not cli("recently-deleted", "list")["entries"]
+    keys("Control_L+z")
+    wait_for(lambda: (inbox / "outline.md").is_file() and notes.is_file(), "Undo of both History deletes")
+    assert notes.read_text() == "Original project notes.\n"
+    assert (inbox / "outline.md").read_text() == "Recover this outline.\n"
+
+    time.sleep(0.5)
+    click(308, 186)
+    keys("Shift_L+Down", "Delete")
+    wait_for(lambda: not link_a.is_symlink() and not link_b.is_symlink(), "the window's link deletes")
+    wait_for(lambda: sum(row["command"] == "files.trash" and row["outcome"] == "ok"
+                         for row in saved_acts(profile)) == 2, "both completed window deletions")
+    entries = cli("recently-deleted", "list")["entries"]
+    assert len(entries) == 2
+    for entry in entries:
+        row = cli("receipts", "show", "--id", entry["receiptId"])["receipt"]
+        assert row["undoRef"] == {"kind": "recently-deleted-entry", "value": entry["id"]}
+    task = start_worker()
+    restore = next(entry for entry in entries if entry["name"] == link_a.name)
+    result = cli("recently-deleted", "restore", "--entry", restore["id"])
+    assert result["restored"]["path"] == link_a.name
+    assert link_a.readlink() == Path("notes.txt")
+    assert cli("chat", "status", "--connected-folder", scope, "--task", task)["task"]["state"] == "running"
+
+    keys("Control_L+comma")
+    time.sleep(0.6)
+    click(284, 364)
+    time.sleep(0.6)
+    subprocess.run(["import", "-window", "root", work / "settings-delete.png"], check=True)
+    click(989, 209)
+    time.sleep(0.4)
+    subprocess.run(["import", "-window", "root", work / "delete-confirmation.png"], check=True)
+    assert len(cli("recently-deleted", "list")["entries"]) == 1
+    click(638, 434)
+    wait_for(lambda: not cli("recently-deleted", "list")["entries"], "the confirmed permanent deletion")
+    deletion = [row for row in saved_acts(profile) if row["command"].startswith("recently-deleted.")
+                and row["outcome"] == "ok"]
+    assert [row["command"] for row in deletion].count("recently-deleted.delete-now") == 1
+    assert all(row["command"] != "recently-deleted.review" for row in deletion)
+    print(json.dumps({"historyRestored": 2, "rowReceipts": 4,
+                      "restoredDuringWorker": True, "directDeleteNow": True}))
+
+
 def run(work, bins, action):
     home, profile, folder, fixtures = (work / name for name in ("home", "profile", "Projects", "bin"))
     for directory in (home, profile, folder, fixtures):
@@ -190,14 +257,20 @@ def run(work, bins, action):
                            env=env, check=True, timeout=10)
             win = wait_window("Projects")
             front(win)
+            def start_worker():
+                started = cli("chat", "send", "--connected-folder", scope, "--new", "--harness",
+                              "claude", "--model", "smoke-model", "--message",
+                              "Crash continuity Wait across closed windows")
+                wait_for((home / "turn-started").exists, "the Worker protocol peer")
+                return started["taskId"]
+
+            if action == "recovery":
+                window_deletions(cli, work, profile, folder, scope, start_worker)
+                return
             if action == "role":
                 role_editor(cli, work, profile, folder, scope)
                 return
-            started = cli("chat", "send", "--connected-folder", scope, "--new", "--harness",
-                          "claude", "--model", "smoke-model", "--message",
-                          "Crash continuity Wait across closed windows")
-            task = started["taskId"]
-            wait_for((home / "turn-started").exists, "the Worker protocol peer")
+            task = start_worker()
             if action == "answer":
                 answer_in_composer(cli, profile, scope, task)
                 return
