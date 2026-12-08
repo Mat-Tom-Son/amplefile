@@ -60,7 +60,7 @@ def control(operation, role, label):
                     if operation == "--text":
                         text = node.get_text_iface()
                         if text is not None:
-                            print(Atspi.Text.get_text(text, 0, Atspi.Text.get_character_count(text)))
+                            sys.stdout.write(Atspi.Text.get_text(text, 0, Atspi.Text.get_character_count(text)))
                             return
                     if operation == "--bounds":
                         bounds = node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
