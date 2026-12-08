@@ -245,6 +245,8 @@ impl Customize {
                 match result {
                     Ok(appearance) => {
                         this.appearance = appearance;
+                        let icon = this.selected_icon();
+                        this.icon_picker.reveal(icon, w, cx);
                         this.notice = None;
                         this.can_undo = true;
                         let color = this.folder_style().color;
@@ -321,6 +323,8 @@ impl Customize {
                 match result {
                     Ok((role, worker, appearance)) => {
                         this.appearance = appearance;
+                        let icon = this.selected_icon();
+                        this.icon_picker.reveal(icon, w, cx);
                         let color = this.folder_style().color;
                         this.color
                             .update(cx, |picker, cx| picker.set_value(gpui::rgb(color), w, cx));

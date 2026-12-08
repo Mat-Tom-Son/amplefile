@@ -6,6 +6,7 @@ use gpui_component::{Disableable as _, Selectable as _, h_flex, v_flex};
 pub(super) struct Picker {
     pub search: Entity<InputState>,
     pub group: &'static str,
+    query: String,
     results: Vec<&'static Icon>,
     pub page: usize,
 }
@@ -17,6 +18,9 @@ impl Picker {
             if matches!(event, InputEvent::Change) {
                 let query = input.read(cx).value();
                 let picker = &mut view.icon_picker;
+                if query.as_str() == picker.query {
+                    return;
+                }
                 if !query.is_empty() {
                     picker.group = "all";
                 }
@@ -28,12 +32,14 @@ impl Picker {
         Self {
             search,
             group: "popular",
+            query: String::new(),
             results: catalog::search("", "popular"),
             page: 0,
         }
     }
 
     fn update(&mut self, query: &str) {
+        self.query = query.to_owned();
         self.results = catalog::search(query, self.group);
         self.page = 0;
     }
@@ -48,6 +54,22 @@ impl Picker {
         self.search
             .update(cx, |input, cx| input.set_value("", w, cx));
         self.update("");
+        cx.notify();
+    }
+
+    pub(super) fn reveal(
+        &mut self,
+        selected: Option<&str>,
+        w: &mut Window,
+        cx: &mut Context<Customize>,
+    ) {
+        let Some(selected) = selected else { return };
+        if !self.results.iter().any(|icon| icon.name == selected) {
+            self.choose_group("all", w, cx);
+        }
+        if let Some(index) = self.results.iter().position(|icon| icon.name == selected) {
+            self.page = index / PAGE_SIZE;
+        }
         cx.notify();
     }
 
