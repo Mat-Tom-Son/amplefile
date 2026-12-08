@@ -193,6 +193,7 @@ impl Settings {
                     .small()
                     .h(px(34.))
                     .label("Undo")
+                    .accessible_as(Role::Button, "Undo Appearance")
                     .disabled(!self.can_undo_appearance())
                     .on_click(cx.listener(|s, _, _, cx| s.undo_appearance(cx))),
             )
@@ -201,6 +202,7 @@ impl Settings {
                     .small()
                     .h(px(34.))
                     .label("Reset")
+                    .accessible_as(Role::Button, "Reset Appearance")
                     .disabled(p == Appearance::default())
                     .on_click(
                         cx.listener(|s, _, _, cx| s.save_appearance(Appearance::default(), cx)),
@@ -252,6 +254,8 @@ impl Settings {
                 .p_2()
                 .bg(gpui::rgb(canvas))
                 .child(sample)
+                .accessible_as(Role::RadioButton, label)
+                .accessible_properties(move |node| node.set_toggled(selected.into()))
                 .when(selected, |b| {
                     b.border_2()
                         .border_color(crate::appearance::rgb(Color::AccentText))
@@ -341,7 +345,7 @@ impl Settings {
                         "Device Accent"
                     },
                 )
-                .dropdown_menu("Accent Color", move |menu, _, _| {
+                .dropdown_menu("Accent Source", move |menu, _, _| {
                     let system = view.clone();
                     let custom_view = view.clone();
                     let value = match p.preset(p.palette).accent {
@@ -386,17 +390,18 @@ impl Settings {
                             .justify_end()
                             .flex_wrap()
                             .child(div().size(px(18.)).rounded_sm().bg(gpui::rgb(value)))
-                            .child(
-                                div()
-                                    .relative()
-                                    .w(px(102.))
-                                    .child(Input::new(&self.style.accent))
-                                    .child(self.access.input_bounds(&self.style.accent, cx)),
-                            )
+                            .child(div().relative().w(px(102.)).child(semantics::input(
+                                "accent-input",
+                                "Accent Hex Color",
+                                &self.style.accent,
+                                cx,
+                                Input::new(&self.style.accent),
+                            )))
                             .child(
                                 Button::new("apply-accent")
                                     .small()
                                     .label("Apply Color")
+                                    .accessible()
                                     .on_click(cx.listener(|s, _, _, cx| {
                                         let color = s.style.accent.read(cx).value().to_string();
                                         s.choose_appearance("accent", &color, cx)
@@ -412,23 +417,25 @@ impl Settings {
             .child(
                 row()
                     .flex_wrap()
-                    .child(
-                        div()
-                            .relative()
-                            .w(px(160.))
-                            .child(Input::new(&self.style.name))
-                            .child(self.access.input_bounds(&self.style.name, cx)),
-                    )
+                    .child(div().relative().w(px(160.)).child(semantics::input(
+                        "preset-name",
+                        "Preset Name",
+                        &self.style.name,
+                        cx,
+                        Input::new(&self.style.name),
+                    )))
                     .child(
                         Button::new("save-preset")
                             .compact()
                             .label("Save Preset")
+                            .accessible()
                             .on_click(cx.listener(|s, _, w, cx| s.save_named_preset(w, cx))),
                     )
                     .child(
                         Button::new("import-preset")
                             .compact()
-                            .label("Import…")
+                            .label("Import")
+                            .accessible()
                             .on_click(cx.listener(|s, _, w, cx| s.import_preset(w, cx))),
                     ),
             );
@@ -444,6 +451,7 @@ impl Settings {
                         Button::new(("apply-preset", i))
                             .compact()
                             .label("Apply")
+                            .accessible_as(Role::Button, format!("Apply {name}"))
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.save_appearance(app::settings().apply_preset(p.preferences), cx)
                             })),
@@ -451,7 +459,8 @@ impl Settings {
                     .child(
                         Button::new(("export-preset", i))
                             .compact()
-                            .label("Export…")
+                            .label("Export")
+                            .accessible_as(Role::Button, format!("Export {name}"))
                             .on_click(
                                 cx.listener(move |s, _, w, cx| s.export_preset(f.clone(), w, cx)),
                             ),
@@ -460,6 +469,7 @@ impl Settings {
                         Button::new(("remove-preset", i))
                             .compact()
                             .label("Remove")
+                            .accessible_as(Role::Button, format!("Remove {name}"))
                             .on_click(cx.listener(move |s, _, _, cx| s.remove_preset(&name, cx))),
                     ),
             );
@@ -468,6 +478,7 @@ impl Settings {
             body = body.child(
                 Button::new("customize-this-folder")
                     .label("Customize This Connected Folder")
+                    .accessible()
                     .on_click(cx.listener(move |s, _, _, cx| {
                         crate::customize::open(folder.clone(), s.state.clone(), cx)
                     })),

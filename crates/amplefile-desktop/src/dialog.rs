@@ -203,7 +203,6 @@ impl FileDialog {
                     entrance: DialogEntrance::new(),
                     focus_cancel,
                 });
-                dialogs.update_accessibility(w, cx);
                 notify_file_view(w, cx);
                 cx.notify();
             })
@@ -320,16 +319,6 @@ fn dismiss(w: &mut Window, cx: &mut App) {
 }
 
 impl DialogLayer {
-    fn update_accessibility(&self, w: &Window, cx: &mut App) {
-        crate::accessibility::set_settings(
-            w,
-            self.stack
-                .last()
-                .and_then(|entry| entry.dialog.settings.as_ref().map(Entity::downgrade)),
-            cx,
-        );
-    }
-
     fn is_top(&self, scope: &FocusHandle) -> bool {
         self.stack.last().is_some_and(|entry| &entry.focus == scope)
     }
@@ -368,7 +357,6 @@ impl DialogLayer {
 
     fn pop(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(entry) = self.stack.pop() {
-            self.update_accessibility(w, cx);
             // A context menu's focus handle might already have left the tree.
             // Restore a surviving child, or the owning tab / parent dialog.
             let restore = entry
@@ -616,7 +604,7 @@ impl Render for DialogLayer {
                         .on_click(|_, w, cx| dismiss(w, cx)),
                 );
             }
-            let card = if i == last && dialog.settings.is_none() {
+            let card = if i == last {
                 Description::new(("modal", i), Role::Dialog, dialog.title.to_string())
                     .focused_with(entry.focus.clone())
                     .modal()

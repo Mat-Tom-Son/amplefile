@@ -108,6 +108,11 @@ impl Settings {
             return;
         }
         let Some(revision) = self.images.revision_on_edit.clone() else {
+            self.images.feedback = Some((
+                provider,
+                "Couldn’t read the saved API key status. Try Again.".into(),
+            ));
+            cx.notify();
             return;
         };
         let key = if remove {
@@ -180,7 +185,10 @@ impl Settings {
     pub(super) fn image_providers(&self, cx: &Context<Self>) -> Div {
         let mut section = col()
             .gap(px(8.))
-            .child(settings_heading("Image Providers"))
+            .child(
+                Description::new("image-providers-heading", Role::Heading, "Image Providers")
+                    .wrap(settings_heading("Image Providers")),
+            )
             .child(
                 note("Optional. Codex makes pictures with your ChatGPT sign-in when it’s ready.")
                     .text_size(px(crate::appearance::text_size() - 1.)),
@@ -253,6 +261,10 @@ impl Settings {
                         ("image-provider", i),
                         if saved { "Change Key" } else { "Add Key" },
                     )
+                    .accessible_as(
+                        Role::Button,
+                        format!("{} {name} API Key", if saved { "Change" } else { "Add" }),
+                    )
                     .disabled(disabled)
                     .on_click(
                         cx.listener(move |s, _, w, cx| s.edit_image_key(Some(edit.clone()), w, cx)),
@@ -280,7 +292,21 @@ impl Settings {
                         row()
                             .child(
                                 div().min_w_0().flex_1().child(
-                                    Input::new(&self.images.key).disabled(self.images.saving),
+                                    semantics::input(
+                                        ("image-key", i),
+                                        format!("{name} API Key"),
+                                        &self.images.key,
+                                        cx,
+                                        Input::new(&self.images.key).disabled(self.images.saving),
+                                    )
+                                    .properties(|node| {
+                                        node.set_role(Role::PasswordInput);
+                                        node.clear_value();
+                                        if self.images.saving {
+                                            node.set_disabled();
+                                            node.remove_action(accesskit::Action::SetValue);
+                                        }
+                                    }),
                                 ),
                             )
                             .child(
@@ -289,6 +315,13 @@ impl Settings {
                                     .ghost()
                                     .xsmall()
                                     .label(if self.images.revealed { "Hide" } else { "Show" })
+                                    .accessible_as(
+                                        Role::Button,
+                                        format!(
+                                            "{} {name} API Key",
+                                            if self.images.revealed { "Hide" } else { "Show" }
+                                        ),
+                                    )
                                     .tooltip(if self.images.revealed {
                                         "Hide API Key"
                                     } else {
@@ -304,6 +337,7 @@ impl Settings {
                     let id = id.clone();
                     buttons = buttons.child(
                         Button::new(("image-key-remove", i))
+                            .accessible_as(Role::Button, format!("Remove {name} API Key"))
                             .compact()
                             .label(if self.images.saving && self.images.removing {
                                 "Removing…"
@@ -321,6 +355,7 @@ impl Settings {
                         .child(div().flex_1())
                         .child(
                             Button::new(("image-key-cancel", i))
+                                .accessible()
                                 .compact()
                                 .label("Cancel")
                                 .disabled(disabled)
@@ -328,6 +363,7 @@ impl Settings {
                         )
                         .child(
                             Button::new(("image-key-save", i))
+                                .accessible_as(Role::Button, format!("Save {name} API Key"))
                                 .compact()
                                 .primary()
                                 .label(if self.images.saving && !self.images.removing {
@@ -399,7 +435,24 @@ impl Settings {
             .anchor(gpui::Corner::TopRight)
             .open(open)
             .track_focus(&self.filter.read(cx).focus_handle(cx))
-            .trigger(columns.trigger("image-model-menu", label.to_owned(), choices.len() > 1))
+            .trigger(
+                columns
+                    .trigger("image-model-menu", label.to_owned(), choices.len() > 1)
+                    .accessible_as(Role::ComboBox, "Image Model")
+                    .accessible_properties({
+                        let label = label.to_owned();
+                        move |node| {
+                            node.set_expanded(open);
+                            node.set_has_popup(accesskit::HasPopup::Listbox);
+                            node.set_value(label);
+                        }
+                    })
+                    .on_click(cx.listener(move |s, event: &gpui::ClickEvent, w, cx| {
+                        if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                            s.open_model_row(i, !open, w, cx);
+                        }
+                    })),
+            )
             .on_open_change(cx.listener(move |s, open, w, cx| s.open_model_row(i, *open, w, cx)));
         if open {
             let query = self.filter.read(cx).value().to_lowercase();
@@ -420,6 +473,8 @@ impl Settings {
                             .ghost()
                             .compact()
                             .justify_start()
+                            .accessible_as(Role::RadioButton, format!("Image Model, {name}"))
+                            .accessible_properties(move |node| node.set_toggled(selected.into()))
                             .label(name)
                             .when(selected, |b| b.child("✓"))
                             .on_click(cx.listener(move |s, _, _, cx| {
@@ -431,10 +486,23 @@ impl Settings {
                 list = list.child(note("No matching models"));
             }
             menu = menu.child(
-                col()
-                    .w(px(270.))
-                    .child(Input::new(&self.filter))
-                    .child(list),
+                Description::new("image-model-options", Role::Group, "Image Model Choices")
+                    .with_parent(page_panel_id())
+                    .wrap(
+                        col()
+                            .w(px(270.))
+                            .child(semantics::input(
+                                "image-model-search",
+                                "Search Models",
+                                &self.filter,
+                                cx,
+                                Input::new(&self.filter),
+                            ))
+                            .child(
+                                Description::new("image-model-list", Role::ListBox, "Image Models")
+                                    .wrap(list),
+                            ),
+                    ),
             );
         }
         let mut panel = settings_card().child(
@@ -446,10 +514,25 @@ impl Settings {
                 .child(columns.controls().child(menu)),
         );
         if let Some(error) = self.data["error"].as_str() {
-            panel = panel.child(note(error.to_owned()));
+            let text = format!("Image Model · {error}");
+            panel = panel
+                .child(
+                    Description::new("image-model-read-error", Role::Alert, text.clone())
+                        .properties(|node| node.set_live(accesskit::Live::Assertive))
+                        .wrap(note(text)),
+                )
+                .child(
+                    row().child(
+                        settings_action("retry-image-models", "Try Again")
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|s, _, _, cx| s.load(Page::Models, true, cx))),
+                    ),
+                );
         }
         if self.data["selectedAvailable"] == false && !self.data["selected"].is_null() {
-            panel = panel.child(note("Automatic is in use until the selected image model is available again."));
+            panel = panel.child(note(
+                "Automatic is in use until the selected image model is available again.",
+            ));
         }
         panel
     }

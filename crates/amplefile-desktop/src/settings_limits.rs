@@ -6,7 +6,7 @@ use amplefile_engine::limits::*;
 fn mib(n: usize) -> String {
     format!("{} MiB", n / (1024 * 1024))
 }
-fn group(name: &'static str, entries: Vec<(&'static str, String)>) -> Div {
+fn group(name: &'static str, entries: Vec<(&'static str, String)>) -> impl IntoElement {
     let mut panel = col()
         .mt_2()
         .child(div().font_weight(FontWeight::SEMIBOLD).child(name));
@@ -17,7 +17,7 @@ fn group(name: &'static str, entries: Vec<(&'static str, String)>) -> Div {
             row().justify_between().child(label).child(note(value)),
         ));
     }
-    panel
+    Description::new(name, Role::Group, name).wrap(panel)
 }
 fn groups() -> [(&'static str, Vec<(&'static str, String)>); 4] {
     [
@@ -50,7 +50,7 @@ fn groups() -> [(&'static str, Vec<(&'static str, String)>); 4] {
                     "Kept for",
                     format!("{REQUEST_RETENTION_DAYS} days after a job ends"),
                 ),
-                ("A job’s command", mib(COMMAND_BYTES)),
+                ("A job's command", mib(COMMAND_BYTES)),
                 (
                     "Output kept for one job",
                     format!(
@@ -123,7 +123,7 @@ impl Settings {
                     .child("Continue requests when handed-out work or background jobs finish")
                     .child(
                         Button::new("request-continuations")
-                            .accessible_as(Role::Switch, "Follow-up turns")
+                            .accessible_as(Role::Switch, "Continuations")
                             .accessible_properties(move |node| node.set_toggled(enabled.into()))
                             .label(if enabled { "On" } else { "Off" })
                             .disabled(self.busy)

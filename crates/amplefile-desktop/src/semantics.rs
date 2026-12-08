@@ -901,27 +901,6 @@ impl Element for SemanticElement {
     }
 }
 
-/// Attach painted children to an existing surface node.
-pub(crate) fn children_of(parent: NodeId, element: impl IntoElement) -> WindowElement {
-    WindowElement::new(element, move |element, w, cx| {
-        let window = w.window_handle().window_id();
-        let previous = FRAMES.with(|frames| {
-            frames
-                .borrow_mut()
-                .get_mut(&window)
-                .map(|frame| frame.parent.replace(parent))
-        });
-        element.paint(w, cx);
-        if let Some(previous) = previous {
-            FRAMES.with(|frames| {
-                if let Some(frame) = frames.borrow_mut().get_mut(&window) {
-                    frame.parent = previous;
-                }
-            });
-        }
-    })
-}
-
 type Paint = dyn Fn(&mut AnyElement, &mut Window, &mut App);
 
 pub(crate) struct WindowElement {

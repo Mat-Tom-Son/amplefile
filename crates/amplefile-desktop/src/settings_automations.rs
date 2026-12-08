@@ -33,6 +33,7 @@ impl Settings {
                                 Button::new("retry-automation-read")
                                     .small()
                                     .label("Try Again")
+                                    .accessible()
                                     .disabled(self.busy)
                                     .on_click(cx.listener(|s, _, _, cx| {
                                         s.load(Page::Automations, true, cx)
@@ -151,6 +152,14 @@ impl Settings {
                 chips = chips.child(
                     Button::new(("automation-filter", i))
                         .small()
+                        .accessible_as(
+                            Role::RadioButton,
+                            format!("Filter by Connected Folder, {name}"),
+                        )
+                        .accessible_properties({
+                            let selected = self.automation_folder == id;
+                            move |node| node.set_toggled(selected.into())
+                        })
                         .label(name)
                         .selected(self.automation_folder == id)
                         .on_click(
@@ -214,6 +223,7 @@ impl Settings {
                 } else {
                     "Not Run Yet".into()
                 };
+                let description = format!("{status}, {timing}");
                 choices = choices.child(
                     Button::new(("automation-choice", i))
                         .ghost()
@@ -221,6 +231,14 @@ impl Settings {
                         .w_full()
                         .h(px(crate::appearance::text_size() * 4.5 + 8.))
                         .selected(selected == Some(id.as_str()))
+                        .accessible_as(Role::RadioButton, title.clone())
+                        .accessible_properties({
+                            let selected = selected == Some(id.as_str());
+                            move |node| {
+                                node.set_toggled(selected.into());
+                                node.set_description(description);
+                            }
+                        })
                         .child(
                             col()
                                 .w(list_width - px(24.))
@@ -281,27 +299,40 @@ impl Settings {
                 &self.data["history"],
                 &self.data["connectedFolders"],
             );
-            for section in inspection {
+            for (index, section) in inspection.into_iter().enumerate() {
                 if let Some(title) = section.title {
-                    panel = panel.child(settings_heading(title));
+                    panel = panel.child(
+                        Description::new(("automation-section", index), Role::Heading, title)
+                            .wrap(settings_heading(title)),
+                    );
                 }
-                for line in section.lines {
-                    panel = panel.child(note(line));
+                for (row, line) in section.lines.into_iter().enumerate() {
+                    panel = panel.child(semantics::text(
+                        ("automation-detail", index * 1000 + row),
+                        line.clone(),
+                        note(line),
+                    ));
                 }
             }
             let mut actions = row().flex_wrap().child(
                 Button::new("edit-with-agent")
                     .label("Edit with AmpleFile Agent")
+                    .accessible()
                     .on_click(cx.listener(|s, _, _, cx| s.edit_automation(cx))),
             );
             if let Some(progress) = self.run_activity() {
-                panel = panel.child(note(progress));
+                panel = panel.child(
+                    Description::new("automation-run-progress", Role::Status, progress.clone())
+                        .properties(|node| node.set_live(accesskit::Live::Polite))
+                        .wrap(note(progress)),
+                );
             }
 
             if running {
                 let id = id.to_owned();
                 actions = actions.child(
                     Button::new("stop-automation")
+                        .accessible()
                         .disabled(self.busy)
                         .label(if self.automation_stopping == Some(true) {
                             "Stopping…"
@@ -316,6 +347,7 @@ impl Settings {
                 let id = id.to_owned();
                 actions = actions.child(
                     Button::new("run-automation")
+                        .accessible()
                         .disabled(self.busy)
                         .label(if self.automation_stopping == Some(false) {
                             "Starting…"
@@ -368,7 +400,12 @@ impl Settings {
                 );
             }
             inspector = inspector
-                .child(panel.child(actions))
+                .child(
+                    panel.child(
+                        Description::new("automation-actions", Role::Group, "Automation actions")
+                            .wrap(actions),
+                    ),
+                )
                 .child(settings_heading("Recent Runs"));
             let mut history = settings_card().p_3().gap_2();
             if self.data["history"]["damagedLineCount"]
@@ -398,11 +435,20 @@ impl Settings {
                 history = history.child(
                     Button::new(("automation-run-history", i))
                         .label(format!("{} {title}", if open { "▾" } else { "▸" }))
+                        .accessible_as(Role::Button, title)
+                        .accessible_properties(move |node| node.set_expanded(open))
                         .on_click(cx.listener(move |s, _, _, cx| s.expand_automation_run(&id, cx))),
                 );
                 if open {
-                    for line in progress::lines(run, &self.data["connectedFolders"]) {
-                        history = history.child(note(line));
+                    for (row, line) in progress::lines(run, &self.data["connectedFolders"])
+                        .into_iter()
+                        .enumerate()
+                    {
+                        history = history.child(semantics::text(
+                            (SharedString::from(format!("run-detail-{i}")), row),
+                            line.clone(),
+                            note(line),
+                        ));
                     }
                 }
             }
