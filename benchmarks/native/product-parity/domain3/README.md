@@ -20,7 +20,7 @@ Each numeric ID has the prefix `BE-DOM-`.
 | 043 | `df2508b7`, `57b46427` | The isolated release and preview windows copy the same ordinary project tree. Both retain exact harness and project settings and omit portable identity. Core exercises the same staged transfer plus the direct copy path. |
 | 056 | `66851e40` | `transfer_review_accepts_five_thousand_items_and_refuses_larger_selections` checks the boundary with 5,000 real files. |
 | 066 | `2e4703b1` | `second_full_capture_reads_no_bytes_and_changed_objects_are_verified` observes reads with inotify. It also verifies that a same-size damaged blob fails a normal read, that a subsequent capture repairs it, and that a same-size source rewrite with the original mtime still gets a new version. The preview uses its own disposable cache and a sequential uncached capture. |
-| 074 | `645e3a7b`, `8ea1d5e5` | File reads queue after the walk, then commit per finished file. The tests verify that a stopped refresh keeps committed rows and that replacing the root between 250-chunk writes cannot publish the unfinished file. |
+| 074 | `645e3a7b`, `8ea1d5e5`, `e17e3233` | File reads queue after the walk, then commit per finished file. The tests verify that a stopped refresh keeps committed rows and that replacing the root between 250-chunk writes cannot publish the unfinished file. |
 | 075 | `fe19a72b`, `645e3a7b`, `8ea1d5e5` | `poisoned_passage_is_confirmed_once_and_does_not_block_later_vectors` drives a local protocol helper. A later passage gets its vector and a second failure records the skipped passage. Exactly 400 candidates need no continuation. With 401, the continuation consumes the remaining item. |
 | 076 | `62c949ec`, `240ee96f`, `b4593d2b` | `low_power_parks_pending_index_work_and_automatically_resumes_it` controls power readings at the platform boundary and checks real index state while parked and after resumption. The Linux host reads Power Profiles Daemon and discharging capacity. A live battery transition was outside the fixture. |
 | 078 | `67dc5d92` | `harness_protocols` issues a Worker tree recall whose strongest group sorts after a weaker group by id. The strongest group appears first and the earlier nested Chat and sibling scope assertions still pass. |
@@ -98,3 +98,45 @@ done
 ```
 
 The standalone `window-smoke --folder-actions-display` driver timed out waiting for its first window because its lookup calls `xdotool`, which is absent on this machine. The released-root managed deletion and restoration ran through the full core fixture, the cross-volume managed suite passed, and the X11 recovery journey covered ordinary Recently Deleted. [Driver dependency](../../../../crates/amplefile-desktop/examples/window-smoke.rs#L179)
+
+## Review verification
+
+The Settings2 merge is `645e3a7b`. The later merge `0bea9d41` brings in
+`codex/rust-rebuild` at `a74819f5`, including the live progress comparisons
+from Panel3. The review added no desktop code. The CLI changes are limited to
+the Automation receipt display and its process test.
+
+The tagged indexer checks the folder, compares pending and missing rows in
+groups of 2,000, commits each completed file, and writes long file content in
+groups of 250 chunks. The merged implementation follows these boundaries
+and checks the pinned folder before every slice commits. Lexical results
+commit before the helper prepares Meaning. The Settings2 progress test keeps
+its assertions and also checks that Reading Chats can see the committed
+file. The 400-passage embedding budget requests a follow-up only when more
+eligible passages remain. A failed passage gets its confirming attempt on a
+later pass.
+
+The release's receipt projection returns rows newest first. Its tagged act
+facade reverses the array. The review specifies newest-first JSON and an
+oldest-first human listing of the latest 50. The CLI test exercises that
+contract with 503 receipts across two journal files.
+
+Formatting of the touched regions, the workspace check, all seven complete
+affected crate suites, the window build and the diff check passed. The Engine
+ran 53 unit tests successfully and completed all 33 custom protocol journeys.
+Its five existing ignored tests remained ignored. The isolated release
+Settings observation completed. The isolated native Settings run showed file
+reading in progress, an estimate during Meaning and Search Is Up to Date
+after completion. The Panel Search run exercised the accessible Info tile,
+Pause, Resume and Technical Details.
+
+```sh
+cargo fmt --all
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo test --no-fail-fast --locked --offline -j 3 -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-desktop -p amplefile-cli -p amplefile-platform -p amplefile-clipboard
+cargo build --locked --offline -j 3 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins --example window-smoke
+bash benchmarks/native/product-parity/settings/run.sh release
+bash benchmarks/native/product-parity/settings/run.sh native-index
+bash benchmarks/native/product-parity/panel/verify.sh search
+git diff --check 15c8e376..HEAD
+```
