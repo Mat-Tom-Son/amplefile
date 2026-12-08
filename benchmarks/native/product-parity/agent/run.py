@@ -376,7 +376,11 @@ def main():
             activate("Rename")
             time.sleep(.15)
             x11.key("Control_L+a", "BackSpace")
-            until(lambda: not find_control("Save"), "Save disabled with an empty title")
+            def save_disabled():
+                save = find_control("Save", role=Atspi.Role.PUSH_BUTTON)
+                return save is not None and not save.get_state_set().contains(Atspi.StateType.ENABLED)
+
+            until(save_disabled, "Save disabled with an empty title")
             x11.key("Return")
             assert text_value("Chat Title") == ""
             assert popover_receipt("agent.chat.rename", "conversation-shopping") is None
