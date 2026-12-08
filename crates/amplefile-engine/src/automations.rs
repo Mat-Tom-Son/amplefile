@@ -373,9 +373,7 @@ impl Automations {
             }
             rows.push_back(receipt::project(&row));
         })?;
-        Ok(
-            json!({"receipts":rows,"truncated":truncated,"damagedLineCount":damaged}),
-        )
+        Ok(json!({"receipts":rows,"truncated":truncated,"damagedLineCount":damaged}))
     }
     pub fn list(&self) -> io::Result<Vec<Value>> {
         self.ensure_operational()?;

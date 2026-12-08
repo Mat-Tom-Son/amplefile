@@ -139,7 +139,10 @@ impl Tree {
                         let text_id = platform::id(("customize-input-text", control));
                         let mut text = Node::new(Role::TextRun);
                         text.set_character_lengths(
-                            value.chars().map(|c| c.len_utf8() as u8).collect::<Vec<_>>(),
+                            value
+                                .chars()
+                                .map(|c| c.len_utf8() as u8)
+                                .collect::<Vec<_>>(),
                         );
                         text.set_value(value.to_string());
                         node.push_child(text_id);

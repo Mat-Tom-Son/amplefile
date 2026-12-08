@@ -614,9 +614,9 @@ impl Render for FileManager {
         self.prepare_agent_history();
         self.accessibility.update(self, window, cx);
         if self.agent {
-            return div()
-                .size_full()
-                .child(crate::accessibility::file_window(self.render_agent(window, cx)));
+            return div().size_full().child(crate::accessibility::file_window(
+                self.render_agent(window, cx),
+            ));
         }
         let tour = self.tour_overlay(window, cx);
         if !self.panel {
