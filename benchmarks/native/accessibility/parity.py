@@ -190,7 +190,6 @@ def announcements():
 @contextmanager
 def keycodes():
     x = c.CDLL("libX11.so.6")
-    xtest = c.CDLL("libXtst.so.6")
     x.XOpenDisplay.argtypes = [c.c_char_p]
     x.XOpenDisplay.restype = c.c_void_p
     x.XStringToKeysym.argtypes = [c.c_char_p]
@@ -198,8 +197,6 @@ def keycodes():
     x.XKeysymToKeycode.argtypes = [c.c_void_p, c.c_ulong]
     x.XKeysymToKeycode.restype = c.c_ubyte
     x.XCloseDisplay.argtypes = [c.c_void_p]
-    x.XSync.argtypes = [c.c_void_p, c.c_int]
-    xtest.XTestFakeKeyEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
     display = x.XOpenDisplay(None)
     assert display
     try:
@@ -207,37 +204,32 @@ def keycodes():
             result = x.XKeysymToKeycode(display, x.XStringToKeysym(name.encode()))
             assert result, name
             return result
-        def send(keycode, pressed):
-            assert xtest.XTestFakeKeyEvent(display, keycode, pressed, 0)
-            x.XSync(display, 0)
-
-        yield code, send
+        yield code
     finally:
         x.XCloseDisplay(display)
 
 
 @contextmanager
-def hold(code, send, modifiers):
+def hold(code, modifiers):
     held = [code(modifier) for modifier in modifiers]
     for press in held:
-        send(press, True)
+        at.Registry.generateKeyboardEvent(press, None, at.KEY_PRESS)
     try:
         yield
     finally:
         for release in reversed(held):
-            send(release, False)
+            at.Registry.generateKeyboardEvent(release, None, at.KEY_RELEASE)
 
 
 def key(symbol, *modifiers):
-    with keycodes() as (code, send), hold(code, send, modifiers):
-        send(code(symbol), True)
-        send(code(symbol), False)
+    with keycodes() as code, hold(code, modifiers):
+        at.Registry.generateKeyboardEvent(code(symbol), None, at.KEY_PRESSRELEASE)
 
 
 def pointer(node, kind, *modifiers):
     x, y, width, height = node.queryComponent().getExtents(at.DESKTOP_COORDS)
     assert width > 0 and height > 0, node
-    with keycodes() as (code, send), hold(code, send, modifiers):
+    with keycodes() as code, hold(code, modifiers):
         at.Registry.generateMouseEvent(x + width // 2, y + height // 2, kind)
 
 
@@ -1526,6 +1518,8 @@ def dialogs(exe, folder, scratch):
                     if not has_state(option, at.STATE_SELECTED):
                         if focused(path_field):
                             key("Down")
+                        else:
+                            path_field.queryComponent().grabFocus()
                         raise RuntimeError(f"Suggestion is not selected: {events!r}")
                     if (path_field, option) not in events:
                         raise RuntimeError(f"Active-descendant events: {events!r}")
@@ -2603,7 +2597,7 @@ def chooser_keys(exe, folder, scratch):
         key("h", "Control_L")
         eventually("Control+H hid the dotfile again", lambda: not any(n.name == ".hidden" for n in walk(items)))
         row = named("Report.pdf", "table row", items)
-        key("End")
+        at.Registry.generateKeyboardEvent(0xFF57, None, at.KEY_SYM)
         eventually("End selected and announced the final row", lambda: selected(row) and focused(row))
         key("Home")
         first = named("Conflict destination", "table row", items)

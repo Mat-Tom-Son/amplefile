@@ -361,6 +361,7 @@ def exercise_native():
         time.sleep(0.4)
         keys("Tab", "Return")
         settle(lambda: not victim.exists(), "Explicit confirmation did not delete the folder")
+        settle(lambda: center_pixels() == file_view, "The Delete backdrop did not finish closing")
         print("Connected Folder delete default-cancel and explicit confirmation passed", flush=True)
 
         def open_rename():
