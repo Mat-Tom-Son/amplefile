@@ -221,11 +221,16 @@ def main(activate_work_control=None):
         return home / "peer" / f"{folder.name}-{phase}"
 
     with (output / "desktop.log").open("w") as log:
-        app = subprocess.Popen([desktop, parent], env=env, stdout=log, stderr=log,
+        launch_folder = parent
+        if options.folder_size:
+            launch_folder = output / "Plain"
+            launch_folder.mkdir()
+            (launch_folder / "sample.txt").write_bytes(b"x" * 16384)
+        app = subprocess.Popen([desktop, launch_folder], env=env, stdout=log, stderr=log,
                                start_new_session=True)
         try:
             until((state / "native-host/cli-session").exists, "interactive Engine")
-            display.focus(until(lambda: display.client("Workshop"), "1280×800 window"))
+            display.focus(until(lambda: display.client(launch_folder.name), "1280×800 window"))
             act("connected-folders", "register", "--path", str(parent))
             root_chat = "brief-review"
             transcript = parent / ".amplefile/conversations" / f"{root_chat}.jsonl"
@@ -380,6 +385,10 @@ def main(activate_work_control=None):
                 hidden_contents.chmod(0)
                 blocked.chmod(0)
                 try:
+                    display.key("Control_L+i")
+                    visible("unmeasured-current-folder", ["Calculate Size"])
+                    click("Calculate Size")
+                    visible("measured-current-folder", ["16.0 KB"])
                     display.key("Control_L+r", "Control_L+r")
                     click("Workshop", (0, 170, 220, 200))
                     files_rect = (250, 120, 450, 530)

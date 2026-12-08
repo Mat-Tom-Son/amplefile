@@ -29,7 +29,7 @@ pub use checkpoint::{
     read_file_version, restore_file_version, save_checkpoint,
 };
 
-pub use size::{FolderSize, measure_folder_size};
+pub use size::{FolderSize, measure_folder_size, measure_folder_size_until_cancelled};
 
 pub use checkpoint::{
     AddedFiles, CheckpointHandoff, CreatedEntry, MovedPath, RenamedEntry, add_files,

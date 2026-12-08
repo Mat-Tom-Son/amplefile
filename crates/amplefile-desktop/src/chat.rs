@@ -363,6 +363,7 @@ impl FileManager {
         }
         self.chat.tab = tab;
         if tab == PanelTab::History {
+            self.cancel_size_walk();
             self.show_history(cx);
         }
         if self.chat.tab == PanelTab::Info {
@@ -384,6 +385,7 @@ impl FileManager {
 
     pub(super) fn enter_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.chat.tab != PanelTab::Chat {
+            self.cancel_size_walk();
             self.chat.return_to_history = self.chat.tab == PanelTab::History;
             self.chat.tab = PanelTab::Chat;
         }
@@ -424,6 +426,7 @@ impl FileManager {
             }
         }
         self.stash_draft(cx);
+        self.cancel_size_walk();
         self.chat.clear_conversation(window, cx);
         self.chat.child = child;
         if self.agent {

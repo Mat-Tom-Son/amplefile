@@ -45,7 +45,7 @@ The IDs beginning with numbers in this table are FE-PANEL findings. FE-WIN-036 a
 | Closed | 120 | Instructions save on blur, shortcut, or close. The close journey verifies persisted instructions. |
 | Partial | 119 | Customize has a searchable Worker model choice. A provider-backed model save still needs window verification. |
 | Partial | 091 | Version History names the restore and Undo. The inline History pane still has the generic notice and persistent Undo. |
-| Partial | 099, 100, 101, 102 | Info starts measurement automatically, keeps the results for the window session, and labels partial and failed reads. Forced partial and failed reads and revisiting a measured folder still need a window journey. |
+| Partial | 099, 100, 101, 102 | Info measures selected folders automatically and waits for Calculate Size on the current folder. It keeps recent measurements for the window session and labels partial and failed reads. |
 | Partial | 116, 125, 127 | Reset and Undo have disabled states and Customize closes with Escape. Window-scoped modal ownership, Undo availability after reopening, and remaining copy parity are open. |
 | Partial | 117 | Import checks the file contents and accepts valid proposals with any suffix. GPUI’s chooser still lacks the release’s `.json` filter. |
 | Partial | 129, 133, 134, 139 | The primary Set Up for Me button, empty Chats text, guided folder errors, and suggestion suppression are implemented. The full tour and Set Up for Me window journeys still need verification. |

@@ -1,5 +1,15 @@
 use super::*;
-use std::time::Duration;
+use std::{
+    collections::VecDeque,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+const SIZE_CACHE_LIMIT: usize = 128;
+static CALCULATING: Measurement = Measurement::Calculating;
 
 #[derive(Default)]
 pub struct SelectedInfo {
@@ -11,12 +21,25 @@ pub struct SelectedInfo {
     pub count: Option<usize>,
     pub rows: Vec<(&'static str, String)>,
     directory: bool,
-    sizes: HashMap<PathBuf, Measurement>,
+    sizes: VecDeque<(PathBuf, Measurement)>,
+    measurement: Option<SizeWalk>,
+    requested_size: Option<PathBuf>,
 }
 pub enum Measurement {
     Calculating,
     Ready(amplefile_core::FolderSize),
     Failed(String),
+}
+
+struct SizeWalk {
+    path: PathBuf,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Drop for SizeWalk {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
 }
 fn item_date(time: std::time::SystemTime) -> String {
     let local = chrono::DateTime::<chrono::Local>::from(time);
@@ -169,11 +192,7 @@ fn read(
         count,
         kind,
         directory: md.is_dir(),
-        selection_refs: Vec::new(),
-        generation: 0,
-        related_ticket: 0,
-        related: Vec::new(),
-        sizes: HashMap::new(),
+        ..SelectedInfo::default()
     })
 }
 impl FileManager {
@@ -309,6 +328,7 @@ impl FileManager {
             .inspected_path()
             .map(|(path, _)| path.to_owned());
         let inspecting_result = search_path.is_some();
+        let auto_measure = inspecting_result || self.selected.len() == 1;
         let path = search_path.or_else(|| match self.selected.len() {
             1 => self.selected.first().cloned(),
             0 if self.special.is_none()
@@ -320,6 +340,19 @@ impl FileManager {
             }
             _ => None,
         });
+        let visible_path = path.as_deref().filter(|_| self.measuring_info());
+        if self.item_info.requested_size.as_deref() != visible_path {
+            self.cancel_size_walk();
+        }
+        if let Some(index) = visible_path.and_then(|path| {
+            self.item_info
+                .sizes
+                .iter()
+                .position(|(cached, _)| cached == path)
+        }) && let Some(entry) = self.item_info.sizes.remove(index)
+        {
+            self.item_info.sizes.push_back(entry);
+        }
         let Some(path) = path else {
             return;
         };
@@ -353,9 +386,9 @@ impl FileManager {
             let _ = this.update(cx, |this, cx| {
                 if this.item_info.generation == generation {
                     let details = rows.unwrap_or_default();
-                    if details.directory
-                        && this.panel
-                        && this.chat.tab == crate::chat::PanelTab::Info
+                    if auto_measure
+                        && details.directory
+                        && this.measuring_info()
                         && this.measurement(&path).is_none()
                     {
                         this.measure(path, cx);
@@ -371,8 +404,36 @@ impl FileManager {
     }
 }
 impl FileManager {
+    fn measuring_info(&self) -> bool {
+        self.front_tab && self.panel && self.chat.tab == crate::chat::PanelTab::Info
+    }
+
+    pub(super) fn cancel_size_walk(&mut self) {
+        self.item_info.requested_size = None;
+        if let Some(walk) = &self.item_info.measurement {
+            walk.cancelled.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn toggle_right_panel(&mut self, cx: &mut Context<Self>) {
+        self.panel = !self.panel;
+        if self.panel && self.chat.tab == crate::chat::PanelTab::Info {
+            self.refresh_item_info(cx);
+        } else {
+            self.cancel_size_walk();
+        }
+        self.mark_current_reply_seen();
+        cx.notify();
+    }
+
     pub(super) fn measurement(&self, path: &Path) -> Option<&Measurement> {
-        self.item_info.sizes.get(path)
+        if self.item_info.requested_size.as_deref() == Some(path) {
+            return Some(&CALCULATING);
+        }
+        self.item_info
+            .sizes
+            .iter()
+            .find_map(|(cached, result)| (cached == path).then_some(result))
     }
 
     pub(super) fn measure(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -382,34 +443,50 @@ impl FileManager {
         {
             return;
         }
-        let sizes = &mut self.item_info.sizes;
-        if sizes.len() >= 128
-            && let Some(old) = sizes.iter().find_map(|(path, result)| {
-                (!matches!(result, Measurement::Calculating)).then(|| path.clone())
-            })
-        {
-            sizes.remove(&old);
+        self.cancel_size_walk();
+        self.item_info.requested_size = Some(path);
+        self.start_size_walk(cx);
+        cx.notify();
+    }
+
+    fn start_size_walk(&mut self, cx: &mut Context<Self>) {
+        if self.item_info.measurement.is_some() {
+            return;
         }
-        sizes.insert(path.clone(), Measurement::Calculating);
-        let measured = path.clone();
-        let work = cx
-            .background_executor()
-            .spawn(async move { amplefile_core::measure_folder_size(&measured) });
+        let Some(path) = self.item_info.requested_size.clone() else {
+            return;
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.item_info.measurement = Some(SizeWalk {
+            path: path.clone(),
+            cancelled: cancelled.clone(),
+        });
+        let work = cx.background_executor().spawn(async move {
+            amplefile_core::measure_folder_size_until_cancelled(&path, &cancelled)
+        });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                this.item_info.sizes.insert(
-                    path,
-                    result.map_or_else(
+                let info = &mut this.item_info;
+                if let Some(walk) = info.measurement.take()
+                    && !walk.cancelled.load(Ordering::Relaxed)
+                {
+                    info.requested_size = None;
+                    info.sizes.retain(|(path, _)| *path != walk.path);
+                    if info.sizes.len() == SIZE_CACHE_LIMIT {
+                        info.sizes.pop_front();
+                    }
+                    let result = result.map_or_else(
                         |error| Measurement::Failed(error.to_string()),
                         Measurement::Ready,
-                    ),
-                );
+                    );
+                    info.sizes.push_back((walk.path.clone(), result));
+                }
+                this.start_size_walk(cx);
                 cx.notify();
             });
         })
         .detach();
-        cx.notify();
     }
 }
 

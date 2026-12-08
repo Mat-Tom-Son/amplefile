@@ -6,6 +6,7 @@ use std::{
     io,
     os::{fd::OwnedFd, unix::ffi::OsStrExt},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -25,9 +26,35 @@ pub struct FolderSize {
 }
 
 pub fn measure_folder_size(path: &Path) -> io::Result<FolderSize> {
-    measure(path, 1_000_000, Duration::from_secs(10))
+    measure_folder_size_until_cancelled(path, &AtomicBool::new(false))
 }
-fn measure(path: &Path, max_items: u64, time: Duration) -> io::Result<FolderSize> {
+
+pub fn measure_folder_size_until_cancelled(
+    path: &Path,
+    cancelled: &AtomicBool,
+) -> io::Result<FolderSize> {
+    measure(path, 1_000_000, Duration::from_secs(10), || {
+        cancelled.load(Ordering::Relaxed)
+    })
+}
+
+fn measure(
+    path: &Path,
+    max_items: u64,
+    time: Duration,
+    cancelled: impl Fn() -> bool,
+) -> io::Result<FolderSize> {
+    let check = || {
+        if cancelled() {
+            Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Measurement cancelled.",
+            ))
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
     let start = Instant::now();
     let physical = std::fs::canonicalize(path)?;
     if path_reserved(path) || path_reserved(&physical) {
@@ -49,6 +76,7 @@ fn measure(path: &Path, max_items: u64, time: Duration) -> io::Result<FolderSize
     let mut result = FolderSize::default();
     let mut seen = HashSet::new();
     while let Some(frame) = stack.last_mut() {
+        check()?;
         if start.elapsed() >= time {
             result.stopped_by = Some("time-limit");
             break;
@@ -152,11 +180,27 @@ mod tests {
         assert_eq!(measured.items, 3);
         assert_eq!(measured.links, 1);
         assert_eq!(measured.bytes_on_disk, fs::metadata(file)?.blocks() * 512);
-        let bounded = measure(dir, 1, Duration::from_secs(10))?;
+        let bounded = measure(dir, 1, Duration::from_secs(10), || false)?;
         assert!(!bounded.complete);
         assert_eq!(bounded.items, 1);
         assert_eq!(bounded.stopped_by, Some("item-limit"));
         assert!(measure_folder_size(&dir.join("cycle")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn cancelling_mid_walk_discards_the_partial_measurement() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        for index in 0..32 {
+            std::fs::write(temp.path().join(index.to_string()), b"sample")?;
+        }
+        let checks = std::cell::Cell::new(0);
+        let result = measure(temp.path(), 1_000_000, Duration::from_secs(10), || {
+            checks.set(checks.get() + 1);
+            checks.get() == 9
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert_eq!(measure_folder_size(temp.path())?.files, 32);
         Ok(())
     }
 }

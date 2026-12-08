@@ -310,7 +310,8 @@ impl FileManager {
                         if let Some(f) = this.folder.clone() {
                             crate::customize::open(f, this.state.clone(), cx)
                         }
-                    })),
+                    }),
+                ),
             );
             content = content.child(controls);
             let templates = self.suggested_automations();
@@ -708,11 +709,7 @@ impl Render for FileManager {
                 this.hidden = !this.hidden;
                 this.load(w, cx)
             }))
-            .on_action(cx.listener(|this, _: &TogglePanel, _, cx| {
-                this.panel = !this.panel;
-                this.mark_current_reply_seen();
-                cx.notify()
-            }))
+            .on_action(cx.listener(|this, _: &TogglePanel, _, cx| this.toggle_right_panel(cx)))
             .on_action(cx.listener(|v, _: &GoToFolder, w, cx| v.open_path_sheet(w, cx)))
             .on_action(cx.listener(|v, _: &NewConnectedFolder, w, cx| {
                 v.name(file_actions::NameAction::NewConnectedFolder, w, cx)
@@ -722,7 +719,6 @@ impl Render for FileManager {
             .on_action(cx.listener(|v, _: &GetInfo, w, cx| {
                 v.panel = true;
                 v.show_folder_panel(false, w, cx);
-                v.refresh_item_info(cx);
                 cx.notify()
             }))
             .on_action(cx.listener(|this, _: &ConnectFolder, w, cx| this.connect(w, cx)))
