@@ -300,6 +300,7 @@ impl FileManager {
     }
     pub fn begin_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         cx.global_mut::<Session>().owner = Some(cx.weak_entity());
+        self.extras.suggestion_read = None;
         self.tour.first = self.folders.is_empty();
         self.tour.target = None;
         self.tour.catalog = None;
