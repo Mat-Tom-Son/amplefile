@@ -1045,5 +1045,129 @@
   "BE-ENG-050": {
     "merge": "be844a11",
     "note": "Signed-out Codex picture refusal"
+  },
+  "FE-PANEL-002": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-003": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-004": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-005": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-006": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-007": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-008": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-009": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-010": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-011": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-012": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-013": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-014": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-016": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-017": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-018": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-019": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-020": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-021": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-022": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-023": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-024": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-PANEL-025": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "FE-SET-154": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "BE-DOM-036": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "BE-PLAT-081": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "BE-PLAT-082": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "BE-PLAT-166": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "BE-PLAT-167": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "BE-PLAT-168": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
+  },
+  "BE-PLAT-169": {
+    "merge": "cca6f877",
+    "note": "AmpleFile Agent popover parity"
   }
 }
