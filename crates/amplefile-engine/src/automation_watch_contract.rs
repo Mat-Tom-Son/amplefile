@@ -281,3 +281,109 @@ fn suspension_interrupts_active_runs_and_resumes_each_due_slot_once() -> io::Res
     engine.shutdown();
     Ok(())
 }
+
+#[test]
+fn removing_either_connected_folder_waits_for_a_files_hop_to_publish() -> io::Result<()> {
+    for remove_source in [false, true] {
+        let temp = tempfile::tempdir()?;
+        let profile = temp.path().join("state");
+        let source = temp.path().join("source");
+        let destination = temp.path().join("destination");
+        fs::create_dir(&source)?;
+        fs::create_dir(&destination)?;
+        fs::write(source.join("item.txt"), b"original source")?;
+        let a = Registry::connect(&profile, &source)?;
+        let b = Registry::connect(&profile, &destination)?;
+        let folder = if remove_source { &a } else { &b };
+        let engine = Engine::open_with_programs(&profile, HashMap::new())?;
+        let service = Automations::open(&profile, engine)?;
+        let id = "automation-removal-files";
+        let doc = json!({
+            "kind":"amplefile.automation","version":5,"id":id,"createdBy":"human",
+            "createdAt":"2025-01-01T00:00:00.000Z","title":"Copy the file",
+            "trigger":{"kind":"manual"},
+            "steps":[{"kind":"files","id":"copy","fromConnectedFolder":a.id,
+                "from":{"kind":"paths","paths":["item.txt"]},"toConnectedFolder":b.id,"to":"Inbox"}]
+        });
+        let pinned = Automations::declaration(doc.clone())?;
+        service.enable(Uuid::new_v4(), "cli", doc, field(&pinned, "digest")?)?;
+        amplefile_core::save_checkpoint(&profile, &b, None)?;
+        let dest_state = fs::read_dir(profile.join("state/connected-folders"))?
+            .filter_map(Result::ok)
+            .find(|row| {
+                row.file_name()
+                    .to_string_lossy()
+                    .starts_with("destination-")
+            })
+            .expect("the destination has History");
+        let history = File::open(dest_state.path().join("history"))?;
+        history.lock()?;
+        let accepted = service.run(Uuid::new_v4(), "cli", id)?;
+        let run = field(&accepted, "runId")?;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !service
+            .receipts(Some(id))?
+            .iter()
+            .any(|row| row["runId"] == run && row["scope"] == "hop" && row["outcome"] == "accepted")
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "files hop did not start"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        std::thread::scope(|scope| -> io::Result<()> {
+            let (entered, removal) = std::sync::mpsc::channel();
+            let (service, profile, destination) = (&service, &profile, &destination);
+            let execute = scope.spawn(move || {
+                service.with_folder_removal(&folder.id, move || {
+                    let _ = entered.send(());
+                    assert_eq!(service.run_status(run)?["outcome"], "stopped");
+                    assert_eq!(
+                        fs::read(destination.join("Inbox/item.txt"))?,
+                        b"original source"
+                    );
+                    amplefile_core::unregister_folder(profile, folder)
+                })
+            });
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            let reserved = loop {
+                if service
+                    .inner
+                    .state
+                    .try_lock()
+                    .is_ok_and(|s| s.removing.contains(&folder.id))
+                {
+                    break true;
+                }
+                if std::time::Instant::now() >= deadline {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            let entered_early = removal.try_recv().is_ok();
+            let admission = reserved.then(|| service.run(Uuid::new_v4(), "cli", id));
+            history.unlock()?;
+            execute.join().expect("folder removal thread")?;
+            assert!(
+                reserved && !entered_early,
+                "the removal must wait behind the hop"
+            );
+            assert_eq!(
+                admission.unwrap().unwrap_err().kind(),
+                io::ErrorKind::WouldBlock
+            );
+            Ok(())
+        })?;
+
+        assert!(Registry::load(&profile)?.select(&folder.id).is_err());
+        assert_eq!(fs::read(source.join("item.txt"))?, b"original source");
+        assert_eq!(
+            fs::read(destination.join("Inbox/item.txt"))?,
+            b"original source"
+        );
+        assert_eq!(service.show(id)?["health"], "suspended");
+    }
+    Ok(())
+}

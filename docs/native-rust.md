@@ -158,7 +158,7 @@ A folder watch that opts into catch-up records whether the gap came from sleep, 
 When another Automation is ready to run before that first scan, AmpleFile takes the baseline before its first step.
 Settings and the CLI show the current folder-watch state or next scheduled time.
 On Linux, a logind sleep notification interrupts active Automation runs and holds admissions. After wake, an eligible missed scheduled slot runs with a resume cause.
-Disconnecting a Connected Folder suspends the Automations that reference it and stops their active runs. Outstanding requests in that Connected Folder still need to settle first.
+Removing a Connected Folder reserves it, stops the Automations that reference it, and waits for their running hops to drain before removing the registration or moving a managed folder. Other unfinished requests still prevent removal. Enabled Automations that referenced the removed folder become suspended.
 
 In **Customize Connected Folder**, edit the Name, search the release’s icon catalog, and choose a color from the presets or enter a custom hex value. The preview uses the window’s folder artwork. **Appearance Options** imports and exports version-1 appearance proposals, including the version-2 color identity. The Worker section offers a model override and saves Instructions when you leave the field or press Command+Return on Mac (Ctrl+Return on Linux). An unreadable Role shows its error and can be re-read in place.
 

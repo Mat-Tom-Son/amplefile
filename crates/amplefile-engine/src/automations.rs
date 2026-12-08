@@ -142,6 +142,7 @@ impl Watch {
 struct State {
     file: Value,
     active: HashMap<String, Active>,
+    removing: HashSet<String>,
     watch: HashMap<String, Watch>,
     watch_epoch: u64,
     suspended_ms: Option<u64>,
@@ -177,6 +178,7 @@ impl Automations {
                 state: Mutex::new(State {
                     file,
                     active: HashMap::new(),
+                    removing: HashSet::new(),
                     watch: HashMap::new(),
                     watch_epoch: 0,
                     suspended_ms: suspend_offset(),
@@ -379,7 +381,6 @@ impl Automations {
             .into_iter()
             .flatten()
             .filter_map(|step| step.get("model").map(|model| (step, model)))
-
     }
     fn preflight_models(&self, declaration: &Value) -> io::Result<()> {
         if Self::pinned_models(declaration).next().is_none() {
@@ -387,7 +388,10 @@ impl Automations {
         }
         Self::check_models(declaration, &self.inner.engine.model_catalog(false))
     }
-    pub(super) fn check_models(declaration: &Value, catalog: &[crate::HarnessModels]) -> io::Result<()> {
+    pub(super) fn check_models(
+        declaration: &Value,
+        catalog: &[crate::HarnessModels],
+    ) -> io::Result<()> {
         for (step, model) in Self::pinned_models(declaration) {
             let provider = field(model, "provider")?;
             let harness: Harness = provider.parse()?;
@@ -438,6 +442,7 @@ impl Automations {
         self.preflight_models(&v)?;
         let id = field(&v, "id")?;
         let mut state = lock(&self.inner.state);
+        Self::check_removing(&state, &v)?;
         let admitted_at = now();
         check_at_horizon(&v["trigger"], admitted_at)?;
         let at = stamp(admitted_at);
@@ -623,6 +628,7 @@ impl Automations {
             return Err(invalid("This run id belongs to another Automation."));
         }
         let row = record(&state.file, id)?.clone();
+        Self::check_removing(&state, &row["declaration"])?;
         self.exact(&row)?;
         if state.suspended {
             return Err(io::Error::new(
@@ -1259,6 +1265,9 @@ impl Automations {
                 .collect::<Vec<_>>();
             if !missing.is_empty() {
                 let mut st = lock(&self.inner.state);
+                if missing.iter().any(|folder| st.removing.contains(*folder)) {
+                    return Ok(());
+                }
                 let mut next = st.file.clone();
                 let current = record_mut(&mut next, id)?;
                 if current["digest"] == row["digest"] && current["health"] == "enabled" {
@@ -1445,7 +1454,19 @@ impl Automations {
             .any(|r| r["health"] == "enabled" && r["declaration"]["trigger"]["kind"] != "manual")
     }
     fn busy_folder(state: &State, folder: &str) -> bool {
-        state.active.values().any(|a| a.folders.contains(folder))
+        state.removing.contains(folder) || state.active.values().any(|a| a.folders.contains(folder))
+    }
+    fn check_removing(state: &State, declaration: &Value) -> io::Result<()> {
+        if referenced(declaration)
+            .into_iter()
+            .any(|id| state.removing.contains(id))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "A referenced Connected Folder is being removed.",
+            ));
+        }
+        Ok(())
     }
     pub fn has_unsettled_work(&self, folder: &str) -> bool {
         Self::busy_folder(&lock(&self.inner.state), folder)
@@ -1459,27 +1480,45 @@ impl Automations {
     ) -> io::Result<T> {
         self.while_folders_idle(&[folder.to_owned()], effect)
     }
-    /// Keep registration removal and revocation under one admission lock.
-    /// The host checks unsettled requests under its work fence before removing.
+    /// Reserve the registration through drain, removal, and suspension.
+    /// The host takes its work fence only after the Automation runs settle.
     pub fn with_folder_removal<T>(
         &self,
         id: &str,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
-        let mut st = lock(&self.inner.state);
+        let _reservation;
+        {
+            let mut state = lock(&self.inner.state);
+            if !state.removing.insert(id.to_owned()) {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "This Connected Folder is already being removed.",
+                ));
+            }
+            _reservation = FolderRemoval {
+                state: &self.inner.state,
+                id,
+            };
+            state.watch_epoch = state.watch_epoch.wrapping_add(1);
+            for run in state.active.values().filter(|run| run.folders.contains(id)) {
+                // The hop executor owns its turn and drains it after seeing Stop.
+                run.cancel.store(true, Ordering::Release);
+            }
+            drop(
+                self.inner
+                    .drained
+                    .wait_while(state, |state| {
+                        state.active.values().any(|run| run.folders.contains(id))
+                    })
+                    .unwrap_or_else(|error| error.into_inner()),
+            );
+        }
         let name = Registry::load(&self.inner.root)
             .ok()
             .and_then(|registry| registry.select(id).ok().map(|folder| folder.name.clone()));
         let outcome = effect()?;
-        let stopped = st
-            .active
-            .iter_mut()
-            .filter(|(_, active)| active.folders.contains(id))
-            .map(|(run, active)| {
-                let _ = self.stop_active(active);
-                run.clone()
-            })
-            .collect::<Vec<_>>();
+        let mut st = lock(&self.inner.state);
         let mut next = st.file.clone();
         let mut missing = vec![];
         for r in next["automations"]
@@ -1508,14 +1547,6 @@ impl Automations {
                 }
             }
         }
-        drop(
-            self.inner
-                .drained
-                .wait_while(st, |state| {
-                    stopped.iter().any(|run| state.active.contains_key(run))
-                })
-                .unwrap_or_else(|error| error.into_inner()),
-        );
         Ok(outcome)
     }
     pub fn while_folders_idle<T>(
@@ -1536,5 +1567,15 @@ impl Automations {
         let result = effect();
         drop(state);
         result
+    }
+}
+
+struct FolderRemoval<'a> {
+    state: &'a Mutex<State>,
+    id: &'a str,
+}
+impl Drop for FolderRemoval<'_> {
+    fn drop(&mut self) {
+        lock(self.state).removing.remove(self.id);
     }
 }

@@ -849,12 +849,12 @@ impl Server {
         let Some(removed) = self.engine.removed_folder(owner, &op)? else {
             return self.engine.operate(id, owner, op);
         };
-        let _guard = self
-            .work_fence
-            .write()
-            .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
         let folder = registry.select(&removed)?;
         self.automations.with_folder_removal(&removed, || {
+            let _guard = self
+                .work_fence
+                .write()
+                .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
             self.assert_settled(folder)?;
             self.engine.operate(id, owner, op)
         })
