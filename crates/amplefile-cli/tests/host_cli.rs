@@ -2089,3 +2089,34 @@ fn host_death_after_act_admission_names_the_receipt_to_recover() -> io::Result<(
     fs::write(profile.scratch.join("child.release"), "")?;
     Ok(())
 }
+
+#[test]
+fn question_choices_refuse_duplicates_and_multiline_values_before_waiting() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    profile.start()?;
+    let folder = profile.success(&["connected-folders", "create", "--name", "Question Test"])?;
+    let owner = field(&folder["connectedFolder"], "id");
+    let turn = profile.success(&[
+        "chat", "send", "--connected-folder", owner, "--new",
+        "--harness", "pi", "--model", "test/model", "--message", "Hold child.",
+    ])?;
+    let task = field(&turn, "taskId");
+    profile.wait_for_gate("child.started")?;
+    let args = [
+        "chat", "ask", "--connected-folder", owner, "--task", task, "--question", "Which format?",
+    ];
+    for (choice, message) in [
+        ("Text ", "A question offers the same choice twice."),
+        ("Two\nlines", "A question choice must be one line."),
+    ] {
+        let rejected = cli_error(
+            profile.cli(&[args.as_slice(), &["--option", "Text", "--option", choice]].concat())?,
+            2, "usage",
+        );
+        assert_eq!(rejected["error"]["message"], message);
+    }
+    let accepted = profile.success(&[args.as_slice(), &["--option", " Text ", "--option", "PDF"]].concat())?;
+    assert_eq!(accepted["question"]["options"], serde_json::json!(["Text", "PDF"]));
+    Ok(())
+}
