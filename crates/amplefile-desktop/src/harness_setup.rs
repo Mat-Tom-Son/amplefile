@@ -279,7 +279,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
         let state = self.provider_state().to_owned();
         let read = cx
             .background_executor()
-            .spawn(async move { amplefile_engine::terminal_setup_command(&state, h, action) });
+            .spawn(async move { HostClient::launch(&state)?.terminal_setup_command(h, action) });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |s, cx| {

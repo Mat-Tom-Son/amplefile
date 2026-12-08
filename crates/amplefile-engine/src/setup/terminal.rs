@@ -32,32 +32,37 @@ fn command(
     }
 }
 
-pub fn terminal_setup_command(
-    state: &Path,
-    harness: Harness,
-    action: SetupAction,
-) -> io::Result<String> {
-    command(harness, action, || {
-        crate::installed::executable_from(state, harness)
-    })
+impl Engine {
+    pub fn terminal_setup_command(&self, h: Harness, action: SetupAction) -> io::Result<String> {
+        let run = command(h, action, || self.executable(h))?;
+        let path = self.runtime_path()?;
+        let command = if (h, action) == (Harness::ClaudeCode, SetupAction::Install) {
+            format!("exec /bin/sh -c {}", quote(&run))
+        } else {
+            format!("exec {run}")
+        };
+        Ok(format!(
+            "cd \"$HOME\" && export PATH={} && {command}",
+            quote(&path.to_string_lossy())
+        ))
+    }
+}
+
+fn write_script(script: &Path, invocation: &str) -> io::Result<()> {
+    let mut file = fs::File::create_new(script)?;
+    writeln!(file, "#!/bin/sh\n/bin/rm -f -- \"$0\"\n/bin/rmdir -- \"${{0%/*}}\"")?;
+    writeln!(file, "{invocation}")?;
+    file.sync_all()?;
+    fs::set_permissions(script, fs::Permissions::from_mode(0o700))
 }
 
 pub(super) fn launch(engine: &Engine, h: Harness, action: SetupAction) -> io::Result<()> {
-    let run = command(h, action, || engine.executable(h))?;
+    let invocation = engine.terminal_setup_command(h, action)?;
     let stage = tempfile::Builder::new()
         .prefix("amplefile-setup-")
         .tempdir()?;
     let script = stage.path().join(format!("{}.command", h.label()));
-    let mut f = fs::File::create_new(&script)?;
-    writeln!(
-        f,
-        "#!/bin/sh\n/bin/rm -f -- \"$0\"\n/bin/rmdir -- \"${{0%/*}}\"\ncd \"$HOME\" || exit 1\nexport PATH={}",
-        quote(&engine.runtime_path()?.to_string_lossy())
-    )?;
-    writeln!(f, "{run}")?;
-    f.sync_all()?;
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700))?;
-    drop(f);
+    write_script(&script, &invocation)?;
     let mut command = if cfg!(target_os = "macos") {
         let mut c = Command::new("/usr/bin/open");
         c.args(["-b", "com.apple.Terminal"]).arg(&script);
@@ -119,4 +124,37 @@ fn linux_command(script: &Path) -> io::Result<Command> {
     Err(invalid(
         "Install a terminal to open the vendor's setup program.",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn the_copied_and_launched_commands_use_the_engine_executable_and_path() -> io::Result<()> {
+        let home = tempfile::tempdir()?;
+        let program = home.path().join("copilot's fixture");
+        fs::write(&program, b"#!/bin/sh\nprintf '%s\\n' \"$1\" \"$PWD\" \"$PATH\"\n")?;
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700))?;
+        let engine = Engine::open_with_programs(
+            &home.path().join("state"),
+            HashMap::from([(Harness::Copilot, program)]),
+        )?;
+        let invocation = engine.terminal_setup_command(Harness::Copilot, SetupAction::SignIn)?;
+        let stage = tempfile::tempdir_in(home.path())?;
+        let script = stage.path().join("Copilot.command");
+        write_script(&script, &invocation)?;
+        let mut outputs = Vec::new();
+        for args in [vec![std::ffi::OsStr::new("-c"), invocation.as_ref()], vec![script.as_os_str()]] {
+            let output = Command::new("/bin/sh").args(args).env("HOME", home.path()).output()?;
+            assert!(output.status.success(), "{:?}", output.stderr);
+            outputs.push(String::from_utf8(output.stdout).unwrap());
+        }
+        assert_eq!(outputs[0], outputs[1]);
+        assert_eq!(outputs[0], format!("login\\n{}\\n{}\\n",
+            home.path().display(), engine.runtime_path()?.to_string_lossy()).replace("\\n", "\n"));
+        assert!(!script.exists());
+        Ok(())
+    }
 }

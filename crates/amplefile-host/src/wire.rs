@@ -63,6 +63,10 @@ pub enum Command {
         action: crate::ComputerControlAction,
     },
     HarnessSetupStates,
+    TerminalSetupCommand {
+        harness: amplefile_engine::Harness,
+        action: amplefile_engine::SetupAction,
+    },
     HarnessUpdates {
         refresh: bool,
     },

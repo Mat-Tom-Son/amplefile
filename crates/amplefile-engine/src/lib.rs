@@ -55,7 +55,6 @@ mod setup;
 mod steering;
 pub use setup::{
     HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState,
-    terminal_setup_command,
 };
 mod worktrees;
 pub use operations::EngineOperation;

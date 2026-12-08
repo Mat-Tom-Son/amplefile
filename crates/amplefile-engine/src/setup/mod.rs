@@ -4,7 +4,6 @@ pub(crate) mod auth;
 mod codex_install;
 mod install;
 mod terminal;
-pub use terminal::terminal_setup_command;
 pub(crate) mod updates;
 use crate::{Engine, Harness, Uuid, invalid, lock};
 use serde::{Deserialize, Serialize};
