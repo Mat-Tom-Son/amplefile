@@ -50,8 +50,18 @@ impl Default for HelperState {
 }
 
 impl HelperState {
-    pub fn replace_roots(&mut self, roots: Vec<RootSnapshot>) -> Vec<(String, RootSnapshot)> {
-        let mut next = HashMap::new();
+    pub fn replace_roots(
+        &mut self,
+        roots: Vec<RootSnapshot>,
+        only_pid: Option<u64>,
+    ) -> Vec<(String, RootSnapshot)> {
+        let mut next = if let Some(pid) = only_pid {
+            let mut previous = std::mem::take(&mut self.roots);
+            previous.retain(|_, root| root.pid != pid);
+            previous
+        } else {
+            HashMap::new()
+        };
         let mut result = Vec::with_capacity(roots.len());
         for root in roots {
             let reference = self
@@ -251,8 +261,8 @@ mod tests {
     #[test]
     fn root_refs_are_stable_and_dead_roots_are_removed() {
         let mut state = HelperState::default();
-        let first = state.replace_roots(vec![root(1), root(2)]);
-        let second = state.replace_roots(vec![root(2)]);
+        let first = state.replace_roots(vec![root(1), root(2)], None);
+        let second = state.replace_roots(vec![root(2)], None);
         assert_eq!(first[1].0, second[0].0);
         assert!(state.root(&first[0].0).is_none());
     }
@@ -260,11 +270,11 @@ mod tests {
     #[test]
     fn restarted_helper_cannot_rebind_old_roots_looks_or_elements() {
         let mut first = HelperState::default();
-        let old_root = first.replace_roots(vec![root(1)])[0].0.clone();
+        let old_root = first.replace_roots(vec![root(1)], None)[0].0.clone();
         let (old_look, old_nodes) =
             first.insert_look(root(1), vec![NodeSnapshot::minimal(accessible(1))], None);
         let mut restarted = HelperState::default();
-        let new_root = restarted.replace_roots(vec![root(2)])[0].0.clone();
+        let new_root = restarted.replace_roots(vec![root(2)], None)[0].0.clone();
         let (new_look, _) =
             restarted.insert_look(root(2), vec![NodeSnapshot::minimal(accessible(2))], None);
         assert_ne!(old_root, new_root);

@@ -378,14 +378,18 @@ mod tests {
         let scratch = tempfile::Builder::new()
             .prefix("amplefile-image-keyring-")
             .permissions(fs::Permissions::from_mode(0o700))
-            .tempdir()?;
+            .tempdir_in("/tmp")?;
         let home = scratch.path().join("home");
         fs::create_dir(&home)?;
         // Only the fixture below can claim a wallet name on this bus.
         let config = scratch.path().join("session.conf");
+        let socket = scratch.path().join("session");
         fs::write(
             &config,
-            r#"<busconfig><type>session</type><listen>unix:path=session</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>"#,
+            format!(
+                r#"<busconfig><type>session</type><listen>unix:path={}</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>"#,
+                socket.display()
+            ),
         )?;
         for (index, _) in WALLETS.iter().enumerate() {
             let state = scratch.path().join(format!("copy-{index}"));
@@ -403,7 +407,6 @@ mod tests {
                 .env("HOME", &home)
                 .env("XDG_CONFIG_HOME", scratch.path().join("config"))
                 .env("XDG_DATA_HOME", scratch.path().join("data"))
-                .env("AMPLEFILE_PRIVATE_KWALLET_TEST", scratch.path())
                 .env("AMPLEFILE_KEYRING_TEST_DIR", scratch.path())
                 .env("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS", &state)
                 .env("AMPLEFILE_TEST_KWALLET_INDEX", index.to_string())
@@ -421,7 +424,8 @@ mod tests {
     #[test]
     #[ignore = "started by kwallet_dbus_uses_the_documented_contract_for_all_versions"]
     fn private_wallet_bus() {
-        let scratch = PathBuf::from(std::env::var_os("AMPLEFILE_PRIVATE_KWALLET_TEST").unwrap());
+        let address = private_test_bus();
+        let scratch = PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
         let index: usize = std::env::var("AMPLEFILE_TEST_KWALLET_INDEX")
             .unwrap()
             .parse()
@@ -438,7 +442,7 @@ mod tests {
         );
         fs::write(secure.join("google.bin"), record).unwrap();
         let read_gate = Arc::new(Mutex::new(None));
-        let service = Builder::address(private_test_bus())
+        let service = Builder::address(address)
             .unwrap()
             .name(name)
             .unwrap()
@@ -481,10 +485,8 @@ mod tests {
         let settings = std::thread::spawn(move || status.send(settings_engine.image_settings()));
         let while_reading = completed.recv_timeout(Duration::from_secs(3));
         resume.send(()).unwrap();
-        assert_eq!(
-            key_read.join().unwrap().unwrap().unwrap().as_str(),
-            "preview-only-fixture-key"
-        );
+        let key = key_read.join().unwrap().unwrap().unwrap();
+        crate::image_provider::tests::picture_with_wallet_key(&key, "preview-only-fixture-key");
         settings.join().unwrap().ok();
         let while_reading = while_reading
             .expect("a wallet read blocked image settings")

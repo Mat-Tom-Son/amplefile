@@ -390,6 +390,7 @@ impl SettingsTree {
                     } else if (matches!(act, Control::Scope(_))
                         && !s.catalog.iter().any(HarnessModels::ready))
                         || (matches!(act, Control::ImageMenu) && s.image_choices().len() <= 1)
+                        || matches!(act, Control::Computer(action) if s.computer_action_disabled(action))
                     {
                         node.set_disabled();
                     } else if role != Role::Label {

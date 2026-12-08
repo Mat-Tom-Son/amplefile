@@ -539,11 +539,11 @@ fn relative_coordinate(value: i32, origin: i32) -> i32 {
     value.saturating_sub(origin)
 }
 
-fn unavailable(error: impl std::fmt::Display) -> ProtocolError {
-    ProtocolError::new(
-        format!("AT-SPI2 is unavailable: {error}"),
-        ErrorCode::CapabilityDeferred,
-    )
+pub(crate) const SETUP_GUIDANCE: &str =
+    "Enable Linux accessibility and check Computer Control in Settings.";
+
+fn unavailable(_error: impl std::fmt::Display) -> ProtocolError {
+    ProtocolError::new(SETUP_GUIDANCE, ErrorCode::CapabilityDeferred)
 }
 
 fn atspi_error(error: impl std::fmt::Display) -> ProtocolError {

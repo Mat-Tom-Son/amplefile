@@ -8,6 +8,7 @@ use crate::{
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File, OpenOptions},
@@ -35,12 +36,14 @@ fn stamp(ms: u64) -> String {
         .to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 fn id(prefix: &str, key: Uuid) -> String {
+    // Numbered tool receipts from the same turn share the first UUID group.
+    let digest = format!("{:x}", Sha256::digest(key.as_bytes()));
     format!(
         "{prefix}-{}-{}",
         DateTime::<Utc>::from_timestamp_millis(now() as i64)
             .unwrap_or(DateTime::UNIX_EPOCH)
             .format("%Y%m%d%H%M%S"),
-        &key.simple().to_string()[..8]
+        &digest[..8]
     )
 }
 fn safe_id(s: &str, kind: &str) -> bool {

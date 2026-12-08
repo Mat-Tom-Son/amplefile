@@ -1,5 +1,191 @@
 use super::*;
 
+pub(super) async fn deliver(
+    backend: &Arc<Mutex<HelperState>>,
+    mut request: Value,
+    stop: &watch::Sender<bool>,
+) -> std::result::Result<Value, Value> {
+    let result = platform::act(backend, &request).await;
+    #[cfg(target_os = "linux")]
+    if request["policy"] == "background"
+        && result
+            .as_ref()
+            .is_err_and(|error| error.code == crate::ErrorCode::ForegroundRequired)
+        && !*stop.borrow()
+    {
+        request["policy"] = "foreground".into();
+        return platform::act(backend, &request)
+            .await
+            .map_err(|error| platform::error_value(&error));
+    }
+    #[cfg(target_os = "macos")]
+    let _ = (&mut request, stop);
+    result.map_err(|error| platform::error_value(&error))
+}
+
+pub(super) fn stopped(steps: Vec<Value>, started_input: bool) -> Value {
+    let delivery = if started_input {
+        " The current action may have been delivered."
+    } else {
+        ""
+    };
+    let text = format!(
+        "Computer Control stopped.{} {} earlier action(s) returned before input stopped. Observe again before issuing more input.",
+        delivery,
+        steps.len(),
+    );
+    json!({
+        "content":[{"type":"text","text":text}],
+        "structuredContent":{"steps":steps,"stopped":true},
+        "isError":true
+    })
+}
+
+pub(super) fn already_satisfied(capture: &Capture, condition: &Value) -> bool {
+    let nodes = match condition["scopeRef"].as_str() {
+        Some(reference) => {
+            let Some((index, node)) = capture
+                .nodes
+                .iter()
+                .enumerate()
+                .find(|(_, n)| n.wire == reference)
+            else {
+                return false;
+            };
+            let end = if condition["scopeExact"] == true {
+                index + 1
+            } else {
+                node.end
+            };
+            &capture.nodes[index..end]
+        }
+        None => &capture.nodes,
+    };
+    let text = condition["text"].as_str().map(str::to_lowercase);
+    let found = nodes.iter().any(|node| {
+        text.as_ref().is_none_or(|expected| {
+            format!("{} {} {}", node.name, node.text, node.value)
+                .to_lowercase()
+                .contains(expected)
+        }) && condition["role"]
+            .as_str()
+            .is_none_or(|role| node.role.eq_ignore_ascii_case(role))
+            && condition["value"].as_str().is_none_or(|value| {
+                node.value_readable && node.value.trim().eq_ignore_ascii_case(value)
+            })
+    });
+    if condition["gone"] == true {
+        !found && !nodes.iter().any(|node| node.truncated)
+    } else {
+        found
+    }
+}
+
+pub(super) fn text_outcome(
+    current: &'static str,
+    actions: &[Value],
+    before: &Capture,
+    after: &Capture,
+) -> &'static str {
+    if actions.is_empty() || actions.iter().any(|action| action["action"] != "setText") {
+        return current;
+    }
+    let mut writes = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+    for action in actions {
+        if let (Some(target), Some(text)) = (action["ref"].as_str(), action["text"].as_str()) {
+            writes.entry(target).or_default().push(text);
+        }
+    }
+    fn readable<'a>(capture: &'a Capture, reference: &str) -> Option<&'a str> {
+        let node = capture.node(reference).ok()?;
+        let role = format!("{} {}", node.role, node.subrole).to_ascii_lowercase();
+        (node.value_readable && !role.contains("password") && !role.contains("secure"))
+            .then_some(node.value.as_str())
+    }
+    let mut matched = !writes.is_empty();
+    for (target, texts) in writes {
+        let Some((&expected, earlier)) = texts.split_last() else {
+            continue;
+        };
+        // A shared prefix of two bounded outline values cannot prove a revert.
+        if expected.chars().count() >= 512 {
+            matched = false;
+            continue;
+        }
+        let actual = readable(after, target);
+        if actual != Some(expected) {
+            matched = false;
+            if actual.is_some_and(|actual| {
+                readable(before, target) == Some(actual) || earlier.contains(&actual)
+            }) {
+                return "did not work";
+            }
+        }
+    }
+    if matched {
+        "worked"
+    } else {
+        current
+    }
+}
+
+pub(super) async fn without_successor(
+    backend: &Arc<Mutex<HelperState>>,
+    root: &Window,
+    steps: Vec<Value>,
+    condition: Option<&Value>,
+    error: io::Error,
+    interrupted: bool,
+) -> Result<Value> {
+    if steps.iter().all(|step| step["outcome"] == "didnt") {
+        return Err(error);
+    }
+    // A failed root probe cannot determine whether the window closed.
+    let current = platform::list_roots(backend, &json!({"pid":root.pid})).await;
+    let closed = current
+        .as_ref()
+        .ok()
+        .and_then(|roots| roots["roots"].as_array())
+        .is_some_and(|roots| {
+            !roots
+                .iter()
+                .any(|candidate| candidate["rootRef"] == root.wire)
+        });
+    let delivery = if interrupted {
+        "The action may have been delivered"
+    } else {
+        "The action was delivered"
+    };
+    let source = format!("{} — {}", root.app, root.title);
+    let mut text = if closed {
+        format!(
+            "{delivery}, and its source root {source} closed before a successor observation could be captured."
+        )
+    } else {
+        format!("{delivery}, but its source root {source} could not be observed afterward: {error}")
+    };
+    let postcondition = condition
+        .filter(|_| closed && !interrupted)
+        .map(|condition| {
+            if condition["gone"] == true {
+                "verified"
+            } else {
+                "failed"
+            }
+        });
+    if let Some(status) = postcondition {
+        text.push_str(&format!("\nPostcondition: {status}."));
+    }
+    text.push_str(
+        "\nNo successor state was created. Call find_roots, then observe_ui to continue.",
+    );
+    Ok(json!({
+        "content":[{"type":"text","text":text}],
+        "structuredContent":{"steps":steps,"stopped":interrupted,"postcondition":postcondition},
+        "isError":false
+    }))
+}
+
 pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
     let actions = p["actions"]
         .as_array()
@@ -175,6 +361,7 @@ mod tests {
             time: Instant::now(),
             nodes: vec![],
             image_size: None,
+            text_search_allowed: false,
         };
         let click = |x, y| json!({"actions":[{"action":"click","x":x,"y":y}]});
         assert!(steps(&capture, &click(10, 10)).is_err());

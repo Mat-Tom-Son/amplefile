@@ -902,7 +902,17 @@ impl Server {
                 if name.is_empty() || name.len()>96 || !name.bytes().all(|b|b.is_ascii_lowercase() || b.is_ascii_digit() || b==b'_') {
                     return Response::from_result::<()>(Err(io::Error::new(io::ErrorKind::InvalidInput, "Unknown harness tool.")));
                 }
-                self.perform_for(id, &format!("harness.{name}"), Surface::System, Some(task), ||self.engine.harness_tool(task,id,name,arguments))
+                let execute = |tool: &str, args: &serde_json::Value| self.perform_for(
+                    id, &format!("harness.{tool}"), Surface::System, Some(task),
+                    || self.engine.harness_tool(task, id, tool.to_owned(), args.clone()),
+                );
+                if harness_session {
+                    Response::from_result(self.engine.execute_harness_tool(
+                        task, id, &name, arguments, |tool, args| execute(tool, args).into_result()
+                    ))
+                } else {
+                    execute(&name, &arguments)
+                }
             }
             Command::Management{id,surface,act,parent}=>self.perform_attributed(id,act.name(),surface,parent.as_deref(),|_|self.management(id,surface,act)),
             Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},Surface::Cli,||self.request_read(&cwd,target.as_deref())),

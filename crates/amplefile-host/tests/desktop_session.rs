@@ -2201,3 +2201,66 @@ fn wait_for_worker_state(mut ready: impl FnMut() -> io::Result<bool>) -> io::Res
     }
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn worker_handoff_recovers_a_lost_reply_over_a_fresh_mcp_connection() -> io::Result<()> {
+    use amplefile_engine::{Harness, TurnRequest, TurnStatus};
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let parent = home.join("Parent");
+    let child = home.join("Child");
+    let bin = home.join("bin");
+    for dir in [&parent, &child, &bin] {
+        fs::create_dir_all(dir)?;
+    }
+    let source = amplefile_core::Registry::connect(&state, &parent)?;
+    let destination = amplefile_core::Registry::connect(&state, &child)?;
+    let pi = bin.join("pi");
+    fs::write(&pi, include_bytes!("fixtures/amplefile_call_pi.py"))?;
+    fs::set_permissions(&pi, fs::Permissions::from_mode(0o700))?;
+    let mut engine = Command::new(env!("CARGO_BIN_EXE_amplefile-engine"));
+    engine
+        .env("PATH", std::env::join_paths([&bin, Path::new("/usr/bin")]).map_err(io::Error::other)?)
+        .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
+        .env("AF_CALL_TEST_DEST", &destination.id)
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"));
+    let (_session, window, _cli) = spawn_engine(engine, &state, &home, &home.join("data"))?;
+    let turn = window.start_worker(
+        TurnRequest {
+            id: Uuid::new_v4(),
+            chat_id: "replay".into(),
+            cwd: parent.clone(),
+            harness: Harness::Pi,
+            prompt: "Check the lost reply".into(),
+            model: Some("fixture/small".into()),
+        },
+        &source.id,
+    )?;
+    wait_for_worker_state(|| Ok(window.get(turn.request.id)?.status.is_terminal()))?;
+    let settled = window.get(turn.request.id)?;
+    assert_eq!(
+        settled.status,
+        TurnStatus::Succeeded,
+        "{settled:?}\n{}",
+        fs::read_to_string(parent.join("fixture-error.log")).unwrap_or_default(),
+    );
+    assert_eq!(settled.reply, "Retrieved the first handoff receipt");
+    let result: Value = serde_json::from_slice(&fs::read(parent.join("mcp-receipt.json"))?)?;
+    let calls = window.list(None)?.into_iter()
+        .filter(|record| record.connected_folder_id.as_deref() == Some(&destination.id))
+        .collect::<Vec<_>>();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(result["taskId"], calls[0].request.id.to_string());
+    let receipt = window.receipt(Uuid::new_v4(), calls[0].request.id)?;
+    assert_eq!(receipt["state"], "ok");
+    assert_eq!(receipt["receipt"]["command"], "harness.chat_handoff");
+    let chat = amplefile_core::read_chat(&child, &calls[0].request.chat_id)?;
+    assert_eq!(chat.iter().filter(|row| row.role == "user").count(), 1);
+    assert_eq!(chat[0].content, "Prepare a result");
+    Ok(())
+}

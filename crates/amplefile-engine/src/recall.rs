@@ -76,10 +76,10 @@ fn coverage(v: &Value) -> String {
     )
 }
 pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value> {
-    let a: Input = serde_json::from_value(args.clone())?;
+    let mut a: Input = serde_json::from_value(args.clone())?;
     let q = a.query.trim();
     if q.is_empty()
-        || q.chars().count() > 1000
+        || q.encode_utf16().count() > 1000
         || a.limit == Some(0)
         || a.kinds.iter().any(|k| k != "files" && k != "chats")
     {
@@ -89,6 +89,12 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
     }
     let limit = a.limit.unwrap_or(8).min(20);
     let base = &e.inner.store.base;
+    a.connected_folder = a
+        .connected_folder
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
     if a.path.as_ref().is_some_and(|p| {
         p.components()
             .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
@@ -104,10 +110,14 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
         exact: a.exact,
         path: a.path.clone(),
     };
-    let scope = a
-        .scope
-        .as_deref()
-        .unwrap_or(if r.is_agent { "everywhere" } else { "folder" });
+    let default_scope = if !r.is_agent {
+        "folder"
+    } else if a.connected_folder.is_some() {
+        "connected-folder"
+    } else {
+        "everywhere"
+    };
+    let scope = a.scope.as_deref().unwrap_or(default_scope);
     if !r.is_agent
         && (a.connected_folder.is_some()
             || a.include_this_chat
@@ -123,15 +133,18 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
             "The recall scope or arguments do not match this Chat.",
         ));
     }
+    if scope == "my-chats" && !a.kinds.is_empty() {
+        return Err(invalid("Choose my-chats without kinds."));
+    }
+    if !amplefile_core::smart_search_master_enabled(base)? {
+        let coverage = "Smart Search is turned off in Settings → Search.";
+        return Ok(match scope {
+            "folder" => json!({"query":q,"hits":[],"coverage":coverage}),
+            "my-chats" => json!({"query":q,"scope":scope,"hits":[],"coverage":coverage}),
+            _ => json!({"query":q,"scope":scope,"folders":[],"coverage":coverage}),
+        });
+    }
     if scope == "my-chats" {
-        if !a.kinds.is_empty() {
-            return Err(invalid("Choose my-chats without kinds."));
-        }
-        if !amplefile_core::smart_search_master_enabled(base)? {
-            return Ok(
-                json!({"query":q,"scope":scope,"hits":[],"coverage":"Smart Search is off on this computer."}),
-            );
-        }
         return agent_chats(base, r, q, a.include_this_chat, limit);
     }
     if scope == "everywhere" {

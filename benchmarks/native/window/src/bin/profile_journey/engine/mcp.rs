@@ -1,4 +1,5 @@
 use super::*;
+use sha2::{Digest, Sha256};
 use std::io::Write;
 /// The private model asks real Pi to invoke its own Engine-provided product
 /// helper. The benchmark sees ordinary MCP replies and the canonical journal.
@@ -8,21 +9,40 @@ pub(in super::super) fn qualify(app: &mut App, seed: &Value, output: &Path) -> R
     let owner = string(seed, "connectedFolderId")?;
     let chat = string(seed, "conversationId")?;
     let label = format!("AFMCP-{}", std::process::id());
+    let task_id = format!("8d696de4-3d29-48c3-890a-{:012x}", std::process::id());
+    let mut task_bytes = [
+        0x8d, 0x69, 0x6d, 0xe4, 0x3d, 0x29, 0x48, 0xc3, 0x89, 0x0a, 0, 0, 0, 0, 0, 0,
+    ];
+    task_bytes[12..].copy_from_slice(&std::process::id().to_be_bytes());
+    let mut hash = Sha256::new();
+    hash.update(b"amplefile-harness-call\0");
+    hash.update(task_bytes);
+    let digest = hash.finalize();
+    let hex = format!("{digest:x}");
+    let variant = (digest[8] >> 4 & 3) | 8;
+    let prefix = format!(
+        "{}-{}-4{}-{variant:x}{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[13..16],
+        &hex[17..20],
+        &hex[20..26]
+    );
     let tmp = tempfile::Builder::new()
         .prefix("af-mcp-")
         .tempdir_in("/tmp")?;
     let request = |id: u64, method: &str, params: Value| json!({"jsonrpc":"2.0","method":method,"id":id,"params":params});
-    let tool = json!({"name":"tool_call","arguments":{"name":"checklist","arguments":{"items":[{"text":"Verified authenticated MCP","status":"done"}]}}});
+    let tool = json!({"name":"tool_call","arguments":{"amplefileCall":format!("{prefix}000001"),"name":"checklist","arguments":{"items":[{"text":"Verified authenticated MCP","status":"done"}]}}});
     let mut input = fs::File::create(tmp.path().join("input.jsonl"))?;
     for req in [
         request(1, "initialize", json!({"protocolVersion":"2025-06-18"})),
         request(2, "tools/list", json!({})),
         request(3, "tools/call", tool.clone()),
-        request(3, "tools/call", tool),
+        request(4, "tools/call", tool),
         request(
-            4,
+            5,
             "tools/call",
-            json!({"name":"recall","arguments":{"query":"fixture","scope":"everywhere"}}),
+            json!({"name":"recall","arguments":{"amplefileCall":format!("{prefix}000002"),"query":"fixture","scope":"everywhere"}}),
         ),
     ] {
         writeln!(input, "{req}")?;
@@ -46,6 +66,8 @@ pub(in super::super) fn qualify(app: &mut App, seed: &Value, output: &Path) -> R
         chat,
         "--message",
         &label,
+        "--request-id",
+        &task_id,
     ])?;
     let task = string(&sent["data"], "taskId")?;
     let wait = app.cli(&[
@@ -92,8 +114,8 @@ pub(in super::super) fn qualify(app: &mut App, seed: &Value, output: &Path) -> R
         "Hosted checklist failed.",
     )?;
     ensure(
-        replies[3]["result"]["isError"] == true,
-        "A repeated MCP request executed twice.",
+        replies[3]["result"] == replies[2]["result"],
+        "The repeated tool call did not recover the first result.",
     )?;
     ensure(
         replies[4]["result"]["isError"] == true,
@@ -111,7 +133,7 @@ pub(in super::super) fn qualify(app: &mut App, seed: &Value, output: &Path) -> R
         "Wrong canonical checklist.",
     )?;
     let host = app.cli.parent().unwrap().join("amplefile-engine");
-    let report = json!({"scenario":"Pi invokes native Rust MCP using its admitted turn","desktopSha256":sha(&app.desktop)?,"hostSha256":sha(&host)?,"cliSha256":sha(&app.cli)?,"protocolVersion":replies[0]["result"]["protocolVersion"],"tools":names,"modelRequests":peer.snapshot().requests,"proxyCallReachedCanonicalRequest":true,"rejectedReplay":true,"rejectedAgentScope":true,"turnSettled":wait["ok"],"personalCredentials":false});
+    let report = json!({"scenario":"Pi invokes native Rust MCP using its admitted turn","desktopSha256":sha(&app.desktop)?,"hostSha256":sha(&host)?,"cliSha256":sha(&app.cli)?,"protocolVersion":replies[0]["result"]["protocolVersion"],"tools":names,"modelRequests":peer.snapshot().requests,"proxyCallReachedCanonicalRequest":true,"replayedOriginalResult":true,"rejectedAgentScope":true,"turnSettled":wait["ok"],"personalCredentials":false});
     serde_json::to_writer_pretty(
         fs::OpenOptions::new()
             .write(true)
@@ -120,7 +142,7 @@ pub(in super::super) fn qualify(app: &mut App, seed: &Value, output: &Path) -> R
         &report,
     )?;
     println!(
-        "PASS external Pi called the native Rust MCP helper, committed its checklist, rejected replay and broad scope, and returned to the model."
+        "PASS external Pi called the native Rust MCP helper, committed its checklist, replayed the first result, refused broad scope, and returned to the model."
     );
     Ok(())
 }

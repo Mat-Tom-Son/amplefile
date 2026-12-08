@@ -5,6 +5,7 @@ use crate::{Engine, Harness, invalid};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256, Sha512};
 use std::{
+    ffi::OsStr,
     fs,
     io::{self, Read, Write},
     os::unix::{fs::PermissionsExt, process::CommandExt},
@@ -174,7 +175,14 @@ pub(super) fn antigravity(engine: &Engine, op: &Operation) -> io::Result<()> {
     let bytes = unpack_antigravity(&archive, &pair, op)?;
     op.check()?;
     let bin = pair.join("antigravity");
-    validate(engine, Harness::Antigravity, &bin, &version, op)?;
+    validate(
+        engine,
+        Harness::Antigravity,
+        &bin,
+        &version,
+        op,
+        &engine.runtime_path()?,
+    )?;
     let release = &sha[..64];
     let record = json!({"releaseId":release,"version":version,"executable":{"name":"antigravity","bytes":bytes}});
     let complete = pair.join(".install-complete.json");
@@ -261,12 +269,13 @@ fn validate(
     bin: &Path,
     version: &str,
     op: &Operation,
+    path: &OsStr,
 ) -> io::Result<()> {
     let file = tempfile::tempfile()?;
     let mut cmd = Command::new(bin);
     cmd.arg("--version")
         .current_dir(&engine.inner.store.root)
-        .env("PATH", engine.runtime_path()?)
+        .env("PATH", path)
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .stdin(Stdio::null())
         .stdout(file.try_clone()?)
@@ -326,10 +335,22 @@ pub(super) fn npm_source(h: Harness) -> io::Result<(&'static str, semver::Versio
     Ok((package, version))
 }
 pub(super) fn npm(engine: &Engine, h: Harness, op: &Operation) -> io::Result<()> {
-    let pi = h == Harness::Pi;
     let (package, version) = npm_source(h)?;
     let version = version.to_string();
     op.verify_version(&version)?;
+    let runtime = super::node_runtime::ensure(&engine.inner.store.base, op)?;
+    install_npm_package(engine, h, op, package, &version, runtime.as_deref())
+}
+
+pub(super) fn install_npm_package(
+    engine: &Engine,
+    h: Harness,
+    op: &Operation,
+    package: &str,
+    version: &str,
+    runtime: Option<&Path>,
+) -> io::Result<()> {
+    let pi = h == Harness::Pi;
     let name = if pi { "pi" } else { "copilot" };
     let tools = engine.inner.store.base.join("engine/tools");
     let dest = if pi {
@@ -347,9 +368,15 @@ pub(super) fn npm(engine: &Engine, h: Harness, op: &Operation) -> io::Result<()>
             "Use the original installer to update this external Pi.",
         ));
     }
-    let manager = std::env::split_paths(&engine.runtime_path()?)
-        .find_map(|p| crate::harness::resolve(p.join("npm").as_os_str()))
-        .ok_or_else(|| invalid("This vendor's package requires npm on this computer."))?;
+    let path = engine.runtime_path()?;
+    let (manager, path) = if let Some(bin) = runtime {
+        (bin.join("npm"), super::node_runtime::prepend(bin, &path)?)
+    } else {
+        let manager = std::env::split_paths(&path)
+            .find_map(|p| crate::harness::resolve(p.join("npm").as_os_str()))
+            .ok_or_else(|| invalid("This vendor's package requires npm on this computer."))?;
+        (manager, path)
+    };
     let stage = tempfile::Builder::new()
         .prefix(".install-")
         .tempdir_in(parent)?;
@@ -374,7 +401,7 @@ pub(super) fn npm(engine: &Engine, h: Harness, op: &Operation) -> io::Result<()>
         .current_dir(stage.path())
         .env_clear()
         .env("HOME", stage.path())
-        .env("PATH", engine.runtime_path()?)
+        .env("PATH", &path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -396,7 +423,7 @@ pub(super) fn npm(engine: &Engine, h: Harness, op: &Operation) -> io::Result<()>
             "The package manager did not install the selected vendor package.",
         ));
     }
-    validate(engine, h, &executable, &version, op)?;
+    validate(engine, h, &executable, version, op, &path)?;
     op.check()?;
     if dest.exists() {
         if dest.canonicalize()? != dest {

@@ -227,13 +227,26 @@ impl Engine {
         }
         env::join_paths(dirs).map_err(io::Error::other)
     }
+    pub(crate) fn harness_path(&self, h: Harness, program: &Path) -> io::Result<OsString> {
+        let path = self.runtime_path()?;
+        let tools = self.inner.store.base.join("engine/tools");
+        let managed = match h {
+            Harness::Pi => program.starts_with(tools.join("pi")),
+            Harness::Copilot => program.starts_with(tools.join("github-copilot-cli")),
+            _ => false,
+        };
+        if managed && let Some(bin) = crate::setup::node_runtime::bin(&self.inner.store.base) {
+            return crate::setup::node_runtime::prepend(&bin, &path);
+        }
+        Ok(path)
+    }
     pub(crate) fn external_command(&self, h: Harness, program: &Path) -> io::Result<Command> {
         let mut cmd = if h == Harness::Antigravity {
             crate::setup::auth::antigravity_command(program, &self.inner.store.base)?
         } else {
             Command::new(program)
         };
-        cmd.env("PATH", self.runtime_path()?);
+        cmd.env("PATH", self.harness_path(h, program)?);
         if h == Harness::Codex {
             let cfg = settings(&self.inner.store.base, h);
             let managed = cfg["config"]["setupMode"] == "managed"
