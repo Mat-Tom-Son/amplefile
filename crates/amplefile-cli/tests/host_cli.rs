@@ -2368,6 +2368,37 @@ fn removed_commands_report_usage_in_terminal_and_json() -> io::Result<()> {
 }
 
 #[test]
+fn parser_usage_stays_one_sentence_with_the_preview_help_hint() -> io::Result<()> {
+    let profile = Profile::new()?;
+    for (args, message) in [
+        (
+            &["unknown-fixture-command"][..],
+            "Unknown command: unknown-fixture-command",
+        ),
+        (
+            &["chat", "send", "--title", "One", "--title", "Two"][..],
+            "--title may be provided only once.",
+        ),
+        (
+            &["chat", "send", "--scope", "all"][..],
+            "--scope cannot be used with 'chat send'.",
+        ),
+    ] {
+        let expected = format!("{message}\nRun 'amplefile-native help' for usage.");
+        let reply = cli_error(profile.cli(args)?, 2, "usage");
+        assert_eq!(reply["error"]["message"], expected);
+        let human = profile
+            .command(env!("CARGO_BIN_EXE_amplefile"))
+            .args(args)
+            .output()?;
+        assert_eq!(human.status.code(), Some(2));
+        assert!(human.stdout.is_empty());
+        assert_eq!(human.stderr, format!("{expected}\n").as_bytes());
+    }
+    Ok(())
+}
+
+#[test]
 fn pi_fixture_supports_a_direct_engine_probe() -> io::Result<()> {
     use amplefile_engine::{Engine, Harness, HarnessReadiness};
     let profile = Profile::new()?;
