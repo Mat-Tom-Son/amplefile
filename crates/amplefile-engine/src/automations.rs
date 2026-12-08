@@ -41,6 +41,10 @@ mod saved_snapshot;
 #[path = "automation_store.rs"]
 mod authority;
 
+#[cfg(test)]
+#[path = "automation_watch_contract.rs"]
+mod watch_contract;
+
 fn stamp(ms: u64) -> String {
     DateTime::<Utc>::from_timestamp_millis(ms as i64)
         .unwrap_or(DateTime::UNIX_EPOCH)
@@ -104,12 +108,31 @@ struct Watch {
     followup: bool,
     owed_followup: bool,
     owed_catchup: Option<String>,
+    gap: Option<&'static str>,
     suppressed: HashSet<provenance::FileId>,
+}
+impl Watch {
+    fn begin_gap(&mut self, reason: &'static str, catch_up: bool) {
+        self.gap = Some(reason);
+        if !catch_up || self.working {
+            self.baseline = None;
+        }
+        if !catch_up {
+            self.pending.clear();
+            self.owed_catchup = None;
+            self.owed_followup = false;
+        }
+        self.working = false;
+        self.followup = false;
+        self.suppressed.clear();
+    }
 }
 struct State {
     file: Value,
     active: HashMap<String, Active>,
     watch: HashMap<String, Watch>,
+    watch_epoch: u64,
+    suspended_ms: Option<u64>,
     quitting: bool,
 }
 #[path = "automation_history.rs"]
@@ -140,6 +163,8 @@ impl Automations {
                     file,
                     active: HashMap::new(),
                     watch: HashMap::new(),
+                    watch_epoch: 0,
+                    suspended_ms: suspend_offset(),
                     quitting: false,
                 }),
                 drained: Condvar::new(),
@@ -553,6 +578,7 @@ impl Automations {
             w.last_run = now();
         }
         let cancel = Arc::new(AtomicBool::new(false));
+        state.watch_epoch = state.watch_epoch.wrapping_add(1);
         state.active.insert(
             run_id.clone(),
             Active {
@@ -895,9 +921,32 @@ impl Automations {
 }
 
 impl Automations {
+    fn observe_resume(&self, offset: Option<u64>) {
+        let Some(offset) = offset else { return };
+        let mut st = lock(&self.inner.state);
+        let old = st.suspended_ms.replace(offset);
+        // Suspend-inclusive time advances during sleep. Monotonic time and a
+        // wall-clock adjustment do not make an observer miss its baseline.
+        if old.is_none_or(|old| offset.saturating_sub(old) < 20) {
+            return;
+        }
+        st.watch_epoch = st.watch_epoch.wrapping_add(1);
+        let State { file, watch, .. } = &mut *st;
+        for row in file["automations"].as_array().into_iter().flatten() {
+            let declaration = &row["declaration"];
+            let trigger = &declaration["trigger"];
+            if row["health"] == "enabled" && trigger["kind"] == "files-changed"
+                && let Some(id) = declaration["id"].as_str()
+            {
+                watch.entry(id.to_owned()).or_default().begin_gap("asleep", trigger["ifMissed"] == "run");
+            }
+        }
+    }
+
     /// Poll from the app-lifetime host. One call takes at most one due slot
     /// per automation. Files are observed only for enabled, pinned watches.
     pub fn tick(&self) -> io::Result<()> {
+        self.observe_resume(suspend_offset());
         let ms = now();
         let mut problem = None;
         for row in self.list()? {
@@ -1003,7 +1052,7 @@ impl Automations {
             }
             "files-changed" => {
                 let folder = self.folder(field(trigger, "connectedFolder")?)?;
-                {
+                let epoch = {
                     let mut st = lock(&self.inner.state);
                     if st.quitting {
                         return Ok(());
@@ -1012,11 +1061,13 @@ impl Automations {
                         st.watch.entry(id.into()).or_default().working = true;
                         return Ok(());
                     }
-                }
+                    st.watch_epoch
+                };
                 let current =
-                    automation_watch::snapshot(&self.inner.root, &folder, &trigger["watch"])?;
+                    automation_watch::snapshot(&self.inner.root, &folder, &trigger["watch"]);
+                self.observe_resume(suspend_offset());
                 let mut st = lock(&self.inner.state);
-                if !st.active.is_empty() {
+                if st.watch_epoch != epoch || !st.active.is_empty() {
                     return Ok(());
                 }
                 if !record(&st.file, id).is_ok_and(|current| {
@@ -1027,6 +1078,14 @@ impl Automations {
                 let w = st.watch.entry(id.into()).or_default();
                 let saved = saved_snapshot::Saved::new(&self.inner.root, id, trigger)?;
                 let keep = trigger["ifMissed"] == "run";
+                let current = match current {
+                    Ok(current) => current,
+                    Err(e) => {
+                        w.begin_gap("unavailable", keep);
+                        return Err(e);
+                    }
+                };
+                let gap = w.gap.take();
                 let first = w.baseline.is_none();
                 let restored = keep && first && saved.load(w);
                 let changed_baseline = w.baseline.as_ref() != Some(&current);
@@ -1041,8 +1100,8 @@ impl Automations {
                         })
                         .collect::<Vec<_>>();
                     if !changes.is_empty() && !w.followup {
-                        if restored && w.owed_catchup.is_none() {
-                            w.owed_catchup = Some("closed".into());
+                        if keep && w.owed_catchup.is_none() {
+                            w.owed_catchup = gap.or(restored.then_some("closed")).map(str::to_owned);
                         }
                         w.owed_followup |= w.working;
                         w.pending.extend(changes);
@@ -1085,6 +1144,28 @@ impl Automations {
         }
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn suspend_offset() -> Option<u64> {
+    fn milliseconds(clock: libc::clockid_t) -> Option<u64> {
+        let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: clock_gettime writes the supplied, initialized timespec.
+        if unsafe { libc::clock_gettime(clock, &mut time) } != 0 {
+            return None;
+        }
+        Some((time.tv_sec as u64) * 1_000 + (time.tv_nsec as u64) / 1_000_000)
+    }
+    let before = milliseconds(libc::CLOCK_MONOTONIC)?;
+    let uptime = milliseconds(libc::CLOCK_BOOTTIME)?;
+    let after = milliseconds(libc::CLOCK_MONOTONIC)?;
+    // Ignore a sample taken across scheduling delay or suspension.
+    (after.saturating_sub(before) <= 2).then(|| uptime.saturating_sub(before))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn suspend_offset() -> Option<u64> {
+    None
 }
 
 impl Automations {

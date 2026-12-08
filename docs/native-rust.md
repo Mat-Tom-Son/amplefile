@@ -86,6 +86,7 @@ In **Settings → Automations**, select a Connected Folder to filter its Automat
 If a step's request needs an answer, the run ends at that step. The question stays in its Chat, and answering it continues the request without replaying later steps.
 The Automation's title and unattended instructions reach the harness as turn context. The Chat saves the step's message.
 A damaged Automation authority file disables Automations and shows the reason in Settings. The file stays in place and the other host services remain available.
+On Linux, a folder watch using the default skip policy takes a fresh baseline after sleep or a failed scan.
 
 In **Customize Connected Folder**, edit the Name, search the release’s icon catalog, and choose a color from the presets or enter a custom hex value. The preview uses the window’s folder artwork. **Appearance Options** imports and exports version-1 appearance proposals, including the version-2 color identity. The Worker section offers a model override and saves Instructions when you leave the field or press Command+Return on Mac (Ctrl+Return on Linux). An unreadable Role shows its error and can be re-read in place.
 
