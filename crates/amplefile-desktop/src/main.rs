@@ -89,10 +89,12 @@ mod window_titlebar;
 
 use amplefile_core::{ConnectedFolder, FileEntry, state_root};
 use gpui::{
-    App, Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, Menu, MenuItem,
+    App, Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
     PathPromptOptions, ScrollStrategy, TitlebarOptions, UniformListScrollHandle, Window,
     WindowBounds, WindowOptions, actions, prelude::*, px, size,
 };
+#[cfg(not(target_os = "linux"))]
+use gpui::{Menu, MenuItem};
 use gpui_component::Root;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -389,6 +391,12 @@ impl FileManager {
                     Ok(snapshot) => {
                         let previous = this.folder.as_ref().map(|f| &f.id);
                         if previous != snapshot.folder.as_ref().map(|f| &f.id) {
+                            #[cfg(target_os = "linux")]
+                            if this.front_tab
+                                && let Some(folder) = &snapshot.folder
+                            {
+                                application_menu::record_recent(&this.state, folder);
+                            }
                             this.stash_draft(cx);
                             this.chat.reset(window, cx);
                         }

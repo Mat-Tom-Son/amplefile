@@ -366,6 +366,12 @@ impl FileTabs {
             tab.view = Some(view);
         }
         let view = tab.view.as_ref().expect("active tab has a view").read(cx);
+        #[cfg(target_os = "linux")]
+        if view.special.is_none()
+            && let Some(folder) = &view.folder
+        {
+            crate::application_menu::record_recent(&self.state, folder);
+        }
         window.set_window_title(&format!("{} — AmpleFile", view.place_name()));
         view.focus.focus(window);
         self.save(cx);
@@ -668,10 +674,16 @@ impl Render for FileTabs {
                         .rounded_full()
                         .bg(rgb(Color::BrandSignal)),
                 );
-            let focus = self.front_focus(cx).unwrap_or_else(|| cx.focus_handle());
-            let menus = crate::menus::application_bar(focus, cx).into_any_element();
-            body = crate::application_menu::window_actions(body)
-                .child(crate::window_titlebar::titlebar(_window, cx, badge, menus));
+            body = crate::application_menu::window_actions(body);
+            if let Some(view) = self.front_view() {
+                let menus = crate::application_menu::bar(&view, self.show_bar, cx);
+                body = body.child(crate::window_titlebar::titlebar(
+                    _window,
+                    cx,
+                    badge,
+                    menus.into_any_element(),
+                ));
+            }
         }
         if self.show_bar || self.tabs.len() > 1 {
             let mut strip = div()
