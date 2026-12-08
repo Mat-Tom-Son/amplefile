@@ -314,6 +314,22 @@ fn retention_holds_a_payload_past_the_release_walk_budget() -> io::Result<()> {
             fs::hard_link(&bytes, payload.join(number.to_string()))?;
         }
     }
+    let manifest = entry.join("manifest.json");
+    let incomplete = || -> io::Result<()> {
+        let mut row: serde_json::Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+        row["complete"] = false.into();
+        row["sizeBytes"] = 0.into();
+        fs::write(&manifest, serde_json::to_vec(&row)?)
+    };
+    incomplete()?;
+    let exact = list_recently_deleted(&state)?;
+    assert!(exact.entries[0]["sizeApproximate"].is_null());
+    assert_eq!(exact.entries[0]["sizeBytes"], 65_534 + "absent".len());
+    fs::hard_link(scratch.path().join("shared-bytes-0"), payload.join("additional"))?;
+    incomplete()?;
+    let approximate = list_recently_deleted(&state)?;
+    assert_eq!(approximate.entries[0]["sizeApproximate"], true);
+    assert!(approximate.entries[0]["sizeBytes"].as_u64().unwrap() >= 65_535);
     let next_month = std::time::SystemTime::now() + std::time::Duration::from_secs(31 * 86400);
     let report = amplefile_core::purge_expired_recently_deleted(&state, next_month)?;
     assert_eq!(report.held, [id]);

@@ -4,10 +4,7 @@ use super::entries::{
 use super::*;
 use rustix::fs::{Mode, RenameFlags};
 use serde_json::{Value, json};
-use std::{
-    ffi::CString,
-    time::{Duration, Instant},
-};
+use std::ffi::CString;
 
 const AGENT_SCOPE: &str = "amplefile-agent";
 const RECOVERY_WALK_LIMIT: usize = 64 * 1024;
@@ -217,21 +214,17 @@ pub fn list_recently_deleted(state: &Path) -> io::Result<RecentlyDeletedListing>
 fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
     struct Measure {
         bytes: u64,
-        count: u64,
-        started: Instant,
+        count: usize,
         partial: bool,
     }
     fn walk(measure: &mut Measure, dir: &OwnedFd, name: &std::ffi::CStr) -> io::Result<()> {
-        if measure.count >= 100_000 || measure.started.elapsed() >= Duration::from_secs(1) {
+        if measure.count >= RECOVERY_WALK_LIMIT {
             measure.partial = true;
             return Ok(());
         }
         measure.count += 1;
         let s = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
         match DiskType::from_raw_mode(s.st_mode) {
-            DiskType::RegularFile => {
-                measure.bytes = measure.bytes.saturating_add(s.st_size.max(0) as u64)
-            }
             DiskType::Directory => {
                 let child = fs::openat(
                     dir,
@@ -251,22 +244,18 @@ fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
                     if walk(measure, &child, name).is_err() {
                         measure.partial = true;
                     }
-                    if measure.count >= 100_000
-                        || measure.started.elapsed() >= Duration::from_secs(1)
-                    {
-                        measure.partial = true;
+                    if measure.count >= RECOVERY_WALK_LIMIT && measure.partial {
                         break;
                     }
                 }
             }
-            _ => {}
+            _ => measure.bytes = measure.bytes.saturating_add(s.st_size.max(0) as u64),
         }
         Ok(())
     }
     let mut measure = Measure {
         bytes: 0,
         count: 0,
-        started: Instant::now(),
         partial: false,
     };
     if walk(&mut measure, dir, &std::ffi::CString::new(name).unwrap()).is_err() {
