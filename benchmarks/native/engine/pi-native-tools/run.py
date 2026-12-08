@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 import subprocess
 import shutil
 import sys
@@ -22,7 +23,8 @@ seen = []
 class Model(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-        tools = [t["function"]["name"] for t in body.get("tools", [])]
+        catalog = {tool["function"]["name"]: tool["function"] for tool in body.get("tools", [])}
+        tools = list(catalog)
         if "orchestrator_capabilities" not in tools:
             self.send_error(400, "Fixture expected AmpleFile tools")
             return
@@ -30,7 +32,13 @@ class Model(BaseHTTPRequestHandler):
             assert required in tools, required
         last = next((m for m in reversed(body["messages"]) if m["role"] == "tool"), None)
         if last is None:
-            delta = {"role":"assistant","tool_calls":[{"index":0,"id":"workflow-caps","type":"function","function":{"name":"orchestrator_capabilities","arguments":"{}"}}]}
+            parameters = catalog["orchestrator_capabilities"]["parameters"]
+            assert "amplefileCall" in parameters["required"], parameters
+            guidance = parameters["properties"]["amplefileCall"]["description"]
+            call_id = re.search(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", guidance)
+            assert call_id, guidance
+            arguments = json.dumps({"amplefileCall": str(uuid.UUID(call_id.group()))})
+            delta = {"role":"assistant","tool_calls":[{"index":0,"id":"workflow-caps","type":"function","function":{"name":"orchestrator_capabilities","arguments":arguments}}]}
             finish = "tool_calls"
             seen.append({"advertised":tools})
         else:
