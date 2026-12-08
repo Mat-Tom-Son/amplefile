@@ -159,11 +159,51 @@ pub(super) fn settings_action(
                 .child(label.into()),
         )
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum AutomationChange {
-    Enable,
-    Disable,
-    Delete,
+    EnableProposal(String),
+    Enable(String),
+    Disable(String),
+    Delete(String),
+}
+
+impl AutomationChange {
+    fn from_act(act: &ManagementAct) -> Option<Self> {
+        match act {
+            ManagementAct::EnableListedAutomation { file, .. } => {
+                Some(Self::EnableProposal(file.clone()))
+            }
+            ManagementAct::SetAutomationEnabled { id, enabled: true } => {
+                Some(Self::Enable(id.clone()))
+            }
+            ManagementAct::SetAutomationEnabled { id, enabled: false } => {
+                Some(Self::Disable(id.clone()))
+            }
+            ManagementAct::DeleteAutomation { id } => Some(Self::Delete(id.clone())),
+            _ => None,
+        }
+    }
+
+    fn proposal_label(&self, file: &str) -> Option<&'static str> {
+        match self {
+            Self::EnableProposal(pending) if pending == file => Some("Turning On…"),
+            _ => None,
+        }
+    }
+
+    fn toggle_label(&self, id: &str) -> Option<&'static str> {
+        match self {
+            Self::Enable(pending) if pending == id => Some("Turning On…"),
+            Self::Disable(pending) if pending == id => Some("Turning Off…"),
+            _ => None,
+        }
+    }
+
+    fn delete_label(&self, id: &str) -> Option<&'static str> {
+        match self {
+            Self::Delete(pending) if pending == id => Some("Deleting…"),
+            _ => None,
+        }
+    }
 }
 
 pub(super) fn settings_heading(label: impl Into<gpui::SharedString>) -> Div {
@@ -359,13 +399,12 @@ impl Settings {
         operation: impl FnOnce(HostClient) -> std::io::Result<()> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.change_with_notice(operation, None, cx);
+        self.change_with_feedback(move |host| operation(host).map(|_| None), cx);
     }
 
-    pub(super) fn change_with_notice(
+    fn change_with_feedback(
         &mut self,
-        operation: impl FnOnce(HostClient) -> std::io::Result<()> + Send + 'static,
-        notice: Option<String>,
+        operation: impl FnOnce(HostClient) -> std::io::Result<Option<String>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         if self.busy {
@@ -380,12 +419,13 @@ impl Settings {
         let model_changed = matches!(self.page, Page::Models | Page::Providers);
         let recovery_changed = self.page == Page::RecentlyDeleted;
         let work = cx.background_executor().spawn(async move {
-            operation(HostClient::launch(&state)?)?;
-            Ok::<_, std::io::Error>(
-                recovery_changed
-                    .then(|| amplefile_core::Registry::load(&state).ok())
-                    .flatten(),
-            )
+            let notice = operation(HostClient::launch(&state)?)?;
+            let registry = if recovery_changed {
+                amplefile_core::Registry::load(&state).ok()
+            } else {
+                None
+            };
+            Ok::<_, std::io::Error>((notice, registry))
         });
         cx.spawn(async move |this, cx| {
             let result = work.await;
@@ -395,7 +435,7 @@ impl Settings {
             if search_changed && result.is_ok() {
                 let _ = cx.update(crate::smart_search::changed);
             }
-            if let Ok(Some(registry)) = &result {
+            if let Ok((_, Some(registry))) = &result {
                 let _ = cx
                     .update(|cx| crate::window_book::registrations_changed(registry.folders(), cx));
             }
@@ -408,7 +448,7 @@ impl Settings {
                 this.automation_stopping = None;
                 this.automation_change = None;
                 match result {
-                    Ok(_) => {
+                    Ok((notice, _)) => {
                         this.notice = notice;
                         this.load(this.page, false, cx);
                     }
@@ -426,44 +466,23 @@ impl Settings {
         if self.busy {
             return;
         }
-        self.automation_change = match &act {
-            ManagementAct::EnableListedAutomation { .. }
-            | ManagementAct::SetAutomationEnabled { enabled: true, .. } => {
-                Some(AutomationChange::Enable)
-            }
-            ManagementAct::SetAutomationEnabled { enabled: false, .. } => {
-                Some(AutomationChange::Disable)
-            }
-            ManagementAct::DeleteAutomation { .. } => Some(AutomationChange::Delete),
-            _ => None,
-        };
-        let notice = match &act {
-            ManagementAct::EnableListedAutomation { .. }
-            | ManagementAct::SetAutomationEnabled { enabled: true, .. } => {
-                Some("Automation turned on".to_owned())
-            }
-            ManagementAct::SetAutomationEnabled { enabled: false, .. } => {
-                Some("Automation turned off".to_owned())
-            }
-            ManagementAct::SetRetention { .. } | ManagementAct::SetContinuations { .. } => {
-                Some("Saved".to_owned())
-            }
-            ManagementAct::InstallCommandLine { targets } => targets.first().map(|id| {
-                let name = if id == "claude" {
-                    "Claude Code"
+        self.automation_change = AutomationChange::from_act(&act);
+        self.change_with_feedback(
+            move |host| {
+                let request = Uuid::new_v4();
+                let enable = matches!(
+                    act,
+                    ManagementAct::EnableListedAutomation { .. }
+                        | ManagementAct::SetAutomationEnabled { enabled: true, .. }
+                );
+                let feedback = management_feedback(&act);
+                let result = host.management(request, act, Surface::MainWindow)?;
+                Ok(if enable && automation_already_on(&result, request) {
+                    Some("Automation is already on".into())
                 } else {
-                    "Codex"
-                };
-                format!("{name} can use AmpleFile now.")
-            }),
-            _ => None,
-        };
-        self.change_with_notice(
-            move |h| {
-                h.management(Uuid::new_v4(), act, Surface::MainWindow)
-                    .map(|_| ())
+                    feedback
+                })
             },
-            notice,
             cx,
         );
     }
@@ -789,7 +808,19 @@ mod string_contract;
 
 #[cfg(test)]
 mod window_tests {
-    use super::{SettingsWindow, settings_window};
+    use super::{AutomationChange, ManagementAct, SettingsWindow, settings_window};
+
+    #[test]
+    fn a_pending_proposal_does_not_change_another_proposal_or_the_inspector_button() {
+        let act = ManagementAct::EnableListedAutomation {
+            file: "inbox.json".into(),
+            digest: "fixture".into(),
+        };
+        let pending = AutomationChange::from_act(&act).expect("the proposal is pending");
+        assert_eq!(pending.proposal_label("inbox.json"), Some("Turning On…"));
+        assert_eq!(pending.proposal_label("archive.json"), None);
+        assert_eq!(pending.toggle_label("inbox.json"), None);
+    }
 
     #[test]
     fn settings_prefers_its_file_window_then_the_front_or_restored_file_window() {
