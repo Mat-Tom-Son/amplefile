@@ -171,7 +171,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     atspi::wait_for(&bus, "2 items in Trash")?;
     xd(&["key", "ctrl+w"])?;
     atspi::wait_for(&bus, "1 item in Trash")?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     title(&id, "Documents")?;
     xd(&["key", "alt+Right"])?;
     title(&id, "Trash")?;

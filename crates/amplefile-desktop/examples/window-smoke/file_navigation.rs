@@ -140,7 +140,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "1",
     ])?;
     title("Workspace")?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     title("Documents")?;
     click_row(&["Plain.txt"], list, "1")?;
     let info = Some((950, 44, 1270, 300));
@@ -163,7 +163,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "Show Original selected the original file",
     )?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     title("Documents")?;
     click_row(&["Broken", "shortcut"], list, "1")?;
     xd(&["key", "ctrl+Down"])?;
@@ -208,7 +208,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     tabs(1, &[&docs, &docs, &added, &downloads, &added])?;
     xd(&["key", "ctrl+Page_Down"])?;
     click_row(&["Downloads"], sidebar, "1")?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     tabs(2, &[&docs, &docs, &added, &downloads, &added])?;
     xd(&["key", "ctrl+Page_Up"])?;
     added_row("3")?;

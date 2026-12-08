@@ -882,7 +882,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         },
         "Open Selection",
     )?;
-    xd(&["key", "alt+Left"])?;
+    xd(&["key", "ctrl+bracketleft"])?;
     wait_until(
         || {
             xd(&["getwindowname", &id])
@@ -1123,7 +1123,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "Down"])?;
     thread::sleep(Duration::from_millis(150));
     capture(&id, evidence, "recents.png")?;
-    xd(&["key", "alt+Up"])?;
+    xd(&["key", "ctrl+Up"])?;
     at("Documents")?;
     xd(&["key", "space"])?;
     thread::sleep(Duration::from_millis(210));
@@ -1173,11 +1173,11 @@ fn scenario(evidence: &Path) -> Result<()> {
     click_label_in(&id,evidence,&["Show"],None,Some((232,85,720,185)),"1")?;
     at("b-target")?;
     first_row_with_color(&id, evidence, selection_color)?;
-    xd(&["key", "ctrl+x", "alt+Left"])?;
+    xd(&["key", "ctrl+x", "ctrl+bracketleft"])?;
     at("Trash")?;
-    xd(&["key", "alt+Right"])?;
+    xd(&["key", "ctrl+bracketright"])?;
     at("b-target")?;
-    xd(&["key", "alt+Up"])?;
+    xd(&["key", "ctrl+Up"])?;
     at("Desktop")?;
     click("300", "146")?;
     xd(&["key", "ctrl+Down"])?;
