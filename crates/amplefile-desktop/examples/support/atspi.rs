@@ -183,6 +183,12 @@ impl Item {
             .call("GetExtents", &(0u32,))?;
         Ok(bounds)
     }
+
+    pub(crate) fn text(&self, bus: &Connection) -> Result<String> {
+        Ok(self
+            .proxy(bus, "org.a11y.atspi.Text")?
+            .call("GetText", &(0_i32, -1_i32))?)
+    }
 }
 pub(crate) fn flat(bus: &Connection) -> Result<Vec<Item>> {
     let mut rows = Vec::new();

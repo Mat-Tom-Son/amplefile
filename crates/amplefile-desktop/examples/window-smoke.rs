@@ -262,13 +262,18 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn drag_to_composer(id: &str, file: (u32, u32), composer: (u32, u32)) -> Result<()> {
+fn drag_to_composer(window: Option<&str>, file: (i32, i32), composer: (i32, i32)) -> Result<()> {
+    let move_to = |(x, y): (i32, i32)| -> Result<()> {
+        let (x, y) = (x.to_string(), y.to_string());
+        if let Some(id) = window {
+            xd(&["mousemove", "--window", id, &x, &y])?;
+        } else {
+            xd(&["mousemove", &x, &y])?;
+        }
+        Ok(())
+    };
+    move_to(file)?;
     xd(&[
-        "mousemove",
-        "--window",
-        id,
-        &file.0.to_string(),
-        &file.1.to_string(),
         "mousedown",
         "1",
         "sleep",
@@ -279,16 +284,9 @@ fn drag_to_composer(id: &str, file: (u32, u32), composer: (u32, u32)) -> Result<
         "2",
         "sleep",
         "0.12",
-        "mousemove",
-        "--window",
-        id,
-        &composer.0.to_string(),
-        &composer.1.to_string(),
-        "sleep",
-        "0.15",
-        "mouseup",
-        "1",
     ])?;
+    move_to(composer)?;
+    xd(&["sleep", "0.15", "mouseup", "1"])?;
     Ok(())
 }
 
@@ -333,7 +331,11 @@ fn attach_display(evidence: &Path) -> Result<()> {
             .all(|(word, ..)| !word.eq_ignore_ascii_case("Proposal")),
         "the attachment chip was already visible before the drop: {before:?}"
     );
-    drag_to_composer(&id, file, composer)?;
+    drag_to_composer(
+        Some(&id),
+        (file.0 as i32, file.1 as i32),
+        (composer.0 as i32, composer.1 as i32),
+    )?;
     label_position(&id, evidence, &["Proposal"], chip_region)?;
     capture(&id, evidence, "after-drag.png")?;
     Ok(())
@@ -904,40 +906,79 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Rename",
     )?;
     xd(&["key", "ctrl+f"])?;
+    #[cfg(target_os = "linux")]
+    accessibility.find(atspi::Role::Entry, "Search ThinkPad-Desktop")?;
+    #[cfg(not(target_os = "linux"))]
     thread::sleep(Duration::from_millis(100));
     xd(&["type", "inventory"])?;
     thread::sleep(Duration::from_millis(350));
     capture(&id, evidence, "search.png")?;
-    xd(&["mousemove", "--window", &id, "942", "110", "click", "1"])?;
-    thread::sleep(Duration::from_millis(200));
-    let (file_x, file_y) =
-        label_position(&id, evidence, &["DESIGN.md"], Some((270, 186, 510, 222)))?;
-    // Selecting a file already shows its name above the composer. Start
-    // without a selection so the chip can only come from the drop.
-    xd(&[
-        "mousemove",
-        "--window",
-        &id,
-        &file_x.to_string(),
-        &file_y.to_string(),
-        "click",
-        "1",
-        "key",
-        "Escape",
-    ])?;
-    let (composer_x, composer_y) = label_position(&id, evidence, &["Work", "in"], composer_region)?;
-    drag_to_composer(&id, (file_x, file_y), (composer_x, composer_y))?;
-    thread::sleep(Duration::from_millis(180));
-    capture(&id, evidence, "attached-file.png")?;
-    label_position(&id, evidence, &["DESIGN.md"], Some((975, 651, 1230, 713)))?;
-    xd(&["key", "ctrl+l"])?;
-    xd(&["type", "Echo this test message"])?;
-    label_position(
-        &id,
-        evidence,
-        &["Echo", "this", "test", "message"],
-        Some((850, 680, 1260, 795)),
-    )?;
+    #[cfg(target_os = "linux")]
+    {
+        accessibility.activate(atspi::Role::Button, "Close Search")?;
+        let file = accessibility.find(atspi::Role::ListItem, "DESIGN.md")?;
+        file.activate(&accessibility.bus)?;
+        wait_until(
+            || file.is_selected(&accessibility.bus).unwrap_or(false),
+            "selected DESIGN.md",
+        )?;
+        xd(&["key", "Escape"])?;
+        let entry = "Work in ThinkPad-Desktop";
+        let composer = accessibility.find(atspi::Role::Entry, entry)?;
+        assert!(!accessibility.visible(atspi::Role::Button, "Remove DESIGN.md")?);
+        let center = |item: &atspi::Item| -> Result<(i32, i32)> {
+            let (x, y, width, height) = item.screen_bounds(&accessibility.bus)?;
+            Ok((x + width / 2, y + height / 2))
+        };
+        drag_to_composer(None, center(&file)?, center(&composer)?)?;
+        accessibility.find(atspi::Role::Button, "Remove DESIGN.md")?;
+        capture(&id, evidence, "attached-file.png")?;
+        xd(&["key", "ctrl+l"])?;
+        xd(&["type", "Echo this test message"])?;
+        wait_until(
+            || {
+                composer
+                    .text(&accessibility.bus)
+                    .is_ok_and(|text| text == "Echo this test message")
+            },
+            "exact draft in the Worker composer",
+        )?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        xd(&["mousemove", "--window", &id, "942", "110", "click", "1"])?;
+        thread::sleep(Duration::from_millis(200));
+        let (x, y) = label_position(&id, evidence, &["DESIGN.md"], Some((270, 186, 510, 222)))?;
+        xd(&[
+            "mousemove",
+            "--window",
+            &id,
+            &x.to_string(),
+            &y.to_string(),
+            "click",
+            "1",
+            "key",
+            "Escape",
+        ])?;
+        let (composer_x, composer_y) =
+            label_position(&id, evidence, &["Work", "in"], composer_region)?;
+        drag_to_composer(
+            Some(&id),
+            (x as i32, y as i32),
+            (composer_x as i32, composer_y as i32),
+        )?;
+        thread::sleep(Duration::from_millis(180));
+        capture(&id, evidence, "attached-file.png")?;
+        label_position(&id, evidence, &["DESIGN.md"], Some((975, 651, 1230, 713)))?;
+        xd(&["key", "ctrl+l"])?;
+        xd(&["type", "Echo this test message"])?;
+        label_position(
+            &id,
+            evidence,
+            &["Echo", "this", "test", "message"],
+            Some((850, 680, 1260, 795)),
+        )?;
+    }
     xd(&["key", "Return"])?;
     wait_until(
         || {
