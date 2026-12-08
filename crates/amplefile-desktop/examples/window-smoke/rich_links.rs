@@ -52,7 +52,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         .and_then(Path::parent)
         .ok_or("Missing desktop binary")?
         .join("amplefile-desktop");
-    let _app = WindowProcess(
+    let app = WindowProcess(
         Command::new(bin)
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("WAYLAND_SOCKET")
@@ -69,20 +69,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .spawn()?,
         state.clone(),
     );
-    let mut window = String::new();
-    wait_until(
-        || {
-            window = xd(&[
-                "search",
-                "--onlyvisible",
-                "--name",
-                "^Link Workshop — AmpleFile$",
-            ])
-            .unwrap_or_default();
-            !window.is_empty()
-        },
-        "the Link Workshop file window",
-    )?;
+    let window = app.file_window("^Link Workshop")?;
     let w = window.as_str();
     xd(&[
         "windowsize",

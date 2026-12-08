@@ -245,6 +245,30 @@ fn wait_until(mut ready: impl FnMut() -> bool, what: &str) -> Result<()> {
     Ok(())
 }
 struct WindowProcess(Child, PathBuf);
+impl WindowProcess {
+    fn file_window(&self, folder: &str) -> Result<String> {
+        let pid = self.0.id().to_string();
+        let mut window = None;
+        wait_until(
+            || {
+                window = xd(&[
+                    "search",
+                    "--onlyvisible",
+                    "--all",
+                    "--pid",
+                    &pid,
+                    "--name",
+                    folder,
+                ])
+                .ok()
+                .and_then(|windows| windows.lines().next().map(str::to_owned));
+                window.is_some()
+            },
+            &format!("the {folder} file window owned by process {pid}"),
+        )?;
+        window.ok_or_else(|| format!("The {folder} file window disappeared").into())
+    }
+}
 impl Drop for WindowProcess {
     fn drop(&mut self) {
         let _ = self.0.kill();

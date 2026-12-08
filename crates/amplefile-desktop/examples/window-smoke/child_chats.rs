@@ -82,7 +82,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             details: serde_json::Map::from_iter([("titleSource".into(), json!("manual"))]),
         },
     )?;
-    let _app = WindowProcess(
+    let app = WindowProcess(
         isolated("amplefile-desktop")?
             .arg(&folder)
             .stderr(fs::File::create(evidence.join("window.log"))?)
@@ -90,20 +90,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         state.clone(),
     );
     let press = |label: &str| tour::press_control(&bus, label);
-    let mut window = String::new();
-    wait_until(
-        || {
-            window = xd(&[
-                "search",
-                "--onlyvisible",
-                "--name",
-                "^Estimates — AmpleFile$",
-            ])
-            .unwrap_or_default();
-            !window.is_empty()
-        },
-        "the Estimates file window",
-    )?;
+    let window = app.file_window("^Estimates")?;
     xd(&["windowactivate", "--sync", &window])?;
     press("Estimate Review — Estimates")?;
     let task = Uuid::new_v4();
