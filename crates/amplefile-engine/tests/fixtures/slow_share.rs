@@ -79,7 +79,12 @@ pub(super) fn exercise_stop() {
                 json!({"kind":"shared_screen"}),
             )
             .unwrap();
-        serde_json::from_str::<Value>(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+        let text = reply["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.starts_with("Found ") || text.starts_with("No roots"),
+            "{text}"
+        );
+        reply["structuredContent"].clone()
     };
     let automations = amplefile_engine::Automations::open(&state, engine.clone()).unwrap();
     for owner_kind in ["worker", "agent", "automation"] {
@@ -217,7 +222,12 @@ pub(super) fn exercise_stop() {
         let reply = engine
             .harness_tool(id, Uuid::new_v4(), "find_roots".into(), args)
             .unwrap();
-        serde_json::from_str::<Value>(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+        let text = reply["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.starts_with("Found ") || text.starts_with("No roots"),
+            "{text}"
+        );
+        reply["structuredContent"].clone()
     };
     let shared = find(json!({}));
     assert_eq!(shared["roots"][0]["kind"], "shared_screen");

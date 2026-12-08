@@ -221,7 +221,11 @@ impl Service {
         }
         #[cfg(target_os = "linux")]
         if let Some(reply) = self.sharing.route(key, name, &args, &live.stop)? {
-            return Ok(reply);
+            return if name == "find_roots" {
+                outputs::root_reply(reply, &args)
+            } else {
+                Ok(reply)
+            };
         }
         let result=runtime()?.block_on(async {
             let mut stop=live.stop.subscribe();
@@ -288,10 +292,7 @@ impl Service {
         };
         let mut result = result?;
         if name == "find_roots" {
-            let native: Value =
-                serde_json::from_str(result["content"][0]["text"].as_str().unwrap_or("{}"))?;
-            result["content"][0]["text"] = outputs::root_text(&native, &args).into();
-            result["structuredContent"] = native;
+            result = outputs::root_reply(result, &args)?;
         }
         live.outputs
             .lock()

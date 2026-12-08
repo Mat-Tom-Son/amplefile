@@ -87,7 +87,14 @@ fn continuation(key: &str, offset: usize) -> String {
     format!("\n\ncontinue: read_text({{ ref: \"{key}\", offset: {offset} }})")
 }
 
-pub(super) fn root_text(result: &Value, args: &Value) -> String {
+pub(super) fn root_reply(mut reply: Value, args: &Value) -> Result<Value> {
+    let native: Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap_or("{}"))?;
+    reply["content"][0]["text"] = root_text(&native, args).into();
+    reply["structuredContent"] = native;
+    Ok(reply)
+}
+
+fn root_text(result: &Value, args: &Value) -> String {
     use std::fmt::Write;
     let roots = result["roots"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let mut text = if roots.is_empty() {
