@@ -1651,5 +1651,15 @@
   "BE-DOM-139": {
     "merge": "53bed2e7",
     "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "FE-WIN-037": {
+    "merge": "",
+    "status": "invalid",
+    "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
+  },
+  "FE-WIN-040": {
+    "merge": "",
+    "status": "invalid",
+    "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
   }
 }
