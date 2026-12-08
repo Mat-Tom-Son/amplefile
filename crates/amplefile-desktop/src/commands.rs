@@ -380,7 +380,7 @@ fn entry_menu(
         }
         menu = menu
             .item(action(format!("Copy {item_word} Path"), CopyPaths))
-            .item(action("Get Info".into(), Info).action(Box::new(GetInfo)));
+            .item(action("Get Info".into(), Info));
     }
     if !locked {
         let named = if several {
