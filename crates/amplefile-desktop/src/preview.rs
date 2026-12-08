@@ -318,6 +318,7 @@ impl FileManager {
     pub fn preview_overlay(&self, cx: &Context<Self>) -> Option<Div> {
         let p = self.preview.as_ref()?;
         let path = p.key.path.clone();
+        let title = format!("Preview of {}", places::folder_name(&path));
         let mut bar = div().flex().w_full().gap(px(6.)).items_center().child(
             div()
                 .flex_1()
@@ -327,17 +328,21 @@ impl FileManager {
         );
         if ext(&path) == "pdf" {
             if p.page > 1 {
-                bar = bar.child(Button::new("prev-page").label("Previous Page").on_click(
-                    cx.listener(|this, _, _, cx| {
-                        if let Some(p) = &mut this.preview {
-                            p.page = p.page.saturating_sub(1).max(1);
-                            this.read_preview(cx)
-                        }
-                    }),
-                ));
+                bar = bar.child(
+                    Button::new("prev-page")
+                        .accessible()
+                        .label("Previous Page")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(p) = &mut this.preview {
+                                p.page = p.page.saturating_sub(1).max(1);
+                                this.read_preview(cx)
+                            }
+                        })),
+                );
             }
             bar = bar.child(format!("Page {}", p.page)).child(
                 Button::new("next-page")
+                    .accessible()
                     .label("Next Page")
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(p) = &mut this.preview {
@@ -350,11 +355,13 @@ impl FileManager {
         bar = bar
             .child(
                 Button::new("open-preview-file")
+                    .accessible()
                     .label("Open")
                     .on_click(move |_, _, cx| cx.open_with_system(&path)),
             )
             .child(
                 Button::new("close-preview")
+                    .accessible_as(accesskit::Role::Button, "Close Preview")
                     .label("Close")
                     .on_click(cx.listener(|this, _, w, cx| {
                         this.preview = None;
@@ -399,6 +406,7 @@ impl FileManager {
             Body::Message(message) => {
                 panel = panel.child(message.clone()).child(
                     Button::new("retry-preview")
+                        .accessible()
                         .label("Try Again")
                         .on_click(cx.listener(|this, _, _, cx| this.read_preview(cx))),
                 )
@@ -441,7 +449,16 @@ impl FileManager {
                 .inset_0()
                 .bg(crate::appearance::theme::quick_look_backdrop())
                 .occlude()
-                .child(panel),
+                .child(
+                    crate::semantics::Description::new(
+                        "preview-dialog",
+                        accesskit::Role::Dialog,
+                        title,
+                    )
+                    .focused_with(p.focus.clone())
+                    .modal()
+                    .wrap(panel),
+                ),
         )
     }
 }

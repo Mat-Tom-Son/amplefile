@@ -150,6 +150,7 @@ impl FileManager {
         let mut cards = div().flex().flex_col().w_full().gap(px(7.));
         for question in self.chat.questions.rows.clone() {
             let id = question.question_id;
+            let scope = gpui::SharedString::from(format!("person-question-{id}"));
             let Some(input) = self.chat.questions.inputs.get(&id).cloned() else {
                 continue;
             };
@@ -165,7 +166,11 @@ impl FileManager {
                     "{} asks",
                     self.question_origin()
                 )))
-                .child(question.text);
+                .child(crate::semantics::text(
+                    (scope.clone(), 0),
+                    question.text.clone(),
+                    div().child(question.text.clone()),
+                ));
             let sending = self.chat.questions.sending.contains(&id);
             if !question.options.is_empty() {
                 let mut options = div().w_full().flex().flex_wrap().gap(px(5.));
@@ -174,6 +179,7 @@ impl FileManager {
                     options = options.child(
                         Button::new((gpui::SharedString::from(format!("question-option-{id}")), i))
                             .label(option.clone())
+                            .accessible()
                             .compact()
                             .disabled(sending)
                             .on_click(cx.listener(move |view, _, _, cx| {
@@ -190,19 +196,19 @@ impl FileManager {
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .relative()
-                            .child(Input::new(&input))
-                            .children(self.accessibility.question_input_bounds(&id, cx)),
-                    )
+                    .child(div().flex_1().min_w_0().child(crate::semantics::input(
+                        (scope.clone(), 1),
+                        format!("Your answer to {}", question.text),
+                        &input,
+                        cx,
+                        Input::new(&input),
+                    )))
                     .child(
                         Button::new(gpui::SharedString::from(format!("answer-{id}")))
                             .compact()
                             .disabled(sending)
                             .label(if sending { "Sending…" } else { "Send Answer" })
+                            .accessible()
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 v.answer_person_question(
                                     &key,

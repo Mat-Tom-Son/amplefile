@@ -1,13 +1,15 @@
 use super::*;
 use crate::appearance::theme::Color;
+use crate::semantics::{self, Description};
 use crate::{
     appearance::rgb,
     controls::Button,
     views::{caption, column, row},
 };
+use accesskit::Role;
 use amplefile_engine::{WorkFile, WorkPlacement};
 use amplefile_host::HostClient;
-use gpui::{Div, FontWeight, div};
+use gpui::{FontWeight, div};
 use gpui_component::Disableable;
 
 impl FileManager {
@@ -27,10 +29,11 @@ impl FileManager {
         questions.work.is_some() || !questions.rows.is_empty() || questions.notice.is_some()
     }
 
-    pub(super) fn request_progress(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn request_progress(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let description = Description::new("work-progress", Role::Group, "Work Progress");
         let questions = self.question_cards(cx);
         let Some(work) = self.chat.questions.work.as_ref() else {
-            return questions;
+            return questions.map(|questions| description.wrap(questions));
         };
         let summary = work.summary.as_ref().filter(|summary| {
             !(summary.as_str() == "Files from the completed work." && !work.files.is_empty())
@@ -78,7 +81,10 @@ impl FileManager {
                     .then(|| agent_placement_labels(work))
                     .into_iter()
                     .flatten()
-                    .map(caption),
+                    .enumerate()
+                    .map(|(i, label)| {
+                        semantics::text(("work-placement", i), label.clone(), caption(label))
+                    }),
             )
             .when(show_status || show_stop, |progress| {
                 progress.child(
@@ -96,7 +102,14 @@ impl FileManager {
                                 row()
                                     .gap(px(8.))
                                     .child(div().size(px(6.)).rounded_full().bg(rgb(color)))
-                                    .child(caption(work.label.clone())),
+                                    .child(
+                                        Description::new(
+                                            "work-status",
+                                            Role::Status,
+                                            work.label.clone(),
+                                        )
+                                        .wrap(caption(work.label.clone())),
+                                    ),
                             )
                         })
                         .when(show_stop, |line| {
@@ -105,6 +118,7 @@ impl FileManager {
                                     .compact()
                                     .ghost()
                                     .label("Stop")
+                                    .accessible()
                                     .disabled(self.chat.stopping)
                                     .on_click(cx.listener(|v, _, w, cx| v.stop(w, cx))),
                             )
@@ -112,7 +126,11 @@ impl FileManager {
                 )
             })
             .when_some(work.detail.clone(), |progress, detail| {
-                progress.child(caption(detail))
+                progress.child(semantics::text(
+                    "work-detail",
+                    detail.clone(),
+                    caption(detail),
+                ))
             })
             .when(work.can_continue && !self.agent, |progress| {
                 progress.child(
@@ -121,6 +139,7 @@ impl FileManager {
                             .primary()
                             .compact()
                             .label("Continue with Saved Results")
+                            .accessible()
                             .disabled(
                                 !idle
                                     || self.chat.busy
@@ -131,13 +150,25 @@ impl FileManager {
                     ),
                 )
             })
-            .children(work.checklist.iter().map(|item| {
-                let (mark, ink, background, border) = match item.status.as_str() {
-                    "done" => ("✓", Color::Panel, Color::AccentText, Color::AccentText),
-                    "doing" => ("•", Color::AccentText, Color::Panel, Color::AccentText),
-                    _ => ("", Color::TextMuted, Color::Panel, Color::Border),
+            .children(work.checklist.iter().enumerate().map(|(i, item)| {
+                let (mark, ink, background, border, status) = match item.status.as_str() {
+                    "done" => (
+                        "✓",
+                        Color::Panel,
+                        Color::AccentText,
+                        Color::AccentText,
+                        "Done",
+                    ),
+                    "doing" => (
+                        "•",
+                        Color::AccentText,
+                        Color::Panel,
+                        Color::AccentText,
+                        "In Progress",
+                    ),
+                    _ => ("", Color::TextMuted, Color::Panel, Color::Border, "Pending"),
                 };
-                row()
+                let line = row()
                     .items_start()
                     .gap(px(7.))
                     .text_size(px(13.))
@@ -167,7 +198,12 @@ impl FileManager {
                             .when(item.status == "doing", |text| {
                                 text.font_weight(FontWeight::MEDIUM)
                             }),
-                    )
+                    );
+                semantics::text(
+                    ("work-checklist-step", i),
+                    format!("{}, {status}", item.text),
+                    line,
+                )
             }))
             .children(questions);
 
@@ -192,6 +228,8 @@ impl FileManager {
                                 0.
                             }))
                             .label(label)
+                            .accessible()
+                            .accessible_properties(move |node| node.set_expanded(expanded))
                             .on_click(cx.listener(|v, _, _, cx| {
                                 v.chat.questions.show_children = !v.chat.questions.show_children;
                                 cx.notify();
@@ -200,8 +238,8 @@ impl FileManager {
                 );
             }
             if expanded {
-                progress = progress.children(work.children.iter().map(|child| {
-                    row()
+                progress = progress.children(work.children.iter().enumerate().map(|(i, child)| {
+                    let line = row()
                         .items_start()
                         .justify_between()
                         .gap(px(12.))
@@ -211,14 +249,23 @@ impl FileManager {
                                 .text_size(px(12.))
                                 .child(child.title.clone()),
                         )
-                        .child(caption(child.label.clone()))
+                        .child(caption(child.label.clone()));
+                    semantics::text(
+                        ("delegated-work-row", i),
+                        format!("{}, {}", child.title, child.label),
+                        line,
+                    )
                 }));
             }
         }
         if let Some(summary) = summary {
-            progress = progress.child(div().text_size(px(13.)).child(summary.clone()));
+            progress = progress.child(semantics::text(
+                "work-summary",
+                summary.clone(),
+                div().text_size(px(13.)).child(summary.clone()),
+            ));
         }
-        Some(
+        Some(description.wrap(
             progress.children(work.files.iter().cloned().enumerate().map(|(index, file)| {
                 let name = Path::new(&file.path)
                     .file_name()
@@ -241,9 +288,14 @@ impl FileManager {
                             .flex_shrink_0(),
                     )
                     .tooltip(format!("{} · {}", file.connected_folder_name, file.path))
+                    .accessible_as(Role::Button, name.to_owned())
+                    .accessible_properties({
+                        let folder = file.connected_folder_name.clone();
+                        move |node| node.set_description(folder)
+                    })
                     .on_click(cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)))
             })),
-        )
+        ))
     }
 
     pub(super) fn open_work_file(&mut self, file: WorkFile, cx: &mut Context<Self>) {

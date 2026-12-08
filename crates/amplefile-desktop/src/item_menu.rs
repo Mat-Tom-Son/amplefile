@@ -3,6 +3,7 @@
 use super::*;
 use crate::commands::PlaceAction;
 use crate::file_menu::{self, Command, Context as MenuContext, Item, Kind, Request, Selection};
+use crate::menus::MenuItems;
 use amplefile_core::EntryKind;
 use gpui::{ClipboardItem, Pixels, Point, WeakEntity};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -100,15 +101,15 @@ impl FileManager {
                     reveal: cfg!(target_os = "macos"),
                 };
                 let focus = this.focus.clone();
-                let menu = PopupMenu::build(window, cx, |menu, _, _| {
-                    render(
-                        menu.action_context(focus),
-                        view.clone(),
-                        entry.path,
-                        targets,
-                        &request,
-                    )
-                });
+                let menu = build_popup(
+                    window,
+                    cx,
+                    focus,
+                    view.clone(),
+                    entry.path,
+                    targets,
+                    &request,
+                );
                 this.item_menu
                     .show(position, menu, window, cx, |view| &mut view.item_menu);
             });
@@ -168,6 +169,28 @@ impl FileManager {
     }
 }
 
+pub(super) fn build_popup(
+    window: &mut Window,
+    cx: &mut App,
+    focus: FocusHandle,
+    view: WeakEntity<FileManager>,
+    target: PathBuf,
+    paths: Vec<PathBuf>,
+    request: &Request<'_>,
+) -> Entity<PopupMenu> {
+    PopupMenu::build(window, cx, |menu, w, cx| {
+        crate::menus::describe(
+            menu.action_context(focus.clone()),
+            "Context Menu",
+            Some(focus.clone()),
+            Some(focus),
+            w,
+            cx,
+            |menu, _, _| render(menu, view, target, paths, request),
+        )
+    })
+}
+
 pub(super) fn render(
     mut menu: PopupMenu,
     view: WeakEntity<FileManager>,
@@ -189,14 +212,14 @@ pub(super) fn render(
             } => {
                 #[cfg(target_os = "linux")]
                 {
-                    menu = menu.item(crate::open_with::item(view.clone(), target.clone()));
+                    menu = menu.entry(crate::open_with::item(view.clone(), target.clone()));
                 }
             }
             Item::Item { label, command } => {
                 let view = view.clone();
                 let target = target.clone();
                 let paths = paths.clone();
-                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| {
+                menu = menu.entry(PopupMenuItem::new(label).on_click(move |_, w, cx| {
                     let _ = view.update(cx, |this, cx| {
                         this.run_file_menu(command, target.clone(), paths.to_vec(), w, cx)
                     });

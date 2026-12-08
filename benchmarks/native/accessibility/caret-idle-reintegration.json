@@ -1,0 +1,63 @@
+{
+  "display": "1440 × 900 private Xvfb, software Vulkan with lavapipe, AT-SPI enabled",
+  "host": "Fedora 44, AMD Ryzen 5 PRO 7540U",
+  "scenario": "Chooser Save name",
+  "workload": "Eight-second window benchmark CPU sample of the idle application process family after verifying an AT-SPI-focused input and changing caret pixels",
+  "variants": {
+    "preReview": {
+      "sourceCommit": "e63d962b",
+      "desktopSha256": "102d094d180323b772fec40723d5fe1703d6e68389f8e1c2eb2f8af884d77911"
+    },
+    "beforeCache": {
+      "sourceCommit": "6127fc76",
+      "desktopSha256": "8639ede1a488cb20bc8e936690921aae6d63234c55da5e17de12dd2883d3a3a9"
+    },
+    "final": {
+      "sourceCommit": "1599f03e",
+      "desktopSha256": "d10858bdb70cf57efa26925ead3aaf950dc8018d07ab9526cb76eadb7b03da1a"
+    }
+  },
+  "samplesInLaunchOrder": [
+    {
+      "variant": "preReview",
+      "cpuMs": 870.0,
+      "wallMs": 8087.7,
+      "observations": 72
+    },
+    {
+      "variant": "beforeCache",
+      "cpuMs": 860.0,
+      "wallMs": 8108.53,
+      "observations": 72
+    },
+    {
+      "variant": "final",
+      "cpuMs": 690.0,
+      "wallMs": 8084.69,
+      "observations": 72
+    },
+    {
+      "variant": "final",
+      "cpuMs": 490.0,
+      "wallMs": 8016.14,
+      "observations": 71
+    },
+    {
+      "variant": "beforeCache",
+      "cpuMs": 850.0,
+      "wallMs": 8002.82,
+      "observations": 70
+    },
+    {
+      "variant": "preReview",
+      "cpuMs": 680.0,
+      "wallMs": 8020.28,
+      "observations": 71
+    }
+  ],
+  "medianCpuMs": {
+    "preReview": 775.0,
+    "beforeCache": 855.0,
+    "final": 590.0
+  }
+}

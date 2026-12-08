@@ -13,6 +13,76 @@ fn group(name: &'static str, entries: Vec<(&'static str, String)>) -> Div {
     }
     panel
 }
+pub(super) fn groups() -> [(&'static str, Vec<(&'static str, String)>); 4] {
+    [
+        (
+            "Requests",
+            vec![
+                ("Model spending for one request", "No limit".into()),
+                (
+                    "A question a Worker or the AmpleFile Agent asks",
+                    mib(QUESTION_BYTES),
+                ),
+                ("An answer you give", mib(ANSWER_BYTES)),
+                ("A result summary", mib(SUMMARY_BYTES)),
+                ("Result Details", mib(RESULT_DATA_BYTES)),
+                ("Kept for", format!("{REQUEST_RETENTION_DAYS} days")),
+            ],
+        ),
+        (
+            "Background Jobs",
+            vec![
+                (
+                    "How long a job runs",
+                    "No limit unless the job sets one".into(),
+                ),
+                (
+                    "Background jobs running on this computer",
+                    RUNNING_JOBS.to_string(),
+                ),
+                (
+                    "Kept for",
+                    format!("{REQUEST_RETENTION_DAYS} days after a job ends"),
+                ),
+                ("A job’s command", mib(COMMAND_BYTES)),
+                (
+                    "Output kept for one job",
+                    format!(
+                        "{} GiB, the newest part",
+                        2 * OUTPUT_SEGMENT_BYTES / (1024 * 1024 * 1024)
+                    ),
+                ),
+                (
+                    "Output a Worker reads at once",
+                    format!("{JOB_READ_LINES} lines or {} KiB", JOB_READ_BYTES / 1024),
+                ),
+            ],
+        ),
+        (
+            "Automations",
+            vec![
+                ("Automation runs at once", RUNNING_AUTOMATIONS.to_string()),
+                ("Message a step sends", mib(DECLARED_MESSAGE_BYTES)),
+                (
+                    "Message after filled-in details",
+                    mib(RESOLVED_MESSAGE_BYTES),
+                ),
+                (
+                    "One filled-in detail",
+                    format!(
+                        "{}, up to {PLACEHOLDER_ITEMS} items",
+                        mib(PLACEHOLDER_BYTES)
+                    ),
+                ),
+            ],
+        ),
+        (
+            "Recently Deleted",
+            vec![("Kept for", "30 days unless you change it".into())],
+        ),
+    ]
+}
+
 impl Settings {
     pub(super) fn limits(&self, cx: &Context<Self>) -> Div {
         let mut panel = col().mt_3().items_start().child(
@@ -33,22 +103,10 @@ impl Settings {
         if !self.limits_open {
             return panel;
         }
+        let mut groups = groups();
         let enabled = self.data["continuationsEnabled"].as_bool().unwrap_or(true);
         panel = panel
-            .child(group(
-                "Requests",
-                vec![
-                    ("Model spending for one request", "No limit".into()),
-                    (
-                        "A question a Worker or the AmpleFile Agent asks",
-                        mib(QUESTION_BYTES),
-                    ),
-                    ("An answer you give", mib(ANSWER_BYTES)),
-                    ("A result summary", mib(SUMMARY_BYTES)),
-                    ("Result Details", mib(RESULT_DATA_BYTES)),
-                    ("Kept for", format!("{REQUEST_RETENTION_DAYS} days")),
-                ],
-            ))
+            .child(group(groups[0].0, std::mem::take(&mut groups[0].1)))
             .child(settings_heading("Continuations"))
             .child(
                 row()
@@ -63,57 +121,9 @@ impl Settings {
                             })),
                     ),
             )
-            .child(group(
-                "Background Jobs",
-                vec![
-                    (
-                        "How long a job runs",
-                        "No limit unless the job sets one".into(),
-                    ),
-                    (
-                        "Background jobs running on this computer",
-                        RUNNING_JOBS.to_string(),
-                    ),
-                    (
-                        "Kept for",
-                        format!("{REQUEST_RETENTION_DAYS} days after a job ends"),
-                    ),
-                    ("A job’s command", mib(COMMAND_BYTES)),
-                    (
-                        "Output kept for one job",
-                        format!(
-                            "{} GiB, the newest part",
-                            2 * OUTPUT_SEGMENT_BYTES / (1024 * 1024 * 1024)
-                        ),
-                    ),
-                    (
-                        "Output a Worker reads at once",
-                        format!("{JOB_READ_LINES} lines or {} KiB", JOB_READ_BYTES / 1024),
-                    ),
-                ],
-            ))
-            .child(group(
-                "Automations",
-                vec![
-                    ("Automation runs at once", RUNNING_AUTOMATIONS.to_string()),
-                    ("Message a step sends", mib(DECLARED_MESSAGE_BYTES)),
-                    (
-                        "Message after filled-in details",
-                        mib(RESOLVED_MESSAGE_BYTES),
-                    ),
-                    (
-                        "One filled-in detail",
-                        format!(
-                            "{}, up to {PLACEHOLDER_ITEMS} items",
-                            mib(PLACEHOLDER_BYTES)
-                        ),
-                    ),
-                ],
-            ))
-            .child(group(
-                "Recently Deleted",
-                vec![("Kept for", "30 days unless you change it".into())],
-            ))
+            .child(group(groups[1].0, std::mem::take(&mut groups[1].1)))
+            .child(group(groups[2].0, std::mem::take(&mut groups[2].1)))
+            .child(group(groups[3].0, std::mem::take(&mut groups[3].1)))
             .child(
                 Button::new("limits-recently-deleted")
                     .label("Open Recently Deleted")

@@ -405,14 +405,5 @@
         "Items inside with the same names"
       ]
     }
-  ],
-  "goToFolder": [
-    {
-      "reason": "The native path dialog has a different accessibility projection or placeholder.",
-      "strings": [
-        "Completions",
-        "Folder or file path"
-      ]
-    }
   ]
 }

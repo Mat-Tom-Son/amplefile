@@ -1,13 +1,13 @@
 use super::*;
 use crate::appearance::rgb;
 use crate::controls::{ControlFeedback, text_button};
+use crate::menus::ContextMenuExt;
+use crate::semantics::{self, Description};
 use crate::views::{ACTIVE, BLUE, CONTROL, MUTED, button, caption, column, glyph, icon, row};
+use accesskit::{Live, Role};
 use amplefile_core::{SearchOptions, SearchPage};
 use gpui::{Div, FontWeight, SharedString, div, uniform_list};
-use gpui_component::{
-    input::{Input, InputEvent, InputState},
-    menu::ContextMenuExt,
-};
+use gpui_component::input::{Input, InputEvent, InputState};
 use std::{collections::VecDeque, io, time::Duration};
 
 #[derive(
@@ -209,7 +209,7 @@ actions!(
     folder_search,
     [FindFiles, CloseSearch, NextMatch, OpenMatch]
 );
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum HitTarget {
     File(PathBuf),
     Folder(PathBuf),
@@ -293,29 +293,35 @@ impl FileSearch {
 impl FileManager {
     pub(super) fn search_results(&self, cx: &Context<Self>) -> Div {
         let mut controls = row().w_full().gap(px(5.)).px(px(8.)).py(px(5.)).child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .relative()
-                .child(Input::new(&self.search.input).w_full())
-                .children(self.accessibility.search_input_bounds(cx)),
+            div().flex_1().min_w_0().relative().child(semantics::input(
+                "file-search",
+                format!("Search {}", self.place_name()),
+                &self.search.input,
+                cx,
+                Input::new(&self.search.input).w_full(),
+            )),
         );
         if self.search.running {
-            controls = controls.child(text_button("search-stop", "Stop").on_click(cx.listener(
-                |this, _, _, cx| {
+            controls = controls.child(Description::new("stop-search", Role::Button, "Stop").press(
+                text_button("search-stop", "Stop"),
+                cx.listener(|this, _, _, cx| {
                     this.search.stopped = true;
-                    cx.notify()
-                },
-            )));
+                    cx.notify();
+                }),
+            ));
         } else if self.search.can_resume() {
             controls = controls.child(
-                text_button("search-continue", "Keep Searching")
-                    .on_click(cx.listener(|this, _, _, cx| this.search_files(true, cx))),
+                Description::new("resume-search", Role::Button, "Keep Searching").press(
+                    text_button("search-continue", "Keep Searching"),
+                    cx.listener(|this, _, _, cx| this.search_files(true, cx)),
+                ),
             );
         }
         controls = controls.child(
-            button("close-search", "Close Search", "close", false)
-                .on_click(cx.listener(|this, _, w, cx| this.toggle_search(w, cx))),
+            Description::new("close-search-control", Role::Button, "Close Search").press(
+                button("close-search", "Close Search", "close", false),
+                cx.listener(|this, _, w, cx| this.toggle_search(w, cx)),
+            ),
         );
         let mut body = column()
             .key_context("SearchFiles")
@@ -352,90 +358,138 @@ impl FileManager {
                     }
                 )
             });
-            body = body.child(caption(text).mx(px(12.)).my(px(5.)));
+            let error = self.search.pages.error.is_some();
+            body = body.child(
+                Description::new(
+                    "search-status",
+                    if error { Role::Alert } else { Role::Status },
+                    text.clone(),
+                )
+                .properties(|node| {
+                    node.set_live(if error { Live::Assertive } else { Live::Polite })
+                })
+                .wrap(caption(text).mx(px(12.)).my(px(5.))),
+            );
         }
         body = body.child(
-            uniform_list(
-                "match-list",
-                self.search.ranked_header_rows()
-                    + self.search.ranked.len()
-                    + self.search.hits.len(),
-                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                    range
-                        .map(|row_index| {
-                            let Some(i) = row_index.checked_sub(this.search.ranked_header_rows())
-                            else {
-                                return row()
-                                    .h(px(44.))
-                                    .px(px(12.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Best Matches")
-                                    .into_any_element();
-                            };
-                            let hit =
-                                this.search.ranked.get(i).unwrap_or_else(|| {
+            Description::new("search-results", Role::ListBox, "Search results").wrap(
+                uniform_list(
+                    "match-list",
+                    self.search.ranked_header_rows()
+                        + self.search.ranked.len()
+                        + self.search.hits.len(),
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .map(|row_index| {
+                                let Some(i) =
+                                    row_index.checked_sub(this.search.ranked_header_rows())
+                                else {
+                                    return row()
+                                        .h(px(44.))
+                                        .px(px(12.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child("Best Matches")
+                                        .into_any_element();
+                                };
+                                let hit = this.search.ranked.get(i).unwrap_or_else(|| {
                                     &this.search.hits[i - this.search.ranked.len()]
                                 });
-                            let target = hit.target.clone();
-                            let dir = matches!(target, HitTarget::Folder(_));
-                            let chat = matches!(target, HitTarget::Chat { .. });
-                            let menu_target = match &target {
-                                HitTarget::Folder(path) | HitTarget::File(path) => {
-                                    Some(path.clone())
-                                }
-                                HitTarget::Chat { .. } => None,
-                            };
-                            let view = cx.weak_entity();
-                            let row = row()
-                                .id(("hit", i))
-                                .h(px(44.))
-                                .gap(px(9.))
-                                .px(px(12.))
-                                .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
-                                .when(this.search.chosen.as_ref() == Some(&target), |d| {
-                                    d.bg(gpui::rgb(crate::appearance::selection_color(true)))
-                                        .text_color(gpui::rgb(crate::appearance::selection_text()))
-                                })
-                                .control_feedback()
-                                .when(!chat, |d| d.child(glyph(dir, false, 18.)))
-                                .when(chat, |d| d.child(icon("chat", 18., BLUE)))
-                                .child(
-                                    column()
-                                        .min_w_0()
-                                        .child(div().truncate().child(hit.title.clone()))
-                                        .child(caption(hit.detail.clone()).truncate()),
+                                let target = hit.target.clone();
+                                let dir = matches!(target, HitTarget::Folder(_));
+                                let chat = matches!(target, HitTarget::Chat { .. });
+                                let menu_target = match &target {
+                                    HitTarget::Folder(path) | HitTarget::File(path) => {
+                                        Some(path.clone())
+                                    }
+                                    HitTarget::Chat { .. } => None,
+                                };
+                                let view = cx.weak_entity();
+                                let generation = this.search.generation;
+                                let active = this.search.chosen.as_ref() == Some(&target);
+                                let open_target = target.clone();
+                                let row = row()
+                                    .id(("hit", i))
+                                    .key_context("SearchResult")
+                                    .on_action(cx.listener(move |this, _: &OpenMatch, w, cx| {
+                                        if this.search.open && this.search.generation == generation
+                                        {
+                                            this.open_search_result(open_target.clone(), w, cx);
+                                        }
+                                        cx.stop_propagation();
+                                    }))
+                                    .h(px(44.))
+                                    .gap(px(9.))
+                                    .px(px(12.))
+                                    .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
+                                    .when(active, |d| {
+                                        d.bg(gpui::rgb(crate::appearance::selection_color(true)))
+                                            .text_color(gpui::rgb(
+                                                crate::appearance::selection_text(),
+                                            ))
+                                    })
+                                    .control_feedback()
+                                    .when(!chat, |d| d.child(glyph(dir, false, 18.)))
+                                    .when(chat, |d| d.child(icon("chat", 18., BLUE)))
+                                    .child(
+                                        column()
+                                            .min_w_0()
+                                            .child(div().truncate().child(hit.title.clone()))
+                                            .child(caption(hit.detail.clone()).truncate()),
+                                    )
+                                    .when_some(hit.folder.clone(), |row, folder| {
+                                        row.child(
+                                            caption(folder).ml_auto().max_w(px(180.)).truncate(),
+                                        )
+                                    });
+                                let row = Description::new(
+                                    (
+                                        "search-hit",
+                                        crate::accessibility::id((
+                                            generation, &target, &hit.title, i,
+                                        ))
+                                        .0,
+                                    ),
+                                    Role::ListBoxOption,
+                                    hit.title.clone(),
                                 )
-                                .when_some(hit.folder.clone(), |row, folder| {
-                                    row.child(caption(folder).ml_auto().max_w(px(180.)).truncate())
+                                .properties(|node| {
+                                    node.set_selected(active);
+                                    node.set_description(hit.detail.clone());
                                 })
-                                .on_click(cx.listener(
-                                    move |this, event: &gpui::ClickEvent, w, cx| {
+                                .press(
+                                    row,
+                                    cx.listener(move |this, event: &gpui::ClickEvent, w, cx| {
+                                        if this.search.generation != generation || !this.search.open
+                                        {
+                                            return;
+                                        }
                                         if event.click_count() > 1 || chat {
                                             this.open_search_result(target.clone(), w, cx);
                                         } else {
                                             this.select_search_result(target.clone(), cx);
                                         }
-                                    },
-                                ));
-                            match menu_target {
-                                Some(path) => row
-                                    .context_menu(move |m, _, _| {
-                                        super::commands::place_menu(
-                                            m,
-                                            view.clone(),
-                                            path.clone(),
-                                            dir,
-                                        )
-                                    })
-                                    .into_any_element(),
-                                None => row.into_any_element(),
-                            }
-                        })
-                        .collect()
-                }),
-            )
-            .track_scroll(self.search.scroll.clone())
-            .flex_1(),
+                                    }),
+                                );
+                                match menu_target {
+                                    Some(path) => row
+                                        .context_menu(move |m, _, _| {
+                                            super::commands::place_menu(
+                                                m,
+                                                view.clone(),
+                                                path.clone(),
+                                                dir,
+                                            )
+                                        })
+                                        .into_any_element(),
+                                    None => row.into_any_element(),
+                                }
+                            })
+                            .collect()
+                    }),
+                )
+                .track_scroll(self.search.scroll.clone())
+                .flex_1(),
+            ),
         );
         body.when(self.search.pages.partial && self.search.pages.error.is_none(), |body| {
             body.child(caption("Some items were skipped because they couldn’t be read or changed during the search.").m(px(8.)))
@@ -461,18 +515,23 @@ impl FileManager {
                         } else {
                             CONTROL
                         };
-                        div()
-                            .id(("search-scope", index))
-                            .h(px(24.))
-                            .min_w_0()
-                            .max_w(px(220.))
-                            .flex()
-                            .items_center()
-                            .px(px(10.))
-                            .rounded_full()
-                            .filled_feedback(rgb(background))
-                            .child(div().truncate().child(scope.label(&place)))
-                            .on_click(
+                        let label = scope.label(&place);
+                        Description::new(("search-scope", index), Role::Button, label.clone())
+                            .properties(|node| {
+                                node.set_toggled((self.search.scope == scope).into())
+                            })
+                            .press(
+                                div()
+                                    .id(("search-scope", index))
+                                    .h(px(24.))
+                                    .min_w_0()
+                                    .max_w(px(220.))
+                                    .flex()
+                                    .items_center()
+                                    .px(px(10.))
+                                    .rounded_full()
+                                    .filled_feedback(rgb(background))
+                                    .child(div().truncate().child(label)),
                                 cx.listener(move |this, _, _, cx| this.set_search_scope(scope, cx)),
                             )
                     }),

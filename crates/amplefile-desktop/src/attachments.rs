@@ -195,6 +195,7 @@ impl FileManager {
             };
             chips = chips.child(
                 Button::new(("remove-reference", i))
+                    .accessible_as(accesskit::Role::Button, format!("Remove {label}"))
                     .compact()
                     .label(format!("{label} ×"))
                     .tooltip(path.clone())
@@ -203,7 +204,14 @@ impl FileManager {
                     })),
             );
         }
-        block = block.child(chips);
+        block = block.child(
+            crate::semantics::Description::new(
+                "attached-references",
+                accesskit::Role::Group,
+                "Attachments",
+            )
+            .wrap(chips),
+        );
         Some(block.bg(rgb(Color::Panel)))
     }
 }
@@ -257,6 +265,7 @@ impl FileManager {
                 .children(chips.enumerate().map(|(index, (kind, path, name))| {
                     let target = path.to_owned();
                     let chip = Button::new(("sent-attachment", index))
+                        .accessible()
                         .ghost()
                         .compact()
                         .tooltip(path.to_owned())

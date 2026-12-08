@@ -43,6 +43,45 @@ A Worker accepts files dropped onto its message box. Each file appears in the dr
 
 Click a segment in the path bar to copy its absolute path. Double-click a folder to open it, or right-click to open it in another tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) opens a path field. The arrow keys select a completion, Tab fills it in, and Return opens it. Opening a file path selects the file in its containing folder.
 
+### Linux accessibility and the file chooser
+
+Native controls can publish their role, name, state, focus, and activation
+alongside their GPUI element. The description uses the painted control's
+bounds and the command it already invokes. The toolbar, sidebar, folder tabs,
+Search, path bar, Go to Folder, visible file rows, pane splitters, Info and
+History tabs, folder size, and Worker receipts describe their own controls.
+The Worker and AmpleFile Agent share descriptions for the composer, rendered
+messages, Work progress, questions, and work steps. The window-level
+projection still supplies the guided tour, Version History, Info details and
+setup, History entries and restore controls, Chat navigation and pictures,
+reference removal, model and Context controls, Agent Chat history, and
+file-window notices. Settings and Customize have their own publishers. Only
+the front modal exposes controls and focus. The file window and chooser
+reuse their trees across unchanged paints and send AccessKit the nodes whose
+semantics changed. AT-SPI scrolling moves the file viewport while keeping
+the current selection.
+
+A drive row is temporarily inactive during a mount or eject so both pointer
+and accessibility actions wait for a usable mount point. The device command
+already serializes mount and eject by drive ID.
+
+**Choose Files in Other Apps** uses the preview's portal backend and its own
+Connected Folder registry. The chooser lists Places and Connected Folders
+beside sortable Name, Date Modified, Size, and Kind columns. The path field
+accepts an absolute path or a path starting with `~`. In the listing,
+Return opens a highlighted folder. Ctrl+Return accepts that folder in a
+folder-selection request. Ctrl+L selects the path field and Ctrl+H toggles
+hidden files. The file grid exposes its focused row when the arrow keys move.
+Escape closes an open file-type or option dropdown and returns to the
+chooser. When the Save name is selected, Escape cancels the request. A Save
+request asks for confirmation before returning an existing filename to the
+calling app. X11 choosers use the preview app ID from their first map.
+Caret-only frames reuse the chooser’s sidebar,
+header, and file grid layout and paint. Focus, scrolling and listing changes
+refresh the relevant layout and accessibility state.
+
+[Linux AT-SPI checks](../benchmarks/native/accessibility/README.md)
+
 ### Command Line and outside agents
 
 **Settings → Command Line** recognizes the preview package’s `/usr/bin/amplefile-native`. The preview installs side by side with the release, with its own app id and **AmpleFile Rust Development** profile. For a development bundle or AppImage, **Add to Terminal** creates `~/.local/bin/amplefile-native`. Settings identifies an existing `~/.local/bin/amplefile` that can take precedence over the released `/usr/bin/amplefile`.

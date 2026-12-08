@@ -446,9 +446,11 @@ impl Paths {
         let existing = text(&path)?;
         let body = existing.as_deref().unwrap_or(&base);
         let resources = self.picker_resources();
+        let mut previous_resources = Vec::new();
         let mut owned = Vec::new();
         for path in &resources {
-            if let Some(body) = text(path)? {
+            let previous = text(path)?;
+            if let Some(body) = &previous {
                 if body.starts_with(PICKER_OWN) {
                     owned.push(path);
                 } else if on {
@@ -458,6 +460,7 @@ impl Paths {
                     )));
                 }
             }
+            previous_resources.push((path.clone(), previous));
         }
         if on {
             let contents = [
@@ -467,38 +470,47 @@ impl Paths {
                 ),
                 format!("{PICKER_OWN}[portal]\nDBusName={PICKER_BUS}\nInterfaces={CHOOSER};\n"),
             ];
-            for (path, content) in resources.iter().zip(contents) {
-                write(path, content.as_bytes())?;
-            }
-            let before = setting(body, "preferred", CHOOSER);
-            let mut choices = chooser_ids(before);
-            choices.retain(|entry| chooser_id(entry) != PICKER_ID);
-            // 0.4.1's off switch removes its ID only when it is first.
-            let position = usize::from(
-                choices
-                    .first()
-                    .is_some_and(|entry| chooser_id(entry) == RELEASE_PICKER_ID),
-            );
-            // An unterminated release entry needs a separator before the preview.
-            let preview = if position == 1 && !choices[0].ends_with(';') {
-                format!(";{PICKER_ID};")
-            } else {
-                format!("{PICKER_ID};")
-            };
-            choices.insert(position, &preview);
-            let value = choices.concat();
-            if Some(value.as_str()) != before {
-                let mut next = replace(body, "preferred", CHOOSER, Some(&value));
-                if before.is_none() {
-                    next = next.replace(
-                        &format!("{CHOOSER}={PICKER_ID};"),
-                        &format!("{PICKER_ADDED}{CHOOSER}={PICKER_ID};"),
-                    );
+            let mut changed = Vec::new();
+            let result = (|| {
+                for ((path, previous), content) in previous_resources.iter().zip(contents) {
+                    changed.push((path, previous.as_deref()));
+                    write(path, content.as_bytes())?;
                 }
-                if existing.is_none() {
-                    next = format!("{PICKER_COPIED}{next}");
+                let before = setting(body, "preferred", CHOOSER);
+                let mut choices = chooser_ids(before);
+                choices.retain(|entry| chooser_id(entry) != PICKER_ID);
+                // 0.4.1's off switch removes its ID only when it is first.
+                let position = usize::from(
+                    choices
+                        .first()
+                        .is_some_and(|entry| chooser_id(entry) == RELEASE_PICKER_ID),
+                );
+                // An unterminated release entry needs a separator before the preview.
+                let preview = if position == 1 && !choices[0].ends_with(';') {
+                    format!(";{PICKER_ID};")
+                } else {
+                    format!("{PICKER_ID};")
+                };
+                choices.insert(position, &preview);
+                let value = choices.concat();
+                if Some(value.as_str()) != before {
+                    let mut next = replace(body, "preferred", CHOOSER, Some(&value));
+                    if before.is_none() {
+                        next = next.replace(
+                            &format!("{CHOOSER}={PICKER_ID};"),
+                            &format!("{PICKER_ADDED}{CHOOSER}={PICKER_ID};"),
+                        );
+                    }
+                    if existing.is_none() {
+                        next = format!("{PICKER_COPIED}{next}");
+                    }
+                    changed.push((&path, existing.as_deref()));
+                    write(&path, next.as_bytes())?;
                 }
-                write(&path, next.as_bytes())?;
+                bus::reload().map_err(|error| problem(format!("Could not reload D-Bus: {error}")))
+            })();
+            if let Err(error) = result {
+                return Err(restore_picker_files(changed, error));
             }
         } else {
             if let Some(body) = existing {
@@ -507,9 +519,32 @@ impl Paths {
             for path in owned {
                 fs::remove_file(path)?;
             }
+            let _ = bus::reload();
         }
-        let _ = bus::reload();
         Ok(())
+    }
+}
+
+fn restore_picker_files(changed: Vec<(&PathBuf, Option<&str>)>, error: io::Error) -> io::Error {
+    let mut failures = Vec::new();
+    for (target, previous) in changed.into_iter().rev() {
+        // An atomic write can fail either before or after renaming into place.
+        // An untouched file, including a dangling symlink, needs no rollback.
+        if text(target).is_ok_and(|current| current.as_deref() == previous) {
+            continue;
+        }
+        let restored = match previous {
+            Some(previous) => write(target, previous.as_bytes()),
+            None => fs::remove_file(target),
+        };
+        if let Err(restore) = restored {
+            failures.push(format!("Could not restore {}: {restore}", target.display()));
+        }
+    }
+    if failures.is_empty() {
+        error
+    } else {
+        problem(format!("{error}. {}", failures.join(". ")))
     }
 }
 

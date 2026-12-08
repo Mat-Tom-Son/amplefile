@@ -1,0 +1,89 @@
+{
+  "display": "1440 × 900 private Xvfb, software Vulkan with lavapipe, AT-SPI enabled",
+  "host": "Fedora 44, AMD Ryzen 5 PRO 7540U",
+  "workload": "Idle application process family after verifying a focused input and a changing caret",
+  "launchOrder": [
+    "before-1",
+    "after-1",
+    "after-2",
+    "before-2"
+  ],
+  "before": {
+    "sourceCommit": "e63d962b",
+    "desktopSha256": "102d094d180323b772fec40723d5fe1703d6e68389f8e1c2eb2f8af884d77911"
+  },
+  "after": {
+    "sourceCommit": "af7714e1",
+    "desktopSha256": "edc02ac1f4ad2c7cf61773b88605fc9967338c67c772a5c28b7f45d9b9d000e1"
+  },
+  "scenarios": {
+    "File window Search": {
+      "before": [
+        {
+          "run": "before-1",
+          "cpuMs": 990.0,
+          "wallMs": 8086.52,
+          "observations": 72
+        },
+        {
+          "run": "before-2",
+          "cpuMs": 960.0,
+          "wallMs": 8095.66,
+          "observations": 72
+        }
+      ],
+      "after": [
+        {
+          "run": "after-1",
+          "cpuMs": 930.0,
+          "wallMs": 8085.78,
+          "observations": 72
+        },
+        {
+          "run": "after-2",
+          "cpuMs": 960.0,
+          "wallMs": 8087.49,
+          "observations": 72
+        }
+      ],
+      "medianCpuMs": {
+        "before": 975.0,
+        "after": 945.0
+      }
+    },
+    "Chooser Save name": {
+      "before": [
+        {
+          "run": "before-1",
+          "cpuMs": 640.0,
+          "wallMs": 8119.26,
+          "observations": 72
+        },
+        {
+          "run": "before-2",
+          "cpuMs": 660.0,
+          "wallMs": 8080.94,
+          "observations": 72
+        }
+      ],
+      "after": [
+        {
+          "run": "after-1",
+          "cpuMs": 840.0,
+          "wallMs": 8064.51,
+          "observations": 71
+        },
+        {
+          "run": "after-2",
+          "cpuMs": 820.0,
+          "wallMs": 8068.72,
+          "observations": 72
+        }
+      ],
+      "medianCpuMs": {
+        "before": 650.0,
+        "after": 830.0
+      }
+    }
+  }
+}

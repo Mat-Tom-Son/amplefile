@@ -1,7 +1,6 @@
 use super::*;
 use crate::file_menu::{Context as MenuContext, Kind, Request};
 use gpui::{Pixels, Point};
-use gpui_component::menu::PopupMenu;
 
 impl FileManager {
     pub(super) fn new_folder_here(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -69,25 +68,19 @@ impl FileManager {
                         .is_none_or(|folder| folder.root != path);
                 let view = cx.weak_entity();
                 let focus = this.focus.clone();
-                let menu = PopupMenu::build(w, cx, |menu, _, _| {
-                    crate::item_menu::render(
-                        menu.action_context(focus),
-                        view,
-                        path,
-                        Vec::new(),
-                        &Request {
-                            context: MenuContext::Background,
-                            kind: Kind::Folder,
-                            name: "",
-                            selection: None,
-                            connected: this.folder.is_some(),
-                            locked: false,
-                            paste: can_paste,
-                            connect,
-                            reveal: cfg!(target_os = "macos"),
-                        },
-                    )
-                });
+                let request = Request {
+                    context: MenuContext::Background,
+                    kind: Kind::Folder,
+                    name: "",
+                    selection: None,
+                    connected: this.folder.is_some(),
+                    locked: false,
+                    paste: can_paste,
+                    connect,
+                    reveal: cfg!(target_os = "macos"),
+                };
+                let menu =
+                    crate::item_menu::build_popup(w, cx, focus, view, path, Vec::new(), &request);
                 this.background_menu
                     .show(position, menu, w, cx, |view| &mut view.background_menu);
             });

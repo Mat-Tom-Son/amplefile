@@ -77,7 +77,7 @@ fn control(button: WindowButton, maximized: bool) -> impl IntoElement {
         (WindowButton::Maximize, false) => ("Maximize", "icons/window-maximize.svg"),
         (WindowButton::Close, _) => ("Close", "icons/window-close.svg"),
     };
-    div()
+    let control = div()
         .id(name)
         .size(px(24.))
         .flex()
@@ -86,8 +86,10 @@ fn control(button: WindowButton, maximized: bool) -> impl IntoElement {
         .rounded_full()
         .filled_feedback(crate::appearance::rgb(Color::Button))
         .child(svg().path(icon).size(px(14.)))
-        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(name).build(w, cx))
-        .on_click(move |_, w, cx| {
+        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(name).build(w, cx));
+    crate::semantics::Description::new(name, accesskit::Role::Button, name).press(
+        control,
+        move |_, w, cx| {
             cx.stop_propagation();
             match button {
                 WindowButton::Minimize => w.minimize_window(),

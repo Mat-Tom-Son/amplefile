@@ -151,8 +151,31 @@ impl FileManager {
                 let active_id = (turn, form.ask.id.clone());
                 let multiple = q.multiple;
                 let send_on_choice = !multiple && form.ask.questions.len() == 1;
+                let role = if send_on_choice {
+                    accesskit::Role::Button
+                } else if multiple {
+                    accesskit::Role::CheckBox
+                } else {
+                    accesskit::Role::RadioButton
+                };
+                let details = o
+                    .description
+                    .iter()
+                    .chain(&o.preview)
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 block = block.child(
                     Button::new((gpui::SharedString::from(format!("question-{qi}")), oi))
+                        .accessible_as(role, o.label.clone())
+                        .accessible_properties(move |node| {
+                            if !send_on_choice {
+                                node.set_toggled(selected.into());
+                            }
+                            if !details.is_empty() {
+                                node.set_description(details);
+                            }
+                        })
                         .h(gpui::auto())
                         .py(px(7.))
                         .child(
@@ -197,7 +220,13 @@ impl FileManager {
                 );
             }
             if let Some(input) = &field.input {
-                block = block.child(Input::new(input).w_full());
+                block = block.child(crate::semantics::input(
+                    ("interaction-answer", qi),
+                    q.prompt.clone(),
+                    input,
+                    cx,
+                    Input::new(input).w_full(),
+                ));
             }
         }
         if let Some(error) = &form.error {
@@ -212,6 +241,7 @@ impl FileManager {
             block.child(
                 Button::new("answer-interaction")
                     .disabled(form.sending || form.values(cx).is_err())
+                    .accessible()
                     .label(if form.sending {
                         "Sending…"
                     } else {

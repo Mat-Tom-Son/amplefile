@@ -7,6 +7,7 @@ mod mcp;
 pub(super) use mcp::qualify as qualify_tools;
 #[path = "engine/cpu.rs"]
 mod cpu;
+pub(crate) use cpu::sample as sample_cpu;
 #[path = "engine/reuse.rs"]
 mod reuse_probe;
 #[path = "engine/wire.rs"]

@@ -1,19 +1,20 @@
 //! The path bar belongs to the folder tab. Each segment carries the absolute
 //! path it copies, even when several ancestors are displayed as an ellipsis.
-use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
+use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
-use gpui::{ClickEvent, ClipboardItem, Div, SharedString, div, svg};
-use gpui_component::{
-    menu::{ContextMenuExt, PopupMenuItem},
-    tooltip::Tooltip,
-};
+use crate::menus::{ContextMenuExt, MenuItems};
+use crate::semantics::Description;
+use accesskit::{Action, Role};
+use gpui::{ClickEvent, ClipboardItem, SharedString, div, svg};
+use gpui_component::{menu::PopupMenuItem, tooltip::Tooltip};
+use std::rc::Rc;
 use std::{path::Path, time::Duration};
 
-pub(crate) struct Segment {
-    pub path: PathBuf,
-    pub label: String,
+struct Segment {
+    path: PathBuf,
+    label: String,
     detail: String,
     opens: bool,
 }
@@ -74,7 +75,7 @@ impl FileManager {
             }
     }
 
-    pub(crate) fn path_segments(&self, window: &Window) -> Vec<Segment> {
+    fn path_segments(&self, window: &Window) -> Vec<Segment> {
         let width = self.path_bar_width(window);
         let retained = if width < 360. {
             1
@@ -123,7 +124,7 @@ impl FileManager {
         )
     }
 
-    pub(crate) fn copy_path_segment(&mut self, path: &Path, cx: &mut Context<Self>) {
+    fn copy_path_segment(&mut self, path: &Path, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(
             path.to_string_lossy().into_owned(),
         ));
@@ -139,7 +140,7 @@ impl FileManager {
         cx.notify()
     }
 
-    pub(crate) fn path_bar(&self, window: &Window, cx: &Context<Self>) -> Div {
+    pub(crate) fn path_bar(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let width = self.path_bar_width(window);
         let start = div()
             .id("go-to-path")
@@ -160,8 +161,9 @@ impl FileManager {
                     .size(px(15.))
                     .text_color(rgb(Color::TextMuted)),
             )
-            .tooltip(|w, cx| Tooltip::new("Go to Folder…").build(w, cx))
-            .on_click(cx.listener(|v, _, w, cx| v.open_path_sheet(w, cx)));
+            .tooltip(|w, cx| Tooltip::new("Go to Folder…").build(w, cx));
+        let start = Description::new("path-open", Role::Button, "Go to Folder")
+            .press(start, cx.listener(|v, _, w, cx| v.open_path_sheet(w, cx)));
         let mut trail = div()
             .id("path-segments")
             .flex()
@@ -182,6 +184,9 @@ impl FileManager {
         for (i, segment) in pieces.into_iter().enumerate() {
             let path = segment.path;
             let copy = path.clone();
+            let current = path.clone();
+            let opens = segment.opens;
+            let key = crate::accessibility::id(("path-segment", &path));
             let tooltip: SharedString = format!(
                 "{}\nClick to copy the path{}",
                 segment.detail,
@@ -219,29 +224,29 @@ impl FileManager {
                 .min_w_0()
                 .truncate()
                 .control_feedback()
-                .child(segment.label)
+                .child(segment.label.clone())
                 .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
                 .on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
                     if e.click_count() == 1 {
                         v.copy_path_segment(&copy, cx)
-                    } else if e.click_count() == 2 && segment.opens && copy != v.path {
+                    } else if e.click_count() == 2 && opens && copy != v.path {
                         v.go(copy.clone(), w, cx)
                     }
                 }));
-            trail = trail.child(if segment.opens {
+            let crumb = if opens {
                 let owner = cx.weak_entity();
                 crumb
                     .context_menu(move |menu, _, _| {
                         let new_tab = owner.clone();
                         let tab = path.clone();
                         let window = path.clone();
-                        menu.item(PopupMenuItem::new("Open in New Tab").on_click(
+                        menu.entry(PopupMenuItem::new("Open in New Tab").on_click(
                             move |_, _, cx| {
                                 let _ = new_tab
                                     .update(cx, |_, cx| cx.emit(tabs::TabEvent::Open(tab.clone())));
                             },
                         ))
-                        .item(
+                        .entry(
                             PopupMenuItem::new("Open in New Window").on_click(move |_, _, cx| {
                                 crate::window_book::new(window.clone(), cx);
                             }),
@@ -250,7 +255,33 @@ impl FileManager {
                     .into_any_element()
             } else {
                 crumb.into_any_element()
-            });
+            };
+            trail = trail.child(
+                Description::new(
+                    ("path-segment", key.0),
+                    if opens { Role::Link } else { Role::Button },
+                    segment.label,
+                )
+                .properties(|node| node.set_description(segment.detail))
+                .actions(
+                    &[Action::Click],
+                    Rc::new(cx.listener(move |v, _: &accesskit::ActionRequest, w, cx| {
+                        if v.path_segments(w)
+                            .iter()
+                            .any(|segment| segment.path == current && segment.opens == opens)
+                        {
+                            if opens {
+                                if current != v.path {
+                                    v.go(current.clone(), w, cx);
+                                }
+                            } else {
+                                v.copy_path_segment(&current, cx);
+                            }
+                        }
+                    })),
+                )
+                .wrap(crumb),
+            );
         }
         let mut status = if self.path_copied.is_some() {
             "Path copied".to_owned()
@@ -276,7 +307,7 @@ impl FileManager {
             status.push_str(", ");
             status.push_str(space);
         }
-        div()
+        let bar = div()
             .flex()
             .items_center()
             .flex_shrink_0()
@@ -291,13 +322,22 @@ impl FileManager {
             .child(trail)
             .when(!self.loading && self.error.is_none(), |d| {
                 d.child(
-                    div()
-                        .min_w_0()
-                        .max_w(gpui::relative(0.38))
-                        .truncate()
-                        .child(status),
+                    Description::new("path-status", Role::Status, status.clone())
+                        .properties(|node| {
+                            if self.path_copied.is_some() {
+                                node.set_live(accesskit::Live::Polite);
+                            }
+                        })
+                        .wrap(
+                            div()
+                                .min_w_0()
+                                .max_w(gpui::relative(0.38))
+                                .truncate()
+                                .child(status),
+                        ),
                 )
-            })
+            });
+        Description::new("path-bar", Role::Navigation, "Path").wrap(bar)
     }
 }
 

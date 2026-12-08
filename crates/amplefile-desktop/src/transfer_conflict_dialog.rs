@@ -1,6 +1,8 @@
 use super::{Placement, *};
 use crate::appearance::theme::Color;
+use crate::semantics;
 use crate::{controls::Button, dialog::FileDialog};
+use accesskit::Role;
 use amplefile_core::{ConflictChoice, ConflictPolicy, InsideChoice};
 use chrono::{DateTime, Local};
 use gpui::{KeyBinding, actions};
@@ -232,10 +234,10 @@ fn decimal_bytes(size: u64) -> String {
 impl Render for Conflicts {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(conflict) = self.review.conflicts.get(self.decisions.cursor) else {
-            return div();
+            return div().into_any_element();
         };
         let Some(placement) = &self.placement else {
-            return div();
+            return div().into_any_element();
         };
         let folder = conflict.existing.kind == "folder";
         let verb = match placement {
@@ -252,6 +254,15 @@ impl Render for Conflicts {
                 .child(item_line(file, now))
         };
         let remaining = self.review.conflicts.len() - self.decisions.cursor;
+        let heading = format!(
+            "“{}” already exists in {}",
+            conflict.name, self.destination_name
+        );
+        let detail = if folder {
+            "Replace removes the existing folder and everything in it."
+        } else {
+            "Keep Both gives the incoming item a new name."
+        };
         let mut body = v_flex()
             .gap(px(12.))
             .px(px(20.))
@@ -261,18 +272,15 @@ impl Render for Conflicts {
             .bg(crate::appearance::rgb(Color::Card))
             .rounded(crate::appearance::theme::DIALOG_RADIUS)
             .text_color(crate::appearance::rgb(Color::Text))
-            .child(div().font_semibold().child(format!(
-                "“{}” already exists in {}",
-                conflict.name, self.destination_name,
-            )))
+            .child(semantics::text(
+                "conflict-item",
+                heading.clone(),
+                div().font_semibold().child(heading.clone()),
+            ))
             .child(
                 div()
                     .text_color(crate::appearance::rgb(Color::TextMuted))
-                    .child(if folder {
-                        "Replace removes the existing folder and everything in it."
-                    } else {
-                        "Keep Both gives the incoming item a new name."
-                    }),
+                    .child(detail),
             )
             .child(
                 v_flex()
@@ -318,6 +326,10 @@ impl Render for Conflicts {
                     .gap_2()
                     .child(
                         Button::new("apply-conflicts")
+                            .accessible_as(
+                                Role::CheckBox,
+                                format!("Apply to all {remaining} items with the same name"),
+                            )
                             .compact()
                             .selected(self.decisions.all)
                             .label(if self.decisions.all { "☑" } else { "☐" })
@@ -334,6 +346,7 @@ impl Render for Conflicts {
             .gap_2()
             .child(
                 Button::new("stop-transfer")
+                    .accessible()
                     .compact()
                     .label("Stop")
                     .on_click(|_, w, cx| crate::dialog::close(w, cx)),
@@ -345,10 +358,13 @@ impl Render for Conflicts {
             }
             let primary = choice == ConflictChoice::KeepBoth;
             let button = Button::new(label)
+                .accessible()
                 .compact()
                 .label(label)
                 .tooltip(hint(choice, folder))
-                .when(primary, Button::primary)
+                .when(primary, |button| {
+                    button.primary().accessible_focus(self.focus.clone())
+                })
                 .on_click(cx.listener(move |s, _, w, cx| s.answer(choice, w, cx)));
             footer = footer.child(
                 div()
@@ -366,7 +382,11 @@ impl Render for Conflicts {
                     .child(button),
             );
         }
-        div().child(body.child(footer))
+        semantics::Description::new("transfer-conflict", Role::Dialog, heading)
+            .properties(|node| node.set_description(detail))
+            .modal()
+            .wrap(div().child(body.child(footer)))
+            .into_any_element()
     }
 }
 
