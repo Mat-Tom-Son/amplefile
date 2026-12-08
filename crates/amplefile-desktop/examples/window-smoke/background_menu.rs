@@ -44,13 +44,14 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["windowfocus", &id])?;
     let click = |words: &[&str]| click_label(&id, evidence, words, None);
-    let open_background = || xd(&["mousemove", "--window", &id, "370", "430", "click", "3"]);
+    let open_background =
+        |folder: &str| open_file_list_background(&accessibility, &format!("{folder} contents"));
     let menu_position = |label| -> Result<i32> {
         let item = accessibility.find(atspi::Role::MenuItem, label)?;
         let (_, y, _, _) = item.screen_bounds(&accessibility.bus)?;
         Ok(y)
     };
-    open_background()?;
+    open_background("Documents")?;
     let labels = [
         "Open in New Tab",
         "Open in New Window",
@@ -133,7 +134,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "New Folder dismissed",
     )?;
-    open_background()?;
+    open_background("Ordinary Folder")?;
     let new_y = menu_position("New Folder Here…")?;
     let paste_y = menu_position("Paste Here")?;
     let refresh_y = menu_position("Refresh")?;
@@ -148,7 +149,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "Paste Here copied the file",
     )?;
     accessibility.find(atspi::Role::ListItem, "Source.txt")?;
-    open_background()?;
+    open_background("Ordinary Folder")?;
     accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     wait_until(
         || {
@@ -157,7 +158,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "Connect This Folder",
     )?;
-    open_background()?;
+    accessibility.find(atspi::Role::Button, "Customize")?;
+    open_background("Ordinary Folder")?;
     menu_position("New Folder Here…")?;
     capture(&id, evidence, "connected.png")?;
     xd(&["key", "Escape"])?;
@@ -174,7 +176,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || xd(&["getwindowname", &id]).is_ok_and(|s| s == "Created — AmpleFile"),
         "subfolder inside a Connected Folder",
     )?;
-    open_background()?;
+    open_background("Created")?;
     accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     let nested = ordinary.join("Created");
     wait_until(
