@@ -15,6 +15,7 @@ use gpui_component::{
     v_flex,
 };
 use std::rc::Rc;
+use std::time::Instant;
 
 actions!(
     file_dialog,
@@ -182,6 +183,7 @@ impl FileDialog {
         // settled origin, so Escape takes the person back to the file window.
         w.defer(cx, move |w, cx| {
             layer.update(cx, |dialogs, cx| {
+                dialogs.backdrop_exit = None;
                 let previous = w.focused(cx);
                 let origin = dialogs
                     .stack
@@ -222,6 +224,7 @@ struct Entry {
 #[derive(Default)]
 pub struct DialogLayer {
     stack: Vec<Entry>,
+    backdrop_exit: Option<(Instant, f32)>,
 }
 
 fn tabs(w: &Window, cx: &App) -> Option<Entity<FileTabs>> {
@@ -370,7 +373,14 @@ impl DialogLayer {
     }
 
     fn pop(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(entry) = self.stack.pop() {
+        if let Some(mut entry) = self.stack.pop() {
+            if self.stack.is_empty()
+                && entry.dialog.sheet_top.is_none()
+                && !crate::appearance::reduce_motion()
+            {
+                let (shade, _) = entry.entrance.sample(w);
+                self.backdrop_exit = Some((Instant::now(), shade));
+            }
             // A context menu's focus handle might already have left the tree.
             // Restore a surviving child, or the owning tab / parent dialog.
             let restore = entry
@@ -413,6 +423,24 @@ impl DialogLayer {
 impl Render for DialogLayer {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut layer = div().absolute().inset_0();
+        if let Some((started, shade)) = self.backdrop_exit {
+            let fade = crate::motion::dialog_exit_opacity(
+                started.elapsed(),
+                crate::appearance::reduce_motion(),
+            ) * shade;
+            if fade > 0. {
+                w.request_animation_frame();
+                layer = layer.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(crate::appearance::modal_backdrop())
+                        .opacity(fade),
+                );
+            } else {
+                self.backdrop_exit = None;
+            }
+        }
         let last = self.stack.len().saturating_sub(1);
         for (i, entry) in self.stack.iter_mut().enumerate() {
             let focused = entry.focus.clone();
