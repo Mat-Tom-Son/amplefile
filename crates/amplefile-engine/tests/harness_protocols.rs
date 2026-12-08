@@ -657,25 +657,16 @@ fn peer(mode: &str) {
                         permission("foreign", "execute"),
                         json!({"outcome":"cancelled"})
                     );
-                    for kind in ["execute", "edit"] {
+                    for kind in [
+                        "read", "edit", "delete", "move", "search", "execute", "think", "fetch",
+                        "switch_mode", "other",
+                    ] {
                         assert_eq!(
                             permission(&session, kind),
-                            json!({"outcome":"selected","optionId":"once"})
+                            json!({"outcome":"selected","optionId":"once"}),
+                            "active permission for {kind}"
                         );
                     }
-                    assert!(
-                        std::process::Command::new("sh")
-                            .args(["-c", "printf shell > acp-worker.txt"])
-                            .status()
-                            .unwrap()
-                            .success()
-                    );
-                    fs::OpenOptions::new()
-                        .append(true)
-                        .open("acp-worker.txt")
-                        .unwrap()
-                        .write_all(b" and edit")
-                        .unwrap();
                     note(
                         "session/update",
                         json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":"action","title":"Read","status":"in_progress"}}),
@@ -1410,13 +1401,6 @@ fn collaboration_suite() {
         });
         assert_eq!(finish.status, TurnStatus::Succeeded, "{finish:?}");
         assert!(finish.interaction.is_none());
-        if matches!(h, Harness::Copilot | Harness::Antigravity) {
-            assert_eq!(
-                fs::read_to_string(docs.join("acp-worker.txt")).unwrap(),
-                "shell and edit"
-            );
-            fs::remove_file(docs.join("acp-worker.txt")).unwrap();
-        }
         assert!(
             finish
                 .tools
