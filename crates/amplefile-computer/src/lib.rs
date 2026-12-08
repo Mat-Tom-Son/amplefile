@@ -234,10 +234,18 @@ impl ComputerControl {
     }
     /// An explicit Stop revokes the owning turn's desktop grant as well as its refs.
     pub fn cancel(&self, session: &str) {
+        self.revoke(session)();
+    }
+    /// Revoke immediately. Invoke the returned shutdown after releasing host locks.
+    #[must_use]
+    pub fn revoke(&self, session: &str) -> impl FnOnce() + 'static {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        self.service.cancel(session);
+        return self.service.revoke(session);
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let _ = session;
+        {
+            let _ = session;
+            || {}
+        }
     }
     pub fn take_over(&self, session: &str) {
         #[cfg(any(target_os = "linux", target_os = "macos"))]

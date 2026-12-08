@@ -124,7 +124,15 @@ impl Sharing {
         }
         Ok(self.summary())
     }
-    pub fn release(&self, key: &str, cancel: bool) {
+    pub(super) fn revoke(&self, key: &str) -> Option<Arc<Transport>> {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if state.owner.as_deref() != Some(key) {
+            return None;
+        }
+        std::mem::take(&mut *state).wire
+    }
+
+    pub fn release(&self, key: &str) {
         let (wire, lease, must_stop) = {
             let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
             if s.owner.as_deref() != Some(key) {
@@ -133,7 +141,7 @@ impl Sharing {
             let Some(w) = s.wire.clone() else {
                 return;
             };
-            let must_stop = cancel || s.busy || s.lease.is_none();
+            let must_stop = s.busy || s.lease.is_none();
             s.root = None;
             s.observed = None;
             s.busy = true;
@@ -185,6 +193,9 @@ impl Sharing {
         }
         let (w, target, mut lease, root, observed, actions) = {
             let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if *stop.borrow() {
+                return Err(fail("This turn has ended."));
+            }
             let Some(target) = s.target.clone() else {
                 if find {
                     return Ok(Some(data(json!({"roots":[],"totalMatches":0}))));

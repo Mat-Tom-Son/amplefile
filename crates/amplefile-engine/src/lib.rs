@@ -694,15 +694,25 @@ impl Engine {
         let mut state = lock(&self.inner.state);
         let tasks = lock(&self.inner.graph).stop(id)?;
         self.inner.jobs.cancel_tasks(&tasks, "request");
-        for task in tasks {
-            self.inner.computer.cancel(&task.to_string());
-            if let Some(active) = state.active.get_mut(&task) {
-                active.asking = false;
-                active.cancelled.store(true, Ordering::Release);
-            }
-        }
+        let shutdown = self.revoke_turns(&mut state, &tasks);
         drop(state);
+        for stop_helper in shutdown {
+            stop_helper();
+        }
         self.get(id)
+    }
+
+    fn revoke_turns(&self, state: &mut State, tasks: &[Uuid]) -> Vec<impl FnOnce() + 'static> {
+        tasks
+            .iter()
+            .map(|task| {
+                if let Some(active) = state.active.get_mut(task) {
+                    active.asking = false;
+                    active.cancelled.store(true, Ordering::Release);
+                }
+                self.inner.computer.revoke(&task.to_string())
+            })
+            .collect()
     }
 
     pub fn shutdown(&self) {
@@ -713,14 +723,13 @@ impl Engine {
             op.cancel();
         }
         self.inner.drained.notify_all();
-        for active in state.active.values() {
-            self.inner
-                .computer
-                .cancel(&active.record.request.id.to_string());
-            active.cancelled.store(true, Ordering::Release);
-        }
+        let tasks = state.active.keys().copied().collect::<Vec<_>>();
+        let shutdown = self.revoke_turns(&mut state, &tasks);
         let turns = std::mem::take(&mut state.turns);
         drop(state);
+        for stop_helper in shutdown {
+            stop_helper();
+        }
         self.inner.jobs.close();
         // A terminal turn can still be evaluating queued answers and parent
         // deliveries. Join it before releasing the profile for the next launch.

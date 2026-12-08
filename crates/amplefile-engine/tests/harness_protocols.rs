@@ -12,6 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "fixtures/slow_share.rs"]
+mod slow_share;
+
 fn emit(value: Value) {
     println!("{value}");
     io::stdout().flush().unwrap();
@@ -1030,6 +1034,10 @@ fn engine_record_for_recovery(state: &Path) -> TurnRecord {
 fn main() {
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(|s| s.as_str()) {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Some("slow-share-stop") => slow_share::exercise_stop(),
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Some("--stdio") => slow_share::helper(),
         Some("auth") => {
             let login = fs::read("claude-fixture-login.json")
                 .ok()
@@ -1076,6 +1084,8 @@ fn main() {
         Some("runtime-permissions") => runtime_permissions(),
         Some("runtime-permissions-private") => runtime_permissions_private(),
         _ => {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            slow_share::run();
             runtime_permissions();
             turn_context_suite();
             product_tools();

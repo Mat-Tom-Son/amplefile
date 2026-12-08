@@ -68,22 +68,31 @@ struct Data {
 }
 impl Service {
     pub fn close(&self, key: &str) {
-        self.end(key, false);
+        self.end_session(key);
+        #[cfg(target_os = "linux")]
+        self.sharing.release(key);
+        #[cfg(target_os = "macos")]
+        self.mac.release(key);
     }
-    pub fn cancel(&self, key: &str) {
-        self.end(key, true);
+    pub fn revoke(&self, key: &str) -> impl FnOnce() + 'static {
+        self.end_session(key);
+        #[cfg(target_os = "linux")]
+        let helper = self.sharing.revoke(key);
+        #[cfg(target_os = "macos")]
+        self.mac.release(key);
+        move || {
+            #[cfg(target_os = "linux")]
+            if let Some(helper) = helper {
+                let _ = helper.stop();
+            }
+        }
     }
-    fn end(&self, key: &str, _cancel: bool) {
+    fn end_session(&self, key: &str) {
         let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(live) = s.live.remove(key) {
             live.stop.send_replace(true);
         }
         s.revoked.remove(key);
-        drop(s);
-        #[cfg(target_os = "linux")]
-        self.sharing.release(key, _cancel);
-        #[cfg(target_os = "macos")]
-        self.mac.release(key);
     }
     pub fn take_over(&self, key: &str) {
         let mut s = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
@@ -93,7 +102,9 @@ impl Service {
         }
         drop(s);
         #[cfg(target_os = "linux")]
-        self.sharing.release(key, true);
+        if let Some(helper) = self.sharing.revoke(key) {
+            let _ = helper.stop();
+        }
         #[cfg(target_os = "macos")]
         self.mac.release(key);
     }
