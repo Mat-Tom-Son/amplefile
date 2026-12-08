@@ -54,9 +54,11 @@ collection. The root announces window errors and operation failures
 assertively and other operation notices politely, including during Search,
 in Trash and Recents, and in the AmpleFile Agent. Customize uses the file
 window's dialog collection.
-Settings keeps its page publisher for controls that still use its
-projection. Its painted model selectors, Limits, File Manager rows,
-Automation actions and notices join the same Settings page tree.
+Settings uses the same modal tree. Its page tabs, keyboard focus, inputs,
+model selectors, Limits, Automation actions and status messages come from
+the painted controls. Masked provider credentials expose an editable field
+without publishing its contents. A failed Search folder read keeps the last
+folder rows visible beside the alert and retry.
 
 The front modal exposes its own controls and focus. File-window menus and
 the chooser publish command rows, disabled states, checkboxes for toggles,
@@ -89,6 +91,12 @@ Caret-only frames reuse the chooser’s sidebar,
 header, and file grid layout and paint. Focus, scrolling and listing changes
 refresh the relevant layout and accessibility state.
 
+**Settings → File Manager** shows the released AmpleFile's **Show Files from
+Other Apps** status. It reads the current session bus owner and service entries
+to name the active, system, or replaced file manager. Change this setting in the
+released AmpleFile. **Open Folders with This Preview** can restore the previous
+folder handler and is unavailable while the release owns that default.
+
 [Linux AT-SPI checks](../benchmarks/native/accessibility/README.md)
 
 ### Command Line and outside agents
@@ -99,6 +107,10 @@ The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected 
 
 ### AI Providers and AI Models
 
+The sidebar offers updates for supported AI agent apps. **Hide** dismisses that
+version across file windows and restarts. New versions can appear in the sidebar,
+and **Settings → AI Providers** still offers the current update.
+
 Settings opens over its file window. The AmpleFile Agent brings its file window to the front or restores the saved file window. **Set Up AI…** opens **Connect Your AI** there and can save the shared Worker Model using the first model reported by a ready AI agent app. Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
 
 An explicitly selected copy of a 0.4.1 profile can import image-provider keys
@@ -108,6 +120,15 @@ saved in the release. Keys entered or removed in the preview apply to its
 own service. If another Settings window replaces or removes an image-provider
 key, the older editor offers Reload. The Engine checks the saved credential's
 revision before applying either a save or a removal. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+
+On Linux, the desktop reads its appearance preferences from the Settings
+portal and applies changes while the window is open. The portal supplies
+color scheme, accent, contrast, motion, GNOME title-bar button placement,
+and the system font preference where available. KDE button placement uses
+the desktop's local KWin configuration.
+
+After the Settings portal restarts, the open window reads the replacement
+service's preferences and resumes listening for changes.
 
 The Linux Settings comparison records the preview and release at the same
 window size, including the modal file dialogs and live watched-folder state.

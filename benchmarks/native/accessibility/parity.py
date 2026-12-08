@@ -2,6 +2,7 @@
 """Walk the real AT-SPI tree on an isolated X11 display and D-Bus session."""
 
 import ctypes as c
+import hashlib
 import json
 import os
 import runpy
@@ -18,6 +19,7 @@ from xml.sax.saxutils import escape
 
 import pyatspi as at
 from gi.repository import Gio, GLib
+from portal_settings import PortalSettings, portal_frontend
 
 ROOT = Path(__file__).resolve().parents[3]
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
@@ -46,6 +48,37 @@ def process(*args, **options):
         except subprocess.TimeoutExpired:
             os.killpg(child.pid, signal.SIGKILL)
             child.wait()
+
+
+@contextmanager
+def hold_desktop_engine(desktop, profile):
+    """Pause only the Engine child of the disposable desktop for one UI frame."""
+    def child_engine():
+        for task in Path(f"/proc/{desktop.pid}/task").iterdir():
+            try:
+                children = (task / "children").read_text().split()
+            except FileNotFoundError:
+                continue
+            for child in children:
+                try:
+                    command = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
+                except FileNotFoundError:
+                    continue
+                if (Path(os.fsdecode(command[0])).name == "amplefile-engine"
+                        and os.fsencode(profile) in command):
+                    return int(child)
+        return None
+
+    pid = eventually("the disposable desktop owns an Engine process", child_engine)
+    fd = os.pidfd_open(pid)
+    try:
+        signal.pidfd_send_signal(fd, signal.SIGSTOP)
+        try:
+            yield
+        finally:
+            signal.pidfd_send_signal(fd, signal.SIGCONT)
+    finally:
+        os.close(fd)
 
 
 def eventually(description, predicate, timeout=12):
@@ -503,7 +536,7 @@ def tile_color(node, x_offset=4, y_offset=4):
 
 def image_pixels(node):
     x, y, width, height = node.queryComponent().getExtents(at.DESKTOP_COORDS)
-    assert (width, height) == (130, 24), (width, height)
+    assert width > 0 and height > 0, (width, height)
     return subprocess.check_output([
         "import", "-window", "root", "-crop", f"{width}x{height}+{x}+{y}", "-depth", "8", "rgb:-",
     ])
@@ -768,6 +801,21 @@ def file_window(exe, folder, scratch):
                 named("Search results", "list box")
                 assert added.is_dir()
             print("Search announced the sidebar removal politely through AT-SPI")
+            workload = folder / "Search workload"
+            for i in range(48):
+                batch = workload / str(i)
+                batch.mkdir(parents=True)
+                for j in range(64):
+                    (batch / f"Page {j:02d}.txt").write_text("Disposable contents\n" * 320)
+            with announcements() as heard:
+                assert search.queryEditableText().setTextContents("zebra-5105-absent")
+                activate(named("Stop", "button"))
+                heard("Searching…", 1)
+                activate(named("Keep Searching", "button"))
+            eventually("resumed search completes",
+                       lambda: not any(n.name in ("Stop", "Keep Searching") for n in tree()))
+            shutil.rmtree(workload)
+            print("Search announced its running status, stopped and resumed through AT-SPI")
             assert search.queryEditableText().setTextContents(scroll_fixture.name)
             result = named(scroll_fixture.name, "list item", results)
             activate(result)
@@ -910,6 +958,59 @@ def file_window(exe, folder, scratch):
             activate(named("New Chat", "button", chats))
             eventually("new Worker Chat starts with an empty composer", lambda: value(named("Work in Conflict destination", "entry")) == "")
 
+            activate(named(folder.name, "button", named("Sidebar", "landmark")))
+            parcel = folder / "Transfer Parcel"
+            parcel.mkdir()
+            for i in range(12_000):
+                (parcel / f"Chunk-{i:05}.txt").write_text("transfer fixture")
+            activate(named(parcel.name, "list item"))
+            activate(named("Edit", "menu item"))
+            activate(named("Copy", "menu item", named("Edit", "menu")))
+            activate(named("Conflict destination", "list item"))
+            activate(named("Conflict destination", "link", named("Path", "landmark")))
+            named("Conflict destination — AmpleFile", "frame")
+            activate(named("Edit", "menu item"))
+            activate(named("Paste", "menu item", named("Edit", "menu")))
+            operations = named("File operations", "landmark")
+            progress = named("Copying", "progress bar", operations)
+
+            def measured():
+                meter = progress.queryValue()
+                return " of " in progress.description and meter.maximumValue > 0
+
+            eventually("the copy exposes progress value and text", measured)
+            activate(named("Stop: Copying", "button", operations))
+            eventually("Stop settles the copy", lambda:
+                       not any(n.name == "File operations" for n in tree()))
+            assert not (dest / parcel.name).exists()
+            assert len(list(parcel.iterdir())) == 12_000
+            print("Copy exposed progress and Stop through AT-SPI and left its source intact")
+
+            recoverable = scratch / "home/Retry search fixture.txt"
+            recoverable.write_text("Disposable search recovery.\n")
+            activate(named("home", "button", named("Sidebar", "landmark")))
+            named("home contents", "list box")
+            activate(named("Search", "button"))
+            query = named("Search home", "entry")
+            registry = scratch / "state/connected-folder-registry.json"
+            saved = registry.read_bytes()
+            registry.write_text("invalid JSON")
+            try:
+                with announcements() as heard:
+                    assert query.queryEditableText().setTextContents("Retry search fixture")
+                    message = "expected value at line 1 column 1"
+                    error = named(message, "notification")
+                    heard(message, 2)
+                retry = named("Try Again", "button", error)
+            finally:
+                registry.write_bytes(saved)
+            activate(retry)
+            named(recoverable.name, "list item", named("Search results", "list box"))
+            eventually("retry cleared the search alert",
+                       lambda: not any(n.name == message for n in tree()))
+            assert value(query) == "Retry search fixture"
+            print("A plain-folder search announced its error and retried the same query through AT-SPI")
+
             subprocess.run([exe, "--agent"], check=True, timeout=8)
             focus_window("AmpleFile Agent")
             agent = named("AmpleFile Agent", "frame")
@@ -977,7 +1078,7 @@ def dialogs(exe, folder, scratch):
     (trash / "info" / "Private discard.txt.trashinfo").write_text(
         f"[Trash Info]\nPath={original}\nDeletionDate=2026-10-01T12:00:00\n"
     )
-    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as desktop:
         try:
             focus_window("AmpleFile", (1100, 740))
             window = named(f"{folder.name} — AmpleFile", "frame")
@@ -1103,7 +1204,46 @@ def dialogs(exe, folder, scratch):
             for section in ("Standard Folders", "Connected Folders", "Drives", "Chats"):
                 named(section, "panel", sidebar)
             assert selected(named(folder.name, "button", sidebar))
+            files = named(f"{folder.name} contents", "list box")
+            recents_button = named("Recents", "button", sidebar)
             trash_button = named("Trash", "button", sidebar)
+            expected = {
+                node.name for node in tree(sidebar)
+                if node.getRoleName() == "button" and node.getState().contains(at.STATE_FOCUSABLE)
+            }
+            assert {"Recents", "Trash", folder.name, "Settings"} <= expected, expected
+            assert files.queryComponent().grabFocus()
+            eventually("file list received focus before sidebar traversal", lambda:
+                       any(focused(node) for node in tree(files)))
+            without_focus = image_pixels(recents_button)
+            for direction in (("Shift_L",), ()):
+                assert files.queryComponent().grabFocus()
+                eventually("file list received focus again", lambda:
+                           any(focused(node) for node in tree(files)))
+                reached = set()
+                for _ in range(70):
+                    key("Tab", *direction)
+                    time.sleep(0.035)
+                    for item in tree(sidebar):
+                        if focused(item):
+                            reached.add(item.name)
+                            if item.name == "Recents":
+                                assert image_pixels(item) != without_focus, "Recents has no painted focus indicator"
+                    if expected <= reached:
+                        break
+                assert expected <= reached, (direction, expected - reached)
+
+            assert recents_button.queryComponent().grabFocus()
+            eventually("Recents focus", lambda: focused(recents_button))
+            key("Return")
+            named("Recent files", "list box")
+            assert trash_button.queryComponent().grabFocus()
+            eventually("Trash focus", lambda: focused(trash_button))
+            key("space")
+            named("Trash contents", "list box")
+            activate(named(folder.name, "button", sidebar))
+            named(f"{folder.name} contents", "list box")
+            print("Tab and Shift+Tab reached sidebar controls with a visible ring, Return opened Recents, and Space opened Trash")
             recent_file = folder / "Recently edited.txt"
             recent_file.write_text("Recent disposable file.\n")
             activate(named("Recents", "button", sidebar))
@@ -1137,18 +1277,21 @@ def dialogs(exe, folder, scratch):
             activate(named("Cancel", "button", delete))
             first = trash / "files" / "Private discard.txt"
             assert first.is_file()
-            # An item arriving after review must invalidate an Empty Trash request.
+            # The Engine snapshots Trash at execution, including items that arrived after review.
             activate(named("Empty Trash…", "button"))
             confirm = named("Empty the Trash?", "dialog")
             incoming = trash / "files" / "Arrived during review.txt"
             incoming.write_text("Still in Trash.\n")
-            with announcements() as heard:
-                activate(named("Empty Trash", "button", confirm))
-                message = "This item in Trash changed. Refresh Trash and select it again."
-                named(message, "notification")
-                heard(message, 2)
-            assert first.is_file() and incoming.is_file()
-            print("Trash announced the failed reviewed empty operation assertively through AT-SPI")
+            accept = named("Empty Trash", "button", confirm)
+            with announcements() as heard, hold_desktop_engine(desktop, scratch / "state"):
+                activate(accept)
+                named("Emptying the Trash…", "status bar")
+                heard("Emptying the Trash…", 1)
+            eventually("successful Empty Trash removed both current files",
+                       lambda: not first.exists() and not incoming.exists())
+            eventually("the Trash busy status disappears",
+                       lambda: not any(n.name == "Emptying the Trash…" for n in tree()))
+            print("Empty Trash announced its busy state politely and cleared it after success")
 
             activate(named("Settings", "button"))
             tabs = named("Settings Pages", "page tab list")
@@ -1167,6 +1310,8 @@ def dialogs(exe, folder, scratch):
             page = named("Automations", "scroll pane")
             activate(named("Limits", "button", page))
             named("Model spending for one request, No limit", "label", page)
+            named("Continue requests when handed-out work or background jobs finish",
+                  "toggle button", page)
             activate(named("About", "page tab", tabs))
             activate(named("Take the Tour", "button"))
             named("Start Tour", "button")
@@ -1180,6 +1325,11 @@ def dialogs(exe, folder, scratch):
 
 
 def settings_controls(exe, folder, scratch):
+    system_services = scratch / "system" / "dbus-1" / "services"
+    system_services.mkdir(parents=True)
+    os.environ["XDG_DATA_DIRS"] = str(scratch / "system") + ":/usr/local/share:/usr/share"
+    (system_services / "org.gnome.Nautilus.service").write_text(
+        "[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=/usr/bin/nautilus\n")
     programs = scratch / "bin"
     programs.mkdir()
     fixture = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
@@ -1202,22 +1352,43 @@ def settings_controls(exe, folder, scratch):
                         connectedFolderRoot=str(path), name=path.name)
         (path / ".amplefile" / "connected-folder.json").write_text(json.dumps(identity))
         registry["connectedFolders"].append(identity)
-    registry_path.write_text(json.dumps(registry))
+    saved_registry = json.dumps(registry)
+    registry_path.write_text(saved_registry)
+    (scratch / "state" / "smart-search.json").write_text(json.dumps({
+        "version": 2, "folders": {registry["connectedFolders"][0]["id"]: {"mode": "paused"}},
+    }))
+    drafts = scratch / "state" / "native-window" / "chat-drafts"
+    drafts.mkdir()
+    draft_key = (registry["connectedFolders"][0]["id"] + "\0conversation-planning").encode()
+    draft = drafts / (hashlib.sha256(draft_key).hexdigest() + ".json")
+    draft.write_text(json.dumps({"text": "", "items": ["Parity note.txt"]}))
     proposals = scratch / "state" / "management"
     proposals.mkdir()
     proposal = proposals / "review.amplefile-automation.json"
-    proposal.write_text(json.dumps({
+    def watch(folder_id):
+        return {"kind": "files-changed", "connectedFolder": folder_id,
+                "watch": {"kind": "tree", "path": "", "recursive": False, "extensions": [".md"]},
+                "debounceSeconds": 1, "cooldownMinutes": 0, "ifMissed": "run"}
+
+    review = {
         "kind": "amplefile.automation", "version": 6, "id": "automation-settings-a11y",
         "createdBy": "human", "createdAt": "2025-01-01T00:00:00.000Z",
-        "title": "Disposable review", "trigger": {"kind": "interval", "intervalMinutes": 1440},
+        "title": "Disposable review", "trigger": watch(registry["connectedFolders"][0]["id"]),
         "steps": [{"kind": "agent", "id": "note", "message": "Summarize the new notes."}],
-    }))
-    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+    }
+    proposal.write_text(json.dumps(review))
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as desktop:
         try:
             focus_window("AmpleFile", (1280, 800))
             chats = named("Chats", "panel")
             activate(named(f"Planning — {folder.name}", "button", chats))
             named("Plan the project", "paragraph")
+            attachments = named("Attached files", "list")
+            item = named("Parity note.txt", "list item", attachments)
+            activate(named("Remove Parity note.txt", "button", item))
+            eventually("removing an attachment clears the draft", lambda: not draft.exists())
+            eventually("the empty attachment list is gone", lambda:
+                       not any(n.name == "Attached files" for n in tree()))
             context = named("Context", "button")
             activate(context)
             details = named("Context Details", "panel")
@@ -1241,6 +1412,23 @@ def settings_controls(exe, folder, scratch):
             key("Escape")
             eventually("the model picker closed", lambda: not any(n.name == "Search Models" for n in tree()))
 
+            activate(named("AI Providers", "page tab", tabs))
+            providers = named("AI Providers", "scroll pane")
+            named("Add Google API Key", "button", providers)
+            image_model = scratch / "state/image-model.json"
+            image_model.mkdir()
+            image_error = "Is a directory (os error 21)"
+            try:
+                activate(named("Check Again", "button", providers))
+                alert = named(image_error, "notification", providers)
+                named("Add Google API Key", "button", providers)
+                retry_providers = named("Try Again", "button", alert)
+            finally:
+                image_model.rmdir()
+            activate(retry_providers)
+            eventually("Image Providers clears the read error after Retry",
+                       lambda: not any(node.name == image_error for node in tree(providers)))
+
             activate(named("Command Line", "page tab", tabs))
             activate(named("Add to Terminal", "button"))
             named("amplefile-native is in Terminal. Open a new window to use it.", "status bar")
@@ -1257,17 +1445,91 @@ def settings_controls(exe, folder, scratch):
             named("Open Folders with This Preview", "toggle button", page)
             named("Choose Files in Other Apps", "toggle button", page)
             assert not any(n.name == "Preview File Reveal" for n in tree(page))
+            show = named("Show Files from Other Apps", "panel", page)
+            description = ("When an app, such as your browser's downloads list, asks to show a "
+                           "file in its folder, AmpleFile opens the folder with the file selected, "
+                           "starting if it isn't running.")
+            named(description, "label", show)
+            named("Off: Files shows them.", "status bar", show)
+            assert not any(n.getRoleName() == "toggle button" for n in tree(show))
+            service = scratch / "data/dbus-1/services/org.freedesktop.FileManager1.service"
+            service.parent.mkdir(parents=True, exist_ok=True)
+            image = scratch / "Moved AmpleFile.AppImage"
+            service.write_text("# Written by AmpleFile\n[D-BUS Service]\n"
+                               f"Name=org.freedesktop.FileManager1\nExec='{image}'\n")
+            try:
+                eventually("Settings observes the other copy without reopening the pane", lambda:
+                           any(node.name == f"Set up for another copy of AmpleFile ({image})."
+                               for node in tree(show)), timeout=15)
+            finally:
+                service.unlink()
+
+            activate(named("Search", "page tab", tabs))
+            search = named("Search", "scroll pane")
+            index = named(folder.name, "panel", search)
+            named("Paused", "status bar", index)
+            registry_path.write_text("invalid JSON")
+            read_error = "expected value at line 1 column 1"
+            try:
+                error = named(read_error, "notification", search)
+                assert error.parent == search
+                named("Paused", "status bar", named(folder.name, "panel", search))
+            finally:
+                registry_path.write_text(saved_registry)
+            activate(named("Try Again", "button", search))
+            eventually("Search clears the error after Retry", lambda:
+                       not any(n.name == read_error for n in tree(search)))
+            named("Paused", "status bar", named(folder.name, "panel", search))
 
             activate(named("Automations", "page tab", tabs))
             named("Ready to Turn On", "heading")
-            activate(named("Turn On Proposal, Disposable review", "button"))
+            def pending(action, label, scope=None):
+                button = named(action, "button", scope)
+                with hold_desktop_engine(desktop, scratch / "state"):
+                    activate(button)
+                    status = named(label, "button")
+                    assert not status.getState().contains(at.STATE_SENSITIVE), label
+
+            pending("Turn On", "Turning On…")
             named("Automation turned on", "status bar")
-            activate(named("Disposable review", "radio button"))
-            activate(named("Turn Off Disposable review", "button"))
+            listing = named("Automations", "list box")
+            eventually("the new Automation option is selected",
+                       lambda: selected(named("Disposable review", "list item", listing)))
+
+            other = proposals / "other.amplefile-automation.json"
+            other.write_text(json.dumps(dict(review, id="automation-settings-second",
+                                             title="Second review",
+                                             trigger=watch(registry["connectedFolders"][1]["id"]))))
+            cli(exe, "automations", "enable", "--proposal", str(other), "--request-id", str(uuid.uuid4()))
+            activate(named("About", "page tab", tabs))
+            activate(named("Automations", "page tab", tabs))
+            filters = named("Connected Folder", "panel")
+            all_folders = named("All", "toggle button", filters)
+            assert all_folders.getState().contains(at.STATE_PRESSED)
+            named(folder.name, "toggle button", filters)
+            other_folder = named(registry["connectedFolders"][1]["name"], "toggle button", filters)
+            activate(other_folder)
+            eventually("the Connected Folder filter is pressed", lambda:
+                       other_folder.getState().contains(at.STATE_PRESSED))
+            listing = named("Automations", "list box")
+            eventually("the filter selects the sole matching option", lambda:
+                       [node.name for node in tree(listing) if node.getRoleName() == "list item"] == ["Second review"])
+            assert selected(named("Second review", "list item", listing))
+            activate(all_folders)
+            activate(named("Disposable review", "list item", listing))
+            eventually("the clicked Automation option is selected", lambda:
+                       selected(named("Disposable review", "list item", listing)))
+
+            actions = named("Automation actions", "panel")
+            pending("Turn Off", "Turning Off…", actions)
             named("Automation turned off", "status bar")
-            activate(named("Delete Disposable review", "button"))
+            pending("Turn On", "Turning On…", actions)
+            named("Automation turned on", "status bar")
+            pending("Turn Off", "Turning Off…", actions)
+            named("Automation turned off", "status bar")
+            activate(named("Delete", "button", actions))
             dialog = named("Delete “Disposable review”?", "dialog")
-            activate(named("Delete Automation", "button", dialog))
+            pending("Delete Automation", "Deleting…", dialog)
             named("Automation deleted", "status bar")
             proposal.unlink()
             (proposals / "invalid.amplefile-automation.json").write_text("not JSON")
@@ -1280,36 +1542,84 @@ def settings_controls(exe, folder, scratch):
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
 
-def portal_appearance(bus):
-    data = Gio.DBusNodeInfo.new_for_xml("""
-        <node><interface name="org.freedesktop.portal.Settings">
-          <method name="ReadAll">
-            <arg type="as" direction="in"/>
-            <arg type="a{sa{sv}}" direction="out"/>
-          </method>
-        </interface></node>
-    """)
-    mode = [2]  # Prefer light, then change to prefer dark during the walk.
+def app_updates(exe, folder, scratch):
+    prefix = scratch / "npm"
+    programs = prefix / "bin"
+    package = "@earendil-works/pi-coding-agent"
+    installed = prefix / "lib/node_modules" / package
+    programs.mkdir(parents=True)
+    installed.mkdir(parents=True)
+    fixture = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
+    shutil.copy(fixture, installed / "pi")
+    (installed / "pi").chmod(0o700)
+    (installed / "package.json").write_text(json.dumps({"name": package}))
+    (programs / "pi").symlink_to(installed / "pi")
+    latest = programs / "offered-version"
+    latest.write_text("0.63.0")
+    npm = programs / "npm"
+    npm.write_text("#!/bin/sh\n[ \"$1\" = outdated ] || exit 3\n"
+                   "version=$(cat \"${0%/*}/offered-version\")\n"
+                   "printf '%s' \"$version\" > \"${0%/*}/queried-version\"\n"
+                   f"printf '{{\"{package}\":{{\"latest\":\"%s\"}}}}\\n' \"$version\"\n"
+                   "exit 1\n")
+    npm.chmod(0o700)
+    os.environ.update(PATH=f"{programs}:/usr/bin:/bin", AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
+                      PI_CODING_AGENT_DIR=str(scratch / "pi"))
+    profile = scratch / "state"
+    engine = profile / "engine"
+    engine.mkdir(exist_ok=True)
+    (engine / "harness-choices.json").write_text(json.dumps({
+        "version": 1, "default": {"id": "pi", "model": "fixture/chat-fixture"},
+        "scopes": {}, "chats": {}, "reasoning": {},
+    }))
+    saved = profile / "native-window/dismissed-app-updates.json"
 
-    def read_all(_bus, _sender, _path, _interface, _method, _params, call):
-        call.return_value(GLib.Variant("(a{sa{sv}})", ({
-            "org.freedesktop.appearance": {"color-scheme": GLib.Variant("u", mode[0])},
-        },)))
+    def providers():
+        activate(named("Settings", "button"))
+        activate(named("AI Providers", "page tab", named("Settings Pages", "page tab list")))
+        return named("AI Providers", "scroll pane")
 
-    bus.register_object(PORTAL_PATH, data.interfaces[0], read_all, None, None)
-    return mode
+    for restart in (False, True):
+        with process(exe, str(folder), stderr=(scratch / "desktop.log").open("a")) as desktop:
+            try:
+                focus_window("AmpleFile", (1280, 800))
+                if not restart:
+                    activate(named("Hide Pi Update", "button"))
+                    eventually("dismissal persists the offered version", lambda:
+                               json.loads(saved.read_text()).get("pi") == "0.63.0")
+                page = providers()
+                activate(named("Check Again", "button", page))
+                named("Update Pi", "button", page)
+                key("Escape")
+                eventually("AI Providers closed", lambda:
+                           not any(n.name == "Settings Pages" for n in tree()))
+                assert not any(n.name in ("Hide Pi Update", "Update Pi") for n in tree())
+                if restart:
+                    latest.write_text("0.64.0")
+                    page = providers()
+                    activate(named("Check Again", "button", page))
+                    eventually("AI Providers requested the new advisory", lambda:
+                               (programs / "queried-version").read_text() == "0.64.0")
+                    key("Escape")
+                    eventually("AI Providers closed", lambda:
+                               not any(n.name == "Settings Pages" for n in tree()))
+                    named("Hide Pi Update", "button")
 
-
-def portal_frontend(bus=None):
-    if bus is None:
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-    request = bus.call_sync(
-        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-        "RequestName", GLib.Variant("(su)", ("org.freedesktop.portal.Desktop", 4)),
-        None, Gio.DBusCallFlags.NONE, 2500, None,
-    )
-    assert request.unpack()[0] in (1, 4), "private portal name is occupied"
-    return bus
+                    activate(named(f"Planning — {folder.name}", "button"))
+                    assert named("Message Worker", "entry").queryEditableText().setTextContents("fixture waiting")
+                    activate(named("Send Message", "button"))
+                    calls = scratch / "home/peer/calls.jsonl"
+                    eventually("Engine accepted the turn before the update", lambda:
+                               "fixture waiting" in calls.read_text())
+                    activate(named("Update Pi", "button"))
+                    named("Waiting to Update Pi…", "status bar")
+                    activate(named("Cancel Pi Update", "button"))
+                    (scratch / "home/peer/settle").touch()
+                    named("The first reply is finished.", "paragraph")
+            finally:
+                subprocess.run([exe, "--quit"], timeout=8, check=False)
+                desktop.wait(timeout=8)
+    print("Pi update dismissal persists per version, Settings keeps the offer, and a waiting update names Pi")
 
 
 def ask_portal(options, title="Choose a File", method="OpenFile", parent="", bus=None):
@@ -1322,11 +1632,13 @@ def ask_portal(options, title="Choose a File", method="OpenFile", parent="", bus
         except GLib.Error as error:
             result.append(error)
 
+    # A chooser may stay open during several keyboard and visual checks.
+    # Each completion still has its own short wait after the final action.
     bus.call(
         PICKER_BUS, PORTAL_PATH, PICKER_INTERFACE, method,
         GLib.Variant("(osssa{sv})", (
             PICKER_REQUEST, "org.example.ATWalk", parent, title, options,
-        )), None, Gio.DBusCallFlags.NONE, 20000, None, finished, None,
+        )), None, Gio.DBusCallFlags.NONE, 60000, None, finished, None,
     )
 
     def received():
@@ -1421,7 +1733,9 @@ def chooser_activation(exe, folder, scratch):
 
 
 def chooser(exe, folder, scratch):
-    appearance = portal_appearance(portal_frontend())
+    appearance = PortalSettings({
+        "org.freedesktop.appearance": {"color-scheme": GLib.Variant("u", 2)},
+    })
     registry_path = scratch / "state" / "connected-folder-registry.json"
     registry = json.loads(registry_path.read_text())
     template = registry["connectedFolders"][0]
@@ -1469,9 +1783,11 @@ def chooser(exe, folder, scratch):
             return True
 
         eventually("chooser follows the portal's light preference", lambda: painted_sidebar("f1f1f4"))
+        assert tuple(brand.queryComponent().getExtents(at.DESKTOP_COORDS))[2:] == (130, 24)
         light_logo = image_pixels(brand)
-        appearance[0] = 1
+        appearance.change("org.freedesktop.appearance", "color-scheme", GLib.Variant("u", 1))
         eventually("the same open chooser repaints in dark mode", lambda: painted_sidebar("28282c"))
+        assert tuple(brand.queryComponent().getExtents(at.DESKTOP_COORDS))[2:] == (130, 24)
         dark_logo = image_pixels(brand)
         assert light_logo != dark_logo
         for logo, background in [(light_logo, "f1f1f4"), (dark_logo, "28282c")]:
@@ -1927,6 +2243,8 @@ def isolated(mode, exe):
                     chats_filter(exe, folder, scratch)
                 elif mode == "settings-controls":
                     settings_controls(exe, folder, scratch)
+                elif mode == "app-updates":
+                    app_updates(exe, folder, scratch)
                 elif mode == "drives":
                     drives(exe, folder, scratch)
                 elif mode == "chooser":

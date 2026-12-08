@@ -2,6 +2,8 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
+use crate::semantics::Description;
+use accesskit::Role;
 use amplefile_core::FileOperationStatus;
 use amplefile_host::{HostClient, WindowAction};
 use gpui::Task;
@@ -170,7 +172,9 @@ impl FileJobs {
 impl Render for FileJobs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut list = gpui::div().flex().flex_col().flex_shrink_0();
+        let mut shown = false;
         for (&id, job) in self.running.iter().filter(|(_, job)| job.shown) {
+            shown = true;
             let mut title = match &job.status {
                 Some(s) if s.stopping => format!("Stopping {}", job.title.to_lowercase()),
                 Some(s) => {
@@ -222,13 +226,16 @@ impl Render for FileJobs {
                     .bg(rgb(Color::Sidebar))
                     .text_color(rgb(Color::Text))
                     .child(
-                        crate::semantics::Description::new(
+                        Description::new(
                             gpui::SharedString::from(format!("file-progress-{id}")),
-                            accesskit::Role::ProgressIndicator,
+                            Role::ProgressIndicator,
                             job.title,
                         )
                         .properties(|node| {
+                            // The Unix adapter exports the numeric range but
+                            // does not map AccessKit's value text for progress.
                             node.set_value(title.clone());
+                            node.set_description(title.clone());
                             node.set_live(accesskit::Live::Polite);
                             if let Some((done, total)) = amount {
                                 node.set_min_numeric_value(0.);
@@ -258,7 +265,7 @@ impl Render for FileJobs {
                     .child(
                         Button::new(gpui::SharedString::from(format!("stop-{id}")))
                             .label("Stop")
-                            .accessible_as(accesskit::Role::Button, format!("Stop {}", job.title))
+                            .accessible_as(accesskit::Role::Button, format!("Stop: {}", job.title))
                             .compact()
                             .disabled(
                                 job.status
@@ -277,6 +284,12 @@ impl Render for FileJobs {
                     .child(e.clone()),
             )
         }
-        list
+        if shown {
+            Description::new("file-operations", Role::Region, "File operations")
+                .wrap(list)
+                .into_any_element()
+        } else {
+            list.into_any_element()
+        }
     }
 }

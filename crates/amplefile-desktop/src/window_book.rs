@@ -205,6 +205,7 @@ fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx
                 if w.is_window_active() {
                     let state = cx.global::<Book>().state.clone();
                     crate::appearance::refresh_saved(&state, cx);
+                    #[cfg(target_os = "macos")]
                     crate::appearance::refresh_device(cx);
                     tabs.refresh_panel(cx);
                     let book = cx.global_mut::<Book>();

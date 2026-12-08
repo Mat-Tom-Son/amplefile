@@ -9,7 +9,7 @@ import sys
 import time
 import uuid
 
-from x11 import attributes, capture, click, focused_window, front, keys, title, wait_window, windows
+from x11 import attributes, capture, click, focused_window, front, keys, move, title, wait_window, windows
 
 WORK = Path(sys.argv[1])
 STATE = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
@@ -105,7 +105,7 @@ def prepare_standard_window():
     return preferences
 
 
-def launch(path):
+def launch(path, wait_for_engine=False):
     with (WORK / "native.log").open("a") as log:
         app = subprocess.Popen(
             [REPO / "target/debug/amplefile-desktop", path], start_new_session=True,
@@ -114,6 +114,16 @@ def launch(path):
     try:
         win = wait_window("AmpleFile")
         front(win, resize=True)
+        if wait_for_engine:
+            endpoints = WORK / "runtime" / "amplefile-native"
+            settle(lambda: any(path.is_socket() for path in endpoints.glob("*.window.sock")),
+                   "The disposable Engine did not publish its interactive socket", timeout=15)
+            # An X11 window can be mapped before GPUI submits its first frame.
+            # Move the pointer over empty title-bar space to give it input after mapping.
+            move(500, 19)
+            settle(lambda: any(subprocess.check_output([
+                "magick", "import", "-window", str(win), "-crop", "220x38+0+0", "-depth", "8", "rgb:-",
+            ])), "The file window never painted", timeout=15)
         time.sleep(1.2)
         return app, win
     except BaseException:
@@ -164,6 +174,10 @@ def prepare_transfer(scratch):
 def transfer_journey(win, scratch):
     destination = scratch / "z-destination"
 
+    def published(count):
+        entries = list(destination.iterdir())
+        return len(entries) == count and all(path.is_file() for path in entries)
+
     def go(name):
         enter_path(name)
         keys("Return")
@@ -187,7 +201,7 @@ def transfer_journey(win, scratch):
     capture(win, "native-conflict-second")
     assert len(list(destination.iterdir())) == 3, "The first answer must wait for the other conflicts"
     keys("Return", "Return")
-    settle(lambda: len(list(destination.iterdir())) == 6, "The three Keep Both answers did not copy all files")
+    settle(lambda: published(6), "The three Keep Both answers did not copy all files")
     assert sorted(path.read_text() for path in destination.iterdir()) == [
         "copy 0", "copy 1", "copy 2", "existing 0", "existing 1", "existing 2",
     ]
@@ -199,7 +213,7 @@ def transfer_journey(win, scratch):
     click(414, 440)
     click(724, 479)
     capture(win, "native-conflict-batch-answer")
-    settle(lambda: len(list(destination.iterdir())) == 9, "Apply to all did not copy all three files")
+    settle(lambda: published(9), "Apply to all did not copy all three files")
     assert [(destination / f"{index}.txt").read_text() for index in range(3)] == [
         "existing 0", "existing 1", "existing 2",
     ]
@@ -273,6 +287,22 @@ def agent_journey(app, win):
 
 
 def exercise_native():
+    def center_pixels():
+        return subprocess.check_output([
+            "magick", "import", "-window", "root", "-crop", "80x48+600+374", "rgb:-",
+        ])
+
+    def open_empty_folder_form():
+        file_view = center_pixels()
+
+        def opener():
+            if center_pixels() != file_view:
+                return True
+            click(596, 459)
+            return False
+
+        settle(opener, "New Folder did not open from the empty folder")
+
     prefs = prepare_standard_window()
     scratch = WORK / "Files"
     victim = scratch / "A Review Me"
@@ -285,17 +315,17 @@ def exercise_native():
     for name in ("report.pdf", "script.py", "letter.docx"):
         (scratch / name).write_text("fixture for the file icon")
     prepare_transfer(scratch)
-    app, win = launch(scratch)
+    app, win = launch(scratch, wait_for_engine=True)
     try:
         enter_path("z-standard/")
         capture(win, "native-standard-path-entry")
         keys("Return")
         settle(lambda: "z-standard" in title(win), "Could not open an ordinary folder")
-        click(596, 455)
+        open_empty_folder_form()
         time.sleep(0.4)
         capture(win, "native-standard-new-folder")
         keys("Return")
-        settle(lambda: (standard / "untitled folder").is_dir(), "Standard New Folder lacked its released default")
+        settle((standard / "untitled folder").is_dir, "Return did not submit Standard New Folder")
         folder = command(
             "connected-folders", "register", "--path", str(scratch), "--request-id", str(uuid.uuid4()),
         )["data"]["connectedFolder"]["id"]
@@ -307,22 +337,17 @@ def exercise_native():
     finally:
         terminate(app, win)
 
-    app, win = launch(scratch)
+    app, win = launch(scratch, wait_for_engine=True)
     try:
         capture(win, "native-file-icons")
         click(310, 135)
-
-        def center_pixels():
-            return subprocess.check_output([
-                "magick", "import", "-window", "root", "-crop", "80x48+600+374", "rgb:-",
-            ])
 
         file_view = center_pixels()
 
         def open_delete():
             if center_pixels() != file_view:
                 return True
-            keys("Delete")
+            keys("Control_L+BackSpace")
             return False
 
         settle(open_delete, "The Delete confirmation did not paint")
@@ -344,7 +369,7 @@ def exercise_native():
             # The previous Delete can finish on disk before its refreshed
             # file list is ready for the next selection.
             click(310, 135)
-            keys("F2")
+            keys("Return")
             return False
 
         settle(open_rename, "The Rename dialog did not paint after Delete")
@@ -352,22 +377,34 @@ def exercise_native():
         keys("w", "a", "t", "c", "h", "e", "d", "Return")
         renamed = scratch / "watched"
         settle(renamed.exists, "Typing in Rename did not replace the selected name")
+        settle(lambda: center_pixels() == file_view, "Rename did not close after saving")
         assert not inbox.exists()
         print("Rename selected and replaced the existing name", flush=True)
         renamed.rename(inbox)
 
-        keys("Control_L+comma")
-        settle(lambda: len(windows()) == 1, "Settings created an extra window")
+        def open_settings():
+            if center_pixels() != file_view:
+                return True
+            keys("Control_L+comma")
+            return False
+
+        settle(open_settings, "Settings did not paint after Rename")
+        assert len(windows()) == 1, "Settings created an extra window"
         time.sleep(0.5)
         capture(win, "native-modal-first")
         keys("Control_L+t")
-        keys("Control_L+comma")
         time.sleep(0.5)
-        capture(win, "native-modal-reopened")
+        capture(win, "native-modal-after-tab")
+        keys("Control_L+comma")
         assert len(windows()) == 1, "A repeated Settings request created a window"
-        assert (WORK / "native-modal-first.png").read_bytes() == (
-            WORK / "native-modal-reopened.png"
-        ).read_bytes(), "The tab shortcut changed the file window behind Settings"
+        def window_pixels(name):
+            return subprocess.check_output([
+                "magick", WORK / f"{name}.png", "-depth", "8", "rgb:-"
+            ])
+
+        assert window_pixels("native-modal-first") == window_pixels("native-modal-after-tab"), (
+            "The tab shortcut changed the file window behind Settings"
+        )
         pages(win, "native")
         click(465, 453)
         time.sleep(.35)
@@ -414,12 +451,13 @@ def exercise_native():
         keys("Return")
         time.sleep(0.6)
         capture(win, "native-empty-folder")
-        click(596, 455)
+        open_empty_folder_form()
         time.sleep(0.4)
         capture(win, "native-new-folder")
         keys("Return")
         assert not list(inbox.iterdir()), "An empty New Folder form created a folder"
-        keys("f", "i", "n", "a", "l", "Return")
+        keys("f", "i", "n", "a", "l")
+        keys("Return")
         settle(lambda: (inbox / "final").is_dir(), "New Folder did not create the entered name")
         print("New Folder rejected a blank name and created the entered name", flush=True)
         click(63, 242)
@@ -433,7 +471,7 @@ def exercise_native():
         settle(lambda: "x" * 80 in title(win), "The 80-character Connected Folder was not created")
         folders = command("connected-folders", "list")["data"]["connectedFolders"]
         assert any(item["name"] == "x" * 80 for item in folders), folders
-        keys("Alt_L+Left")
+        keys("Control_L+bracketleft")
         settle(lambda: "z-destination" in title(win), "Could not return to the transfer folder")
         print("New Connected Folder capped typing at 80 characters", flush=True)
         agent_journey(app, win)
@@ -441,7 +479,7 @@ def exercise_native():
         terminate(app, win)
 
     (prefs / "appearance.json").write_text('{"mode":"light"}')
-    app, win = launch(scratch)
+    app, win = launch(scratch, wait_for_engine=True)
     try:
         keys("Control_L+comma")
         time.sleep(0.5)
@@ -456,7 +494,7 @@ def exercise_index():
     folder.mkdir()
     for i in range(12):
         (folder / f"{i:02}.docx").write_text(f"Searchable fixture {i}")
-    app, win = launch(folder)
+    app, win = launch(folder, wait_for_engine=True)
     try:
         folder_id = command("connected-folders", "register", "--path", str(folder),
                             "--request-id", str(uuid.uuid4()))["data"]["connectedFolder"]["id"]
@@ -520,15 +558,24 @@ for line in sys.stdin:
 
 
 def exercise_device():
-    from x11 import drag, move
+    from x11 import drag, unfocus
+
+    sys.path.insert(0, str(REPO / "benchmarks/native/accessibility"))
+    from portal_settings import PortalSettings, GLib
 
     prefs = prepare_standard_window()
-    (prefs / "appearance.json").write_text('{"mode":"light"}')
-    os.environ.update(XDG_CURRENT_DESKTOP="GNOME", GSETTINGS_BACKEND="keyfile")
-    subprocess.run(["gsettings", "set", "org.gnome.desktop.wm.preferences",
-                    "button-layout", "close,minimize:"], check=True)
-    subprocess.run(["gsettings", "set", "org.gnome.desktop.interface",
-                    "font-name", "Adwaita Sans 11"], check=True)
+    (prefs / "appearance.json").write_text('{"version":1,"mode":"system","transparency":"opaque"}')
+    os.environ["XDG_CURRENT_DESKTOP"] = "GNOME"
+    appearance = "org.freedesktop.appearance"
+    wm = "org.gnome.desktop.wm.preferences"
+    interface = "org.gnome.desktop.interface"
+    a11y = "org.gnome.desktop.a11y.interface"
+    portal = PortalSettings({
+        appearance: {"color-scheme": GLib.Variant("u", 2)},
+        wm: {"button-layout": GLib.Variant("s", "close,minimize:")},
+        interface: {"font-name": GLib.Variant("s", "Adwaita Sans 11")},
+        a11y: {"high-contrast": GLib.Variant("b", False)},
+    })
     folder = WORK / "Long List"
     folder.mkdir()
     for i in range(150):
@@ -538,6 +585,7 @@ def exercise_device():
     app, win = launch(folder)
 
     def region(x, y, width, height):
+        portal.dispatch()
         return subprocess.check_output([
             "magick", "import", "-window", "root", "-crop", f"{width}x{height}+{x}+{y}", "-depth", "8", "rgb:-",
         ])
@@ -545,6 +593,15 @@ def exercise_device():
     try:
         # Close has a diagonal cross at the start of the rail. Minimize has
         # a single horizontal lower stroke in the next 24×24 control.
+        try:
+            settle(lambda: min(region(46, 20, 12, 6)) < 170
+                   and min(region(46, 13, 12, 6)) > 170
+                   and min(region(14, 13, 12, 6)) < 170,
+                   "The initial portal preference did not place Close and Minimize on the left")
+        except AssertionError as error:
+            capture(win, "native-gnome-buttons-unexpected")
+            colors = [min(region(x, y, 12, 6)) for x, y in [(14, 13), (46, 13), (46, 20)]]
+            raise AssertionError(f"{error} ({portal.reads} reads, control ink {colors})") from error
         capture(win, "native-gnome-buttons")
         # The close cross occupies both halves. The minimize stroke sits
         # below the center of the second control.
@@ -553,10 +610,35 @@ def exercise_device():
         assert min(region(46, 13, 12, 6)) > 170, "Minimize has unexpected upper ink"
         assert min(region(46, 20, 12, 6)) < 170, "Minimize is missing after Close"
 
+        def palette_pixels():
+            return tuple(region(x, y, 1, 1).hex()
+                         for x, y in [(500, 134), (57, 700), (1110, 600)])
+
+        light = ("ffffff", "f1f1f4", "f5f5f7")
+        dark = ("1e1e21", "28282c", "19191c")
+        assert palette_pixels() == light, palette_pixels()
+        portal.change(appearance, "color-scheme", GLib.Variant("u", 1))
+        settle(lambda: palette_pixels() == dark, "Original Dark window surfaces differ from the release")
+        capture(win, "native-original-dark")
+        portal.change(appearance, "color-scheme", GLib.Variant("u", 2))
+        settle(lambda: palette_pixels() == light, "Original Light window surfaces differ from the release")
+
         click(290, 134)
         capture(win, "native-focused-selection")
         ink = region(500, 134, 1, 1).hex()
         assert ink == "0a64d6", f"Focused file selection was #{ink}"
+        label = region(275, 124, 45, 18)
+        assert (255, 255, 255) in zip(label[0::3], label[1::3], label[2::3]), "Selected text is not white"
+        unfocus()
+        settle(lambda: region(500, 134, 1, 1).hex() == "e8e8e8",
+               "The inactive selection did not use the released grey fill")
+        front(win)
+        settle(lambda: region(500, 134, 1, 1).hex() == "0a64d6",
+               "Refocusing did not restore the active fill")
+        before_font = region(275, 124, 65, 18)
+        portal.change(interface, "font-name", GLib.Variant("s", "DejaVu Serif 11"))
+        settle(lambda: region(275, 124, 65, 18) != before_font,
+               "The portal font change did not repaint the file name")
         move(957, 164)
         time.sleep(.2)
         first_rows = region(248, 122, 170, 175)
@@ -564,8 +646,7 @@ def exercise_device():
         settle(lambda: region(248, 122, 170, 175) != first_rows,
                "Dragging the file scrollbar did not scroll the listing")
         capture(win, "native-file-scrollbar")
-        subprocess.run(["gsettings", "set", "org.gnome.desktop.wm.preferences",
-                        "button-layout", "close:minimize"], check=True)
+        portal.change(wm, "button-layout", GLib.Variant("s", "close:minimize"))
         settle(lambda: min(region(1253, 20, 12, 6)) < 170,
                "The colon did not move Minimize to the right")
         capture(win, "native-gnome-split-buttons")
@@ -573,8 +654,7 @@ def exercise_device():
         keys("Control_L+comma")
         time.sleep(.4)
         before = region(395, 145, 4, 460)
-        subprocess.run(["gsettings", "set", "org.gnome.desktop.a11y.interface",
-                        "high-contrast", "true"], check=True)
+        portal.change(a11y, "high-contrast", GLib.Variant("b", True))
         settle(lambda: region(395, 145, 4, 460) != before,
                "GNOME High Contrast did not repaint the focused window")
         assert focused_window() == win
@@ -587,8 +667,17 @@ def exercise_device():
         settle(lambda: region(436, 140, 480, 435) != original,
                "Dragging the Settings scrollbar did not scroll the pane")
         capture(win, "native-settings-scrollbar")
-        print("GNOME button order, live High Contrast and both scrollbar drags verified", flush=True)
-        keys("Escape", "Control_L+f", "m", "a", "t", "c", "h")
+        assert portal.reads == 1, f"Desktop repeated ReadAll {portal.reads} times"
+        print("Portal button order, live font and High Contrast, file selection, and both scrollbar drags verified", flush=True)
+        keys("Escape")
+        portal = portal.restart({appearance: {"color-scheme": GLib.Variant("u", 1)}})
+        settle(lambda: palette_pixels()[1:] == dark[1:] and portal.reads == 1,
+               "Desktop did not read or apply the replacement portal preferences")
+        portal.change(appearance, "color-scheme", GLib.Variant("u", 2))
+        settle(lambda: palette_pixels()[1:] == light[1:], "Desktop missed SettingChanged from the replacement portal")
+        assert portal.reads == 1, f"Desktop read the replacement portal {portal.reads} times"
+        print("Desktop reread and followed the replacement Settings portal", flush=True)
+        keys("Control_L+f", "m", "a", "t", "c", "h")
         time.sleep(.6)
         keys("Down", "Down")
         capture(win, "native-search-keyboard")

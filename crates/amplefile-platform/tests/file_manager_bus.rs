@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 use amplefile_platform::linux_file_manager::{
-    DESKTOP_ID, LinuxFileManager, PICKER_BUS, Setting,
+    DESKTOP_ID, LinuxFileManager, PICKER_BUS, Setting, ShowFilesState,
     picker::{self, Event, Selection},
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{
     collections::HashMap,
     env, fs,
@@ -80,6 +81,7 @@ fn private_session_child() {
     let state = root.join("state");
     let service = LinuxFileManager::open(&launcher, &state).unwrap();
     let conn = Connection::session().unwrap();
+    show_files_status(&root, &launcher, &service, &conn);
     let applications = root.join("data/applications");
     let app = |name: &str| {
         format!(
@@ -285,6 +287,60 @@ fn private_session_child() {
         assert_eq!(status, 2);
         assert!(result.is_empty());
     });
+}
+
+fn show_files_status(root: &Path, launcher: &Path, manager: &LinuxFileManager, bus: &Connection) {
+    const NAME: &str = "org.freedesktop.FileManager1";
+    let entry = |exec: &str| format!("[D-BUS Service]\nName={NAME}\nExec={exec}\n");
+    put(
+        &root.join("sysdata/dbus-1/services/org.gnome.Nautilus.service"),
+        &entry("/usr/bin/nautilus --gapplication-service"),
+    );
+    let service = root.join(format!("data/dbus-1/services/{NAME}.service"));
+    let off = manager.status().unwrap().show_files;
+    assert_eq!(off.state, ShowFilesState::Off);
+    assert_eq!(off.system.as_deref(), Some("Files"));
+
+    let original = entry("'/usr/bin/dolphin' --daemon");
+    put(&service, &original);
+    let custom = manager.status().unwrap().show_files;
+    assert_eq!(custom.state, ShowFilesState::Off);
+    assert_eq!(custom.custom.as_deref(), Some("Dolphin"));
+
+    let configured = |program: &Path| {
+        format!(
+            "# Written by AmpleFile\n# amplefile-replaced: {}\n{}",
+            STANDARD.encode(&original),
+            entry(&format!("'{}'", program.display()))
+        )
+    };
+    let active = configured(launcher);
+    put(&service, &active);
+    assert_eq!(
+        manager.status().unwrap().show_files.state,
+        ShowFilesState::Starting
+    );
+    bus.request_name(NAME).unwrap();
+    let on = manager.status().unwrap().show_files;
+    assert_eq!(on.state, ShowFilesState::Answering);
+    assert_eq!(on.replaced.as_deref(), Some("Dolphin"));
+    assert_eq!(on.system.as_deref(), Some("Files"));
+    assert_eq!(fs::read_to_string(&service).unwrap(), active);
+
+    put(&service, &configured(Path::new("/usr/bin/true")));
+    assert_eq!(
+        manager.status().unwrap().show_files.state,
+        ShowFilesState::Waiting(Some(launcher.file_name().unwrap().to_string_lossy().into()))
+    );
+    bus.release_name(NAME).unwrap();
+
+    let missing = root.join("Moved AmpleFile.AppImage");
+    put(&service, &configured(&missing));
+    assert_eq!(
+        manager.status().unwrap().show_files.state,
+        ShowFilesState::Elsewhere(missing)
+    );
+    fs::remove_file(service).unwrap();
 }
 
 #[test]

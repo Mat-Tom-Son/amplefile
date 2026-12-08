@@ -41,9 +41,9 @@
       "text": "#302d27",
       "textMuted": "#696154",
       "textSubtle": "#696154",
-      "stripe": "#f0ebe0",
       "button": "#faf7f0",
       "buttonHover": "#e7e0d3",
+      "stripe": "#f0ebe0",
       "chrome": "#faf7f0",
       "chromeBorder": "#dcd4c6"
     },
@@ -56,9 +56,9 @@
       "text": "#f1eade",
       "textMuted": "#bcb19f",
       "textSubtle": "#bcb19f",
-      "stripe": "#2b2824",
       "button": "#383229",
       "buttonHover": "#4e483f",
+      "stripe": "#2b2824",
       "chrome": "#24211d",
       "chromeBorder": "#494238"
     }
@@ -73,9 +73,9 @@
       "text": "#252525",
       "textMuted": "#616161",
       "textSubtle": "#616161",
-      "stripe": "#ededed",
       "button": "#fafafa",
       "buttonHover": "#e3e3e3",
+      "stripe": "#ededed",
       "chrome": "#fafafa",
       "chromeBorder": "#d8d8d8"
     },
@@ -88,9 +88,9 @@
       "text": "#eeeeee",
       "textMuted": "#b4b4b4",
       "textSubtle": "#b4b4b4",
-      "stripe": "#272727",
       "button": "#343434",
       "buttonHover": "#4a4a4a",
+      "stripe": "#272727",
       "chrome": "#202020",
       "chromeBorder": "#404040"
     }
@@ -105,9 +105,9 @@
       "text": "#243541",
       "textMuted": "#516674",
       "textSubtle": "#516674",
-      "stripe": "#e7edf1",
       "button": "#f6f9fb",
       "buttonHover": "#dbe4eb",
+      "stripe": "#e7edf1",
       "chrome": "#f6f9fb",
       "chromeBorder": "#cdd8e0"
     },
@@ -120,9 +120,9 @@
       "text": "#e5eff4",
       "textMuted": "#a5bcc9",
       "textSubtle": "#a5bcc9",
-      "stripe": "#212e36",
       "button": "#2b424e",
       "buttonHover": "#415762",
+      "stripe": "#212e36",
       "chrome": "#1a272f",
       "chromeBorder": "#354c5a"
     }
@@ -137,9 +137,9 @@
       "text": "#18181c",
       "textMuted": "#575762",
       "textSubtle": "#575762",
-      "stripe": "#ededf0",
       "button": "#ffffff",
       "buttonHover": "#e0e0e5",
+      "stripe": "#ededf0",
       "chrome": "#ffffff",
       "chromeBorder": "#ceced5"
     },
@@ -152,9 +152,9 @@
       "text": "#f4f4f6",
       "textMuted": "#b3b3c2",
       "textSubtle": "#b3b3c2",
-      "stripe": "#161619",
       "button": "#25252d",
       "buttonHover": "#3e3e45",
+      "stripe": "#161619",
       "chrome": "#0e0e11",
       "chromeBorder": "#35353f"
     }

@@ -227,6 +227,10 @@ pub mod linux_notifications;
 pub mod linux_power;
 #[cfg(target_os = "linux")]
 mod window_buttons;
-pub use appearance_device::{DeviceAppearance, device_appearance};
+pub use appearance_device::DeviceAppearance;
+#[cfg(target_os = "macos")]
+pub use appearance_device::device_appearance;
+#[cfg(target_os = "linux")]
+pub use appearance_device::{kde_window_buttons, watch_device_appearance};
 #[cfg(target_os = "linux")]
 pub use window_buttons::{WindowButton, WindowButtons};

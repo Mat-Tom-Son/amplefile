@@ -1,0 +1,251 @@
+//! The sidebar shows the Engine's offers and operations. Dismissals belong to the preview profile.
+use super::*;
+use crate::controls::Button;
+use amplefile_engine::{Harness, SetupAction, SetupPhase, SetupRequest};
+use amplefile_host::HostClient;
+use gpui_component::{Disableable, Sizable};
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Debug, PartialEq)]
+enum Update {
+    Available(String),
+    Waiting(Uuid),
+    Working(Uuid, Option<u8>),
+    Failed,
+}
+
+#[derive(Default)]
+pub(super) struct Updates {
+    dismissed: HashMap<Harness, String>,
+    rows: Vec<(Harness, Update)>,
+    submitting: HashSet<Harness>,
+}
+
+impl gpui::Global for Updates {}
+
+impl Updates {
+    fn file(state: &Path) -> PathBuf {
+        state.join("native-window/dismissed-app-updates.json")
+    }
+
+    pub(super) fn observe(state: &Path, cx: &mut Context<FileManager>) {
+        if !cx.has_global::<Self>() {
+            let dismissed = preferences::read(&Self::file(state))
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            cx.set_global(Self {
+                dismissed,
+                ..Self::default()
+            });
+            let state = state.to_owned();
+            cx.spawn(async move |_, cx| {
+                let executor = cx.background_executor().clone();
+                let mut refresh_at = Instant::now();
+                loop {
+                    executor.timer(Duration::from_secs(2)).await;
+                    let state = state.clone();
+                    let refresh = Instant::now() >= refresh_at;
+                    let result = executor
+                        .spawn(async move {
+                            let client = HostClient::connect(&state)?;
+                            let offers = client.harness_updates(refresh)?;
+                            let states: HashMap<_, _> =
+                                client.harness_setup_states()?.into_iter().collect();
+                            Ok::<_, io::Error>(
+                                Harness::ALL
+                                    .into_iter()
+                                    .filter_map(|h| {
+                                        let offer = || {
+                                            offers
+                                                .iter()
+                                                .find(|offer| offer.harness == h)
+                                                .and_then(|offer| offer.available_version.clone())
+                                                .map(Update::Available)
+                                        };
+                                        let row = match states.get(&h) {
+                                            Some(op) if op.action == SetupAction::Update => {
+                                                Some(match op.phase {
+                                                    SetupPhase::Waiting => Update::Waiting(op.id),
+                                                    SetupPhase::Working | SetupPhase::Code => {
+                                                        Update::Working(op.id, op.percent)
+                                                    }
+                                                    SetupPhase::Failed => Update::Failed,
+                                                })
+                                            }
+                                            Some(op) if op.phase != SetupPhase::Failed => None,
+                                            _ => offer(),
+                                        };
+                                        row.map(|row| (h, row))
+                                    })
+                                    .collect::<Vec<_>>(),
+                            )
+                        })
+                        .await;
+                    if let Ok(rows) = result {
+                        if refresh {
+                            refresh_at = Instant::now() + Duration::from_secs(30 * 60);
+                        }
+                        if cx
+                            .update(|cx| {
+                                if cx.global::<Self>().rows != rows {
+                                    cx.update_global::<Self, _>(|updates, _| updates.rows = rows);
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    } else if cx.update(|_| ()).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        cx.observe_global::<Self>(|_, cx| cx.notify()).detach();
+    }
+
+    fn dismiss(harness: Harness, version: &str, state: &Path, cx: &mut App) -> io::Result<()> {
+        let file = Self::file(state);
+        let mut dismissed: HashMap<Harness, String> = preferences::read(&file)?.unwrap_or_default();
+        dismissed.insert(harness, version.into());
+        preferences::write(&file, &dismissed)?;
+        cx.update_global::<Self, _>(|updates, _| updates.dismissed = dismissed);
+        Ok(())
+    }
+
+    fn visible(&self, harness: Harness, row: &Update) -> bool {
+        match row {
+            Update::Available(version) => self.dismissed.get(&harness) != Some(version),
+            _ => true,
+        }
+    }
+}
+
+fn request(view: &mut FileManager, harness: Harness, row: Update, cx: &mut Context<FileManager>) {
+    if cx.global::<Updates>().submitting.contains(&harness) {
+        return;
+    }
+    cx.update_global::<Updates, _>(|updates, _| {
+        updates.submitting.insert(harness);
+    });
+    let state = view.state.clone();
+    let work = cx.background_executor().spawn(async move {
+        let client = HostClient::connect(&state)?;
+        let request = match row {
+            Update::Available(version) => SetupRequest::Update { version },
+            Update::Waiting(id) | Update::Working(id, _) => SetupRequest::Cancel { id },
+            Update::Failed => {
+                let version = client
+                    .harness_updates(true)?
+                    .into_iter()
+                    .find(|offer| offer.harness == harness)
+                    .and_then(|offer| offer.available_version)
+                    .ok_or_else(|| io::Error::other("There’s no update available."))?;
+                SetupRequest::Update { version }
+            }
+        };
+        client.harness_setup(harness, request)
+    });
+    cx.spawn(async move |this, cx| {
+        let result = work.await;
+        let _ = cx.update(|cx| {
+            cx.update_global::<Updates, _>(|updates, _| {
+                updates.submitting.remove(&harness);
+            });
+        });
+        if let Err(error) = result {
+            let _ = this.update(cx, |view, cx| {
+                view.error = Some(error.to_string());
+                cx.notify();
+            });
+        }
+    })
+    .detach();
+}
+
+pub(super) fn footer(cx: &Context<FileManager>) -> impl IntoElement {
+    let updates = cx.global::<Updates>();
+    column().children(updates.rows.iter().filter_map(|(harness, update)| {
+        let harness = *harness;
+        if !updates.visible(harness, update) {
+            return None;
+        }
+        let app = harness.label();
+        let (label, action) = match update {
+            Update::Available(_) => (format!("Update {app}"), None),
+            Update::Waiting(_) => (format!("Waiting to Update {app}…"), Some("Cancel")),
+            Update::Working(_, percent) => (
+                percent.map_or_else(
+                    || format!("Updating {app}…"),
+                    |p| format!("Updating {app}… {p}%"),
+                ),
+                Some("Cancel"),
+            ),
+            Update::Failed => (format!("{app} Update Failed"), Some("Try Again")),
+        };
+        let mut line = row().gap(px(4.)).mx(px(11.)).mb(px(4.)).justify_between();
+        if action.is_some() {
+            line = line.child(
+                Description::new(
+                    ("sidebar-update-status", harness as usize),
+                    Role::Status,
+                    label.clone(),
+                )
+                .properties(|node| node.set_live(accesskit::Live::Polite))
+                .wrap(div().text_sm().min_w_0().child(label.clone())),
+            );
+        }
+        let label = action.unwrap_or(label.as_str()).to_owned();
+        let request_row = update.clone();
+        let available_version = match update {
+            Update::Available(version) => Some(version),
+            _ => None,
+        };
+        line = line.child(
+            Button::new(("sidebar-update", harness as usize))
+                .small()
+                .ghost()
+                .max_w_full()
+                .accessible_as(
+                    Role::Button,
+                    if action == Some("Cancel") {
+                        format!("Cancel {app} Update")
+                    } else {
+                        label.clone()
+                    },
+                )
+                .label(label)
+                .when_some(available_version, |button, version| {
+                    button.tooltip(format!("Version {version} is available."))
+                })
+                .disabled(updates.submitting.contains(&harness))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    request(view, harness, request_row.clone(), cx)
+                })),
+        );
+        if let Some(version) = available_version {
+            let version = version.clone();
+            line = line.child(
+                Button::new(("sidebar-dismiss-update", harness as usize))
+                    .xsmall()
+                    .ghost()
+                    .flex_shrink_0()
+                    .label("×")
+                    .tooltip("Hide")
+                    .accessible_as(Role::Button, format!("Hide {app} Update"))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if let Err(error) = Updates::dismiss(harness, &version, &view.state, cx) {
+                            view.error = Some(error.to_string());
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        Some(line)
+    }))
+}

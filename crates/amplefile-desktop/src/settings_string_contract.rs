@@ -36,6 +36,7 @@ fn modules(group: &str) -> &[&str] {
         "shell" => &[
             "settings.rs",
             "settings_shell.rs",
+            "settings_limits.rs",
             "settings_automations.rs",
         ],
         "appearance" => &[

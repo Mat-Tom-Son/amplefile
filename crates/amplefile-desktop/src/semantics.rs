@@ -688,7 +688,9 @@ impl ParentElement for Press {
 impl gpui::RenderOnce for Press {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = w
-            .use_keyed_state(self.description.id.clone(), cx, |_, cx| cx.focus_handle())
+            .use_keyed_state(self.description.id.clone(), cx, |_, cx| {
+                cx.focus_handle().tab_stop(true)
+            })
             .read(cx)
             .clone();
         let handler = self.handler.clone();
@@ -698,7 +700,6 @@ impl gpui::RenderOnce for Press {
             .wrap(
                 self.element
                     .track_focus(&focus)
-                    .tab_stop(true)
                     .focus(|style| {
                         style.border_1().border_color(crate::appearance::rgb(
                             crate::appearance::theme::Color::AccentText,
@@ -899,27 +900,6 @@ impl Element for SemanticElement {
             });
         }
     }
-}
-
-/// Attach painted children to an existing surface node.
-pub(crate) fn children_of(parent: NodeId, element: impl IntoElement) -> WindowElement {
-    WindowElement::new(element, move |element, w, cx| {
-        let window = w.window_handle().window_id();
-        let previous = FRAMES.with(|frames| {
-            frames
-                .borrow_mut()
-                .get_mut(&window)
-                .map(|frame| frame.parent.replace(parent))
-        });
-        element.paint(w, cx);
-        if let Some(previous) = previous {
-            FRAMES.with(|frames| {
-                if let Some(frame) = frames.borrow_mut().get_mut(&window) {
-                    frame.parent = previous;
-                }
-            });
-        }
-    })
 }
 
 type Paint = dyn Fn(&mut AnyElement, &mut Window, &mut App);

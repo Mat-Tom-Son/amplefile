@@ -49,6 +49,7 @@ fn close() -> Button {
                 .text_color(crate::appearance::rgb(Color::TextMuted)),
         )
         .tooltip("Close Settings")
+        .accessible_as(Role::Button, "Close Settings")
         .on_click(|_, w, cx| crate::dialog::close(w, cx))
 }
 impl Settings {
@@ -115,37 +116,49 @@ impl Settings {
         let mut rail = rail.gap(px(1.));
         for (i, page) in Page::ALL.iter().copied().enumerate() {
             let selected = page == self.page;
+            let focus = &self.navigation.tabs[i];
+            let click =
+                std::rc::Rc::new(cx.listener(move |s, _, w, cx| s.select_page(page, w, cx)));
+            let tab = row()
+                .id(("settings-page", i))
+                .flex_shrink_0()
+                .track_focus(&focus.clone().tab_stop(selected))
+                .when(!narrow, |d| d.w_full())
+                .h(px(crate::appearance::row_height() + 2.))
+                .px(px(8.))
+                .gap(px(8.))
+                .rounded(px(7.))
+                .text_size(px(font))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .map(|d| {
+                    if selected {
+                        d.filled_feedback(crate::appearance::rgb(Color::ControlSelected))
+                    } else {
+                        d.control_feedback()
+                    }
+                })
+                .focus(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
+                .child(
+                    gpui::svg()
+                        .path(page.symbol())
+                        .size(px(16.))
+                        .text_color(crate::appearance::rgb(Color::AccentText)),
+                )
+                .child(div().whitespace_nowrap().child(page.label()))
+                .on_click({
+                    let click = click.clone();
+                    move |e, w, cx| click(e, w, cx)
+                });
             rail = rail.child(
-                row()
-                    .id(("settings-page", i))
-                    .flex_shrink_0()
-                    .track_focus(&self.navigation.tabs[i].clone().tab_stop(selected))
-                    .when(!narrow, |d| d.w_full())
-                    .h(px(crate::appearance::row_height() + 2.))
-                    .px(px(8.))
-                    .gap(px(8.))
-                    .rounded(px(7.))
-                    .text_size(px(font))
-                    .border_1()
-                    .border_color(gpui::transparent_black())
-                    .map(|d| {
-                        if selected {
-                            d.filled_feedback(crate::appearance::rgb(Color::ControlSelected))
-                        } else {
-                            d.control_feedback()
-                        }
-                    })
-                    .focus(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
-                    .child(
-                        gpui::svg()
-                            .path(page.symbol())
-                            .size(px(16.))
-                            .text_color(crate::appearance::rgb(Color::AccentText)),
-                    )
-                    .child(div().whitespace_nowrap().child(page.label()))
-                    .on_click(cx.listener(move |s, _, w, cx| s.select_page(page, w, cx))),
+                Description::new(("settings-tab", i), Role::Tab, page.label())
+                    .properties(|node| node.set_selected(selected))
+                    .focused_with(focus.clone())
+                    .click(click)
+                    .wrap(tab),
             );
         }
+        let rail = Description::new("settings-pages", Role::TabList, "Settings Pages").wrap(rail);
         if narrow {
             row()
                 .h(px(52.))
@@ -223,7 +236,9 @@ impl Settings {
                 );
             }
         }
-        let body = crate::semantics::children_of(super::accessibility::panel_id(), body);
+        let body = Description::new("settings-page-content", Role::TabPanel, self.page.label())
+            .identified_by(page_panel_id())
+            .wrap(body);
         col()
             .gap_0()
             .flex_1()
@@ -329,7 +344,9 @@ impl Settings {
                         );
                     }
                 }
-                card = card.child(
+                card = card.child(semantics::text(
+                    ("shortcut", i),
+                    format!("{label}, {keys}"),
                     row()
                         .min_h(px(31.))
                         .px(px(9.))
@@ -340,12 +357,26 @@ impl Settings {
                         })
                         .child(div().flex_1().min_w_0().child(label))
                         .child(caps),
-                );
+                ));
             }
             col()
                 .gap(px(6.))
-                .child(settings_heading(name.to_owned()))
-                .child(card)
+                .child(
+                    Description::new(
+                        SharedString::from(format!("shortcut-heading-{name}")),
+                        Role::Heading,
+                        name,
+                    )
+                    .wrap(settings_heading(name.to_owned())),
+                )
+                .child(
+                    Description::new(
+                        SharedString::from(format!("shortcut-group-{name}")),
+                        Role::Group,
+                        name,
+                    )
+                    .wrap(card),
+                )
         };
         let mut page = col().gap(px(18.));
         for group in groups {
@@ -418,6 +449,8 @@ impl Settings {
                             .ghost()
                             .small()
                             .compact()
+                            .accessible_as(Role::Button, "Icon Credits")
+                            .accessible_properties({ let open = self.icon_credits; move |node| node.set_expanded(open) })
                             .label(if self.icon_credits {
                                 "⌄  Icon Credits"
                             } else {

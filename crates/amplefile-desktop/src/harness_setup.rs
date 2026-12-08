@@ -120,6 +120,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
     }
     fn update_button(&self, cx: &Context<Self>) -> Button {
         Button::new("harness-updates")
+            .accessible_as(accesskit::Role::Button, "Check Again")
             .ghost()
             .xsmall()
             .h(px(20.))
@@ -702,6 +703,8 @@ fn provider_row_layout(
     compact: bool,
 ) -> Div {
     let name = name.into();
+    let status_id = SharedString::from(format!("provider-status-{name}"));
+    let summary = format!("{name}, {status}");
     if compact {
         let short = match name.as_ref() {
             "Claude Code" => "Claude account",
@@ -735,7 +738,9 @@ fn provider_row_layout(
                             .text_size(px(12.))
                             .child(short.to_owned()),
                     )
-                    .child(
+                    .child(crate::semantics::text(
+                        status_id,
+                        summary,
                         div()
                             .flex_shrink_0()
                             .text_size(px(12.))
@@ -745,7 +750,7 @@ fn provider_row_layout(
                                 Color::TextMuted
                             }))
                             .child(status),
-                    )
+                    ))
                     .child(actions.min_w(px(76.)).justify_end()),
             );
     }
@@ -775,12 +780,14 @@ fn provider_row_layout(
                                 .text_size(px(crate::appearance::text_size() - 1.)),
                         ),
                 )
-                .child(
+                .child(crate::semantics::text(
+                    status_id,
+                    summary,
                     note(status)
                         .flex_shrink_0()
                         .text_size(px(crate::appearance::text_size() - 1.))
                         .when(ready, |v| v.text_color(rgb(Color::SuccessText))),
-                )
+                ))
                 .child(actions.min_w(px(96.)).justify_end()),
         )
 }
