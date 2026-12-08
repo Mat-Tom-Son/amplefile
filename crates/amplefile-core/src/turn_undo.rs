@@ -225,7 +225,7 @@ pub fn undo_worker_changes(
     before.capture_roots.clear();
     before.moves_on_restore.clear();
     before.summary.scope = "targeted".into();
-    let restored = apply_checkpoint(&scope, &history, &before, Some(&expected), None)?;
+    let restored = apply_checkpoint(state, &scope, &history, &before, Some(&expected), None)?;
     let mut empty: Vec<_> = after
         .directories
         .iter()

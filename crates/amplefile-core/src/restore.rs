@@ -702,7 +702,7 @@ pub fn restore_guarded_checkpoint(
         .into_iter()
         .find(|c| c.summary.checkpoint_id == guard.id)
         .ok_or_else(|| invalid("Restore point not found."))?;
-    apply_checkpoint(&scope, &history, &cp, None, Some(guard))
+    apply_checkpoint(state, &scope, &history, &cp, None, Some(guard))
 }
 
 /// Restore under a caller-held active-work reservation. Verify every source
@@ -721,9 +721,10 @@ pub fn restore_checkpoint(
         .into_iter()
         .find(|cp| cp.summary.checkpoint_id == id)
         .ok_or_else(|| invalid("Checkpoint not found."))?;
-    apply_checkpoint(&scope, &history, &cp, None, None)
+    apply_checkpoint(state, &scope, &history, &cp, None, None)
 }
 fn apply_checkpoint(
+    state: &Path,
     scope: &Scope,
     history: &OwnedFd,
     cp: &Checkpoint,
@@ -867,7 +868,23 @@ fn apply_checkpoint(
         }
     }
     let deletes = collapsed(deletes);
-    let stage = Stage::new(&scope.root)?;
+    // Rollback relies on renaming the live inode back into place. Use
+    // machine-local staging when it shares the content mount, and keep the
+    // rollback on that mount when History is on another filesystem.
+    let (stage, stage_parent) = if full && crate::portable::same_mount(&scope.root, history)? {
+        let parent = ensure_dir_at(history, "restore-staging")?;
+        let path = state
+            .join("state/connected-folders")
+            .join(state_key(&scope.path))
+            .join("history/restore-staging");
+        if crate::portable::same_mount(&scope.root, &parent)? {
+            (Stage::new(&parent)?, path)
+        } else {
+            (Stage::new(&scope.root)?, scope.path.clone())
+        }
+    } else {
+        (Stage::new(&scope.root)?, scope.path.clone())
+    };
     let mut changes = Changes {
         scope,
         stage,
@@ -983,7 +1000,7 @@ fn apply_checkpoint(
         if let Err(rollback) = changes.rollback() {
             return Err(io::Error::other(format!(
                 "{error}. Rollback needs attention: {rollback}. Original files were retained in {}.",
-                scope.path.join(&changes.stage.name).display()
+                stage_parent.join(&changes.stage.name).display()
             )));
         }
         return Err(error);

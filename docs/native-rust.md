@@ -385,6 +385,13 @@ Deleting a file or folder from a Connected Folder uses History when it captured 
 
 Renaming or moving a file within its Connected Folder works while a Worker turn is running. The rename and the command-line move leave a restore point. A move that takes an item out of the Connected Folder waits for its work to settle.
 
+Full History restores stage in machine-local History when it shares the
+Connected Folder’s mount. When History lives on another mount, the preview
+uses a private stage inside the Connected Folder so rollback can rename the
+original files back into place. If rollback itself is interrupted or fails,
+the stage retains the originals and the error gives its location when the
+Engine can report the failure.
+
 Window and CLI content acts refresh the Connected Folder's portable and registry timestamps. Copies retain project configuration such as `.pi/` and `.work-fold/` and omit `.amplefile/` identity. Full History captures reuse verified source and blob identities on supported local volumes. Restore checks the stored bytes. [Domain parity pass 3](../benchmarks/native/product-parity/domain3/README.md)
 
 
