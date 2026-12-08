@@ -31,6 +31,7 @@ enum Target {
     Branch(String,String),
     Child(String),
     ShowChats,
+    FoldChats,
     Recents,
     Trash,
     TrashRow(String),
@@ -504,28 +505,84 @@ fn build(
         for f in &v.folders {
             t.button(&mut nav, f.name.clone(), Target::Folder(f.root.clone()));
         }
-        for c in v.extras.chats.iter().take(if v.extras.branches.show_all{usize::MAX}else{6}) {
-            t.button(
-                &mut nav,
-                c.chat.title.clone(),
-                Target::Chat(c.folder.id.clone(), c.chat.id.clone()),
-            );
-            let f=&c.folder.id;
-            let branches=&v.extras.branches;
-            if branches.children(f,&c.chat.id).next().is_some(){
-                let expanded=branches.expanded.contains(&(f.clone(),c.chat.id.clone()));
-                t.button(&mut nav,format!("{} child Chats of {}",if expanded{"Hide"}else{"Show"},c.chat.title),Target::Branch(f.clone(),c.chat.id.clone()));
-            }
-            for (_,child) in branches.visible(f,&c.chat.id){
-                t.button(&mut nav,format!("{}, {}",child.title,child.status),Target::Chat(f.clone(),child.chat.clone()));
-                if branches.children(f,&child.chat).next().is_some(){
-                    let expanded=branches.expanded.contains(&(f.clone(),child.chat.clone()));
-                    t.button(&mut nav,format!("{} child Chats of {}",if expanded{"Hide"}else{"Show"},child.title),Target::Branch(f.clone(),child.chat.clone()));
+        if let Some(folded) = v.sidebar_chats_folded() {
+            let rows = v.ordered_chats();
+            use crate::sidebar_chats::Status;
+            let attention = rows
+                .iter()
+                .filter(|(_, status)| matches!(status, Some(Status::Question | Status::NewReply)))
+                .count();
+            let label = if folded && attention > 0 {
+                format!("Show Chats, {attention} needing attention")
+            } else if folded {
+                "Show Chats".into()
+            } else {
+                "Hide Chats".into()
+            };
+            t.button(&mut nav, label, Target::FoldChats);
+            if !folded {
+                for (c, status) in rows.into_iter().take(if v.extras.branches.show_all {
+                    usize::MAX
+                } else {
+                    6
+                }) {
+                    t.button(
+                        &mut nav,
+                        status.map_or_else(
+                            || c.chat.title.clone(),
+                            |status| {
+                                format!("{}, {}, {}", c.chat.title, c.folder.name, status.label())
+                            },
+                        ),
+                        Target::Chat(c.folder.id.clone(), c.chat.id.clone()),
+                    );
+                    let f = &c.folder.id;
+                    let branches = &v.extras.branches;
+                    if branches.children(f, &c.chat.id).next().is_some() {
+                        let expanded = branches.expanded.contains(&(f.clone(), c.chat.id.clone()));
+                        t.button(
+                            &mut nav,
+                            format!(
+                                "{} child Chats of {}",
+                                if expanded { "Hide" } else { "Show" },
+                                c.chat.title
+                            ),
+                            Target::Branch(f.clone(), c.chat.id.clone()),
+                        );
+                    }
+                    for (_, child) in branches.visible(f, &c.chat.id) {
+                        t.button(
+                            &mut nav,
+                            format!("{}, {}", child.title, child.status),
+                            Target::Chat(f.clone(), child.chat.clone()),
+                        );
+                        if branches.children(f, &child.chat).next().is_some() {
+                            let expanded =
+                                branches.expanded.contains(&(f.clone(), child.chat.clone()));
+                            t.button(
+                                &mut nav,
+                                format!(
+                                    "{} child Chats of {}",
+                                    if expanded { "Hide" } else { "Show" },
+                                    child.title
+                                ),
+                                Target::Branch(f.clone(), child.chat.clone()),
+                            );
+                        }
+                    }
+                }
+                if v.extras.chats.len() > 6 {
+                    t.button(
+                        &mut nav,
+                        if v.extras.branches.show_all {
+                            "Show Less"
+                        } else {
+                            "Show All"
+                        },
+                        Target::ShowChats,
+                    );
                 }
             }
-        }
-        if v.extras.chats.len()>6{
-            t.button(&mut nav,if v.extras.branches.show_all{"Show Less"}else{"Show All"},Target::ShowChats);
         }
         t.button(&mut nav, "Settings", Target::Settings);
         root.push_child(NodeId(2));
@@ -1129,6 +1186,7 @@ fn act(
         Target::ChatBack => v.chat_back(w,cx),
         Target::Child(chat)=>v.open_chat(chat,w,cx),
         Target::Branch(folder,chat)=> v.toggle_branch(&folder,&chat,cx),
+        Target::FoldChats => v.toggle_sidebar_chats(cx),
         Target::ShowChats=>{v.extras.branches.show_all=!v.extras.branches.show_all;cx.notify();}
         Target::Info => v.show_folder_panel(false, w, cx),
         Target::History => v.show_history(cx),

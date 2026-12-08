@@ -207,7 +207,7 @@ impl FileManager {
         }
     }
 
-    fn ordered_chats(&self) -> Vec<(&SidebarChat, Option<Status>)> {
+    pub(super) fn ordered_chats(&self) -> Vec<(&SidebarChat, Option<Status>)> {
         let held: HashMap<_, _> = self
             .extras
             .sidebar_chats
@@ -242,16 +242,31 @@ impl FileManager {
         rows
     }
 
+    pub(super) fn sidebar_chats_folded(&self) -> Option<bool> {
+        let touring = self.tour.step.is_some();
+        (!self.extras.chats.is_empty() || touring)
+            .then_some(self.extras.sidebar_chats.folded && !touring)
+    }
+
+    pub(super) fn toggle_sidebar_chats(&mut self, cx: &mut Context<Self>) {
+        let Some(folded) = self.sidebar_chats_folded() else {
+            return;
+        };
+        let list = &mut self.extras.sidebar_chats;
+        list.folded = !folded;
+        if let Err(error) = preferences::write(&self.state.join(FOLDED), &list.folded) {
+            self.operation_notice = Some(error.to_string());
+        }
+        cx.notify();
+    }
+
     pub(super) fn sidebar_chats(
         &self,
         frame_time: std::time::Instant,
         cx: &Context<Self>,
     ) -> Option<Stateful<Div>> {
-        if self.extras.chats.is_empty() && self.tour.step.is_none() {
-            return None;
-        }
+        let folded = self.sidebar_chats_folded()?;
         let rows = self.ordered_chats();
-        let folded = self.extras.sidebar_chats.folded && self.tour.step.is_none();
         let attention = rows
             .iter()
             .filter(|(_, status)| matches!(status, Some(Status::Question | Status::NewReply)))
@@ -283,16 +298,7 @@ impl FileManager {
                             .when(folded && attention > 0, |button| {
                                 button.child(caption(attention.to_string()))
                             })
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                v.extras.sidebar_chats.folded = !folded;
-                                if let Err(e) = preferences::write(
-                                    &v.state.join(FOLDED),
-                                    &v.extras.sidebar_chats.folded,
-                                ) {
-                                    v.operation_notice = Some(e.to_string());
-                                }
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(|v, _, _, cx| v.toggle_sidebar_chats(cx))),
                     )
                     .when(self.folder.is_some(), |header| {
                         header.child(
