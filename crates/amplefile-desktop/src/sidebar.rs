@@ -1,10 +1,12 @@
 //! The file window’s places, Drives, and Chats.
 use super::*;
+mod folder_tree;
 use crate::appearance::rgb;
 use crate::controls::{Button, ControlFeedback};
 use crate::views::{
     BLUE, MUTED, column, icon, row, selection_marker, styled_glyph, with_separator,
 };
+pub(super) use folder_tree::FolderTree;
 use gpui::{Div, FontWeight, WeakEntity, div};
 use gpui_component::{
     Placement,
@@ -70,6 +72,11 @@ fn section(label: &'static str) -> Div {
         .child(label)
 }
 impl FileManager {
+    pub(super) fn observe_sidebar(&mut self, cx: &mut Context<Self>) {
+        AddedFolders::observe(&self.state, cx);
+        folder_tree::ExpandedFolders::observe(&self.state, cx);
+    }
+
     pub(super) fn added_places<'a>(cx: &'a App) -> impl Iterator<Item = &'a PathBuf> {
         cx.global::<AddedFolders>()
             .0
@@ -154,7 +161,14 @@ impl FileManager {
         added: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let active = self.special.is_none() && self.path == path;
+        let active = self.special.is_none()
+            && if connected {
+                self.folder
+                    .as_ref()
+                    .is_some_and(|folder| folder.root == path)
+            } else {
+                self.path == path
+            };
         let target = path.clone();
         let drop_target = path.clone();
         let view = cx.weak_entity();
@@ -186,7 +200,19 @@ impl FileManager {
                 d.children(self.tour.mark(tour::Step::Storage, cx))
             })
             .child(div().min_w_0().truncate().child(label))
-            .on_click(cx.listener(move |this, _, w, cx| this.go(path.clone(), w, cx)));
+            .on_click(cx.listener(move |this, _, w, cx| {
+                if connected {
+                    let parent = this
+                        .sidebar_folders(cx)
+                        .find(|item| item.folder.root == path && item.parent)
+                        .map(|item| (item.folder.id.clone(), item.open));
+                    if let Some((id, open)) = parent {
+                        let at_top = this.special.is_none() && this.path == path;
+                        this.expand_sidebar_folder(&id, !(at_top && open), cx);
+                    }
+                }
+                this.go(path.clone(), w, cx);
+            }));
         let context = self
             .folders
             .iter()
@@ -205,6 +231,12 @@ impl FileManager {
     }
     pub(super) fn sidebar(&mut self, window: &Window, cx: &Context<Self>) -> Div {
         let frame_time = self.extras.branches.motion.update(window);
+        for item in self.sidebar_tree.parent_indices() {
+            let id = &self.folders[item].id;
+            if !self.sidebar_focus.contains_key(id) {
+                self.sidebar_focus.insert(id.clone(), cx.focus_handle());
+            }
+        }
         let mut body = column()
             .id("sidebar-places")
             .flex_1()
@@ -318,22 +350,61 @@ impl FileManager {
                         }),
                 ),
         );
-        for (i, f) in self.folders.iter().enumerate() {
-            let nested = self
-                .folders
-                .iter()
-                .any(|p| p.root != f.root && f.root.starts_with(&p.root));
-            folders = folders.child(div().w_full().flex().when(nested, |d| d.pl(px(12.))).child(
-                self.place(
-                    i + next_id,
-                    f.root.clone(),
-                    f.name.clone(),
-                    "folder",
-                    true,
-                    false,
-                    cx,
-                ),
+        for item in self.sidebar_folders(cx) {
+            let f = item.folder;
+            let mut row = row().pl(px(3. + 12. * item.row.depth as f32));
+            let gutter = if item.parent {
+                let id = f.id.clone();
+                let key_id = id.clone();
+                let open = item.open;
+                let focus = self.sidebar_focus[&id].clone();
+                let label = if open {
+                    "Hide Connected Folders inside"
+                } else {
+                    "Show Connected Folders inside"
+                };
+                div()
+                    .id(("sidebar-folder-caret", item.row.folder))
+                    .w(px(17.))
+                    .h(px(29.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .control_feedback()
+                    .tab_index(0)
+                    .track_focus(&focus)
+                    .focus(|s| s.border_1().border_color(rgb(BLUE)))
+                    .child(if open { "▾" } else { "▸" })
+                    .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+                    .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
+                        let next = match event.keystroke.key.as_str() {
+                            "left" => false,
+                            "right" => true,
+                            "enter" | "space" => !open,
+                            _ => return,
+                        };
+                        this.expand_sidebar_folder(&key_id, next, cx);
+                        cx.stop_propagation();
+                    }))
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        focus.focus(w);
+                        this.expand_sidebar_folder(&id, !open, cx)
+                    }))
+                    .into_any_element()
+            } else {
+                div().w(px(17.)).flex_shrink_0().into_any_element()
+            };
+            row = row.child(gutter).child(self.place(
+                item.row.folder + next_id,
+                f.root.clone(),
+                f.name.clone(),
+                "folder",
+                true,
+                false,
+                cx,
             ));
+            folders = folders.child(row);
         }
         body = body
             .child(folders.children(self.tour.mark(tour::Step::Folders, cx)))

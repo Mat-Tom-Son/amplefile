@@ -30,6 +30,7 @@ enum Target {
     File(PathBuf),
     Folder(PathBuf),
     AddSidebarFolder,
+    ExpandSidebarFolder(String, bool),
     Chat(String, String),
     Branch(String,String),
     Child(String),
@@ -587,7 +588,11 @@ fn build(
         nav.set_label("Sidebar");
         t.button(&mut nav, "Recents", Target::Recents);
         t.button(&mut nav, "Trash", Target::Trash);
-        t.button(&mut nav, sidebar::ADD_STANDARD_FOLDER, Target::AddSidebarFolder);
+        t.button(
+            &mut nav,
+            sidebar::ADD_STANDARD_FOLDER,
+            Target::AddSidebarFolder,
+        );
         for (path, label, _) in &v.standard {
             // Two XDG places can share a path. A registered place is exposed
             // under its Connected Folder name, just as it is in the sidebar.
@@ -606,7 +611,23 @@ fn build(
                 t.button(&mut nav, places::folder_name(path), target);
             }
         }
-        for f in &v.folders {
+        for item in v.sidebar_folders(cx) {
+            let f = item.folder;
+            if item.parent {
+                let (id, mut caret) = t.node(
+                    &mut nav,
+                    Role::Button,
+                    format!(
+                        "{} Connected Folders inside {}",
+                        if item.open { "Hide" } else { "Show" },
+                        f.name
+                    ),
+                    Target::ExpandSidebarFolder(f.id.clone(), !item.open),
+                    &[Action::Click],
+                );
+                caret.set_expanded(item.open);
+                t.rows.push((id, caret));
+            }
             t.button(&mut nav, f.name.clone(), Target::Folder(f.root.clone()));
         }
         if let Some(folded) = v.sidebar_chats_folded() {
@@ -1512,6 +1533,7 @@ fn act(
         Target::Folder(path) => v.go(path, w, cx),
         Target::SearchScope(scope) => v.set_search_scope(scope, cx),
         Target::AddSidebarFolder => v.pick_sidebar_folder(w, cx),
+        Target::ExpandSidebarFolder(id, open) => v.expand_sidebar_folder(&id, open, cx),
         Target::Chat(owner, chat) => {
             if let Some(f) = v.folders.iter().find(|f| f.id == owner).cloned() {
                 v.visit_chat(f, chat, w, cx)

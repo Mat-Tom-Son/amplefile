@@ -135,6 +135,9 @@ struct FileManager {
     agent: bool,
     ready_marker: Option<PathBuf>,
     standard: Vec<(PathBuf, String, &'static str)>,
+    sidebar_tree: sidebar::FolderTree,
+    sidebar_focus: HashMap<String, FocusHandle>,
+    sidebar_location: Option<PathBuf>,
     state: PathBuf,
     path: PathBuf,
     folder: Option<ConnectedFolder>,
@@ -217,6 +220,9 @@ impl FileManager {
             agent,
             ready_marker: None,
             standard: standard_folders(),
+            sidebar_tree: Default::default(),
+            sidebar_focus: HashMap::new(),
+            sidebar_location: None,
             panes: panes::Panes::new(&state, cx),
             extras: folder_panel::FolderPanel::new(&state),
             state,
@@ -276,7 +282,7 @@ impl FileManager {
         trash::observe(window, cx);
         smart_search::observe(cx);
         if !agent {
-            sidebar::AddedFolders::observe(&view.state, cx);
+            view.observe_sidebar(cx);
             let host_state = view.state.clone();
             cx.background_executor()
                 .spawn(async move {
@@ -308,6 +314,7 @@ impl FileManager {
 
     fn replace_folders(&mut self, folders: Vec<ConnectedFolder>) {
         self.entry_icons.set_membership(&folders);
+        self.sidebar_tree = sidebar::FolderTree::new(&folders);
         self.folders = folders;
     }
 
@@ -376,6 +383,7 @@ impl FileManager {
                         }
                         this.read_smart_search(cx);
                         this.replace_folders(snapshot.folders);
+                        this.reveal_sidebar_parents(cx);
                         this.refresh_worker_registry(window, cx);
                         this.read_sidebar_chats(false, cx);
                         this.read_templates(false, cx);
@@ -456,6 +464,7 @@ impl FileManager {
         self.preview = None;
         self.trash.leave();
         self.search.close(window, cx);
+        self.sidebar_location = None;
         self.stash_draft(cx);
         window.set_window_title(&format!(
             "{} — AmpleFile",
