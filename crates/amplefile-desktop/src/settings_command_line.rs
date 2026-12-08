@@ -50,7 +50,7 @@ impl Settings {
                 .p_3()
                 .child(terminal)
                 .child(note(if packaged.is_some() {
-                    format!("Linux packages add {command} to Terminal automatically. AppImage users can use the bundled command. Worker shells already have it on PATH.")
+                    format!("Linux packages add {command} to Terminal automatically. AppImage users can use the bundled command; Worker shells already have it on PATH.")
                 } else {
                     path.to_owned()
                 })),
