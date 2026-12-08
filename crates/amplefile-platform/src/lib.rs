@@ -10,6 +10,8 @@ use std::{
 #[cfg(target_os = "linux")]
 pub mod appimage;
 #[cfg(target_os = "linux")]
+pub mod portal_file;
+#[cfg(target_os = "linux")]
 mod user_directories;
 #[cfg(target_os = "linux")]
 pub use user_directories::linux_user_directories;

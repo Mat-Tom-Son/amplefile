@@ -29,7 +29,7 @@ pub use checkpoint::{
     read_file_version, restore_file_version, save_checkpoint,
 };
 
-pub use size::{FolderSize, measure_folder_size};
+pub use size::{FolderSize, measure_folder_size, measure_folder_size_until_cancelled};
 
 pub use checkpoint::{
     AddedFiles, CheckpointHandoff, CreatedEntry, MovedPath, RenamedEntry, add_files,
@@ -76,7 +76,7 @@ mod role;
 pub use instructions::{set_worker_instructions, worker_instructions};
 pub use role::{Role, RoleFields, change_role, edit_role, read_role, read_role_checked};
 
-pub use checkpoint::{list_recents, resolve_chat_file_links};
+pub use checkpoint::{exact_chat_files, list_recents, resolve_chat_file_links};
 
 mod registrations;
 pub use registrations::{
@@ -122,4 +122,6 @@ pub use checkpoint::{
     with_put_back_checkpoint,
 };
 mod accent_roles;
-pub use accent_roles::{AccentRoles, mix_color, resolve_accent_roles};
+pub use accent_roles::{
+    AccentRoles, connected_folder_accent_meets_contrast_targets, mix_color, resolve_accent_roles,
+};

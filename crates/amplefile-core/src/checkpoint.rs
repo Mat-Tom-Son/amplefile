@@ -171,7 +171,7 @@ fn relative(path: &Path) -> io::Result<&str> {
 
 #[path = "chat_file_links.rs"]
 mod chat_file_links;
-pub use chat_file_links::resolve_chat_file_links;
+pub use chat_file_links::{exact_chat_files, resolve_chat_file_links};
 
 #[path = "history_retention.rs"]
 mod retention;

@@ -415,25 +415,6 @@ pub(super) fn x11_bounds(w: &Window) -> Option<accesskit::Rect> {
     ))
 }
 
-pub(super) fn publish(adapter: &mut Adapter, w: &Window, update: impl FnOnce() -> TreeUpdate) {
-    #[cfg(target_os = "linux")]
-    {
-        if let Some(rect) = x11_bounds(w) {
-            adapter.set_root_window_bounds(rect, rect);
-        }
-        adapter.update_window_focus_state(w.is_window_active());
-        adapter.update_if_active(update);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(events) = adapter.update_view_focus_state(w.is_window_active()) {
-            events.raise()
-        }
-        if let Some(events) = adapter.update_if_active(update) {
-            events.raise()
-        }
-    }
-}
 struct Contents<'a> {
     rows: Vec<(NodeId, Node)>,
     actions: &'a mut HashMap<NodeId, Target>,

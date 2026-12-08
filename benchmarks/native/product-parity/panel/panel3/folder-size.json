@@ -1,0 +1,91 @@
+{
+  "finding": [
+    "FE-PANEL-099",
+    "FE-PANEL-100",
+    "FE-PANEL-101",
+    "FE-PANEL-102",
+    "FE-PANEL-104"
+  ],
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "unmeasured-current-folder": {
+      "visible": [
+        "Calculate Size"
+      ],
+      "sha256": "b0aff5b68b676ee95d44c02f1cb0b8783ae6ff4e173bf9b90f3c9b1481685b39"
+    },
+    "measured-current-folder": {
+      "visible": [
+        "16 KB"
+      ],
+      "sha256": "aabd112a210905f3d9f105bb9a8b05f08c9cda501d0275c4ec1d75b7a86bd15d"
+    },
+    "automatic-size": {
+      "visible": [
+        "Size",
+        "2.0 KB",
+        "Contains",
+        "1 item"
+      ],
+      "sha256": "4120e59a72670b9eb8df43f3216035c8f7af1322f457d474b6f4f8f2827c0ed2"
+    },
+    "other-size": {
+      "visible": [
+        "Size",
+        "8.0 KB"
+      ],
+      "sha256": "ce386f857e03bf6e320ca780f9474e70829af6da7a2cf16696baaac39ff9af31"
+    },
+    "cached-size": {
+      "visible": [
+        "Size",
+        "2.0 KB"
+      ],
+      "sha256": "4120e59a72670b9eb8df43f3216035c8f7af1322f457d474b6f4f8f2827c0ed2"
+    },
+    "partial-size": {
+      "visible": [
+        "At least 4.0 KB",
+        "More than 2 items"
+      ],
+      "sha256": "0d5ee9f6d740f8e800100b43f364ec7208668f43c4caecd37a6f32d44adee100"
+    },
+    "partial-size-detail": {
+      "visible": [
+        "Some items couldn't be read"
+      ],
+      "sha256": "0c86bb385a0ebf8e78287b12eefb2e1d7b95764fe48566d34e42a768430013e9"
+    },
+    "failed-size": {
+      "visible": [
+        "Couldn't measure",
+        "Try Again"
+      ],
+      "sha256": "fcb8e76be8dba22c16950b6d4c669dad7c07e76733163990457fe3dcd9d9a2c2"
+    },
+    "retried-size": {
+      "visible": [
+        "Size",
+        "Contains",
+        "0 items"
+      ],
+      "sha256": "245a8aa6f5f8047b86f84be184035a86b1eea24e52c4886efeb03efc361decb6"
+    },
+    "search-result-info": {
+      "visible": [
+        "sample.txt",
+        "5.0 KB"
+      ],
+      "sha256": "8a1ee349d7e3d0e7195834081d535cebfd43136f99d528145bbcf11dc1899030"
+    },
+    "search-result-history": {
+      "visible": [
+        "Versions"
+      ],
+      "sha256": "255f97a54a5c48b5106911fc8eee2dea18d3fc83ddd14b5fa3cc06ae6ddf64f2"
+    }
+  }
+}

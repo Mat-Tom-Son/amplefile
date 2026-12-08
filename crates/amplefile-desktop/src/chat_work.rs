@@ -36,34 +36,61 @@ impl FileManager {
 
     pub(super) fn has_request_progress(&self) -> bool {
         let questions = &self.chat.questions;
-        questions.work.is_some() || !questions.rows.is_empty() || questions.notice.is_some()
+        questions.work.is_some()
+            || !questions.rows.is_empty()
+            || questions.notice.is_some()
+            || questions.sent.is_some()
+            || self.has_root_interaction()
     }
 
-    pub(super) fn request_progress(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+    pub(super) fn request_progress(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
         let description = Description::new("work-progress", Role::Group, "Work Progress");
+        let interaction = self.interaction_form(window, cx);
         let questions = self.question_cards(cx);
         let Some(work) = self.chat.questions.work.as_ref() else {
-            return questions.map(|questions| description.wrap(questions));
+            return (interaction.is_some() || questions.is_some())
+                .then(|| description.wrap(column().children(interaction).children(questions)));
         };
+        let replies = || {
+            self.chat
+                .transcript
+                .replies_for_turn(work.task_id, &self.chat.messages)
+        };
+        let same_outcome = matches!(work.label.as_str(), "Couldn’t Finish" | "Stopped")
+            && replies().any(|message| {
+                message
+                    .details
+                    .get("interruption")
+                    .is_some_and(|value| value.is_object())
+            });
+        let detail = work.detail.as_ref().filter(|detail| {
+            !same_outcome
+                || work.can_continue
+                || [
+                    "This request reached",
+                    "A background job",
+                    "The selected result",
+                    "The follow-up",
+                ]
+                .iter()
+                .any(|prefix| detail.starts_with(prefix))
+        });
         let summary = work.summary.as_ref().filter(|summary| {
             !(summary.as_str() == "Files from the completed work." && !work.files.is_empty())
                 && !self.chat.turns.iter().any(|turn| {
                     work.task_id == turn.request.id && turn.reply.trim() == summary.trim()
                 })
-                && !self.chat.messages.iter().rev().any(|message| {
-                    message.role == "assistant"
-                        && message
-                            .details
-                            .get("turnId")
-                            .and_then(|id| id.as_str())
-                            .and_then(|id| id.parse::<Uuid>().ok())
-                            == Some(work.task_id)
-                        && message.content.trim() == summary.trim()
-                })
+                && !replies().any(|message| message.content.trim() == summary.trim())
         });
         let idle = self.chat.running().is_none();
         let show_status = idle
+            && !same_outcome
             && (work.label != "Finished"
+                || work.had_questions
                 || !work.children.is_empty()
                 || !work.files.is_empty()
                 || !work.checklist.is_empty()
@@ -73,13 +100,14 @@ impl FileManager {
         if !show_status
             && !show_stop
             && !work.can_continue
-            && work.detail.is_none()
+            && detail.is_none()
             && work.checklist.is_empty()
             && work.children.is_empty()
             && work.files.is_empty()
             && work.placements.is_empty()
             && summary.is_none()
             && questions.is_none()
+            && interaction.is_none()
         {
             return None;
         }
@@ -101,7 +129,13 @@ impl FileManager {
                     row()
                         .justify_between()
                         .when(show_status, |line| {
-                            let color = if !self.chat.questions.rows.is_empty() {
+                            let color = if !self.chat.questions.rows.is_empty()
+                                || matches!(
+                                    work.label.as_str(),
+                                    "Waiting for a Worker"
+                                        | "Needs Your Answer"
+                                        | "Ready to Continue"
+                                ) {
                                 Color::WarningText
                             } else if work.can_stop {
                                 Color::AccentText
@@ -135,14 +169,14 @@ impl FileManager {
                         }),
                 )
             })
-            .when_some(work.detail.clone(), |progress, detail| {
+            .when_some(detail.cloned(), |progress, detail| {
                 progress.child(semantics::text(
                     "work-detail",
                     detail.clone(),
                     caption(detail),
                 ))
             })
-            .when(work.can_continue && !self.agent, |progress| {
+            .when(work.can_continue, |progress| {
                 progress.child(
                     row().child(
                         Button::new("continue-work")
@@ -215,7 +249,17 @@ impl FileManager {
                     line,
                 )
             }))
-            .children(questions);
+            .children(interaction)
+            .children(questions)
+            .when(
+                work.question_count > self.chat.questions.rows.len(),
+                |progress| {
+                    let count = work.question_count - self.chat.questions.rows.len();
+                    progress.child(caption(format!(
+                        "{count} more questions follow these answers."
+                    )))
+                },
+            );
 
         if !work.children.is_empty() {
             let expanded = self.agent || self.chat.questions.show_children;
@@ -321,17 +365,14 @@ impl FileManager {
         };
         let state = self.state.clone();
         let check = cx.background_executor().spawn(async move {
-            let paths = amplefile_core::resolve_chat_file_links(
+            let paths = amplefile_core::exact_chat_files(
                 &state,
                 &folder,
                 std::slice::from_ref(&file.path),
-                &std::sync::atomic::AtomicBool::new(false),
             )?;
-            // Result paths are exact. Do not open a substitute with the same basename.
             paths
-                .get(&file.path)
-                .filter(|path| **path == folder.root.join(&file.path))
-                .cloned()
+                .contains(&file.path)
+                .then(|| folder.root.join(&file.path))
                 .ok_or_else(|| std::io::Error::other("Could not open this file."))
         });
         let generation = self.chat.generation;
@@ -367,7 +408,7 @@ impl FileManager {
         else {
             return;
         };
-        let Some(folder) = self.folder.as_ref().map(|f| f.id.clone()) else {
+        let Some((_, folder)) = self.chat_context() else {
             return;
         };
         let state = self.state.clone();

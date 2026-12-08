@@ -226,7 +226,11 @@ impl FileManager {
             self.show_folder_panel(self.chat.return_to_history, w, cx)
         }
     }
-    pub fn child_links(&self, cx: &Context<Self>) -> Option<gpui::Stateful<Div>> {
+    pub fn child_links(
+        &self,
+        turn: Option<Uuid>,
+        cx: &Context<Self>,
+    ) -> Option<gpui::Stateful<Div>> {
         let folder = if self.agent {
             crate::agent::SCOPE
         } else {
@@ -246,20 +250,23 @@ impl FileManager {
             .overflow_y_scroll()
             .px(px(8.));
         let mut found = false;
-        for child in self.extras.branches.children(folder, parent) {
+        for child in self
+            .extras
+            .branches
+            .children(folder, parent)
+            .filter(|child| turn.is_none_or(|turn| child.parent_task == Some(turn)))
+        {
             found = true;
             let id = child.chat.clone();
+            let label = format!("{} · {}", child.title, self.child_meta(child));
             list = list.child(
                 Button::new(SharedString::from(format!("child-link-{id}")))
                     .ghost()
                     .compact()
                     .w_full()
                     .justify_start()
-                    .child(
-                        div()
-                            .truncate()
-                            .child(format!("{} · {}", child.title, child.status)),
-                    )
+                    .accessible_as(accesskit::Role::Button, label.clone())
+                    .child(div().truncate().child(label))
                     .on_click(cx.listener(move |v, _, w, cx| v.open_chat(id.clone(), w, cx))),
             );
         }
@@ -319,7 +326,19 @@ pub fn chat_menu(
         .chats
         .iter()
         .filter(|c| !branches.iter().any(|child| child.chat == c.id))
-        .map(|c| (c.id.clone(), c.title.clone()))
+        .map(|c| {
+            let status = manager
+                .extras
+                .chats
+                .iter()
+                .find(|record| record.folder.id == scope && record.chat.id == c.id)
+                .and_then(|record| manager.chat_status(record));
+            let title = status.map_or_else(
+                || c.title.clone(),
+                |status| format!("{} · {}", c.title, status.label()),
+            );
+            (c.id.clone(), title)
+        })
         .collect::<Vec<_>>();
     let selected = manager
         .chat

@@ -16,6 +16,7 @@ pub struct Questions {
     pub work: Option<amplefile_engine::ChatWork>,
     pub show_children: bool,
     pub notice: Option<String>,
+    pub sent: Option<String>,
     pub inputs: HashMap<String, Entity<InputState>>,
     sending: BTreeSet<String>,
     observation: Option<gpui::Task<()>>,
@@ -27,7 +28,7 @@ impl FileManager {
         chat: String,
         cx: &mut Context<Self>,
     ) {
-        self.chat.questions = Default::default();
+        self.chat.questions.notice = None;
         let generation = self.chat.generation;
         let state = self.state.clone();
         let setup = cx.background_executor().spawn(async move {
@@ -68,6 +69,9 @@ impl FileManager {
                         return false;
                     }
                     let q = &mut view.chat.questions;
+                    if rows.is_ok() && work.is_ok() && q.notice.take().is_some() {
+                        cx.notify();
+                    }
                     match work {
                         Ok(work) if q.work != work => {
                             if q.work.as_ref().map(|work| &work.request_id)
@@ -128,10 +132,22 @@ impl FileManager {
     pub fn prepare_question_inputs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         for question in &self.chat.questions.rows {
             let key = &question.question_id;
-            if self.chat.questions.inputs.contains_key(key) {
+            if question.saved_answer.is_some() || self.chat.questions.inputs.contains_key(key) {
                 continue;
             }
-            let input = cx.new(|cx| InputState::new(w, cx).placeholder("Your answer"));
+            let drafts = &mut self.chat.question_drafts;
+            if let Some(index) = drafts.iter().position(|(id, _)| id == key)
+                && let Some((id, input)) = drafts.remove(index)
+            {
+                self.chat.questions.inputs.insert(id, input);
+                continue;
+            }
+            let placeholder = if question.options.is_empty() {
+                "Your answer"
+            } else {
+                "Or write your own answer"
+            };
+            let input = cx.new(|cx| InputState::new(w, cx).placeholder(placeholder));
             let id = key.clone();
             cx.subscribe(&input, move |v, field, event, cx| {
                 if matches!(event, InputEvent::PressEnter { secondary: false }) {
@@ -144,16 +160,16 @@ impl FileManager {
     }
 
     pub fn question_cards(&self, cx: &Context<Self>) -> Option<Div> {
-        if self.chat.questions.rows.is_empty() && self.chat.questions.notice.is_none() {
+        if self.chat.questions.rows.is_empty()
+            && self.chat.questions.notice.is_none()
+            && self.chat.questions.sent.is_none()
+        {
             return None;
         }
         let mut cards = div().flex().flex_col().w_full().gap(px(7.));
         for question in self.chat.questions.rows.clone() {
             let id = question.question_id;
             let scope = gpui::SharedString::from(format!("person-question-{id}"));
-            let Some(input) = self.chat.questions.inputs.get(&id).cloned() else {
-                continue;
-            };
             let mut card = div()
                 .w_full()
                 .flex()
@@ -161,7 +177,8 @@ impl FileManager {
                 .gap(px(6.))
                 .p(px(9.))
                 .rounded(px(7.))
-                .bg(rgb(Color::Stripe))
+                .border_l_2()
+                .border_color(rgb(Color::WarningText))
                 .child(crate::views::caption(format!(
                     "{} asks",
                     self.question_origin()
@@ -172,6 +189,35 @@ impl FileManager {
                     div().child(question.text.clone()),
                 ));
             let sending = self.chat.questions.sending.contains(&id);
+            if let Some(answer) = question.saved_answer {
+                let label = format!("Your saved answer, {answer}");
+                card = card
+                    .child(crate::semantics::text(
+                        (scope.clone(), 2),
+                        label,
+                        div().p(px(6.)).bg(rgb(Color::Button)).child(answer.clone()),
+                    ))
+                    .child(
+                        Button::new(gpui::SharedString::from(format!("answer-{id}")))
+                            .primary()
+                            .compact()
+                            .accessible()
+                            .label(if sending {
+                                "Sending…"
+                            } else {
+                                "Continue with Saved Answer"
+                            })
+                            .disabled(sending || self.chat.running().is_some())
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.answer_person_question(&id, answer.clone(), cx)
+                            })),
+                    );
+                cards = cards.child(card);
+                continue;
+            }
+            let Some(input) = self.chat.questions.inputs.get(&id).cloned() else {
+                continue;
+            };
             if !question.options.is_empty() {
                 let mut options = div().w_full().flex().flex_wrap().gap(px(5.));
                 for (i, option) in question.options.into_iter().enumerate() {
@@ -194,18 +240,20 @@ impl FileManager {
                 div()
                     .w_full()
                     .flex()
-                    .items_center()
+                    .flex_col()
+                    .items_start()
                     .gap(px(5.))
-                    .child(div().flex_1().min_w_0().child(crate::semantics::input(
+                    .child(div().w_full().min_w_0().child(crate::semantics::input(
                         (scope.clone(), 1),
                         format!("Your answer to {}", question.text),
                         &input,
                         cx,
-                        Input::new(&input),
+                        Input::new(&input).w_full().disabled(sending),
                     )))
                     .child(
                         Button::new(gpui::SharedString::from(format!("answer-{id}")))
                             .compact()
+                            .primary()
                             .disabled(sending)
                             .label(if sending { "Sending…" } else { "Send Answer" })
                             .accessible()
@@ -220,23 +268,66 @@ impl FileManager {
             );
             cards = cards.child(card);
         }
+        if self.chat.questions.sent.is_some() {
+            cards = cards.child(
+                Button::new("person-answer-sent")
+                    .compact()
+                    .accessible()
+                    .label("Answer Sent")
+                    .disabled(true),
+            );
+        }
         if let Some(notice) = &self.chat.questions.notice {
-            cards = cards.child(div().text_size(px(12.)).child(notice.clone()));
+            cards = cards.child(
+                crate::views::row()
+                    .gap(px(5.))
+                    .flex_wrap()
+                    .child(
+                        crate::semantics::Description::new(
+                            "work-error",
+                            accesskit::Role::Alert,
+                            notice.clone(),
+                        )
+                        .wrap(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(Color::DangerText))
+                                .child(notice.clone()),
+                        ),
+                    )
+                    .child(
+                        Button::new("refresh-work")
+                            .compact()
+                            .ghost()
+                            .label("Refresh")
+                            .accessible()
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                if let Some((_, folder)) = v.chat_context() {
+                                    v.observe_person_questions(
+                                        (!v.agent).then_some(folder),
+                                        v.chat.id.clone(),
+                                        cx,
+                                    );
+                                }
+                            })),
+                    ),
+            );
         }
         Some(cards)
     }
 
     pub fn answer_person_question(&mut self, id: &str, answer: String, cx: &mut Context<Self>) {
         let answer = answer.trim();
+        let Some((_, scope)) = self.chat_context() else {
+            return;
+        };
         if answer.is_empty()
             || !self.chat.questions.rows.iter().any(|q| q.question_id == id)
             || !self.chat.questions.sending.insert(id.to_owned())
         {
             return;
         }
-        let Some((_, scope)) = self.chat_context() else {
-            return;
-        };
+        self.chat.questions.notice = None;
         let state = self.state.clone();
         let generation = self.chat.generation;
         let id = id.to_owned();
@@ -267,21 +358,24 @@ impl FileManager {
                 }
                 let q = &mut v.chat.questions;
                 q.sending.remove(&id);
-                q.notice = Some(match result {
-                    Ok(row) => {
+                match result {
+                    Ok(_) => {
                         q.rows.retain(|r| r.question_id != id);
                         q.inputs.remove(&id);
-                        if row["queued"] == true {
-                            "Answer queued".into()
-                        } else if row["continuation"]["taskId"].as_str().is_some() {
-                            "Answer sent".into()
-                        } else {
-                            "Answer recorded".into()
-                        }
+                        q.sent = Some(id.clone());
                     }
-                    Err(e) => e.to_string(),
-                });
+                    Err(e) => q.notice = Some(e.to_string()),
+                }
                 cx.notify();
+            });
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(2))
+                .await;
+            let _ = weak.update(cx, |v, cx| {
+                if v.chat.generation == generation && v.chat.questions.sent.as_ref() == Some(&id) {
+                    v.chat.questions.sent = None;
+                    cx.notify();
+                }
             });
         })
         .detach();

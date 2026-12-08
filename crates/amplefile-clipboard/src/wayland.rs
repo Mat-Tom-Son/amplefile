@@ -107,7 +107,17 @@ impl Wayland {
         wait.recv_timeout(TIMEOUT).map_err(io::Error::other)
     }
     pub fn write(&self, files: &Files, only_if_owned: Option<&str>) -> io::Result<()> {
-        let formats = files.formats()?;
+        self.write_formats(files.formats()?, files.token.clone(), only_if_owned)
+    }
+    pub fn write_png(&self, bytes: Vec<u8>) -> io::Result<()> {
+        self.write_formats(vec![("image/png", bytes.into())], None, None)
+    }
+    fn write_formats(
+        &self,
+        formats: Formats,
+        token: Option<String>,
+        only_if_owned: Option<&str>,
+    ) -> io::Result<()> {
         self.sync()?;
         let mut seat = lock(&self.shared.seat);
         if only_if_owned.is_some_and(|k| {
@@ -129,7 +139,7 @@ impl Wayland {
             }
         }
         self.device.set_selection(Some(&source), serial);
-        seat.source = Some((source, files.token.clone()));
+        seat.source = Some((source, token));
         self.conn.flush().map_err(io::Error::other)
     }
     pub fn clear_if_owned(&self, token: &str) -> io::Result<()> {

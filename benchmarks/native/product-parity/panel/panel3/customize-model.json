@@ -1,0 +1,32 @@
+{
+  "finding": "FE-PANEL-119",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "customize-dialog": {
+      "visible": [
+        "Customize Connected Folder"
+      ],
+      "sha256": "31bcba2a0cd1e6b59c71f64885a65c5275bde2f70d1e74c769a335843a4557fd"
+    },
+    "customize-worker-model": {
+      "visible": [
+        "Fixture Model",
+        "Instructions"
+      ],
+      "sha256": "31bcba2a0cd1e6b59c71f64885a65c5275bde2f70d1e74c769a335843a4557fd"
+    },
+    "customize-model-options": {
+      "visible": [
+        "Second Fixture Model"
+      ],
+      "sha256": "0ad0baa8938ecd7827ede7fcfe8efe00fdcb12b32ffc257a077f5eb692ccf026"
+    }
+  },
+  "savedModel": {
+    "provider": "pi",
+    "id": "fixture/chat-secondary"
+  }
+}

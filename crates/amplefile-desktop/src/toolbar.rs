@@ -51,11 +51,7 @@ impl FileManager {
             .properties(|node| node.set_toggled(self.panel.into()))
             .press(
                 button("panel", "Show or Hide Panel", "panel", self.panel),
-                cx.listener(|this, _, _, cx| {
-                    this.panel = !this.panel;
-                    this.mark_current_reply_seen();
-                    cx.notify()
-                }),
+                cx.listener(|this, _, _, cx| this.toggle_right_panel(cx)),
             )
     }
 

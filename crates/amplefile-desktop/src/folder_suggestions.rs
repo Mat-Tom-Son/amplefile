@@ -15,7 +15,7 @@ use std::{
 pub(super) struct Reading {
     folder: String,
     path: PathBuf,
-    model: ModelChoice,
+    model: Option<ModelChoice>,
     cancel: Arc<AtomicBool>,
     answer: FolderSuggestions,
 }
@@ -35,15 +35,11 @@ impl FileManager {
             && self.selected.is_empty()
             && !self.search.open
             && self.visible_tour().is_none();
-        let Some((folder, model)) = self
-            .folder
-            .as_ref()
-            .zip(self.chat.models.selected.as_ref())
-            .filter(|_| eligible)
-        else {
+        let Some(folder) = self.folder.as_ref().filter(|_| eligible) else {
             self.extras.suggestion_read = None;
             return;
         };
+        let model = &self.chat.models.selected;
         let Ok(relative) = self.path.strip_prefix(&folder.root) else {
             self.extras.suggestion_read = None;
             return;
@@ -52,7 +48,7 @@ impl FileManager {
             .extras
             .suggestion_read
             .as_ref()
-            .is_some_and(|s| s.folder == folder.id && s.path == relative && s.model == *model)
+            .is_some_and(|s| s.folder == folder.id && s.path == relative && &s.model == model)
         {
             return;
         }
@@ -84,6 +80,13 @@ impl FileManager {
                     && Arc::ptr_eq(&cancel, &read.cancel)
                     && let Ok(answer) = result
                 {
+                    if !answer.suggestions.is_empty() {
+                        view.extras.tour_suggestions = Some((
+                            read.folder.clone(),
+                            view.path.clone(),
+                            answer.suggestions.clone(),
+                        ));
+                    }
                     read.answer = answer;
                     cx.notify();
                 }

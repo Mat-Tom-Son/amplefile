@@ -319,9 +319,12 @@ impl FileTabs {
                         m.front_tab = i == index;
                         m.chat_window_activation(window);
                         if !m.front_tab {
+                            m.cancel_size_walk();
                             m.background_menu = Default::default();
                             m.item_menu = Default::default();
                             m.extras.suggestion_read = None;
+                        } else if m.panel && m.chat.tab == chat::PanelTab::Info {
+                            m.refresh_item_info(cx);
                         }
                         m.watch_folder(true, window, cx);
                         if m.front_tab {

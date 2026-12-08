@@ -41,17 +41,14 @@ pub enum Command {
     Choose,
     Browse,
     NewFolder,
-    Visit,
-    Register,
     Check,
     OtherApps,
     Setup(Harness),
     Cancel(Harness, Uuid),
     Update(Harness),
     SubmitCode(Harness, Uuid),
-    Organize,
     Models,
-    Example,
+    Suggest(usize),
 }
 gpui::actions!(
     product_tour,
@@ -110,6 +107,7 @@ pub struct Guide {
     card: Rc<Cell<Option<(Step, gpui::Pixels)>>>,
     keyboard: bool,
     check: u64,
+    prompts: Vec<String>,
 }
 impl Guide {
     pub fn new(cx: &App) -> Self {
@@ -135,6 +133,7 @@ impl Guide {
             card: Default::default(),
             keyboard: false,
             check: 0,
+            prompts: Vec::new(),
         }
     }
     fn has_ready(&self) -> bool {
@@ -198,7 +197,7 @@ impl Guide {
             s.len()
         )
     }
-    pub fn controls(&self, step: Step) -> Vec<(Command, &'static str)> {
+    pub fn controls(&self, step: Step) -> Vec<(Command, String)> {
         use Command as C;
         let mut actions = match step {
             Opening => vec![(C::Advance, "Start Tour")],
@@ -206,8 +205,7 @@ impl Guide {
                 (C::Create, "Make the Folder"),
                 (C::Choose, "Choose Another Folder…"),
             ],
-            Open => vec![(C::Visit, "Open Folder")],
-            Connect => vec![(C::Register, "Connect This Folder")],
+            Open | Connect => vec![],
             Model => {
                 let mut a = vec![(
                     C::Advance,
@@ -257,11 +255,6 @@ impl Guide {
                 }
                 a
             }
-            Message if self.has_ready() => vec![
-                (C::Advance, "Next"),
-                (C::Example, "What’s in here?"),
-                (C::Organize, "Organize this folder"),
-            ],
             Settings => vec![(C::Advance, "Done")],
             _ => vec![(C::Advance, "Next")],
         };
@@ -269,7 +262,19 @@ impl Guide {
             actions.push((C::Browse, "Choose a Folder…"));
             actions.push((C::NewFolder, "New Folder…"));
         }
-        actions.push((C::Skip, "Skip"));
+        let mut actions = actions
+            .into_iter()
+            .map(|(command, label)| (command, label.to_owned()))
+            .collect::<Vec<_>>();
+        if step == Message && self.has_ready() {
+            actions.extend(
+                self.prompts
+                    .iter()
+                    .enumerate()
+                    .map(|(index, label)| (C::Suggest(index), label.clone())),
+            );
+        }
+        actions.push((C::Skip, "Skip".into()));
         actions
     }
 }
@@ -321,6 +326,9 @@ impl FileManager {
         }
         if step == History {
             self.show_folder_panel(true, w, cx);
+        }
+        if step == Message {
+            self.tour.prompts = self.tour_prompts();
         }
         if step == Model {
             if self.tour.setup.is_none() {
@@ -411,6 +419,11 @@ impl FileManager {
         if let Some(target) = self.tour.target.as_ref() {
             if self.tour.step == Some(Open) && self.path == *target {
                 self.tour_step(Connect, w, cx);
+            } else if self.tour.step == Some(Open)
+                && target.parent().is_some_and(|parent| parent == self.path)
+                && !self.entries.iter().any(|entry| &entry.path == target)
+            {
+                self.tour.error = Some("AmpleFile couldn’t find the folder in Documents.".into());
             } else if self.tour.step == Some(Connect)
                 && self.folder.as_ref().is_some_and(|f| f.root == *target)
             {
@@ -451,7 +464,8 @@ impl FileManager {
                     .find(|(_, _, kind)| *kind == "documents")
                     .map(|(p, _, _)| p.clone());
                 let Some(documents) = documents else {
-                    self.tour.error = Some("AmpleFile couldn’t open Documents.".into());
+                    self.tour.error =
+                        Some("AmpleFile couldn’t make the folder in Documents.".into());
                     cx.notify();
                     return;
                 };
@@ -477,7 +491,9 @@ impl FileManager {
                         v.tour.busy = false;
                         match result {
                             Ok(target) => {
-                                let parent = target.parent().unwrap().to_path_buf();
+                                let Some(parent) = target.parent().map(Path::to_path_buf) else {
+                                    return;
+                                };
                                 v.tour.target = Some(target.clone());
                                 v.reveal_on_load = Some(target);
                                 if v.path == parent {
@@ -535,16 +551,6 @@ impl FileManager {
                 })
                 .detach();
             }
-            C::Visit => {
-                if let Some(p) = self.tour.target.clone() {
-                    self.go(p, w, cx);
-                }
-            }
-            C::Register => {
-                if self.tour.target.as_ref() == Some(&self.path) {
-                    self.connect(w, cx);
-                }
-            }
             C::Models => {
                 self.tour.picker = !self.tour.picker;
                 if self.tour.picker
@@ -597,23 +603,28 @@ impl FileManager {
                 }
             }
             C::SubmitCode(h, id) => self.submit_provider_code(h, id, w, cx),
-            C::Example | C::Organize => {
+            C::Suggest(index) => {
                 if self.folder.is_some() && self.tour.has_ready() {
-                    self.send_suggestion(
-                        if action == C::Example {
-                            "What’s in here?"
-                        } else {
-                            "Organize this folder"
-                        }
-                        .into(),
-                        w,
-                        cx,
-                    );
-                    self.tour_step(Chats, w, cx);
+                    if let Some(prompt) = self.tour.prompts.get(index).cloned() {
+                        self.send_suggestion(prompt, w, cx);
+                        self.tour_step(Chats, w, cx);
+                    }
                 }
             }
             _ => {}
         }
+    }
+    fn tour_prompts(&self) -> Vec<String> {
+        let Some(folder) = &self.folder else {
+            return Vec::new();
+        };
+        if let Some((id, path, prompts)) = &self.extras.tour_suggestions
+            && id == &folder.id
+            && path == &self.path
+        {
+            return prompts.clone();
+        }
+        vec!["What’s in here?".into(), "Organize this folder".into()]
     }
     fn tour_folder(&mut self, p: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         self.tour.target = Some(p.clone());
@@ -676,9 +687,7 @@ impl FileManager {
                 self.tour.focus.focus(w);
                 cx.notify();
             }
-            "enter" | "space"
-                if self.tour.focus.is_focused(w) || (step == Open && self.focus.is_focused(w)) =>
-            {
+            "enter" | "space" if self.tour.focus.is_focused(w) => {
                 self.tour_command(step, actions[self.tour.selected].0, w, cx)
             }
             _ => return,

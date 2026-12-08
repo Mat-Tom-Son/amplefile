@@ -46,30 +46,67 @@ impl FileManager {
             .spawn(async move { smart_search_status(&state, &folder) });
         cx.spawn(async move |this, cx| {
             let result = read.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.smart.version == version {
-                    match result {
-                        Ok(s) => {this.smart.status = Some(s);this.read_related(cx);},
-                        Err(e) => this.smart.error = Some(e.to_string()),
-                    }
-                    cx.notify()
+            let active = this.update(cx, |this, cx| {
+                if this.smart.version != version {
+                    return false;
                 }
+                match result {
+                    Ok(status) => {
+                        let changed = this.smart.status.as_ref() != Some(&status);
+                        this.smart.status = Some(status);
+                        if changed {
+                            this.read_related(cx);
+                        }
+                    }
+                    Err(e) => this.smart.error = Some(e.to_string()),
+                }
+                cx.notify();
+                this.smart.status.as_ref().is_some_and(|s| {
+                    s.master_enabled
+                        && s.mode == "on"
+                        && (s.indexing_now || s.unread_files > 0 || s.files.is_none())
+                }) && this.smart.error.is_none()
             });
+            if matches!(active, Ok(true)) {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(750))
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.smart.version == version
+                        && this.front_tab
+                        && this.panel
+                        && this.chat.tab == crate::chat::PanelTab::Info
+                    {
+                        this.read_smart_search(cx);
+                    }
+                });
+            }
         })
         .detach()
     }
     pub fn open_smart_search(&mut self, cx: &mut Context<Self>) {
-        let Some(status) = self.smart.status.as_ref().filter(|s| s.master_enabled) else {
-            return;
-        };
         if self.smart.busy {
             return;
         }
         let Some(folder) = self.folder.clone().filter(|f| f.root == self.path) else {
             return;
         };
-        if status.enabled {
+        if self.smart.error.is_some()
+            || self
+                .smart
+                .status
+                .as_ref()
+                .is_some_and(|status| status.master_enabled && status.enabled)
+        {
             crate::customize::open_search(folder, self.state.clone(), cx);
+            return;
+        }
+        if !self
+            .smart
+            .status
+            .as_ref()
+            .is_some_and(|status| status.master_enabled)
+        {
             return;
         }
         self.smart.busy = true;

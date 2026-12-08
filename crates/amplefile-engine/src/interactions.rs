@@ -14,6 +14,10 @@ pub struct ToolActivity {
     pub status: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InteractionOption {
@@ -306,6 +310,44 @@ impl Pending {
             Callback::Pi(_) => {
                 json!({"type":"extension_ui_response","id":self.req,"value":v["decision"]})
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_questions_require_the_minimum_number_of_distinct_offered_choices() {
+        let field = json!({
+            "id": "sources", "question": "Which sources?",
+            "multiSelect": true, "minSelections": 2, "isOther": true,
+            "options": [{"label": "Annual report"}, {"label": "Workshop notes"}]
+        });
+        for (event, id) in [
+            (
+                json!({"id": 1, "method": "item/tool/requestUserInput", "params":{"questions":[field.clone()]}}),
+                "sources",
+            ),
+            (
+                json!({"type":"control_request", "request_id":"ask", "request":{
+                "subtype":"can_use_tool", "tool_name":"AskUserQuestion", "input":{"questions":[field]}}}),
+                "question-0",
+            ),
+        ] {
+            let view = Pending::parse(&event).expect("structured question").view;
+            for response in [
+                json!("Annual report"),
+                json!(["Annual report", "Annual report"]),
+                json!(["Annual report", "Unlisted"]),
+            ] {
+                assert!(view.validate(&json!({id: response})).is_err(), "{response}");
+            }
+            assert!(
+                view.validate(&json!({id: ["Annual report", "Workshop notes"]}))
+                    .is_ok()
+            );
         }
     }
 }
