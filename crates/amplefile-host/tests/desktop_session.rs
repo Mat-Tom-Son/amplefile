@@ -384,6 +384,106 @@ fn system_trash_connected_put_back_records_the_first_recreated_parent_and_empty_
 }
 
 #[test]
+fn desktop_import_refuses_unsupported_presets_without_changing_appearance() -> io::Result<()> {
+    use amplefile_host::AppearanceAct;
+    use rustix::fs::{CWD, Mode, mkfifoat};
+    use serde_json::json;
+
+    let dir = tempfile::tempdir()?;
+    let profile = dir.path().join("profile");
+    let folder = dir.path().join("Files");
+    fs::create_dir_all(&folder)?;
+    let (_session, desktop, _) = start(&profile, dir.path(), &dir.path().join("data"))?;
+    let record = desktop.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
+    let id = record["id"].as_str().unwrap();
+    let import = |path: &Path| {
+        desktop.act(
+            Uuid::new_v4(),
+            id,
+            FolderAct::Appearance(AppearanceAct::Import(path.to_owned())),
+            Surface::MainWindow,
+        )
+    };
+    let base = json!({
+        "kind": "amplefile.connected-folder-appearance",
+        "version": 1,
+        "name": "Release Appearance",
+        "customization": { "iconName": "archive-restore" },
+    });
+    let proposal = dir.path().join("appearance-without-an-extension");
+    fs::write(&proposal, serde_json::to_vec(&base)?)?;
+    import(&proposal)?;
+    let before = amplefile_core::read_appearance(&profile, id)?;
+    assert_eq!(before["iconName"], "archive-restore");
+
+    let symlink = dir.path().join("link");
+    std::os::unix::fs::symlink(&proposal, &symlink)?;
+    let fifo = dir.path().join("fifo");
+    mkfifoat(CWD, &fifo, Mode::RUSR | Mode::WUSR)?;
+    let big = dir.path().join("too-large");
+    fs::File::create(&big)?.set_len(850_001)?;
+
+    let mut refusals = vec![
+        ("oversized", big, "Appearance proposal is too large."),
+        ("symlink", symlink, "Choose a regular file."),
+        ("FIFO", fifo, "Choose a regular file."),
+    ];
+    for (label, field, replacement, message) in [
+        (
+            "wrong kind",
+            "kind",
+            json!("other"),
+            "This appearance proposal uses an unsupported format.",
+        ),
+        (
+            "wrong version",
+            "version",
+            json!(2),
+            "This appearance proposal uses an unsupported format.",
+        ),
+        (
+            "missing name",
+            "name",
+            Value::Null,
+            "An appearance proposal name is required.",
+        ),
+        (
+            "unknown icon",
+            "customization",
+            json!({"iconName": "invented-symbol"}),
+            "The proposal does not contain a supported appearance.",
+        ),
+    ] {
+        let file = dir.path().join(label);
+        let mut data = base.clone();
+        if replacement.is_null() {
+            data.as_object_mut().unwrap().remove(field);
+        } else {
+            data[field] = replacement;
+        }
+        fs::write(&file, serde_json::to_vec(&data)?)?;
+        refusals.push((label, file, message));
+    }
+    for (label, file, expected) in refusals {
+        let error = import(&file).expect_err(label);
+        assert!(error.to_string().contains(expected), "{label}: {error}");
+        assert_eq!(
+            amplefile_core::read_appearance(&profile, id)?,
+            before,
+            "{label}"
+        );
+    }
+    let mut mixed = base;
+    mixed["customization"] = json!({"iconName":"invented-symbol","color":"#388ea5"});
+    fs::write(&proposal, serde_json::to_vec(&mixed)?)?;
+    import(&proposal)?;
+    let applied = amplefile_core::read_appearance(&profile, id)?;
+    assert!(applied["iconName"].is_null());
+    assert_eq!(applied["primary"]["referenceHex"], "#388ea5");
+    Ok(())
+}
+
+#[test]
 fn appearance_and_setup_share_the_native_session_and_keep_undo() -> io::Result<()> {
     use amplefile_host::{AppearanceAct, ManagementAct};
     let dir = tempfile::tempdir()?;

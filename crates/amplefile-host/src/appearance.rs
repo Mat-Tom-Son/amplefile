@@ -49,7 +49,14 @@ fn bounded(path: &Path, max: usize, too_large: &str) -> io::Result<Vec<u8>> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
+        .open(path)
+        .map_err(|error| {
+            if error.raw_os_error() == Some(libc::ELOOP) {
+                invalid("Choose a regular file.")
+            } else {
+                error
+            }
+        })?;
     if !file.metadata()?.is_file() {
         return Err(invalid("Choose a regular file."));
     }
@@ -113,12 +120,6 @@ fn banner(path: &Path) -> io::Result<String> {
 }
 
 fn imported_proposal(path: &Path) -> io::Result<(Value, String)> {
-    if !path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
-    {
-        return Err(invalid("Choose an AmpleFile appearance proposal (.json)."));
-    }
     let bytes = bounded(path, 850_000, "Appearance proposal is too large.")?;
     let proposal: Value = serde_json::from_slice(&bytes)?;
     if !proposal.is_object() {
@@ -141,9 +142,25 @@ fn imported_proposal(path: &Path) -> io::Result<(Value, String)> {
     if label.is_empty() {
         return Err(invalid("An appearance proposal name is required."));
     }
-    let next = normalize_appearance(&proposal["customization"], true);
+    let mut next = normalize_appearance(&proposal["customization"], true);
     if next.is_null() {
         return Err(invalid("The appearance proposal is empty."));
+    }
+    if let Some(customization) = next.as_object_mut()
+        && customization
+            .get("iconName")
+            .and_then(Value::as_str)
+            .is_some_and(|name| amplefile_core::folder_icons::resolve(name).is_none())
+    {
+        customization.remove("iconName");
+        if !customization
+            .iter()
+            .any(|(key, value)| key != "schema" && !value.is_null())
+        {
+            return Err(invalid(
+                "The proposal does not contain a supported appearance.",
+            ));
+        }
     }
     Ok((next, label))
 }

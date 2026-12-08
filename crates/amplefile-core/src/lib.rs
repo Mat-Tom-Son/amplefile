@@ -83,6 +83,7 @@ mod managed_recovery;
 pub use managed_recovery::{delete_managed_folder, restore_managed_folder};
 
 mod appearance;
+pub mod folder_icons;
 pub use appearance::{
     accent, appearance_ref, normalize_appearance, read_appearance, read_appearances,
     update_appearance,
