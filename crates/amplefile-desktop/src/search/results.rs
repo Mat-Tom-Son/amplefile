@@ -133,27 +133,37 @@ impl FileManager {
             && !self.search.is_searching()
             && !self.search.can_resume()
             && !self.search.pages.partial;
-        let message = self.search.pages.error.clone().or_else(|| {
-            empty.then(|| {
-                if self.special == Some(SpecialPlace::Recents) {
-                    format!("No recent files match “{}”", query.trim())
-                } else {
-                    format!("No names or text match “{}”", query.trim())
-                }
-            })
-        });
-        if let Some(text) = message {
-            let error = self.search.pages.error.is_some();
+        if let Some(error) = &self.search.pages.error {
+            let retry = Description::new("retry-search", Role::Button, "Try Again").press(
+                text_button("retry-search", "Try Again"),
+                cx.listener(|this, _, w, cx| {
+                    this.search.input.update(cx, |input, cx| input.focus(w, cx));
+                    this.search_files(false, cx);
+                }),
+            );
             body = body.child(
-                Description::new(
-                    "search-status",
-                    if error { Role::Alert } else { Role::Status },
-                    text.clone(),
-                )
-                .properties(|node| {
-                    node.set_live(if error { Live::Assertive } else { Live::Polite })
-                })
-                .wrap(caption(text).mx(px(12.)).my(px(5.))),
+                Description::new("search-error", Role::Alert, error.clone())
+                    .properties(|node| node.set_live(Live::Assertive))
+                    .wrap(
+                        row()
+                            .flex_wrap()
+                            .gap_2()
+                            .mx(px(12.))
+                            .my(px(5.))
+                            .child(caption(error.clone()))
+                            .child(retry),
+                    ),
+            );
+        } else if empty {
+            let text = if self.special == Some(SpecialPlace::Recents) {
+                format!("No recent files match “{}”", query.trim())
+            } else {
+                format!("No names or text match “{}”", query.trim())
+            };
+            body = body.child(
+                Description::new("search-status", Role::Status, text.clone())
+                    .properties(|node| node.set_live(Live::Polite))
+                    .wrap(caption(text).mx(px(12.)).my(px(5.))),
             );
         }
         body = body.child(

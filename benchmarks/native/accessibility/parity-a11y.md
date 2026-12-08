@@ -41,7 +41,7 @@ Numeric IDs have the `FE-SET-` prefix.
 | 086, 087 | Closed | The backend and chooser checks cover an unlisted current filter and Plain Text matching Markdown and Python. |
 | 117, 127 | Closed | The dialog walk toggles Icons and List through AT-SPI and sorts by an accessible column header. |
 | 120, 123 | Closed | The window walk opens a file-list context menu with Shift+F10, verifies focus restoration after Escape, and uses Escape and Return in the conflict dialog. |
-| 126 | Closed | The window walk receives a polite AT-SPI announcement during a real search and uses Stop and Keep Searching. |
+| 126 | Closed | The window walk receives a polite AT-SPI announcement during a real search and uses Stop and Keep Searching. It also receives the plain-folder search's error and uses Try Again to recover the same query. |
 | 131 | Closed | The dialog walk checks the current sidebar place and verifies that Trash becomes the sole selected place when opened. |
 | 133 | Closed | The dialog walk reaches the fixture’s sidebar controls with Tab and Shift+Tab from the file list, observes a painted focus ring, and opens Recents and Trash with Return and Space. |
 | 142 | Closed | The window walk reads the progress text and numeric range, invokes Stop on a staged directory copy, and verifies the source and destination. |

@@ -986,6 +986,31 @@ def file_window(exe, folder, scratch):
             assert len(list(parcel.iterdir())) == 12_000
             print("Copy exposed progress and Stop through AT-SPI and left its source intact")
 
+            recoverable = scratch / "home/Retry search fixture.txt"
+            recoverable.write_text("Disposable search recovery.\n")
+            activate(named("home", "button", named("Sidebar", "landmark")))
+            named("home contents", "list box")
+            activate(named("Search", "button"))
+            query = named("Search home", "entry")
+            registry = scratch / "state/connected-folder-registry.json"
+            saved = registry.read_bytes()
+            registry.write_text("invalid JSON")
+            try:
+                with announcements() as heard:
+                    assert query.queryEditableText().setTextContents("Retry search fixture")
+                    message = "expected value at line 1 column 1"
+                    error = named(message, "notification")
+                    heard(message, 2)
+                retry = named("Try Again", "button", error)
+            finally:
+                registry.write_bytes(saved)
+            activate(retry)
+            named(recoverable.name, "list item", named("Search results", "list box"))
+            eventually("retry cleared the search alert",
+                       lambda: not any(n.name == message for n in tree()))
+            assert value(query) == "Retry search fixture"
+            print("A plain-folder search announced its error and retried the same query through AT-SPI")
+
             subprocess.run([exe, "--agent"], check=True, timeout=8)
             focus_window("AmpleFile Agent")
             agent = named("AmpleFile Agent", "frame")
