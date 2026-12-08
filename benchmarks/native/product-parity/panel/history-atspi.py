@@ -59,11 +59,18 @@ else:
     elif scenario == "current":
         find(at.ROLE_LABEL, "Removed: Second revision", parent=dialog)
         find(at.ROLE_LABEL, "Added: Current revision", parent=dialog)
-        assert find(at.ROLE_RADIO_BUTTON, "Current File", parent=dialog).getState().contains(at.STATE_CHECKED)
+        click(at.ROLE_PUSH_BUTTON, "Compare With", parent=dialog)
+        menu = find(at.ROLE_MENU, "Compare With")
+        current = find(at.ROLE_RADIO_MENU_ITEM, "Current File", parent=menu)
+        assert current.getState().contains(at.STATE_CHECKED)
     elif scenario == "saved":
-        radio = [node for node in descendants(dialog) if node.getRole() == at.ROLE_RADIO_BUTTON]
+        menu = find(at.ROLE_MENU, "Compare With")
+        radio = [node for node in descendants(menu) if node.getRole() == at.ROLE_RADIO_MENU_ITEM]
         assert len(radio) == 2
-        assert radio[1].queryAction().doAction(0)
+        selected = [node.name for node in radio if node.getState().contains(at.STATE_CHECKED)]
+        assert selected == ["Current File"], selected
+        saved = next(node for node in radio if node.name != "Current File")
+        assert saved.queryAction().doAction(0)
         find(at.ROLE_LABEL, "Added: First revision", parent=dialog)
     elif scenario == "technical":
         # Inspect the Current File target so the observation timestamp is present.
