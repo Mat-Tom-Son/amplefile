@@ -680,10 +680,13 @@ mod tests {
             .get_selection_owner(atoms.CLIPBOARD)?
             .reply()?
             .owner;
-        let names = read("TARGETS")?
-            .chunks_exact(4)
+        let targets = read("TARGETS")?;
+        let (atoms_raw, remaining) = targets.as_chunks::<4>();
+        assert!(remaining.is_empty());
+        let names = atoms_raw
+            .iter()
             .map(|chunk| {
-                let atom = u32::from_ne_bytes(chunk.try_into().unwrap());
+                let atom = u32::from_ne_bytes(*chunk);
                 String::from_utf8(receiver.get_atom_name(atom)?.reply()?.name).map_err(Into::into)
             })
             .collect::<Result<BTreeSet<_>>>()?;
