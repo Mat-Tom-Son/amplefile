@@ -44,11 +44,6 @@ const DIRECT: &[(&str, &str, &str)] = &[
         "Nano Banana (Gemini 2.5 Flash Image)",
     ),
 ];
-fn marker(state: &Path, id: &str) -> std::path::PathBuf {
-    state
-        .join("native-engine-v1")
-        .join(format!("image-key-{id}.json"))
-}
 fn provider_name(id: &str) -> io::Result<&'static str> {
     match id {
         "openai" => Ok("OpenAI"),
@@ -57,15 +52,9 @@ fn provider_name(id: &str) -> io::Result<&'static str> {
     }
 }
 fn configured(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
-    match fs::read(marker(state, provider)) {
-        Ok(bytes) => {
-            let flag: bool = serde_json::from_slice(&bytes)?;
-            Ok((flag, false))
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            crate::image_key_migration::status(state, provider)
-        }
-        Err(e) => Err(e),
+    match image_keyring::slot(state, provider)? {
+        Some(slot) => Ok((!matches!(slot, image_keyring::Slot::Removed), false)),
+        None => crate::image_key_migration::status(state, provider),
     }
 }
 fn selected(state: &Path) -> io::Result<Option<ImageModelChoice>> {
@@ -150,7 +139,7 @@ impl Engine {
         provider_name(provider)?;
         let _write = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
-        let path = marker(state, provider);
+        let path = image_keyring::marker(state, provider);
         if path.try_exists()? {
             return Ok(false);
         }
@@ -170,14 +159,14 @@ impl Engine {
         if let Some(key) = fallback.get(provider) {
             return Ok(Some(key.clone()));
         }
-        if marker(state, provider).try_exists()? {
+        if image_keyring::slot(state, provider)?.is_some() {
             return image_keyring::get(state, provider).map(|key| key.map(zeroize::Zeroizing::new));
         }
         let key = crate::image_key_migration::read(state, provider)?;
         if let Some(key) = &key
             && save_migrated_key(state, provider, key).is_err()
         {
-            // A KWallet-only session can keep using the key without unlocking again.
+            // An unavailable secret store need not discard the already unlocked key.
             fallback.insert(provider.to_owned(), key.clone());
         }
         Ok(key)
@@ -193,10 +182,7 @@ impl Engine {
         let base = &self.inner.store.base;
         image_keyring::set(base, provider, key)?;
         fallback.remove(provider);
-        crate::store::atomic(
-            &marker(base, provider),
-            if key.is_some() { b"true" } else { b"false" },
-        )
+        Ok(())
     }
     pub(super) fn picture_model(&self, requested: &Value) -> io::Result<Value> {
         let settings = self.image_settings()?;
@@ -246,8 +232,7 @@ impl Engine {
     }
 }
 fn save_migrated_key(state: &Path, provider: &str, key: &str) -> io::Result<()> {
-    image_keyring::set(state, provider, Some(key))?;
-    crate::store::atomic(&marker(state, provider), b"true")
+    image_keyring::set(state, provider, Some(key))
 }
 
 fn generate(
@@ -636,7 +621,7 @@ mod tests {
         );
         assert_eq!(engine.image_settings().unwrap()["selectedAvailable"], false);
         assert!(
-            !fs::read_to_string(marker(&state, "openai"))
+            !fs::read_to_string(image_keyring::marker(&state, "openai"))
                 .unwrap()
                 .contains(&key)
         );
