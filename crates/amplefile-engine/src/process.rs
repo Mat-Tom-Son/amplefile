@@ -611,7 +611,39 @@ impl Sink<'_> {
         else {
             return Ok(());
         };
-        let canonical = crate::generated_image::activity_id(call);
+        self.bind_picture_activity(id, crate::generated_image::activity_id(call))
+    }
+
+    pub fn bind_picture_result(&mut self, id: &str, result: &Value) -> io::Result<()> {
+        if id.is_empty() || id.len() > 1024 || self.picture_calls.contains_key(id) {
+            return Ok(());
+        }
+        let Some(image_id) = result["structuredContent"]["imageId"].as_str() else {
+            return Ok(());
+        };
+        // Some ACP implementations first send the tool title, then the result
+        // with its structured MCP data. Match only a saved picture in this turn.
+        let mut canonical = None;
+        self.engine.update(self.id, false, |turn| {
+            canonical = turn
+                .tools
+                .iter()
+                .find(|step| {
+                    step.id.starts_with("picture-")
+                        && step
+                            .image
+                            .as_ref()
+                            .is_some_and(|image| image.id == image_id)
+                })
+                .map(|step| step.id.clone());
+        })?;
+        if let Some(canonical) = canonical {
+            self.bind_picture_activity(id, canonical)?;
+        }
+        Ok(())
+    }
+
+    fn bind_picture_activity(&mut self, id: &str, canonical: String) -> io::Result<()> {
         self.engine.update(self.id, false, |record| {
             if let Some(index) = record.tools.iter().position(|step| step.id == id) {
                 if record.tools.iter().any(|step| step.id == canonical) {
