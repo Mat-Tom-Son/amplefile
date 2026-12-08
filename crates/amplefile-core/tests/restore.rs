@@ -187,11 +187,13 @@ fn restore_names_folder_collisions_nested_owners_and_unavailable_versions() -> i
             .to_string(),
         "Cannot restore file over folder: note"
     );
-    assert_eq!(
+    let Err(unavailable) =
         amplefile_core::restore_file_version(&state, &folder, Path::new("note"), &"0".repeat(64))
-            .err()
-            .expect("unavailable version")
-            .to_string(),
+    else {
+        panic!("an unavailable version was accepted");
+    };
+    assert_eq!(
+        unavailable.to_string(),
         "This version is unavailable for the selected file. Refresh Version History and choose a listed version."
     );
     Registry::connect(&state, &root.join("child"))?;
