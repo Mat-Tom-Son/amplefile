@@ -374,7 +374,7 @@ impl Automations {
             rows.push_back(receipt::project(&row));
         })?;
         Ok(
-            json!({"receipts":rows.into_iter().rev().collect::<Vec<_>>(),"truncated":truncated,"damagedLineCount":damaged}),
+            json!({"receipts":rows,"truncated":truncated,"damagedLineCount":damaged}),
         )
     }
     pub fn list(&self) -> io::Result<Vec<Value>> {

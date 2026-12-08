@@ -250,11 +250,13 @@ pub(super) fn run(app: &App, output: &Path) -> Result<()> {
         })
         .ok_or("Missing files hop")?;
     let timeline = receipts["data"]["receipts"].as_array().unwrap();
+    let timestamps = timeline
+        .iter()
+        .map(|row| string(row, "at"))
+        .collect::<Result<Vec<_>>>()?;
     ensure(
-        timeline
-            .windows(2)
-            .all(|rows| rows[0]["at"].as_str() >= rows[1]["at"].as_str()),
-        "Automation receipts must show the most recent work first",
+        timestamps.windows(2).all(|rows| rows[0] <= rows[1]),
+        "Automation receipts must show the earliest work first",
     )?;
     ensure(
         hop["fileCount"] == 1
