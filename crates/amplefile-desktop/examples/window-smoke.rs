@@ -1216,11 +1216,16 @@ fn main() -> Result<()> {
     let mode = args.next();
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--background-menu-display")) {
-        return background_menu::scenario(&PathBuf::from(args.next().ok_or("Missing background menu evidence directory")?));
+        return background_menu::scenario(&PathBuf::from(
+            args.next()
+                .ok_or("Missing background menu evidence directory")?,
+        ));
     }
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--open-with-display")) {
-        return open_with::scenario(&PathBuf::from(args.next().ok_or("Missing Open With evidence directory")?));
+        return open_with::scenario(&PathBuf::from(
+            args.next().ok_or("Missing Open With evidence directory")?,
+        ));
     }
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--folder-actions-display")) {
@@ -1244,7 +1249,9 @@ fn main() -> Result<()> {
     if mode.as_deref()==Some(OsStr::new("--chat-focus-display")){return chat_focus::scenario(&PathBuf::from(args.next().ok_or("Missing shortcut evidence")?));}
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--still-running-display")) {
-        return still_running::scenario(&PathBuf::from(args.next().ok_or("Missing notice evidence directory")?));
+        return still_running::scenario(&PathBuf::from(
+            args.next().ok_or("Missing notice evidence directory")?,
+        ));
     }
     #[cfg(target_os="linux")]
     if mode.as_deref() == Some(OsStr::new("--tray-display")) {

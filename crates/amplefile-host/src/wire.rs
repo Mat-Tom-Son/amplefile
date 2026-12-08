@@ -18,9 +18,17 @@ pub struct Request {
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Command {
     Ping,
-    DesktopBackgrounded { backgrounded: bool },
-    FolderSuggestions { folder: String, path: PathBuf },
-    PollFolderSuggestions { reader: Uuid, leave: bool },
+    DesktopBackgrounded {
+        backgrounded: bool,
+    },
+    FolderSuggestions {
+        folder: String,
+        path: PathBuf,
+    },
+    PollFolderSuggestions {
+        reader: Uuid,
+        leave: bool,
+    },
     PersonQuestions {
         folder: Option<String>,
         chat: String,

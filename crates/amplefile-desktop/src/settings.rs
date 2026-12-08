@@ -305,7 +305,11 @@ impl Settings {
         let recovery_changed = self.page == Page::RecentlyDeleted;
         let work = cx.background_executor().spawn(async move {
             operation(HostClient::launch(&state)?)?;
-            Ok::<_, std::io::Error>(recovery_changed.then(|| amplefile_core::Registry::load(&state).ok()).flatten())
+            Ok::<_, std::io::Error>(
+                recovery_changed
+                    .then(|| amplefile_core::Registry::load(&state).ok())
+                    .flatten(),
+            )
         });
         cx.spawn(async move |this, cx| {
             let result = work.await;
@@ -314,7 +318,8 @@ impl Settings {
                 let _ = cx.update(crate::smart_search::changed);
             }
             if let Ok(Some(registry)) = &result {
-                let _ = cx.update(|cx| crate::window_book::registrations_changed(registry.folders(), cx));
+                let _ = cx
+                    .update(|cx| crate::window_book::registrations_changed(registry.folders(), cx));
             }
             let _ = this.update(cx, |this, cx| {
                 if this.version != version {

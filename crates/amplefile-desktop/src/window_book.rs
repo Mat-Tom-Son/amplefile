@@ -198,7 +198,7 @@ fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mu
                 book.backgrounded = false;
             }
             book.save();
-        },
+        }
         Err(e) => eprintln!("Could not restore AmpleFile window {options_id}: {e}"),
     }
 }
@@ -213,8 +213,12 @@ pub fn folder_removed(removed: &ConnectedFolder, remaining: &[ConnectedFolder], 
 }
 
 pub fn registrations_changed(folders: &[ConnectedFolder], cx: &mut App) {
-    let windows: Vec<_> = cx.global::<Book>().active.values()
-        .map(|window| (window.handle, window.tabs.clone())).collect();
+    let windows: Vec<_> = cx
+        .global::<Book>()
+        .active
+        .values()
+        .map(|window| (window.handle, window.tabs.clone()))
+        .collect();
     for (handle, tabs) in windows {
         let _ = handle.update(cx, |_, w, cx| {
             let _ = tabs.update(cx, |tabs, cx| tabs.registrations_changed(folders, w, cx));
@@ -248,7 +252,8 @@ pub fn closed(cx: &mut App) {
     }
     book.save();
     #[cfg(target_os = "linux")]
-    if had_file_windows && book.active.is_empty()
+    if had_file_windows
+        && book.active.is_empty()
         && amplefile_host::HostClient::desktop_backgrounded(&book.state, true).is_ok()
     {
         book.backgrounded = true;

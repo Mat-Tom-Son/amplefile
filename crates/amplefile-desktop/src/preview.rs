@@ -168,8 +168,7 @@ fn picture(key: &Fingerprint, page: u32, side: u32) -> io::Result<Arc<Image>> {
     Ok(Arc::new(Image::from_bytes(ImageFormat::Png, png)))
 }
 pub(super) fn svg_thumbnail(source: &[u8], side: u32) -> io::Result<Vec<u8>> {
-    let tree =
-        resvg::usvg::Tree::from_data(source, &Default::default()).map_err(invalid)?;
+    let tree = resvg::usvg::Tree::from_data(source, &Default::default()).map_err(invalid)?;
     let size = tree.size();
     let zoom = (side as f32 / size.width().max(size.height())).min(1.);
     let mut pixels = resvg::tiny_skia::Pixmap::new(
