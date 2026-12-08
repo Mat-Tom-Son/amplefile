@@ -1,22 +1,9 @@
 {
-  "compatible": false,
-  "failed": [
-    {
-      "case": "recently-deleted",
-      "differences": [
-        "fields.data.damaged"
-      ]
-    },
-    {
-      "case": "request",
-      "differences": [
-        "fields.data.request.actions"
-      ]
-    }
-  ],
-  "failedCount": 2,
-  "nativeCliSha256": "192548bda102f85c5d8bd40b0118fab698c77556b8c7750c820b42b7a1d27223",
-  "nativeEvidenceSha256": "cacbc8ab3e585c61a39153955f42f43d94e70aebaf417657d57858bda681b12d",
+  "compatible": true,
+  "failed": [],
+  "failedCount": 0,
+  "nativeCliSha256": "4df9697a3d0932eae53a68afc00ac658df5d0f3b120d833acf5111b11db8c89e",
+  "nativeEvidenceSha256": "ea7e3f742b97024313fa445999f7609612e1b73235bb0474d62976cf5a15dd90",
   "ownerDecisionCount": 1,
   "ownerDecisions": [
     "chats"
@@ -35,8 +22,10 @@
     "history-diff",
     "history-read",
     "overview",
+    "recently-deleted",
     "refuse-missing-folder",
     "refuse-traversal",
+    "request",
     "requests",
     "role",
     "search",
@@ -45,7 +34,7 @@
     "versions",
     "worker"
   ],
-  "passedCount": 22,
+  "passedCount": 24,
   "releaseEvidenceSha256": "5abd22b6bf143a21c9cc14e405f19d3da0a1fa0fe8ff46a525223b52515a17e9",
   "releasedCliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
   "scenario": "CLI-02 released-profile read and refusal contracts"

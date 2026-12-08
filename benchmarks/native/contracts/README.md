@@ -4,7 +4,7 @@ These checks invoke the installed Fedora 0.4.1 executable and the Rust executabl
 
 | Workload | Inputs | Comparison |
 | --- | --- | --- |
-| Existing profile, accepted reads and refusals | [Released](released-reads.json) · [Native](native-reads.json) | [22 matched, 1 owner decision, 2 differences](reads.json) |
+| Existing profile, accepted reads and refusals | [Released](released-reads.json) · [Native](native-reads.json) | [24 matched, 1 owner decision](reads.json) |
 | Registration, Role, Worker instructions, file operations, receipts, Automation lifecycle, disconnection | [Released](released-effects.json) · [Native](native-effects.json) | [26 matched](effects.json) |
 | Chat create, status, result, copy, rename, archive, resume, and removed Snooze refusal | [Released](released-chats.json) · [Native](native-chats.json) | [14 cases](chats.json) |
 
@@ -89,10 +89,10 @@ with that name to the development build's `amplefile`.
   contents on both sides. It checks oldest-first receipt order in 0.4.1 and
   newest-first in the preview. This difference predated the decisions lane.
 
-The released-profile read run found two additive preview fields outside this
-decision. `recently-deleted list` returns `data.damaged` and `requests show`
-returns `data.request.actions` on the seeded request. The grader reports
-both differences in [the read comparison](reads.json).
+The released-profile comparison checks the complete field paths for
+`recently-deleted list` and `requests show`. The former keeps the released
+`damagedCount` field. Agent action history remains available through
+`agent status`. [Read comparison](reads.json)
 
 The reference [command inventory](../linux-rust-command-inventory.json) finds
 85 of 86 paths. The single missing path is the intentionally removed
