@@ -96,6 +96,7 @@ def main():
     modes.add_argument("--no-ai", action="store_true", help="check a refused send and its draft")
     modes.add_argument("--question-card", action="store_true", help="check a native structured question")
     modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
+    modes.add_argument("--interrupted-reply", action="store_true", help="continue an interrupted reply")
     options = parser.parse_args()
     output, build = options.output.resolve(), options.build.resolve()
     assert os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "Use dbus-run-session"
@@ -121,7 +122,7 @@ def main():
                XDG_RUNTIME_DIR=str(output / "runtime"), AMPLEFILE_DESKTOP_STATE_DIR=str(state),
                AMPLEFILE_STATE_DIR=str(state), AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
                XDG_SESSION_TYPE="x11", PATH=f"{bin_dir}:/usr/bin:/bin")
-    if not options.steps:
+    if not (options.steps or options.interrupted_reply):
         env["AMPLEFILE_WORK_JOURNEY"] = "1"
     env.pop("WAYLAND_DISPLAY", None)
     if options.no_ai:
@@ -149,7 +150,7 @@ def main():
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if options.question_card or "Continue with Saved Results" in labels or rectangle[3] < 40:
+            if options.question_card or options.interrupted_reply or "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
@@ -245,19 +246,36 @@ def main():
                     "answer": answer,
                 }, indent=2) + "\n")
                 return
-            if options.steps:
+            if options.steps or options.interrupted_reply:
                 act("connected-folders", "worker", "model", *scope(parent),
                     "--provider", "pi", "--model", "fixture/chat-fixture")
-                act("chat", "send", *scope(parent), "--conversation", root_chat,
-                    "--message", "Review the saved activity")
-                until(lambda: "A reply from the fixture." in transcript.read_text(), "saved steps")
-                display.key("Control_L+r", "Control_L+r")
-                select_folder_chat(parent, "Brief Review")
-                visible("folded-steps", ["Read a file, ran a command"])
-                click("Read a file")
-                visible("expanded-steps", ["Read ideas.md"])
+                if options.steps:
+                    act("chat", "send", *scope(parent), "--conversation", root_chat,
+                        "--message", "Review the saved activity")
+                    until(lambda: "A reply from the fixture." in transcript.read_text(), "saved steps")
+                    display.key("Control_L+r", "Control_L+r")
+                    select_folder_chat(parent, "Brief Review")
+                    visible("folded-steps", ["Read a file, ran a command"])
+                    click("Read a file")
+                    visible("expanded-steps", ["Read ideas.md"])
+                    finding = "FE-PANEL-061"
+                else:
+                    with transcript.open("a") as log:
+                        log.write(json.dumps({
+                            "id": "interrupted", "role": "assistant", "content": "The first part is ready.",
+                            "createdAt": "2026-01-01T12:01:00Z",
+                            "interruption": {"reason": "app_interrupted", "partialResponse": True},
+                        }) + "\n")
+                    display.key("Control_L+r", "Control_L+r")
+                    select_folder_chat(parent, "Brief Review")
+                    visible("interrupted-reply", ["AmpleFile Closed During This Reply", "Continue"])
+                    click("Continue")
+                    until(lambda: "Continue where you left off." in transcript.read_text(),
+                          "the new continuation message")
+                    visible("resumed-reply", ["A reply from the fixture"])
+                    finding = "FE-PANEL-059"
                 (output / "receipt.json").write_text(json.dumps({
-                    "finding": "FE-PANEL-061", "window": [1280, 800], "states": observed,
+                    "finding": finding, "window": [1280, 800], "states": observed,
                 }, indent=2) + "\n")
                 return
             act("connected-folders", "register", "--path", str(child))

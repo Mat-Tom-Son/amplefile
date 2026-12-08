@@ -23,3 +23,5 @@ For the no-provider send path, pass `--no-ai` and a new output directory. The dr
 Pass `--question-card` to drive a structured question through the Claude fixture. The native window shows the Worker, field header, option descriptions and previews. One choice leaves Send Answer disabled. Two choices reach the harness as a single answer. [Question receipt](question-card.json) · [Question in the Worker Chat](question-card.png)
 
 Pass `--steps` to verify the saved reply’s folded summary and its named read step. [Steps receipt](steps.json)
+
+Pass `--interrupted-reply` to open a saved interruption and click **Continue**. The fixture supplies the persisted interruption record. The journey checks the real send path and the subsequent reply. [Interruption receipt](interrupted-reply.json)

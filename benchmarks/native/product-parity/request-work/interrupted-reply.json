@@ -1,0 +1,22 @@
+{
+  "finding": "FE-PANEL-059",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "interrupted-reply": {
+      "visible": [
+        "AmpleFile Closed During This Reply",
+        "Continue"
+      ],
+      "sha256": "e946956695ef05d2543370540037b1a05c3570f287bd06364e079952a63f84c5"
+    },
+    "resumed-reply": {
+      "visible": [
+        "A reply from the fixture"
+      ],
+      "sha256": "3edca8ca603b1c412d6a6ec6eee1803eb4c5dd97b82289250102ddd10b5ce8d5"
+    }
+  }
+}
