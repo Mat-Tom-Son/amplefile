@@ -4,6 +4,60 @@ use std::{
     os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::Path,
 };
+
+#[test]
+fn window_transfer_reports_the_staged_bytes_and_can_stop_before_publication() -> io::Result<()> {
+    use amplefile_core::{FileOperation, execute_transfer_with_progress, review_transfer};
+
+    let fixture = tempfile::tempdir()?;
+    let state = fixture.path().join("state");
+    let work = fixture.path().join("Work");
+    let dest = fixture.path().join("Destination");
+    fs::create_dir_all(&state)?;
+    fs::create_dir(&dest)?;
+    fs::create_dir(&work)?;
+    let connected = Registry::connect(&state, &work)?;
+    let source = connected.root.join("Large File.bin");
+    let bytes = 9 * 1024 * 1024 + 17;
+    fs::File::create(&source)?.set_len(bytes)?;
+    let reviewed = review_transfer(&state, std::slice::from_ref(&source), &dest, false)?;
+    let stopped = FileOperation::default();
+    assert!(stopped.stop());
+    let result = execute_transfer_with_progress(
+        &state,
+        &reviewed,
+        &Default::default(),
+        "stopped",
+        &stopped,
+        |_, _, _| unreachable!("no replacement"),
+    );
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+    assert_eq!(fs::read_dir(&dest)?.count(), 0);
+    assert_eq!(fs::metadata(&source)?.len(), bytes);
+
+    let progress = FileOperation::default();
+    let result = execute_transfer_with_progress(
+        &state,
+        &reviewed,
+        &Default::default(),
+        "copied",
+        &progress,
+        |_, _, _| unreachable!("no replacement"),
+    )?;
+    let copy = dest.join("Large File.bin");
+    assert_eq!(result.written, std::slice::from_ref(&copy));
+    assert_eq!(fs::metadata(&copy)?.len(), bytes);
+    let status = progress.status();
+    assert_eq!(status.current.as_deref(), Some("Large File.bin"));
+    assert_eq!((status.items_done, status.total_items), (1, Some(1)));
+    assert_eq!(
+        (status.bytes_done, status.total_bytes),
+        (bytes, Some(bytes))
+    );
+    assert!(!progress.stop());
+    Ok(())
+}
+
 #[test]
 fn moves_are_pinned_to_ownership_and_original_inode() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
@@ -459,7 +513,8 @@ fn transfer_review_accepts_five_thousand_items_and_refuses_larger_selections() -
 fn cross_volume_cut_names_the_recently_deleted_original_when_history_skips_bytes() -> io::Result<()>
 {
     use amplefile_core::{
-        execute_transfer, list_recently_deleted, restore_recently_deleted, review_transfer,
+        FileOperation, execute_transfer_with_progress, list_recently_deleted,
+        restore_recently_deleted, review_transfer,
     };
     use std::io::{Seek, SeekFrom, Write};
 
@@ -486,14 +541,20 @@ fn cross_volume_cut_names_the_recently_deleted_original_when_history_skips_bytes
         destination.path(),
         true,
     )?;
-    let answer = execute_transfer(
+    let progress = FileOperation::default();
+    let answer = execute_transfer_with_progress(
         &state,
         &review,
         &Default::default(),
         "cross-volume-cut",
+        &progress,
         |_, _, _| Err(io::Error::other("No replacement was requested.")),
     )?;
     assert!(!answer.partial, "{answer:?}");
+    let status = progress.status();
+    assert_eq!(status.items_done, 1);
+    assert!(status.bytes_done > 0, "{status:?}");
+    assert!(!progress.stop());
     assert!(!source.exists());
     assert_eq!(answer.moves.len(), 1);
     assert_eq!(answer.recently_deleted.len(), 1);

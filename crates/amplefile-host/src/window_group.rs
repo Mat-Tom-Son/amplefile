@@ -78,7 +78,7 @@ impl Server {
             for entry in entries {
                 entry.check()?;
             }
-            self.execute_reviewed_transfer(receipt, &review, &Default::default())
+            self.execute_reviewed_transfer(receipt, &review, &Default::default(), None)
         })();
         // A failed transfer still leaves a created folder and can leave moved
         // items. Keep those effects together in the receipt and the inverse.

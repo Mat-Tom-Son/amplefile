@@ -92,12 +92,13 @@ pub fn open(folder: &Path) -> io::Result<()> {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
+    use crate::linux_file_manager::open_with::launch_command;
     use std::{
         env,
         ffi::{OsStr, OsString},
         fs,
         io::Read,
-        os::unix::fs::PermissionsExt,
+        os::unix::ffi::OsStrExt,
         path::PathBuf,
         time::{Duration, Instant},
     };
@@ -118,10 +119,13 @@ mod linux {
     fn executable(name: &OsStr, search: &[PathBuf]) -> Option<PathBuf> {
         let candidate = Path::new(name);
         let usable = |path: &Path| {
-            fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok()
+                && fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
         };
         if candidate.is_absolute() {
             usable(candidate).then(|| candidate.to_owned())
+        } else if name.as_bytes().contains(&b'/') {
+            None
         } else {
             search
                 .iter()
@@ -131,7 +135,7 @@ mod linux {
     }
 
     fn has_default(path: &Path) -> bool {
-        let Ok(mut child) = Command::new(path)
+        let Ok(mut child) = launch_command(path)
             .arg("--print-id")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -176,15 +180,14 @@ mod linux {
         path: Option<&OsStr>,
         terminal: Option<&OsStr>,
     ) -> io::Result<Command> {
-        let search = path
-            .into_iter()
-            .flat_map(env::split_paths)
-            .filter(|dir| dir.is_absolute())
-            .collect::<Vec<_>>();
+        let search =
+            env::split_paths(path.unwrap_or_else(|| OsStr::new("/usr/local/bin:/usr/bin:/bin")))
+                .filter(|dir| dir.is_absolute())
+                .collect::<Vec<_>>();
         if let Some(program) =
             executable(OsStr::new("xdg-terminal-exec"), &search).filter(|p| has_default(p))
         {
-            let mut command = Command::new(program);
+            let mut command = launch_command(&program);
             command.arg(directory_flag("--dir=", folder));
             return Ok(command);
         }
@@ -202,7 +205,7 @@ mod linux {
                     "AmpleFile couldn’t find an installed terminal.",
                 )
             })?;
-        let mut command = Command::new(&program);
+        let mut command = launch_command(&program);
         match program.file_name().and_then(OsStr::to_str) {
             Some("kitty") => {
                 command.arg("--directory").arg(folder);
@@ -320,6 +323,35 @@ mod tests {
             fs::read_to_string(folder.join("launched"))?,
             format!("{}\nstart\n--class\nliteral $(false)\n\n", folder.display())
         );
+        Ok(())
+    }
+
+    #[test]
+    fn desktop_terminal_precedes_terminal_override_only_with_a_default() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let folder = temp.path().join("Working Folder");
+        fs::create_dir(&folder)?;
+        let launcher = temp.path().join("xdg-terminal-exec");
+        let explicit = temp.path().join("Terminal With Spaces");
+        script(&explicit, "#!/bin/sh\nexit 0\n")?;
+        let terminal = Some(explicit.as_os_str());
+        let path = Some(temp.path().as_os_str());
+        script(
+            &launcher,
+            "#!/bin/sh\n[ \"$1\" = --print-id ] && printf 'fixture.desktop\\n'\n",
+        )?;
+        let selected = linux::select(&folder, path, terminal)?;
+        assert_eq!(selected.get_program(), launcher.as_os_str());
+        let expected = format!("--dir={}", folder.display());
+        assert_eq!(
+            selected.get_args().collect::<Vec<_>>(),
+            [OsStr::new(&expected)]
+        );
+
+        script(&launcher, "#!/bin/sh\nprintf '  \\n'\n")?;
+        let selected = linux::select(&folder, path, terminal)?;
+        assert_eq!(selected.get_program(), explicit.as_os_str());
+        assert_eq!(selected.get_args().len(), 0);
         Ok(())
     }
 

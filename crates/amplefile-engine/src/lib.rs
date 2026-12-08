@@ -33,6 +33,7 @@ pub use native_children::{ChildStep, NativeChild};
 mod generated_image;
 mod harness;
 mod harness_tool;
+pub use harness_tool::session_token_matches;
 mod image_key_migration;
 mod image_keyring;
 mod image_provider;

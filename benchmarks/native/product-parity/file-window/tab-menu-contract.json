@@ -1,0 +1,95 @@
+[
+  {
+    "hasOthers": false,
+    "hasRight": false,
+    "expected": [
+      {
+        "type": "item",
+        "label": "Close Tab",
+        "command": "close"
+      },
+      {
+        "type": "item",
+        "label": "Close Other Tabs",
+        "command": "close-others",
+        "enabled": false
+      },
+      {
+        "type": "item",
+        "label": "Close Tabs to the Right",
+        "command": "close-right",
+        "enabled": false
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Reopen Closed Tab",
+        "command": "reopen",
+        "enabled": false
+      }
+    ]
+  },
+  {
+    "hasOthers": true,
+    "hasRight": false,
+    "expected": [
+      {
+        "type": "item",
+        "label": "Close Tab",
+        "command": "close"
+      },
+      {
+        "type": "item",
+        "label": "Close Other Tabs",
+        "command": "close-others"
+      },
+      {
+        "type": "item",
+        "label": "Close Tabs to the Right",
+        "command": "close-right",
+        "enabled": false
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Reopen Closed Tab",
+        "command": "reopen",
+        "enabled": false
+      }
+    ]
+  },
+  {
+    "hasOthers": true,
+    "hasRight": true,
+    "expected": [
+      {
+        "type": "item",
+        "label": "Close Tab",
+        "command": "close"
+      },
+      {
+        "type": "item",
+        "label": "Close Other Tabs",
+        "command": "close-others"
+      },
+      {
+        "type": "item",
+        "label": "Close Tabs to the Right",
+        "command": "close-right"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Reopen Closed Tab",
+        "command": "reopen",
+        "enabled": false
+      }
+    ]
+  }
+]

@@ -3,7 +3,7 @@ use crate::appearance::theme::Color;
 use crate::semantics::{self, Description};
 use crate::{
     appearance::rgb,
-    chat::PanelTab,
+    chat::{NoticeRetry, PanelTab},
     controls::{Button, ControlFeedback, icon_button},
     views::{ACTIVE, BLUE, CONTROL, MUTED, caption, column, glyph, icon, row},
 };
@@ -65,6 +65,16 @@ impl FileManager {
 
     pub(super) fn chat_notice(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let error = self.chat.error.as_ref()?;
+        let retry = self
+            .chat
+            .retry_error
+            .as_ref()
+            .filter(|(message, retry)| {
+                message == error
+                    && !self.chat.busy
+                    && (matches!(retry, NoticeRetry::Read) || self.chat.has_message)
+            })
+            .map(|(_, retry)| *retry);
         let notice = row()
             .justify_between()
             .items_start()
@@ -87,21 +97,19 @@ impl FileManager {
                         cx.notify();
                     })),
             )
-            .when(
-                self.chat.retry_error.as_ref() == Some(error)
-                    && !self.chat.busy
-                    && self.chat.has_message,
-                |notice| {
-                    notice.child(
-                        Button::new("retry-chat-notice")
-                            .compact()
-                            .ghost()
-                            .label("Try Again")
-                            .accessible()
-                            .on_click(cx.listener(|v, _, w, cx| v.send(w, cx))),
-                    )
-                },
-            );
+            .when_some(retry, |notice, retry| {
+                notice.child(
+                    Button::new("retry-chat-notice")
+                        .compact()
+                        .ghost()
+                        .label("Try Again")
+                        .accessible()
+                        .on_click(cx.listener(move |v, _, w, cx| match retry {
+                            NoticeRetry::Read => v.retry_chat_read(cx),
+                            NoticeRetry::Send => v.send(w, cx),
+                        })),
+                )
+            });
         Some(Description::new("chat-notice", Role::Alert, error.clone()).wrap(notice))
     }
 
@@ -340,7 +348,7 @@ impl FileManager {
             }
             Line::Reply(i) => {
                 let t = &self.chat.turns[i];
-                if t.tools.is_empty() {
+                if t.tools.iter().all(|tool| tool.image.is_some()) {
                     child_links = self.child_links(Some(t.request.id), cx);
                 }
                 (
@@ -380,8 +388,9 @@ impl FileManager {
                     )
                     .into_any_element();
             }
-            Line::Working(_) => {
+            Line::Working(i) => {
                 return wrap
+                    .children(self.child_links(Some(self.chat.turns[i].request.id), cx))
                     .child(semantics::text(
                         "chat-working",
                         "Working…",

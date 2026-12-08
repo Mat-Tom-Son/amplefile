@@ -1,0 +1,36 @@
+{
+  "artifact": "amplefile-native-local-0.1.0-1.2d1d259aa9b3.x86_64.rpm",
+  "artifactSha256": "d8507fffb8cae3ed998c448ef2f4561cc394343b8479a895aca19aa4052acf0f",
+  "manifestSha256": "2d1d259aa9b340453b5cf45308b36cef46a7d000b5483dff7915554042078a11",
+  "payloadFiles": [
+    "amplefile",
+    "amplefile-desktop",
+    "amplefile-document-reader",
+    "amplefile-engine",
+    "amplefile-index-worker",
+    "amplefile-wayland",
+    "index-model/LICENSE",
+    "index-model/NOTICE.md",
+    "index-model/granite-embedding-107m-multilingual-Q8_0.gguf",
+    "index-model/licenses/cpp-httplib.txt",
+    "index-model/licenses/llama.cpp-and-ggml.txt",
+    "index-model/licenses/nlohmann-json.txt",
+    "index-model/licenses/node-llama-cpp.txt",
+    "index-model/licenses/onnxruntime-third-party.txt",
+    "index-model/licenses/onnxruntime.txt",
+    "index-model/licenses/sheredom-subprocess.txt",
+    "wayland-helper.json"
+  ],
+  "previewCommand": "usr/bin/amplefile-native",
+  "iconSizes": [
+    16,
+    24,
+    32,
+    48,
+    64,
+    128,
+    256,
+    512
+  ],
+  "verified": true
+}

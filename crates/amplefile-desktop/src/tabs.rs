@@ -49,7 +49,7 @@ pub enum TabEvent {
     ChatsFilter(crate::sidebar_chats::Filter),
     Open(PathBuf),
     OpenSpecial(SpecialPlace),
-    OpenSidebar(Location, bool),
+    OpenLocation(Location, bool),
 }
 impl EventEmitter<TabEvent> for FileManager {}
 
@@ -397,7 +397,7 @@ impl FileTabs {
                     }
                     TabEvent::Open(path) => this.open(path.clone(), window, cx),
                     TabEvent::OpenSpecial(place) => this.open_special(*place, window, cx),
-                    TabEvent::OpenSidebar(location, behind) => {
+                    TabEvent::OpenLocation(location, behind) => {
                         this.open_location(location.clone(), *behind, window, cx)
                     }
                 }),

@@ -202,7 +202,11 @@ impl Jobs {
                     }
                 }
                 let pattern = output_pattern(until.as_deref())?;
-                let deadline = Instant::now() + Duration::from_secs(wait.unwrap_or(0).min(600));
+                let seconds = wait.unwrap_or(0.0);
+                if !seconds.is_finite() || seconds < 0.0 {
+                    return Err(invalid("--wait must be a number of seconds, 0 or more."));
+                }
+                let deadline = Instant::now() + Duration::from_secs_f64(seconds.min(600.0));
                 loop {
                     let (r, revision) = {
                         let st = lock(&self.state);

@@ -224,6 +224,11 @@ impl HostClient {
     pub(super) fn client_for(root: &Path, name: &str) -> io::Result<Self> {
         let state = state_directory(root)?;
         let endpoint = Endpoint::locate(&state)?;
+        let endpoint = if name == "session" {
+            endpoint.prefer_window()?
+        } else {
+            endpoint
+        };
         let token = fs::read_to_string(state.join(name))?;
         if token.len() != 64 {
             return Err(io::Error::new(
@@ -290,6 +295,25 @@ impl HostClient {
         }
     }
     pub(super) fn call<T: DeserializeOwned>(&self, command: Command) -> io::Result<T> {
+        self.call_with_deadline(command, None)
+    }
+
+    fn call_with_deadline<T: DeserializeOwned>(
+        &self,
+        command: Command,
+        deadline: Option<Instant>,
+    ) -> io::Result<T> {
+        let remaining = |deadline: Instant| {
+            let duration = deadline.saturating_duration_since(Instant::now());
+            if duration.is_zero() {
+                Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "AmpleFile Engine did not finish quitting.",
+                ))
+            } else {
+                Ok(duration)
+            }
+        };
         let mut stream = self.socket.connect()?;
         if !matches!(
             &command,
@@ -305,7 +329,9 @@ impl HostClient {
             };
             stream.set_read_timeout(Some(timeout))?;
         }
-        stream.set_write_timeout(Some(IO_TIMEOUT))?;
+        stream.set_write_timeout(Some(
+            deadline.map(remaining).transpose()?.unwrap_or(IO_TIMEOUT),
+        ))?;
         let receipt = command.cli_receipt_id();
         let request_id = self
             .cli_timeout
@@ -316,9 +342,13 @@ impl HostClient {
                 version: wire::VERSION,
                 token: self.token.clone(),
                 request_id,
+                created_at_ms: request_id.map(|_| chrono::Utc::now().timestamp_millis()),
                 command,
             },
         )?;
+        if let Some(deadline) = deadline {
+            stream.set_read_timeout(Some(remaining(deadline)?))?;
+        }
         let response = wire::read_response(&stream).map_err(|error| {
             match self.cli_timeout.zip(request_id) {
                 Some((timeout, request_id)) => {
@@ -710,12 +740,200 @@ impl HostClient {
     pub fn shutdown(&self) -> io::Result<()> {
         self.call(Command::Shutdown)
     }
+
+    /// A desktop Quit is complete once the Engine has settled work and
+    /// withdrawn this session. An acknowledgment alone only starts shutdown.
+    pub fn shutdown_desktop(root: &Path) -> io::Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let session = state_directory(root)?.join("session");
+        let client = match Self::client_for(root, "session") {
+            Ok(client) => client,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        client.call_with_deadline::<()>(Command::Shutdown, Some(deadline))?;
+        loop {
+            match fs::read_to_string(&session) {
+                Ok(token) if token != client.token => return Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(error),
+                Ok(_) if Instant::now() >= deadline => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "AmpleFile Engine did not finish quitting.",
+                    ));
+                }
+                Ok(_) => thread::sleep(Duration::from_millis(20)),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod transport_tests {
     use super::*;
     use crate::{private_directory, publish_token};
+
+    fn with_engine(
+        root: &Path,
+        check: impl FnOnce(&HostClient, &HostClient) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let profile = root.to_owned();
+        let engine = thread::spawn(move || crate::serve(&profile));
+        let desktop = HostClient::wait_for_engine(root)?;
+        let result = HostClient::connect_cli(root).and_then(|client| check(&desktop, &client));
+        desktop.shutdown()?;
+        engine.join().expect("Engine test thread panicked")?;
+        result
+    }
+
+    #[test]
+    fn stale_or_future_cli_frames_cannot_admit_a_folder_registration() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let root = scratch.path().join("profile");
+        let folder = scratch.path().join("Selected Folder");
+        fs::create_dir(&folder)?;
+        with_engine(&root, |desktop, client| {
+            let id = Uuid::new_v4();
+            let send = |created_at_ms| {
+                let mut stream = client.socket.connect()?;
+                stream.set_read_timeout(Some(IO_TIMEOUT))?;
+                wire::write_request(
+                    &mut stream,
+                    &Request {
+                        version: wire::VERSION,
+                        token: client.token.clone(),
+                        request_id: Some(id),
+                        created_at_ms: Some(created_at_ms),
+                        command: Command::Register {
+                            id,
+                            folder: folder.clone(),
+                            surface: Surface::Cli,
+                            parent: None,
+                        },
+                    },
+                )?;
+                wire::read_response(&stream)?.into_result::<serde_json::Value>()
+            };
+            let now = chrono::Utc::now().timestamp_millis();
+            let stale = send(now - 301_000).unwrap_err();
+            let future = send(now + 90_000).unwrap_err();
+            let receipt = desktop.receipt(Uuid::new_v4(), id)?;
+            assert!(!folder.join(".amplefile").exists());
+            assert_eq!(receipt["state"], "not_found");
+            assert_eq!(stale.kind(), io::ErrorKind::TimedOut);
+            assert_eq!(
+                stale.to_string(),
+                "CLI request expired before AmpleFile could process it."
+            );
+            assert_eq!(future.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(
+                future.to_string(),
+                "CLI request timestamp is too far in the future."
+            );
+            client.register(id, &folder, Surface::Cli)?;
+            assert_eq!(
+                client
+                    .register(id, &folder, Surface::Cli)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::AlreadyExists
+            );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn desktop_requests_pass_a_full_general_queue() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        with_engine(scratch.path(), |desktop, client| {
+            let mut held = (0..32)
+                .map(|_| client.socket.connect())
+                .collect::<io::Result<Vec<_>>>()?;
+            let mut stream = client.socket.connect()?;
+            stream.set_read_timeout(Some(Duration::from_millis(250)))?;
+            wire::write_request(
+                &mut stream,
+                &Request {
+                    version: wire::VERSION,
+                    token: client.token.clone(),
+                    request_id: Some(Uuid::new_v4()),
+                    created_at_ms: Some(chrono::Utc::now().timestamp_millis()),
+                    command: Command::Ping,
+                },
+            )?;
+            let wait = wire::read_response(&stream)
+                .err()
+                .expect("the Engine still has 32 open peers");
+            assert!(matches!(
+                wait.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            ));
+            desktop.call_with_deadline::<()>(
+                Command::Ping,
+                Some(Instant::now() + Duration::from_secs(1)),
+            )?;
+            let mut general_token_on_window = client.clone();
+            general_token_on_window.socket = desktop.socket.clone();
+            let denied = general_token_on_window
+                .call_with_deadline::<()>(
+                    Command::Ping,
+                    Some(Instant::now() + Duration::from_secs(1)),
+                )
+                .unwrap_err();
+            assert_eq!(denied.kind(), io::ErrorKind::PermissionDenied);
+
+            drop(held.pop());
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            wire::read_response(&stream)?.into_result::<()>()?;
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn desktop_shutdown_times_out_if_the_window_listener_does_not_answer() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let state = state_directory(root.path())?;
+        private_directory(&state)?;
+        let (endpoint, _general) = Endpoint::listen(&state)?;
+        endpoint.publish(&state)?;
+        let listener = endpoint.window().bind()?;
+        publish_token(&state, "session")?;
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let server = thread::spawn(move || -> io::Result<()> {
+            listener.set_nonblocking(true)?;
+            let deadline = Instant::now() + Duration::from_secs(4);
+            let (stream, _) = loop {
+                match listener.accept() {
+                    Err(error)
+                        if error.kind() == io::ErrorKind::WouldBlock
+                            && Instant::now() < deadline =>
+                    {
+                        thread::sleep(Duration::from_millis(10))
+                    }
+                    result => break result?,
+                }
+            };
+            let budget = wire::RequestBudget::default();
+            let (request, _reservation) = wire::read_request(&stream, &budget, deadline)?;
+            assert!(
+                matches!(request.command, Command::Shutdown),
+                "Shutdown can go straight to the window socket"
+            );
+            let _ = held.recv_timeout(Duration::from_secs(5));
+            Ok(())
+        });
+        let started = Instant::now();
+        let result = HostClient::shutdown_desktop(root.path());
+        let elapsed = started.elapsed();
+        drop(release);
+        server.join().expect("test listener panicked")?;
+        endpoint.window().remove_socket();
+        endpoint.remove(&state);
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert!(elapsed < Duration::from_secs(4), "{elapsed:?}");
+        Ok(())
+    }
 
     #[test]
     fn startup_panic_releases_waiters_and_clears_the_attempt() -> io::Result<()> {
@@ -770,7 +988,8 @@ mod transport_tests {
         };
         stream.set_read_timeout(Some(Duration::from_secs(3)))?;
         let budget = wire::RequestBudget::default();
-        let (request, _reservation) = wire::read_request(&stream, &budget)?;
+        let (request, _reservation) =
+            wire::read_request(&stream, &budget, Instant::now() + Duration::from_secs(2))?;
         assert!(matches!(request.command, Command::Ping));
         wire::write_response(&mut stream, &Response::from_result(Ok(())))?;
         waiter.join().expect("the startup waiter panicked")?;
@@ -794,7 +1013,8 @@ mod transport_tests {
         let request = thread::spawn(move || -> io::Result<Uuid> {
             let (stream, _) = listener.accept()?;
             let budget = wire::RequestBudget::default();
-            let (request, _reservation) = wire::read_request(&stream, &budget)?;
+            let (request, _reservation) =
+                wire::read_request(&stream, &budget, Instant::now() + Duration::from_secs(2))?;
             assert!(matches!(request.command, Command::Ping));
             let _ = hold.recv();
             request

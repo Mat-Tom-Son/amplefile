@@ -1646,6 +1646,96 @@ fn trash_stop_preserves_the_unfinished_items_and_reports_the_partial_result() ->
 }
 
 #[test]
+fn transfer_stop_during_publication_keeps_the_move_and_settles_its_receipt() -> io::Result<()> {
+    use rustix::fs::{FlockOperation, flock};
+
+    let temp = tempfile::tempdir()?;
+    let profile = temp.path().join("profile");
+    let home = temp.path().join("home");
+    let source_dir = home.join("Source");
+    let destination = home.join("Destination");
+    fs::create_dir_all(&source_dir)?;
+    fs::create_dir_all(&destination)?;
+    let source = source_dir.join("notes");
+    let target = destination.join("notes");
+    fs::write(&source, "incoming")?;
+    fs::write(&target, "original")?;
+    let folder = amplefile_core::Registry::connect(&profile, &destination)?;
+    amplefile_core::save_checkpoint(&profile, &folder, Some("Before replacement"))?;
+    let (mut session, window, cli) = start(&profile, &home, &home.join("data"))?;
+    let review = window.window_action(WindowAction::ReviewTransfer {
+        sources: vec![source.clone()],
+        destination: destination.clone(),
+        cut: true,
+    })?;
+    let action = WindowAction::ResolveTransfer {
+        sources: vec![source.clone()],
+        destination: destination.clone(),
+        cut: true,
+        token: review["token"].as_str().expect("review token").into(),
+        policy: json!({"apply":"replace"}),
+    };
+
+    // The destination History lock holds the replacement after staging while
+    // the incoming move and prior occupant are both still recoverable.
+    let history = fs::read_dir(profile.join("state/connected-folders"))?
+        .next()
+        .expect("destination folder state")?
+        .path()
+        .join("history");
+    let held = fs::File::open(history)?;
+    flock(&held, FlockOperation::LockExclusive)?;
+    let id = Uuid::new_v4();
+    let result = thread::scope(|scope| -> io::Result<Value> {
+        let job = scope.spawn(|| window.window_action_with_id(id, action));
+        let observed = (|| -> io::Result<_> {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline && !job.is_finished() {
+                if let Some(status) = window.file_operation_status(id)?
+                    && status.stage == "finishing"
+                {
+                    let accepted = cli.receipt(Uuid::new_v4(), id)?;
+                    let staged = !source.exists() && fs::read(&target)? == b"original";
+                    let stop =
+                        window.window_action(WindowAction::StopOperation { operation: id })?;
+                    return Ok((staged, status.items_done, accepted, stop));
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+            Err(io::Error::other(
+                "Move did not reach replacement publication",
+            ))
+        })();
+        drop(held);
+        let (staged, done, accepted, stop) = observed?;
+        assert!(staged);
+        assert_eq!(done, 1);
+        assert_eq!(accepted["state"], "accepted");
+        assert_eq!(stop["stopping"], false);
+        job.join().expect("move thread panicked")
+    })?;
+    assert_eq!(result["partial"], false);
+    assert!(result["failed"].is_null() && result["stopped"].is_null());
+    assert_eq!(result["moves"], json!([{"from":source,"to":target}]));
+    assert_eq!(result["restorePoints"][0]["connectedFolderId"], folder.id);
+    assert!(!source.exists());
+    assert_eq!(fs::read(&target)?, b"incoming");
+    assert!(
+        fs::read_dir(profile.join("native-transfer-recovery"))?
+            .next()
+            .is_none()
+    );
+    let receipt = cli.receipt(Uuid::new_v4(), id)?;
+    assert_eq!(receipt["requestId"], id.to_string());
+    assert_eq!(receipt["command"], "files.move");
+    assert_eq!(receipt["state"], "ok");
+    assert!(window.file_operation_status(id)?.is_none());
+    window.shutdown()?;
+    assert!(session.child.wait()?.success());
+    Ok(())
+}
+
+#[test]
 fn receipt_lookup_normalizes_a_target_sent_directly_to_the_host() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let state = temp.path().join("state");

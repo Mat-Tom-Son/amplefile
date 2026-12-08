@@ -1,0 +1,129 @@
+{
+  "finding": "FE-PANEL-073",
+  "window": [
+    1280,
+    800
+  ],
+  "desktopSha256": "6645669009fb5be33bec908c96ecbe6ee107707bcce7e37dc5b729fcfcb81118",
+  "states": {
+    "checklist": {
+      "visible": [
+        "Read the brief",
+        "Review the figures",
+        "Assemble the report"
+      ],
+      "sha256": "7eec5fd11acbf13396d4c5a2a76ab5a70dc42547775806f3144d4e47e2760e46"
+    },
+    "collaborating": {
+      "visible": [
+        "Working with Other Workers",
+        "Research"
+      ],
+      "sha256": "8f066045dc0b79bae6b4a1682a5eded84be76f073d400398ef1230736db6df26"
+    },
+    "attention-before": {
+      "visible": [
+        "Brief Review",
+        "New Chat"
+      ],
+      "sha256": "8f066045dc0b79bae6b4a1682a5eded84be76f073d400398ef1230736db6df26"
+    },
+    "waiting": {
+      "visible": [
+        "Waiting for a Worker",
+        "Needs Your Answer",
+        "Review the figures"
+      ],
+      "sha256": "756986399764ac8aa7543d246c2f64f5beaec65d516d6a92cfe771454e416909"
+    },
+    "attention-held": {
+      "visible": [
+        "Brief Review",
+        "New Chat"
+      ],
+      "sha256": "756986399764ac8aa7543d246c2f64f5beaec65d516d6a92cfe771454e416909"
+    },
+    "attention-reordered": {
+      "visible": [
+        "Brief Review",
+        "New Chat"
+      ],
+      "sha256": "eddd82a183f818f5e9450e7c3681e52015a59847b36c9fa7bf181be0f9baa2cd"
+    },
+    "question-row-tooltip": {
+      "visible": [
+        "Asked You a Question"
+      ],
+      "sha256": "4eb7cbf71a1bb4451e7fb8e642500fe0fe82a4608c8cdb3e026625f969d90e0a"
+    },
+    "chat-actions": {
+      "visible": [
+        "Rename",
+        "Delete"
+      ],
+      "sha256": "ebacf126cf398e45fc7091a9bcb1cfb58aa8e0b33c0910c77146532433b77c72"
+    },
+    "draft-placeholder": {
+      "visible": [
+        "Draft for Next Message"
+      ],
+      "sha256": "ebacf126cf398e45fc7091a9bcb1cfb58aa8e0b33c0910c77146532433b77c72"
+    },
+    "draft-while-waiting": {
+      "visible": [
+        "Send this draft after the current work finishes"
+      ],
+      "sha256": "8005d9e9e5775e8a5d76e2896f97b116ec0906d6149b6d2bbb4e564d88e6366f"
+    },
+    "question": {
+      "visible": [
+        "Needs Your Answer",
+        "Which figures should I use"
+      ],
+      "sha256": "bf45beb4a09c670467e4e8ae9b43efa8d68d3ad28687fa580ba9ce172cee63f4"
+    },
+    "question-draft-restored": {
+      "visible": [
+        "Keep my draft"
+      ],
+      "sha256": "92d6fdcacf8fbf0e5f39bebaa2d9a7b526ecbc917656b56055c196401a46bd56"
+    },
+    "ready": {
+      "visible": [
+        "The delegated work is ready",
+        "Continue with Saved Results",
+        "figures.txt",
+        "Research",
+        "Review the figures"
+      ],
+      "sha256": "85654a228954fb67acaa1b615d8ddc412939e9b2c03e4e867c685b6e64fd5fd7"
+    },
+    "ready-in-second-window": {
+      "visible": [
+        "Continue with Saved Results"
+      ],
+      "sha256": "4fad0d97a567a0dc0ab0c5f597e813e41a35c84c18fd5e2576869618a814a930"
+    },
+    "continuing": {
+      "visible": [
+        "Continuing with results or questions",
+        "Review the figures"
+      ],
+      "sha256": "b74693fb64b2f3977c98acc73410165943d74aa2275611bb21f47a23fc3712f2"
+    },
+    "finished": {
+      "visible": [
+        "Finished",
+        "figures.txt",
+        "Work Across Another Worker"
+      ],
+      "sha256": "f943bcaeea64f815ab0d6680123c854a62765ab6806a2b825a44795972526d80"
+    }
+  },
+  "parentContinuationCount": 1,
+  "quietContinuationNote": true,
+  "attention": {
+    "heldWhileHovered": true,
+    "questionFirstAfterPointerLeft": true
+  }
+}

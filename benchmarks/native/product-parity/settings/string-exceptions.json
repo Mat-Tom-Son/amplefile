@@ -212,7 +212,6 @@
         "Smart Search is getting ready. More results may appear.",
         "Smart Search is off for some folders.",
         "Smart Search is off for these folders.",
-        "Smart Search Is Off for This Folder",
         "Smart Search status is unavailable in the preview.",
         "Smart Search status is unavailable.",
         "Smart Search: {}",
@@ -222,7 +221,6 @@
         "Text in Picture",
         "The folder is larger than the index reads, so some files were not seen",
         "This file has changed since it was indexed. Open it to see what it says now.",
-        "Turn On Smart Search",
         "Waiting for Another Folder to Finish",
         "Waiting for This Folder to Finish Another Task"
       ]

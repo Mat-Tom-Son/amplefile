@@ -1,7 +1,7 @@
 //! The interactive app holds a shared profile lock for the life of its process.
 //! Unix releases it on crash. The Engine takes an exclusive lock to retire so
 //! that a replacement desktop either reattaches to work or starts a fresh host.
-use super::{Endpoint, Server, private_directory, state_directory};
+use super::{Server, private_directory, state_directory};
 use std::{
     fs::{File, OpenOptions, TryLockError},
     io,
@@ -66,7 +66,7 @@ impl Background {
     }
 }
 
-pub(super) fn watch(owner: Weak<Server>, lease: &File, socket: &Endpoint) -> io::Result<()> {
+pub(super) fn watch(owner: Weak<Server>, lease: &File) -> io::Result<()> {
     loop {
         match lease.try_lock() {
             Ok(()) => {}
@@ -112,9 +112,8 @@ pub(super) fn watch(owner: Weak<Server>, lease: &File, socket: &Endpoint) -> io:
         }
         drop(retained);
         if server.engine.retire_if_idle() {
-            server.quitting.store(true, Ordering::Release);
+            server.request_quit();
             // The serve loop holds this same open file through teardown.
-            let _ = socket.connect();
             return Ok(());
         }
         lease.unlock()?;

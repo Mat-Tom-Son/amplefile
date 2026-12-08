@@ -1,0 +1,24 @@
+{
+  "finding": "FE-PANEL-085",
+  "states": {
+    "opening": {
+      "visible": [
+        "Loading Chat"
+      ],
+      "sha256": "4e374875deba9969a6f5ffe739cec2c5d3db226082713a9514158ec81405f2f9"
+    },
+    "draft-during-read": {
+      "visible": [
+        "use the latest figures"
+      ],
+      "sha256": "c810ab5947ddb534099c90182c65456de0c24265d6b5c29988ad5bf65f74c0b5"
+    },
+    "steered-reply": {
+      "visible": [
+        "The steered reply is finished"
+      ],
+      "sha256": "8a28aec886b22607b1d56b3df18c744ac7259c822284698a744852685e659d80"
+    }
+  },
+  "steers": 1
+}

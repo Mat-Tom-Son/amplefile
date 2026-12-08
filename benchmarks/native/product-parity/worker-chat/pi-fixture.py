@@ -62,8 +62,8 @@ for line in sys.stdin:
             data["models"].append(dict(model, id="chat-secondary", name="Second Fixture Model"))
     else:
         data = {}
-    if method == "steer":
-        pause("steer")
+    if method in ("steer", "abort"):
+        pause(method)
     if method in ("prompt", "steer", "compact", "abort"):
         with (state / "calls.jsonl").open("a") as log:
             log.write(json.dumps(call) + "\n")
@@ -71,7 +71,13 @@ for line in sys.stdin:
         emit({"type": "response", "id": call["id"], "command": method, "success": True, "data": data})
     if method == "prompt":
         message = call["message"]
-        if os.environ.get("AMPLEFILE_WORK_JOURNEY") == "1":
+        if os.environ.get("AMPLEFILE_TOUR_SUGGESTIONS") == "1" and "Suggest up to four short requests" in message:
+            reply = json.dumps({"suggestions": ["Outline the cedar delivery"], "templateIds": []})
+            emit({"type": "message_end", "message": {
+                "role": "assistant", "stopReason": "stop",
+                "content": [{"type": "text", "text": reply}],
+            }}, {"type": "agent_end"})
+        elif os.environ.get("AMPLEFILE_WORK_JOURNEY") == "1":
             folder = Path.cwd().name
             if message.endswith("Use the latest figures"):
                 phase = "answer-"
@@ -95,6 +101,7 @@ for line in sys.stdin:
                      {"type": "message_update", "assistantMessageEvent": {"type": "thinking_end"}})
                 Path("ideas.md").write_text("Workshop draft\n")
                 Path("notes.md").write_text("Published notes\n")
+                Path("discard.txt").unlink(missing_ok=True)
                 files = [f"extra-{i:02}.txt" for i in range(1, 7)]
                 for path in files:
                     Path(path).write_text("Additional notes\n")

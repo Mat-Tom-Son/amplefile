@@ -100,15 +100,7 @@ pub(super) fn bindings(cx: &App) -> Vec<(&'static str, &'static str, String)> {
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(" ");
-                if matches!(
-                    combination.as_str(),
-                    "f2" | "delete"
-                        | "alt-left"
-                        | "alt-right"
-                        | "alt-up"
-                        | "ctrl-shift-a"
-                        | "cmd-shift-a"
-                ) {
+                if matches!(combination.as_str(), "ctrl-shift-a" | "cmd-shift-a") {
                     continue;
                 }
                 if !alternatives.contains(&combination) {
@@ -118,7 +110,9 @@ pub(super) fn bindings(cx: &App) -> Vec<(&'static str, &'static str, String)> {
             if section != "Tabs" && !alternatives.is_empty() {
                 alternatives = vec![alternatives.join("  /  ")];
             }
-            alternatives.into_iter().map(move |keys| (section, label, keys))
+            alternatives
+                .into_iter()
+                .map(move |keys| (section, label, keys))
         })
         .collect()
 }

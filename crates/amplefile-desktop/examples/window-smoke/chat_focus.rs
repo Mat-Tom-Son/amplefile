@@ -160,6 +160,18 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     tour::press_control(&bus, "First Workshop Chat")?;
     atspi::wait_for(&bus, "Back to Info")?;
     let (x, y) = label_position(&win, evidence, &["Second", "Workshop", "Chat"], None)?;
+    let (input_x, input_y) = label_position(&win, evidence, &["Message", "Worker"], None)?;
+    let focus_composer = || {
+        xd(&[
+            "mousemove",
+            "--window",
+            &win,
+            &input_x.to_string(),
+            &input_y.to_string(),
+            "click",
+            "1",
+        ])
+    };
     let pid = engine.0.id().to_string();
     // Only stop the child launched above, and resume before any host assertion.
     assert!(
@@ -183,9 +195,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         &y.to_string(),
         "click",
         "1",
-        "key",
-        "ctrl+l",
     ])?;
+    focus_composer()?;
     xd(&["type", "Shortcut sends once"])?;
     atspi::wait_for(&bus, "Send")?;
     let crop = evidence.join("typed-crop.png");
@@ -260,7 +271,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || atspi::flat(&bus).is_ok_and(|nodes| !nodes.iter().any(|n| n.name == "Stop")),
         "window observes the settled reply",
     )?;
-    xd(&["key", "ctrl+l", "type", "Focus still here"])?;
+    focus_composer()?;
+    xd(&["type", "Focus still here"])?;
     xd(&["key", "Return"])?;
     wait_until(
         || {
@@ -285,12 +297,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .iter()
             .any(|n| n.name == "Info" || n.name == "History")
     );
-    xd(&[
-        "key",
-        "ctrl+l",
-        "type",
-        "Wait across closed windows during Back",
-    ])?;
+    focus_composer()?;
+    xd(&["type", "Wait across closed windows during Back"])?;
     xd(&["key", "Return"])?;
     atspi::wait_for(&bus, "Stop")?;
     tour::press_control(&bus, "Back to History")?;
@@ -299,12 +307,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         == "Wait across closed windows during Back"
         && !t.status.is_terminal()));
     fs::write(home.join("release-turn"), b"continue")?;
-    xd(&[
-        "key",
-        "ctrl+l",
-        "type",
-        "Start a separate Chat from History",
-    ])?;
+    focus_composer()?;
+    xd(&["type", "Start a separate Chat from History"])?;
     xd(&["key", "Return"])?;
     wait_until(
         || {

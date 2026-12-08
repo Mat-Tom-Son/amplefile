@@ -1,7 +1,10 @@
 //! File and picture selections are shared with other desktop applications.
 //! Text controls use the GPUI text clipboard.
 use gpui::{App, Global, Task, Window};
-use std::{io, path::PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -18,7 +21,7 @@ mod platform {
     use super::*;
     use amplefile_clipboard::{Files, Wayland, X11};
     use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
-    use std::{os::unix::fs::MetadataExt, sync::Arc, thread};
+    use std::{collections::HashSet, os::unix::fs::MetadataExt, sync::Arc, thread};
 
     enum Backend {
         X11(X11),
@@ -30,7 +33,13 @@ mod platform {
         readers: Vec<thread::JoinHandle<()>>,
         instance: String,
         consumed: Option<u64>,
-        own_cut: Option<(String, Vec<(u64, u64)>)>,
+        own_cut: Option<Arc<CutSelection>>,
+    }
+
+    struct CutSelection {
+        token: String,
+        pins: Vec<(u64, u64)>,
+        paths: HashSet<PathBuf>,
     }
     impl Global for Clipboard {}
     impl Drop for Clipboard {
@@ -85,8 +94,12 @@ mod platform {
         let clip = cx.global_mut::<Clipboard>();
         let backend = clip.backend.as_ref().map_err(unavailable)?;
         let token = format!("{}:{}", clip.instance, Uuid::new_v4());
-        let pins = if cut {
-            Some((token.clone(), identities(&paths)?))
+        let owned = if cut {
+            Some(Arc::new(CutSelection {
+                token: token.clone(),
+                pins: identities(&paths)?,
+                paths: paths.iter().cloned().collect(),
+            }))
         } else {
             None
         };
@@ -99,8 +112,12 @@ mod platform {
             Backend::Wayland(w) => w.write(&files, None)?,
             Backend::X11(x) => x.write(&files, None)?,
         }
-        clip.own_cut = pins;
+        let redraw = clip.own_cut.is_some() || owned.is_some();
+        clip.own_cut = owned;
         clip.consumed = None;
+        if redraw {
+            cx.refresh_windows();
+        }
         Ok(())
     }
     pub fn write_png(bytes: Vec<u8>, cx: &mut App) -> io::Result<()> {
@@ -109,8 +126,11 @@ mod platform {
             Backend::Wayland(w) => w.write_png(bytes)?,
             Backend::X11(x) => x.write_png(bytes)?,
         }
-        clip.own_cut = None;
+        let redraw = clip.own_cut.take().is_some();
         clip.consumed = None;
+        if redraw {
+            cx.refresh_windows();
+        }
         Ok(())
     }
     pub fn read(cx: &mut App) -> Task<io::Result<Selection>> {
@@ -143,9 +163,11 @@ mod platform {
                         && let Some(token) = &f.token
                         && token.split_once(':').is_some_and(|(id, _)| id == instance)
                     {
-                        let valid = cut.as_ref().is_some_and(|(saved, pins)| {
-                            saved == token
-                                && identities(&f.paths).as_ref().is_ok_and(|now| now == pins)
+                        let valid = cut.as_ref().is_some_and(|saved| {
+                            &saved.token == token
+                                && identities(&f.paths)
+                                    .as_ref()
+                                    .is_ok_and(|now| now == &saved.pins)
                         });
                         if !valid {
                             return Err(io::Error::other(
@@ -172,7 +194,7 @@ mod platform {
     pub fn consumed(selection: &Selection, cx: &mut App) -> io::Result<()> {
         let clip = cx.global_mut::<Clipboard>();
         if let Some(key) = &selection.token
-            && clip.own_cut.as_ref().is_some_and(|(k, _)| k == key)
+            && clip.own_cut.as_ref().is_some_and(|cut| &cut.token == key)
         {
             return cancel(Some(key), cx);
         }
@@ -184,18 +206,30 @@ mod platform {
     }
     pub fn cancel(token: Option<&str>, cx: &mut App) -> io::Result<()> {
         let clip = cx.global_mut::<Clipboard>();
-        let Some((current, _)) = &clip.own_cut else {
+        let Some(current) = &clip.own_cut else {
             return Ok(());
         };
-        if token.is_some_and(|s| s != current) {
+        if token.is_some_and(|s| s != current.token) {
             return Ok(());
         }
         match clip.backend.as_ref().map_err(unavailable)?.as_ref() {
-            Backend::Wayland(w) => w.clear_if_owned(current)?,
-            Backend::X11(x) => x.clear_if_owned(current)?,
+            Backend::Wayland(w) => w.clear_if_owned(&current.token)?,
+            Backend::X11(x) => x.clear_if_owned(&current.token)?,
         }
         clip.own_cut = None;
+        cx.refresh_windows();
         Ok(())
+    }
+
+    pub fn has_cut(cx: &App) -> bool {
+        cx.try_global::<Clipboard>()
+            .is_some_and(|clip| clip.own_cut.is_some())
+    }
+
+    pub fn is_cut(path: &Path, cx: &App) -> bool {
+        cx.try_global::<Clipboard>()
+            .and_then(|clip| clip.own_cut.as_ref())
+            .is_some_and(|cut| cut.paths.contains(path))
     }
 }
 #[cfg(not(target_os = "linux"))]
@@ -208,6 +242,10 @@ mod platform {
     pub fn write_png(bytes: Vec<u8>, cx: &mut App) -> io::Result<()> {
         let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes);
         cx.write_to_clipboard(ClipboardItem::new_image(&image));
+        if has_cut(cx) {
+            cx.remove_global::<Selection>();
+            cx.refresh_windows();
+        }
         Ok(())
     }
     pub fn write(paths: Vec<PathBuf>, cut: bool, cx: &mut App) -> io::Result<()> {
@@ -226,6 +264,7 @@ mod platform {
             cut,
             token: Some(token),
         });
+        cx.refresh_windows();
         Ok(())
     }
     pub fn read(cx: &mut App) -> Task<io::Result<Selection>> {
@@ -247,7 +286,12 @@ mod platform {
             token: None,
         }))
     }
-    pub fn consumed(_: &Selection, _: &mut App) -> io::Result<()> {
+    pub fn consumed(selection: &Selection, cx: &mut App) -> io::Result<()> {
+        if selection.cut
+            && let Some(token) = selection.token.as_deref()
+        {
+            cancel(Some(token), cx)?;
+        }
         Ok(())
     }
     pub fn cancel(token: Option<&str>, cx: &mut App) -> io::Result<()> {
@@ -259,8 +303,19 @@ mod platform {
         }
         Ok(())
     }
+
+    pub fn has_cut(cx: &App) -> bool {
+        cx.try_global::<Selection>()
+            .is_some_and(|selection| selection.cut)
+    }
+
+    pub fn is_cut(path: &Path, cx: &App) -> bool {
+        cx.try_global::<Selection>().is_some_and(|selection| {
+            selection.cut && selection.paths.iter().any(|saved| saved == path)
+        })
+    }
 }
-pub use platform::{cancel, consumed, install, read, write, write_png};
+pub use platform::{cancel, consumed, has_cut, install, is_cut, read, write, write_png};
 impl Selection {
     pub fn still_matches(&self, reviewed: &Self) -> bool {
         #[cfg(target_os = "linux")]

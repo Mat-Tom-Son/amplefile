@@ -95,6 +95,15 @@ fn child_protocol_suite() {
         if h == Harness::Codex {
             assert_eq!(children.len(), 2);
             assert_eq!(children[1].parent.as_deref(), Some("reader"));
+            let steps = &children[1].steps;
+            assert!(
+                steps
+                    .iter()
+                    .any(|s| { s.title == "Command" && s.text == "printf 'Check the figures'" })
+            );
+            assert!(steps.iter().any(|s| {
+                s.title == "File Change" && s.text == "- draft figures\n+ verified figures"
+            }));
         } else {
             assert_eq!(children.len(), 1);
             assert_eq!(children[0].title, "Reviewer");
@@ -1539,12 +1548,30 @@ fn automatic_delivery_suite() {
     assert!(!wake.request.prompt.contains("private-worker-material"));
     assert!(!wake.request.prompt.contains("finish on signal"));
     let messages = amplefile_core::read_chat(&docs, &wake.request.chat_id).unwrap();
+    let original_id = parent.user_message_id();
+    let follow_up_id = wake.user_message_id();
     assert_eq!(
         messages
             .iter()
-            .filter(|message| message.kind.as_deref() == Some("assistant_continuation"))
-            .count(),
-        1
+            .filter(|message| message.id == original_id || message.id == follow_up_id)
+            .map(|message| {
+                (
+                    message.id.as_str(),
+                    message.role.as_str(),
+                    message.kind.as_deref(),
+                    message.content.as_str(),
+                )
+            })
+            .collect::<Vec<_>>(),
+        [
+            (original_id.as_str(), "user", None, "finish on signal"),
+            (
+                follow_up_id.as_str(),
+                "assistant",
+                Some("assistant_continuation"),
+                "Continuing with results or questions from delegated work.",
+            ),
+        ]
     );
     assert!(
         !messages
@@ -1710,7 +1737,7 @@ fn background_jobs_suite() {
         job: job.clone(),
         offset: None,
         limit: None,
-        wait: Some(6),
+        wait: Some(6.0),
         until: pattern.map(str::to_owned),
         task: read,
     };
@@ -1887,7 +1914,7 @@ fn background_jobs_suite() {
             job: job3.clone(),
             offset: None,
             limit: None,
-            wait: Some(3),
+            wait: Some(3.0),
             until: Some("started".into()),
             task: None,
         },
@@ -1902,7 +1929,7 @@ fn background_jobs_suite() {
                 job: job3,
                 offset: None,
                 limit: None,
-                wait: Some(6),
+                wait: Some(6.0),
                 until: None,
                 task: None,
             },

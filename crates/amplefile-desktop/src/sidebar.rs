@@ -588,7 +588,7 @@ fn sidebar_navigation(
         row.on_mouse_up(
             MouseButton::Middle,
             cx.listener(move |_, _, _, cx| {
-                cx.emit(tabs::TabEvent::OpenSidebar(middle.clone(), true));
+                cx.emit(tabs::TabEvent::OpenLocation(middle.clone(), true));
                 cx.stop_propagation();
             }),
         ),
@@ -600,7 +600,7 @@ fn sidebar_navigation(
                 modifiers.control
             };
             if new_tab {
-                cx.emit(tabs::TabEvent::OpenSidebar(target.clone(), false));
+                cx.emit(tabs::TabEvent::OpenLocation(target.clone(), false));
             } else {
                 open(this, w, cx);
             }

@@ -35,22 +35,12 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(&format!("{cmd}-z"), UndoFile, Some("Files")),
         KeyBinding::new(&format!("{cmd}-shift-z"), RedoFile, Some("Files")),
-        KeyBinding::new("f2", RenameFile, Some("Files")),
         KeyBinding::new(&format!("{cmd}-d"), DuplicateFiles, Some("Files")),
         KeyBinding::new(&format!("{cmd}-c"), CopyFiles, Some("Files")),
         KeyBinding::new(&format!("{cmd}-x"), CutFiles, Some("Files")),
         KeyBinding::new(&format!("{cmd}-v"), PasteFiles, Some("Files")),
         KeyBinding::new(&format!("{cmd}-alt-v"), MoveClipboard, Some("Files")),
         KeyBinding::new(&format!("{cmd}-backspace"), TrashFiles, Some("Files")),
-        KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                "cmd-backspace"
-            } else {
-                "delete"
-            },
-            TrashFiles,
-            Some("Files"),
-        ),
         KeyBinding::new("delete", crate::trash::DeleteFromTrash, Some("Trash")),
         KeyBinding::new(
             &format!("{cmd}-backspace"),
@@ -410,6 +400,9 @@ impl FileManager {
         let job = match &action {
             WindowAction::Compress { .. } => Some("Compressing"),
             WindowAction::Extract { .. } => Some("Extracting"),
+            WindowAction::Paste { cut, .. } | WindowAction::ResolveTransfer { cut, .. } => {
+                Some(if *cut { "Moving" } else { "Copying" })
+            }
             _ => None,
         };
         let work = if let Some((jobs, title)) = self.edits.jobs.as_ref().zip(job) {
@@ -608,52 +601,51 @@ impl FileManager {
                     cx.notify();
                 }));
         }
-        div.on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
-            if event.keystroke.key == "f2"
-                && !this.chat.input.read(cx).focus_handle(cx).is_focused(w)
-                && !this.search.open
-            {
-                this.rename_selected(w, cx);
-                cx.stop_propagation()
-            }
-        }))
-        .on_action(cx.listener(|v, _: &UndoFile, w, cx| v.reverse_file_change(false, w, cx)))
-        .on_action(cx.listener(|v, _: &RedoFile, w, cx| v.reverse_file_change(true, w, cx)))
-        .on_action(cx.listener(|this, _: &NewFolder, w, cx| this.new_folder_here(w, cx)))
-        .on_action(cx.listener(|this, _: &RenameFile, w, cx| {
-            if this.special == Some(SpecialPlace::Recents) {
-                if let Some(index) = this.cursor {
-                    this.open_entry(index, w, cx);
+        div.on_action(cx.listener(|v, _: &UndoFile, w, cx| v.reverse_file_change(false, w, cx)))
+            .on_action(cx.listener(|v, _: &RedoFile, w, cx| v.reverse_file_change(true, w, cx)))
+            .on_action(cx.listener(|this, _: &NewFolder, w, cx| this.new_folder_here(w, cx)))
+            .on_action(cx.listener(|this, _: &RenameFile, w, cx| {
+                if this.special == Some(SpecialPlace::Recents) {
+                    if let Some(index) = this.cursor {
+                        this.open_entry(index, w, cx);
+                    }
+                } else {
+                    this.rename_selected(w, cx);
                 }
-            } else {
-                this.rename_selected(w, cx);
-            }
-        }))
-        .on_action(cx.listener(|this, _: &CopyFiles, _, cx| {
-            this.transfer(this.selected.iter().cloned().collect(), false, cx)
-        }))
-        .on_action(cx.listener(|this, _: &CutFiles, _, cx| {
-            this.transfer(this.selected.iter().cloned().collect(), true, cx)
-        }))
-        .on_action(cx.listener(|this, _: &DuplicateFiles, w, cx| {
-            this.duplicate(this.selected.iter().cloned().collect(), w, cx);
-        }))
-        .on_action(cx.listener(|this, _: &MoveClipboard, w, cx| this.paste_as(true, w, cx)))
-        .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
-            this.selected.clear();
-            this.anchor = None;
-            this.cursor = None;
-            if let Err(e) = crate::file_clipboard::cancel(None, cx) {
-                this.error = Some(e.to_string());
-            }
-            this.refresh_item_info(cx);
-            cx.notify();
-        }))
-        .on_action(cx.listener(|this, _: &PasteFiles, w, cx| this.paste(w, cx)))
-        .on_action(cx.listener(|this, _: &TrashFiles, w, cx| {
-            this.request_trash(this.selected.iter().cloned().collect(), w, cx)
-        }))
-        .on_action(cx.listener(|this, _: &SaveCheckpoint, w, cx| this.save_checkpoint(w, cx)))
+            }))
+            .on_action(cx.listener(|this, _: &CopyFiles, _, cx| {
+                this.transfer(this.selected.iter().cloned().collect(), false, cx)
+            }))
+            .on_action(cx.listener(|this, _: &CutFiles, _, cx| {
+                this.transfer(this.selected.iter().cloned().collect(), true, cx)
+            }))
+            .on_action(cx.listener(|this, _: &DuplicateFiles, w, cx| {
+                this.duplicate(this.selected.iter().cloned().collect(), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveClipboard, w, cx| this.paste_as(true, w, cx)))
+            .on_action(cx.listener(|this, _: &ClearSelection, _, cx| {
+                if !this.selected.is_empty() {
+                    this.selected.clear();
+                    this.anchor = None;
+                    this.cursor = None;
+                    this.refresh_item_info(cx);
+                    cx.notify();
+                } else if crate::file_clipboard::has_cut(cx)
+                    && this
+                        .entries
+                        .iter()
+                        .any(|row| crate::file_clipboard::is_cut(&row.path, cx))
+                    && let Err(error) = crate::file_clipboard::cancel(None, cx)
+                {
+                    this.error = Some(error.to_string());
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PasteFiles, w, cx| this.paste(w, cx)))
+            .on_action(cx.listener(|this, _: &TrashFiles, w, cx| {
+                this.request_trash(this.selected.iter().cloned().collect(), w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SaveCheckpoint, w, cx| this.save_checkpoint(w, cx)))
     }
 }
 

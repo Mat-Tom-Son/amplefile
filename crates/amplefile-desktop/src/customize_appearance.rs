@@ -52,13 +52,12 @@ impl Customize {
                 v_flex()
                     .flex_1()
                     .gap(px(5.))
-                    .child(h_flex().justify_between().child("Name").children(
-                        match self.name_save {
-                            FieldSave::Saving => Some(caption("Saving…")),
-                            FieldSave::Saved => Some(caption("Saved")),
-                            FieldSave::Pristine => None,
-                        },
-                    ))
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child("Name")
+                            .children(self.name_save.status("customize-name-save")),
+                    )
                     .child(crate::semantics::input(
                         "connected-folder-name",
                         "Name",

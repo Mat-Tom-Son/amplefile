@@ -33,7 +33,7 @@ The Worker journey enters Instructions and closes Customize while the field stil
 
 The inspector journey checks the Info and History tab group, arrow-key selection, Ctrl+Left leaving the focused tab selected, Ctrl+I from the focused History tab, and the panel’s pressed state through AT-SPI. It also checks the connection and AI setup controls in an ordinary folder and at the filesystem root.
 
-The Search journey holds the disposable Connected Folder’s index refresh lease, refreshes Info, and opens Customize from the **Reading Files** tile. It operates **Pause**, **Details**, and **Resume** through AT-SPI. The announcement journey holds one Pi reply, opens its Chat, checks the harness mark, and then observes **The Worker replied.**, **The Worker is working.**, and **The Worker has a question for you.** once each through AT-SPI. The desktop tests cover the remaining outcome wording and the silent initial state.
+The Search journey holds the disposable Connected Folder’s index refresh lease, refreshes Info, and opens Customize from the **Reading Files** tile. It publishes fixture file-reading and preparation progress through the same snapshot the Engine writes. AT-SPI checks the count, estimate, Pause and Resume, and both pages of file issues. The announcement journey holds one Pi reply, opens its Chat, checks the harness mark, and then observes **The Worker replied.**, **The Worker is working.**, and **The Worker has a question for you.** once each through AT-SPI. The desktop tests cover the remaining outcome wording and the silent initial state.
 
 The picture journey opens a saved picture with its local bytes temporarily missing. **Try Again** loads the restored picture, **Copy** shows **Copied**, and a separate GTK clipboard reader retrieves the PNG at its original dimensions.
 
@@ -93,3 +93,29 @@ The register contained 48 open FE-PANEL findings at the start of this lane, incl
 - [Custom color contrast warning](panel3/customize-contrast-warning.png)
 - [Smart Search tile while reading files](panel3/search-tile-reading.png) and [Customize with Search paused](panel3/search-paused.png)
 - [First tour with folder choices, file-row activation, Connect, and setup](panel3/first-tour.json)
+
+## Panel4 window checks
+
+Run the journeys serially. Each one starts a separate Xvfb display and D-Bus session. The `verify.sh` modes use the AT-SPI tree and read back file or clipboard contents when a control changes them.
+
+| Finding | Journey and assertion |
+| --- | --- |
+| 036, 051, 069 | `verify.sh chat-controls` checks the disabled **Stopping** control, **Working**, **New Reply** and **Question** in the title menu, and the Copy Message feedback and X11 clipboard text. |
+| 070, 072 | `journey.py OUTPUT --chat-notice` dismisses a preparation error, retries the retained draft, and reads the same Chat after a failed reopen. [Receipt](panel4/chat-recovery.json) |
+| 075, 077 | `verify.sh chat-controls` checks the follow-on count, a saved answer while the Worker is still running, and the **Answer Sent** notice and its expiry. The delegated Work journey checks retained drafts and confirms one continuation after three attempts across two windows. [Work receipt](panel4/continued-work.json) |
+| 080, 081 | `journey.py OUTPUT --native-child-peer PATH` opens a Child Chat from a running parent, reads a nested Child Chat’s command and edit, and answers its native question. [Receipt](panel4/child-chats.json) |
+| 085 | `journey.py OUTPUT --opening-send` holds the Engine while the Chat loads. Return leads to one steer when the read completes. [Receipt](panel4/opening-send.json) |
+| 091 | `verify.sh history-toast` restores and undoes an exact file version, then waits for another restore’s eight-second toast to expire. It reads the file before and after Undo. |
+| 094 | `verify.sh worker-receipt` checks the file-change count, settlement time and overflow line, then dismisses the card. [Worker change card](panel4/worker-changes.png) |
+| 105 | `verify.sh related` indexes several files, checks the matching JSON and text glyphs in the painted window, and follows the JSON file’s Related row. [Related file types](panel4/related-file-types.png) |
+| 107 | `verify.sh search` observes the file-reading count and preparation estimate and opens both pages of file issues. [Preparation estimate](panel4/search-preparation.png) |
+| 116, 127 | `verify.sh customize` checks disabled Undo and Reset, uses Undo, and finds the inline Name save state. `verify.sh worker` observes the Instructions save state and verifies that closing the dialog persists an edit. Customize has one session-local Undo slot. |
+| 130, 131 | `verify.sh recovery` retries a failed Automation read and selects a Trash item with missing origin metadata. |
+| 134 | `journey.py OUTPUT --first-tour` checks the release wording for create, missing-folder and connect failures. The Browse failure still needs a window check. [Receipt](panel4/first-tour.json) |
+| 138, 139, 140 | `journey.py OUTPUT --tour-suggestions` observes the default and written suggestions on Info and the written suggestion on the tour’s Message step. The fixture receives zero additional provider prompts during the tour. A host request trace during a folder change in the tour is still outstanding. [Receipt](panel4/tour-suggestions.json) |
+
+The panel2 review reruns check [manual and automatic folder measurement](panel4/folder-size.json), [Work-step file links and details](panel4/work-steps.json), and [a single interrupted-reply continuation](panel4/interrupted-reply.json). The transcript indexes stored turn IDs when it loads the saved messages. The full Engine suite exercises the minimum distinct selections, Claude and Pi read and write activity, and the original prompt and follow-up note in the saved Chat.
+
+The older Version History journey still looks for a **Current File** radio button before opening **Compare With**. The dedicated History toast and Worker receipt journeys pass through the History panel. [Version History driver](history-atspi.py#L62)
+
+Panel4 considers 036, 051, 069, 070, 072, 075, 077, 080, 081, 085, 091, 094, 105, 107, 116, 127, 130, 131, 138 and 140 closed. Findings 134 and 139 remain partial. Findings 001 and 015 remain platform-blocked.

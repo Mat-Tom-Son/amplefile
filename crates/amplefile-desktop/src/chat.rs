@@ -25,6 +25,12 @@ pub enum PanelTab {
     Chat,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum NoticeRetry {
+    Read,
+    Send,
+}
+
 pub struct ChatPanel {
     pub input: Entity<InputState>,
     pub has_message: bool,
@@ -59,7 +65,7 @@ pub struct ChatPanel {
     pub tab: PanelTab,
     pub return_to_history: bool,
     pub error: Option<String>,
-    pub(super) retry_error: Option<String>,
+    pub(super) retry_error: Option<(String, NoticeRetry)>,
     pub history: Vec<crate::history_panel::Row>,
     pub history_expanded: bool,
     pub history_read_error: Option<String>,
@@ -378,17 +384,16 @@ impl FileManager {
                 self.chat_for_folder.remove(&folder.id);
             }
             self.chat.clear_conversation(w, cx);
-            self.chat.tab = tab;
+            self.chat.tab = PanelTab::Info;
             self.restore_folder_composer(w, cx);
             if self.front_tab {
                 self.focus.focus(w);
             }
         }
-        self.chat.tab = tab;
         if tab == PanelTab::History {
             self.show_history(cx);
-        }
-        if self.chat.tab == PanelTab::Info {
+        } else {
+            self.chat.tab = PanelTab::Info;
             self.refresh_item_info(cx);
             self.read_smart_search(cx);
         }
@@ -673,7 +678,7 @@ impl FileManager {
                     Err(SendError::Prepare(error)) => {
                         let message = error.to_string();
                         if consume_draft && this.chat.input.read(cx).value().trim() == prompt {
-                            this.chat.retry_error = Some(message.clone());
+                            this.chat.retry_error = Some((message.clone(), NoticeRetry::Send));
                         }
                         this.chat.error = Some(message);
                     }

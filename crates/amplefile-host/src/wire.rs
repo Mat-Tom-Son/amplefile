@@ -5,7 +5,10 @@ use std::{
     io::{self, Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -13,7 +16,96 @@ use uuid::Uuid;
 const MAX_REQUEST: usize = 128 * 1024 * 1024;
 const MAX_RESPONSE: usize = 256 * 1024 * 1024;
 const REQUEST_BUDGET: usize = 256 * 1024 * 1024;
+const CLI_REQUEST_MAX_AGE_MS: i64 = 5 * 60 * 1000;
+const CLI_REQUEST_FUTURE_SKEW_MS: i64 = 60 * 1000;
 pub const VERSION: u8 = 1;
+
+#[derive(Default)]
+pub(super) struct PeerSlots {
+    active: Mutex<usize>,
+    changed: Condvar,
+}
+
+impl PeerSlots {
+    pub(super) fn wait_for_capacity(&self, capacity: usize, quitting: &AtomicBool) -> bool {
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        drop(
+            self.changed
+                .wait_while(active, |active| {
+                    *active == capacity && !quitting.load(Ordering::Acquire)
+                })
+                .unwrap_or_else(|error| error.into_inner()),
+        );
+        !quitting.load(Ordering::Acquire)
+    }
+
+    /// The socket accept loop is the sole producer of peer slots.
+    pub(super) fn take(self: &Arc<Self>) -> PeerSlot {
+        *self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) += 1;
+        PeerSlot(self.clone())
+    }
+
+    pub(super) fn wait_until_idle(&self) {
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        drop(
+            self.changed
+                .wait_while(active, |active| *active != 0)
+                .unwrap_or_else(|error| error.into_inner()),
+        );
+    }
+
+    pub(super) fn wake(&self) {
+        let _active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        self.changed.notify_one();
+    }
+}
+
+pub(super) struct PeerSlot(Arc<PeerSlots>);
+
+impl Drop for PeerSlot {
+    fn drop(&mut self) {
+        let mut active = self
+            .0
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        *active -= 1;
+        self.0.changed.notify_one();
+    }
+}
+
+pub(super) fn cli_admission_deadline(created_at_ms: Option<i64>) -> io::Result<Instant> {
+    let received = Instant::now();
+    let now = chrono::Utc::now().timestamp_millis();
+    // Older preview CLI clients send directly to the session socket without
+    // a timestamp. The age of those calls starts when the host receives them.
+    let age = now.saturating_sub(created_at_ms.unwrap_or(now));
+    if age > CLI_REQUEST_MAX_AGE_MS {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "CLI request expired before AmpleFile could process it.",
+        ));
+    }
+    if age < -CLI_REQUEST_FUTURE_SKEW_MS {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "CLI request timestamp is too far in the future.",
+        ));
+    }
+    Ok(received + Duration::from_millis((CLI_REQUEST_MAX_AGE_MS - age) as u64))
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct Request {
@@ -21,6 +113,8 @@ pub struct Request {
     pub token: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at_ms: Option<i64>,
     pub command: Command,
 }
 #[derive(Serialize, Deserialize)]
@@ -382,8 +476,12 @@ pub fn write_request(to: impl Write, request: &Request) -> io::Result<()> {
 pub fn read_request<'a>(
     from: &UnixStream,
     budget: &'a RequestBudget,
+    deadline: Instant,
 ) -> io::Result<(Request, RequestReservation<'a>)> {
-    let mut reader = FrameReader::new(from)?;
+    let mut reader = FrameReader {
+        stream: from,
+        deadline: Some(deadline),
+    };
     let length = read_header(&mut reader, MAX_REQUEST)?;
     let reservation = budget.reserve(length)?;
     Ok((read_body(&mut reader, length)?, reservation))
@@ -394,7 +492,13 @@ pub fn write_response(to: impl Write, response: &Response) -> io::Result<()> {
 }
 
 pub fn read_response(from: &UnixStream) -> io::Result<Response> {
-    let mut reader = FrameReader::new(from)?;
+    let deadline = from
+        .read_timeout()?
+        .and_then(|timeout| Instant::now().checked_add(timeout));
+    let mut reader = FrameReader {
+        stream: from,
+        deadline,
+    };
     let length = read_header(&mut reader, MAX_RESPONSE)?;
     read_body(&mut reader, length)
 }
@@ -408,6 +512,10 @@ impl Default for RequestBudget {
 }
 
 impl RequestBudget {
+    pub(super) fn window() -> Self {
+        Self(AtomicUsize::new(MAX_REQUEST))
+    }
+
     fn reserve(&self, length: usize) -> io::Result<RequestReservation<'_>> {
         self.0
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |available| {
@@ -439,32 +547,27 @@ impl Drop for RequestReservation<'_> {
 
 struct FrameReader<'a> {
     stream: &'a UnixStream,
-    timeout: Option<Duration>,
-    started: Instant,
-}
-
-impl<'a> FrameReader<'a> {
-    fn new(stream: &'a UnixStream) -> io::Result<Self> {
-        Ok(Self {
-            stream,
-            timeout: stream.read_timeout()?,
-            started: Instant::now(),
-        })
-    }
+    deadline: Option<Instant>,
 }
 
 impl Read for FrameReader<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        if let Some(timeout) = self.timeout {
-            let remaining = timeout
-                .checked_sub(self.started.elapsed())
+        if let Some(deadline) = self.deadline {
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
                 .filter(|remaining| !remaining.is_zero())
                 .ok_or_else(|| {
                     io::Error::new(io::ErrorKind::TimedOut, "Engine frame read timed out")
                 })?;
             self.stream.set_read_timeout(Some(remaining))?;
         }
-        self.stream.read(bytes)
+        self.stream.read(bytes).map_err(|error| {
+            if self.deadline.is_some() && error.kind() == io::ErrorKind::WouldBlock {
+                io::Error::new(io::ErrorKind::TimedOut, "Engine frame read timed out")
+            } else {
+                error
+            }
+        })
     }
 }
 
@@ -527,7 +630,7 @@ mod tests {
         let (mut sender, receiver) = UnixStream::pair()?;
         sender.write_all(&((MAX_REQUEST + 1) as u32).to_be_bytes())?;
         let budget = RequestBudget::default();
-        let request = read_request(&receiver, &budget)
+        let request = read_request(&receiver, &budget, Instant::now() + Duration::from_secs(2))
             .err()
             .expect("Oversized request accepted");
         sender.write_all(&((MAX_RESPONSE + 1) as u32).to_be_bytes())?;
@@ -547,6 +650,7 @@ mod tests {
             version: VERSION,
             token: "test".to_owned(),
             request_id: None,
+            created_at_ms: None,
             command: Command::Ping,
         };
         let mut frame = Vec::new();
@@ -555,14 +659,22 @@ mod tests {
 
         let (mut first_sender, first_receiver) = UnixStream::pair()?;
         first_sender.write_all(&frame)?;
-        let (_, in_flight) = read_request(&first_receiver, &budget)?;
+        let (_, in_flight) = read_request(
+            &first_receiver,
+            &budget,
+            Instant::now() + Duration::from_secs(2),
+        )?;
 
         let (mut second_sender, second_receiver) = UnixStream::pair()?;
         second_receiver.set_read_timeout(Some(Duration::from_secs(1)))?;
         second_sender.write_all(&frame[..4])?;
-        let error = read_request(&second_receiver, &budget)
-            .err()
-            .expect("Concurrent budget exceeded");
+        let error = read_request(
+            &second_receiver,
+            &budget,
+            Instant::now() + Duration::from_secs(2),
+        )
+        .err()
+        .expect("Concurrent budget exceeded");
         assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
         assert_eq!(
             error.to_string(),
@@ -571,7 +683,11 @@ mod tests {
 
         drop(in_flight);
         second_sender.write_all(&frame)?;
-        let (recovered, _) = read_request(&second_receiver, &budget)?;
+        let (recovered, _) = read_request(
+            &second_receiver,
+            &budget,
+            Instant::now() + Duration::from_secs(2),
+        )?;
         assert!(matches!(recovered.command, Command::Ping));
         Ok(())
     }
@@ -601,6 +717,43 @@ mod tests {
                 error.kind(),
                 io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
             ));
+            writer.join().expect("Frame sender panicked")?;
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn one_request_deadline_covers_a_slow_header_and_body() -> io::Result<()> {
+        let (mut sender, receiver) = UnixStream::pair()?;
+        let request = Request {
+            version: VERSION,
+            token: "fixture".into(),
+            request_id: None,
+            created_at_ms: None,
+            command: Command::Ping,
+        };
+        let mut frame = Vec::new();
+        write_request(&mut frame, &request)?;
+        // Each gap fits a 350 ms per-read timeout. The header and body
+        // would also fit separate deadlines, but their combined time doesn't.
+        receiver.set_read_timeout(Some(Duration::from_millis(350)))?;
+        std::thread::scope(|scope| -> io::Result<()> {
+            let writer = scope.spawn(move || {
+                sender.write_all(&frame[..2])?;
+                std::thread::sleep(Duration::from_millis(200));
+                sender.write_all(&frame[2..8])?;
+                std::thread::sleep(Duration::from_millis(200));
+                sender.write_all(&frame[8..])
+            });
+            let budget = RequestBudget::default();
+            let error = read_request(
+                &receiver,
+                &budget,
+                Instant::now() + Duration::from_millis(350),
+            )
+            .err()
+            .expect("Receiving a partial frame must not restart its deadline");
+            assert_eq!(error.kind(), io::ErrorKind::TimedOut);
             writer.join().expect("Frame sender panicked")?;
             Ok(())
         })

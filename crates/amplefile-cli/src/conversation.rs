@@ -150,7 +150,7 @@ pub enum Chat {
         scope: Scope,
         #[command(flatten)]
         target: Target,
-        #[arg(long, conflicts_with = "task")]
+        #[arg(long, conflicts_with = "task", allow_negative_numbers = true, value_parser = super::arguments::messages)]
         messages: Option<usize>,
     },
     Wait {
@@ -289,7 +289,7 @@ pub enum Agent {
         receipt: ReceiptId,
         #[command(flatten)]
         target: Target,
-        #[arg(long, conflicts_with = "task")]
+        #[arg(long, conflicts_with = "task", allow_negative_numbers = true, value_parser = super::arguments::messages)]
         messages: Option<usize>,
     },
     Wait {

@@ -51,6 +51,7 @@ pub(crate) struct PopupMenuItem {
     disabled: bool,
     mark: Option<SelectionMark>,
     command: Option<Box<dyn Action>>,
+    shortcut: Option<SharedString>,
     click: Option<Click>,
     content: Option<Box<Content>>,
 }
@@ -64,6 +65,7 @@ impl PopupMenuItem {
             disabled: false,
             mark: None,
             command: None,
+            shortcut: None,
             click: None,
             content: None,
         }
@@ -86,6 +88,11 @@ impl PopupMenuItem {
 
     pub(crate) fn action(mut self, command: Box<dyn Action>) -> Self {
         self.command = Some(command);
+        self
+    }
+
+    pub(crate) fn shortcut_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.shortcut = Some(label.into());
         self
     }
 
@@ -489,12 +496,28 @@ impl Render for PopupMenu {
                         Some(SelectionMark::Radio(checked)) => (Role::MenuItemRadio, Some(checked)),
                         None => (Role::MenuItem, None),
                     };
-                    let shortcut = item.command.as_deref().and_then(|action| {
-                        self.command_focus
-                            .as_ref()
-                            .and_then(|focus| Kbd::binding_for_action_in(action, focus, w))
-                            .or_else(|| Kbd::binding_for_action(action, None, w))
-                    });
+                    let shortcut = match &item.shortcut {
+                        Some(label) if label.is_empty() => None,
+                        Some(label) => Some(
+                            div()
+                                .text_sm()
+                                .text_color(rgb(Color::TextMuted))
+                                .child(label.clone())
+                                .into_any_element(),
+                        ),
+                        None => item.command.as_deref().and_then(|action| {
+                            self.command_focus
+                                .as_ref()
+                                .and_then(|focus| Kbd::binding_for_action_in(action, focus, w))
+                                .or_else(|| Kbd::binding_for_action(action, None, w))
+                                .map(|key| {
+                                    key.p_0()
+                                        .border_0()
+                                        .bg(gpui::transparent_black())
+                                        .into_any_element()
+                                })
+                        }),
+                    };
                     (
                         item.label.clone(),
                         role,
@@ -541,7 +564,7 @@ impl Render for PopupMenu {
                         .flex_1()
                         .child(content.unwrap_or_else(|| div().child(label).into_any_element())),
                 )
-                .children(shortcut.map(|key| key.p_0().border_0().bg(gpui::transparent_black())))
+                .children(shortcut)
                 .when(submenu, |row| row.child("›"));
             if let Some(focus) = &self.controls[i] {
                 let view = cx.weak_entity();
