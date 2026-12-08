@@ -50,12 +50,16 @@ function callServer(method, params, id, signal) {
   });
 }
 
+export function ampleFileToolLabel(name) {
+  return name.startsWith("chat_") ? `Chat ${name.slice("chat_".length)}` : name;
+}
+
 export default async function ampleFileTools(pi) {
   const { tools } = await callServer("tools/list", {}, "catalog", AbortSignal.timeout(10_000));
   for (const tool of tools) {
     pi.registerTool({
       name: tool.name,
-      label: tool.name,
+      label: ampleFileToolLabel(tool.name),
       description: tool.description,
       parameters: { ...tool.inputSchema, [Symbol.for("TypeBox.Kind")]: "Unsafe" },
       async execute(toolCallId, params, signal) {

@@ -84,14 +84,10 @@ impl Engine {
             Some("working" | "waiting" | "handed_off")
         );
         let tasks = graph.stop_key(task)?;
-        self.inner.jobs.cancel_tasks(&tasks, "request");
         let mut children = Vec::new();
         let mut agent_aborted = false;
-        for task in tasks {
-            self.inner.computer.cancel(&task.to_string());
-            if let Some(active) = state.active.get_mut(&task) {
-                active.asking = false;
-                active.cancelled.store(true, Ordering::Release);
+        for task in &tasks {
+            if let Some(active) = state.active.get(task) {
                 if active.record.is_agent {
                     agent_aborted = true;
                 } else {
@@ -100,9 +96,18 @@ impl Engine {
                             .as_str()
                             .map(str::to_owned)
                     });
-                    children.push(serde_json::json!({"taskId": task, "connectedFolderName": name, "aborted": true}));
+                    children.push(serde_json::json!({
+                        "taskId": task, "connectedFolderName": name, "aborted": true
+                    }));
                 }
             }
+        }
+        drop(graph);
+        self.inner.jobs.cancel_tasks(&tasks, "request");
+        let shutdown = self.revoke_turns(&mut state, &tasks);
+        drop(state);
+        for stop_helper in shutdown {
+            stop_helper();
         }
         Ok(serde_json::json!({
             "taskId": task, "requestId": r["record"]["requestId"],

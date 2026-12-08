@@ -58,14 +58,8 @@ fn deepest_existing(scope: &Scope, path: &Path) -> io::Result<(OwnedFd, PathBuf)
 }
 
 fn check_path(path: &Path) -> io::Result<()> {
-    let text = relative(path)?;
-    if text
-        .split('/')
-        .any(|component| component.eq_ignore_ascii_case(".git"))
-    {
-        return Err(invalid("Choose an image path outside hidden Git folders."));
-    }
-    Ok(())
+    relative(path)?;
+    crate::validate_picture_git_path(path)
 }
 
 impl ImagePublication {

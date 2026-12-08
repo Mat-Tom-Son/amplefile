@@ -128,7 +128,10 @@ impl Store {
     pub fn capture_before(
         &self,
         record: &TurnRecord,
-    ) -> Option<(amplefile_core::ConnectedFolder, String)> {
+    ) -> Option<(
+        amplefile_core::ConnectedFolder,
+        amplefile_core::TurnCheckpointCoverage,
+    )> {
         if record.compaction {
             return None;
         }
@@ -141,7 +144,7 @@ impl Store {
                     "The Connected Folder moved before the turn.",
                 ));
             }
-            let before = amplefile_core::start_turn_checkpoint(&self.base, &folder)?;
+            let before = amplefile_core::start_turn_checkpoint_with_coverage(&self.base, &folder)?;
             Ok((folder, before))
         };
         capture()

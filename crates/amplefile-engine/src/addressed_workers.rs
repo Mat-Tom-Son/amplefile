@@ -3,10 +3,11 @@ use serde::Serialize;
 use std::{collections::BTreeSet, io};
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Worker {
     pub connected_folder_id: String,
-    name: String,
+    pub(crate) name: String,
 }
 
 pub(crate) fn resolve(
@@ -31,16 +32,11 @@ pub(crate) fn resolve(
         .collect()
 }
 
-pub(crate) fn context(
-    registry: &Registry,
-    scope: Option<&str>,
-    addressed: &[String],
-) -> io::Result<Option<String>> {
-    let resolved = resolve(registry, scope, addressed);
+pub(crate) fn context(resolved: &[Worker], worker: bool) -> io::Result<Option<String>> {
     if resolved.is_empty() {
         return Ok(None);
     }
-    let guidance = if scope.is_some() {
+    let guidance = if worker {
         "Give each its part with chat handoff --to-connected-folder <connectedFolderId> and a self-contained message, follow with chat wait --parent-task <this request's task id>, and include what they report in your reply. Do the parts nobody was addressed for yourself."
     } else {
         "Send each its part with chat send --connected-folder <connectedFolderId> --new --parent-task <this request's task id>, then follow with chat wait --parent-task <this request's task id>. Write each assignment self-contained."

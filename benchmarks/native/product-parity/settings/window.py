@@ -329,9 +329,16 @@ def exercise_native():
         settle(lambda: not victim.exists(), "Explicit confirmation did not delete the folder")
         print("Connected Folder delete default-cancel and explicit confirmation passed", flush=True)
 
-        click(310, 135)
-        keys("F2")
-        time.sleep(0.4)
+        def open_rename():
+            if center_pixels() != file_view:
+                return True
+            # The previous Delete can finish on disk before its refreshed
+            # file list is ready for the next selection.
+            click(310, 135)
+            keys("F2")
+            return False
+
+        settle(open_rename, "The Rename dialog did not paint after Delete")
         capture(win, "native-rename")
         keys("w", "a", "t", "c", "h", "e", "d", "Return")
         renamed = scratch / "watched"

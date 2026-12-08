@@ -357,8 +357,14 @@ impl Wire {
             } else {
                 FEEDBACK
             };
-            json!({"type":"control_response","response":{"subtype":"success","request_id":id,
-                "response":{"behavior":"deny","message":message}}})
+            json!({
+                "type": "control_response",
+                "response": {
+                    "subtype": "success",
+                    "request_id": id,
+                    "response": {"behavior": "deny", "message": message}
+                }
+            })
         } else if let (Some(method), Some(id)) = (value["method"].as_str(), value.get("id")) {
             let result = match method {
                 "mcpServer/elicitation/request" => json!({"action":"decline"}),
@@ -368,14 +374,28 @@ impl Wire {
                     json!({"decision":{"denied":{"rejection":FEEDBACK}}})
                 }
                 "session/request_permission" => {
-                    let reject = value["params"]["options"].as_array().into_iter().flatten()
+                    let reject = value["params"]["options"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
                         .find(|option| option["kind"] == "reject_once")
                         .and_then(|option| option["optionId"].as_str());
-                    json!({"outcome":reject.map_or_else(|| json!({"outcome":"cancelled"}),
-                        |id| json!({"outcome":"selected","optionId":id}))})
+                    let outcome = match reject {
+                        Some(id) => json!({"outcome": "selected", "optionId": id}),
+                        None => json!({"outcome": "cancelled"}),
+                    };
+                    json!({"outcome": outcome})
                 }
-                _ => return self.send(json!({"jsonrpc":"2.0","id":id,
-                    "error":{"code":-32601,"message":"This AmpleFile adapter cannot answer this request."}})),
+                _ => {
+                    return self.send(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": {
+                            "code": -32601,
+                            "message": "This AmpleFile adapter cannot answer this request."
+                        }
+                    }));
+                }
             };
             json!({"jsonrpc":"2.0","id":id,"result":result})
         } else {
@@ -432,10 +452,9 @@ pub(crate) fn read_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Re
 }
 pub(crate) fn result(value: &Value) -> io::Result<Value> {
     if let Some(e) = value.get("error") {
-        return Err(protocol::provider_error(
-            e["message"]
-                .as_str()
-                .unwrap_or("The harness rejected the request."),
+        return Err(crate::turn_failure::harness(
+            &e["message"],
+            "The harness rejected the request.",
         ));
     }
     value.get("result").cloned().ok_or_else(|| {
@@ -599,7 +618,7 @@ pub(crate) fn run(
     record: &TurnRecord,
     program: &Path,
     cancel: &Arc<AtomicBool>,
-    before: Option<&str>,
+    before: Option<&amplefile_core::TurnCheckpointCoverage>,
 ) -> io::Result<()> {
     if cancel.load(Ordering::Acquire) {
         return Err(io::Error::new(
@@ -750,25 +769,14 @@ pub(crate) fn run(
     }
     let mut command = engine.external_command(request.harness, program)?;
     command.env("AMPLEFILE_CLI_STATE_DIR", &engine.inner.store.base);
-    let pi_extension = if request.harness == Harness::Pi
+    if request.harness == Harness::Pi
         && let Some(tools) = &tool_server
     {
-        let mut extension = tempfile::Builder::new()
-            .prefix("amplefile-tools-")
-            .suffix(".ts")
-            .tempfile_in(&engine.inner.store.root)?;
-        extension.write_all(include_bytes!("../resources/pi/amplefile-tools.ts"))?;
-        extension.flush()?;
-        args.extend([
-            "--extension".into(),
-            extension.path().as_os_str().to_owned(),
-        ]);
+        let extension = engine.inner.pi_extension.path(&engine.inner.store.root)?;
+        args.extend(["--extension".into(), extension.into_os_string()]);
         command.env("AMPLEFILE_TOOL_CONTEXT", tools.context()?);
         command.env("AMPLEFILE_TOOL_SERVER", &tools.host);
-        Some(extension)
-    } else {
-        None
-    };
+    }
     let claude_login = (request.harness == Harness::ClaudeCode)
         .then(|| engine.claude_turn_login())
         .flatten();
@@ -798,7 +806,6 @@ pub(crate) fn run(
             &pictures,
         ),
     };
-    drop(pi_extension);
     drop(instruction_file);
     result
 }

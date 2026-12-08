@@ -59,7 +59,23 @@ impl Sharing {
         }
         let active = s.target.is_some();
         let requesting = !active && s.wire.is_some();
-        json!({"state":if active{"active"}else if requesting{"requesting"}else{"idle"},"capture":active,"pointer":active&&s.devices&2!=0,"keyboard":active&&s.devices&1!=0,"controlInUse":s.owner.is_some(),"checkedAt":chrono::Utc::now().to_rfc3339(),"detail":if active{"Sharing the selected screen."}else if requesting{"Choose a screen in the desktop sharing dialog."}else{"Desktop sharing is off."}})
+        let (state, detail) = match (active, requesting) {
+            (true, _) => ("active", "Sharing the selected screen."),
+            (_, true) => (
+                "requesting",
+                "Choose a screen in the desktop sharing dialog.",
+            ),
+            _ => ("idle", "Desktop sharing is off."),
+        };
+        json!({
+            "state": state,
+            "capture": active,
+            "pointer": active && s.devices & 2 != 0,
+            "keyboard": active && s.devices & 1 != 0,
+            "controlInUse": s.owner.is_some(),
+            "checkedAt": chrono::Utc::now().to_rfc3339(),
+            "detail": detail
+        })
     }
     pub fn start(&self) -> io::Result<Value> {
         if crate::x11::SessionKind::detect() != crate::x11::SessionKind::Wayland {
@@ -124,7 +140,15 @@ impl Sharing {
         }
         Ok(self.summary())
     }
-    pub fn release(&self, key: &str, cancel: bool) {
+    pub(super) fn revoke(&self, key: &str) -> Option<Arc<Transport>> {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if state.owner.as_deref() != Some(key) {
+            return None;
+        }
+        std::mem::take(&mut *state).wire
+    }
+
+    pub fn release(&self, key: &str) {
         let (wire, lease, must_stop) = {
             let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
             if s.owner.as_deref() != Some(key) {
@@ -133,7 +157,7 @@ impl Sharing {
             let Some(w) = s.wire.clone() else {
                 return;
             };
-            let must_stop = cancel || s.busy || s.lease.is_none();
+            let must_stop = s.busy || s.lease.is_none();
             s.root = None;
             s.observed = None;
             s.busy = true;
@@ -185,6 +209,9 @@ impl Sharing {
         }
         let (w, target, mut lease, root, observed, actions) = {
             let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if *stop.borrow() {
+                return Err(fail("This turn has ended."));
+            }
             let Some(target) = s.target.clone() else {
                 if find {
                     return Ok(Some(data(json!({"roots":[],"totalMatches":0}))));
@@ -314,9 +341,16 @@ impl Sharing {
                 .ok_or_else(|| fail("Invalid shared-screen observation."))?;
             let input = r["inputAvailable"].as_bool().unwrap_or(false);
             let id = format!("state-share-{}", Uuid::new_v4().simple());
-            let detail = json!({"stateId":id,"root":root,"frame":frame,"kind":"shared_screen",
-                "coordinateSpace":"shared-screen-image-pixels","inputAvailable":input,
-                "inputSent":r["inputSent"],"actionCount":r["actionCount"]});
+            let detail = json!({
+                "stateId": id,
+                "root": root,
+                "frame": frame,
+                "kind": "shared_screen",
+                "coordinateSpace": "shared-screen-image-pixels",
+                "inputAvailable": input,
+                "inputSent": r["inputSent"],
+                "actionCount": r["actionCount"]
+            });
             let introduction = if observe {
                 "Shared-screen observation."
             } else {
@@ -328,8 +362,14 @@ impl Sharing {
                 "Capture only; input is unavailable."
             };
             let text = format!("{introduction} State {id}. Coordinates are relative to this {} × {} image. {controls}", frame["width"], frame["height"]);
-            let shown = json!({"content":[{"type":"text","text":text},
-                {"type":"image","mimeType":"image/png","data":png}],"structuredContent":detail,"isError":false});
+            let shown = json!({
+                "content": [
+                    {"type": "text", "text": text},
+                    {"type": "image", "mimeType": "image/png", "data": png}
+                ],
+                "structuredContent": detail,
+                "isError": false
+            });
             Ok((
                 Ok(shown),
                 Some(Observation {

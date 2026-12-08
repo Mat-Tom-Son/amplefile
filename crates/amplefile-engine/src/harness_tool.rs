@@ -126,18 +126,11 @@ impl Engine {
                     );
                 };
                 let done = items.iter().filter(|item| item["status"] == "done").count();
-                let mut lines = vec![format!("Checklist saved ({done} of {} done):", items.len())];
-                for item in items {
-                    let mark = match item["status"].as_str() {
-                        Some("done") => "[x]",
-                        Some("doing") => "[~]",
-                        _ => "[ ]",
-                    };
-                    if let Some(text) = item["text"].as_str() {
-                        lines.push(format!("{mark} {text}"));
-                    }
-                }
-                lines.join("\n")
+                format!(
+                    "Checklist saved ({done} of {} done):\n{}",
+                    items.len(),
+                    crate::turn_context::describe_checklist(items)
+                )
             }
             "generate_image" => crate::generated_image::describe_result(&result),
             tool if tool.starts_with("chat_") => serde_json::to_string_pretty(&result)?,

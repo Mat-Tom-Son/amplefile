@@ -413,12 +413,7 @@ impl crate::Engine {
         let requested = args["path"].as_str();
         if let Some(path) = requested {
             crate::automation_declaration::relative(path, false)?;
-            if path
-                .split('/')
-                .any(|part| part.eq_ignore_ascii_case(".git"))
-            {
-                return Err(invalid("Choose an image path outside hidden Git folders."));
-            }
+            amplefile_core::validate_picture_git_path(Path::new(path))?;
         }
         let base = &self.inner.store.base;
         let registry = amplefile_core::Registry::load(base)?;
@@ -474,7 +469,7 @@ impl crate::Engine {
                     "This Chat runs on Codex: make the picture with your own image tool. It shows in the Chat under the step that made it.",
                 ));
             }
-            if r.parent_agent_task.is_some() {
+            if crate::lock(&self.inner.graph).is_delegated(r.request.id) {
                 return Err(invalid(
                     "Only a Chat's own turn can ask Codex for a picture. Make it with a picture tool of your own, or say that the picture is still to be made.",
                 ));

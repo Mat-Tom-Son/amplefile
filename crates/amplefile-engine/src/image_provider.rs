@@ -160,7 +160,7 @@ impl Engine {
             return Ok(Some(key.clone()));
         }
         if image_keyring::slot(state, provider)?.is_some() {
-            return image_keyring::get(state, provider).map(|key| key.map(zeroize::Zeroizing::new));
+            return image_keyring::get(state, provider);
         }
         let key = crate::image_key_migration::read(state, provider)?;
         if let Some(key) = &key
@@ -637,7 +637,8 @@ mod tests {
         assert_eq!(
             image_keyring::get(&engine.inner.store.base, "google")
                 .unwrap()
-                .as_deref(),
+                .as_deref()
+                .map(String::as_str),
             Some("af-synthetic-release-key")
         );
         let key = engine.key_for_picture("google").unwrap().unwrap();
@@ -669,7 +670,8 @@ mod tests {
         assert_eq!(
             image_keyring::get(&engine.inner.store.base, "openai")
                 .unwrap()
-                .as_deref(),
+                .as_deref()
+                .map(String::as_str),
             Some(key.as_str())
         );
         let settings = engine.image_settings().unwrap();

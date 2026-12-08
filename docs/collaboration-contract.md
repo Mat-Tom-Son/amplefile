@@ -198,14 +198,19 @@ then hands the work there.
   its Connected Folder. That reason is what `chat status`, `chat wait`,
   `chat result`, `requests show`, a parent's follow-up turn, and Automation
   receipts carry.
-The Rust preview keeps its host-supplied context out of portable Chat messages. The Worker receives the checkpoint id, the Roles of its immediately nested Connected Folders and the composer’s resolved mentions. The AmpleFile Agent receives a current registry snapshot. The native Engine sends standing instructions through the harness's system or developer appendix where available. With a text-only ACP adapter, the Engine prepends them to the prompt on each turn. This preserves updated Worker instructions and Roles when that adapter resumes a session.
-
-
 - **Role.** A Chat's standing instructions open with its role — this
   Connected Folder's Worker, or the AmpleFile Agent — followed by the person's
   own Worker instructions, the folder's Role, and how AmpleFile works. They
   travel with the first turn's text and again after the harness compacts; the
   harness's own system prompt is left as the harness writes it.
+
+The Rust preview sends host context to the harness and stores the actual
+message in the portable Chat. The Worker receives pre-turn History coverage,
+the Roles of its directly nested Connected Folders, and resolved mentions from
+the composer. The AmpleFile Agent receives a current registry snapshot. The
+Engine sends standing instructions through the harness's system or developer
+appendix where available. With a text-only ACP adapter, the Engine prepends them
+on each turn so that resumed sessions use updated Worker instructions and Roles.
 
 ## Background jobs
 
