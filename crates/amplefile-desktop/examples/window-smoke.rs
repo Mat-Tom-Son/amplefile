@@ -27,6 +27,9 @@ mod engine_crash;
 mod chat_focus;
 #[path = "window-smoke/engine_lifetime.rs"]
 mod engine_lifetime;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/file_navigation.rs"]
+mod file_navigation;
 #[path = "window-smoke/archives.rs"]
 mod archives;
 #[cfg(target_os = "linux")]
@@ -1242,6 +1245,13 @@ fn main() -> Result<()> {
     }
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--file-navigation-display")) {
+        return file_navigation::scenario(&PathBuf::from(
+            args.next()
+                .ok_or("Missing file navigation evidence directory")?,
+        ));
+    }
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--background-menu-display")) {
         return background_menu::scenario(&PathBuf::from(
