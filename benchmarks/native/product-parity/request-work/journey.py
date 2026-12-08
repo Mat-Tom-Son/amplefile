@@ -298,12 +298,26 @@ def main():
             select_folder_chat(parent, "Brief Review")
             visible("checklist", ["Read the brief", "Review the figures", "Assemble the report"])
             click("Work Across Another Worker")
+            display.move(935, 470)
             gate(parent, "release").touch()
             visible("collaborating", ["Working with Other Workers", "Research"])
+
+            def root_before_child(snapshot=None):
+                labels = visible(snapshot, ["Brief Review", "New Chat"], (5, 365, 210, 180))
+                return labels["Brief Review"][1] < labels["New Chat"][1]
+
+            until(root_before_child, "newest Working Chat first")
+            display.move(80, 403)
+            assert root_before_child("attention-before")
             act("chat", "ask", *scope(child), "--task", child_task, "--asynchronous",
                 "--question", "Which figures should I use?", "--option", "Use the latest figures")
             gate(child, "release").touch()
             visible("waiting", ["Waiting for a Worker", "Needs Your Answer", "Review the figures"])
+            visible(None, ["Question"], (5, 365, 210, 180))
+            assert root_before_child("attention-held")
+            display.move(935, 470)
+            until(lambda: not root_before_child(), "Question first after the pointer leaves")
+            assert not root_before_child("attention-reordered")
             select_folder_chat(child, "New Chat")
             visible("question", ["Needs Your Answer", "Which figures should I use"])
             click("Use the latest figures")
@@ -330,6 +344,7 @@ def main():
                 "finding": "FE-PANEL-073", "window": [1280, 800],
                 "desktopSha256": hashlib.sha256(desktop.read_bytes()).hexdigest(),
                 "states": observed, "parentContinuationCount": 1,
+                "attention": {"heldWhileHovered": True, "questionFirstAfterPointerLeft": True},
             }, indent=2) + "\n")
         finally:
             subprocess.run([desktop, "--quit"], env=env, capture_output=True, timeout=8, check=False)
