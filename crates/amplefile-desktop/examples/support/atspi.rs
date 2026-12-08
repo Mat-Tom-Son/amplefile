@@ -25,6 +25,7 @@ pub(crate) enum Role {
     RadioMenuItem = 45,
     ToggleButton = 62,
     Entry = 79,
+    Heading = 83,
     ListBox = 98,
 }
 

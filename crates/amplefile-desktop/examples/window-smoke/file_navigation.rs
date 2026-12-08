@@ -5,18 +5,16 @@ use std::os::unix::fs::PermissionsExt;
 
 pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let accessibility = atspi::Session::start()?;
-    let open_menu = |role, name| -> Result<()> {
+    let center = |role, name| -> Result<(i32, i32)> {
         let item = accessibility.find_when(role, name, atspi::in_active_window)?;
         let (x, y, width, height) = item.screen_bounds(&accessibility.bus)?;
-        xd(&[
-            "mousemove",
-            &(x + width / 2).to_string(),
-            &(y + height / 2).to_string(),
-            "click",
-            "3",
-        ])?;
+        Ok((x + width / 2, y + height / 2))
+    };
+    let click_at = |(x, y): (i32, i32), button| -> Result<()> {
+        xd(&["mousemove", &x.to_string(), &y.to_string(), "click", button])?;
         Ok(())
     };
+    let open_menu = |role, name| click_at(center(role, name)?, "3");
     let home = evidence.join("home");
     let config = evidence.join("config");
     let profile = evidence.join("profile");
@@ -466,6 +464,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         || fs::read(drop_zone.join("Plain.txt")).is_ok_and(|data| data == b"Plain content"),
         "Paste Here copied the selected file into the clicked folder",
     )?;
+    accessibility.find(atspi::Role::Heading, "Drop Zone")?;
     wait_until(
         || {
             matches!(
@@ -589,26 +588,17 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     label_position(&id, evidence, &["About", "AmpleFile"], popup)?;
     xd(&["key", "Escape"])?;
 
-    let tab_strip = Some((0, 39, 1275, 75));
-    let downloads_tab = label_position(&id, evidence, &["Downloads"], tab_strip)?;
-    at(downloads_tab, "3")?;
-    let tab_menu = Some((510, 65, 1276, 300));
-    label_position(&id, evidence, &["Close", "Tab"], tab_menu)?;
-    label_position(&id, evidence, &["Close", "Other", "Tabs"], tab_menu)?;
-    label_position(
-        &id,
-        evidence,
-        &["Close", "Tabs", "to", "the", "Right"],
-        tab_menu,
-    )?;
-    label_position(&id, evidence, &["Reopen", "Closed", "Tab"], tab_menu)?;
+    let downloads_tab = center(atspi::Role::PageTab, "Downloads")?;
+    click_at(downloads_tab, "3")?;
+    for label in ["Close Tab", "Close Other Tabs", "Close Tabs to the Right"] {
+        accessibility.find_when(atspi::Role::MenuItem, label, |item| {
+            atspi::inside(item, "Context Menu")
+        })?;
+    }
+    assert!(!accessibility.visible(atspi::Role::MenuItem, "Reopen Closed Tab")?);
     xd(&["key", "Escape"])?;
-    let file = label_position(&id, evidence, &["Recovered.txt"], list)?;
-    drag_between(
-        Some(&id),
-        (file.0.try_into()?, file.1.try_into()?),
-        (downloads_tab.0.try_into()?, downloads_tab.1.try_into()?),
-    )?;
+    let file = center(atspi::Role::ListItem, "Recovered.txt")?;
+    drag_between(None, file, downloads_tab)?;
     wait_until(
         || {
             !unreadable.join("Recovered.txt").exists()
@@ -622,7 +612,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         .and_then(|saved| saved["tabs"].as_array().map(Vec::len))
         .ok_or("Cannot read the folder tab count")?;
     let downloads_location = json!(downloads.as_os_str().as_encoded_bytes());
-    at(downloads_tab, "2")?;
+    click_at(downloads_tab, "2")?;
     wait_until(
         || {
             snapshot().is_some_and(|saved| {
