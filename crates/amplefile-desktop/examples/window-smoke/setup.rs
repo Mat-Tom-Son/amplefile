@@ -3,6 +3,8 @@ use amplefile_host::{HostClient, Surface};
 use std::os::unix::ffi::OsStrExt;
 pub fn scenario(evidence: &Path) -> Result<()> {
     let _wm = super::questions::private_manager(evidence)?;
+    #[cfg(target_os = "linux")]
+    let accessibility = atspi::Session::start()?;
     let exe = env::current_exe()?;
     let desktop = exe
         .parent()
@@ -59,7 +61,10 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     let first = &windows[0];
     let second = &windows[1];
-    xd(&["windowactivate", first])?;
+    xd(&["windowactivate", "--sync", first])?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Connect This Folder")?;
+    #[cfg(not(target_os = "linux"))]
     click_label(first, evidence, &["Connect", "This", "Folder"], None)?;
     wait_until(
         || {
@@ -72,7 +77,10 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     let registry = amplefile_core::Registry::load(&state)?;
     let ctx = registry.context(&folder).unwrap();
-    xd(&["windowactivate", second, "key", "ctrl+r"])?;
+    xd(&["windowactivate", "--sync", second, "key", "ctrl+r"])?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Set Up for Me")?;
+    #[cfg(not(target_os = "linux"))]
     click_label(second, evidence, &["Set", "Up", "for", "Me"], None)?;
     let host = HostClient::connect(&state)?;
     wait_until(
@@ -94,19 +102,37 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "consumed setup card",
     )?;
     xd(&["windowactivate", first])?;
-    wait_until(|| {
-        if capture(first,evidence,"after-setup.png").is_err(){return false;}
-        Command::new("tesseract").arg(evidence.join("after-setup.png")).args(["stdout","--psm","11"]).output().is_ok_and(|r|{
-            let text=String::from_utf8_lossy(&r.stdout);
-            text.contains("Weekly Tidy") && !text.contains("No Thanks") && !text.contains("Set Up for Me")
-        })
-    },"other window repaints without the answered setup card")?;
+    wait_until(
+        || {
+            if capture(first, evidence, "after-setup.png").is_err() {
+                return false;
+            }
+            Command::new("tesseract")
+                .arg(evidence.join("after-setup.png"))
+                .args(["stdout", "--psm", "11"])
+                .output()
+                .is_ok_and(|r| {
+                    let text = String::from_utf8_lossy(&r.stdout);
+                    text.contains("Weekly Tidy")
+                        && !text.contains("No Thanks")
+                        && !text.contains("Set Up for Me")
+                })
+        },
+        "other window repaints without the answered setup card",
+    )?;
     let clipboard = host.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
     if clipboard.is_null() || amplefile_host::folder_setup::offered(&state, &ctx.id)? {
         return Err("A repeated registration reopened the offer".into());
     }
     // The folder name also appears in the title, toolbar and Info pane.
-    click_label_in(first,evidence,&["Setup","Workshop"],None,Some((10,150,230,490)),"3")?;
+    click_label_in(
+        first,
+        evidence,
+        &["Setup", "Workshop"],
+        None,
+        Some((10, 150, 230, 490)),
+        "3",
+    )?;
     click_label(first, evidence, &["Organize"], None)?;
     wait_until(
         || {
