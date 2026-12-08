@@ -112,7 +112,9 @@ impl Server {
     ) -> io::Result<Value> {
         let registry = Registry::load(&self.root)?;
         let f = registry.select(&selector)?;
-        let _ = Registry::repair_identity(&self.root, f);
+        if !(matches!(act, FolderAct::UnregisterFolder) && f.location.storage == "linked") {
+            let _ = Registry::repair_identity(&self.root, f);
+        }
         let root = &f.root;
         let name = act.name();
         let mut data = match act {

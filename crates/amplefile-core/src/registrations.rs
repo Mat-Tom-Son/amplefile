@@ -246,7 +246,13 @@ pub fn unregister_folder(state: &Path, folder: &ConnectedFolder) -> io::Result<b
     let lease = locked(state)?;
     let (mut registry, _) = registry_data(state)?;
     registered_index(&registry, folder)?;
-    pinned(folder)?;
+    if folder.location.storage == "linked" {
+        // Disconnect retires the registration and its cache. There is no
+        // content effect to authorize with the portable manifest.
+        root_dir_no_link(&folder.root)?;
+    } else {
+        pinned(folder)?;
+    }
     let transaction = format!("space-removal_{}", uuid::Uuid::new_v4());
     let mut intent = json!({"transactionId":transaction,"connectedFolderId":folder.id,
         "connectedFolderRoot":folder.root,"storage":folder.location.storage,

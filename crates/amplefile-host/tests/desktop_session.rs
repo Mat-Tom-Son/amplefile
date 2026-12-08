@@ -185,6 +185,38 @@ fn reconnect_uses_the_registry_when_the_portable_id_was_replaced() -> io::Result
     Ok(())
 }
 #[test]
+fn linked_disconnect_uses_the_registered_id_without_touching_portable_content() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("state");
+    let home = scratch.path().join("home");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    fs::write(root.join("note.txt"), b"ordinary content")?;
+    let first = amplefile_core::Registry::connect(&state, &root)?;
+    let portable = root.join(".amplefile");
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+
+    fs::remove_dir_all(&portable)?;
+    let removed = act(&window, &first.id, FolderAct::UnregisterFolder)?;
+    assert_eq!(removed["removed"], true);
+    assert!(!portable.exists(), "Disconnect recreated portable metadata");
+    assert!(amplefile_core::Registry::load(&state)?.folders().is_empty());
+
+    let second = amplefile_core::Registry::connect(&state, &root)?;
+    let path = portable.join("connected-folder.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    manifest["id"] = "space-1234567890abcdef".into();
+    let foreign = serde_json::to_vec(&manifest)?;
+    fs::write(&path, &foreign)?;
+    let removed = act(&window, &second.id, FolderAct::UnregisterFolder)?;
+    assert_eq!(removed["removed"], true);
+    assert_eq!(fs::read(&path)?, foreign);
+    assert_eq!(fs::read(root.join("note.txt"))?, b"ordinary content");
+    assert!(amplefile_core::Registry::load(&state)?.folders().is_empty());
+    Ok(())
+}
+
+#[test]
 fn startup_recovers_a_released_managed_folder_claim() -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let scratch = tempfile::tempdir()?;
