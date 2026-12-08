@@ -316,6 +316,7 @@ impl HostClient {
                 version: wire::VERSION,
                 token: self.token.clone(),
                 request_id,
+                created_at_ms: request_id.map(|_| chrono::Utc::now().timestamp_millis()),
                 command,
             },
         )?;
@@ -716,7 +717,6 @@ impl HostClient {
     pub fn shutdown(&self) -> io::Result<()> {
         self.call(Command::Shutdown)
     }
-}
 
     /// A desktop Quit is complete once the Engine has settled work and
     /// withdrawn this session. An acknowledgment alone only starts shutdown.
@@ -744,11 +744,81 @@ impl HostClient {
             }
         }
     }
+}
 
 #[cfg(test)]
 mod transport_tests {
     use super::*;
     use crate::{private_directory, publish_token};
+
+    fn with_engine(
+        root: &Path,
+        check: impl FnOnce(&HostClient, &HostClient) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let profile = root.to_owned();
+        let engine = thread::spawn(move || crate::serve(&profile));
+        let desktop = HostClient::wait_for_engine(root)?;
+        let result = HostClient::connect_cli(root).and_then(|client| check(&desktop, &client));
+        desktop.shutdown()?;
+        engine.join().expect("Engine test thread panicked")?;
+        result
+    }
+
+    #[test]
+    fn stale_or_future_cli_frames_cannot_admit_a_folder_registration() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let root = scratch.path().join("profile");
+        let folder = scratch.path().join("Selected Folder");
+        fs::create_dir(&folder)?;
+        with_engine(&root, |desktop, client| {
+            let id = Uuid::new_v4();
+            let send = |created_at_ms| {
+                let mut stream = client.socket.connect()?;
+                stream.set_read_timeout(Some(IO_TIMEOUT))?;
+                wire::write_request(
+                    &mut stream,
+                    &Request {
+                        version: wire::VERSION,
+                        token: client.token.clone(),
+                        request_id: Some(id),
+                        created_at_ms: Some(created_at_ms),
+                        command: Command::Register {
+                            id,
+                            folder: folder.clone(),
+                            surface: Surface::Cli,
+                            parent: None,
+                        },
+                    },
+                )?;
+                wire::read_response(&stream)?.into_result::<serde_json::Value>()
+            };
+            let now = chrono::Utc::now().timestamp_millis();
+            let stale = send(now - 301_000).unwrap_err();
+            let future = send(now + 90_000).unwrap_err();
+            let receipt = desktop.receipt(Uuid::new_v4(), id)?;
+            assert!(!folder.join(".amplefile").exists());
+            assert_eq!(receipt["state"], "not_found");
+            assert_eq!(stale.kind(), io::ErrorKind::TimedOut);
+            assert_eq!(
+                stale.to_string(),
+                "CLI request expired before AmpleFile could process it."
+            );
+            assert_eq!(future.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(
+                future.to_string(),
+                "CLI request timestamp is too far in the future."
+            );
+            client.register(id, &folder, Surface::Cli)?;
+            assert_eq!(
+                client
+                    .register(id, &folder, Surface::Cli)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::AlreadyExists
+            );
+            Ok(())
+        })
+    }
 
     #[test]
     fn startup_panic_releases_waiters_and_clears_the_attempt() -> io::Result<()> {

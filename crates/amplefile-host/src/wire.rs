@@ -13,7 +13,30 @@ use uuid::Uuid;
 const MAX_REQUEST: usize = 128 * 1024 * 1024;
 const MAX_RESPONSE: usize = 256 * 1024 * 1024;
 const REQUEST_BUDGET: usize = 256 * 1024 * 1024;
+const CLI_REQUEST_MAX_AGE_MS: i64 = 5 * 60 * 1000;
+const CLI_REQUEST_FUTURE_SKEW_MS: i64 = 60 * 1000;
 pub const VERSION: u8 = 1;
+
+pub(super) fn cli_admission_deadline(created_at_ms: Option<i64>) -> io::Result<Instant> {
+    let received = Instant::now();
+    let now = chrono::Utc::now().timestamp_millis();
+    // Older preview CLI clients send directly to the session socket without
+    // a timestamp. The age of those calls starts when the host receives them.
+    let age = now.saturating_sub(created_at_ms.unwrap_or(now));
+    if age > CLI_REQUEST_MAX_AGE_MS {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "CLI request expired before AmpleFile could process it.",
+        ));
+    }
+    if age < -CLI_REQUEST_FUTURE_SKEW_MS {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "CLI request timestamp is too far in the future.",
+        ));
+    }
+    Ok(received + Duration::from_millis((CLI_REQUEST_MAX_AGE_MS - age) as u64))
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct Request {
@@ -21,6 +44,8 @@ pub struct Request {
     pub token: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at_ms: Option<i64>,
     pub command: Command,
 }
 #[derive(Serialize, Deserialize)]
@@ -551,6 +576,7 @@ mod tests {
             version: VERSION,
             token: "test".to_owned(),
             request_id: None,
+            created_at_ms: None,
             command: Command::Ping,
         };
         let mut frame = Vec::new();

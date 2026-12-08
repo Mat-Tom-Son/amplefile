@@ -33,6 +33,12 @@ described below are part of the Electron release. The preview uses the same
 request UUID and receipt model, including recovery with
 `amplefile-native receipts show --id <uuid> --json`.
 
+CLI socket requests are fresh for five minutes, with up to one minute of
+clock skew into the future. The Engine checks freshness before dispatch
+and again before journal admission. A command that expires waiting for
+admission leaves a rejected receipt. An admitted command keeps its receipt
+and finishes even if the caller stops waiting.
+
 The preview's `connected-folders worker model --provider` names an AI agent
 app such as `pi` or `codex`. For Pi, pass its provider and model together
 in `--model`, for example `--provider pi --model anthropic/<model-id>`.

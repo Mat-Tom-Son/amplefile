@@ -48,7 +48,7 @@ mod management;
 mod receipt_journal;
 mod suggestions;
 mod templates;
-use ledger::Ledger;
+use ledger::{Admission, Ledger};
 pub use management::ManagementAct;
 pub use suggestions::FolderSuggestions;
 pub use wire::{ReceiptError, Surface};
@@ -196,6 +196,15 @@ impl Server {
                 "Invalid Engine session",
             )));
         }
+        let expires = if cli_session {
+            match wire::cli_admission_deadline(request.created_at_ms) {
+                Ok(deadline) => Some(deadline),
+                Err(error) => return Response::from_result::<()>(Err(error)),
+            }
+        } else {
+            None
+        };
+        let admission = |surface| Admission { surface, expires };
         if self.quitting.load(Ordering::Acquire) {
             return Response::from_result::<()>(Err(io::Error::other(
                 "AmpleFile Engine is quitting",
@@ -229,7 +238,7 @@ impl Server {
                 {
                     return response;
                 }
-                self.perform_attributed(id,name,surface,parent.as_deref().or(reader.as_deref()),|task|{
+                self.perform_attributed(id,name,admission(surface),parent.as_deref().or(reader.as_deref()),|task|{
 
                 match &mut act {
                     ConversationAct::Send { parent, .. } if task.is_some() => *parent = task,
@@ -272,8 +281,8 @@ impl Server {
                     execute(&name, &arguments)
                 }
             }
-            Command::Management{id,surface,act,parent}=>self.perform_attributed(id,act.name(),surface,parent.as_deref(),|_|self.management(id,surface,act)),
-            Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},Surface::Cli,||self.request_read(&cwd,target.as_deref())),
+            Command::Management{id,surface,act,parent}=>self.perform_attributed(id,act.name(),admission(surface),parent.as_deref(),|_|self.management(id,surface,act)),
+            Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},admission(Surface::Cli),||self.request_read(&cwd,target.as_deref())),
             Command::HarnessUpdates{refresh} => Response::from_result(Ok(self.engine.harness_updates(refresh))),
             Command::TerminalSetupCommand { harness, action } => Response::from_result(self.engine.terminal_setup_command(harness, action)),
             Command::HarnessSetupStates => Response::from_result(Ok(amplefile_engine::Harness::ALL.into_iter().filter_map(|h| self.engine.setup_state(h).map(|s|(h,s))).collect::<Vec<_>>())),
@@ -331,11 +340,11 @@ impl Server {
             Command::SetModelReasoning{id,scope,chat,expected,level}=>self.perform(id,"connected-folders.worker.reasoning",Surface::MainWindow,||self.engine.set_reasoning(&scope,chat.as_deref(),Some(&expected),&level).map(|_| ())),
             Command::ActiveTasks { folder_id } => Response::from_result(self.active_tasks(&folder_id)),
             Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),
-            Command::FolderAct {id,selector,act,surface,parent} => self.perform_attributed(id,act.name(),surface,parent.as_deref(),|task| {
+            Command::FolderAct {id,selector,act,surface,parent} => self.perform_attributed(id,act.name(),admission(surface),parent.as_deref(),|task| {
                 self.folder_act(id,selector,act,task,surface)
             }),
             Command::EngineOperation { id, selector, op, parent } => self.perform_attributed(
-                id, op.name(), Surface::Cli, parent.as_deref(),
+                id, op.name(), admission(Surface::Cli), parent.as_deref(),
                 |_| self.engine_operation(id, selector.as_deref(), op)
             ),
             Command::FolderSuggestions{folder,path}=>Response::from_result(self.begin_suggestions(folder,path)),
@@ -360,14 +369,14 @@ impl Server {
                     })
                 })
             },
-            Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",surface,parent.as_deref(),|_|{
+            Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",admission(surface),parent.as_deref(),|_|{
                 let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
                 let (folder,new_identity)=amplefile_core::Registry::connect_with_identity(&self.root,&folder)?;
                 let _ = self.automations.note_folder_registered(&folder.id);
                 if new_identity && matches!(surface, Surface::MainWindow) {folder_setup::offer(&self.root,&folder.id)?;}
                 Ok(serde_json::json!({"id":folder.id,"name":folder.name,"connectedFolderRoot":folder.root}))
             }),
-            Command::Receipt{id,target}=>self.perform(id,"receipts.show",Surface::Cli,||{
+            Command::Receipt{id,target}=>self.perform(id,"receipts.show",admission(Surface::Cli),||{
                 let target = normalize_receipt_target(&target)
                     .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
                 Ok(self.ledger.lock().map_err(|_|io::Error::other("Receipt journal unavailable"))?.lookup(&target))
@@ -419,16 +428,16 @@ impl Server {
         &self,
         id: Uuid,
         name: &str,
-        surface: Surface,
+        admission: impl Into<Admission>,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> Response {
-        self.perform_for(id, name, surface, None, effect)
+        self.perform_for(id, name, admission, None, effect)
     }
     fn perform_for<T: serde::Serialize>(
         &self,
         id: Uuid,
         name: &str,
-        surface: Surface,
+        admission: impl Into<Admission>,
         parent: Option<Uuid>,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> Response {
@@ -436,7 +445,7 @@ impl Server {
             &self.ledger,
             id,
             name,
-            surface,
+            admission.into(),
             parent.map(|id| id.to_string()).as_deref(),
             |_| true,
             |_| effect(),
