@@ -1,10 +1,10 @@
-use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
+use crate::appearance::theme::Color;
+use crate::controls::Button;
 use amplefile_core::FileOperationStatus;
 use amplefile_host::{HostClient, WindowAction};
 use gpui::Task;
-use crate::controls::Button;
 use gpui_component::Disableable;
 use serde_json::Value;
 use std::io;
@@ -13,7 +13,10 @@ use std::time::Duration;
 struct Progress {
     title: &'static str,
     status: Option<FileOperationStatus>,
+    shown: bool,
 }
+
+const SHOW_AFTER: Duration = Duration::from_millis(600);
 
 pub struct FileJobs {
     pub(super) undo: crate::file_undo::Stacks,
@@ -92,6 +95,7 @@ impl FileJobs {
             Progress {
                 title,
                 status: None,
+                shown: false,
             },
         );
         let profile = self.state.clone();
@@ -100,12 +104,19 @@ impl FileJobs {
             .spawn(async move { HostClient::launch(&profile)?.window_action_with_id(id, action) });
         let profile = self.state.clone();
         cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SHOW_AFTER).await;
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(250))
-                    .await;
                 if !this
-                    .update(cx, |s, _| s.running.contains_key(&id))
+                    .update(cx, |s, cx| {
+                        let Some(progress) = s.running.get_mut(&id) else {
+                            return false;
+                        };
+                        if !progress.shown {
+                            progress.shown = true;
+                            cx.notify();
+                        }
+                        true
+                    })
                     .unwrap_or(false)
                 {
                     break;
@@ -123,6 +134,9 @@ impl FileJobs {
                         }
                     });
                 }
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
             }
         })
         .detach();
@@ -156,8 +170,8 @@ impl FileJobs {
 impl Render for FileJobs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut list = gpui::div().flex().flex_col().flex_shrink_0();
-        for (&id, job) in &self.running {
-            let title = match &job.status {
+        for (&id, job) in self.running.iter().filter(|(_, job)| job.shown) {
+            let mut title = match &job.status {
                 Some(s) if s.stopping => format!("Stopping {}", job.title.to_lowercase()),
                 Some(s) => {
                     let count = match s.total_items {
@@ -180,6 +194,10 @@ impl Render for FileJobs {
                 }
                 None => job.title.into(),
             };
+            if let Some(current) = job.status.as_ref().and_then(|s| s.current.as_deref()) {
+                title.push_str(" — ");
+                title.push_str(current);
+            }
             list = list.child(
                 gpui::div()
                     .flex()

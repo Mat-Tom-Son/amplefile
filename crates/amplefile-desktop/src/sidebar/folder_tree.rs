@@ -1,7 +1,8 @@
 use super::*;
+use std::cell::RefCell;
 
 #[derive(Default)]
-pub(super) struct ExpandedFolders(BTreeSet<String>);
+pub(super) struct ExpandedFolders(Rc<BTreeSet<String>>);
 
 impl gpui::Global for ExpandedFolders {}
 
@@ -12,12 +13,12 @@ impl ExpandedFolders {
 
     pub(super) fn observe(state: &Path, cx: &mut Context<FileManager>) {
         if !cx.has_global::<Self>() {
-            cx.set_global(Self(
+            cx.set_global(Self(Rc::new(
                 preferences::read(&Self::file(state))
                     .ok()
                     .flatten()
                     .unwrap_or_default(),
-            ));
+            )));
         }
         cx.observe_global::<Self>(|_, cx| cx.notify()).detach();
     }
@@ -28,7 +29,7 @@ impl ExpandedFolders {
         cx: &mut Context<FileManager>,
     ) -> std::io::Result<()> {
         preferences::write(&Self::file(state), &expanded)?;
-        cx.set_global(Self(expanded));
+        cx.set_global(Self(Rc::new(expanded)));
         Ok(())
     }
 }
@@ -36,6 +37,13 @@ impl ExpandedFolders {
 #[derive(Default)]
 pub(crate) struct FolderTree {
     rows: Vec<FolderRow>,
+    roots: HashMap<PathBuf, usize>,
+    visible: RefCell<Option<VisibleRows>>,
+}
+
+struct VisibleRows {
+    expanded: Rc<BTreeSet<String>>,
+    rows: Rc<[(usize, bool)]>,
 }
 
 pub(crate) struct FolderRow {
@@ -45,6 +53,14 @@ pub(crate) struct FolderRow {
 }
 
 impl FolderTree {
+    pub(super) fn contains(&self, path: &Path) -> bool {
+        self.roots.contains_key(path)
+    }
+
+    pub(super) fn index(&self, path: &Path) -> Option<usize> {
+        self.roots.get(path).copied()
+    }
+
     pub(crate) fn parent_indices(&self) -> impl Iterator<Item = usize> + '_ {
         self.rows
             .iter()
@@ -77,7 +93,13 @@ impl FolderTree {
                 (&names[*a], &folders[*a].root).cmp(&(&names[*b], &folders[*b].root))
             });
         }
-        let mut tree = Self::default();
+        let mut tree = Self {
+            roots: by_root
+                .into_iter()
+                .map(|(path, index)| (path.to_owned(), index))
+                .collect(),
+            ..Self::default()
+        };
         tree.append_children(&children, root, 0);
         tree
     }
@@ -98,24 +120,38 @@ impl FolderTree {
     fn visible<'a>(
         &'a self,
         folders: &'a [ConnectedFolder],
-        expanded: &BTreeSet<String>,
+        expanded: &Rc<BTreeSet<String>>,
     ) -> impl Iterator<Item = VisibleFolder<'a>> {
-        let mut index = 0;
-        std::iter::from_fn(move || {
-            let row = self.rows.get(index)?;
-            let folder = &folders[row.folder];
-            let open = expanded.contains(&folder.id);
-            index += 1;
-            let parent = row.descendants_end > index;
-            if !open {
-                index = row.descendants_end;
+        let rows = {
+            let mut cache = self.visible.borrow_mut();
+            if let Some(current) = cache.as_ref().filter(|c| Rc::ptr_eq(&c.expanded, expanded)) {
+                Rc::clone(&current.rows)
+            } else {
+                let mut rows = Vec::new();
+                let mut index = 0;
+                while let Some(row) = self.rows.get(index) {
+                    let open = expanded.contains(&folders[row.folder].id);
+                    rows.push((index, open));
+                    index = if open { index + 1 } else { row.descendants_end };
+                }
+                let rows: Rc<[_]> = rows.into();
+                *cache = Some(VisibleRows {
+                    expanded: expanded.clone(),
+                    rows: rows.clone(),
+                });
+                rows
             }
-            Some(VisibleFolder {
+        };
+        (0..rows.len()).map(move |position| {
+            let (index, open) = rows[position];
+            let row = &self.rows[index];
+            let folder = &folders[row.folder];
+            VisibleFolder {
                 row,
                 folder,
-                parent,
+                parent: row.descendants_end > index + 1,
                 open,
-            })
+            }
         })
     }
 }
@@ -145,7 +181,7 @@ impl FileManager {
         let Some(root) = self.sidebar_location.as_deref() else {
             return;
         };
-        let mut open = cx.global::<ExpandedFolders>().0.clone();
+        let mut open = (*cx.global::<ExpandedFolders>().0).clone();
         let mut changed = false;
         for folder in &self.folders {
             if folder.root != root && root.starts_with(&folder.root) {
@@ -163,7 +199,7 @@ impl FileManager {
         open: bool,
         cx: &mut Context<Self>,
     ) {
-        let mut expanded = cx.global::<ExpandedFolders>().0.clone();
+        let mut expanded = (*cx.global::<ExpandedFolders>().0).clone();
         let changed = if open {
             expanded.insert(folder.to_owned())
         } else {
@@ -198,7 +234,7 @@ mod tests {
         let tree = FolderTree::new(&folders);
         let fully_expanded: BTreeSet<_> = folders.iter().map(|f| f.id.clone()).collect();
         let visible = |expanded: &BTreeSet<String>| {
-            tree.visible(&folders, expanded)
+            tree.visible(&folders, &Rc::new(expanded.clone()))
                 .map(|item| (item.folder.name.as_str(), item.row.depth))
                 .collect::<Vec<_>>()
         };

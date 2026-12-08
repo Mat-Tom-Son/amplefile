@@ -163,8 +163,12 @@ impl FileManager {
             GiveWorker => self.connect_at(target, w, cx),
             Rename => self.name(file_actions::NameAction::Rename(target), w, cx),
             Delete => self.request_trash(paths, w, cx),
-            // Open With constructs its own menu; grouping has no host operation yet.
-            OpenWith | NewFolderWithSelection => {}
+            NewFolderWithSelection => self.window_action(
+                amplefile_host::WindowAction::NewFolderWithSelection { paths },
+                w,
+                cx,
+            ),
+            OpenWith => {}
         }
     }
 }
@@ -202,10 +206,6 @@ pub(super) fn render(
     for item in file_menu::items(request) {
         match item {
             Item::Separator => menu = menu.separator(),
-            Item::Item {
-                command: Command::NewFolderWithSelection,
-                ..
-            } => {}
             Item::Item {
                 command: Command::OpenWith,
                 ..

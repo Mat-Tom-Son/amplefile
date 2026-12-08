@@ -3,7 +3,6 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
-use crate::menus::ContextMenuExt;
 use amplefile_platform::OpenTarget;
 use gpui::{EventEmitter, Subscription, div, svg};
 use serde::{Deserialize, Serialize};
@@ -46,6 +45,7 @@ pub fn bind(cx: &mut App) {
 }
 pub enum TabEvent {
     Navigated,
+    HiddenFiles(bool),
     Open(PathBuf),
     OpenSpecial(SpecialPlace),
     OpenSidebar(Location, bool),
@@ -200,9 +200,11 @@ impl Tab {
 pub struct FileTabs {
     pub(super) dialogs: Entity<crate::dialog::DialogLayer>,
     jobs: Entity<crate::file_jobs::FileJobs>,
+    tab_menu: crate::file_menu_popup::FileMenuPopup,
     tabs: Vec<Tab>,
     active: usize,
     show_bar: bool,
+    hidden: bool,
     session: Option<PathBuf>,
     mark_ready: bool,
     state: PathBuf,
@@ -251,12 +253,18 @@ impl FileTabs {
         {
             tabs[active] = Tab::from(SavedTab::at(&path));
         }
+        let hidden = preferences::read(&hidden_files_path(&state))
+            .ok()
+            .flatten()
+            .unwrap_or(false);
         let mut view = Self {
             dialogs: cx.new(|_| crate::dialog::DialogLayer::default()),
             jobs: cx.new(|_| crate::file_jobs::FileJobs::new(state.clone())),
+            tab_menu: Default::default(),
             tabs,
             active,
             show_bar: saved.show_bar,
+            hidden,
             mark_ready,
             session,
             state,
@@ -303,6 +311,7 @@ impl FileTabs {
         if index >= self.tabs.len() {
             return;
         }
+        self.tab_menu = Default::default();
         let first = self.mark_ready && self.tabs.iter().all(|tab| tab.view.is_none());
 
         for (i, tab) in self.tabs.iter().enumerate() {
@@ -320,8 +329,13 @@ impl FileTabs {
                             m.refresh_item_info(cx);
                         }
                         m.watch_folder(true, window, cx);
-                        if m.front_tab && m.is_trash() {
-                            m.read_trash(window, cx);
+                        if m.front_tab {
+                            if m.hidden != self.hidden {
+                                m.hidden = self.hidden;
+                                m.load(window, cx);
+                            } else if m.is_trash() {
+                                m.read_trash(window, cx);
+                            }
                         }
                     }
                 });
@@ -334,6 +348,7 @@ impl FileTabs {
             let paths = |saved: &[SavedPlace]| saved.iter().filter_map(SavedPlace::read).collect();
             let view = cx.new(|cx| {
                 let mut manager = FileManager::new(saved.path(), self.state.clone(), window, cx);
+                manager.hidden = self.hidden;
                 manager.edits.jobs = Some(self.jobs.clone());
                 if first {
                     manager.ready_marker =
@@ -359,6 +374,15 @@ impl FileTabs {
                         this.save(cx);
                         cx.notify()
                     }
+                    TabEvent::HiddenFiles(hidden) => {
+                        this.hidden = *hidden;
+                        if let Err(error) =
+                            preferences::write(&hidden_files_path(&this.state), hidden)
+                        {
+                            eprintln!("Could not save Show Hidden Files: {error}");
+                        }
+                        cx.notify();
+                    }
                     TabEvent::Open(path) => this.open(path.clone(), window, cx),
                     TabEvent::OpenSpecial(place) => this.open_special(*place, window, cx),
                     TabEvent::OpenSidebar(location, behind) => {
@@ -369,6 +393,12 @@ impl FileTabs {
             tab.view = Some(view);
         }
         let view = tab.view.as_ref().expect("active tab has a view").read(cx);
+        #[cfg(target_os = "linux")]
+        if view.special.is_none()
+            && let Some(folder) = &view.folder
+        {
+            crate::application_menu::record_recent(folder, cx);
+        }
         window.set_window_title(&format!("{} — AmpleFile", view.place_name()));
         view.focus.focus(window);
         self.save(cx);
@@ -408,7 +438,7 @@ impl FileTabs {
                 manager.update(cx, |m, cx| {
                     m.direction.retain(&keep);
                     m.forward.retain(&keep);
-                    m.replace_folders(remaining.to_vec());
+                    m.replace_folders(remaining.to_vec(), cx);
                     m.chat_for_folder.remove(&removed.id);
                     m.drafts.retain(|(id, _), _| id != &removed.id);
                     m.read_sidebar_chats(true, cx);
@@ -449,7 +479,7 @@ impl FileTabs {
                     .iter()
                     .filter(|f| view.path.starts_with(&f.root))
                     .max_by_key(|f| f.root.components().count());
-                view.replace_folders(folders.to_vec());
+                view.replace_folders(folders.to_vec(), cx);
                 if view.special.is_none()
                     && active.map(|f| &f.id) != view.folder.as_ref().map(|f| &f.id)
                 {
@@ -479,38 +509,32 @@ impl FileTabs {
             .map(PathBuf::from)
             .filter(|path| !belongs(path))
             .unwrap_or_else(|| PathBuf::from("/"));
-        for (i, tab) in self.tabs.iter_mut().enumerate() {
-            let affected = tab.view.as_ref().map_or_else(
-                || tab.saved.special().is_none() && belongs(&tab.saved.path()),
-                |manager| {
-                    let view = manager.read(cx);
-                    view.special.is_none() && belongs(&view.path)
-                },
-            );
-            if !affected {
-                continue;
-            }
-            if i == self.active
-                && let Some(manager) = &tab.view
-            {
+        let keep =
+            |location: &Location| !matches!(location, Location::Folder(path) if belongs(path));
+        for tab in &mut self.tabs {
+            if let Some(manager) = &tab.view {
                 manager.update(cx, |view, cx| {
-                    view.restoring = None;
-                    view.direction.clear();
-                    view.forward.clear();
-                    view.show_location(Location::Folder(fallback.clone()), window, cx);
+                    view.direction.retain(&keep);
+                    view.forward.retain(&keep);
+                    if !keep(&view.location()) {
+                        view.restoring = None;
+                        view.show_location(Location::Folder(fallback.clone()), window, cx);
+                    }
                 });
             } else {
-                let panel = tab
-                    .view
-                    .as_ref()
-                    .map(|view| view.read(cx).panel)
-                    .or(tab.saved.view.panel);
-                if let Some(view) = &tab.view {
-                    view.read(cx).flush_chat_draft(cx);
+                let saved = &mut tab.saved;
+                saved
+                    .back
+                    .retain(|place| place.read().is_some_and(|p| keep(&p)));
+                saved
+                    .forward
+                    .retain(|place| place.read().is_some_and(|p| keep(&p)));
+                if saved.special().is_none() && belongs(&saved.path()) {
+                    saved.location = fallback.as_os_str().as_bytes().to_vec();
+                    saved.view.selected.clear();
+                    saved.view.offset = [0., 0.];
+                    saved.view.query = None;
                 }
-                let mut saved = SavedTab::at(&fallback);
-                saved.view.panel = panel;
-                *tab = Tab::from(saved);
             }
         }
         self.save(cx);
@@ -617,6 +641,35 @@ impl FileTabs {
         };
         self.activate(next, window, cx)
     }
+
+    fn transfer_to_tab(
+        &self,
+        tab_id: u64,
+        paths: Vec<PathBuf>,
+        cut: bool,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.index_of(tab_id).and_then(|index| self.tabs.get(index)) else {
+            return;
+        };
+        let special = tab
+            .view
+            .as_ref()
+            .map_or_else(|| tab.saved.special(), |view| view.read(cx).special);
+        if special.is_none()
+            && let Some(view) = self.front_view()
+        {
+            let destination = tab.path(cx);
+            view.update(cx, |view, cx| {
+                view.review_transfer(paths, destination, cut, w, cx)
+            });
+        }
+    }
+}
+
+fn hidden_files_path(state: &Path) -> PathBuf {
+    state.join("native-window/show-hidden-files.json")
 }
 impl Render for FileTabs {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -671,10 +724,16 @@ impl Render for FileTabs {
                         .rounded_full()
                         .bg(rgb(Color::BrandSignal)),
                 );
-            let focus = self.front_focus(cx).unwrap_or_else(|| cx.focus_handle());
-            let menus = crate::menus::application_bar(focus, cx).into_any_element();
-            body = crate::application_menu::window_actions(body)
-                .child(crate::window_titlebar::titlebar(_window, cx, badge, menus));
+            body = crate::application_menu::window_actions(body);
+            if let Some(view) = self.front_view() {
+                let menus = crate::application_menu::bar(&view, self.show_bar, cx);
+                body = body.child(crate::window_titlebar::titlebar(
+                    _window,
+                    cx,
+                    badge,
+                    menus.into_any_element(),
+                ));
+            }
         }
         if self.show_bar || self.tabs.len() > 1 {
             let mut strip = div()
@@ -693,7 +752,6 @@ impl Render for FileTabs {
             use accesskit::Role;
             for (i, tab) in self.tabs.iter().enumerate() {
                 let tab_id = tab.id;
-                let menu = self.tab_context_menu(tab_id, cx);
                 let name = tab.view.as_ref().map_or_else(
                     || {
                         tab.saved.special().map_or_else(
@@ -726,6 +784,7 @@ impl Render for FileTabs {
                 let tab = div()
                     .id(("folder-tab", tab_id))
                     .flex()
+                    .items_center()
                     .min_w(px(85.))
                     .max_w(px(205.))
                     .flex_1()
@@ -746,7 +805,36 @@ impl Render for FileTabs {
                             .truncate()
                             .child(name.clone()),
                     )
-                    .child(close);
+                    .child(close)
+                    .on_mouse_down(
+                        gpui::MouseButton::Middle,
+                        cx.listener(move |tabs, _, w, cx| {
+                            cx.stop_propagation();
+                            if let Some(index) = tabs.index_of(tab_id) {
+                                tabs.close(index, w, cx);
+                            }
+                        }),
+                    )
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |tabs, event: &gpui::MouseDownEvent, w, cx| {
+                            cx.stop_propagation();
+                            tabs.open_tab_menu(tab_id, event.position, w, cx);
+                        }),
+                    );
+                let tab = tab
+                    .on_drop(
+                        cx.listener(move |tabs, drag: &crate::transfers::Dragged, w, cx| {
+                            cx.stop_propagation();
+                            tabs.transfer_to_tab(tab_id, drag.paths(), true, w, cx);
+                        }),
+                    )
+                    .on_drop(
+                        cx.listener(move |tabs, paths: &gpui::ExternalPaths, w, cx| {
+                            cx.stop_propagation();
+                            tabs.transfer_to_tab(tab_id, paths.paths().to_vec(), false, w, cx);
+                        }),
+                    );
                 strip = strip.child(
                     Description::new(("folder-tab-control", tab_id), Role::Tab, name)
                         .properties(|node| node.set_selected(selected))
@@ -757,8 +845,7 @@ impl Render for FileTabs {
                                     this.activate(index, w, cx);
                                 }
                             }),
-                        )
-                        .context_menu(menu),
+                        ),
                 );
             }
             let add = Description::new("add-tab-control", Role::Button, "New Tab").press(
@@ -788,22 +875,21 @@ impl Render for FileTabs {
                     .wrap(strip.child(add)),
             );
         }
-        let body = body
-            .child(
-                div().flex_1().min_h_0().child(
-                    self.tabs[self.active]
-                        .view
-                        .as_ref()
-                        .expect("active tab")
-                        .clone(),
-                ),
-            )
-            .child(self.jobs.clone());
+        let body = body.child(
+            div().flex_1().min_h_0().child(
+                self.tabs[self.active]
+                    .view
+                    .as_ref()
+                    .expect("active tab")
+                    .clone(),
+            ),
+        );
         crate::accessibility::file_window(
             div()
                 .relative()
                 .size_full()
                 .child(body)
+                .children(self.tab_menu.render())
                 .child(self.dialogs.clone()),
         )
     }
@@ -842,13 +928,15 @@ impl FileManager {
                 .base_handle
                 .set_offset(gpui::point(px(saved.offset[0]), px(saved.offset[1])));
         }
-        if let Some((id, chat)) = saved.chat
-            && self.folder.as_ref().is_some_and(|f| f.id == id)
-        {
+        let saved_chat = saved.chat.filter(|(id, chat)| {
+            self.chat_for_folder.insert(id.clone(), chat.clone());
+            self.folder.as_ref().is_some_and(|f| f.id == *id)
+        });
+        if let Some((_, chat)) = saved_chat {
             if saved.history {
                 self.chat.tab = chat::PanelTab::History;
             }
-            self.open_chat(chat, w, cx);
+            self.restore_chat(chat, w, cx);
         } else if saved.history && self.folder.is_some() {
             self.show_history(cx);
         }

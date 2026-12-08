@@ -130,6 +130,14 @@ impl Sort {
     pub fn apply(self, entries: &mut [FileEntry], descending: bool) {
         use std::cmp::Reverse;
         let collator = collator();
+        // The filesystem listing is already naturally sorted. When that order
+        // agrees with the desktop locale, keep it without allocating sort keys.
+        if self == Self::Name
+            && !descending
+            && entries.is_sorted_by(|a, b| collator.compare(&a.name, &b.name).is_le())
+        {
+            return;
+        }
         let key = |text: &str| {
             let mut bytes = Vec::with_capacity(text.len() + 2);
             let Ok(()) = collator.write_sort_key_to(text, &mut bytes);

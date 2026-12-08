@@ -15,13 +15,13 @@ To replay the sidebar observations, set `XDG_DOCUMENTS_DIR="$HOME/Docs"` and `XD
 
 The release menu capabilities keep Attach to Chat and Add Files Here disabled. The preview omits both, and the coordinator withdrew FE-WIN-037 and FE-WIN-040. The folder and link screenshots record the earlier window run.
 
-The Rust menu model is checked against 21 released cases. Regenerate the fixture with Node 24 from the read-only reference checkout. The extractor executes the tagged menu functions and checks the entry points for Recents and Trash.
+The Rust menu model is checked against 23 released cases. The selection cases cover ordinary and Connected Folders, including selections containing links and nested registrations. Regenerate the fixture with Node 24 from the read-only reference checkout. The extractor executes the tagged menu functions and checks the entry points for Recents and Trash.
 
 ```sh
 node benchmarks/native/product-parity/file-window/extract-menu-contract.mjs /home/mat/Documents/Dev/amplefile
 ```
 
-The Linux window driver checks folder links, Show Original selection, the Get Info hint, sidebar removal from multiple tabs, Ctrl+T insertion, application-menu actions, cross-folder search, and clipboard and folder-menu effects. Build the desktop and Engine alongside the example, then run it on a private display and D-Bus session with a fresh evidence directory. The X11 driver uses Openbox, xdotool, ImageMagick and Tesseract. This qualification used Niri nested inside Xvfb on a machine where the X11 client could map without painting.
+The Linux window driver checks folder links, Show Original selection, the Get Info hint, sidebar removal from multiple tabs, Ctrl+T insertion, application-menu actions, cross-folder search, and clipboard and folder-menu effects. Build the desktop and Engine alongside the example, then run it on a private display and D-Bus session with a fresh evidence directory. The review run used Xvfb, Openbox and Mesa lavapipe. The driver uses xdotool, ImageMagick and Tesseract for pointer input and visible labels.
 
 ```sh
 cargo build --locked --offline -j 3 -p amplefile-desktop --bin amplefile-desktop --example window-smoke -p amplefile-host --bin amplefile-engine
@@ -51,6 +51,59 @@ The review build was also sampled against the original frozen baseline with the 
 
 System load was higher and differed between launches in this repeat. The samples show slower wheel response and selection in the reviewed preview for both sizes, with mixed first-row times. [Raw events and build hashes](render-samples.json)
 
+### Second file-window pass
+
+The paired pilot ran one release and one preview trial per size before and after the second pass. Each trial reached the final filename with End. The first-row and selection checks used the same recalibrated glyph masks and a 97% pixel intersection threshold. Wheel latency used 12 inputs per window and an 8 ms poll. The selection column is the interval from the first-row endpoint to the selected row and matching Info.
+
+| Files | First row, before → after | Selection to Info, before → after | Median wheel response, before → after |
+| --- | ---: | ---: | ---: |
+| 10,000 | 665.30 → 589.71 ms | 155.71 → 264.25 ms | 51.03 → 60.13 ms |
+| 100,000 | 1,543.83 → 1,888.54 ms | 165.33 → 255.73 ms | 49.45 → 68.08 ms |
+
+The sidebar now retains its registered-folder hierarchy, visible rows and caret focus handles across paints. Selection and wheel latency were slower in this software-rendered sample after the changes. Concurrent load varied. The private Radeon Xwayland attempt timed out at the filename oracle, leaving hardware qualification open. [Samples and executable hashes](filewin2-render-samples.json) · [Glyph masks](filewin2-render-masks.json)
+
+Use the large-folder pilot with `AMPLEFILE_WINDOW_ORACLE_FILE=$PWD/benchmarks/native/product-parity/file-window/filewin2-render-masks.json`. Run it with software Vulkan and the native document-reader binary as described in the [large-folder qualification](../../large-folders/README.md).
+
+### Review benchmark
+
+The first six-pair repeat put the 100,000-file median first-row time at 1,542 ms on `aa6931bc` and 1,613 ms on the review build. User CPU samples through the first-list milestone showed the cost of generating ICU collation keys. The desktop now checks whether the listing already follows its locale order before allocating a collation key for each name. The existing key sort still handles listings that need reordering.
+
+Selection-to-Info varied between repeats. A separate profile sampled 36 alternating row selections per build in a 100,000-file Connected Folder. The Info lookup scanned the folder listing on a single selection. Info now uses the cursor when it agrees with the selection and retains the full lookup for other cases. The candidate's UI samples in path component comparison fell from 178 of 6,024 to 1 of 5,599. The base had 149 of 5,694 in the final profile.
+
+Build the desktop and Engine together at each revision and keep both binaries fixed throughout the run. The native pair uses a private Xvfb display, Openbox, lavapipe and disposable profiles. Each size gets six timed launches per build with alternating A/B and B/A pairs in the same Connected Folder fixture. Each timed launch follows a discarded warmup of the same build. The pilot records both executable pairs, verifies their hashes after the last launch and checks that End reaches the final filename.
+
+The final timing run used `aa6931bc` and `2e75bfc6`. The table shows medians and observed ranges in milliseconds. Selection timing starts at the first-row endpoint. The wheel column summarizes each launch's median over 12 inputs.
+
+| Files | First row, base → review | Selection to Info, base → review | Wheel, base → review |
+| --- | ---: | ---: | ---: |
+| 10,000 | 526.0 (491.2–550.0) → 561.8 (451.1–644.2) | 215.8 (161.6–253.7) → 188.2 (140.0–231.9) | 58.5 (49.4–67.2) → 59.6 (58.2–64.8) |
+| 100,000 | 1,457.9 (1,424.3–1,827.7) → 1,290.7 (1,275.0–1,430.4) | 199.4 (189.2–239.9) → 169.2 (131.4–234.8) | 50.6 (50.0–66.4) → 50.5 (49.8–61.0) |
+
+All 24 windows reached the final filename. Wheel medians changed by at most 1.1 ms, within the 8 ms poll interval. The 10,000-file first-row median moved in both directions across repeats. The previous run measured 428.7 ms on the base and 410.6 ms on the candidate. No build or other test ran during timing, and the shared machine's one-minute load ranged from 5.48 to 10.81. The final Engine merge followed the timed build. [Paired trials, binary hashes and CPU profiles](filewin2-review-ab.json)
+
+```sh
+export TMPDIR="$PWD/target"
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+export AMPLEFILE_BENCH_DOCUMENT_READER="$PWD/target/debug/amplefile-document-reader"
+export AMPLEFILE_WINDOW_ORACLE_FILE="$PWD/benchmarks/native/product-parity/file-window/filewin2-render-masks.json"
+cargo build --manifest-path benchmarks/native/window/Cargo.toml --release --locked --offline -j 3 --target-dir target/filewin2-pilot
+evidence=$(mktemp -d "$TMPDIR/filewin2-review-ab.XXXXXX")
+dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1440x900x24' \
+  bash benchmarks/native/window/run-with-window-manager.sh --inside-private-display \
+  target/filewin2-pilot/release/amplefile-window-pilot --compare-native-large-folders \
+  "$baseline/amplefile-desktop" "$candidate/amplefile-desktop" "$evidence" 6
+```
+
+### Window and host checks
+
+The second-pass window checks exercised type-to-select and horizontal arrow navigation in Icons, a permission-denied folder and successful **Try Again**, empty Recents, and the metadata Preview for a DOCX file. An SVG with a solid red illustration kept its system SVG icon in the grid. The View menu displayed its check mark with Show Hidden Files enabled. The Help menu displayed Shortcut Keys and the preview's version. [Folder recovery](filewin2-folder-recovery.png) · [SVG tile](filewin2-svg-tile.png) · [View menu](filewin2-view-menu.png) · [Help menu](filewin2-help-menu.png)
+
+The sidebar check used three disposable XDG folders and checked Downloads before Pictures and the two commands under the **Connected Folders** heading's **+**. The navigation driver confirmed that a background tab retained Forward history after sidebar removal, that the hidden-files setting carried to a new tab, and that Ctrl+F kept Search open. Down selected the first result in Info, single-click kept the result selected, and Return opened the folder. A separate window run reopened the disposable profile and displayed its hidden file. [Sidebar order](filewin2-sidebar-order.png) · [Connected Folders menu](filewin2-sidebar-add.png) · [Selected Search result](filewin2-search-selection.png)
+
+The review journey selected a file, invoked File → Open Terminal Here, and verified the launched helper's working directory. It opened New Window from Recents and verified that Downloads, the folder underlying that tab, opened in the new window. It also checked the saved Open Recent order, the folder permission error and both recovery controls, Help's Shortcut Keys and About items, and the three tab close commands. A file dropped on the background Downloads tab moved to Downloads. Middle-clicking the Downloads tab closed it. Both gestures kept the current folder in front.
+
+The host process tests group files and a folder in an ordinary folder and a Connected Folder. They check effect and receipt identity, one-use Undo and Redo, rejected collisions and preservation of a new occupant during a partial Undo. The live Worker test verifies that unfinished work leaves both the checkpoint count and the destination unchanged. The grouping inverse lasts for the Engine session. The Rename prompt uses the preview's dialog. Automatic recovery of a grouping operation interrupted by an Engine crash still needs a durable grouping intent.
+
 ## Register disposition
 
 The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
@@ -63,18 +116,29 @@ The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 | Closed | 043, 049, 051 | Window assertions cover Show Original, right-click selection and Info, and opening a folder link and reporting a broken link. Commits `a67a235`, `8af7d40`. |
 | Closed | 065, 073, 080–081, 084, 086–088 | The driver checks Ctrl+T insertion, the New Window destination, Close Window, tab commands in View, Edit → Select All, and the removed File commands. Commits `4f2abe6`, `68b573e`. |
 | Closed | 095–096, 120 | The driver indexes two Connected Folders, keeps their results when a third becomes unavailable, and checks folder attribution, saved scope, the Best Matches heading and line locations. The pane-divider inventory describes the measured behavior. Commits `3ab0359`, `00af7de`, `e87ec84`. |
-| Partial | 002, 005, 009 | Ordering and the Connected Folders heading were observed. The nested caret's saved collapse and automatic reveal need regression assertions. |
+| Closed | 002, 005 | The isolated sidebar run asserted Downloads before Pictures and both commands under the Connected Folders **+**. |
+| Closed | 028–029, 053 | The isolated controls run asserted icon arrow navigation, type-to-select and hidden files after relaunch. The file-navigation driver also checks hidden files in a newly opened tab. |
+| Closed | 058 | The file-navigation driver enters a permission-denied folder, checks its error and both recovery buttons, restores permission and opens the listing with **Try Again**. |
+| Closed | 066, 068, 071 | The driver checks the three close commands, moves a file by dropping it on a background tab and closes that tab with the middle mouse button. |
+| Closed | 085 | The driver checks the Help menu's **Shortcut Keys** and **About AmpleFile** items. |
+| Closed | 101–102, 108 | The file-navigation driver checks Down to select, then Return to open, single-click selection, and Ctrl+F keeping Search open. |
+| Closed | 115–116 | The binary Preview and SVG test checks the fallback path and the separate thumbnail policy. The isolated controls run also checked the DOCX metadata and SVG tile. |
+| Partial | 009 | The nested caret's saved collapse and automatic reveal still need a regression assertion. |
 | Partial | 013–014 | The host and platform fixtures cover refusal and eject behavior. Physical qualification needs a two-partition USB device and live Worker activity. Commit `7e3521c`. |
-| Partial | 035 | The release model includes New Folder with Selection. The window needs a host operation that creates the folder and moves the selected entries with recoverable partial progress and undo. |
-| Partial | 083, 085 | Fullscreen and Shortcut Keys appear in the application menus. Zoom and the remaining Help-menu parity need work. |
+| Partial | 023–025 | The toolbar uses the Connected Folder Action menu and Refresh is in the File menu. Dedicated assertions for the released items and their availability remain open. |
+| Partial | 035 | The host operation and one-step inverse pass the grouping and rollback checks. Recovery after an Engine crash and the inline Rename field remain open. |
+| Partial | 055 | The View check mark was observed. A regression assertion for the rendered checked state remains open. |
+| Partial | 059–060 | The recents empty wording and Return handling are in place. The checked-in journey lacks an empty-Recents assertion and a Return-to-default-app check. |
+| Partial | 083 | Fullscreen appears in View. Zoom remains open. |
+| Partial | 093–094, 097, 099–100, 106 | Search has progress and empty wording, keeps accepted ranked results on Stop, separates ordinary names from text and pauses after about 10,000 results. Those behaviors need dedicated regression assertions. |
+| Partial | 105 | Search filters Recents by name and keeps its current run when the listing is unchanged. An assertion for filtering in Recents remains open. |
+| Partial | 107 | Ranked search can include Chat hits. A regression assertion that ordinary results exclude them remains open. |
+| Partial | 112–113 | The 600 ms delay and the current-item row above the path bar cover existing archive jobs. Copy and move progress and corresponding assertions remain open. |
 | Blocked | 026 | The owner deferred the in-app Browser. |
 | Open | 010–012, 015–017, 020 | Sidebar activity, free space, drive menu, drive discovery and eject navigation, Chat status qualification and update rows. |
-| Open | 023–025 | Toolbar Action availability and contents, and Refresh. |
-| Open | 027–030, 050, 052–054, 056, 058, 061–064 | File-list presentation, keyboard selection, pointer gestures, link metadata, hidden settings, limits and recovery. |
-| Open | 055 | Show Hidden Files needs a checked menu item. |
-| Open | 059–060 | Recents empty state and Return. |
-| Open | 066–072 | Tab menus, drag behaviors, titles, keyboard navigation, middle-click close and tab limit. |
+| Open | 027, 030, 050, 052, 054, 056, 061–064 | File-list presentation, pointer gestures, link metadata, hidden styling and limits. |
+| Open | 067, 069–070, 072 | Tab reordering, titles, keyboard navigation and tab limit. |
 | Open | 074–075 | New Window offset and window title. |
 | Open | 089–092 | Shortcut and Escape behavior. |
-| Open | 093–094, 097–108 | Search count, ordinary result presentation and behavior, paging limit, Recents and Worker entry points. |
-| Open | 109, 111–117 | Trash coverage, cut highlighting, file-job strip, previews and thumbnail caching. |
+| Open | 098, 103–104 | Ordinary result columns, the ask-the-Worker row and nested-folder Search wording. |
+| Open | 109, 111, 114, 117 | Trash coverage, cut highlighting, PDF Preview and thumbnail caching. |

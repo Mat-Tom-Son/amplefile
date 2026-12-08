@@ -908,6 +908,116 @@
     ]
   },
   {
+    "name": "two files in an ordinary folder",
+    "request": {
+      "context": "item",
+      "kind": "file",
+      "name": "Notes.txt",
+      "selection": {
+        "files": 2,
+        "folders": 0
+      }
+    },
+    "expected": [
+      {
+        "type": "item",
+        "label": "Copy Paths",
+        "command": "copy-path"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Copy 2 Items",
+        "command": "copy"
+      },
+      {
+        "type": "item",
+        "label": "Cut 2 Items",
+        "command": "cut"
+      },
+      {
+        "type": "item",
+        "label": "Duplicate",
+        "command": "duplicate"
+      },
+      {
+        "type": "item",
+        "label": "Compress 2 Items",
+        "command": "compress"
+      },
+      {
+        "type": "item",
+        "label": "New Folder with Selection (2 Items)",
+        "command": "new-folder-with-selection"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Move to Trash",
+        "command": "delete"
+      }
+    ]
+  },
+  {
+    "name": "folder and broken link in an ordinary folder",
+    "request": {
+      "context": "item",
+      "kind": "folder",
+      "name": "Archive",
+      "selection": {
+        "files": 1,
+        "folders": 1
+      }
+    },
+    "expected": [
+      {
+        "type": "item",
+        "label": "Copy Paths",
+        "command": "copy-path"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Copy 2 Items",
+        "command": "copy"
+      },
+      {
+        "type": "item",
+        "label": "Cut 2 Items",
+        "command": "cut"
+      },
+      {
+        "type": "item",
+        "label": "Duplicate",
+        "command": "duplicate"
+      },
+      {
+        "type": "item",
+        "label": "Compress 2 Items",
+        "command": "compress"
+      },
+      {
+        "type": "item",
+        "label": "New Folder with Selection (2 Items)",
+        "command": "new-folder-with-selection"
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "item",
+        "label": "Move to Trash",
+        "command": "delete"
+      }
+    ]
+  },
+  {
     "name": "two selected folders including a folder link",
     "request": {
       "context": "item",

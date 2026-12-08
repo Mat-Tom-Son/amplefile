@@ -67,6 +67,9 @@ pub enum WindowAction {
         name: String,
         directory: bool,
     },
+    NewFolderWithSelection {
+        paths: Vec<PathBuf>,
+    },
     Rename {
         path: PathBuf,
         name: String,
@@ -117,6 +120,7 @@ impl WindowAction {
             Self::Create {
                 directory: false, ..
             } => "files.create",
+            Self::NewFolderWithSelection { .. } => "files.group-selection",
             Self::Rename { .. } => "files.rename",
             Self::ReviewTransfer { .. } => "files.review-transfer",
             Self::ResolveTransfer { cut: true, .. } | Self::Paste { cut: true, .. } => "files.move",
@@ -243,29 +247,38 @@ impl Server {
             for id in &settled {
                 self.assert_settled(registry.select(id)?)?;
             }
-            let answer = amplefile_core::execute_transfer(
-                &self.root,
-                review,
-                &policy,
-                &receipt.to_string(),
-                system_trash::dispose_replaced,
-            )?;
-            let mut result = json!(answer);
-            result[if answer.mode == "move" {
-                "moved"
-            } else {
-                "copied"
-            }] = json!(answer.written);
-            if let Some(error) = answer.failed {
-                result["error"] = error
-                    .get("error")
-                    .or(error.get("message"))
-                    .cloned()
-                    .unwrap_or_else(|| json!("Transfer did not finish."));
-                result["failedPath"] = error.get("path").cloned().unwrap_or(Value::Null);
-            }
-            Ok(result)
+            self.execute_reviewed_transfer(receipt, review, &policy)
         })
+    }
+
+    fn execute_reviewed_transfer(
+        &self,
+        receipt: uuid::Uuid,
+        review: &amplefile_core::TransferReview,
+        policy: &amplefile_core::ConflictPolicy,
+    ) -> io::Result<Value> {
+        let answer = amplefile_core::execute_transfer(
+            &self.root,
+            review,
+            policy,
+            &receipt.to_string(),
+            system_trash::dispose_replaced,
+        )?;
+        let mut result = json!(answer);
+        result[if answer.mode == "move" {
+            "moved"
+        } else {
+            "copied"
+        }] = json!(answer.written);
+        if let Some(error) = answer.failed {
+            result["error"] = error
+                .get("error")
+                .or(error.get("message"))
+                .cloned()
+                .unwrap_or_else(|| json!("Transfer did not finish."));
+            result["failedPath"] = error.get("path").cloned().unwrap_or(Value::Null);
+        }
+        Ok(result)
     }
     pub(crate) fn window_action(
         &self,
@@ -415,6 +428,9 @@ impl Server {
                     )
                 }
             }
+            WindowAction::NewFolderWithSelection { paths } => {
+                self.group_selection(receipt, &reg, &paths)
+            }
             WindowAction::Rename { path, name } => {
                 amplefile_core::check_entry_name(&name)?;
                 let entry = Entry::open(&path)?;
@@ -537,6 +553,11 @@ impl Server {
         };
         match action {
             WindowAction::Create { parent, .. } => add(parent),
+            WindowAction::NewFolderWithSelection { .. } => {
+                if let Some(path) = result["path"].as_str() {
+                    add(Path::new(path));
+                }
+            }
             WindowAction::Rename { path, .. } => add(path),
             WindowAction::Trash { .. } => paths("trashed").for_each(add),
             WindowAction::Paste { .. } | WindowAction::ResolveTransfer { .. } => {
@@ -562,6 +583,9 @@ impl Server {
         }
     }
 }
+
+#[path = "window_group.rs"]
+mod group;
 
 impl Server {
     #[cfg(target_os = "linux")]

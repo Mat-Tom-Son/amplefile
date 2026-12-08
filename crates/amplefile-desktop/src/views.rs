@@ -1,5 +1,6 @@
 #[path = "file_list.rs"]
 mod file_list;
+pub(super) use file_list::TypeSelect;
 #[path = "inspector.rs"]
 mod inspector;
 #[path = "toolbar.rs"]
@@ -179,30 +180,6 @@ pub(super) fn caption(text: impl Into<SharedString>) -> Div {
 }
 pub(super) fn selection_marker(active: bool) -> Color {
     if active { ACTIVE } else { SIDE }
-}
-
-impl FileManager {
-    fn first_row_frame(&mut self, window: &Window) {
-        let Some(marker) = self.ready_marker.take() else {
-            return;
-        };
-        let evidence = serde_json::json!({"folder":self.path,"count":self.entries.len(),"first":self.entries[0].name});
-        window.on_next_frame(move |_, _| {
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&marker)
-            {
-                Ok(file) => {
-                    let _ = serde_json::to_writer(file, &evidence);
-                }
-                Err(e) => eprintln!(
-                    "Could not create benchmark readiness file {}: {e}",
-                    marker.display()
-                ),
-            }
-        });
-    }
 }
 
 impl FileManager {
@@ -613,9 +590,13 @@ impl Render for FileManager {
             .text_size(px(crate::appearance::text_size()))
             .on_action(cx.listener(|s, _: &OpenFolder, w, cx| s.pick(false, w, cx)))
             .on_action(cx.listener(|s, _: &ConnectExistingFolder, w, cx| s.pick(true, w, cx)))
-            .on_action(
-                cx.listener(|this, _: &super::search::FindFiles, w, cx| this.toggle_search(w, cx)),
-            )
+            .on_action(cx.listener(|this, _: &super::search::FindFiles, w, cx| {
+                if this.search.open {
+                    this.search.input.update(cx, |input, cx| input.focus(w, cx));
+                } else {
+                    this.toggle_search(w, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &super::search::CloseSearch, w, cx| {
                 if this.search.open {
                     this.toggle_search(w, cx)
@@ -683,7 +664,11 @@ impl Render for FileManager {
             }))
             .on_action(cx.listener(|this, _: &ShowHidden, w, cx| {
                 this.hidden = !this.hidden;
-                this.load(w, cx)
+                cx.emit(tabs::TabEvent::HiddenFiles(this.hidden));
+                this.load(w, cx);
+                if this.search.open {
+                    this.search_files(false, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &TogglePanel, _, cx| this.toggle_right_panel(cx)))
             .on_action(cx.listener(|v, _: &GoToFolder, w, cx| v.open_path_sheet(w, cx)))
