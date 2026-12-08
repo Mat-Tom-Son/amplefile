@@ -18,7 +18,8 @@ use std::{
 
 type Environment = BTreeMap<OsString, OsString>;
 const MARKER_ENV: &str = "AMPLEFILE_RESOLVING_LOGIN_SHELL";
-const MAX_OUTPUT: usize = 2 * 1024 * 1024;
+const MAX_OUTPUT: usize = 4 * 1024 * 1024;
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) fn apply(command: &mut Command) {
     static SHELL: OnceLock<Environment> = OnceLock::new();
@@ -39,7 +40,7 @@ pub(super) fn apply(command: &mut Command) {
                     "/bin/bash"
                 })
             });
-        probe(&shell)
+        probe(&shell, PROBE_TIMEOUT)
             .map(|shell_env| merge(shell_env, &env::vars_os().collect()))
             .unwrap_or_else(|error| {
                 eprintln!("Could not read the AmpleFile login shell environment: {error}");
@@ -48,7 +49,7 @@ pub(super) fn apply(command: &mut Command) {
     }));
 }
 
-fn probe(shell: &Path) -> io::Result<Environment> {
+fn probe(shell: &Path, timeout: Duration) -> io::Result<Environment> {
     let marker = format!("AmpleFileShell-{}", uuid::Uuid::new_v4());
     let script = format!("printf '%s' '{marker}'; /usr/bin/env -0; printf '%s' '{marker}'");
     let flags = match shell.file_name().and_then(OsStr::to_str) {
@@ -58,6 +59,7 @@ fn probe(shell: &Path) -> io::Result<Environment> {
     let mut child = Command::new(shell)
         .args([flags, &script])
         .env(MARKER_ENV, "1")
+        .env("DISABLE_AUTO_UPDATE", "true")
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -72,7 +74,7 @@ fn probe(shell: &Path) -> io::Result<Environment> {
         if unsafe { libc::fcntl(stdout.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
             return Err(io::Error::last_os_error());
         }
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + timeout;
         let mut output = Vec::new();
         let mut buffer = [0u8; 8192];
         loop {
@@ -212,7 +214,7 @@ mod tests {
         let shell = fixture.path().join("fixture-shell");
         std::fs::write(
             &shell,
-            "#!/bin/sh\n[ \"$1\" = -ilc ] || exit 2\nprintf 'profile startup message\\n'\nexport PATH=\"$(dirname \"$0\")/shell tools:/bin\" PROFILE_TEXT='configured by the shell'\nexport AMPLEFILE_DESKTOP_STATE_DIR=/ignore-this\n/bin/sh -c \"$2\"\nprintf 'profile shutdown message\\n'\n",
+            "#!/bin/sh\n[ \"$1\" = -ilc ] || exit 2\n[ \"$DISABLE_AUTO_UPDATE\" = true ] || exit 3\nprintf 'profile startup message\\n'\nexport PATH=\"$(dirname \"$0\")/shell tools:/bin\" PROFILE_TEXT='configured by the shell'\nexport AMPLEFILE_DESKTOP_STATE_DIR=/ignore-this\n/bin/sh -c \"$2\"\nprintf 'profile shutdown message\\n'\n",
         )?;
         std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700))?;
 
@@ -223,7 +225,7 @@ mod tests {
                 "/private-profile".into(),
             ),
         ]);
-        let overrides = merge(probe(&shell)?, &process);
+        let overrides = merge(probe(&shell, PROBE_TIMEOUT)?, &process);
         assert_eq!(
             env::split_paths(&overrides[OsStr::new("PATH")]).collect::<Vec<_>>(),
             [tool_dir, "/bin".into(), "/usr/bin".into()]
@@ -236,4 +238,18 @@ mod tests {
         assert_eq!(output.stdout, b"configured by the shell");
         Ok(())
     }
+
+    #[test]
+    fn times_out_and_reaps_a_stalled_login_shell() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let shell = fixture.path().join("fixture-shell");
+        std::fs::write(&shell, "#!/bin/sh\nsleep 30 &\nwait\n")?;
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700))?;
+        let start = Instant::now();
+        let error = probe(&shell, Duration::from_millis(100)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(3));
+        Ok(())
+    }
+
 }

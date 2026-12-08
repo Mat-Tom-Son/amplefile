@@ -69,6 +69,45 @@ use std::{
 use uuid::Uuid;
 use wire::{Command, Request, Response};
 
+fn spawn_engine(mut command: Process, binary: &Path) -> io::Result<()> {
+    let mut child = command.spawn().map_err(|error| {
+        io::Error::new(error.kind(), format!("Could not start {}: {error}", binary.display()))
+    })?;
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+fn start_desktop_engine(mut command: Process, binary: PathBuf, root: PathBuf) -> io::Result<()> {
+    // One interactive profile is owned by a desktop process. Only the
+    // startup thread probes the shell. Callers use the normal host readiness
+    // deadline, and listing ordinary folders never needs the Engine.
+    static STARTING: AtomicBool = AtomicBool::new(false);
+    if STARTING.swap(true, Ordering::AcqRel) {
+        return Ok(());
+    }
+    struct Starting;
+    impl Drop for Starting {
+        fn drop(&mut self) {
+            STARTING.store(false, Ordering::Release);
+        }
+    }
+    let starting = Starting;
+    thread::Builder::new().name("AmpleFile Engine startup".into()).spawn(move || {
+        let _starting = starting;
+        if HostClient::connect(&root).is_err() {
+            login_environment::apply(&mut command);
+            if let Err(error) = spawn_engine(command, &binary)
+                .and_then(|()| HostClient::wait_for_engine(&root).map(|_| ()))
+            {
+                eprintln!("Could not start the AmpleFile Engine: {error}");
+            }
+        }
+    })?;
+    Ok(())
+}
+
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug)]
@@ -212,18 +251,13 @@ impl HostClient {
             .stderr(Stdio::null())
             .process_group(0);
         if interactive {
-            login_environment::apply(&mut command);
+            start_desktop_engine(command, binary, root.to_owned())?;
+        } else {
+            spawn_engine(command, &binary)?;
         }
-        let mut child = command.spawn().map_err(|e| {
-            io::Error::new(
-                e.kind(),
-                format!("Could not start {}: {e}", binary.display()),
-            )
-        })?;
-        // Reap the child if this window is still alive when the app quits.
-        thread::spawn(move || {
-            let _ = child.wait();
-        });
+        Self::wait_for_engine(root)
+    }
+    fn wait_for_engine(root: &Path) -> io::Result<Self> {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             match Self::connect(root) {
