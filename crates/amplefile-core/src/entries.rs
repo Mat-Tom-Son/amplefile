@@ -292,6 +292,7 @@ struct CopyPolicy<'a> {
     allow_top_link: bool,
     preserve_whole_tree: bool,
     destination: (u64, u64),
+    progress: Option<&'a FileOperation>,
 }
 
 #[derive(Debug, Copy, Clone, Default)]
@@ -320,6 +321,9 @@ fn copy_tree(
     let mut counts = CopyCounts::default();
     let top = depth == 0;
     let info = fs::statat(source, src, AtFlags::SYMLINK_NOFOLLOW)?;
+    if let Some(progress) = policy.progress {
+        progress.current(&src.to_string_lossy())?;
+    }
     match DiskType::from_raw_mode(info.st_mode) {
         DiskType::Symlink if !top || policy.allow_top_link => {
             let target = fs::readlinkat(source, src, Vec::new())?;
@@ -380,7 +384,22 @@ fn copy_tree(
                 OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC,
                 Mode::from_raw_mode(0o600),
             )?);
-            let count = io::copy(&mut (&mut input).take(before.len() + 1), &mut output)?;
+            let mut input_bytes = (&mut input).take(before.len().saturating_add(1));
+            let count = if let Some(progress) = policy.progress {
+                let mut count = 0;
+                while input_bytes.limit() > 0 {
+                    let copied =
+                        io::copy(&mut (&mut input_bytes).take(8 * 1024 * 1024), &mut output)?;
+                    progress.bytes(copied)?;
+                    count += copied;
+                    if copied == 0 {
+                        break;
+                    }
+                }
+                count
+            } else {
+                io::copy(&mut input_bytes, &mut output)?
+            };
             if count != before.len() || !same(&before, &input.metadata()?) {
                 return Err(invalid("Source changed during copying."));
             }
@@ -758,6 +777,7 @@ fn copy_batch<T>(
         allow_top_link: plain,
         preserve_whole_tree: false,
         destination: (crate::portable::device(&pinned), pinned.st_ino),
+        progress: None,
     };
     let mut stage = Stage::new(parent)?;
 
@@ -1058,8 +1078,9 @@ mod conflicts;
 pub use conflicts::move_back;
 pub use conflicts::{
     ConflictChoice, ConflictItemSummary, ConflictPolicy, InsideChoice, InterruptedTransfer,
-    TransferAnswer, TransferConflict, TransferReview, execute_transfer, recover_pending_transfers,
-    review_transfer, transfer_settled_folders,
+    TransferAnswer, TransferConflict, TransferReview, execute_transfer,
+    execute_transfer_with_progress, recover_pending_transfers, review_transfer,
+    transfer_settled_folders,
 };
 
 pub use conflicts::{

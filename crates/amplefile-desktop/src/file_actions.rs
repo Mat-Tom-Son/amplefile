@@ -410,6 +410,9 @@ impl FileManager {
         let job = match &action {
             WindowAction::Compress { .. } => Some("Compressing"),
             WindowAction::Extract { .. } => Some("Extracting"),
+            WindowAction::Paste { cut, .. } | WindowAction::ResolveTransfer { cut, .. } => {
+                Some(if *cut { "Moving" } else { "Copying" })
+            }
             _ => None,
         };
         let work = if let Some((jobs, title)) = self.edits.jobs.as_ref().zip(job) {

@@ -358,6 +358,16 @@ pub(crate) fn prepare_verified_copy(
     dst: &OwnedFd,
     d: &CStr,
 ) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    copy_and_verify(src, s, dst, d, None)
+}
+
+fn copy_and_verify(
+    src: &OwnedFd,
+    s: &CStr,
+    dst: &OwnedFd,
+    d: &CStr,
+    progress: Option<&FileOperation>,
+) -> io::Result<(Vec<u8>, Vec<u8>)> {
     let original = fingerprint(src, s)?;
     let outroot = fs::fstat(dst)?;
     let policy = CopyPolicy {
@@ -365,6 +375,7 @@ pub(crate) fn prepare_verified_copy(
         allow_top_link: true,
         preserve_whole_tree: true,
         destination: (crate::portable::device(&outroot), outroot.st_ino),
+        progress,
     };
     copy_tree(&policy, src, s, dst, d, 0)?;
     Pair { src, s, dst, d }.verify(0)?;
@@ -384,7 +395,15 @@ pub(in super::super) fn move_checked(
     check: impl Fn() -> io::Result<()>,
     check_locations: impl Fn() -> io::Result<()>,
 ) -> io::Result<Transfer> {
-    move_witnessed(src, s, dst, d, check, check_locations, |_, _| Ok(()))
+    move_witnessed(
+        src,
+        s,
+        dst,
+        d,
+        check,
+        check_locations,
+        (None, |_, _| Ok(())),
+    )
 }
 pub(super) fn move_witnessed(
     src: &OwnedFd,
@@ -393,9 +412,15 @@ pub(super) fn move_witnessed(
     d: &CStr,
     check: impl Fn() -> io::Result<()>,
     check_locations: impl Fn() -> io::Result<()>,
-    cross_verified: impl FnOnce(&Stage, &[u8]) -> io::Result<()>,
+    (progress, cross_verified): (
+        Option<&FileOperation>,
+        impl FnOnce(&Stage, &[u8]) -> io::Result<()>,
+    ),
 ) -> io::Result<Transfer> {
     check()?;
+    if let Some(progress) = progress {
+        progress.update(|_| {})?;
+    }
     match fs::renameat_with(src, s, dst, d, RenameFlags::NOREPLACE) {
         Ok(()) => {
             fs::fsync(dst)?;
@@ -406,7 +431,10 @@ pub(super) fn move_witnessed(
         Err(e) => return Err(e.into()),
     }
     let dest_stage = Stage::new(dst)?;
-    let (original, destination_stamp) = prepare_verified_copy(src, s, &dest_stage.dir, d)?;
+    let (original, destination_stamp) = copy_and_verify(src, s, &dest_stage.dir, d, progress)?;
+    if let Some(progress) = progress {
+        progress.update(|_| {})?;
+    }
     let mut source_stage = Stage::new(src)?;
     cross_verified(&source_stage, &destination_stamp)?;
     check()?;

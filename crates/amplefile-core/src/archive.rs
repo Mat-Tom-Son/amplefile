@@ -41,7 +41,7 @@ impl FileOperation {
         s.stopping = true;
         true
     }
-    fn update(&self, f: impl FnOnce(&mut FileOperationStatus)) -> io::Result<()> {
+    pub(crate) fn update(&self, f: impl FnOnce(&mut FileOperationStatus)) -> io::Result<()> {
         let mut s = self
             .0
             .lock()
@@ -64,13 +64,13 @@ impl FileOperation {
         })
         .is_ok()
     }
-    fn current(&self, name: &str) -> io::Result<()> {
+    pub(crate) fn current(&self, name: &str) -> io::Result<()> {
         self.update(|s| s.current = Some(name.into()))
     }
     fn item(&self) -> io::Result<()> {
         self.update(|s| s.items_done += 1)
     }
-    fn bytes(&self, num: u64) -> io::Result<()> {
+    pub(crate) fn bytes(&self, num: u64) -> io::Result<()> {
         self.update(|s| s.bytes_done = s.bytes_done.saturating_add(num))
     }
 }
@@ -294,6 +294,7 @@ impl PreparedArchive {
             &self.policy,
             receipt,
             Some(self.mode),
+            None,
             dispose,
         )?;
         let display = if applied.merged.is_empty() {

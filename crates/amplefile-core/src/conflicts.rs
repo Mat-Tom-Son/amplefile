@@ -545,6 +545,7 @@ impl Staged {
         cut: bool,
         receipt: &str,
         generated: bool,
+        progress: Option<&FileOperation>,
     ) -> io::Result<Self> {
         let src = Endpoint::new(state, reg, &unit.source, cut)?;
         let dest = Endpoint::new(state, reg, &unit.target, unit.existing.is_some())?;
@@ -590,10 +591,10 @@ impl Staged {
                     src.check()?;
                     dest.check()
                 },
-                |side, stamp| match &mut journal {
+                (progress, |side, stamp| match &mut journal {
                     Some(note) => note.cross(side, stamp),
                     None => Err(invalid("The archive cannot be placed across a mount.")),
-                },
+                }),
             ) {
                 Ok(v) => Some(v),
                 Err(err) => {
@@ -617,6 +618,7 @@ impl Staged {
                 allow_top_link: true,
                 preserve_whole_tree: false,
                 destination: (crate::portable::device(&pin), pin.st_ino),
+                progress,
             };
             copy_tree(&policy, &src.dir, &src.name, &stage.dir, c"item", 0)?;
             check()?;
@@ -1027,7 +1029,26 @@ pub fn execute_transfer(
     receipt: &str,
     dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
 ) -> io::Result<TransferAnswer> {
-    execute(state, review, policy, receipt, None, dispose_plain)
+    execute(state, review, policy, receipt, None, None, dispose_plain)
+}
+
+pub fn execute_transfer_with_progress(
+    state: &Path,
+    review: &TransferReview,
+    policy: &ConflictPolicy,
+    receipt: &str,
+    progress: &FileOperation,
+    dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
+) -> io::Result<TransferAnswer> {
+    execute(
+        state,
+        review,
+        policy,
+        receipt,
+        None,
+        Some(progress),
+        dispose_plain,
+    )
 }
 fn execute(
     state: &Path,
@@ -1035,6 +1056,7 @@ fn execute(
     policy: &ConflictPolicy,
     receipt: &str,
     generated: Option<&str>,
+    progress: Option<&FileOperation>,
     mut dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
 ) -> io::Result<TransferAnswer> {
     let lease = root_dir(state)?;
@@ -1072,6 +1094,23 @@ fn execute(
     if units.is_empty() && merged.is_empty() {
         return Ok(answer);
     }
+    if let Some(progress) = progress {
+        let total_bytes = units.iter().try_fold(0u64, |total, unit| {
+            if cut && unit.same_mount || unit.source_pin.kind() == "link" {
+                Some(total)
+            } else if unit.source_pin.kind() == "file" {
+                total.checked_add(unit.source_pin.len as u64)
+            } else {
+                None
+            }
+        });
+        progress.update(|status| {
+            status.stage = if cut { "moving" } else { "copying" }.into();
+            status.total_items = Some(units.len() as u64);
+            status.total_bytes = total_bytes;
+            status.current = units.first().map(|unit| transfer_name(&unit.source));
+        })?;
+    }
     if cut && generated.is_none() {
         capture_departures(state, &reg, &units, &mut answer)?;
     }
@@ -1079,8 +1118,9 @@ fn execute(
     // inode atomically, with no staging, byte walk or recovery journal.
     if cut && units.iter().all(|u| u.existing.is_none() && u.same_mount) {
         let mut arrivals = Vec::new();
-        for u in &units {
+        for (index, u) in units.iter().enumerate() {
             let result = (|| -> io::Result<PathBuf> {
+                begin_unit(progress, index, &u.source)?;
                 let source = Endpoint::new(state, &reg, &u.source, true)?;
                 let to = Endpoint::new(state, &reg, &u.target, false)?;
                 source.check()?;
@@ -1126,6 +1166,7 @@ fn execute(
                 break;
             }
         }
+        finish_units(progress, arrivals.len(), &mut answer);
         if answer.failed.is_none()
             && let Err(e) = finish_merges(state, &reg, merged, true, &mut answer)
         {
@@ -1136,9 +1177,20 @@ fn execute(
         return Ok(answer);
     }
     let mut staged = Vec::new();
-    for unit in units {
+    for (index, unit) in units.into_iter().enumerate() {
         let path = unit.source.clone();
-        match Staged::make(state, &reg, unit, cut, receipt, generated.is_some()) {
+        let ready = begin_unit(progress, index, &path).and_then(|()| {
+            Staged::make(
+                state,
+                &reg,
+                unit,
+                cut,
+                receipt,
+                generated.is_some(),
+                progress,
+            )
+        });
+        match ready {
             Ok(v) => staged.push(v),
             Err(e) => {
                 answer.failed = Some(json!({"path":path,"error":e.to_string()}));
@@ -1165,6 +1217,7 @@ fn execute(
             }
         }
     }
+    finish_units(progress, staged.len(), &mut answer);
     if answer.failed.is_none() {
         staged.sort_by_key(|s| s.unit.existing.is_some());
         for s in &mut staged {
@@ -1191,6 +1244,36 @@ fn execute(
     }
     finish_arrivals(state, &reg, &staged_arrivals(&staged), &mut answer);
     Ok(answer)
+}
+
+fn transfer_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn begin_unit(progress: Option<&FileOperation>, done: usize, path: &Path) -> io::Result<()> {
+    if let Some(progress) = progress {
+        progress.update(|status| {
+            status.items_done = done as u64;
+            status.current = Some(transfer_name(path));
+        })?;
+    }
+    Ok(())
+}
+
+fn finish_units(progress: Option<&FileOperation>, done: usize, answer: &mut TransferAnswer) {
+    if answer.failed.is_none()
+        && let Some(progress) = progress
+        && let Err(error) = progress.update(|status| {
+            status.stage = "finishing".into();
+            status.items_done = done as u64;
+        })
+    {
+        answer.partial = true;
+        answer.failed = Some(json!({"error":error.to_string()}));
+    }
 }
 
 /// A file-window inverse has one exact destination. Keep the same departure

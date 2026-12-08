@@ -247,7 +247,9 @@ impl Server {
             for id in &settled {
                 self.assert_settled(registry.select(id)?)?;
             }
-            self.execute_reviewed_transfer(receipt, review, &policy)
+            self.with_file_operation(receipt, |control| {
+                self.execute_reviewed_transfer(receipt, review, &policy, Some(&control))
+            })
         })
     }
 
@@ -256,14 +258,27 @@ impl Server {
         receipt: uuid::Uuid,
         review: &amplefile_core::TransferReview,
         policy: &amplefile_core::ConflictPolicy,
+        progress: Option<&amplefile_core::FileOperation>,
     ) -> io::Result<Value> {
-        let answer = amplefile_core::execute_transfer(
-            &self.root,
-            review,
-            policy,
-            &receipt.to_string(),
-            system_trash::dispose_replaced,
-        )?;
+        let id = receipt.to_string();
+        let answer = if let Some(progress) = progress {
+            amplefile_core::execute_transfer_with_progress(
+                &self.root,
+                review,
+                policy,
+                &id,
+                progress,
+                system_trash::dispose_replaced,
+            )
+        } else {
+            amplefile_core::execute_transfer(
+                &self.root,
+                review,
+                policy,
+                &id,
+                system_trash::dispose_replaced,
+            )
+        }?;
         let mut result = json!(answer);
         result[if answer.mode == "move" {
             "moved"
@@ -277,6 +292,9 @@ impl Server {
                 .cloned()
                 .unwrap_or_else(|| json!("Transfer did not finish."));
             result["failedPath"] = error.get("path").cloned().unwrap_or(Value::Null);
+        }
+        if progress.is_some_and(|progress| progress.status().stopping) {
+            result["stopped"] = json!(true);
         }
         Ok(result)
     }
