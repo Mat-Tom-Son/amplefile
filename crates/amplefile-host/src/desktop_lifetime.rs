@@ -53,6 +53,13 @@ pub(super) struct Background {
     changed: Condvar,
 }
 impl Background {
+    pub(super) fn retained(&self) -> bool {
+        *self
+            .retained
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
     pub(super) fn set(&self, retained: bool) {
         *self.retained.lock().unwrap_or_else(|e| e.into_inner()) = retained;
         self.changed.notify_all();

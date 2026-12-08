@@ -1,0 +1,28 @@
+{
+  "scenario": "File launch and scheduled work after the last window",
+  "reference": "Linux 0.4.1 installed RPM",
+  "display": {
+    "backend": "X11 in Xvfb with a private D-Bus session",
+    "captureSize": [
+      1120,
+      760
+    ]
+  },
+  "release": {
+    "fileShownInContainingFolder": true,
+    "selectedFileShownInInfo": true,
+    "captureSha256": "6428abd54e173c315b0da0ec821c026f6a8a1c192d6a0c7e7a2f1355c076b957"
+  },
+  "preview": {
+    "initialFileSelected": true,
+    "forwardedFileSelectedInSameWindow": true,
+    "ignoredInvalidAndHiddenPaths": true,
+    "duplicateTargetOpenedOnce": true,
+    "linuxSingletonDirectoryMode": "0700",
+    "harnessFoundUsingLoginShell": true,
+    "scheduledRunAfterLastWindowClosed": "succeeded",
+    "copyBytesMatched": true,
+    "quitRemovedSession": true,
+    "captureSha256": "2ce67e60b213b2233ef94a6e5558f3fce7c397e3a69e8857270056ea49455f0d"
+  }
+}

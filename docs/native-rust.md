@@ -26,6 +26,16 @@ target/debug/amplefile connected-folders list --json
 
 The window starts the Engine for that profile. Closing the last file window on Linux releases the window process and keeps the Engine available. The first close that leaves no AmpleFile windows shows **AmpleFile is still running** through the desktop notification service, including on desktops without a visible tray. Opening AmpleFile again brings back a window and reattaches to that Engine. File → Quit ends the session. After a crash, the Engine finishes accepted work and then exits when idle. [Last-window notice checks](../benchmarks/native/product-parity/still-running/README.md) [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. CLI acts use a request UUID and leave a receipt. `amplefile-native receipts show --id` looks up an act in the current preview profile. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
 
+
+Pass a path or a local file URI to the desktop to open it in the front
+window. A file is selected in its folder. Each additional distinct target
+opens a new window, with up to eight targets per launch.
+`--new-window` opens a separate file window, `--agent` opens the AmpleFile
+Agent, and `--quit` closes the preview and its Engine. On graphical launches,
+the Engine can find tools configured by the user's login shell. Set
+`AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1` to use the inherited environment.
+[Isolated window check](../benchmarks/native/product-parity/launch-paths.md)
+
 An outside agent can pass `--parent-task` to attribute a supported command to a live turn. `chat send` links its new request to that turn. The parent and child records survive a restart, and `agent status` reports how recorded acts placed attached files. See the [CLI parent-task run](../benchmarks/native/product-parity/compat/parent-task.md).
 
 A Worker accepts files dropped onto its message box. Each file appears in the draft and can be removed before sending.

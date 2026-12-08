@@ -26,7 +26,9 @@ The Rust CLI reads its Connected Folder registry locally for `context` and
 `connected-folders list`. For acts it connects to the Engine over a local Unix
 socket. The Engine writes an owner-only `native-host/cli-session` token under
 the preview profile and accepts only the CLI command allowlist on that token.
-The window uses its own token. The file broker and `act-token.json` protocol
+The window uses its own token. On Linux, the preview can keep the Engine and
+its CLI session alive after the last file window closes. Quit ends that
+session. The file broker and `act-token.json` protocol
 described below are part of the Electron release. The preview uses the same
 request UUID and receipt model, including recovery with
 `amplefile-native receipts show --id <uuid> --json`.

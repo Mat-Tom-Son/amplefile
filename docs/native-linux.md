@@ -17,9 +17,9 @@ For testing, set `AMPLEFILE_DESKTOP_STATE_DIR` to your disposable profile. Use a
 
 The local package tools take a bundle produced by `local_candidate`. `local_rpm` writes the Fedora RPM. `local_linux_package` creates a DEB or AppImage using the tools documented with the package checks. Keep a local build's complete bundle and companion helpers together. [Build and package verification](../benchmarks/native/packages/README.md)
 
-Install a local RPM on a machine or package-test root you intend to use for the preview. On a Fedora desktop, open **AmpleFile Rust Development** from the launcher. Launch an AppImage from a stable path and use **Settings → Command Line** to add its preview command to Terminal. Settings → File Manager offers the preview's desktop integrations. Package installation leaves existing folder defaults and the released launcher in place.
+Install a local RPM on a machine or package-test root you intend to use for the preview. On a Fedora desktop, open **AmpleFile Rust Development** from the launcher. Launch an AppImage from a stable path and use **Settings → Command Line** to add its preview command to Terminal. File Reveal and the chooser register the stable AppImage launcher for later activation. Settings → File Manager offers the preview's desktop integrations. Package installation leaves existing folder defaults and the released launcher in place.
 
-Uninstall the preview with the package manager that installed it, or remove the AppImage after turning off its integrations and removing its Terminal link in Settings. Application state and ordinary Connected Folder files remain on disk.
+Before uninstalling the preview package or removing its AppImage, turn off its integrations and remove its Terminal link in Settings. Removing a package does not clean up those per-user desktop registrations and links. Application state and ordinary Connected Folder files remain on disk.
 
 ## Compare with Linux 0.4.1
 
