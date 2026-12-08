@@ -87,6 +87,8 @@ pub struct TransferAnswer {
     pub skipped: Vec<Value>,
     pub merged: Vec<PathBuf>,
     pub not_removed: Vec<PathBuf>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recently_deleted: Vec<Value>,
     pub partly_removed: Vec<Value>,
     pub left_in_target: Vec<PathBuf>,
     pub failed: Option<Value>,
@@ -533,6 +535,8 @@ struct Staged {
     path: PathBuf,
     stamp: Vec<u8>,
     moved: Option<transfer::Transfer>,
+    deferred_departure: Option<Vec<u8>>,
+    released: bool,
     placed: bool,
     journal: Option<Note>,
     landed: Option<PathBuf>,
@@ -578,7 +582,21 @@ impl Staged {
         } else {
             None
         };
-        let moved = if cut {
+        let mut deferred_departure = None;
+        let moved = if cut
+            && !unit.same_mount
+            && unit.source_owner.is_some()
+            && unit.source_owner != unit.target_owner
+        {
+            let (source_stamp, copy_stamp) =
+                prepare_verified_copy(&src.dir, &src.name, &stage.dir, c"item")?;
+            check()?;
+            if let Some(note) = &mut journal {
+                note.copied(&copy_stamp)?;
+            }
+            deferred_departure = Some(source_stamp);
+            None
+        } else if cut {
             stage.preserve = true;
             match transfer::move_witnessed(
                 &src.dir,
@@ -630,6 +648,8 @@ impl Staged {
             path,
             stamp,
             moved,
+            deferred_departure,
+            released: false,
             placed: false,
             journal,
             landed: None,
@@ -715,6 +735,8 @@ impl Staged {
                     relative,
                     receipt,
                     Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
+                    None,
+                    || Ok(()),
                 )?;
                 let mut record = r.recovery;
                 record["recovery"] = record["kind"].take();
@@ -791,10 +813,103 @@ impl Staged {
             }
         }
         fs::fsync(&dest.dir)?;
+        if let Some(source_stamp) = &self.deferred_departure {
+            let departure =
+                self.release_connected_source(state, reg, receipt, &written, source_stamp);
+            let movement = json!({"from": self.unit.source, "to": written});
+            match departure {
+                Ok(removed) => {
+                    answer.restore_points.push(json!({
+                        "connectedFolderId": self.unit.source_owner,
+                        "checkpointId": removed.safety_checkpoint_id,
+                    }));
+                    let recovery = &removed.recovery;
+                    if recovery["kind"] == "recently-deleted" {
+                        answer.recently_deleted.push(json!({
+                            "path": removed.path,
+                            "entryId": recovery["entryId"],
+                            "restoreBy": recovery["restoreBy"],
+                        }));
+                    }
+                    if removed.deleted {
+                        self.released = true;
+                        answer.moves.push(movement);
+                    } else if recovery["sourceRemoval"] == "partial" {
+                        answer.partial = true;
+                        answer.moves.push(movement);
+                        answer.partly_removed.push(json!({
+                            "path": self.unit.source,
+                            "error": recovery["note"],
+                            "retained": recovery["retainedOriginal"],
+                        }));
+                    } else {
+                        answer.partial = true;
+                        answer.copies.push(movement);
+                        answer.not_removed.push(self.unit.source.clone());
+                    }
+                }
+                Err(error) => {
+                    answer.copies.push(movement);
+                    answer.not_removed.push(self.unit.source.clone());
+                    if let Some(note) = &self.journal {
+                        note.finish()?;
+                    }
+                    return Err(error);
+                }
+            }
+        }
         if let Some(note) = &self.journal {
             note.finish()?
         }
         Ok(())
+    }
+
+    fn release_connected_source(
+        &self,
+        state: &Path,
+        reg: &Registry,
+        receipt: &str,
+        landed: &Path,
+        source_stamp: &[u8],
+    ) -> io::Result<DeletedEntry> {
+        let source = Endpoint::new(state, reg, &self.unit.source, true)?;
+        let destination = Endpoint::new(state, reg, landed, false)?;
+        source.check()?;
+        check_dir(&source.dir, self.unit.source_parent)?;
+        let copy_pin = Pin::get(&destination.dir, &destination.name)?;
+        let check_copy = || {
+            destination.check()?;
+            check_dir(&destination.dir, self.unit.target_parent)?;
+            copy_pin.same_entry(&destination.dir, &destination.name)?;
+            if fingerprint(&destination.dir, &destination.name)? != self.stamp {
+                return Err(invalid(
+                    "The destination copy changed. The original stays where it was.",
+                ));
+            }
+            Ok(())
+        };
+        check_copy()?;
+        let owner = source
+            .scope
+            .as_ref()
+            .ok_or_else(|| invalid("The source Connected Folder changed."))?;
+        if self.unit.source_owner.as_deref() != Some(&owner.id) {
+            return Err(invalid("The source Connected Folder changed."));
+        }
+        let path = source
+            .path
+            .strip_prefix(&owner.path)
+            .map_err(io::Error::other)?;
+        let pin = self.unit.source_pin;
+        super::super::recovery::delete_pinned(
+            state,
+            reg.select(&owner.id)?,
+            path,
+            receipt,
+            Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
+            Some(source_stamp),
+            check_copy,
+        )
     }
 }
 fn plan_transfer(
@@ -884,7 +999,7 @@ fn capture_departures(
     answer: &mut TransferAnswer,
 ) -> io::Result<()> {
     let mut leaving: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for unit in units {
+    for unit in units.iter().filter(|unit| unit.same_mount) {
         let source = Endpoint::new(state, reg, &unit.source, true)?;
         let target = Endpoint::new(state, reg, &unit.target, unit.existing.is_some())?;
         if let Some(scope) = &source.scope
@@ -950,7 +1065,7 @@ fn staged_arrivals(staged: &[Staged]) -> Vec<Arrival> {
             Some(Arrival::from_unit(
                 &s.unit,
                 s.landed.as_ref()?,
-                s.moved.as_ref().is_some_and(|m| m.original_removed),
+                s.released || s.moved.as_ref().is_some_and(|m| m.original_removed),
             ))
         })
         .collect()

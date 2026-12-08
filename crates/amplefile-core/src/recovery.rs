@@ -476,7 +476,7 @@ pub fn delete_entry(
     path: &Path,
     receipt_id: &str,
 ) -> io::Result<DeletedEntry> {
-    delete_pinned(state, folder, path, receipt_id, None)
+    delete_pinned(state, folder, path, receipt_id, None, None, || Ok(()))
 }
 pub(super) fn delete_pinned(
     state: &Path,
@@ -484,6 +484,8 @@ pub(super) fn delete_pinned(
     path: &Path,
     receipt_id: &str,
     expected: Option<(u64, u64, i64, i64)>,
+    expected_tree: Option<&[u8]>,
+    recheck: impl Fn() -> io::Result<()>,
 ) -> io::Result<DeletedEntry> {
     let scope = Scope::new(state, folder, true)?;
     let text = relative(path)?;
@@ -515,7 +517,10 @@ pub(super) fn delete_pinned(
     };
     let src = DeleteSource {
         chat_title: None,
-        check_parent: &|| check_parent(&scope, &parent, path, &scope.id),
+        check_parent: &|| {
+            check_parent(&scope, &parent, path, &scope.id)?;
+            recheck()
+        },
         parent: &parent,
         path,
         name: &name,
@@ -523,9 +528,19 @@ pub(super) fn delete_pinned(
         original: stat,
     };
     let leaf = CString::new(name.as_str()).map_err(io::Error::other)?;
+    let check_tree = || -> io::Result<()> {
+        if let Some(expected) = expected_tree
+            && fingerprint(&parent, &leaf)? != expected
+        {
+            return Err(invalid("The source changed before removal."));
+        }
+        Ok(())
+    };
+    check_tree()?;
     let tree_before = (disk_type == DiskType::Directory).then(|| fingerprint(&parent, &leaf));
     let mut capture = Capture::default();
     restore::capture_deletion(&scope, &history, text, &mut capture)?;
+    check_tree()?;
     capture.skipped.sort_by(|a, b| a.path.cmp(&b.path));
     let uncovered: Vec<_> = capture
         .skipped

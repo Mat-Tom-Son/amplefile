@@ -399,6 +399,13 @@ Window and CLI content acts refresh the Connected Folder's portable and registry
 
 A managed transfer that cannot settle stays on hold. Engine startup makes one attempt at each saved transfer. In **Settings → Recently Deleted**, choose **Try Again** after the required volumes are available. The entry stays protected from permanent deletion while the transfer is unresolved.
 
+When a Cut takes an item from a Connected Folder to another volume, AmpleFile
+publishes and checks the copy before releasing the original. If History
+cannot recover every part of the original, Recently Deleted keeps it whole
+and the transfer result names the recovery entry. The preview leaves an
+original in place when cross-volume verification cannot preserve ownership,
+extended attributes, flags or hard-link identity.
+
 Cross-filesystem Cut operations intentionally record their transfer state in the preview. After an interruption, the Engine uses those records to reconcile the transfer and holds an interrupted transfer when the saved identities cannot be verified.
 
 On an explicitly selected profile copy, startup can finish a pending 0.4.1 managed deletion when the claimed folder still matches its durable identity and is inside the managed base.

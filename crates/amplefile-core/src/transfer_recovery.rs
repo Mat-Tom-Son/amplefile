@@ -69,6 +69,10 @@ impl Note {
         self.record.source_stage = Some(side(stage)?);
         atomic_json(&self.store, &self.id, &self.record, true)
     }
+    pub(super) fn copied(&mut self, stamp: &[u8]) -> io::Result<()> {
+        self.record.verified_copy = Some(stamp.to_owned());
+        atomic_json(&self.store, &self.id, &self.record, true)
+    }
     pub(super) fn finish(&self) -> io::Result<()> {
         remove_note(&self.store, &self.id)
     }
