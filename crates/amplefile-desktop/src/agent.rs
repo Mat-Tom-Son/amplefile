@@ -134,6 +134,7 @@ pub struct State {
     load_error: Option<String>,
     has_received_focus: bool,
     new_chat: Option<String>,
+    drafts_present: std::collections::HashSet<String>,
 }
 impl FileManager {
     fn stage_agent_drafts(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -199,15 +200,18 @@ impl FileManager {
         if self.chat.chats.iter().any(|chat| &chat.id == id) {
             return false;
         }
-        if self.chat.id == *id {
-            self.chat.has_message || !self.chat.refs.items.is_empty()
-        } else {
-            let key = (SCOPE.to_owned(), id.clone());
-            self.drafts
-                .get(&key)
-                .cloned()
-                .or_else(|| crate::chat_drafts::read(&self.state, &key))
-                .is_some_and(|draft| !draft.text.trim().is_empty() || !draft.items.is_empty())
+        self.agent_state.drafts_present.contains(id)
+    }
+
+    pub(super) fn update_agent_draft_presence(&mut self, cx: &App) {
+        if self.agent && self.chat.child.is_none() && !self.chat.id.is_empty() {
+            let present = !self.chat.input.read(cx).value().trim().is_empty()
+                || !self.chat.refs.items.is_empty();
+            if present {
+                self.agent_state.drafts_present.insert(self.chat.id.clone());
+            } else {
+                self.agent_state.drafts_present.remove(&self.chat.id);
+            }
         }
     }
 
@@ -245,7 +249,18 @@ impl FileManager {
                 .filter(|id| saved_draft.as_ref() == Some(id) || chats.iter().any(|c| &c.id == id))
                 .or(latest)
                 .or_else(|| chats.first().map(|c| c.id.clone()));
-            Ok::<_, std::io::Error>((id, saved_draft, chats, folders))
+            let drafts_present = chats
+                .iter()
+                .map(|chat| &chat.id)
+                .chain(saved_draft.iter())
+                .filter(|id| {
+                    let key = (SCOPE.to_owned(), (*id).clone());
+                    crate::chat_drafts::read(&state, &key)
+                        .is_some_and(|draft| !draft.text.trim().is_empty() || !draft.items.is_empty())
+                })
+                .cloned()
+                .collect();
+            Ok::<_, std::io::Error>((id, saved_draft, chats, folders, drafts_present))
         });
         cx.spawn_in(w, async move |this, w| {
             let result = work.await;
@@ -253,9 +268,10 @@ impl FileManager {
                 this.chat.busy = false;
                 this.agent_state.loading_chat = false;
                 match result {
-                    Ok((id, saved_draft, chats, folders)) => {
+                    Ok((id, saved_draft, chats, folders, drafts_present)) => {
                         this.agent_state.load_error = None;
                         this.agent_state.new_chat = saved_draft;
+                        this.agent_state.drafts_present = drafts_present;
                         this.chat.chats = chats;
                         this.folders = folders;
                         this.refresh_worker_registry(w, cx);

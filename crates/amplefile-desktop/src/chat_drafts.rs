@@ -22,6 +22,7 @@ pub(super) fn read(state: &Path, key: &(String, String)) -> Option<Draft> {
 
 impl FileManager {
     pub(super) fn schedule_draft_write(&mut self, cx: &mut Context<Self>) {
+        self.update_agent_draft_presence(cx);
         if self.agent_send_pending() || self.chat.id.is_empty()
             || self.chat.child.is_some()
             || self.chat.tab != crate::chat::PanelTab::Chat

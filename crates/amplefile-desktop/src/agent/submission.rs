@@ -38,6 +38,7 @@ impl FileManager {
         self.drafts.remove(&key);
         self.chat.refs.items.clear();
         self.chat.load_text(String::new(), w, cx);
+        self.update_agent_draft_presence(cx);
         self.refresh_draft_addressing(cx);
 
         let reply = match HostClient::submit_agent_draft(&self.state, submission.id) {
@@ -66,6 +67,7 @@ impl FileManager {
                 if let Some(draft) = draft {
                     this.chat.refs.items = draft.items;
                     this.chat.load_text(draft.text, w, cx);
+                    this.update_agent_draft_presence(cx);
                     this.refresh_draft_addressing(cx);
                 }
                 match result {
@@ -103,6 +105,7 @@ impl FileManager {
         if let Some(draft) = crate::chat_drafts::read(&self.state, key) {
             self.chat.refs.items = draft.items;
             self.chat.load_text(draft.text, w, cx);
+            self.update_agent_draft_presence(cx);
             self.refresh_draft_addressing(cx);
         }
     }

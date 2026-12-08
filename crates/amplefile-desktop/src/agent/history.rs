@@ -412,6 +412,7 @@ impl FileManager {
                         view.chat.chats = chats;
                         if let Some(deleted) = deleting {
                             view.drafts.remove(&(SCOPE.into(), deleted.clone()));
+                            view.agent_state.drafts_present.remove(&deleted);
                             if view.chat.id == deleted {
                                 view.chat.clear_conversation(w, cx);
                                 view.chat.id.clear();

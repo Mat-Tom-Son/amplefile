@@ -273,6 +273,7 @@ impl FileManager {
     }
 
     pub fn stash_draft(&mut self, cx: &App) {
+        self.update_agent_draft_presence(cx);
         self.flush_chat_draft(cx);
         if self.chat.id.is_empty() || self.chat.child.is_some() {
             return;
