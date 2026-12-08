@@ -560,6 +560,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         &["Close", "Tabs", "to", "the", "Right"],
         tab_menu,
     )?;
+    label_position(&id, evidence, &["Reopen", "Closed", "Tab"], tab_menu)?;
     xd(&["key", "Escape"])?;
     let file = label_position(&id, evidence, &["Recovered.txt"], list)?;
     drag_to_composer(&id, file, downloads_tab)?;

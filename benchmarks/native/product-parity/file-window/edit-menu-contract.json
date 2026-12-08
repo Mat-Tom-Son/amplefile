@@ -1,0 +1,36 @@
+[
+  [
+    "Undo",
+    "Ctrl+Z"
+  ],
+  [
+    "Redo",
+    "Ctrl+Shift+Z"
+  ],
+  null,
+  [
+    "Cut",
+    "Ctrl+X"
+  ],
+  [
+    "Copy",
+    "Ctrl+C"
+  ],
+  [
+    "Paste",
+    "Ctrl+V"
+  ],
+  [
+    "Paste and Match Style",
+    "Ctrl+Shift+V"
+  ],
+  [
+    "Delete",
+    ""
+  ],
+  null,
+  [
+    "Select All",
+    "Ctrl+A"
+  ]
+]
