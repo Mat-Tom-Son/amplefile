@@ -35,6 +35,7 @@ pub(super) fn run(app: &App, output: &Path) -> Result<()> {
     let data = b"Exact public command compatibility fixture.\n";
     let input = temp.path().join("sample.txt");
     fs::write(&input, data)?;
+    fs::set_permissions(&input, fs::Permissions::from_mode(0o644))?;
     let a = j.act(
         "register",
         &[
@@ -278,7 +279,10 @@ pub(super) fn run(app: &App, output: &Path) -> Result<()> {
         "automation-delete",
         &["automations", "delete", "--automation", id],
     )?;
-    j.act(
+    // Exercise the shared History-covered deletion path. The preview's
+    // metadata-sensitive recovery has its own Recently Deleted journey.
+    fs::set_permissions(source.join("sample.txt"), fs::Permissions::from_mode(0o644))?;
+    let deleted = j.act(
         "delete",
         &[
             "files",
@@ -288,6 +292,10 @@ pub(super) fn run(app: &App, output: &Path) -> Result<()> {
             "--path",
             "sample.txt",
         ],
+    )?;
+    ensure(
+        deleted["data"]["recovery"] == json!({"kind": "history"}),
+        "Deleting the ordinary file should use only a History restore point",
     )?;
     ensure(
         !source.join("sample.txt").exists(),
