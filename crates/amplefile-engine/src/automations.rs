@@ -309,6 +309,7 @@ impl Automations {
     fn folder(&self, id: &str) -> io::Result<ConnectedFolder> {
         let registry = Registry::load(&self.inner.root)?;
         let f = registry.select(id)?;
+        let _ = Registry::repair_identity(&self.inner.root, f);
         if f.id != id || amplefile_core::read_identity(&f.root)?.is_none_or(|m| m.id != f.id) {
             return Err(invalid(
                 "The declared Connected Folder identity has changed.",

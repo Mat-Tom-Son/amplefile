@@ -90,7 +90,7 @@ On Linux, a folder watch using the default skip policy takes a fresh baseline af
 
 In **Customize Connected Folder**, edit the Name, search the release’s icon catalog, and choose a color from the presets or enter a custom hex value. The preview uses the window’s folder artwork. **Appearance Options** imports and exports version-1 appearance proposals, including the version-2 color identity. The Worker section offers a model override and saves Instructions when you leave the field or press Command+Return on Mac (Ctrl+Return on Linux). An unreadable Role shows its error and can be re-read in place.
 
-Connecting a folder with invalid identity metadata writes a valid portable manifest while leaving its content in place.
+Connecting a folder with invalid identity metadata writes a valid portable manifest while leaving its content in place. Reopening or acting in a registered folder repairs missing or invalid metadata using its registered identity.
 
 Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. Once enabled, the same tile opens the folder’s Smart Search controls in Customize. The section shows the index phase, Pause or Resume when applicable, the known counts, and **Read Text in Pictures and Scans**. **Settings → Search** shows the status of each enabled folder and controls indexing across this computer. On Linux, **Settings → File Manager** names the current default folder handler and the previous app AmpleFile can restore.
 

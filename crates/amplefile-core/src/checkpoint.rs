@@ -222,10 +222,7 @@ impl Scope {
             })
             .collect();
         let root = crate::portable::root_dir_no_link(&folder.root)?;
-        let metadata = child_dir(&root, ".amplefile")?;
-        if identity_from(json_at(&metadata, MANIFEST, 1024 * 1024)?)?.id != folder.id {
-            return Err(invalid("The portable Connected Folder identity changed."));
-        }
+        crate::connect::ensure_identity(&root, registered)?;
         let open = if write { ensure_dir_at } else { child_dir };
         let folder_state = optional((|| {
             open(

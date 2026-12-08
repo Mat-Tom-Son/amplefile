@@ -294,3 +294,36 @@ pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::R
         result => result,
     }
 }
+
+/// A registered folder can recover missing metadata. A valid identity for
+/// another folder still fences ordinary access.
+pub(crate) fn ensure_identity(root: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
+    let dir = ensure_dir_at(root, ".amplefile")?;
+    match json_at::<Value>(&dir, MANIFEST, 1024 * 1024).and_then(identity_from) {
+        Ok(identity) if identity.id == folder.id => Ok(()),
+        Ok(_) => Err(invalid("The portable Connected Folder identity changed.")),
+        Err(_) => publish_identity(&dir, folder),
+    }
+}
+
+impl Registry {
+    /// Repair only the still-registered root, under the registry read lease.
+    pub fn repair_identity(state: &Path, folder: &ConnectedFolder) -> io::Result<()> {
+        if crate::portable::root_dir_no_link(&folder.root)
+            .and_then(|dir| child_dir(&dir, ".amplefile"))
+            .and_then(|dir| json_at(&dir, MANIFEST, 1024 * 1024))
+            .and_then(identity_from)
+            .is_ok_and(|identity| identity.id == folder.id)
+        {
+            return Ok(());
+        }
+        let lease = root_dir(state)?;
+        unix::flock(&lease, FlockOperation::LockShared)?;
+        let registry = Self::load(state)?;
+        let current = registry.select(&folder.id)?;
+        if current.id != folder.id || current.root != folder.root {
+            return Err(invalid("The Connected Folder registration changed."));
+        }
+        ensure_identity(&crate::portable::root_dir_no_link(&current.root)?, current)
+    }
+}

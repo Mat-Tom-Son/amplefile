@@ -176,7 +176,7 @@ impl Server {
                         "A Connected Folder occupies this path. Disconnect it before moving its folder.",
                     ));
                 }
-                if amplefile_core::read_identity(&folder.root)?.is_none_or(|v| v.id != folder.id) {
+                if Registry::repair_identity(&self.root, folder).is_err() {
                     return Err(denied("This Connected Folder changed."));
                 }
                 Ok(Some(folder))

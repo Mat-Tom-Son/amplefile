@@ -668,6 +668,9 @@ impl Server {
                 }
                 let reg=amplefile_core::Registry::load(&self.root)?;
                 let folder=selector.as_deref().map(|s|reg.select(s)).transpose()?;
+                if let Some(folder) = folder {
+                    let _ = amplefile_core::Registry::repair_identity(&self.root, folder);
+                }
                 let child = match &act {
                     ConversationAct::Status(Selection::Task(task)) => Some((task.clone(), false)),
                     ConversationAct::Result { selection: Selection::Task(task), .. } => Some((task.clone(), true)),
@@ -872,6 +875,7 @@ impl Server {
                 "The selected Connected Folder has changed.",
             ));
         }
+        amplefile_core::Registry::repair_identity(&self.root, folder)?;
         let identity = amplefile_core::read_identity(&path)?;
         if identity.map(|manifest| manifest.id) != Some(folder.id.clone()) {
             return Err(io::Error::new(

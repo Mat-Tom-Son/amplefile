@@ -95,6 +95,31 @@ fn damaged_automation_authority_leaves_the_host_available() -> io::Result<()> {
     Ok(())
 }
 #[test]
+fn host_actions_repair_registered_manifest_and_keep_the_portable_id() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("state");
+    let home = scratch.path().join("home");
+    let folder = home.join("Content");
+    fs::create_dir_all(&folder)?;
+    let connected = amplefile_core::Registry::connect(&state, &folder)?;
+    let manifest = folder.join(".amplefile/connected-folder.json");
+    let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
+
+    fs::remove_file(&manifest)?;
+    let cli_path = "cli-folder";
+    act(&cli, &connected.id, FolderAct::Create { path: cli_path.into(), directory: true })?;
+    assert!(folder.join(cli_path).is_dir());
+    assert_eq!(amplefile_core::read_identity(&folder)?.unwrap().id, connected.id);
+
+    fs::write(&manifest, b"{")?;
+    let original = folder.join("notes");
+    fs::write(&original, b"original bytes")?;
+    window.window_action(WindowAction::Rename { path: original, name: "renamed".into() })?;
+    assert_eq!(fs::read(folder.join("renamed"))?, b"original bytes");
+    assert_eq!(amplefile_core::read_identity(&folder)?.unwrap().id, connected.id);
+    Ok(())
+}
+#[test]
 fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
     let state = scratch.path().join("state");
