@@ -26,6 +26,11 @@ pub enum Step {
     Settings,
 }
 use Step::*;
+
+pub(super) fn dialog_id() -> accesskit::NodeId {
+    crate::accessibility::id("tour-dialog")
+}
+
 const FIRST: &[Step] = &[
     Opening, Any, Make, Open, Connect, Storage, Model, Message, Chats, History, Settings,
 ];
@@ -464,8 +469,7 @@ impl FileManager {
                     .find(|(_, _, kind)| *kind == "documents")
                     .map(|(p, _, _)| p.clone());
                 let Some(documents) = documents else {
-                    self.tour.error =
-                        Some("AmpleFile couldn’t make the folder in Documents.".into());
+                    self.tour.error = Some("AmpleFile couldn’t open Documents.".into());
                     cx.notify();
                     return;
                 };

@@ -237,9 +237,11 @@ impl FileManager {
             }
             content = content.child(options);
         }
-        let problem = self.tour.error.as_deref().or_else(|| {
-            (step == Connect && self.error.is_some())
-                .then_some("AmpleFile couldn’t connect this folder.")
+        let problem = self.tour.error.as_deref().or_else(|| match step {
+            Open if self.folder_unavailable => Some("AmpleFile couldn’t open Documents."),
+            Connect if self.folder_unavailable => Some("AmpleFile couldn’t open that folder."),
+            Connect if self.error.is_some() => Some("AmpleFile couldn’t connect this folder."),
+            _ => None,
         });
         if let Some(problem) = problem {
             content = content.child(
@@ -315,6 +317,7 @@ impl FileManager {
                 .inset_0(),
             );
         let card = Description::new("tour-dialog", Role::Dialog, title)
+            .identified_by(dialog_id())
             .modal()
             .focused_with(self.tour.focus.clone())
             .wrap(card);
