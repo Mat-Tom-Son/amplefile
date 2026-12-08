@@ -91,11 +91,9 @@ pub(super) fn deletion_metadata_is_plain(
     mode: u32,
 ) -> io::Result<bool> {
     let info = item.metadata()?;
-    let root = File::from(rustix::io::dup(&scope.root)?);
-    let owner = root.metadata()?;
     if info.mode() & 0o7777 != mode
-        || info.uid() != owner.uid()
-        || info.gid() != owner.gid()
+        || info.uid() != rustix::process::geteuid().as_raw()
+        || info.gid() != rustix::process::getegid().as_raw()
         || info.is_file() && info.nlink() != 1
     {
         return Ok(false);
@@ -107,7 +105,11 @@ pub(super) fn deletion_metadata_is_plain(
     };
     for name in attributes {
         // The ordinary inherited label is recreated by the filesystem.
-        if name != "security.selinux" || item.get_xattr(&name)? != root.get_xattr(&name)? {
+        if name != "security.selinux" {
+            return Ok(false);
+        }
+        let root = File::from(rustix::io::dup(&scope.root)?);
+        if item.get_xattr(&name)? != root.get_xattr(&name)? {
             return Ok(false);
         }
     }
