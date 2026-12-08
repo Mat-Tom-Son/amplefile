@@ -568,7 +568,7 @@ pub fn add_files(
     add_scoped(
         state,
         folder,
-        CopySources {
+        CopySources::Paths {
             paths: sources,
             owner: None,
         },
@@ -589,17 +589,37 @@ pub fn copy_from_connected_folder(
     add_scoped(
         state,
         dest,
-        CopySources {
+        CopySources::Paths {
             paths,
             owner: Some(&source),
         },
         to,
     )
 }
+pub fn copy_from_checkpoint(
+    state: &Path,
+    source: &CheckpointHandoff,
+    dest: &ConnectedFolder,
+    to: &Path,
+) -> io::Result<AddedFiles> {
+    if source.scope.id == dest.id {
+        return Err(invalid("Choose two distinct Connected Folders."));
+    }
+    add_scoped(state, dest, CopySources::History(source), to)
+}
+
 #[derive(Clone, Copy)]
-struct CopySources<'a> {
-    paths: &'a [PathBuf],
-    owner: Option<&'a Scope>,
+enum CopySources<'a> {
+    Paths { paths: &'a [PathBuf], owner: Option<&'a Scope> },
+    History(&'a CheckpointHandoff),
+}
+impl<'a> CopySources<'a> {
+    fn owner(self) -> Option<&'a Scope> {
+        match self {
+            Self::Paths { owner, .. } => owner,
+            Self::History(source) => Some(&source.scope),
+        }
+    }
 }
 
 fn add_scoped(
@@ -608,7 +628,9 @@ fn add_scoped(
     sources: CopySources<'_>,
     to: &Path,
 ) -> io::Result<AddedFiles> {
-    if sources.paths.is_empty() {
+    if matches!(sources, CopySources::Paths { paths: [], .. })
+        || matches!(sources, CopySources::History(source) if source.files.is_empty())
+    {
         return Err(invalid("Choose at least one file or folder to add."));
     }
     let scope = Scope::new(state, folder, true)?;
@@ -639,7 +661,7 @@ fn add_scoped(
             Ok(())
         },
         |name| {
-            if let Some(owner) = sources.owner {
+            if let Some(owner) = sources.owner() {
                 owner.verify_root()?;
             }
             check_parent(&scope, &parent, &destination.join(name), &folder.id)
@@ -690,7 +712,7 @@ pub fn copy_to_plain(destination: &Path, sources: &[PathBuf]) -> io::Result<Vec<
     copy_batch(
         &dir,
         &path,
-        CopySources {
+        CopySources::Paths {
             paths: sources,
             owner: None,
         },
@@ -717,12 +739,12 @@ fn copy_batch<T>(
     commit: impl FnOnce(&[String], CopyCounts) -> io::Result<T>,
 ) -> io::Result<T> {
     use std::ffi::CString;
-    if sources.paths.is_empty() {
+    if matches!(sources, CopySources::Paths { paths: [], .. }) {
         return Err(invalid("Choose at least one source to copy."));
     }
     let pinned = fs::fstat(parent)?;
     let policy = CopyPolicy {
-        source_owner: sources.owner,
+        source_owner: sources.owner(),
         allow_top_link: plain,
         omit_reserved: plain,
         preserve_whole_tree: false,
@@ -734,8 +756,27 @@ fn copy_batch<T>(
     let mut counts = CopyCounts::default();
     let mut reserved = HashSet::new();
     let mut plans = Vec::new();
-    for source in sources.paths {
-        let (physical, source_dir) = if let Some(owner) = sources.owner {
+    let mut add_staged = |dest: String, entry: CopyCounts, reserved: &mut HashSet<String>| -> io::Result<()> {
+        let name = CString::new(dest.as_str())?;
+        counts.add(entry);
+        plans.push((name.clone(), fingerprint(&stage.dir, &name)?));
+        reserved.insert(dest.clone());
+        copied.push(dest);
+        Ok(())
+    };
+    if let CopySources::History(source) = sources {
+        for version in &source.files {
+            let name = Path::new(&version.path).file_name().and_then(OsStr::to_str)
+                .ok_or_else(|| invalid("Invalid source filename."))?;
+            safe_name(name)?;
+            let dest = fresh_name(parent, &reserved, name)?;
+            super::restore::prepare_file(&source.history, &stage.dir, &dest, version, 0o644)?;
+            add_staged(dest, CopyCounts { files: 1, bytes: version.size_bytes }, &mut reserved)?;
+        }
+    }
+    if let CopySources::Paths { paths, owner } = sources {
+    for source in paths {
+        let (physical, source_dir) = if let Some(owner) = owner {
             let (dir, _) = owner.parent(source)?;
             if owner.nested.iter().any(|nested| nested.starts_with(source)) {
                 return Err(invalid("This selection contains another Connected Folder."));
@@ -766,17 +807,16 @@ fn copy_batch<T>(
         let source_name = CString::new(name).unwrap();
         let dest_name = CString::new(dest.as_str()).unwrap();
 
-        counts.add(copy_tree(
+        let entry = copy_tree(
             &policy,
             &source_dir,
             &source_name,
             &stage.dir,
             &dest_name,
             0,
-        )?);
-        plans.push((dest_name.clone(), fingerprint(&stage.dir, &dest_name)?));
-        reserved.insert(dest.clone());
-        copied.push(dest);
+        )?;
+        add_staged(dest, entry, &mut reserved)?;
+    }
     }
     let mut published = 0;
     let result = (|| -> io::Result<T> {

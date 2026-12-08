@@ -141,6 +141,10 @@ pub use chat_file_links::resolve_chat_file_links;
 #[path = "history_retention.rs"]
 mod retention;
 
+#[path = "history_handoff.rs"]
+mod handoff;
+pub use handoff::{CheckpointHandoff, checkpoint_handoff};
+
 #[path = "search.rs"]
 mod search;
 pub use search::{
@@ -170,7 +174,7 @@ pub(crate) use entries::{Stage, discard_duplicate, fingerprint, prepare_verified
 pub(crate) use entries::clear_stage;
 pub use entries::safe_name as check_entry_name;
 pub use entries::{
-    AddedFiles, CreatedEntry, MovedPath, RenamedEntry, add_files, copy_from_connected_folder,
+    AddedFiles, CreatedEntry, MovedPath, RenamedEntry, add_files, copy_from_checkpoint, copy_from_connected_folder,
     copy_to_plain, create_entry, move_entry, move_path, rename_entry,
 };
 pub use entries::{entry_tree_stamp, move_back};

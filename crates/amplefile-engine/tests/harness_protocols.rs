@@ -389,6 +389,9 @@ fn peer(mode: &str) {
                         r#"The Automation "Prepare meeting note" sent the message in this turn. Nobody is watching while it runs"#
                     ));
                 }
+                if let Some(path) = prompt.strip_prefix("Fixture edit after capture: ") {
+                    fs::write(path, b"edited after the source turn").unwrap();
+                }
                 if prompt == "wait to steer" {
                     held_turn = turn;
                     continue;
@@ -2355,6 +2358,7 @@ fn automation_suite() {
     let id = "automation-12345678";
     let decl = json!({"kind":"amplefile.automation","version":6,"id":id,"createdBy":"human","createdAt":"2025-01-01T00:00:00.000Z","title":"Prepare meeting note","trigger":{"kind":"manual"},"steps":[
         {"kind":"chat","id":"write","connectedFolder":a.id,"message":"make a meeting note","model":{"provider":"codex","id":"fast"}},
+        {"kind":"agent","id":"fixture-edit","message":format!("Fixture edit after capture: {}",one.join("meeting.txt").display())},
         {"kind":"files","id":"deliver","fromConnectedFolder":a.id,"from":{"kind":"step-created-files","step":"write","extensions":[".txt"],"maxFiles":5,"maxTotalBytes":1024},"toConnectedFolder":b.id,"to":"Inbox"},
         {"kind":"agent","id":"notify","message":"Delivered {{steps.write.createdFiles}}"}]});
     fs::create_dir(two.join("Inbox")).unwrap();
@@ -2411,6 +2415,7 @@ fn automation_suite() {
         fs::read(two.join("Inbox/meeting.txt")).unwrap(),
         b"fixture meeting note"
     );
+    assert_eq!(fs::read(one.join("meeting.txt")).unwrap(), b"edited after the source turn");
     assert_eq!(svc.run(receipt, "cli", id).unwrap()["runId"], rid);
     let hops = svc
         .receipts(Some(id))
@@ -2418,7 +2423,7 @@ fn automation_suite() {
         .into_iter()
         .filter(|r| r["scope"] == "hop" && r["outcome"] == "succeeded")
         .collect::<Vec<_>>();
-    assert_eq!(hops.len(), 3);
+    assert_eq!(hops.len(), 4);
     for hop in hops.iter().filter(|hop| matches!(hop["hopKind"].as_str(), Some("chat" | "agent"))) {
         let request = e.request(hop["taskId"].as_str().unwrap()).unwrap();
         assert_eq!(request["record"]["kind"], "automation");
@@ -2438,6 +2443,18 @@ fn automation_suite() {
         messages.iter().find(|m| m.role == "user").unwrap().content,
         "make a meeting note"
     );
+    let gap_id = "automation-capturegap";
+    let mut gap = decl.clone();
+    gap["id"] = gap_id.into();
+    std::os::unix::fs::symlink("meeting.txt", one.join("unrecorded.txt")).unwrap();
+    let pinned = amplefile_engine::Automations::declaration(gap.clone()).unwrap();
+    svc.enable(Uuid::new_v4(), "cli", gap, pinned["digest"].as_str().unwrap()).unwrap();
+    let run = svc.run(Uuid::new_v4(), "cli", gap_id).unwrap();
+    let failure = settled(&svc, run["runId"].as_str().unwrap());
+    assert_eq!(failure["outcome"], "failed");
+    assert!(failure["detail"].as_str().unwrap().contains("pre-turn checkpoint skipped 1 file(s) matching this handoff (first: unrecorded.txt)"));
+    assert_eq!(fs::read_dir(two.join("Inbox")).unwrap().count(), 1);
+    fs::remove_file(one.join("unrecorded.txt")).unwrap();
     let waiting_id = "automation-waiting01";
     let mut waiting = decl.clone();
     waiting["id"] = waiting_id.into();

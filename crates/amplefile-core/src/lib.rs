@@ -27,7 +27,7 @@ pub use checkpoint::{
 pub use size::{FolderSize, measure_folder_size};
 
 pub use checkpoint::{
-    AddedFiles, CreatedEntry, MovedPath, RenamedEntry, add_files, copy_from_connected_folder,
+    AddedFiles, CheckpointHandoff, CreatedEntry, MovedPath, RenamedEntry, add_files, checkpoint_handoff, copy_from_checkpoint, copy_from_connected_folder,
     copy_to_plain, create_entry, move_entry, move_path, rename_entry,
 };
 

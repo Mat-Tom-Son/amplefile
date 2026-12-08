@@ -88,6 +88,7 @@ In **Settings → Automations**, select a Connected Folder to filter its Automat
 If a step's request needs an answer, the run ends at that step. The question stays in its Chat, and answering it continues the request without replaying later steps.
 The Automation's title and unattended instructions reach the harness as turn context. The Chat saves the step's message, and the request records that an Automation started it.
 Automation Chat steps use their Worker's before- and after-turn History checkpoints.
+A created-files handoff copies the saved after-turn bytes and refuses the hop when a matching file was skipped by History.
 Later steps are recorded as skipped when a step fails or the run stops.
 A manual run requested while the same Automation is active records its own skipped run.
 An unavailable model pin prevents the run from starting. Settings identifies the step that needs a model.

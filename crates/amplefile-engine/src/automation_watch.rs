@@ -184,7 +184,6 @@ pub(crate) fn source_paths(
     state: &Path,
     folder: &ConnectedFolder,
     source: &Value,
-    created: &BTreeMap<String, Vec<String>>,
 ) -> io::Result<Vec<PathBuf>> {
     match field(source, "kind")? {
         "tree" => Ok(snapshot(state, folder, source)?
@@ -198,27 +197,6 @@ pub(crate) fn source_paths(
             .filter_map(Value::as_str)
             .map(Into::into)
             .collect()),
-        "step-created-files" => {
-            let mut out = vec![];
-            let mut size = 0;
-            for p in created
-                .get(field(source, "step")?)
-                .ok_or_else(|| invalid("The named Chat step has no file handoff."))?
-            {
-                if matches_ext(p, &source["extensions"]) {
-                    let info = std::fs::symlink_metadata(folder.root.join(p))?;
-                    size += info.len();
-                    if !info.is_file()
-                        || size > source["maxTotalBytes"].as_u64().unwrap_or(0)
-                        || out.len() >= source["maxFiles"].as_u64().unwrap_or(0) as usize
-                    {
-                        return Err(invalid("The file handoff exceeds the declared limits."));
-                    }
-                    out.push(p.into());
-                }
-            }
-            Ok(out)
-        }
         _ => Err(invalid("Unsupported file selector.")),
     }
 }

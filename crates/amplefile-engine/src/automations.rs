@@ -101,6 +101,10 @@ struct Active {
     cancel: Arc<AtomicBool>,
     turn: Option<Uuid>,
 }
+struct ChatCheckpoints {
+    folder: ConnectedFolder,
+    pair: Option<(String, String)>,
+}
 #[derive(Default)]
 struct Watch {
     baseline: Option<Snapshot>,
@@ -648,7 +652,7 @@ impl Automations {
     fn execute(&self, ctx: &Value, row: &Value, cancel: &AtomicBool) -> io::Result<()> {
         let run = field(ctx, "runId")?;
         let id = field(ctx, "automationId")?;
-        let mut created = BTreeMap::<String, Vec<String>>::new();
+        let mut created = BTreeMap::new();
         let mut failure: Option<(String, io::Error)> = None;
         for step in row["declaration"]["steps"].as_array().unwrap() {
             let mut hop = json!({"scope":"hop","outcome":"accepted","automationId":id,"runId":run,"hopId":step["id"],"hopKind":step["kind"],"digest":row["digest"]});
@@ -699,7 +703,7 @@ impl Automations {
         &self,
         ctx: &Value,
         s: &Value,
-        created: &mut BTreeMap<String, Vec<String>>,
+        created: &mut BTreeMap<String, ChatCheckpoints>,
         cancel: &AtomicBool,
         hop: &mut Value,
     ) -> io::Result<()> {
@@ -707,23 +711,42 @@ impl Automations {
             "files" => {
                 let source = self.folder(field(s, "fromConnectedFolder")?)?;
                 let dest = self.folder(field(s, "toConnectedFolder")?)?;
-                let paths =
-                    automation_watch::source_paths(&self.inner.root, &source, &s["from"], created)?;
-                if s["from"]["kind"] != "tree" {
+                let selector = &s["from"];
+                let to = Path::new(s["to"].as_str().unwrap_or(""));
+                let added = if selector["kind"] == "step-created-files" {
+                    let handoff = self.handoff(created, field(selector, "step")?, &selector["extensions"])?;
+                    let paths = handoff.files().map(|(path, _)| path).collect::<Vec<_>>();
+                    let bytes = handoff.files().fold(0u64, |total, (_, bytes)| total.saturating_add(bytes));
+                    let max_files = selector["maxFiles"].as_u64().unwrap_or(0);
+                    let max_bytes = selector["maxTotalBytes"].as_u64().unwrap_or(0);
+                    if paths.len() as u64 > max_files {
+                        return Err(invalid(format!("The turn created or changed {} matching files, more than this handoff's bound of {max_files}.", paths.len())));
+                    }
+                    if bytes > max_bytes {
+                        return Err(invalid(format!("The turn's matching files total {bytes} bytes, more than this handoff's bound of {max_bytes}.")));
+                    }
                     hop["sourcePaths"] = json!(paths);
-                }
-                let (copied, files, bytes) = if paths.is_empty() {
-                    (vec![], 0, 0)
+                    if paths.is_empty() {
+                        None
+                    } else {
+                        Some(amplefile_core::copy_from_checkpoint(&self.inner.root, &handoff, &dest, to)?)
+                    }
                 } else {
-                    let added = amplefile_core::copy_from_connected_folder(
-                        &self.inner.root,
-                        &source,
-                        &paths,
-                        &dest,
-                        Path::new(s["to"].as_str().unwrap_or("")),
-                    )?;
+                    let paths = automation_watch::source_paths(&self.inner.root, &source, selector)?;
+                    if selector["kind"] != "tree" {
+                        hop["sourcePaths"] = json!(paths);
+                    }
+                    if paths.is_empty() {
+                        None
+                    } else {
+                        Some(amplefile_core::copy_from_connected_folder(&self.inner.root, &source, &paths, &dest, to)?)
+                    }
+                };
+                let (copied, files, bytes) = if let Some(added) = added {
                     hop["restorePointId"] = json!(added.checkpoint_id);
                     (added.copied, added.counts.files, added.counts.bytes)
+                } else {
+                    (vec![], 0, 0)
                 };
                 hop["fileCount"] = files.into();
                 hop["totalBytes"] = bytes.into();
@@ -763,7 +786,8 @@ impl Automations {
                         &prompt,
                         declaration,
                         &ctx["cause"],
-                        created,
+                        |step| Ok(self.handoff(created, step, &Value::Null)?.files()
+                            .map(|(path, _)| path.to_owned()).collect()),
                     )?;
                     if !values.is_empty() {
                         hop["messageBytes"] = json!(resolved.len());
@@ -873,25 +897,31 @@ impl Automations {
                     }
                     std::thread::sleep(Duration::from_millis(40));
                 };
-                if let (Some(f), Some((before, after))) = (&folder, checkpoints) {
-                    hop["connectedFolderId"] = json!(f.id);
-                    hop["checkpointIds"] = json!([before, after]);
-                    if let Ok(files) = amplefile_core::checkpoint_changed_files(
-                        &self.inner.root,
-                        f,
-                        &before,
-                        &after,
-                    ) {
-                        let names = files
-                            .into_iter()
-                            .map(|p| p.to_string_lossy().into_owned())
-                            .collect();
-                        created.insert(field(s, "id")?.into(), names);
+                if let Some(folder) = folder {
+                    hop["connectedFolderId"] = json!(folder.id);
+                    if let Some((before, after)) = &checkpoints {
+                        hop["checkpointIds"] = json!([before, after]);
                     }
+                    created.insert(field(s, "id")?.into(), ChatCheckpoints { folder, pair: checkpoints });
                 }
             }
         }
         Ok(())
+    }
+    fn handoff(
+        &self,
+        created: &BTreeMap<String, ChatCheckpoints>,
+        step: &str,
+        extensions: &Value,
+    ) -> io::Result<amplefile_core::CheckpointHandoff> {
+        let chat = created.get(step).ok_or_else(|| invalid(format!(
+            "The created-files handoff needs chat hop \"{step}\" to have succeeded in this run."
+        )))?;
+        let (before, after) = chat.pair.as_ref().ok_or_else(|| invalid(format!(
+            "Chat hop \"{step}\" did not record its pre/post-turn checkpoint pair, so the created files cannot be resolved."
+        )))?;
+        amplefile_core::checkpoint_handoff(&self.inner.root, &chat.folder, before, after,
+            |path| automation_watch::matches_ext(path, extensions))
     }
     fn finish(&self, run: &str, mut r: Value, result: io::Result<()>) {
         let mut state = lock(&self.inner.state);
