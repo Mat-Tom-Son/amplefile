@@ -563,16 +563,16 @@ def domain_controls(exe, folder, scratch):
             focus_window("AmpleFile", (1280, 800))
             named("Settings", "button", named("Sidebar", "landmark"))
             activate(named("Customize", "button"))
-            focus_window("Customize Connected Folder")
-            purpose = named("Role Purpose", "entry")
+            customize = named("Customize Connected Folder", "dialog")
+            activate(named("Add Role", "button", customize))
+            purpose = named("Purpose", "entry", customize)
             assert purpose.queryEditableText().setTextContents("Review new notes")
             eventually("Role carries the edited value", lambda: value(purpose) == "Review new notes")
-            activate(named("Save Role", "button"))
+            activate(named("Save", "button", customize))
             role = folder / ".amplefile" / "role.json"
             eventually("Role saved via AT-SPI", lambda: role.exists()
                        and json.loads(role.read_text()).get("purpose") == "Review new notes")
-            activate(named("Close Customize Connected Folder", "button"))
-            focus_window("AmpleFile")
+            activate(named("Close Customize Connected Folder", "button", customize))
             subprocess.run([cli, "files", "delete", "--connected-folder", scope,
                             "--path", note.name, "--json"], cwd=folder, check=True,
                            capture_output=True, timeout=12)

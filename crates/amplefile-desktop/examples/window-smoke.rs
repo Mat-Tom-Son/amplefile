@@ -733,23 +733,9 @@ fn scenario(evidence: &Path) -> Result<()> {
     accessibility.activate(atspi::Role::Button, "Customize")?;
     #[cfg(not(target_os = "linux"))]
     click_label(&id, evidence, &["Customize"], None)?;
-    let mut customize = String::new();
-    wait_until(
-        || {
-            customize = xd(&[
-                "search",
-                "--onlyvisible",
-                "--name",
-                "^Customize Connected Folder",
-            ])
-            .unwrap_or_default();
-            !customize.is_empty()
-        },
-        "Customize Connected Folder",
-    )?;
-    xd(&["windowfocus", &customize])?;
-    thread::sleep(Duration::from_millis(220));
-    capture(&customize, evidence, "customize.png")?;
+    #[cfg(target_os = "linux")]
+    accessibility.find(atspi::Role::Dialog, "Customize Connected Folder")?;
+    capture(&id, evidence, "customize.png")?;
     #[cfg(target_os = "linux")]
     accessibility.activate_toggle("Use Teal Color", false)?;
     wait_until(
@@ -766,8 +752,14 @@ fn scenario(evidence: &Path) -> Result<()> {
     accessibility.activate(atspi::Role::Button, "Close Customize Connected Folder")?;
     #[cfg(not(target_os = "linux"))]
     xd(&["key", "ctrl+w"])?;
+    #[cfg(target_os = "linux")]
     wait_until(
-        || xd(&["getwindowname", &customize]).is_err(),
+        || {
+            matches!(
+                accessibility.visible(atspi::Role::Dialog, "Customize Connected Folder"),
+                Ok(false)
+            )
+        },
         "closing Customize",
     )?;
     xd(&["windowfocus", &id])?;

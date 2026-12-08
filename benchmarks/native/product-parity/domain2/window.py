@@ -10,7 +10,7 @@ import time
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "settings"))
-from x11 import attributes, button, display, focused_window, front, keys, motion, sync, wait_window
+from x11 import button, display, focused_window, front, keys, motion, sync, wait_window
 
 
 def wait_for(read, description):
@@ -63,21 +63,38 @@ def saved_acts(profile):
     return [json.loads(line) for line in (profile / "cli/receipts/act.jsonl").read_text().splitlines()]
 
 
+def accessible(label, role):
+    import pyatspi as at
+    from gi.repository import GLib
+    expected_role = {"button": at.ROLE_PUSH_BUTTON, "entry": at.ROLE_ENTRY,
+                     "dialog": at.ROLE_DIALOG, "toggle": at.ROLE_TOGGLE_BUTTON}[role]
+
+    def find():
+        todo = [at.Registry.getDesktop(0)]
+        while todo:
+            item = todo.pop()
+            try:
+                if item.name == label and item.getRole() == expected_role:
+                    item.clearCache()
+                    return item
+                todo.extend(child for child in item if child is not None)
+            except GLib.Error:
+                continue
+
+    return wait_for(find, label)
+
+
+def activate(label, role="button"):
+    assert accessible(label, role).queryAction().doAction(0)
+
+
 def role_editor(cli, work, profile, folder, scope):
     cli("connected-folders", "role", "set", "--connected-folder", scope,
         "--purpose", "summarize notes", "--produces", "Briefs")
     def open_role():
-        click(1185, 330)
-        customize = wait_window("Customize Connected Folder")
-        front(customize)
-        frame = attributes(customize)
-        motion(display, 0, frame.x + frame.width // 2, frame.y + frame.height - 150, 0)
-        sync(display, 0)
-        for _ in range(12):
-            button(display, 5, 1, 0)
-            button(display, 5, 0, 0)
-            sync(display, 0)
-            time.sleep(0.1)
+        activate("Customize")
+        accessible("Customize Connected Folder", "dialog")
+        activate("Edit Role")
 
     manifest = folder / ".amplefile/connected-folder.json"
     identity = json.loads(manifest.read_text())
@@ -85,28 +102,34 @@ def role_editor(cli, work, profile, folder, scope):
     manifest.write_text(json.dumps(identity))
     open_role()
     cli("connected-folders", "role", "set", "--connected-folder", scope, "--purpose", "review notes")
-    click(455, 346)
-    keys("Control_L+a")
-    type_name("write notes")
-    click(643, 635)
+    purpose = accessible("Purpose", "entry")
+    assert purpose.queryEditableText().setTextContents("write notes")
+    wait_for(lambda: purpose.queryText().getText(0, -1) == "write notes", "the edited Role Purpose")
+    activate("Save")
     wait_for(lambda: any(act["command"] == "connected-folders.role.set"
                          and act["surface"] == "main-window" and act["outcome"] == "error"
                          for act in saved_acts(profile)), "the Role's field conflict")
     subprocess.run(["import", "-window", "root", work / "role-conflict.png"], check=True)
     path = folder / ".amplefile/role.json"
     assert json.loads(path.read_text())["purpose"] == "review notes"
-    click(865, 100)
-    time.sleep(0.4)
+    activate("Cancel")
+    activate("Close Customize Connected Folder")
+    accessible("Settings", "button")
     open_role()
-    click(455, 508)
-    keys("Control_L+a", "BackSpace")
-    click(643, 635)
+    activate("Remove Produces entry 1")
+    activate("Save")
     role = wait_for(lambda: (row if "produces" not in (row := json.loads(path.read_text())) else None),
                     "Produces to clear")
     assert role["purpose"] == "review notes"
-    click(567, 162)
-    keys("Control_L+a")
-    type_name("project notes")
+    name = accessible("Name", "entry")
+    assert name.queryComponent().grabFocus()
+    assert name.queryEditableText().setTextContents("project notes")
+    import pyatspi as at
+    def name_ready():
+        name.clearCache()
+        return (name.getState().contains(at.STATE_FOCUSED)
+                and name.queryText().getText(0, -1) == "project notes")
+    wait_for(name_ready, "the focused Connected Folder name")
     keys("Return")
     renamed = wait_for(
         lambda: (row if (row := json.loads(manifest.read_text()))["name"] == "project notes" else None),
@@ -328,7 +351,11 @@ def run(work, bins, action):
                 wait_for((home / "template-response").exists, "the model's template recommendations")
                 time.sleep(0.7)
                 subprocess.run(["import", "-window", "root", work / "recommendations.png"], check=True)
-                click(1246, 407)
+                weekly = accessible("Weekly Tidy-Up", "toggle")
+                screenshots = accessible("Keep Screenshots Together", "toggle")
+                assert weekly.parent == screenshots.parent
+                assert weekly.getIndexInParent() < screenshots.getIndexInParent()
+                assert weekly.queryAction().doAction(0)
                 store = profile / "automations/automations.json"
                 expected = f"automation-ready-weekly-tidy-{scope}"
                 def enabled():
