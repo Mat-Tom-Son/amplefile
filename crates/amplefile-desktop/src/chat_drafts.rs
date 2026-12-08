@@ -1,20 +1,10 @@
 use super::*;
 use crate::attachments::Draft;
-use sha2::{Digest, Sha256};
+use amplefile_host::desktop_chat_draft_path;
 use std::io;
 
-fn path(state: &Path, key: &(String, String)) -> PathBuf {
-    let mut hash = Sha256::new();
-    hash.update(key.0.as_bytes());
-    hash.update([0]);
-    hash.update(key.1.as_bytes());
-    state
-        .join("native-window/chat-drafts")
-        .join(format!("{:x}.json", hash.finalize()))
-}
-
 pub(super) fn write(state: &Path, key: &(String, String), draft: Option<&Draft>) -> io::Result<()> {
-    let file = path(state, key);
+    let file = desktop_chat_draft_path(state, &key.0, &key.1);
     match draft.filter(|d| !d.text.is_empty() || !d.items.is_empty()) {
         Some(value) => preferences::write(&file, value),
         None => match std::fs::remove_file(&file) {
@@ -25,7 +15,9 @@ pub(super) fn write(state: &Path, key: &(String, String), draft: Option<&Draft>)
 }
 
 pub(super) fn read(state: &Path, key: &(String, String)) -> Option<Draft> {
-    preferences::read(&path(state, key)).ok().flatten()
+    preferences::read(&desktop_chat_draft_path(state, &key.0, &key.1))
+        .ok()
+        .flatten()
 }
 
 impl FileManager {
@@ -53,9 +45,17 @@ impl FileManager {
         {
             return;
         }
-        let Some((_, scope)) = self.chat_context() else {
+        let Some((root, scope)) = self.chat_context() else {
             return;
         };
+        // Another tab or the CLI may have moved this Chat to Recently Deleted.
+        if !root
+            .join(".amplefile/conversations")
+            .join(format!("{}.jsonl", self.chat.id))
+            .is_file()
+        {
+            return;
+        }
         let draft = Draft {
             text: self.chat.input.read(cx).value().to_string(),
             items: self.chat.refs.items.clone(),

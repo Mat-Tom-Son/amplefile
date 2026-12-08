@@ -11,7 +11,7 @@ mod conversation;
 mod linux_tray;
 mod person_questions;
 pub use appearance::AppearanceAct;
-pub use chat_edit::ChatEdit;
+pub use chat_edit::{ChatEdit, desktop_chat_draft_path};
 pub use person_questions::PersonQuestion;
 mod folder_act;
 pub use conversation::{ConversationAct, Selection};

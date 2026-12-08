@@ -304,3 +304,40 @@ fn failed_admission_returns_the_original_follow_up_for_editing() -> io::Result<(
     assert!(taken.current.draft.is_none() && taken.current.error.is_none());
     Ok(())
 }
+
+#[test]
+fn settled_delete_removes_only_the_deleted_chats_saved_draft() -> io::Result<()> {
+    use amplefile_host::{ChatEdit, FolderAct, desktop_chat_draft_path};
+
+    let profile = Profile::new()?;
+    let session = profile.launch()?;
+    let host = &session.host;
+    let folder = profile.register(host)?;
+    let turn = profile.start(host, &folder)?;
+    let draft = desktop_chat_draft_path(&profile.state, &folder, CHAT);
+    let other = desktop_chat_draft_path(&profile.state, &folder, "other-chat");
+    fs::create_dir_all(draft.parent().unwrap())?;
+    fs::write(&draft, br#"{"text":"Keep until deleted"}"#)?;
+    fs::write(&other, br#"{"text":"An unrelated draft"}"#)?;
+    let cli = HostClient::connect_cli(&profile.state)?;
+    let delete = || {
+        cli.act(
+            Uuid::new_v4(),
+            &folder,
+            FolderAct::ChatEdit(ChatEdit::Delete(CHAT.into())),
+            Surface::Cli,
+        )
+    };
+    assert_eq!(delete().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert!(draft.is_file());
+    fs::write(profile.peer.join("settle"), [])?;
+    until("the Chat settling before deletion", || {
+        host.get(turn.request.id)
+            .ok()
+            .filter(|r| r.status == TurnStatus::Succeeded)
+    })?;
+    assert!(delete()?["recentlyDeleted"].is_object());
+    assert!(!draft.exists());
+    assert_eq!(fs::read(other)?, br#"{"text":"An unrelated draft"}"#);
+    Ok(())
+}
