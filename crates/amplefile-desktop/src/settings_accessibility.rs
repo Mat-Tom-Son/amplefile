@@ -249,7 +249,7 @@ impl Control {
             Self::AutomationDelete(id, name) => s.confirm_delete_automation(id, name, w, cx),
             Self::SaveRetention => s.save_retention(cx),
             Self::RestoreItem(id) => s.act(ManagementAct::RestoreRecentlyDeleted { id }, cx),
-            Self::DeleteItem(id) => s.review_delete(id, w, cx),
+            Self::DeleteItem(id) => s.confirm_deleted_item(id, w, cx),
             Self::InstallCommand(target) => s.act(
                 ManagementAct::InstallCommandLine {
                     targets: target.into_iter().collect(),

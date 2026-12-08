@@ -175,7 +175,7 @@ impl Settings {
                     .compact()
                     .label("Delete Now")
                     .disabled(self.busy || !e["held"].is_null())
-                    .on_click(cx.listener(move |s, _, w, cx| s.review_delete(id.clone(), w, cx))),
+                    .on_click(cx.listener(move |s, _, w, cx| s.confirm_deleted_item(id.clone(), w, cx))),
             );
             let mut panel = col().mt_2().gap_1().child(actions);
             for detail in details(e) {
@@ -198,36 +198,30 @@ impl Settings {
             }
         }
     }
-    pub(super) fn review_delete(&mut self, id: String, w: &Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_deleted_item(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
-        let state = self.state.clone();
-        let version = self.version;
-        let work = cx.background_executor().spawn(async move {
-            HostClient::launch(&state)?.management(
-                Uuid::new_v4(),
-                ManagementAct::ReviewDeletedItem { id },
-                Surface::MainWindow,
-            )
-        });
-        self.busy = true;
-        cx.notify();
-        cx.spawn_in(w,async move |this,w|{
-            let outcome=work.await;
-            let choice=this.update_in(w,|s,w,cx|{
-                if s.version!=version{return None}
-                s.busy=false;cx.notify();
-                let item=match outcome{Ok(item)=>item,Err(e)=>{s.error=Some(e.to_string());return None}};
-                let id=item["id"].as_str()?.to_owned();let review=item["review"].as_str()?.to_owned();
-                let question=format!("Delete “{}” for Good?",item["name"].as_str()?);
-                let result=w.prompt(gpui::PromptLevel::Critical,&question,Some("This permanently removes the item from Recently Deleted. This cannot be undone."),&["Cancel","Delete Now"],cx);
-                Some((id,review,result))
-            });
-            if let Ok(Some((id,review,answer)))=choice && answer.await==Ok(1){
-                let _=this.update(w,|s,cx|s.act(ManagementAct::DeleteReviewedItem{id,review},cx));
+        let Some(item) = self.data["entries"].as_array().into_iter().flatten()
+            .find(|item| item["id"] == id && item["held"].is_null())
+        else {
+            return;
+        };
+        let name = item["name"].as_str().unwrap_or(id.as_str());
+        let choice = w.prompt(
+            gpui::PromptLevel::Critical,
+            &format!("Delete “{name}” for Good?"),
+            Some("This permanently removes the item from Recently Deleted. This cannot be undone."),
+            &["Cancel", "Delete Now"],
+            cx,
+        );
+        cx.spawn_in(w, async move |view, cx| {
+            if choice.await == Ok(1) {
+                let _ = view.update(cx, |view, cx| {
+                    view.act(ManagementAct::DeleteRecentlyDeleted { id }, cx);
+                });
             }
-        }).detach()
+        }).detach();
     }
 }
 

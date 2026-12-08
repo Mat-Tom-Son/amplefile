@@ -13,12 +13,8 @@ use uuid::Uuid;
 #[derive(Serialize, Deserialize)]
 pub enum ManagementAct {
     CommandLineStatus,
-    ReviewDeletedItem {
+    DeleteRecentlyDeleted {
         id: String,
-    },
-    DeleteReviewedItem {
-        id: String,
-        review: String,
     },
     RemoveCommandLine {
         target: Option<String>,
@@ -114,8 +110,7 @@ impl ManagementAct {
             self,
             Self::EnableListedAutomation { .. }
                 | Self::SettingsAutomations { .. }
-                | Self::ReviewDeletedItem { .. }
-                | Self::DeleteReviewedItem { .. }
+                | Self::DeleteRecentlyDeleted { .. }
                 | Self::RemoveCommandLine { .. }
                 | Self::InstallCommandLine { .. }
                 | Self::CommandLineStatus
@@ -140,8 +135,7 @@ impl ManagementAct {
             Self::StopAgent { .. } => "agent.stop",
             Self::CommandLineStatus => "command-line.status",
             Self::RemoveCommandLine { .. } => "command-line.remove",
-            Self::ReviewDeletedItem { .. } => "recently-deleted.review",
-            Self::DeleteReviewedItem { .. } => "recently-deleted.delete-now",
+            Self::DeleteRecentlyDeleted { .. } => "recently-deleted.delete-now",
             Self::InstallCommandLine { .. } => "command-line.install",
             Self::FolderAutomationSuggestions { .. } => "automations.templates",
             Self::SetTemplateEnabled { enabled, .. }
@@ -266,15 +260,12 @@ impl Server {
             ManagementAct::RemoveCommandLine { target } => {
                 crate::command_line::remove(target.as_deref())
             }
-            ManagementAct::ReviewDeletedItem { id } => {
-                amplefile_core::review_deleted_item(&self.root, &id, None)
-            }
-            ManagementAct::DeleteReviewedItem { id, review } => {
+            ManagementAct::DeleteRecentlyDeleted { id } => {
                 let _fence = self
                     .work_fence
                     .write()
                     .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
-                amplefile_core::review_deleted_item(&self.root, &id, Some(&review))
+                amplefile_core::delete_recently_deleted(&self.root, &id)
             }
             ManagementAct::InstallCommandLine { targets } => crate::command_line::install(&targets),
             ManagementAct::FolderAutomationSuggestions { folder } => self.folder_templates(&folder),

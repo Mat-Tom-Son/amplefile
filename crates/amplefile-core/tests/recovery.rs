@@ -337,12 +337,17 @@ fn retention_holds_a_payload_past_the_release_walk_budget() -> io::Result<()> {
     assert_eq!(fs::read(payload.join("65533"))?, b"x");
     let listing = list_recently_deleted(&state)?;
     assert_eq!(listing.entries[0]["held"]["reason"], "unreadable");
+    let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    record.as_object_mut().unwrap().remove("held");
+    fs::write(&manifest, serde_json::to_vec(&record)?)?;
+    assert_eq!(amplefile_core::delete_recently_deleted(&state, id).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(list_recently_deleted(&state)?.entries[0]["held"]["reason"], "unreadable");
     Ok(())
 }
 
 #[test]
-fn reviewed_permanent_deletion_pins_one_payload_and_refuses_held_records() -> io::Result<()> {
-    use amplefile_core::review_deleted_item;
+fn permanent_deletion_erases_only_the_selected_entry_and_refuses_a_held_record() -> io::Result<()> {
+    use amplefile_core::delete_recently_deleted;
     let temp = tempdir()?;
     let state = temp.path().join("state");
     let root = temp.path().join("folder");
@@ -361,19 +366,9 @@ fn reviewed_permanent_deletion_pins_one_payload_and_refuses_held_records() -> io
     let b = rows.iter().find(|e| e["name"] == "beta").unwrap()["id"]
         .as_str()
         .unwrap();
-    let old = review_deleted_item(&state, a, None)?;
-    let dir = state.join("recently-deleted/entries").join(a);
-    fs::write(dir.join("payload/alpha/page"), "later external edit")?;
-    assert!(review_deleted_item(&state, a, old["review"].as_str()).is_err());
-    let next = review_deleted_item(&state, a, None)?;
-    assert_eq!(next["name"], "alpha");
-    assert!(review_deleted_item(&state, b, next["review"].as_str()).is_err());
-    assert_eq!(
-        review_deleted_item(&state, a, next["review"].as_str())?["deleted"],
-        true
-    );
+    assert_eq!(delete_recently_deleted(&state, a)?["removed"], true);
+    assert_eq!(delete_recently_deleted(&state, a)?["removed"], false);
     assert_eq!(list_recently_deleted(&state)?.entries.len(), 1);
-    let review = review_deleted_item(&state, b, None)?;
     let manifest = state
         .join("recently-deleted/entries")
         .join(b)
@@ -381,7 +376,10 @@ fn reviewed_permanent_deletion_pins_one_payload_and_refuses_held_records() -> io
     let mut v: serde_json::Value = serde_json::from_slice(&fs::read(&manifest)?)?;
     v["held"] = serde_json::json!({"reason":"unreadable"});
     fs::write(&manifest, serde_json::to_vec(&v)?)?;
-    assert!(review_deleted_item(&state, b, review["review"].as_str()).is_err());
+    let held = delete_recently_deleted(&state, b).unwrap_err();
+    assert_eq!(held.kind(), io::ErrorKind::WouldBlock);
+    assert!(held.to_string().contains("AmpleFile could not look through everything in this item"));
+    assert_eq!(fs::read(manifest.parent().unwrap().join("payload/beta/page"))?, b"beta");
     assert_eq!(
         list_recently_deleted(&state)?.entries[0]["restorable"],
         "blocked"

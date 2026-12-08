@@ -994,15 +994,15 @@ pub struct RetentionPurge {
     pub held: Vec<String>,
     pub failed: Vec<Value>,
 }
-// A person reviews one exact held payload. The automatic retention pass uses the same
-// staged removal with an additional deadline check.
+// Permanent removal and retention both verify the exact, staged entry before erasure.
 fn purge_record(
     entries: &OwnedFd,
     id: &str,
     now: DateTime<Utc>,
-    reviewed: Option<&str>,
+    expired_only: bool,
 ) -> io::Result<Option<bool>> {
     let dir = child_dir(entries, id)?;
+    let selected = fs::fstat(&dir)?;
     if !crate::portable::same_mount(entries, &dir)? {
         return Ok(Some(false));
     }
@@ -1017,7 +1017,7 @@ fn purge_record(
     if until <= deleted {
         return Err(invalid("Invalid recovery deadline."));
     }
-    if reviewed.is_none() && until > now {
+    if expired_only && until > now {
         return Ok(None);
     }
     let names = filenames(&dir)?;
@@ -1030,6 +1030,8 @@ fn purge_record(
         return Err(invalid("This entry contains unrecognized records."));
     }
     let name = CString::new(id).unwrap();
+    // The release counts the entries under this recovery record, excluding
+    // the record folder itself. Keep the root in the fingerprint.
     let pin = match entries::bounded_fingerprint(entries, &name, RECOVERY_WALK_LIMIT + 1) {
         Ok(v) => v,
         Err(_) => {
@@ -1038,19 +1040,16 @@ fn purge_record(
             return Ok(Some(false));
         }
     };
-    if let Some(expected) = reviewed
-        && format!("{:x}", Sha256::digest(&pin)) != expected
-    {
-        return Err(invalid(
-            "This item changed after it was reviewed. Review it again.",
-        ));
-    }
     let stage = Stage::new(entries)?;
     fs::renameat_with(entries, id, &stage.dir, id, RenameFlags::NOREPLACE)?;
     // On a failed recheck restore the intact record, never erase it.
     let mut stage = stage;
     stage.preserve = true;
-    if !matches!(entries::bounded_fingerprint(&stage.dir, &name, RECOVERY_WALK_LIMIT + 1), Ok(actual) if actual == pin) {
+    let stage_matches = fs::statat(&stage.dir, id, AtFlags::SYMLINK_NOFOLLOW)
+        .is_ok_and(|st| (st.st_dev, st.st_ino) == (selected.st_dev, selected.st_ino));
+    if !stage_matches
+        || !matches!(entries::bounded_fingerprint(&stage.dir, &name, RECOVERY_WALK_LIMIT + 1), Ok(actual) if actual == pin)
+    {
         fs::renameat_with(&stage.dir, id, entries, id, RenameFlags::NOREPLACE)?;
         stage.preserve = false;
         return Err(invalid(
@@ -1068,47 +1067,35 @@ fn purge_record(
     Ok(Some(true))
 }
 
-/// Return a digest of the exact item displayed to a person for permanent deletion.
-/// Supplying that digest performs the same deletion under the recovery store lock.
-pub fn review_deleted_item(state: &Path, id: &str, reviewed: Option<&str>) -> io::Result<Value> {
+/// Permanently remove one confirmed item, using the same pinned erasure as retention.
+pub fn delete_recently_deleted(state: &Path, id: &str) -> io::Result<Value> {
     if !valid_id(id) {
-        return Err(invalid("Invalid Recently Deleted item."));
+        return Err(io::Error::new(io::ErrorKind::NotFound,
+            "That item is no longer in Recently deleted."));
     }
-    let store = child_dir(&root_dir(state)?, "recently-deleted")?;
+    let Some(store) = optional(root_dir(state).and_then(|root| child_dir(&root, "recently-deleted")))? else {
+        return Ok(json!({"removed":false}));
+    };
     fs::flock(&store, FlockOperation::LockExclusive)?;
-    let entries = child_dir(&store, "entries")?;
-    let dir = child_dir(&entries, id)?;
-    if !crate::portable::same_mount(&store, &entries)?
-        || !crate::portable::same_mount(&entries, &dir)?
-    {
+    let Some(entries) = optional(child_dir(&store, "entries"))? else {
+        return Ok(json!({"removed":false}));
+    };
+    if !crate::portable::same_mount(&store, &entries)? {
         return Err(invalid("The recovery item changed mounts."));
     }
-    let record = read_entry(&dir, id, true)?;
-    if !record["held"].is_null() {
-        return Err(invalid("The held item must remain in Recently Deleted."));
+    match purge_record(&entries, id, Utc::now(), false) {
+        Ok(Some(true)) => Ok(json!({"removed":true})),
+        Ok(_) => Err(io::Error::new(io::ErrorKind::WouldBlock, format!(
+            "AmpleFile could not look through everything in this item, so it will not erase it. Open its folder to handle it yourself: {}",
+            state.join("recently-deleted/entries").join(id).display()
+        ))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound
+            && optional(child_dir(&entries, id))?.is_none() =>
+        {
+            Ok(json!({"removed":false}))
+        }
+        Err(error) => Err(error),
     }
-    if let Some(expected) = reviewed {
-        if expected.len() != 64 || !expected.bytes().all(|c| c.is_ascii_hexdigit()) {
-            return Err(invalid("Review this item before deleting it."));
-        }
-        if purge_record(&entries, id, Utc::now(), Some(expected))? != Some(true) {
-            return Err(invalid("This item is held in Recently Deleted."));
-        }
-        return Ok(json!({"id":id,"deleted":true}));
-    }
-    let name = CString::new(id).map_err(io::Error::other)?;
-    let pin = match entries::bounded_fingerprint(&entries, &name, RECOVERY_WALK_LIMIT + 1) {
-        Ok(pin) => pin,
-        Err(_) => {
-            let mut held = record;
-            held["held"] = json!({"reason":"unreadable","noticedAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true)});
-            atomic_json(&dir, "manifest.json", &held, true)?;
-            return Err(invalid("This item is held in Recently Deleted."));
-        }
-    };
-    Ok(
-        json!({"id":id,"name":record.get("displayName").unwrap_or(&record["payload"]["name"]),"review":format!("{:x}", Sha256::digest(&pin))}),
-    )
 }
 /// Only recognized, complete entries with an expired deadline can be erased.
 /// Unreadable, mounted, unknown or already held records remain available.
@@ -1125,7 +1112,7 @@ pub fn purge_expired_recently_deleted(state: &Path, now: SystemTime) -> io::Resu
             return Err(invalid("The retention store changed mounts."));
         }
         for id in filenames(&entries)?.into_iter().filter(|v| valid_id(v)) {
-            match purge_record(&entries, &id, now, None) {
+            match purge_record(&entries, &id, now, true) {
                 Ok(Some(true)) => out.purged.push(id),
                 Ok(Some(false)) => out.held.push(id),
                 Ok(None) => {}
