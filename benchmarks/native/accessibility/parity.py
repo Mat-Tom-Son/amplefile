@@ -147,6 +147,19 @@ def activate(node):
     assert action.doAction(0), node
 
 
+def has_state(node, state):
+    node.clearCache()
+    return node.getState().contains(state)
+
+
+def controls(node, target):
+    return any(
+        relation.getRelationType() == at.RELATION_CONTROLLER_FOR
+        and any(relation.getTarget(i) == target for i in range(relation.getNTargets()))
+        for relation in node.getRelationSet()
+    )
+
+
 @contextmanager
 def announcements():
     received = []
@@ -1713,10 +1726,15 @@ def dialogs(exe, folder, scratch):
             eventually("appearance dropdown returned focus to Theme", lambda: focused(theme))
             activate(named("Automations", "page tab", tabs))
             page = named("Automations", "scroll pane")
-            activate(named("Limits", "button", page))
+            limits = named("Limits", "button", page)
+            assert has_state(limits, at.STATE_COLLAPSED)
+            activate(limits)
+            eventually("Limits reports expanded", lambda: has_state(limits, at.STATE_EXPANDED))
             named("Model spending for one request, No limit", "label", page)
             named("Continue requests when handed-out work or background jobs finish",
                   "toggle button", page)
+            activate(limits)
+            eventually("Limits reports collapsed", lambda: has_state(limits, at.STATE_COLLAPSED))
             activate(named("About", "page tab", tabs))
             activate(named("Take the Tour", "button"))
             named("Start Tour", "button")
