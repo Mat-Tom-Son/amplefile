@@ -36,10 +36,6 @@ pub(super) struct Entry {
     #[serde(default, flatten)]
     fields: serde_json::Map<String, Value>,
 }
-fn receipt_time(entry: &Entry) -> Option<DateTime<Utc>> {
-    entry.at.parse().ok()
-}
-
 #[derive(Default)]
 struct History {
     admitted: bool,
@@ -99,13 +95,7 @@ impl Ledger {
         match e.outcome.as_str() {
             "accepted" if h.accepted.is_none() => h.accepted = Some(e),
             "ok" | "error" if h.settled.is_none() => h.settled = Some(e),
-            "rejected"
-                if h.rejected
-                    .as_ref()
-                    .is_none_or(|latest| receipt_time(latest) <= receipt_time(&e)) =>
-            {
-                h.rejected = Some(e)
-            }
+            "rejected" => h.rejected = Some(e),
             _ => {}
         }
     }
@@ -134,14 +124,7 @@ impl Ledger {
             current.admitted |= prior.admitted;
             current.accepted = current.accepted.take().or(prior.accepted);
             current.settled = current.settled.take().or(prior.settled);
-            if let Some(rejected) = prior.rejected
-                && current
-                    .rejected
-                    .as_ref()
-                    .is_none_or(|latest| receipt_time(latest) < receipt_time(&rejected))
-            {
-                current.rejected = Some(rejected);
-            }
+            current.rejected = current.rejected.take().or(prior.rejected);
         }
         Ok(())
     }

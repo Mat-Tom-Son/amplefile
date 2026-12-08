@@ -1179,7 +1179,7 @@ fn damaged_prior_native_journal_keeps_valid_rows_and_latest_rejection() -> io::R
     )?;
     let live = format!(
         "damaged\n{}\nunfinished",
-        row("2026-01-02T00:00:00Z", "Latest refusal")
+        row("2025-12-31T23:00:00Z", "Latest refusal")
     );
     fs::write(prior.join("act.jsonl"), &live)?;
     profile.start()?;
