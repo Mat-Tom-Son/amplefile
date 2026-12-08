@@ -113,7 +113,7 @@ implementation or verification gap.
 | 021 | **Partial** | `2c78aed2`. The Search pane labels the existing index states. The Engine needs to expose walking, extraction, settling, and failure phases to match the full release sequence. [Status mapping](../../../../crates/amplefile-desktop/src/settings_search.rs#L179) |
 | 022 | **Closed** | `2c78aed2`. The index test checks paging and real stored file diagnoses. Search's Technical Details renders the results and can reveal a file in the owning window. [Index reader](../../../../crates/amplefile-desktop/src/settings_search.rs#L100) |
 | 026, 027, 028, 029 | **Closed** | `278f8841` and `3bad929`. The Engine test checks catch-up with a real changed file and consumes a one-time schedule. The inspector test covers named suspension, last-run outcome, a pinned model, handoff bounds and the standing residual. [Inspector test](../../../../crates/amplefile-desktop/src/settings_automation_detail.rs#L85) |
-| 037 | **Partial** | `0fdc1e3`, `8f63452`. The 2026-12-08 owner decision supersedes the File Reveal rows in this pass. The preview retains separate desktop and picker identities. The private-session test checks obsolete FileManager1 entry cleanup, folder defaults, and picker coexistence. [Isolation test](../../../../crates/amplefile-platform/tests/file_manager_bus.rs) |
+| 037 | **Partial** | The Settings pane shows the waiting, elsewhere and give-back states. The Show Files row observes the release's service. Changes to that service belong in the released app. The preview's separate Open Folders switch names the prior handler and is disabled when the release owns the default. [Isolation test](../../../../crates/amplefile-platform/tests/file_manager_bus.rs) |
 | 047, 048, 049, 052 | **Closed** | `d4371d56`. The driver exercises Escape, a three-item sequence, and Apply to all and checks the original bytes. The transfer decision test checks Merge for unchecked children and the release’s thousands separator for a counted clash. The folder warning is rendered before Replace. [Conflict](dialogs.png) |
 | 059 | **Partial** | `d71e0c71` and `3bad929`. The in-place surface saves the Worker Model through the real host. The installed-provider sign-in-to-Done journey needs a ready disposable provider. [Model save](../../../../crates/amplefile-desktop/src/settings_connect_ai.rs#L97) |
 | 095, 096 | **Closed** | `ab61ad83`. Tests check the released icon rules and Fluent catalog. The native fixture shows PDF, Python and Word artwork and applies Rocket through the appearance act before rendering the connected folder. [Rocket and file icons](appearance-light.png) |
@@ -132,7 +132,7 @@ implementation or verification gap.
 | 031 | **Partial** | `9853d99`. The visible proposal headings are aligned. The exact fallback and action feedback still have differences listed in the Automation copy exceptions. [Copy exceptions](string-exceptions.json) |
 | 033 | **Partial** | `278f8841`, `76462ddf`. Mutations show pending text for run, stop, enable, disable, and delete. Replaying every action and checking row-specific pending placement still needs a driver pass. [Automation actions](../../../../crates/amplefile-desktop/src/settings_automations.rs#L371) |
 | 034 | **Closed** | `3d62b5e`. Command Line uses the release’s AppImage and Worker-shell sentence, including its punctuation. The preview names `amplefile-native`. [Command Line](../../../../docs/native-rust.md#command-line-and-outside-agents) |
-| 038 | **Partial** | `0fdc1e3`. The 2026-12-08 owner decision removed this preview row and its descriptive copy. [File Manager](panes.jpg) |
+| 038 | **Closed** | The Settings controls walk reads the full released Show Files description and observes the status update on an open page. [Settings controls walk](../../accessibility/parity.py) |
 | 039 | **Closed** | `76462ddf`. The File Picker note is conditional on an actual settings change. The base pane was captured and platform hook tests used isolated XDG directories. [File Manager pane](../../../../crates/amplefile-desktop/src/linux_integration.rs) |
 | 040 | **Partial** | `76462ddf`. The error stays on the affected row. The isolated integration tests exercise the setter. The window run did not induce a live failure. [Error rendering](../../../../crates/amplefile-desktop/src/linux_integration.rs#L211) |
 | 041, 042, 043, 044 | **Closed** | `a29c999`, `2c1c373`, `8f6c31d`. Recently Deleted preserves the rendered retention and empty labels. A stored folder record exercises the origin, size boundaries and local deletion time. The source contract checks the labels the release actually renders. [Pane](../../../../crates/amplefile-desktop/src/settings_deleted.rs) |
@@ -257,3 +257,10 @@ blank and completed New Folder forms, conflict choices, the 80-character
 Connected Folder limit, and opening Settings from the Agent with and without
 a file window. The released journey, native Search, device appearance,
 and Connect Your AI journeys also completed in private sessions.
+
+The merged File Manager pane uses the full released **Show Files from Other
+Apps** description and follows the current service. The private D-Bus test
+exercises the system, custom, replaced and current owner names without
+activating the configured service. This covers BE-PLAT-173. The File Manager
+copy is now covered by six more literals in the contract, with 206 exceptions
+remaining across Settings and the dialogs.

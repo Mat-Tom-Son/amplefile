@@ -1308,6 +1308,11 @@ def dialogs(exe, folder, scratch):
 
 
 def settings_controls(exe, folder, scratch):
+    system_services = scratch / "system" / "dbus-1" / "services"
+    system_services.mkdir(parents=True)
+    os.environ["XDG_DATA_DIRS"] = str(scratch / "system") + ":/usr/local/share:/usr/share"
+    (system_services / "org.gnome.Nautilus.service").write_text(
+        "[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=/usr/bin/nautilus\n")
     programs = scratch / "bin"
     programs.mkdir()
     fixture = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
@@ -1400,6 +1405,24 @@ def settings_controls(exe, folder, scratch):
             named("Open Folders with This Preview", "toggle button", page)
             named("Choose Files in Other Apps", "toggle button", page)
             assert not any(n.name == "Preview File Reveal" for n in tree(page))
+            show = named("Show Files from Other Apps", "panel", page)
+            description = ("When an app, such as your browser's downloads list, asks to show a "
+                           "file in its folder, AmpleFile opens the folder with the file selected, "
+                           "starting if it isn't running.")
+            named(description, "label", show)
+            named("Off: Files shows them.", "status bar", show)
+            assert not any(n.getRoleName() == "toggle button" for n in tree(show))
+            service = scratch / "data/dbus-1/services/org.freedesktop.FileManager1.service"
+            service.parent.mkdir(parents=True, exist_ok=True)
+            image = scratch / "Moved AmpleFile.AppImage"
+            service.write_text("# Written by AmpleFile\n[D-BUS Service]\n"
+                               f"Name=org.freedesktop.FileManager1\nExec='{image}'\n")
+            try:
+                eventually("Settings observes the other copy without reopening the pane", lambda:
+                           any(node.name == f"Set up for another copy of AmpleFile ({image})."
+                               for node in tree(show)), timeout=15)
+            finally:
+                service.unlink()
 
             activate(named("Search", "page tab", tabs))
             search = named("Search", "scroll pane")

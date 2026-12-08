@@ -14,7 +14,11 @@ use std::{
 };
 
 pub(super) fn read(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
-    let f = match File::open(path) {
+    let f = match OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as _)
+        .open(path)
+    {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
@@ -184,7 +188,7 @@ pub(super) struct Paths {
     profile: PathBuf,
     pub data: PathBuf,
     config: PathBuf,
-    data_dirs: Vec<PathBuf>,
+    pub(super) data_dirs: Vec<PathBuf>,
 }
 impl Paths {
     pub fn new(profile: &Path) -> io::Result<Self> {

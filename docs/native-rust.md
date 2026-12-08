@@ -91,6 +91,12 @@ Caret-only frames reuse the chooser’s sidebar,
 header, and file grid layout and paint. Focus, scrolling and listing changes
 refresh the relevant layout and accessibility state.
 
+**Settings → File Manager** shows the released AmpleFile's **Show Files from
+Other Apps** status. It reads the current session bus owner and service entries
+to name the active, system, or replaced file manager. Change this setting in the
+released AmpleFile. **Open Folders with This Preview** can restore the previous
+folder handler and is unavailable while the release owns that default.
+
 [Linux AT-SPI checks](../benchmarks/native/accessibility/README.md)
 
 ### Command Line and outside agents

@@ -3,7 +3,7 @@ use super::{CHOOSER, RELEASE_PICKER_ID, config, problem};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{fs, io, path::Path};
 
-const FILE_MANAGER_BUS: &str = "org.freedesktop.FileManager1";
+use super::show_files::{FILE_MANAGER_BUS, REPLACED_MARK};
 const PICKER_BUS: &str = "org.freedesktop.impl.portal.desktop.amplefile";
 const FILE_MANAGER_MARK: &str = "# Written by AmpleFile for Settings → File Manager → Show Files from Other Apps.\n# Turning that off restores the previous service.\n";
 const PICKER_MARK: &str = "# Installed by AmpleFile\n";
@@ -65,7 +65,7 @@ pub(super) fn file_manager(data: &Path, launcher: &Path) -> io::Result<bool> {
     }
     if let Some(saved) = body
         .lines()
-        .find_map(|line| line.strip_prefix("# amplefile-replaced: "))
+        .find_map(|line| line.strip_prefix(REPLACED_MARK))
     {
         config::write(&path, &STANDARD.decode(saved.trim()).map_err(problem)?)?;
     } else {
