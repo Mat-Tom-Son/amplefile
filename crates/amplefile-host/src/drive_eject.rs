@@ -1,63 +1,125 @@
-//! Eject only while every Connected Folder on the disk is idle. The window
-//! supplies a drive ID and the platform resolves the disk's live mounts.
+//! Resolve a drive's live mounts and hold their Connected Folders through eject.
 use super::*;
 use amplefile_platform::{DriveMount, EjectPlan};
+use std::time::Duration;
 
 impl Server {
     pub(super) fn eject_drive(&self, id: &str, registry: &Registry) -> io::Result<Value> {
-        // window_operation holds the work fence while this plan is checked
-        // and applied, so a request cannot be admitted between the two.
+        // window_action holds the work fence through the eject.
         let plan = EjectPlan::prepare(id)?;
-        guard_eject(
-            plan.name(),
-            plan.disk_mounts(),
-            registry.folders(),
-            |id| self.engine.has_unsettled_work(id) || self.automations.has_unsettled_work(id),
-            |ids, effect| self.automations.while_folders_idle(ids, effect),
-            || plan.eject(),
+        let mount = plan.mount_path().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "That drive isn’t connected anymore.",
+            )
+        })?;
+        let affected = affected_folders(plan.disk_mounts(), registry.folders());
+        let ids: Vec<_> = affected.iter().map(|f| f.folder.id.clone()).collect();
+        self.automations.with_idle_folders(
+            &ids,
+            |id, removing| {
+                let Some(folder) = affected.iter().find(|f| f.folder.id == id) else {
+                    return io::Error::other("An affected Connected Folder changed.");
+                };
+                let reason = if removing { Busy::Changing } else { Busy::Automation };
+                folder.refusal(plan.name(), mount, reason)
+            },
+            || {
+                check_work(plan.name(), mount, &affected, |id| {
+                    if self.engine.has_running_worker(id) {
+                        Some(Busy::Working)
+                    } else if self.engine.has_unsettled_work(id) {
+                        Some(Busy::Outstanding)
+                    } else {
+                        None
+                    }
+                })?;
+                let _pause = self.index.pause(&ids, Duration::from_secs(2)).map_err(|id| {
+                    let name = affected.iter().find(|f| f.folder.id == id)
+                        .map_or(id.as_str(), |f| f.folder.name.as_str());
+                    io::Error::new(io::ErrorKind::WouldBlock, format!(
+                        "AmpleFile is still reading “{name}” on “{}”. Try again once its drive answers.",
+                        plan.name()
+                    ))
+                })?;
+                plan.eject()
+            },
         )?;
         Ok(json!({"ejected":true}))
     }
 }
 
-fn guard_eject(
-    drive: &str,
-    mounts: &[DriveMount],
-    folders: &[ConnectedFolder],
-    busy: impl Fn(&str) -> bool,
-    while_idle: impl FnOnce(&[String], &mut dyn FnMut() -> io::Result<()>) -> io::Result<()>,
-    mut eject: impl FnMut() -> io::Result<()>,
-) -> io::Result<()> {
-    let mut affected = Vec::new();
-    for folder in folders {
-        let resolved = resolve_available_ancestor(&folder.root);
-        let Some(mount) = mounts
-            .iter()
-            .filter(|mount| {
-                folder.root.starts_with(&mount.path) || resolved.starts_with(&mount.path)
-            })
-            .max_by_key(|mount| mount.path.components().count())
-        else {
-            continue;
+#[derive(Clone, Copy)]
+enum Busy {
+    Changing,
+    Working,
+    Outstanding,
+    Automation,
+}
+
+struct Affected<'a> {
+    folder: &'a ConnectedFolder,
+    mount: &'a DriveMount,
+}
+
+impl Affected<'_> {
+    fn refusal(&self, drive: &str, selected_mount: &Path, reason: Busy) -> io::Error {
+        let name = &self.folder.name;
+        let mut reason = match reason {
+            Busy::Changing => format!(
+                "Wait for the current change to {name} to finish before ejecting “{drive}”."
+            ),
+            Busy::Working => format!(
+                "{name}’s Worker is working. Wait for it to finish, or stop it, before ejecting “{drive}”."
+            ),
+            Busy::Outstanding => {
+                format!("Finish or stop {name}’s outstanding work before ejecting “{drive}”.")
+            }
+            Busy::Automation => format!(
+                "“{drive}” can’t be ejected while {name} has running work. An Automation is using an affected Connected Folder."
+            ),
         };
-        if busy(&folder.id) {
-            let reason = format!(
-                "Finish or stop {}’s outstanding work before ejecting “{drive}”.",
-                folder.name
-            );
-            let reason = if mount.name == drive {
-                reason
-            } else {
-                format!(
-                    "{reason} {} is on “{}”, which is on the same disk.",
-                    folder.name, mount.name
-                )
-            };
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, reason));
+        if self.mount.path != selected_mount {
+            let mount = &self.mount.name;
+            reason.push_str(&format!(
+                " {name} is on “{mount}”, which is on the same disk and is ejected with it."
+            ));
         }
-        affected.push(folder.id.clone());
+        io::Error::new(io::ErrorKind::WouldBlock, reason)
     }
-    while_idle(&affected, &mut eject)
+}
+
+fn affected_folders<'a>(
+    mounts: &'a [DriveMount],
+    folders: &'a [ConnectedFolder],
+) -> Vec<Affected<'a>> {
+    folders
+        .iter()
+        .filter_map(|folder| {
+            let resolved = resolve_available_ancestor(&folder.root);
+            let mount = mounts
+                .iter()
+                .filter(|mount| {
+                    folder.root.starts_with(&mount.path) || resolved.starts_with(&mount.path)
+                })
+                .max_by_key(|mount| mount.path.components().count())?;
+            Some(Affected { folder, mount })
+        })
+        .collect()
+}
+
+fn check_work(
+    drive: &str,
+    mount: &Path,
+    affected: &[Affected<'_>],
+    busy: impl Fn(&str) -> Option<Busy>,
+) -> io::Result<()> {
+    for folder in affected {
+        if let Some(reason) = busy(&folder.folder.id) {
+            return Err(folder.refusal(drive, mount, reason));
+        }
+    }
+    Ok(())
 }
 
 fn resolve_available_ancestor(path: &Path) -> PathBuf {
@@ -77,8 +139,7 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     #[test]
-    fn blocks_eject_before_any_effect_when_a_linked_folder_on_another_partition_is_busy()
-    -> io::Result<()> {
+    fn linked_folder_protects_the_companion_mount_even_when_the_labels_match() -> io::Result<()> {
         let scratch = tempfile::tempdir()?;
         let path = scratch.path();
         let photos = path.join("Photos");
@@ -86,56 +147,47 @@ mod tests {
         std::fs::create_dir_all(photos.join("Field Notes"))?;
         std::fs::create_dir(&camera)?;
         symlink(&photos, path.join("linked"))?;
-        let state = path.join("state");
-        let mut folder = Registry::connect(&state, &photos.join("Field Notes"))?;
+        let mut folder = Registry::connect(&path.join("state"), &photos.join("Field Notes"))?;
         folder.root = path.join("linked/Field Notes");
-        let id = folder.id.clone();
-
         let mounts = [
             DriveMount {
                 name: "Camera".into(),
                 path: camera,
             },
             DriveMount {
-                name: "Photos".into(),
+                name: "Camera".into(),
                 path: photos,
             },
         ];
-        let mut ejected = false;
-        let error = guard_eject(
-            "Camera",
-            &mounts,
-            std::slice::from_ref(&folder),
-            |folder| folder == id,
-            |_, effect| effect(),
-            || {
-                ejected = true;
-                Ok(())
-            },
-        )
-        .expect_err("busy folder must protect the companion drive");
-        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
-        assert_eq!(
-            error.to_string(),
-            "Finish or stop Field Notes’s outstanding work before ejecting “Camera”. Field Notes is on “Photos”, which is on the same disk."
-        );
-        assert!(!ejected);
-
-        guard_eject(
-            "Camera",
-            &mounts,
-            &[folder],
-            |_| false,
-            |ids, effect| {
-                assert_eq!(ids, [id]);
-                effect()
-            },
-            || {
-                ejected = true;
-                Ok(())
-            },
-        )?;
-        assert!(ejected);
-        Ok(())
+        let affected = affected_folders(&mounts, std::slice::from_ref(&folder));
+        for (reason, expected) in [
+            (
+                Busy::Changing,
+                "Wait for the current change to Field Notes to finish before ejecting “Camera”.",
+            ),
+            (
+                Busy::Working,
+                "Field Notes’s Worker is working. Wait for it to finish, or stop it, before ejecting “Camera”.",
+            ),
+            (
+                Busy::Outstanding,
+                "Finish or stop Field Notes’s outstanding work before ejecting “Camera”.",
+            ),
+        ] {
+            for mount in &mounts {
+                let error = check_work("Camera", &mount.path, &affected, |id| {
+                    (id == folder.id).then_some(reason)
+                })
+                .expect_err("work on either mount must prevent eject");
+                assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+                let tail = if mount == &mounts[0] {
+                    " Field Notes is on “Camera”, which is on the same disk and is ejected with it."
+                } else {
+                    ""
+                };
+                assert_eq!(error.to_string(), format!("{expected}{tail}"));
+            }
+        }
+        check_work("Camera", &mounts[0].path, &affected, |_| None)
     }
 }

@@ -47,6 +47,8 @@ struct Pending {
     dirty: BTreeSet<String>,
     started: Option<Instant>,
     watches: BTreeMap<PathBuf, Watch>,
+    paused: BTreeMap<String, usize>,
+    scan: Option<(String, Arc<AtomicBool>)>,
 }
 struct Signals {
     changes: Mutex<Pending>,
@@ -116,6 +118,19 @@ impl Signals {
             self.wake.notify_one()
         }
     }
+    fn begin_scan(&self, id: &str) -> Option<Scan<'_>> {
+        let mut pending = self.changes.lock().unwrap();
+        if pending.paused.contains_key(id) {
+            return None;
+        }
+        let cancelled = Arc::new(AtomicBool::new(false));
+        pending.scan = Some((id.to_owned(), cancelled.clone()));
+        Some(Scan {
+            signals: self,
+            cancelled,
+        })
+    }
+
     fn take(&self, poll: bool) -> Option<(bool, BTreeSet<String>)> {
         let mut p = self.changes.lock().unwrap();
         while !self.stopping.load(Ordering::Acquire) {
@@ -148,6 +163,42 @@ impl Signals {
         None
     }
 }
+struct Scan<'a> {
+    signals: &'a Signals,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Drop for Scan<'_> {
+    fn drop(&mut self) {
+        let mut pending = self.signals.changes.lock().unwrap();
+        pending.scan = None;
+        self.signals.wake.notify_all();
+    }
+}
+
+/// Holds affected folders out of the background indexer's scan queue.
+pub struct SmartSearchPause<'a> {
+    signals: &'a Signals,
+    folders: &'a [String],
+}
+
+impl Drop for SmartSearchPause<'_> {
+    fn drop(&mut self) {
+        let mut pending = self.signals.changes.lock().unwrap();
+        for id in self.folders {
+            if let Some(count) = pending.paused.get_mut(id) {
+                *count -= 1;
+                if *count == 0 {
+                    pending.paused.remove(id);
+                    pending.dirty.insert(id.clone());
+                    pending.started.get_or_insert_with(Instant::now);
+                }
+            }
+        }
+        self.signals.wake.notify_all();
+    }
+}
+
 struct DirectoryWatches {
     backend: Option<RecommendedWatcher>,
     signals: Arc<Signals>,
@@ -256,6 +307,10 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
             let Some(folder) = opted.get(&id) else {
                 continue;
             };
+            let Some(scan) = signals.begin_scan(&id) else {
+                continue;
+            };
+            let scan_cancelled = || cancelled() || scan.cancelled.load(Ordering::Acquire);
             let meta = folder.root.join(".amplefile");
             let logs = meta.join("conversations");
             let settings = state
@@ -273,7 +328,7 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
                 // The walk opened this directory under its pinned root before requesting the watch.
                 watches.install(path, rule, &mut seen)
             };
-            match sync::refresh_watching(&state, folder, &mut subscribe, &cancelled) {
+            match sync::refresh_watching(&state, folder, &mut subscribe, &scan_cancelled) {
                 Ok((_, more)) => {
                     watches.install(&settings, Watch::State(id.clone()), &mut seen);
                     watches.retain(|path, w| w.id() != id || seen.contains(path));
@@ -281,7 +336,7 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
                         signals.dirty(id);
                     }
                 }
-                Err(_) if !cancelled() => {
+                Err(_) if !scan_cancelled() => {
                     watches.degraded = true;
                 }
                 Err(_) => {}
@@ -293,7 +348,7 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
 /// changes without scanning any disk content.
 pub struct SmartSearchService {
     signals: Arc<Signals>,
-    worker: Option<JoinHandle<()>>,
+    worker: Mutex<Option<JoinHandle<()>>>,
 }
 impl SmartSearchService {
     pub fn start(state: &Path) -> io::Result<Self> {
@@ -318,21 +373,60 @@ impl SmartSearchService {
             .spawn(move || run(state, owned))?;
         Ok(Self {
             signals,
-            worker: Some(worker),
+            worker: Mutex::new(Some(worker)),
         })
     }
     pub fn wake(&self) {
         self.signals.control()
     }
-    pub fn shutdown(mut self) {
+    /// Let any blocking file read finish before the caller ejects its drive.
+    /// On timeout, return the ID of the folder that still has an active scan.
+    pub fn pause<'a>(
+        &'a self,
+        folders: &'a [String],
+        timeout: Duration,
+    ) -> Result<SmartSearchPause<'a>, String> {
+        let pause = SmartSearchPause {
+            signals: &self.signals,
+            folders,
+        };
+        let mut pending = self.signals.changes.lock().unwrap();
+        for id in folders {
+            *pending.paused.entry(id.clone()).or_default() += 1;
+        }
+        let deadline = Instant::now() + timeout;
+        loop {
+            let Some((id, cancelled)) = &pending.scan else {
+                return Ok(pause);
+            };
+            if !folders.contains(id) {
+                return Ok(pause);
+            }
+            cancelled.store(true, Ordering::Release);
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                let id = id.clone();
+                drop(pending);
+                return Err(id);
+            }
+            pending = self
+                .signals
+                .wake
+                .wait_timeout(pending, remaining)
+                .unwrap()
+                .0;
+        }
+    }
+
+    pub fn shutdown(&self) {
         self.stop()
     }
-    fn stop(&mut self) {
+    fn stop(&self) {
         let pending = self.signals.changes.lock().unwrap();
         self.signals.stopping.store(true, Ordering::Release);
         self.signals.wake.notify_one();
         drop(pending);
-        if let Some(worker) = self.worker.take() {
+        if let Some(worker) = self.worker.lock().unwrap().take() {
             let _ = worker.join();
         }
     }
@@ -340,5 +434,39 @@ impl SmartSearchService {
 impl Drop for SmartSearchService {
     fn drop(&mut self) {
         self.stop()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pause_cancels_in_flight_work_and_prevents_rescanning_until_release() -> io::Result<()> {
+        let state = tempfile::tempdir()?;
+        let service = SmartSearchService::start(state.path())?;
+        let folders = vec!["leaving".to_owned()];
+        let scan = service.signals.begin_scan(&folders[0]).unwrap();
+        let (started, released) = std::sync::mpsc::sync_channel(0);
+        thread::scope(|scope| {
+            let pause = scope.spawn(|| {
+                started.send(()).unwrap();
+                service.pause(&folders, Duration::from_secs(2))
+            });
+            released.recv().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while !scan.cancelled.load(Ordering::Acquire) && Instant::now() < deadline {
+                thread::yield_now();
+            }
+            assert!(scan.cancelled.load(Ordering::Acquire));
+            assert!(!pause.is_finished());
+            drop(scan);
+            let guard = pause.join().unwrap().expect("pending read finished");
+            assert!(service.signals.begin_scan(&folders[0]).is_none());
+            assert!(service.signals.begin_scan("other").is_some());
+            drop(guard);
+            assert!(service.signals.begin_scan(&folders[0]).is_some());
+        });
+        Ok(())
     }
 }

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Arc,
 };
@@ -47,6 +47,10 @@ impl EjectPlan {
 
     pub fn name(&self) -> &str {
         &self.volume.drive.name
+    }
+
+    pub fn mount_path(&self) -> Option<&Path> {
+        self.volume.drive.mount_point.as_deref()
     }
 
     pub fn disk_mounts(&self) -> &[DriveMount] {
