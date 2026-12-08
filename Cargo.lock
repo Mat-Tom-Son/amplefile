@@ -315,6 +315,7 @@ dependencies = [
  "ureq",
  "url",
  "uuid",
+ "zbus",
  "zed-reqwest",
  "zeroize",
 ]

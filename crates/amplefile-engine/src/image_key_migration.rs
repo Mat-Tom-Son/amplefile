@@ -58,15 +58,33 @@ pub(super) fn status(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
     });
     Ok((ready, !ready && !records.is_empty()))
 }
-pub(super) fn restore(state: &Path, provider: &str) -> io::Result<bool> {
+pub(super) fn read(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
     let records = each(state, provider)?;
     if records.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
-    let (header, iterations) = format();
-    let pass = Zeroizing::new(image_keyring::released()?.ok_or_else(|| {
-        invalid("Unlock AmpleFile secure storage or enter this provider key again.")
-    })?);
+    let (header, _) = format();
+    let valid = records
+        .iter()
+        .filter_map(|record| record.strip_prefix(header))
+        .filter(|cipher| !cipher.is_empty() && cipher.len().is_multiple_of(16))
+        .collect::<Vec<_>>();
+    if valid.is_empty() {
+        return Err(unreadable());
+    }
+    image_keyring::with_released_password(|pass| decode(pass, &valid))?
+        .map(Some)
+        .ok_or_else(unreadable)
+}
+
+fn unreadable() -> io::Error {
+    invalid(
+        "The released image-provider connection could not be restored. Unlock AmpleFile secure storage or enter its key again in Settings.",
+    )
+}
+
+fn decode(pass: &str, ciphertexts: &[&[u8]]) -> Option<Zeroizing<String>> {
+    let (_, iterations) = format();
     let mut key = Zeroizing::new([0u8; 16]);
     ring::pbkdf2::derive(
         ring::pbkdf2::PBKDF2_HMAC_SHA1,
@@ -75,12 +93,8 @@ pub(super) fn restore(state: &Path, provider: &str) -> io::Result<bool> {
         pass.as_bytes(),
         key.as_mut(),
     );
-    for mut record in records {
-        if !record.starts_with(header) {
-            continue;
-        }
-        let protected = Zeroizing::new(record.split_off(header.len()));
-        let mut plain = protected;
+    for ciphertext in ciphertexts {
+        let mut plain = Zeroizing::new(ciphertext.to_vec());
         let Ok(value) = cbc::Decryptor::<aes::Aes128>::new((&*key).into(), (&[b' '; 16]).into())
             .decrypt_padded_mut::<Pkcs7>(&mut plain)
         else {
@@ -89,15 +103,11 @@ pub(super) fn restore(state: &Path, provider: &str) -> io::Result<bool> {
         let Ok(value) = std::str::from_utf8(value) else {
             continue;
         };
-        if value.is_empty() || value.len() > 8192 || value.chars().any(char::is_control) {
-            continue;
+        if !value.is_empty() && value.len() <= 8192 && !value.chars().any(char::is_control) {
+            return Some(Zeroizing::new(value.to_owned()));
         }
-        image_keyring::set(state, provider, Some(value))?;
-        return Ok(true);
     }
-    Err(invalid(
-        "The released image-provider connection could not be restored. Enter its key again in Settings.",
-    ))
+    None
 }
 
 /// Explicit removal in Settings also disconnects the provider for an older
@@ -121,4 +131,19 @@ pub(super) fn remove(state: &Path, provider: &str) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn chromium_v11_decodes_an_independent_aes_cbc_fixture() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let pass = "AAECAwQFBgcICQoLDA0ODw==";
+    let encrypted = STANDARD
+        .decode("qrII1QUL1KBY/ZFVIcD14CbCyujzHJW9WEF9J+17MZg=")
+        .unwrap();
+    assert!(decode("different-password", &[&encrypted]).is_none());
+    assert_eq!(
+        &**decode(pass, &[&[0u8; 16], &encrypted]).unwrap(),
+        "af-synthetic-release-key"
+    );
 }

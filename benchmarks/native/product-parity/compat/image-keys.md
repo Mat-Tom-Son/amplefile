@@ -1,0 +1,39 @@
+# Released image-provider keys
+
+The private fixture uses Electron 43.9.1's name and safe-storage layout from
+Linux 0.4.1. The pinned Chromium v11 provider derives a 128-bit key with
+PBKDF2-HMAC-SHA1, the salt `saltysalt`, and one iteration. The fixture uses
+Python and OpenSSL to write `v11` followed by AES-128-CBC ciphertext with
+PKCS#7 padding and sixteen spaces for the IV. The fixture's keyring password
+is the base64 text of sixteen synthetic bytes. Secret Service uses the
+`application=AmpleFile` attribute and Chromium schema. Electron's async
+KWallet writer uses the `AmpleFile Keys` folder and `AmpleFile Safe Storage`
+entry. [Electron's provider configuration](https://raw.githubusercontent.com/electron/electron/v43.9.1/shell/browser/browser_process_impl.cc#L439)
+[Chromium's v11 provider](https://raw.githubusercontent.com/chromium/chromium/150.0.7871.250/components/os_crypt/async/browser/freedesktop_secret_key_provider.cc)
+[Chromium's encryptor](https://raw.githubusercontent.com/chromium/chromium/150.0.7871.250/components/os_crypt/async/common/encryptor.cc)
+
+Run either of the commands below with the Engine unit test executable and a
+short temporary directory. Each starts a disposable D-Bus session, Xvfb,
+and an unlocked GNOME keyring. The KWallet variant additionally starts the
+real KDE KWallet 6 daemon using the disposable Secret Service as its backing
+store and makes the fixture entry through the KWallet D-Bus API. It confirms
+the Secret Service lookup by application cannot find the wallet entry.
+
+```sh
+bash benchmarks/native/engine/qualify-image-keyring.sh --v11-fixture ENGINE_TEST_BINARY
+bash benchmarks/native/engine/qualify-image-keyring.sh --kwallet6-fixture ENGINE_TEST_BINARY
+```
+
+Both checks passed. They restored from a backup after encountering a damaged
+primary, passed the recovered key through the image request's authentication
+header to a loopback server, received a PNG, and verified removal. The
+released ciphertext survived migration. The regular Engine suite also
+exercised the method names, argument types, released entry names and handle
+cleanup for all three KWallet D-Bus endpoints. KDE 4 and a standalone KDE 5
+daemon were not available for live tests. The tests did not launch an
+installed AmpleFile or call an image provider.
+
+The RPM spec declares `libsecret`, verified by `rpm -qp --requires` on an
+RPM assembled from that spec and a metadata fixture. The DEB control generator
+includes `libsecret-1-0`, verified with and without a pre-existing dependency
+from the library scanner. This machine did not have `dpkg-deb`.

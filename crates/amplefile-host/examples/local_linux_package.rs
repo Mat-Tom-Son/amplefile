@@ -14,7 +14,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
     // Resolve linked library versions against the target distribution's own
-    // package database. The document reader loads Tesseract dynamically.
+    // package database. Tesseract and libsecret are loaded dynamically.
     put(&work.join("debian/control"), b"Source: amplefile-native-local\nSection: utils\nPriority: optional\nMaintainer: AmpleFile <development@localhost>\nStandards-Version: 4.7.0\n\nPackage: amplefile-native-local\nArchitecture: amd64\nDescription: Local AmpleFile development build\n")?;
     let mut scan = Command::new("dpkg-shlibdeps");
     scan.current_dir(work).arg("-O");
@@ -32,7 +32,17 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
     if !scanned.status.success() {
         return Err(String::from_utf8_lossy(&scanned.stderr).into_owned().into());
     }
-    let output = std::str::from_utf8(&scanned.stdout)?;
+    let control = deb_control(std::str::from_utf8(&scanned.stdout)?, id)?;
+    put(&stage.join("DEBIAN/control"), control.as_bytes())?;
+    checked(
+        Command::new("dpkg-deb")
+            .args(["--root-owner-group", "-Zzstd", "-z7", "--build"])
+            .arg(stage)
+            .arg(artifact),
+    )
+}
+
+fn deb_control(output: &str, id: &str) -> Result<String> {
     let mut depends: Vec<_> = output
         .lines()
         .find_map(|line| line.strip_prefix("shlibs:Depends="))
@@ -44,6 +54,7 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
         "libvulkan1",
         "libfontconfig1",
         "libtesseract5",
+        "libsecret-1-0",
         "tesseract-ocr-eng",
         "xdg-utils",
     ] {
@@ -54,17 +65,37 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
             depends.push(name.into());
         }
     }
-    let control = format!(
+    Ok(format!(
         "Package: {NAME}\nVersion: {VERSION}-1+{id}\nArchitecture: amd64\nMaintainer: AmpleFile <development@localhost>\nSection: utils\nPriority: optional\nDepends: {}\nRecommends: poppler-utils, udisks2, xdg-desktop-portal\nDescription: AmpleFile native local development build\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
         depends.join(", ")
-    );
-    put(&stage.join("DEBIAN/control"), control.as_bytes())?;
-    checked(
-        Command::new("dpkg-deb")
-            .args(["--root-owner-group", "-Zzstd", "-z7", "--build"])
-            .arg(stage)
-            .arg(artifact),
-    )
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deb_declares_the_dynamically_loaded_secret_service_library() -> Result<()> {
+        for dependencies in [
+            "libc6 (>= 2.39)",
+            "libc6 (>= 2.39), libsecret-1-0 (>= 0.18)",
+        ] {
+            let control = deb_control(&format!("shlibs:Depends={dependencies}"), "fixture")?;
+            let depends = control
+                .lines()
+                .find_map(|line| line.strip_prefix("Depends: "))
+                .unwrap();
+            assert_eq!(
+                depends
+                    .split(", ")
+                    .filter(|entry| entry.split_whitespace().next() == Some("libsecret-1-0"))
+                    .count(),
+                1,
+            );
+        }
+        Ok(())
+    }
 }
 
 fn appimage(stage: &Path, work: &Path, artifact: &Path, runtime: &Path) -> Result<()> {

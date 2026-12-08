@@ -42,6 +42,12 @@ The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected 
 
 Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The default development profile recognizes the completed Codex and Antigravity installations managed by the released app on this computer. Codex uses its regular CLI sign-in or the account signed in through native Settings. Antigravity can use the released app’s Google login. An explicitly selected development profile keeps its own provider setup. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
 
+On Linux, an image provider key from 0.4.1 can be read from its protected
+`secure-settings` record using Secret Service or KWallet. The Engine copies
+a recovered key into native secure storage when it can. It can also use the
+released protected record directly on systems that lack a writable Secret
+Service. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+
 ### File window and Worker Chats
 
 Drag the sidebar or panel edge to resize it. Double-click restores its default width. A focused divider also takes Left, Right, Shift with either arrow, Home, End and Enter. The app remembers the widths on this computer.
@@ -131,7 +137,7 @@ The separate `vendor_loopback` Engine example exercises real installed provider 
 
 ## Build a complete local Fedora bundle
 
-The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The separate document reader and embedding worker link upstream native libraries. The desktop discovers both helpers and the pinned Granite model beside the Engine. System Tesseract and its English language data support offline OCR. Fedora package dependencies include the Vulkan loader and XDG desktop utilities.
+The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The separate document reader and embedding worker link upstream native libraries. The desktop discovers both helpers and the pinned Granite model beside the Engine. System Tesseract and its English language data support offline OCR. The RPM and DEB declare libsecret for image-provider secure storage. Fedora package dependencies also include the Vulkan loader and XDG desktop utilities.
 
 ```sh
 cargo build --release --locked --workspace

@@ -2,6 +2,11 @@
 //! logs or receipts. The system keyring item is specific to this profile.
 use sha2::{Digest, Sha256};
 use std::{io, path::Path};
+use zeroize::Zeroizing;
+
+#[cfg(target_os = "linux")]
+#[path = "image_kwallet.rs"]
+mod kwallet;
 
 fn account(state: &Path, provider: &str) -> String {
     format!(
@@ -34,7 +39,7 @@ mod native {
         free_error: DropPointer,
     }
     impl Service {
-        fn open(name: &CStr, attribute: &CStr) -> io::Result<Self> {
+        fn open(name: &CStr, attribute: &CStr, flags: c_int) -> io::Result<Self> {
             // libsecret's stable v1 ABI. Look up each exported function with its
             // C signature. All calls below are synchronous, on this stack only.
             unsafe {
@@ -58,7 +63,7 @@ mod native {
                     .map_err(io::Error::other)?;
                 let schema = new(
                     name.as_ptr(),
-                    0,
+                    flags,
                     attribute.as_ptr(),
                     0 as c_int,
                     ptr::null::<c_char>(),
@@ -91,12 +96,19 @@ mod native {
         }
     }
     pub(super) fn read(state: &Path, provider: &str) -> io::Result<Option<String>> {
-        let service = Service::open(c"com.amplefile.ImageProvider", c"account")?;
+        let service = Service::open(c"com.amplefile.ImageProvider", c"account", 0)?;
         let name = CString::new(account(state, provider))?;
         lookup(&service, c"account", &name)
     }
     pub(super) fn released() -> io::Result<Option<String>> {
-        let service = Service::open(c"chrome_libsecret_os_crypt_password_v2", c"application")?;
+        // Chromium's v11 lookup matches the application attribute independently
+        // of the schema label. Native credentials still require their own schema.
+        const SECRET_SCHEMA_DONT_MATCH_NAME: c_int = 1 << 1;
+        let service = Service::open(
+            c"chrome_libsecret_os_crypt_password_v2",
+            c"application",
+            SECRET_SCHEMA_DONT_MATCH_NAME,
+        )?;
         lookup(&service, c"application", c"AmpleFile")
     }
     fn lookup(service: &Service, attribute: &CStr, name: &CStr) -> io::Result<Option<String>> {
@@ -131,7 +143,7 @@ mod native {
         }
     }
     pub(super) fn write(state: &Path, provider: &str, value: Option<&str>) -> io::Result<()> {
-        let service = Service::open(c"com.amplefile.ImageProvider", c"account")?;
+        let service = Service::open(c"com.amplefile.ImageProvider", c"account", 0)?;
         let name = CString::new(account(state, provider))?;
         let mut error = ptr::null_mut();
         unsafe {
@@ -230,6 +242,29 @@ pub(crate) fn set(state: &Path, provider: &str, value: Option<&str>) -> io::Resu
     native::write(state, provider, value)
 }
 
-pub(super) fn released() -> io::Result<Option<String>> {
-    native::released()
+#[cfg(all(test, target_os = "linux"))]
+pub(super) fn seed_test_wallet() -> zbus::Result<()> {
+    kwallet::seed_test_wallet()?;
+    assert!(
+        native::released().unwrap().is_none(),
+        "This fixture must read the wallet route."
+    );
+    Ok(())
+}
+
+pub(super) fn with_released_password<T>(
+    mut decode: impl FnMut(&str) -> Option<T>,
+) -> io::Result<Option<T>> {
+    let libsecret_or_keychain =
+        native::released().map(|secret| secret.and_then(|secret| decode(&Zeroizing::new(secret))));
+    #[cfg(target_os = "linux")]
+    if !matches!(libsecret_or_keychain, Ok(Some(_))) {
+        match kwallet::with_passwords(&mut decode) {
+            Ok(Some(result)) => return Ok(Some(result)),
+            Ok(None) => {}
+            Err(error) if libsecret_or_keychain.is_ok() => return Err(error),
+            Err(_) => {}
+        }
+    }
+    libsecret_or_keychain
 }
