@@ -1427,7 +1427,7 @@ mod tests {
         let db = open_db(&scope, &state, false)?.expect("committed index");
         let saved: (String, String) = db
             .query_row(
-                "SELECT path,indexed_at FROM files ORDER BY path LIMIT 1",
+                "SELECT path,indexed_at FROM files WHERE indexed_at IS NOT NULL ORDER BY path LIMIT 1",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
