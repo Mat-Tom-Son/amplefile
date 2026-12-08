@@ -81,6 +81,7 @@ struct Dialog {
     accessibility: Rc<semantics::Surface>,
     _parent: Option<picker_parent::WaylandParent>,
     places: [(&'static str, Vec<Place>); 2],
+    dropdowns: crate::menus::Dropdowns,
     focus: FocusHandle,
     cancel_replace: FocusHandle,
     confirm_replace: FocusHandle,
@@ -167,6 +168,7 @@ impl Dialog {
             _ => None,
         };
         let mut dialog = Self {
+            dropdowns: Default::default(),
             accessibility: semantics::Surface::new(w, cx),
             places: places(),
             _parent: parent,
@@ -344,6 +346,16 @@ impl Dialog {
     }
 
     fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+    fn escape(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key == "escape" {
+            if !self.dropdowns.dismiss(cx) {
+                w.remove_window();
+            }
+            w.prevent_default();
+            cx.stop_propagation();
+        }
+    }
+
         let stroke = &event.keystroke;
         if self.replace.is_some() {
             match stroke.key.as_str() {
@@ -362,7 +374,6 @@ impl Dialog {
             return;
         }
         match stroke.key.as_str() {
-            "escape" => w.remove_window(),
             "l" if stroke.modifiers.control => {
                 self.location.update(cx, |input, cx| input.focus(w, cx));
                 self.location

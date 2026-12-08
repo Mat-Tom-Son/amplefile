@@ -205,6 +205,21 @@ struct OpenMenu {
     dismissal: Option<Subscription>,
 }
 
+/// Coordinates dropdown dismissal within a window that has its own Escape action.
+#[derive(Clone, Default)]
+pub(crate) struct Dropdowns(Rc<RefCell<Option<WeakEntity<OpenMenu>>>>);
+
+impl Dropdowns {
+    pub(crate) fn dismiss(&self, cx: &mut App) -> bool {
+        let state = self.0.borrow_mut().take().and_then(|state| state.upgrade());
+        let Some(popup) = state.and_then(|state| state.read(cx).popup.clone()) else {
+            return false;
+        };
+        popup.update(cx, |_, cx| cx.emit(DismissEvent));
+        true
+    }
+}
+
 #[derive(gpui::IntoElement)]
 pub(crate) struct MenuButton {
     id: ElementId,
@@ -213,6 +228,7 @@ pub(crate) struct MenuButton {
     command_focus: FocusHandle,
     builder: Rc<Builder>,
     caption: Option<SharedString>,
+    dropdowns: Option<Dropdowns>,
 }
 
 impl MenuButton {
@@ -227,6 +243,7 @@ impl MenuButton {
             command_focus: focus,
             builder: Rc::new(builder),
             caption: Some("⋯".into()),
+            dropdowns: None,
         }
     }
 
@@ -244,6 +261,7 @@ impl MenuButton {
             command_focus: focus,
             builder: Rc::new(builder),
             caption: Some(caption.into()),
+            dropdowns: None,
         }
     }
 
@@ -262,6 +280,7 @@ impl MenuButton {
             command_focus: focus,
             builder: Rc::new(builder),
             caption: Some(format!("{selected}  ⌄").into()),
+            dropdowns: None,
         }
     }
 
@@ -273,7 +292,13 @@ impl MenuButton {
             command_focus: focus,
             builder: Rc::new(move |popup, _, _| populate(popup, &menu.items)),
             caption: None,
+            dropdowns: None,
         }
+    }
+
+    pub(crate) fn in_dropdowns(mut self, dropdowns: &Dropdowns) -> Self {
+        self.dropdowns = Some(dropdowns.clone());
+        self
     }
 }
 
@@ -302,6 +327,10 @@ impl RenderOnce for MenuButton {
                 });
                 focus.focus(w);
                 return;
+            }
+            if let Some(dropdowns) = &self.dropdowns {
+                dropdowns.dismiss(cx);
+                *dropdowns.0.borrow_mut() = Some(state.downgrade());
             }
             let previous = focus.clone();
             let commands = self.command_focus.clone();

@@ -398,7 +398,7 @@ impl Dialog {
                     }
                     menu
                 },
-            ));
+            ).in_dropdowns(&self.dropdowns));
         }
         for (i, (_, label, items, _)) in self.request.choices.iter().enumerate() {
             if items.is_empty() {
@@ -453,7 +453,7 @@ impl Dialog {
                                 }
                                 menu
                             },
-                        )),
+                        ).in_dropdowns(&self.dropdowns)),
                 );
             }
         }
@@ -589,6 +589,7 @@ impl Render for Dialog {
             .font_family(appearance::interface_family())
             .text_size(px(appearance::text_size()))
             .child(self.sidebar(cx))
+            .on_key_down(cx.listener(Self::escape))
             .child(
                 div()
                     .flex_1()

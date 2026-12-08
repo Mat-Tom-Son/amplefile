@@ -553,12 +553,33 @@ def chooser(exe, folder, scratch):
         ).index("Part10.py") < names.index("part2.md"))
         activate(filter_control)
         menu = named("File type", "menu")
+        key("Escape")
+        eventually("Escape closes File type", lambda: not any(
+            node.name == "File type" and node.getRoleName() == "menu" for node in tree()
+        ))
+        named("Choose a File — AmpleFile", "frame")
+        assert not reply(), "Escape in File type answered the portal request"
+        activate(filter_control)
+        menu = named("File type", "menu")
         named("Plain Text", "check menu item", menu)
         activate(named("Text Files", "menu item", menu))
         eventually("changed filter hides markdown and Python", lambda: not any(
             node.name in ("part2.md", "Part10.py") for node in walk(items)
         ))
         activate(named("Preview Changes", "check box"))
+        activate(named("Output Format", "combo box"))
+        options = named("Output Format", "menu")
+        # A screen reader can move focus without clicking outside the popup.
+        path = named("Folder path", "entry")
+        assert path.queryComponent().grabFocus()
+        eventually("folder path received focus", lambda: focused(path))
+        named("Output Format", "menu")
+        key("Escape")
+        eventually("Escape closes Output Format", lambda: not any(
+            node.name == "Output Format" and node.getRoleName() == "menu" for node in tree()
+        ))
+        named("Choose a File — AmpleFile", "frame")
+        assert not reply(), "Escape in Output Format answered the portal request"
         activate(named("Output Format", "combo box"))
         options = named("Output Format", "menu")
         activate(named("Full", "menu item", options))
