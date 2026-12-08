@@ -331,7 +331,7 @@ impl<'a> Policy<'a> {
             || office_lock(name)
             || self.scope.contains(path).is_err()
             || self.configured.matched(&full, is_dir).is_ignore()
-            || git
+            || is_dir && git
                 .iter()
                 .rev()
                 .map(|g| g.matched(&full, is_dir))
