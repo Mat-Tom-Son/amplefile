@@ -1,0 +1,42 @@
+{
+  "side": "native",
+  "window": [
+    1280,
+    800
+  ],
+  "checks": {
+    "noEmptyChatsSection": true,
+    "composerGrowsForTwoLines": true,
+    "mentionAndMultiline": true,
+    "rolesRefreshWhileOpen": true,
+    "expandSavedSteps": true,
+    "portableWorkTrail": true,
+    "backgroundWorking": true,
+    "steerAcrossChatChange": true,
+    "queueAndUpArrow": true,
+    "queuedExactlyOnce": true,
+    "compact": true,
+    "lifecycle": true,
+    "draftAfterQuit": true,
+    "disclosureAfterQuit": true,
+    "stopRestoresQueue": true,
+    "heldAfterExternalStop": true,
+    "stopWaitingRequest": true,
+    "foldedAttentionCount": true,
+    "sentAttachmentChipOpens": true,
+    "failedReplyRecoveryAction": true,
+    "queueAfterHostRestart": true,
+    "folderTabArchiveAndRestore": true,
+    "noChatHeaderContextMenu": true,
+    "copyFromFolderTab": true,
+    "sidebarRenameAndDeleteDraft": true
+  },
+  "complete": true,
+  "binarySha256": "26918c7f092139a84000ac51a49392b041ff7e4cbc5583fcfb4193618214846d",
+  "screenshots": [
+    {
+      "name": "native-archived.png",
+      "sha256": "e8f32972d7ad208a2e9a45a792f01469272b19cf62f588a5eb404677bdfb08d8"
+    }
+  ]
+}

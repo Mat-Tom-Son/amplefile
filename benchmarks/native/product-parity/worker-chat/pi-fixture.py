@@ -64,11 +64,11 @@ for line in sys.stdin:
         data = {}
     if method == "steer":
         pause("steer")
-    if "id" in call:
-        emit({"type": "response", "id": call["id"], "command": method, "success": True, "data": data})
     if method in ("prompt", "steer", "compact", "abort"):
         with (state / "calls.jsonl").open("a") as log:
             log.write(json.dumps(call) + "\n")
+    if "id" in call:
+        emit({"type": "response", "id": call["id"], "command": method, "success": True, "data": data})
     if method == "prompt":
         message = call["message"]
         if os.environ.get("AMPLEFILE_WORK_JOURNEY") == "1":

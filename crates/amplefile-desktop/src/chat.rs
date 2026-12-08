@@ -485,7 +485,7 @@ impl FileManager {
         self.enter_chat(window, cx);
         self.read_saved_model(false, cx);
         if focus_chat {
-            if self.chat.child.is_some() {
+            if self.chat.child.is_some() || self.chat_archived() {
                 self.chat.transcript.focus.focus(window);
             } else {
                 self.chat

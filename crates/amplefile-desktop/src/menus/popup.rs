@@ -74,6 +74,11 @@ impl PopupMenuItem {
         self
     }
 
+    pub(crate) fn checked(mut self, checked: bool) -> Self {
+        self.mark = Some(SelectionMark::CheckBox(checked));
+        self
+    }
+
     pub(crate) fn radio(mut self, checked: bool) -> Self {
         self.mark = Some(SelectionMark::Radio(checked));
         self
@@ -269,9 +274,7 @@ impl PopupMenu {
         command: Box<dyn Action>,
         checked: bool,
     ) -> Self {
-        let mut item = PopupMenuItem::new(label).action(command);
-        item.mark = Some(SelectionMark::CheckBox(checked));
-        self.entry(item)
+        self.entry(PopupMenuItem::new(label).action(command).checked(checked))
     }
 
     pub(crate) fn label(mut self, label: impl Into<SharedString>) -> Self {

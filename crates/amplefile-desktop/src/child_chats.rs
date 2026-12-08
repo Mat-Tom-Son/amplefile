@@ -332,6 +332,11 @@ pub fn chat_menu(
                 .iter()
                 .find(|record| record.folder.id == scope && record.chat.id == c.id)
                 .and_then(|record| manager.chat_status(record));
+            let status = if c.archived_at.is_some() {
+                Some(crate::sidebar_chats::Status::Archived)
+            } else {
+                status
+            };
             let title = status.map_or_else(
                 || c.title.clone(),
                 |status| format!("{} · {}", c.title, status.label()),

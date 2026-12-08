@@ -952,7 +952,10 @@ A failed AI status check or closing **Connect Your AI** leaves the draft in Info
 
 In the Rust preview, a Chat is **Active** or **Archived**. An archived Chat
 opens for reading with **Restore** in place of the composer. Older snooze
-records have no effect on the preview.
+records have no effect on the preview. The sidebar Chats filter switches
+between **All Chats** and Chats for the current Connected Folder. Archived
+Chats are hidden by default and available with **Show Archived**. Each file
+window remembers its filter.
 
 In the Electron release, a Chat is **Active**, **Snoozed** (deferred until a future local time, when it
 returns to Active), or **Archived** (kept as reference). Snoozing or archiving

@@ -90,6 +90,7 @@ pub(super) fn sidebar_menu(
     chat: ChatSummary,
 ) -> PopupMenu {
     menu.entry(rename_item(owner.clone(), &folder, &chat))
+        .entry(archive_item(owner.clone(), &folder, &chat))
         .entry(delete_item("Delete…", owner, folder, chat))
 }
 
@@ -109,24 +110,29 @@ pub(super) fn tab_menu(
         }))
         .separator();
 
+    menu.entry(archive_item(owner.clone(), &folder, &chat))
+        .entry(delete_item("Delete Chat", owner, folder, chat))
+}
+
+fn archive_item(
+    owner: WeakEntity<FileManager>,
+    folder: &ConnectedFolder,
+    chat: &ChatSummary,
+) -> PopupMenuItem {
     let id = chat.id.clone();
     let scope = folder.id.clone();
-    let menu = if chat.archived_at.is_some() {
-        menu.entry(edit_item(
+    if chat.archived_at.is_some() {
+        edit_item(
             PopupMenuItem::new("Restore to Active"),
-            owner.clone(),
+            owner,
             scope,
             move || ChatEdit::Resume(id.clone()),
-        ))
+        )
     } else {
-        menu.entry(edit_item(
-            PopupMenuItem::new("Archive"),
-            owner.clone(),
-            scope,
-            move || ChatEdit::Archive(id.clone()),
-        ))
-    };
-    menu.entry(delete_item("Delete Chat", owner, folder, chat))
+        edit_item(PopupMenuItem::new("Archive"), owner, scope, move || {
+            ChatEdit::Archive(id.clone())
+        })
+    }
 }
 
 fn delete_item(
@@ -168,7 +174,16 @@ impl FileManager {
             .chats
             .iter()
             .find(|chat| chat.id == self.chat.id)
-            .is_some_and(|chat| chat.archived_at.is_some())
+            .map_or_else(
+                || {
+                    self.chat.messages.iter().rev().find_map(|message| {
+                        (message.kind.as_deref() == Some("conversation_lifecycle"))
+                            .then(|| message.details["lifecycle"]["archived"].as_bool())
+                            .flatten()
+                    }) == Some(true)
+                },
+                |chat| chat.archived_at.is_some(),
+            )
     }
 
     pub(super) fn lifecycle_banner(&self, cx: &Context<Self>) -> Option<Div> {
@@ -198,10 +213,18 @@ impl FileManager {
                     div()
                         .flex_1()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child("This Chat is archived"),
+                        .child(
+                            crate::semantics::Description::new(
+                                "archived-chat-label",
+                                accesskit::Role::Paragraph,
+                                "This Chat is archived",
+                            )
+                            .wrap(div().child("This Chat is archived")),
+                        ),
                 )
                 .child(
                     Button::new("resume-chat")
+                        .accessible()
                         .label("Restore")
                         .compact()
                         .on_click(cx.listener(move |v, _, w, cx| {

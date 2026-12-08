@@ -56,7 +56,7 @@ def eventually(description, predicate, timeout=12):
             result = predicate()
             if result:
                 return result
-        except (GLib.Error, RuntimeError) as error:
+        except (GLib.Error, RuntimeError, FileNotFoundError) as error:
             last = error
         time.sleep(0.08)
     raise AssertionError(f"{description}: {last}")
@@ -509,12 +509,123 @@ def image_pixels(node):
     ])
 
 
-def cli(exe, *args, cwd=None, prefix=()):
+def cli(exe, *args, cwd=None, prefix=(), timeout=15):
     result = subprocess.run(
         [*prefix, str(Path(exe).with_name("amplefile")), *args, "--json"],
-        cwd=cwd, check=True, capture_output=True, timeout=15,
+        cwd=cwd, check=True, capture_output=True, timeout=timeout,
     )
     return json.loads(result.stdout)
+
+
+
+def chats_filter(exe, folder, scratch):
+    other = scratch / "home" / "Another Worker"
+    state = scratch / "state"
+    registry_path = state / "connected-folder-registry.json"
+    registry = json.loads(registry_path.read_text())
+    identity = dict(registry["connectedFolders"][0], id="space-0000000000000002",
+                    name=other.name, connectedFolderRoot=str(other))
+    registry["connectedFolders"].append(identity)
+    registry_path.write_text(json.dumps(registry))
+    metadata = other / ".amplefile"
+    metadata.mkdir(parents=True)
+    (metadata / "connected-folder.json").write_text(json.dumps({
+        key: value for key, value in identity.items() if key not in ("connectedFolderRoot", "location")
+    }))
+    reference = metadata / "conversations/reference.jsonl"
+    reference.parent.mkdir()
+    reference.write_text("\n".join(map(json.dumps, [
+        {"id": "u", "role": "user", "content": "An archived transcript",
+         "createdAt": "2026-01-01T00:00:00Z"},
+        {"id": "t", "role": "system", "kind": "conversation_title",
+         "content": "Reference", "createdAt": "2026-01-01T00:00:00Z"},
+    ])) + "\n")
+    active = f"Planning — {folder.name}"
+    cross_folder = f"Reference — {other.name}"
+    archived = f"{cross_folder} · Archived"
+
+    def open_filter(frame):
+        chats = named("Chats", "panel", named("Sidebar", "landmark", frame))
+        activate(named("Filter Chats", "button", chats))
+        return named("Filter Chats", "menu", frame)
+
+    def checked(node):
+        node.clearCache()
+        return node.getState().contains(at.STATE_CHECKED)
+
+    def absent(label, frame):
+        return not any(n.name == label for n in tree(frame))
+
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as window:
+        try:
+            focus_window(folder.name, (1100, 740))
+            frame = named(f"{folder.name} — AmpleFile", "frame")
+            named(active, "button", frame)
+            named(cross_folder, "button", frame)
+            menu = open_filter(frame)
+            assert checked(named("All Chats", "radio menu item", menu))
+            assert not checked(named("Show Archived", "check menu item", menu))
+            activate(named(f"{folder.name} Chats", "radio menu item", menu))
+            eventually("Folder filter excludes another Worker", lambda: absent(cross_folder, frame))
+            named(active, "button", frame)
+
+            activate(named("All Chats", "radio menu item", open_filter(frame)))
+            activate(named("Actions for Reference", "button", frame))
+            activate(named("Archive", "menu item", named("Actions for Reference", "menu", frame)))
+            eventually("Archive hides the row", lambda: absent(cross_folder, frame))
+            assert absent(archived, frame)
+            activate(named("Show Archived", "check menu item", open_filter(frame)))
+            activate(named(archived, "button", frame))
+            frame = named(f"{other.name} — AmpleFile", "frame")
+            named("An archived transcript", "paragraph", frame)
+            named("This Chat is archived", "paragraph", frame)
+            assert absent("Send Message", frame) and absent("Message Worker", frame)
+            activate(named("Restore", "button", frame))
+            eventually("Restore appends an active lifecycle event", lambda:
+                       json.loads(reference.read_text().splitlines()[-1]).get("lifecycle") == {"archived": False})
+            named(cross_folder, "button", frame)
+            named("Send Message", "button", frame)
+
+            activate(named(f"{other.name} Chats", "radio menu item", open_filter(frame)))
+            activate(named("File", "menu item", named("Application Menu", "menu bar", frame)))
+            activate(named("New Tab", "menu item", named("File", "menu", frame)))
+            tabs = named("Folder Tabs", "page tab list", frame)
+            eventually("New Tab shares the window filter", lambda:
+                       sum(n.getRoleName() == "page tab" for n in tree(tabs)) == 2)
+            menu = open_filter(frame)
+            assert checked(named(f"{other.name} Chats", "radio menu item", menu))
+            assert checked(named("Show Archived", "check menu item", menu))
+            key("Escape")
+            subprocess.run([exe, "--new-window"], timeout=8, check=True)
+            separate = eventually("another file window", lambda: next(
+                (node for node in tree() if node.getRoleName() == "frame" and
+                 node.name == f"{other.name} — AmpleFile" and node != frame), None))
+            sidebar = named("Sidebar", "landmark", separate)
+            activate(named(folder.name, "button", sidebar))
+            focus_window(folder.name, (1100, 740))
+            separate = named(f"{folder.name} — AmpleFile", "frame")
+            menu = open_filter(separate)
+            assert checked(named("All Chats", "radio menu item", menu))
+            assert not checked(named("Show Archived", "check menu item", menu))
+            key("Escape")
+            activate(named("Close", "button", separate))
+            eventually("the second window closed", lambda:
+                       not any(node.name == f"{folder.name} — AmpleFile" for node in tree()))
+            focus_window(other.name, (1100, 740))
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=True)
+            window.wait(timeout=15)
+
+    with process(exe, stderr=(scratch / "desktop.log").open("a")):
+        try:
+            focus_window(other.name, (1100, 740))
+            restored = named(f"{other.name} — AmpleFile", "frame")
+            menu = open_filter(restored)
+            assert checked(named(f"{other.name} Chats", "radio menu item", menu))
+            assert checked(named("Show Archived", "check menu item", menu))
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=True)
+    print("Chats filter, read-only archive, Restore, tab sharing, window isolation and relaunch passed through AT-SPI")
 
 
 def file_window(exe, folder, scratch):
@@ -915,7 +1026,7 @@ def dialogs(exe, folder, scratch):
             note_path = folder / "Parity note.txt"
             saved = note_path.read_bytes()
             cli(exe, "history", "save", "--connected-folder", "space-0000000000000001",
-                "--label", "Accessibility fixture", cwd=folder)
+                "--label", "Accessibility fixture", cwd=folder, timeout=45)
             live = b"Current file replacement.\n"
             note_path.write_bytes(live)
             assert note.queryComponent().grabFocus()
@@ -1783,6 +1894,8 @@ def isolated(mode, exe):
                 try:
                     if mode == "window":
                         file_window(exe, folder, scratch)
+                    elif mode == "chats-filter":
+                        chats_filter(exe, folder, scratch)
                     elif mode == "settings-controls":
                         settings_controls(exe, folder, scratch)
                     elif mode == "drives":

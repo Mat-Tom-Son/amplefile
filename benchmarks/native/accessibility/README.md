@@ -92,3 +92,11 @@ export AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/window-pilot/debug/profile_jour
 benchmarks/native/accessibility/run-parity.sh target/lane-tmp/baseline/amplefile-desktop caret-idle-chooser
 benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop caret-idle-chooser
 ```
+
+### Chats filter
+
+`benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop chats-filter`
+opens two Connected Folders and exercises the Chats filter through the actual
+file window and the private AT-SPI bus. It checks the checked radio items and
+checkbox, archived row and read-only transcript, Restore, shared filter across
+tabs, independent defaults in a new window, and persistence after Quit.
