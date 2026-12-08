@@ -1,5 +1,10 @@
 //! Select a JSON file through the desktop portal with a filename filter.
-use std::{collections::HashMap, io, path::PathBuf};
+use std::{
+    collections::HashMap,
+    io,
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+};
 use zbus::{
     MatchRule,
     blocking::{Connection, MessageIterator},
@@ -10,13 +15,18 @@ use zbus::{
 pub fn choose_json_file(title: &str) -> io::Result<Option<PathBuf>> {
     const SERVICE: &str = "org.freedesktop.portal.Desktop";
     const ROOT: &str = "/org/freedesktop/portal/desktop";
-    const TOKEN: &str = "amplefile_json_file";
+    static NEXT_REQUEST: AtomicU64 = AtomicU64::new(0);
+    let token = format!(
+        "amplefile_json_{}_{}",
+        std::process::id(),
+        NEXT_REQUEST.fetch_add(1, Ordering::Relaxed)
+    );
     let connection = Connection::session().map_err(io::Error::other)?;
     let sender = connection
         .unique_name()
         .ok_or_else(|| io::Error::other("No desktop portal connection."))?;
     let sender = sender.as_str().trim_start_matches(':').replace('.', "_");
-    let request_path = format!("{ROOT}/request/{sender}/{TOKEN}");
+    let request_path = format!("{ROOT}/request/{sender}/{token}");
     let rule = MatchRule::builder()
         .msg_type(Type::Signal)
         .sender(SERVICE)
@@ -32,7 +42,7 @@ pub fn choose_json_file(title: &str) -> io::Result<Option<PathBuf>> {
         MessageIterator::for_match_rule(rule, &connection, Some(1)).map_err(io::Error::other)?;
     let filter = ("JSON Files", vec![(0_u32, "*.json")]);
     let options = HashMap::from([
-        ("handle_token", Value::from(TOKEN)),
+        ("handle_token", Value::from(token.as_str())),
         ("modal", Value::from(true)),
         ("filters", Value::from(vec![filter])),
     ]);
