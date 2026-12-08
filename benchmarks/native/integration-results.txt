@@ -1,4 +1,7 @@
-AmpleFile Linux integration
+Round 3 results and evidence are in product-parity/integration/round-3-results.md
+and product-parity/integration/round-3-evidence.txt.
+
+AmpleFile Linux integration (round 2)
 Merged base aa6931bc  |  Integration merge ec09859f  |  95 journeys
 93 passed, 0 failed, 2 blocked, 0 pending.
 Latest verified result for each row across the merged sweep and serial reruns.
