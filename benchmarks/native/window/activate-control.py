@@ -30,13 +30,17 @@ def control(operation, role, label):
     )
     Atspi.set_timeout(1200, 1200)
     until = time.monotonic() + 10
+    focused = []
     while time.monotonic() < until:
+        focused.clear()
         stack = [Atspi.get_desktop(0)]
         while stack:
             node = stack.pop()
             if node is None:
                 continue
             try:
+                if operation == "--focused" and node.get_state_set().contains(Atspi.StateType.FOCUSED):
+                    focused.append((node.get_role_name(), node.get_name()))
                 if node.get_role() == expected_role and node.get_name() == label:
                     node.clear_cache_single()
                     if operation == "--wait":
@@ -56,7 +60,10 @@ def control(operation, role, label):
             except GLib.Error:
                 continue
         time.sleep(.05)
-    raise SystemExit(f"Could not {operation[2:]} {role} {label!r} in the private accessibility tree.")
+    message = f"Could not {operation[2:]} {role} {label!r} in the private accessibility tree."
+    if operation == "--focused":
+        message += f" Focused controls: {focused!r}."
+    raise SystemExit(message)
 
 
 if __name__ == "__main__":

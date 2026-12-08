@@ -582,7 +582,6 @@ pub(crate) struct Description {
     focus: Option<FocusHandle>,
     callback: Option<Callback>,
     modal: bool,
-    kit_focus: Option<ElementId>,
     parent: Option<NodeId>,
     menu: Option<(MenuGroup, bool)>,
     geometry: Option<Rc<dyn Fn() -> Option<Bounds<Pixels>>>>,
@@ -599,7 +598,6 @@ impl Description {
             focus: None,
             callback: None,
             modal: false,
-            kit_focus: None,
             parent: None,
             menu: None,
             geometry: None,
@@ -618,11 +616,6 @@ impl Description {
 
     pub(crate) fn focused_with(mut self, focus: FocusHandle) -> Self {
         self.focus = Some(focus);
-        self
-    }
-
-    pub(crate) fn kit_focus(mut self, id: ElementId) -> Self {
-        self.kit_focus = Some(id);
         self
     }
 
@@ -817,13 +810,6 @@ impl Element for SemanticElement {
         w: &mut Window,
         cx: &mut App,
     ) {
-        if let Some(key) = &self.description.kit_focus {
-            self.description.focus = Some(
-                w.use_keyed_state(key.clone(), cx, |_, cx| cx.focus_handle())
-                    .read(cx)
-                    .clone(),
-            );
-        }
         self.element.prepaint(w, cx);
     }
 

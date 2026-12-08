@@ -144,7 +144,7 @@ impl Disableable for Button {
 impl DropdownMenu for Button {}
 
 impl RenderOnce for Button {
-    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         // The kit gives the button's children the hover foreground. Pin app
         // labels to their semantic ink while preserving native disabled ink.
         let desc = self.semantics.take().and_then(|(role, label)| {
@@ -163,11 +163,18 @@ impl RenderOnce for Button {
                     }
                 });
             if !self.disabled {
-                desc = if let Some(focus) = self.focus.take() {
-                    desc.focused_with(focus)
-                } else {
-                    desc.kit_focus(self.id.clone())
-                };
+                let focus = self.focus.take().unwrap_or_else(|| {
+                    // RenderOnce scopes the toolkit component inside the
+                    // semantic wrapper's ID. Share its keyed focus handle.
+                    w.with_element_namespace(self.id.clone(), |w| {
+                        w.with_element_namespace(std::any::type_name::<KitButton>(), |w| {
+                            w.use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
+                                .read(cx)
+                                .clone()
+                        })
+                    })
+                });
+                desc = desc.focused_with(focus);
             }
             if let Some(click) = self.click.take() {
                 desc = desc.click(click);

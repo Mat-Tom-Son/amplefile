@@ -94,7 +94,8 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     // The destructive confirmation initially focuses Cancel. Verify both
     // directions wrap inside the dialog before accepting focused Cancel.
     if reduced {
-        control("--focused", "push button", "Cancel")?;
+        control("--focused", "push button", "Cancel")
+            .map_err(|error| format!("Initial Delete confirmation focus: {error}"))?;
         for (key, focused) in [
             ("Tab", "Delete"),
             ("Tab", "Cancel"),
@@ -102,7 +103,8 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
             ("shift+Tab", "Cancel"),
         ] {
             xd(&["key", key])?;
-            control("--focused", "push button", focused)?;
+            control("--focused", "push button", focused)
+                .map_err(|error| format!("After pressing {key}: {error}"))?;
         }
     }
     let (x, y) = d.control_center(id, "push button", "Cancel")?;
