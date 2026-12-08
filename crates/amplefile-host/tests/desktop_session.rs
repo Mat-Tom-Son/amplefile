@@ -2451,3 +2451,161 @@ fn worker_handoff_recovers_a_lost_reply_over_a_fresh_mcp_connection() -> io::Res
     assert_eq!(chat[0].content, "Prepare a result");
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires AMPLEFILE_TEST_SHARE_HELPER pointing to the built Engine harness_protocols binary"]
+fn archiving_and_disconnecting_revoke_a_settled_share() -> io::Result<()> {
+    use amplefile_engine::{Harness, TurnRequest, TurnStatus};
+    use amplefile_host::{ChatEdit, ComputerControlAction};
+    use sha2::{Digest, Sha256};
+    use std::{os::unix::fs::PermissionsExt, path::PathBuf, sync::mpsc};
+
+    let helper = PathBuf::from(
+        std::env::var_os("AMPLEFILE_TEST_SHARE_HELPER")
+            .expect("set AMPLEFILE_TEST_SHARE_HELPER to the harness_protocols executable"),
+    );
+    let fixture = tempfile::tempdir()?;
+    let install = fixture.path();
+    let engine = install.join("engine");
+    fs::hard_link(env!("CARGO_BIN_EXE_amplefile-engine"), &engine)?;
+    fs::hard_link(&helper, install.join("amplefile-wayland"))?;
+    fs::write(
+        install.join("wayland-helper.json"),
+        serde_json::to_vec(&json!({
+            "schema": "amplefile.wayland-helper-source.v1",
+            "protocolVersion": 1,
+            "target": "x86_64-unknown-linux-gnu",
+            "binarySha256": format!("{:x}", Sha256::digest(fs::read(helper)?)),
+        }))?,
+    )?;
+    let state = install.join("state");
+    let home = install.join("home");
+    let folder = home.join("Workbench");
+    let sibling = home.join("Independent");
+    let data = home.join("data");
+    let bin = home.join("bin");
+    fs::create_dir_all(&folder)?;
+    fs::create_dir(&sibling)?;
+    fs::create_dir(&bin)?;
+    let harness = bin.join("claude");
+    fs::write(
+        &harness,
+        r#"#!/bin/sh
+case "${1:-}" in
+    auth) printf '{"loggedIn":true}\n'; exit ;;
+    --version) printf '1.0.0\n'; exit ;;
+esac
+while IFS= read -r line; do
+    case "$line" in
+        *'"request_id":"amplefile-permission-bypassPermissions"'*)
+            printf '{"type":"control_response","response":{"request_id":"amplefile-permission-bypassPermissions","subtype":"success"}}\n' ;;
+        *'"type":"user"'*)
+            touch "$HOME/worker-ready"
+            while [ ! -f "$HOME/finish-turn" ]; do sleep 0.03; done
+            printf '{"type":"result","subtype":"success","result":"Done","session_id":"fixture"}\n'
+            exit ;;
+    esac
+done
+"#,
+    )?;
+    fs::set_permissions(&harness, fs::Permissions::from_mode(0o700))?;
+    let mut command = Command::new(engine);
+    command
+        .current_dir(install)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env(
+            "PATH",
+            std::env::join_paths([bin.as_path(), Path::new("/usr/bin")]).unwrap(),
+        )
+        .env("XDG_SESSION_TYPE", "wayland")
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null");
+    let (mut session, window, _) = spawn_engine(command, &state, &home, &data)?;
+    let register = window.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
+    let folder_id = register["id"].as_str().expect("Connected Folder id");
+    fs::write(install.join("release-end"), [])?;
+    let status = || window.computer_control(ComputerControlAction::Status);
+    for action in ["archive", "disconnect"] {
+        let id = Uuid::new_v4();
+        let chat = format!("share-{action}");
+        window.start_worker(
+            TurnRequest {
+                id,
+                chat_id: chat.clone(),
+                cwd: folder.clone(),
+                harness: Harness::ClaudeCode,
+                prompt: "Wait for the fixture signal".into(),
+                model: Some("sonnet".into()),
+            },
+            folder_id,
+        )?;
+        let ready = home.join("worker-ready");
+        wait_for_worker_state(|| Ok(ready.is_file()))?;
+        window.computer_control(ComputerControlAction::StartSharing)?;
+        let roots = window.harness_tool(
+            id,
+            Uuid::new_v4(),
+            "find_roots".into(),
+            json!({"kind":"shared_screen"}),
+        )?;
+        let output: Value = serde_json::from_str(roots["content"][0]["text"].as_str().unwrap())?;
+        assert_eq!(output["totalMatches"], 1);
+        let finish = home.join("finish-turn");
+        fs::write(&finish, [])?;
+        wait_for_worker_state(|| {
+            Ok(window.get(id)?.status == TurnStatus::Succeeded
+                && status()?["computerSession"]["controlInUse"] == false)
+        })?;
+        assert_eq!(status()?["computerSession"]["state"], "active");
+
+        let release = install.join("release-helper");
+        let stopping = install.join("helper-stopping");
+        if action == "archive" {
+            fs::write(&release, [])?;
+            act(
+                &window,
+                folder_id,
+                FolderAct::ChatEdit(ChatEdit::Archive(chat.clone())),
+            )?;
+            assert!(
+                amplefile_core::chat_summary(&folder, &chat)?
+                    .archived_at
+                    .is_some()
+            );
+        } else {
+            thread::scope(|scope| -> io::Result<()> {
+                let removal = scope.spawn(|| act(&window, folder_id, FolderAct::UnregisterFolder));
+                wait_for_worker_state(|| Ok(stopping.is_file()))?;
+                assert_eq!(status()?["computerSession"]["state"], "idle");
+                assert!(
+                    amplefile_core::Registry::load(&state)?
+                        .select(folder_id)
+                        .is_err()
+                );
+                let (send, receive) = mpsc::channel();
+                scope.spawn(|| {
+                    let reply = window.window_action(WindowAction::Create {
+                        parent: sibling.clone(),
+                        name: "Independent File.txt".into(),
+                        directory: false,
+                    });
+                    let _ = send.send(reply);
+                });
+                let admitted = receive.recv_timeout(Duration::from_secs(2));
+                fs::write(&release, [])?;
+                removal.join().unwrap()?;
+                admitted.expect("folder removal held the work fence during helper shutdown")?;
+                assert!(sibling.join("Independent File.txt").is_file());
+                Ok(())
+            })?;
+        }
+        assert_eq!(status()?["computerSession"]["state"], "idle");
+        fs::remove_file(release)?;
+        fs::remove_file(stopping)?;
+        fs::remove_file(ready)?;
+        fs::remove_file(finish)?;
+    }
+    window.shutdown()?;
+    assert!(session.child.wait()?.success());
+    Ok(())
+}
