@@ -184,7 +184,9 @@ impl Registry {
         let metadata = ensure_dir_at(&dir, ".amplefile")?;
         let manifest = manifest_document(&metadata)?;
         if let Some(existing) = existing {
-            if let Some(id) = manifest.as_ref().and_then(|document| document["id"].as_str())
+            if let Some(id) = manifest
+                .as_ref()
+                .and_then(|document| document["id"].as_str())
                 && id != existing.id
                 && data.connected_folders.iter().any(|folder| folder.id == id)
             {
@@ -323,7 +325,11 @@ pub(crate) fn write_registered_identity(
         .cloned()
         .unwrap_or_default();
     if let Value::Object(mut identity) = updated {
-        if fields.get("version").and_then(Value::as_u64).is_some_and(|v| v > 1) {
+        if fields
+            .get("version")
+            .and_then(Value::as_u64)
+            .is_some_and(|v| v > 1)
+        {
             identity.remove("version");
         }
         fields.extend(identity);

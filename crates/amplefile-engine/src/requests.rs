@@ -213,7 +213,12 @@ impl Graph {
     }
     fn apply(&mut self, change: Changes) -> io::Result<()> {
         if let Some(id) = change.native_owner.as_deref() {
-            if !safe_id(id, "req") || !change.records.iter().any(|record| record["requestId"] == id) {
+            if !safe_id(id, "req")
+                || !change
+                    .records
+                    .iter()
+                    .any(|record| record["requestId"] == id)
+            {
                 return Err(invalid("Invalid native request owner."));
             }
             let path = self.owners.join(id);
@@ -1675,7 +1680,8 @@ mod journal_tests {
     use super::*;
 
     #[test]
-    fn a_release_request_continued_natively_keeps_its_pending_work_after_restart() -> io::Result<()> {
+    fn a_release_request_continued_natively_keeps_its_pending_work_after_restart() -> io::Result<()>
+    {
         let fixture = tempfile::tempdir()?;
         let store = Store::open(fixture.path())?;
         let journal = fixture.path().join("requests");
@@ -1686,25 +1692,46 @@ mod journal_tests {
         let task = Uuid::new_v4();
         let at = stamp(now());
         let chat = "chat-imported";
-        fs::write(journal.join("requests.jsonl"), format!("{}\n", json!({
-            "schema":"amplefile.request.v1","requestId":rid,"rootId":rid,
-            "owner":{"conversationId":chat},"state":"waiting","createdAt":at,
-            "turns":[{"taskId":old,"state":"succeeded","role":"origin"}],
-            "questionIds":[qid],"continuationCount":0
-        })))?;
-        fs::write(journal.join("questions.jsonl"), format!("{}\n", json!({
-            "schema":"amplefile.request-question.v1","questionId":qid,"requestId":rid,
-            "taskId":old,"state":"open","respondent":"person","text":"Continue?"
-        })))?;
+        fs::write(
+            journal.join("requests.jsonl"),
+            format!(
+                "{}\n",
+                json!({
+                    "schema":"amplefile.request.v1","requestId":rid,"rootId":rid,
+                    "owner":{"conversationId":chat},"state":"waiting","createdAt":at,
+                    "turns":[{"taskId":old,"state":"succeeded","role":"origin"}],
+                    "questionIds":[qid],"continuationCount":0
+                })
+            ),
+        )?;
+        fs::write(
+            journal.join("questions.jsonl"),
+            format!(
+                "{}\n",
+                json!({
+                    "schema":"amplefile.request-question.v1","questionId":qid,"requestId":rid,
+                    "taskId":old,"state":"open","respondent":"person","text":"Continue?"
+                })
+            ),
+        )?;
         let mut graph = Graph::open(&store, None)?;
         assert!(!graph.owners.join(rid).exists());
         let record: TurnRecord = serde_json::from_value(json!({
             "request":{"id":task,"chatId":chat,"cwd":fixture.path(),"harness":"codex",
                 "prompt":"Yes, continue."},"status":"running","reply":"","startedAtMs":now(),"isAgent":true
         }))?;
-        assert_eq!(graph.begin(&record, &Admission::Root {
-            picture:false, surface:"main-window", parent:None, automation_title:None,
-        })?, rid);
+        assert_eq!(
+            graph.begin(
+                &record,
+                &Admission::Root {
+                    picture: false,
+                    surface: "main-window",
+                    parent: None,
+                    automation_title: None,
+                }
+            )?,
+            rid
+        );
         assert!(graph.owners.join(rid).is_file());
         assert_eq!(graph.questions[qid]["continuationTaskId"], json!(task));
 
@@ -1712,7 +1739,10 @@ mod journal_tests {
         request["turns"][1]["state"] = "succeeded".into();
         request["continuationState"] = "pending".into();
         request["reconciledAt"] = Value::Null;
-        graph.commit(Changes { records: vec![request], ..Default::default() })?;
+        graph.commit(Changes {
+            records: vec![request],
+            ..Default::default()
+        })?;
         drop(graph);
         let reopened = Graph::open(&store, None)?;
         assert_eq!(reopened.records[rid]["continuationState"], "pending");
@@ -1760,7 +1790,9 @@ mod journal_tests {
         for name in ["requests.jsonl", "questions.jsonl"] {
             assert!(fs::metadata(base.join(name))?.len() < 1_000_000);
         }
-        assert!(!fs::read_to_string(base.join("requests.jsonl"))?.contains("unparseable request line"));
+        assert!(
+            !fs::read_to_string(base.join("requests.jsonl"))?.contains("unparseable request line")
+        );
         drop(graph);
         let reopened = Graph::open(&store, None)?;
         assert_eq!(reopened.records.len(), 2);

@@ -70,7 +70,10 @@ fn deletion_preserves_modes_links_and_attributes_through_recovery() -> io::Resul
         assert_eq!((after.uid(), after.gid()), (before.uid(), before.gid()));
         assert_eq!((after.ino(), after.nlink()), (before.ino(), before.nlink()));
         if name == "linked.txt" {
-            assert_eq!(xattr::get(&path, "user.amplefile-test")?.as_deref(), Some(b"fixture".as_slice()));
+            assert_eq!(
+                xattr::get(&path, "user.amplefile-test")?.as_deref(),
+                Some(b"fixture".as_slice())
+            );
         }
         assert_eq!(fs::read_to_string(&path)?, name);
     }
@@ -86,12 +89,20 @@ fn deletion_preserves_modes_links_and_attributes_through_recovery() -> io::Resul
     fs::set_permissions(&restricted, fs::Permissions::from_mode(0o700))?;
     fs::write(restricted.join("notes.txt"), "private by ancestry")?;
     let deleted = delete_entry(&state, &folder, Path::new("ordinary"), "test-delete")?;
-    assert_eq!(deleted.recovery["uncovered"], serde_json::json!([
-        {"path":"ordinary/private","reason":"excluded"}
-    ]));
-    assert!(amplefile_core::list_file_versions(
-        &state, &folder, Path::new("ordinary/private/notes.txt")
-    )?.is_empty());
+    assert_eq!(
+        deleted.recovery["uncovered"],
+        serde_json::json!([
+            {"path":"ordinary/private","reason":"excluded"}
+        ])
+    );
+    assert!(
+        amplefile_core::list_file_versions(
+            &state,
+            &folder,
+            Path::new("ordinary/private/notes.txt")
+        )?
+        .is_empty()
+    );
     restore_recently_deleted(&state, deleted.recovery["entryId"].as_str().unwrap())?;
     assert_eq!(fs::metadata(restricted)?.mode() & 0o7777, 0o700);
     Ok(())
@@ -219,15 +230,29 @@ fn restoring_during_a_turn_excludes_the_recovered_path_from_undo_and_handoffs() 
     assert_eq!(restored.restored["path"], "notes (2).txt");
     fs::write(root.join("worker.txt"), "Worker output")?;
     let turn = finish_turn_checkpoint(&state, &folder, &before)?;
-    assert_eq!(turn.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["worker.txt"]);
-    let handoff = checkpoint_handoff(&state, &folder, &before, &turn.after_checkpoint_id, |_| true)?;
-    assert_eq!(handoff.files().map(|(path, _)| path).collect::<Vec<_>>(), ["worker.txt"]);
+    assert_eq!(
+        turn.files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<Vec<_>>(),
+        ["worker.txt"]
+    );
+    let handoff = checkpoint_handoff(&state, &folder, &before, &turn.after_checkpoint_id, |_| {
+        true
+    })?;
+    assert_eq!(
+        handoff.files().map(|(path, _)| path).collect::<Vec<_>>(),
+        ["worker.txt"]
+    );
     drop(handoff);
 
     let undone = undo_worker_changes(&state, &folder, &before, &turn.after_checkpoint_id)?;
     assert_eq!(undone["undone"], serde_json::json!(["worker.txt"]));
     assert!(!root.join("worker.txt").exists());
-    assert_eq!(fs::read_to_string(root.join("notes (2).txt"))?, "restored by the person");
+    assert_eq!(
+        fs::read_to_string(root.join("notes (2).txt"))?,
+        "restored by the person"
+    );
     assert_eq!(fs::read_to_string(private)?, "an existing replacement");
     Ok(())
 }

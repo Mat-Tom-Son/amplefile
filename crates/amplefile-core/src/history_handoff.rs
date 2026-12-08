@@ -42,7 +42,9 @@ pub fn checkpoint_handoff(
     let restored = restored_during(&ledger, pre, post);
     let eligible = |path: &str| {
         !path_reserved(Path::new(path))
-            && !restored.iter().any(|root| Path::new(path).starts_with(root))
+            && !restored
+                .iter()
+                .any(|root| Path::new(path).starts_with(root))
     };
     for (label, checkpoint) in [("pre-turn", pre), ("post-turn", post)] {
         let mut skipped = checkpoint.skipped_files.iter().filter(|file| {
@@ -70,7 +72,8 @@ pub fn checkpoint_handoff(
         .files
         .iter()
         .filter(|file| {
-            eligible(&file.path) && matches(&file.path)
+            eligible(&file.path)
+                && matches(&file.path)
                 && prior
                     .get(file.path.as_str())
                     .is_none_or(|old| **old != file.hash_sha256)

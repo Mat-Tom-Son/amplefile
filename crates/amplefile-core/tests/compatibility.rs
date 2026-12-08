@@ -207,7 +207,10 @@ fn connecting_adopts_a_release_identity_with_a_version_or_date_variant() -> io::
         let canonical: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
         assert_eq!(canonical["version"], expected_version);
         assert_eq!(canonical["futureField"], original["futureField"]);
-        assert_eq!(read_identity(&root)?.unwrap().version, expected_version.as_u64().unwrap() as u32);
+        assert_eq!(
+            read_identity(&root)?.unwrap().version,
+            expected_version.as_u64().unwrap() as u32
+        );
         let renamed = amplefile_core::rename_connected_folder(&state, &registered, "Renamed")?;
         assert_eq!(renamed.id, id);
         let saved: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
@@ -230,7 +233,10 @@ fn a_registered_path_cannot_reconnect_over_another_registered_identity() -> io::
     let original = fs::read(&second_manifest)?;
     fs::write(&first_manifest, &original)?;
     let refusal = Registry::connect_with_identity(&state, &first).unwrap_err();
-    assert_eq!(refusal.to_string(), "This Connected Folder identity is already registered to another folder.");
+    assert_eq!(
+        refusal.to_string(),
+        "This Connected Folder identity is already registered to another folder."
+    );
     assert_eq!(fs::read(&first_manifest)?, original);
     assert_eq!(fs::read(&second_manifest)?, original);
     let registry = Registry::load(&state)?;

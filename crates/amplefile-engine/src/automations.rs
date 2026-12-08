@@ -225,7 +225,8 @@ impl Automations {
         let mut unfinished = BTreeMap::new();
         let mut missed_once = BTreeMap::new();
         for r in svc.receipts(None)? {
-            if r["scope"] == "automation" && r["outcome"] == "completed"
+            if r["scope"] == "automation"
+                && r["outcome"] == "completed"
                 && let Some(id) = r["runId"].as_str()
             {
                 missed_once.remove(id);
@@ -1486,10 +1487,13 @@ impl Automations {
                 let slot = stamp(due.at);
                 if due.skip {
                     let missed = format!("missed-{id}-{}", due.at);
-                    return self.skip_one_time(&mut state, json!({
-                        "scope":"run","outcome":"skipped","automationId":id,"runId":missed,
-                        "digest":row["digest"],"cause":{"kind":"resume","slotAt":slot}
-                    }));
+                    return self.skip_one_time(
+                        &mut state,
+                        json!({
+                            "scope":"run","outcome":"skipped","automationId":id,"runId":missed,
+                            "digest":row["digest"],"cause":{"kind":"resume","slotAt":slot}
+                        }),
+                    );
                 }
                 let kind = if due.resume { "resume" } else { "scheduled" };
                 let key = if due.resume {

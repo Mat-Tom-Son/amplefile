@@ -153,9 +153,10 @@ impl Automations {
         if state.quitting || state.suspended || state.active.len() >= self.inner.capacity {
             return None;
         }
-        state.queued.iter().position(|run| {
-            !run.folders.iter().any(|id| state.removing.contains(id))
-        })
+        state
+            .queued
+            .iter()
+            .position(|run| !run.folders.iter().any(|id| state.removing.contains(id)))
     }
 
     pub(super) fn cancel_queued(
@@ -228,7 +229,8 @@ mod tests {
     }
 
     #[test]
-    fn a_queued_run_is_receipted_before_acknowledgement_and_skipped_once_on_restart() -> io::Result<()> {
+    fn a_queued_run_is_receipted_before_acknowledgement_and_skipped_once_on_restart()
+    -> io::Result<()> {
         let fixture = tempfile::tempdir()?;
         let profile = fixture.path().join("state");
         let source = fixture.path().join("source");
@@ -250,7 +252,12 @@ mod tests {
         });
         let pinned = Automations::declaration(declaration.clone())?;
         let service = Automations::open_with_capacity(&profile, engine.clone(), 0)?;
-        service.enable(Uuid::new_v4(), "cli", declaration, super::super::field(&pinned, "digest")?)?;
+        service.enable(
+            Uuid::new_v4(),
+            "cli",
+            declaration,
+            super::super::field(&pinned, "digest")?,
+        )?;
         let request = Uuid::new_v4();
         let queued = service.run(request, "cli", id)?;
         assert_eq!(queued["outcome"], "queued");
@@ -262,10 +269,15 @@ mod tests {
             let reopened = Automations::open(&profile, engine.clone())?;
             let result = reopened.run_status(run)?;
             assert_eq!(result["outcome"], "skipped");
-            assert_eq!(result["detail"], "AmpleFile exited before this queued run could start.");
+            assert_eq!(
+                result["detail"],
+                "AmpleFile exited before this queued run could start."
+            );
             assert_eq!(result["cause"], queued["cause"]);
             assert_eq!(
-                reopened.receipts(Some(id))?.iter()
+                reopened
+                    .receipts(Some(id))?
+                    .iter()
                     .filter(|row| row["runId"] == run)
                     .map(|row| row["outcome"].as_str().unwrap())
                     .collect::<Vec<_>>(),
@@ -287,7 +299,10 @@ mod tests {
         fs::create_dir(&destination)?;
         fs::create_dir(&removing)?;
         fs::write(source.join("note.txt"), b"Copy these notes.")?;
-        fs::write(removing.join("note.txt"), b"Leave these notes behind the fence.")?;
+        fs::write(
+            removing.join("note.txt"),
+            b"Leave these notes behind the fence.",
+        )?;
         let source = Registry::connect(&profile, &source)?;
         let destination = Registry::connect(&profile, &destination)?;
         let removing = Registry::connect(&profile, &removing)?;
@@ -358,7 +373,9 @@ mod tests {
         )?;
         let held = service.run(Uuid::new_v4(), "cli", blocked)?;
         let held_run = held["runId"].as_str().unwrap();
-        lock(&service.inner.state).removing.insert(removing.id.clone());
+        lock(&service.inner.state)
+            .removing
+            .insert(removing.id.clone());
 
         let due =
             super::super::millis(&service.show(scheduled)?["lastScheduledAt"]).unwrap() + 60_000;
@@ -429,8 +446,10 @@ mod tests {
             || Ok(service.run_status(held_run)?["outcome"] == "succeeded"),
             "the previously reserved admission did not start",
         )?;
-        assert_eq!(fs::read(destination.root.join(blocked).join("note.txt"))?,
-            b"Leave these notes behind the fence.");
+        assert_eq!(
+            fs::read(destination.root.join(blocked).join("note.txt"))?,
+            b"Leave these notes behind the fence."
+        );
 
         history.lock()?;
         let manual = service.run(Uuid::new_v4(), "cli", one_time)?;

@@ -428,7 +428,8 @@ fn restored_during<'a>(
     ledger
         .iter()
         .filter(|cp| {
-            cp.summary.reason == BEFORE_RECOVERY && (first < observation_order(cp))
+            cp.summary.reason == BEFORE_RECOVERY
+                && (first < observation_order(cp))
                 && observation_order(cp) < last
         })
         .flat_map(|cp| cp.delete_on_restore.iter().map(Path::new))
@@ -596,17 +597,18 @@ pub fn list_file_versions(
 fn verified(history: &OwnedFd, path: &str, hash: &str) -> io::Result<(File, bool)> {
     let checkpoints = checkpoints(history)?;
     let mut versions = checkpoints.iter().filter_map(|checkpoint| {
-        checkpoint.files.iter()
+        checkpoint
+            .files
+            .iter()
             .find(|file| file.path == path && file.hash_sha256 == hash)
             .map(|file| (file, checkpoint.summary.reason == "pre_delete"))
     });
-    let (version, from_deletion) = versions.next()
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "No such version recorded for this file.",
-            )
-        })?;
+    let (version, from_deletion) = versions.next().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "No such version recorded for this file.",
+        )
+    })?;
     let mut file = object(history, hash)?;
     if file.metadata()?.len() != version.size_bytes || sha(&mut file)? != hash {
         return Err(invalid(

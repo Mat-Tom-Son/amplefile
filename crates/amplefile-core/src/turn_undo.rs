@@ -118,7 +118,11 @@ fn difference(before: &Checkpoint, after: &Checkpoint, restored: &[&Path]) -> Di
         no_earlier,
     }
 }
-fn pair(history: &OwnedFd, before: &str, after: &str) -> io::Result<(Checkpoint, Checkpoint, Difference)> {
+fn pair(
+    history: &OwnedFd,
+    before: &str,
+    after: &str,
+) -> io::Result<(Checkpoint, Checkpoint, Difference)> {
     if before == after {
         return Err(invalid("This turn has no file changes."));
     }
