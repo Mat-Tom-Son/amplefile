@@ -213,6 +213,11 @@ impl Engine {
             return Ok(false);
         }
         image_keyring::set(base, provider, key)?;
+        if key.is_some()
+            && let Err(error) = crate::image_key_migration::supersede(base, provider)
+        {
+            eprintln!("Could not mark old copied image-provider records as superseded: {error}");
+        }
         lock(&self.inner.image_keys).remove(provider);
         Ok(true)
     }
@@ -750,13 +755,17 @@ pub(crate) mod tests {
                     .starts_with("openai.bin.unreadable-")
             })
             .unwrap();
-        assert_eq!(fs::read(held).unwrap(), unreadable);
+        assert_eq!(fs::read(&held).unwrap(), unreadable);
         assert_eq!(
             engine.image_settings().unwrap()["providers"][1]["requiresReentry"],
             true
         );
         let key = format!("af-synthetic-{}", crate::Uuid::new_v4());
         engine.set_image_provider_key("openai", Some(&key)).unwrap();
+        assert!(!held.exists());
+        let mut superseded = held.into_os_string();
+        superseded.push(".superseded");
+        assert_eq!(fs::read(superseded).unwrap(), unreadable);
         assert_eq!(
             image_keyring::get(&engine.inner.store.base, "openai")
                 .unwrap()

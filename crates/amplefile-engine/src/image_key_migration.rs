@@ -92,24 +92,43 @@ fn inspect(directory: &Path, provider: &str) -> io::Result<(Option<Zeroizing<Str
         }
         return Ok((None, true));
     }
+    Ok((None, !unreadable_records(directory, provider)?.is_empty()))
+}
+
+fn unreadable_records(directory: &Path, provider: &str) -> io::Result<Vec<PathBuf>> {
     let names = match std::fs::read_dir(directory) {
         Ok(names) => names,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((None, false)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error),
     };
     let primary = format!("{provider}.bin.unreadable-");
     let backup = format!("{provider}.bin.bak.unreadable-");
+    let mut records = Vec::new();
     for item in names {
         let item = item?;
         let name = item.file_name();
         if let Some(name) = name.to_str()
             && (name.starts_with(&primary) || name.starts_with(&backup))
             && !name.ends_with(".superseded")
+            && item.file_type()?.is_file()
         {
-            return Ok((None, true));
+            records.push(item.path());
         }
     }
-    Ok((None, false))
+    Ok(records)
+}
+
+pub(super) fn supersede(state: &Path, provider: &str) -> io::Result<()> {
+    let Some(directory) = folder(state, provider)? else {
+        return Ok(());
+    };
+    let _guard = crate::lock(&INSPECTING);
+    for path in unreadable_records(&directory, provider)? {
+        let mut destination = path.as_os_str().to_owned();
+        destination.push(".superseded");
+        std::fs::rename(path, destination)?;
+    }
+    Ok(())
 }
 
 pub(super) fn status(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
