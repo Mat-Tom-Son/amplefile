@@ -5,7 +5,19 @@ pub use payload::{Bundle, ID, Result, checked, put};
 use std::{fs, os::unix::fs::symlink, path::Path, process::Command};
 impl Bundle {
     pub fn stage(&self, bundle: &Path, payload: &Path) -> Result<()> {
-        self.copy_to(bundle, &payload.join("opt/amplefile-native-local"))?;
+        let app = payload.join("opt/amplefile-native-local");
+        self.copy_to(bundle, &app)?;
+        for name in [
+            "THIRD-PARTY-LICENSES.txt",
+            "node-runtime/bin/node",
+            "node-runtime/bin/npm",
+            "node-runtime/LICENSE",
+            "node-runtime/LICENSE-npm",
+        ] {
+            if !app.join(name).is_file() {
+                return Err(format!("The Linux package requires {name}. Build a new bundle with the release Engine directory.").into());
+            }
+        }
         let desktop = payload.join(format!("usr/share/applications/{ID}.desktop"));
         put(
             &desktop,

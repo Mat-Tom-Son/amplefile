@@ -123,6 +123,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(runtime) = extra.first() {
             node::stage(runtime, stage.path(), &mut manifest["files"])?;
         }
+        let source_root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let git = |args: &[&str]| -> io::Result<String> {
+            let output = std::process::Command::new("git")
+                .args(["-C", source_root])
+                .args(args)
+                .output()?;
+            if !output.status.success() {
+                return Err(io::Error::other("Could not identify candidate source."));
+            }
+            Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        };
+        manifest["source"] = json!({
+            "commit": git(&["rev-parse", "HEAD"])?,
+            "dirty": !git(&["status", "--porcelain"])?.is_empty(),
+        });
+        let notices = "THIRD-PARTY-LICENSES.txt";
+        let notice_path = stage.path().join(notices);
+        let result = std::process::Command::new("python3")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../packaging/native/third-party-notices.py"
+            ))
+            .stdout(fs::File::create(&notice_path)?)
+            .status()?;
+        if !result.success() {
+            return Err("Could not collect the locked dependencies' license notices.".into());
+        }
+        manifest["files"][notices] =
+            json!({"sha256":digest(&notice_path)?,"bytes":notice_path.metadata()?.len()});
         let helper = "amplefile-wayland";
         let record = copy(&bin.join(helper), &stage.path().join(helper), true)?;
         let identity = json!({"schema":"amplefile.wayland-helper-source.v1","protocolVersion":1,
