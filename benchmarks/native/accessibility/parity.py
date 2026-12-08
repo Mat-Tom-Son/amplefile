@@ -884,6 +884,21 @@ def chooser(exe, folder, scratch):
 
         assert backend.wait(timeout=8) == 0
 
+    with chooser_backend(exe, scratch) as backend:
+        cancel_save = ask_portal({
+            "current_folder": GLib.Variant("ay", os.fsencode(folder) + b"\x00"),
+            "current_name": GLib.Variant("s", "Selected name.txt"),
+        }, "Cancel a Save", "SaveFile")
+        focus_window("Cancel a Save")
+        filename = named("File name", "entry", named("Cancel a Save — AmpleFile", "frame"))
+        eventually("Save name is focused and filled",
+                   lambda: focused(filename) and value(filename) == "Selected name.txt")
+        key("a", "Control_L")
+        key("Escape")
+        code, _ = eventually("one Escape cancelled Save with its name selected", cancel_save)[0]
+        assert code == 1
+        assert backend.wait(timeout=8) == 0
+
     empty = folder / "Empty batch folder"
     empty.mkdir()
     with chooser_backend(exe, scratch) as backend:
