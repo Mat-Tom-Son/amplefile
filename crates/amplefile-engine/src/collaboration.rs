@@ -49,6 +49,7 @@ impl Engine {
             false,
             Admission::Root {
                 picture: false,
+                automation_title: None,
                 surface,
                 parent: parent_task,
             },
@@ -66,6 +67,7 @@ impl Engine {
             true,
             Admission::Root {
                 picture: false,
+                automation_title: None,
                 surface,
                 parent: parent_task,
             },

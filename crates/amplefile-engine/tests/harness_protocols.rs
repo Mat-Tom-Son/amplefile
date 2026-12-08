@@ -31,6 +31,7 @@ fn human(event: Value) -> Value {
 fn peer(mode: &str) {
     let mut session = String::new();
     let mut held_turn = String::new();
+    let mut developer_instructions = String::new();
     let mut experimental = false;
     let mut claude_mode = String::from("default");
     loop {
@@ -244,6 +245,10 @@ fn peer(mode: &str) {
                 json!({"data":[{"id":"fast","displayName":"Fast","isDefault":true},{"id":"deep","displayName":"Deep","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}],"defaultReasoningEffort":"low"}]}),
             ),
             Some("thread/start" | "thread/fork") => {
+                developer_instructions = params["developerInstructions"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
                 session = Uuid::new_v4().to_string();
                 response(id, json!({"thread":{"id":session},"model":"fixture"}));
             }
@@ -374,7 +379,15 @@ fn peer(mode: &str) {
                     fs::write("outside.md", "unattributed output").unwrap();
                 }
                 if prompt == "make a meeting note" {
+                    assert!(developer_instructions.contains(
+                        r#"The Automation "Prepare meeting note" sent the message in this turn. Nobody is watching while it runs"#
+                    ));
                     fs::write("meeting.txt", b"fixture meeting note").unwrap();
+                }
+                if prompt.starts_with("Delivered ") {
+                    assert!(developer_instructions.contains(
+                        r#"The Automation "Prepare meeting note" sent the message in this turn. Nobody is watching while it runs"#
+                    ));
                 }
                 if prompt == "wait to steer" {
                     held_turn = turn;
@@ -2297,6 +2310,12 @@ fn automation_suite() {
         .filter(|r| r["scope"] == "hop" && r["outcome"] == "succeeded")
         .collect::<Vec<_>>();
     assert_eq!(hops.len(), 3);
+    let chat = hops[0]["conversationId"].as_str().unwrap();
+    let messages = amplefile_core::read_chat(&one, chat).unwrap();
+    assert_eq!(
+        messages.iter().find(|m| m.role == "user").unwrap().content,
+        "make a meeting note"
+    );
     let waiting_id = "automation-waiting01";
     let mut waiting = decl.clone();
     waiting["id"] = waiting_id.into();

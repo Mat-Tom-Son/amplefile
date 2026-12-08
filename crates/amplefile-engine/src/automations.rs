@@ -718,13 +718,17 @@ impl Automations {
                             "Automation stopped.",
                         ));
                     }
-                    if let Some(f) = &folder {
-                        self.inner
-                            .engine
-                            .start_worker_from(req, &f.id, "system", None)?;
-                    } else {
-                        self.inner.engine.start_agent(req, "system", None)?;
-                    }
+                    self.inner.engine.start_with_identity(
+                        req,
+                        folder.as_ref().map(|f| f.id.as_str()),
+                        !worker,
+                        crate::Admission::Root {
+                            picture: false,
+                            surface: "system",
+                            parent: None,
+                            automation_title: Some(field(ctx, "title")?),
+                        },
+                    )?;
                     active.turn = Some(task);
                 }
                 hop["taskId"] = json!(task);

@@ -330,6 +330,7 @@ impl Engine {
             false,
             Admission::Root {
                 picture: false,
+                automation_title: None,
                 surface: "main-window",
                 parent: None,
             },
@@ -588,10 +589,20 @@ impl Engine {
         let engine = self.clone();
         let accepted = record.clone();
         let id = record.request.id;
+        let automation_title = match admission {
+            Admission::Root { automation_title, .. } => automation_title.map(str::to_owned),
+            _ => None,
+        };
         match self.spawn_work("amplefile-turn".into(), move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let history = engine.inner.store.capture_before(&accepted);
-                let outcome = process::run(&engine, &accepted, &binary, &cancelled);
+                let outcome = process::run(
+                    &engine,
+                    &accepted,
+                    &binary,
+                    &cancelled,
+                    automation_title.as_deref(),
+                );
                 if let Some((folder, before)) = history {
                     match amplefile_core::finish_turn_checkpoint(
                         &engine.inner.store.base,

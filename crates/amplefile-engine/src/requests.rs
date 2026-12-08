@@ -104,6 +104,7 @@ pub(crate) enum Admission<'a> {
         picture: bool,
         surface: &'a str,
         parent: Option<Uuid>,
+        automation_title: Option<&'a str>,
     },
     Answer {
         question: &'a str,

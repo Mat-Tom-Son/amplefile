@@ -82,6 +82,7 @@ impl Engine {
             parent.is_agent,
             crate::requests::Admission::Root {
                 picture: false,
+                automation_title: None,
                 surface: "system",
                 parent: Some(parent.request.id),
             },
