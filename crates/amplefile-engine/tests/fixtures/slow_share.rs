@@ -103,7 +103,7 @@ pub(super) fn exercise_stop() {
             let run = automations.run(Uuid::new_v4(), "cli", id).unwrap();
             assert_eq!(run["outcome"], "accepted");
             let run_id = run["runId"].as_str().unwrap();
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let deadline = Instant::now() + super::fixture_timeout();
             let task = loop {
                 if let Some(turn) = engine
                     .list(None)
@@ -149,7 +149,7 @@ pub(super) fn exercise_stop() {
                 .unwrap();
             });
             let stopping = dir.join("helper-stopping");
-            let deadline = Instant::now() + Duration::from_secs(3);
+            let deadline = Instant::now() + super::fixture_timeout();
             while !stopping.is_file() {
                 assert!(Instant::now() < deadline, "helper did not receive SIGTERM");
                 thread::sleep(Duration::from_millis(10));
@@ -227,7 +227,7 @@ pub(super) fn exercise_stop() {
     );
     assert_eq!(shared_roots(&engine, id)["totalMatches"], 1);
     fs::write(work.join("finish-turn"), []).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + super::fixture_timeout();
     while !dir.join("helper-ending").is_file() {
         assert!(
             Instant::now() < deadline,
@@ -247,7 +247,7 @@ pub(super) fn exercise_stop() {
             TurnStatus::Succeeded
         );
     });
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + super::fixture_timeout();
     loop {
         let share = &engine.computer_controls().status()["computerSession"];
         assert_eq!(
@@ -312,7 +312,7 @@ pub(super) fn exercise_stop() {
     fs::write(agent.request.cwd.join("finish-turn"), []).unwrap();
     background_fixture_gate("helper-ending");
     // The existing release-end marker allows the helper to finish releasing input.
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + super::fixture_timeout();
     while engine.computer_controls().status()["computerSession"]["controlInUse"] == true {
         assert!(
             Instant::now() < deadline,

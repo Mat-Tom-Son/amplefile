@@ -327,6 +327,11 @@ AMPLEFILE_RELEASE_LOCAL_JS=/path/to/release/dist/desktop/src/local \
   cargo test --locked -p amplefile-core --test history released_app_reads -- --ignored
 ```
 
+The Engine's complete suite includes the custom `harness_protocols` executable.
+Its fixture gates wait for Engine records or fixture signals, with a default
+60-second diagnostic deadline. Set `AMPLEFILE_TEST_TIMEOUT_SCALE` to an
+integer from 1 to 100 to extend that budget on busy runners.
+
 On Linux the native acceptance driver starts the real GPUI window and its Engine on X11, gives an independently installed Pi a local scripted model, lets the Worker create a file through the installed native CLI, quits, and reopens the same private profile. Pass the native bundle directory, the external Pi executable, and a new JSON receipt path:
 
 ```sh

@@ -342,7 +342,7 @@ pub(super) fn product_tools() {
             ),
         )
         .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(12);
+        let deadline = Instant::now() + super::fixture_timeout();
         loop {
             let indexed =
                 amplefile_core::smart_search_agent_chats(&state, "indigo", 4, None).unwrap();
