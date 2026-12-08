@@ -5,7 +5,14 @@ if [[ ${1:-} != --inside-private-display ]]; then
     pilot=${AMPLEFILE_WINDOW_PILOT:-$(dirname "$0")/target/release/amplefile-window-pilot}
     [[ -x "$pilot" ]] || { echo "Build the release-mode window pilot first." >&2; exit 2; }
     profile=$(mktemp -d)
-    trap 'rm -rf -- "$profile"' EXIT
+    cleanup_profile() {
+        # The Documents portal can leave its private FUSE mount during shutdown.
+        if mountpoint -q "$profile/runtime/doc"; then
+            fusermount3 -uz "$profile/runtime/doc" || :
+        fi
+        rm -rf -- "$profile" || printf 'Private pilot profile retained at %s\n' "$profile" >&2
+    }
+    trap cleanup_profile EXIT
     mkdir -m 700 "$profile"/{home,config,data,cache,runtime}
     export HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data"
     export XDG_CACHE_HOME="$profile/cache" XDG_RUNTIME_DIR="$profile/runtime"
