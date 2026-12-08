@@ -408,6 +408,7 @@ impl FileManager {
                         {
                             this.select(index, false, false, window, cx);
                             this.tour.focus_after_reveal(window);
+                            cx.emit(tabs::TabEvent::Navigated);
                         }
                         if let Some((f, id)) = this.extras.pending.take()
                             && this.folder.as_ref().is_some_and(|folder| folder.id == f)
@@ -1000,12 +1001,15 @@ mod launch_tests {
         std::fs::create_dir(root.join(".amplefile"))?;
         std::fs::write(root.join("-selected file.txt"), "fixture")?;
         let target = root.join("-selected file.txt");
+        let other = root.join("uri file.txt");
+        std::fs::write(&other, "fixture")?;
         let mut args = vec![
             "--ignored".into(),
             "missing".into(),
             ".amplefile".into(),
             "file://remote.invalid/unavailable".into(),
-            url::Url::from_file_path(&target).unwrap().as_str().into(),
+            url::Url::from_file_path(&other).unwrap().as_str().into(),
+            "uri file.txt".into(),
             "--".into(),
             "-selected file.txt".into(),
         ];
@@ -1017,9 +1021,10 @@ mod launch_tests {
         let intent = instance::Intent::folders(&launch_paths(args, &root));
         let targets = intent.targets();
         assert_eq!(targets.len(), 8);
-        assert_eq!(targets[0].selected.as_ref(), Some(&target));
-        assert_eq!(targets[1].folder, root.join("folder-0"));
-        assert_eq!(targets[7].folder, root.join("folder-6"));
+        assert_eq!(targets[0].selected.as_ref(), Some(&other));
+        assert_eq!(targets[1].selected.as_ref(), Some(&target));
+        assert_eq!(targets[2].folder, root.join("folder-0"));
+        assert_eq!(targets[7].folder, root.join("folder-5"));
         Ok(())
     }
 }
