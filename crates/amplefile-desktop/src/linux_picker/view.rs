@@ -702,7 +702,6 @@ impl Render for Dialog {
             .relative()
             .capture_key_down(cx.listener(Self::key))
             .on_key_down(cx.listener(Self::escape))
-            .bg(rgb(Color::Window))
             .text_color(rgb(Color::Text))
             .font_family(appearance::interface_family())
             .text_size(px(appearance::text_size()))
