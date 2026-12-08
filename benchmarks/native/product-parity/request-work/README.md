@@ -31,3 +31,5 @@ The default journey also checks the sidebar while the delegated question arrives
 The steps journey also opens the command and the edit separately and reads their captured content. [Step details receipt](step-details.json)
 
 The running continuation paints a quiet note in the transcript. The driver checks the saved note’s message kind and confirms that the host’s continuation payload stays out of the saved conversation.
+
+Pass `--single-choice` to exercise a one-field single-choice harness question. Clicking the option delivers that answer immediately. [Single-choice receipt](single-choice.json)

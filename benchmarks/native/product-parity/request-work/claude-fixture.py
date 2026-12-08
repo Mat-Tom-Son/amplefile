@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Local Claude stream peer for a structured person question."""
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -33,7 +34,8 @@ for line in sys.stdin:
             "subtype": "can_use_tool", "tool_name": "AskUserQuestion",
             "input": {"questions": [{
                 "header": "Source material", "question": "Which sources should I use?",
-                "multiSelect": True, "minSelections": 2,
+                "multiSelect": not os.environ.get("AMPLEFILE_SINGLE_CHOICE"),
+                "minSelections": 2,
                 "options": [
                     {"label": "Annual report", "description": "Audited numbers", "preview": "annual.pdf"},
                     {"label": "Workshop notes", "description": "Planning notes", "preview": "notes.txt"},

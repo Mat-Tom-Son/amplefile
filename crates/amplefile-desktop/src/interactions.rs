@@ -1,11 +1,17 @@
-use crate::appearance::theme::Color;
 use super::*;
-use crate::appearance::rgb;
+use crate::appearance::theme::Color;
+use crate::{
+    appearance::rgb,
+    controls::Button,
+    views::{caption, column},
+};
 use amplefile_engine::Interaction;
 use amplefile_host::HostClient;
 use gpui::{Div, FontWeight, div};
-use crate::{controls::Button, views::{caption, column}};
-use gpui_component::{Disableable, input::{Input, InputState}};
+use gpui_component::{
+    Disableable,
+    input::{Input, InputState},
+};
 use serde_json::{Map, Value};
 
 pub struct AnswerForm {
@@ -32,7 +38,8 @@ impl AnswerForm {
             .map(|q| Field {
                 selected: BTreeSet::new(),
                 input: q.allow_text.then(|| {
-                    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Enter an answer"));
+                    let input =
+                        cx.new(|cx| InputState::new(window, cx).placeholder("Enter an answer"));
                     cx.observe(&input, |_, _, cx| cx.notify()).detach();
                     input
                 }),
@@ -84,7 +91,9 @@ impl FileManager {
         } else if self.agent {
             "AmpleFile Agent"
         } else {
-            self.folder.as_ref().map_or("Worker", |folder| folder.name.as_str())
+            self.folder
+                .as_ref()
+                .map_or("Worker", |folder| folder.name.as_str())
         }
     }
 
@@ -93,7 +102,15 @@ impl FileManager {
             .chat
             .turns
             .iter()
-            .filter(|t| !t.status.is_terminal() && t.native_question.as_deref()==self.chat.child.as_ref().and_then(|c|c.native.as_ref().map(|(_,id)|id.as_str())))
+            .filter(|t| {
+                !t.status.is_terminal()
+                    && t.native_question.as_deref()
+                        == self
+                            .chat
+                            .child
+                            .as_ref()
+                            .and_then(|c| c.native.as_ref().map(|(_, id)| id.as_str()))
+            })
             .find_map(|t| t.interaction.as_ref().map(|a| (t.request.id, a)))
         else {
             self.chat.form = None;
@@ -118,11 +135,13 @@ impl FileManager {
             .border_color(rgb(Color::ScrollbarThumb))
             .child(caption(format!("{} asks", self.question_origin())));
         for (qi, (q, field)) in form.ask.questions.iter().zip(&form.fields).enumerate() {
-            block = block.children(q.header.as_ref().map(|header| caption(header.clone()))).child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(q.prompt.clone()),
-            );
+            block = block
+                .children(q.header.as_ref().map(|header| caption(header.clone())))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(q.prompt.clone()),
+                );
             if let Some(minimum) = q.min_selections.filter(|n| *n > 1) {
                 block = block.child(caption(format!("Choose at least {minimum}.")));
             }
@@ -131,17 +150,22 @@ impl FileManager {
                 let selected = field.selected.contains(&option);
                 let active_id = (turn, form.ask.id.clone());
                 let multiple = q.multiple;
+                let send_on_choice = !multiple && form.ask.questions.len() == 1;
                 block = block.child(
                     Button::new((gpui::SharedString::from(format!("question-{qi}")), oi))
                         .h(gpui::auto())
                         .py(px(7.))
-                        .child(column().w_full().min_w_0()
-                            .child(o.label.clone())
-                            .children(o.description.as_ref().map(|text| caption(text.clone())))
-                            .children(o.preview.as_ref().map(|text| {
-                                caption(text.clone())
-                                    .font_family(crate::appearance::code_family())
-                            })))
+                        .child(
+                            column()
+                                .w_full()
+                                .min_w_0()
+                                .child(o.label.clone())
+                                .children(o.description.as_ref().map(|text| caption(text.clone())))
+                                .children(o.preview.as_ref().map(|text| {
+                                    caption(text.clone())
+                                        .font_family(crate::appearance::code_family())
+                                })),
+                        )
                         .disabled(form.sending)
                         .when(selected, |b| b.bg(rgb(Color::SelectedSurface)))
                         .on_click(cx.listener(move |this, _, w, cx| {
@@ -151,7 +175,7 @@ impl FileManager {
                                 return;
                             };
                             let field = &mut f.fields[qi];
-                            let remove = field.selected.contains(&option);
+                            let remove = !send_on_choice && field.selected.contains(&option);
                             if !multiple {
                                 field.selected.clear();
                                 if let Some(input) = &field.input {
@@ -164,7 +188,11 @@ impl FileManager {
                                 field.selected.insert(option.clone());
                             }
                             f.error = None;
-                            cx.notify()
+                            if send_on_choice {
+                                this.submit_interaction(active_id.0, &active_id.1, cx);
+                            } else {
+                                cx.notify();
+                            }
                         })),
                 );
             }
@@ -173,7 +201,11 @@ impl FileManager {
             }
         }
         if let Some(error) = &form.error {
-            block = block.child(div().text_color(rgb(Color::DangerText)).child(error.clone()));
+            block = block.child(
+                div()
+                    .text_color(rgb(Color::DangerText))
+                    .child(error.clone()),
+            );
         }
         let active_id = (turn, form.ask.id.clone());
         Some(

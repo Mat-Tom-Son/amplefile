@@ -95,6 +95,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--no-ai", action="store_true", help="check a refused send and its draft")
     modes.add_argument("--question-card", action="store_true", help="check a native structured question")
+    modes.add_argument("--single-choice", action="store_true", help="submit a native question by clicking a choice")
     modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
     modes.add_argument("--interrupted-reply", action="store_true", help="continue an interrupted reply")
     options = parser.parse_args()
@@ -111,7 +112,7 @@ def main():
     (state / "native-window").mkdir()
     (state / "native-window/tour-done.json").write_text("true\n")
     fixture = Path(__file__).resolve().parents[1] / "worker-chat/pi-fixture.py"
-    if options.question_card:
+    if options.question_card or options.single_choice:
         shutil.copy(Path(__file__).with_name("claude-fixture.py"), bin_dir / "claude")
         (bin_dir / "claude").chmod(0o700)
     elif not options.no_ai:
@@ -125,6 +126,8 @@ def main():
     if not (options.steps or options.interrupted_reply):
         env["AMPLEFILE_WORK_JOURNEY"] = "1"
     env.pop("WAYLAND_DISPLAY", None)
+    if options.single_choice:
+        env["AMPLEFILE_SINGLE_CHOICE"] = "1"
     if options.no_ai:
         env["PATH"] = str(bin_dir)
     capture = shutil.which("import")
@@ -150,7 +153,7 @@ def main():
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if options.question_card or options.interrupted_reply or options.steps or "Continue with Saved Results" in labels or rectangle[3] < 40:
+            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
@@ -223,26 +226,33 @@ def main():
                     "transcriptUnchanged": True,
                 }, indent=2) + "\n")
                 return
-            if options.question_card:
+            if options.question_card or options.single_choice:
                 act("chat", "send", *scope(parent), "--conversation", root_chat,
                     "--harness", "claude", "--model", "smoke-model", "--message", "Prepare a brief")
                 display.key("Control_L+r", "Control_L+r")
                 select_folder_chat(parent, "Brief Review")
-                visible("question-card", ["Workshop asks", "Source material", "Which sources should I use",
-                                           "Choose at least 2", "Annual report", "Audited numbers",
-                                           "annual.pdf", "Workshop notes", "Planning notes", "notes.txt"])
+                labels = ["Workshop asks", "Source material", "Which sources should I use",
+                          "Annual report", "Audited numbers", "annual.pdf", "Workshop notes",
+                          "Planning notes", "notes.txt"]
+                if not options.single_choice:
+                    labels.append("Choose at least 2")
+                visible("question-card", labels)
                 click("Annual report")
-                display.click(1120, 534)
                 answer_file = parent / "answer.json"
-                assert not answer_file.exists(), "A single choice satisfied the two-choice minimum"
-                click("Workshop notes")
-                click("Send Answer")
+                if options.single_choice:
+                    expected = "Annual report"
+                else:
+                    display.click(1120, 534)
+                    assert not answer_file.exists(), "A single choice satisfied the two-choice minimum"
+                    click("Workshop notes")
+                    click("Send Answer")
+                    expected = "Annual report, Workshop notes"
                 until(answer_file.exists, "answer delivered to the native peer")
                 answer = json.loads(answer_file.read_text())
-                assert answer == {"Which sources should I use?": "Annual report, Workshop notes"}, answer
+                assert answer == {"Which sources should I use?": expected}, answer
                 visible("question-answered", ["I will use both sources"])
                 (output / "receipt.json").write_text(json.dumps({
-                    "finding": "FE-PANEL-074", "window": [1280, 800], "states": observed,
+                    "finding": "FE-PANEL-076" if options.single_choice else "FE-PANEL-074", "window": [1280, 800], "states": observed,
                     "answer": answer,
                 }, indent=2) + "\n")
                 return
