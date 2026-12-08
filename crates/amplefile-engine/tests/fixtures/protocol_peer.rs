@@ -1043,7 +1043,7 @@ pub(super) fn peer(mode: &str) {
                     );
                 }
                 if prompt.starts_with("finish on signal") || prompt == "fail on signal" {
-                    let deadline = Instant::now() + Duration::from_secs(5);
+                    let deadline = Instant::now() + super::fixture_timeout();
                     while !Path::new("finish-turn").exists() {
                         assert!(Instant::now() < deadline, "Missing release signal");
                         std::thread::sleep(Duration::from_millis(5));

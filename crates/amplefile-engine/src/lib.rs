@@ -50,7 +50,7 @@ mod probe;
 mod process;
 pub use probe::{HarnessReadiness, HarnessStatus};
 mod collaboration;
-pub use collaboration::QuestionInput;
+pub use collaboration::{QuestionInput, SettledChatChange};
 mod copy_chat;
 mod interactions;
 mod job_output;

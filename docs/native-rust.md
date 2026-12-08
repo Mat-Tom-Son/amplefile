@@ -363,6 +363,11 @@ AMPLEFILE_RELEASE_LOCAL_JS=/path/to/release/dist/desktop/src/local \
   cargo test --locked -p amplefile-core --test history released_app_reads -- --ignored
 ```
 
+The Engine's complete suite includes the custom `harness_protocols` executable.
+Its fixture gates wait for Engine records or fixture signals, with a default
+60-second diagnostic deadline. Set `AMPLEFILE_TEST_TIMEOUT_SCALE` to an
+integer from 1 to 100 to extend that budget on busy runners.
+
 On Linux the native acceptance driver starts the real GPUI window and its Engine on X11, gives an independently installed Pi a local scripted model, lets the Worker create a file through the installed native CLI, quits, and reopens the same private profile. Pass the native bundle directory, the external Pi executable, and a new JSON receipt path:
 
 ```sh
@@ -428,7 +433,16 @@ A historical disposable profile fixture completed a release → Rust → release
 Smart Search counts files during its folder walk and records pending reads in a
 temporary SQLite table. It retains the progress total while reading files one
 at a time. A file that changes between the walk and the read stays pending
-until the next pass. Smart Search commits each finished file. Long files write up to 250 chunks at a time and become searchable when their final group commits. An interrupted scan reuses completed files on the next pass. Lexical results are available during embedding. On Linux, the index service shares up to one eighth of the user’s inotify watch allowance across indexed folders, at most 8,192 watches including its profile watcher. When the watch budget is exhausted, the index service also polls for changes. Linux pauses background indexing in Power Saver or when a discharging battery is below 20 percent. Saved results remain searchable. Ranked results record Markdown headings, and coverage reports truncated Chat transcripts and partially indexed JSON exports.
+until the next pass. Each finished file commits to a rebuildable WAL index
+with normal synchronization and a 128-page autocheckpoint. Each file scan
+uses a private scratch database with its own bounded cache. Ranked reads can
+keep using their committed snapshot during a refresh. Turning off Smart Search
+waits for index handles to close before erasing the cache and its sidecars.
+A reader can hold an older rollback-journal index open during startup. Its
+conversion to WAL waits for a later refresh. A status or ranked-search read
+that cannot get a snapshot during the busy timeout reports that the index
+is busy.
+Long files write up to 250 chunks at a time and become searchable when their final group commits. An interrupted scan reuses completed files on the next pass. Lexical results are available during embedding. On Linux, the index service shares up to one eighth of the user’s inotify watch allowance across indexed folders, at most 8,192 watches including its profile watcher. When the watch budget is exhausted, the index service also polls for changes. Linux pauses background indexing in Power Saver or when a discharging battery is below 20 percent. Saved results remain searchable. Ranked results record Markdown headings, and coverage reports truncated Chat transcripts and partially indexed JSON exports.
 
 The Linux CLI comparison checks released read, refusal and mutation responses, including file bytes, Automation copy counts and Chat archive and resume. The window also observes replies submitted by the installed CLI. A person can answer a durable question from either window showing its Worker Chat, with one continuation. [CLI contracts](../benchmarks/native/contracts/README.md) · [Window journeys](../benchmarks/native/window/journeys/receipt.json) · [Two-window questions](../benchmarks/native/window/person-questions/receipt.json)
 

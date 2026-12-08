@@ -14,6 +14,20 @@ pub struct QuestionInput<'a> {
     pub asynchronous: bool,
 }
 
+/// A settled Chat change and the deferred shutdown of its sharing transport.
+#[must_use = "finish the Chat change after releasing any caller reservations"]
+pub struct SettledChatChange<T> {
+    result: io::Result<T>,
+    stop: Box<dyn FnOnce()>,
+}
+
+impl<T> SettledChatChange<T> {
+    pub fn finish(self) -> io::Result<T> {
+        (self.stop)();
+        self.result
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct QueuedAnswer {
     receipt: Uuid,
@@ -124,7 +138,7 @@ impl Engine {
         folder: &str,
         chat: &str,
         action: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
+    ) -> io::Result<SettledChatChange<T>> {
         let state = lock(&self.inner.state);
         if state.active.values().any(|a| {
             a.record.connected_folder_id.as_deref() == Some(folder)
@@ -142,14 +156,16 @@ impl Engine {
         let stop = self.revoke_computer_sharing(Some(folder), Some(chat));
         let result = action();
         drop(state);
-        stop();
-        result
+        Ok(SettledChatChange {
+            result,
+            stop: Box::new(stop),
+        })
     }
     pub fn while_agent_chat_settled<T>(
         &self,
         chat: &str,
         action: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
+    ) -> io::Result<SettledChatChange<T>> {
         let state = lock(&self.inner.state);
         if state
             .active
@@ -165,8 +181,10 @@ impl Engine {
         let stop = self.revoke_computer_sharing(None, Some(chat));
         let result = action();
         drop(state);
-        stop();
-        result
+        Ok(SettledChatChange {
+            result,
+            stop: Box::new(stop),
+        })
     }
 
     /// Invalidate a matching grant before the scope is removed. Run the
