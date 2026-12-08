@@ -2694,11 +2694,22 @@ fn automation_suite() {
     );
     let mut once = decl.clone();
     once["id"] = "automation-onetime1".into();
-    once["trigger"] = json!({"kind":"at","at":"2020-01-01T00:00:00.000Z","ifMissed":"run"});
     once["steps"] = json!([{"id":"notify","kind":"agent","message":"One time"}]);
+    for days in [-1, 11 * 366] {
+        let at = chrono::Utc::now() + chrono::Duration::days(days);
+        once["trigger"] = json!({"kind":"at","at":at.to_rfc3339(),"ifMissed":"run"});
+        let sum = amplefile_engine::Automations::declaration(once.clone()).unwrap();
+        assert_eq!(svc.enable(Uuid::new_v4(), "cli", once.clone(), sum["digest"].as_str().unwrap())
+            .unwrap_err().to_string(), "Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled.");
+    }
+    let scheduled = chrono::Utc::now() + chrono::Duration::seconds(2);
+    once["trigger"] = json!({"kind":"at","at":scheduled.to_rfc3339(),"ifMissed":"run"});
     let sum = amplefile_engine::Automations::declaration(once.clone()).unwrap();
     svc.enable(Uuid::new_v4(), "cli", once, sum["digest"].as_str().unwrap())
         .unwrap();
+    while chrono::Utc::now() < scheduled {
+        std::thread::sleep(Duration::from_millis(15));
+    }
     svc.tick().unwrap();
     let claim = svc.show("automation-onetime1").unwrap()["atOccurrence"]["runId"]
         .as_str()

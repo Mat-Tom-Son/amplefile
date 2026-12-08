@@ -91,6 +91,7 @@ Automation Chat steps use their Worker's before- and after-turn History checkpoi
 Later steps are recorded as skipped when a step fails or the run stops.
 A manual run requested while the same Automation is active records its own skipped run.
 An unavailable model pin prevents the run from starting. Settings identifies the step that needs a model.
+Turning on a one-time Automation requires a future occurrence within the ten-year horizon.
 A damaged Automation authority file disables Automations and shows the reason in Settings. The file stays in place and the other host services remain available.
 On Linux, a folder watch using the default skip policy takes a fresh baseline after sleep or a failed scan.
 

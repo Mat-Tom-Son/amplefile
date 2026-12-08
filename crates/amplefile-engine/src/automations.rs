@@ -3,7 +3,7 @@
 //! new act. Folder, Chat and History work uses the same domain services as CLI.
 use crate::{
     Engine, Harness, ModelChoice, TurnRequest, TurnStatus, Uuid,
-    automation_declaration::{digest, field, normalize},
+    automation_declaration::{check_at_horizon, digest, field, normalize},
     automation_watch::{self, Snapshot},
     invalid, lock, now, store,
 };
@@ -55,7 +55,7 @@ fn at_occurrence(id: &str, sum: &str, slot: &str, run: &str, ms: u64) -> Value {
     let hash = format!("{:x}", Sha256::digest(format!("{id}\0{sum}\0{slot}")));
     json!({"occurrenceId":format!("at-{}",&hash[..32]),"slotAt":slot,"consumedAt":stamp(ms),"runId":run})
 }
-fn millis(v: &Value) -> Option<u64> {
+pub(crate) fn millis(v: &Value) -> Option<u64> {
     DateTime::parse_from_rfc3339(v.as_str()?)
         .ok()?
         .timestamp_millis()
@@ -370,8 +370,10 @@ impl Automations {
         self.check_targets(&v)?;
         self.check_models(&v)?;
         let id = field(&v, "id")?;
-        let at = stamp(now());
         let mut state = lock(&self.inner.state);
+        let admitted_at = now();
+        check_at_horizon(&v["trigger"], admitted_at)?;
+        let at = stamp(admitted_at);
         if let Ok(existing) = record(&state.file, id)
             && existing["health"] == "enabled"
             && existing["digest"] == sum
