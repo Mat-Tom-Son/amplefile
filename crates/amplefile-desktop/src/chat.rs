@@ -637,7 +637,11 @@ impl FileManager {
                         this.watch(id, cx);
                     }
                     Err(SendError::NeedsAiSetup) => {
-                        this.open_composer_settings(true, window, cx);
+                        if agent {
+                            this.open_composer_settings(true, window, cx);
+                        } else {
+                            this.open_panel_ai_setup(window, cx);
+                        }
                     }
                     Err(SendError::Transport(error)) => this.chat.error = Some(error.to_string()),
                 }

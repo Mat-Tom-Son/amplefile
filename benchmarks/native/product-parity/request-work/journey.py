@@ -38,7 +38,7 @@ class PaintedText:
         string = ctypes.c_char_p
         self.api = bind("BaseAPICreate", ptr)()
         assert bind("BaseAPIInit3", number, ptr, string, string)(self.api, None, b"eng") == 0
-        bind("BaseAPISetPageSegMode", None, ptr, number)(self.api, 11)
+        self.page_mode = bind("BaseAPISetPageSegMode", None, ptr, number)
         self.set_image = bind("BaseAPISetImage", None, ptr, string, number, number, number, number)
         self.delete = bind("BaseAPIDelete", None, ptr)
         self.recognize = bind("BaseAPIRecognize", number, ptr, ptr)
@@ -58,6 +58,7 @@ class PaintedText:
             crop = crop.point(lambda value: 0 if value > 126 else 255)
         crop = crop.resize((width * 2, height * 2))
         data = crop.tobytes()
+        self.page_mode(self.api, 7 if height < 40 else 11)
         self.set_image(self.api, data, crop.width, crop.height, 1, crop.width)
         assert self.recognize(self.api, None) == 0
         iterator = self.iterator(self.api)
@@ -91,6 +92,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("target/debug"))
+    parser.add_argument("--no-ai", action="store_true", help="check a refused send and its draft")
     options = parser.parse_args()
     output, build = options.output.resolve(), options.build.resolve()
     assert os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "Use dbus-run-session"
@@ -105,14 +107,18 @@ def main():
     (state / "native-window").mkdir()
     (state / "native-window/tour-done.json").write_text("true\n")
     fixture = Path(__file__).resolve().parents[1] / "worker-chat/pi-fixture.py"
-    shutil.copy(fixture, bin_dir / "pi")
-    (bin_dir / "pi").chmod(0o700)
+    if not options.no_ai:
+        shutil.copy(fixture, bin_dir / "pi")
+        (bin_dir / "pi").chmod(0o700)
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(output / "config"),
                XDG_DATA_HOME=str(output / "data"), XDG_CACHE_HOME=str(output / "cache"),
                XDG_RUNTIME_DIR=str(output / "runtime"), AMPLEFILE_DESKTOP_STATE_DIR=str(state),
                AMPLEFILE_STATE_DIR=str(state), AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
                AMPLEFILE_WORK_JOURNEY="1", XDG_SESSION_TYPE="x11", PATH=f"{bin_dir}:/usr/bin:/bin")
     env.pop("WAYLAND_DISPLAY", None)
+    if options.no_ai:
+        env["PATH"] = str(bin_dir)
+    capture = shutil.which("import")
     display = Display()
     ocr = PaintedText()
     desktop = build / "amplefile-desktop"
@@ -126,7 +132,7 @@ def main():
         return json.loads(result.stdout)["data"]
 
     def screenshot():
-        frame = subprocess.check_output(["import", "-window", "root", "png:-"], env=env)
+        frame = subprocess.check_output([capture, "-window", "root", "png:-"], env=env)
         image = Image.open(io.BytesIO(frame))
         assert image.size == (1280, 800), image.size
         return frame, image
@@ -135,7 +141,7 @@ def main():
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if any(label == "Continue with Saved Results" for label in labels):
+            if "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
@@ -183,15 +189,35 @@ def main():
         try:
             until((state / "native-host/cli-session").exists, "interactive Engine")
             display.focus(until(lambda: display.client("Workshop"), "1280×800 window"))
-            for folder in (parent, child):
-                act("connected-folders", "register", "--path", str(folder))
-                act("connected-folders", "worker", "model", *scope(folder),
-                    "--provider", "pi", "--model", "fixture/chat-fixture")
+            act("connected-folders", "register", "--path", str(parent))
             root_chat = "brief-review"
             transcript = parent / ".amplefile/conversations" / f"{root_chat}.jsonl"
             transcript.parent.mkdir(exist_ok=True)
             transcript.write_text('{"id":"title","kind":"conversation_title","role":"system",'
                                   '"content":"Brief Review","createdAt":"2026-01-01T12:00:00Z"}\n')
+            if options.no_ai:
+                with transcript.open("a") as log:
+                    log.write('{"id":"earlier","role":"user","content":"Read the introduction",'
+                              '"createdAt":"2026-01-01T12:01:00Z"}\n')
+                before = transcript.read_bytes()
+                display.key("Control_L+r", "Control_L+r")
+                select_folder_chat(parent, "Brief Review")
+                display.click(1045, 737)
+                display.type("Review the draft")
+                display.key("Return")
+                visible("setup", ["Connect Your AI"], (300, 55, 700, 680))
+                display.key("Escape")
+                visible("draft-retained", ["Review the draft"], (1005, 728, 115, 20))
+                assert transcript.read_bytes() == before
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": "FE-PANEL-040", "window": [1280, 800], "states": observed,
+                    "transcriptUnchanged": True,
+                }, indent=2) + "\n")
+                return
+            act("connected-folders", "register", "--path", str(child))
+            for folder in (parent, child):
+                act("connected-folders", "worker", "model", *scope(folder),
+                    "--provider", "pi", "--model", "fixture/chat-fixture")
             initial = act("chat", "send", *scope(parent), "--conversation", root_chat,
                           "--message", "Assemble the brief")
             root_task = initial["taskId"]
