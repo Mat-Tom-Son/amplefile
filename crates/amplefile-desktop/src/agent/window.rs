@@ -242,34 +242,30 @@ fn x11_session() -> bool {
 pub(super) fn set_x11_hints() {
     use x11rb::{connection::Connection, protocol::xproto::*, wrapper::ConnectionExt as _};
 
-    fn find(
-        connection: &impl Connection,
-        parent: u32,
-        pid: Atom,
-    ) -> Result<Option<u32>, Box<dyn std::error::Error>> {
-        for window in connection
-            .query_tree(parent)?
-            .reply()?
-            .children
-            .into_iter()
-            .rev()
-        {
+    fn find(connection: &impl Connection, parent: u32, pid: Atom) -> Option<u32> {
+        let children = connection.query_tree(parent).ok()?.reply().ok()?.children;
+        // Prefer direct children. Some window managers reparent a client
+        // below their decoration frame.
+        for &window in children.iter().rev() {
             let name = connection
-                .get_property(false, window, AtomEnum::WM_NAME, AtomEnum::ANY, 0, 12)?
-                .reply()?;
-            if name.value == b"AmpleFile Agent" {
-                let owner = connection
-                    .get_property(false, window, pid, AtomEnum::CARDINAL, 0, 1)?
-                    .reply()?;
-                if owner.value32().and_then(|mut words| words.next()) == Some(std::process::id()) {
-                    return Ok(Some(window));
-                }
+                .get_property(false, window, AtomEnum::WM_NAME, AtomEnum::ANY, 0, 12)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok());
+            if !name.is_some_and(|name| name.value == b"AmpleFile Agent") {
+                continue;
             }
-            if let Some(window) = find(connection, window, pid)? {
-                return Ok(Some(window));
+            let owner = connection
+                .get_property(false, window, pid, AtomEnum::CARDINAL, 0, 1)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok());
+            if owner.and_then(|reply| reply.value32()?.next()) == Some(std::process::id()) {
+                return Some(window);
             }
         }
-        Ok(None)
+        children
+            .into_iter()
+            .rev()
+            .find_map(|window| find(connection, window, pid))
     }
 
     fn apply() -> Result<(), Box<dyn std::error::Error>> {
@@ -283,7 +279,16 @@ pub(super) fn set_x11_hints() {
             .get(screen)
             .ok_or_else(|| std::io::Error::other("The X11 display has no screen."))?
             .root;
-        let Some(window) = find(&connection, root, atom(b"_NET_WM_PID")?)? else {
+        let pid = atom(b"_NET_WM_PID")?;
+        // GPUI may still be flushing its window creation on another X11
+        // connection when this job starts. Wait briefly off the UI thread.
+        let window = (0..16).find_map(|attempt| {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            find(&connection, root, pid)
+        });
+        let Some(window) = window else {
             return Ok(());
         };
         let geometry = connection.get_geometry(window)?.reply()?;
@@ -297,13 +302,23 @@ pub(super) fn set_x11_hints() {
         let skip_pager = atom(b"_NET_WM_STATE_SKIP_PAGER")?;
         // GPUI 0.2.2's X11 HasWindowHandle panics. GPUI publishes the title
         // and PID before invoking the root view builder.
-        connection.change_property32(
-            PropMode::APPEND,
-            window,
-            state,
-            AtomEnum::ATOM,
-            &[skip_taskbar, skip_pager],
-        )?;
+        let current = connection
+            .get_property(false, window, state, AtomEnum::ATOM, 0, 128)?
+            .reply()?;
+        let current: Vec<_> = current.value32().into_iter().flatten().collect();
+        let missing: Vec<_> = [skip_taskbar, skip_pager]
+            .into_iter()
+            .filter(|hint| !current.contains(hint))
+            .collect();
+        if !missing.is_empty() {
+            connection.change_property32(
+                PropMode::APPEND,
+                window,
+                state,
+                AtomEnum::ATOM,
+                &missing,
+            )?;
+        }
         let event = ClientMessageEvent::new(32, window, state, [1, skip_taskbar, skip_pager, 1, 0]);
         connection.send_event(
             false,
