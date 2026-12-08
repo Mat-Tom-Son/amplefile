@@ -2558,6 +2558,39 @@ fn attachments_suite() {
             serde_json::to_value(before).unwrap()
         );
     }
+    let pi_session = e
+        .list(Some("chat-pi"))
+        .unwrap()
+        .into_iter()
+        .find(|turn| !turn.compaction)
+        .unwrap()
+        .session_id;
+    let mut switched = request(&cwd, Harness::Codex, "use Codex for this turn");
+    switched.chat_id = "chat-pi".into();
+    let switched = e.start_worker(switched, &f.id).unwrap();
+    wait(&e, switched.request.id, |turn| turn.status.is_terminal());
+    e.choose_model(
+        Some(&f.id),
+        Some("chat-pi"),
+        Some(amplefile_engine::ModelChoice {
+            id: Harness::Pi,
+            model: "fixture/small".into(),
+            thinking: None,
+        }),
+    )
+    .unwrap();
+    let compact = e
+        .compact(
+            Uuid::new_v4(),
+            Some(&f.id),
+            "chat-pi",
+            Some("Keep the plan"),
+        )
+        .unwrap();
+    let compact = wait(&e, compact.request.id, |turn| turn.status.is_terminal());
+    assert_eq!(compact.status, TurnStatus::Succeeded, "{compact:?}");
+    assert_eq!(compact.request.harness, Harness::Pi);
+    assert_eq!(compact.session_id, pi_session);
     fs::write(cwd.join("no-acp-compaction"), "").unwrap();
     let refused = e
         .compact(Uuid::new_v4(), Some(&f.id), "chat-copilot", None)
