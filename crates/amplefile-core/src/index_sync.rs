@@ -159,10 +159,16 @@ impl Sync<'_, '_> {
         depth: usize,
     ) -> io::Result<()> {
         (self.monitor)(&self.policy.scope.path.join(rel));
-        let mut pushed = false;
-        if let Some(rule) = read_gitignore(dir, &self.policy.scope.path.join(rel))? {
+        let rules = match read_gitignore(dir, &self.policy.scope.path.join(rel)) {
+            Ok(rules) => rules,
+            Err(_) => {
+                self.complete = false;
+                return Ok(());
+            }
+        };
+        let pushed = rules.is_some();
+        if let Some(rule) = rules {
             git.push(rule);
-            pushed = true
         }
         for entry in fs::Dir::read_from(dir)? {
             if (self.cancelled)() {

@@ -655,14 +655,7 @@ fn configured_rules(folder_state: &OwnedFd, base: &Path) -> io::Result<Gitignore
     builder.build().map_err(io::Error::other)
 }
 fn read_gitignore(dir: &OwnedFd, base: &Path) -> io::Result<Option<Gitignore>> {
-    let Some(file) = optional(file_at(dir, ".gitignore")).or_else(|error| {
-        if error.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) {
-            Ok(None)
-        } else {
-            Err(error)
-        }
-    })?
-    else {
+    let Some(file) = optional(file_at(dir, ".gitignore"))? else {
         return Ok(None);
     };
     let mut text = String::new();
