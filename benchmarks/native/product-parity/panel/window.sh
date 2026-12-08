@@ -9,12 +9,12 @@ export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
 mkdir -p "$folder" "$AMPLEFILE_DESKTOP_STATE_DIR/native-window"
 printf 'true\n' > "$AMPLEFILE_DESKTOP_STATE_DIR/native-window/tour-done.json"
 
-app= portal= atspi= registry= listener=
+app='' engine='' portal='' atspi='' registry='' listener=''
 cleanup() {
     if [ -n "$app" ]; then
         timeout 5 "$appid" --quit >>"$base/log" 2>&1 || :
     fi
-    for pid in "$app" "$registry" "$atspi" "$portal" "$listener"; do
+    for pid in "$app" "$engine" "$registry" "$atspi" "$portal" "$listener"; do
         if [ -n "$pid" ]; then
             kill -TERM "$pid" 2>/dev/null || :
             wait "$pid" 2>/dev/null || :
@@ -62,12 +62,24 @@ if [[ "$1" == */history-stage.sh ]]; then
     prefix=$(seq -f 'Keep line %g' 1 44)
 fi
 printf '%s\nFirst revision\n' "$prefix" > "$file"
+"$PWD/target/debug/amplefile-engine" --state-root "$AMPLEFILE_DESKTOP_STATE_DIR" >"$base/engine.log" 2>&1 &
+engine=$!
+cli_session="$AMPLEFILE_DESKTOP_STATE_DIR/native-host/cli-session"
+deadline=$((SECONDS + 45))
+until [[ -f "$cli_session" ]]; do
+    if ! kill -0 "$engine" 2>/dev/null || (( SECONDS >= deadline )); then
+        echo "The panel fixture Engine did not publish its CLI session. See $base/engine.log." >&2
+        cat "$base/engine.log" >&2
+        exit 1
+    fi
+    sleep .05
+done
 "$appid" "$folder" >"$base/log" 2>&1 &
 app=$!
-for _ in $(seq 1 40); do
-    if "$cli" connected-folders register --path "$folder" --json >"$base/register.json" 2>&1; then break; fi
-    sleep .25
-done
+if ! "$cli" connected-folders register --path "$folder" --json >"$base/register.json" 2>&1; then
+    cat "$base/register.json" >&2
+    exit 1
+fi
 id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$manifest")
 "$cli" history save --connected-folder "$id" --label First --json >"$base/first.json"
 printf '%s\nSecond revision\n' "$prefix" > "$file"
