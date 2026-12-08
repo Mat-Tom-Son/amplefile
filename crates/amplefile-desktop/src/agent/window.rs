@@ -55,7 +55,7 @@ pub(super) fn options(
             .unwrap_or(screen);
         #[cfg(not(target_os = "linux"))]
         let area = screen;
-        bounds = place(area, invoking, cursor);
+        bounds = place(screen, area, invoking, cursor);
     }
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -76,7 +76,34 @@ pub(super) fn options(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PanelEdge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+fn panel_edge(screen: Bounds<Pixels>, area: Bounds<Pixels>) -> Option<PanelEdge> {
+    [
+        (PanelEdge::Top, area.origin.y - screen.origin.y),
+        (PanelEdge::Bottom, screen.bottom() - area.bottom()),
+        (PanelEdge::Left, area.origin.x - screen.origin.x),
+        (PanelEdge::Right, screen.right() - area.right()),
+    ]
+    .into_iter()
+    .fold(None, |best, (edge, reserved)| {
+        if reserved > best.map_or(px(0.), |(_, size)| size) {
+            Some((edge, reserved))
+        } else {
+            best
+        }
+    })
+    .map(|(edge, _)| edge)
+}
+
 fn place(
+    screen: Bounds<Pixels>,
     area: Bounds<Pixels>,
     invoking: Option<Bounds<Pixels>>,
     cursor: Option<Point<Pixels>>,
@@ -86,20 +113,36 @@ fn place(
         px(400.).min((area.size.width - gap * 2.).max(px(1.))),
         px(560.).min((area.size.height - gap * 2.).max(px(1.))),
     );
+    let edge = panel_edge(screen, area);
     let origin = if let Some(window) = invoking {
         point(
             window.right() - size.width - px(12.),
             window.origin.y + px(46.),
         )
     } else if let Some(cursor) = cursor {
-        let y = if cursor.y > area.origin.y + area.size.height / 2. {
-            cursor.y - size.height - gap
-        } else {
-            cursor.y + gap
-        };
-        point(cursor.x - size.width / 2., y)
+        match edge {
+            Some(PanelEdge::Left) => point(cursor.x + gap, cursor.y - size.height / 2.),
+            Some(PanelEdge::Right) => {
+                point(cursor.x - size.width - gap, cursor.y - size.height / 2.)
+            }
+            _ => {
+                let above = edge == Some(PanelEdge::Bottom)
+                    || (edge.is_none() && cursor.y > area.center().y);
+                let y = if above {
+                    cursor.y - size.height - gap
+                } else {
+                    cursor.y + gap
+                };
+                point(cursor.x - size.width / 2., y)
+            }
+        }
     } else {
-        point(area.right() - size.width - gap, area.origin.y + gap)
+        let right = area.right() - size.width;
+        match edge {
+            Some(PanelEdge::Bottom) => point(right, area.bottom() - size.height),
+            Some(PanelEdge::Left) => area.origin,
+            _ => point(right, area.origin.y),
+        }
     };
     let x = area.origin.x + gap.min((area.size.width - size.width).max(px(0.)) / 2.);
     let y = area.origin.y + gap.min((area.size.height - size.height).max(px(0.)) / 2.);
@@ -276,6 +319,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reference_anchors_to_the_reserved_panel_edge_with_and_without_a_pointer() {
+        let rect =
+            |x, y, width, height| Bounds::new(point(px(x), px(y)), size(px(width), px(height)));
+        let screen = rect(0., 0., 1280., 900.);
+        for (area, pointer, corner, beside) in [
+            (
+                rect(0., 32., 1280., 868.),
+                (640., 20.),
+                (874., 38.),
+                (440., 38.),
+            ),
+            (
+                rect(0., 0., 1280., 860.),
+                (640., 881.),
+                (874., 294.),
+                (440., 294.),
+            ),
+            (
+                rect(40., 0., 1240., 900.),
+                (26., 440.),
+                (46., 6.),
+                (46., 160.),
+            ),
+            (
+                rect(0., 0., 1240., 900.),
+                (1252., 440.),
+                (834., 6.),
+                (834., 160.),
+            ),
+        ] {
+            assert_eq!(
+                place(screen, area, None, None).origin,
+                point(px(corner.0), px(corner.1))
+            );
+            assert_eq!(
+                place(
+                    screen,
+                    area,
+                    None,
+                    Some(point(px(pointer.0), px(pointer.1)))
+                )
+                .origin,
+                point(px(beside.0), px(beside.1))
+            );
+        }
+    }
+
+    #[test]
     fn reference_geometry_for_window_top_tray_bottom_tray_and_small_display() {
         let area = Bounds {
             origin: point(px(0.), px(0.)),
@@ -291,7 +382,7 @@ mod tests {
             (None, Some(point(px(1230.), px(875.))), (874., 309.)),
             (None, None, (874., 6.)),
         ] {
-            let bounds = place(area, frame, cursor);
+            let bounds = place(area, area, frame, cursor);
             assert_eq!(bounds.origin, point(px(expected.0), px(expected.1)));
             assert_eq!(bounds.size, size(px(400.), px(560.)));
         }
@@ -299,7 +390,7 @@ mod tests {
             origin: point(px(-300.), px(40.)),
             size: size(px(300.), px(420.)),
         };
-        let bounds = place(small, None, Some(point(px(-10.), px(45.))));
+        let bounds = place(small, small, None, Some(point(px(-10.), px(45.))));
         assert_eq!(bounds.origin, point(px(-294.), px(46.)));
         assert_eq!(bounds.size, size(px(288.), px(408.)));
     }
