@@ -728,6 +728,9 @@ impl Capture {
                         summary["label"] = json!(label(node));
                         summary["path"] = json!(self.path(node));
                         summary["matchReason"] = json!(ranked.reason);
+                        if ranked.reason == "fuzzy" {
+                            summary["score"] = json!(f64::from(ranked.score) / 1000.0);
+                        }
                         summary
                     })
                     .collect::<Vec<_>>();
@@ -743,37 +746,45 @@ impl Capture {
             _ => unreachable!(),
         };
         let structured = json!({"stateId":self.id,"result":info});
-        if name == "search_ui" {
-            let matches = info["matches"].as_array().into_iter().flatten();
-            let lines = matches
-                .map(|row| {
-                    format!(
-                        "{} {} ({})",
-                        row["ref"].as_str().unwrap_or(""),
-                        row["path"].as_str().unwrap_or(""),
-                        row["matchReason"].as_str().unwrap_or("")
-                    )
-                })
-                .collect::<Vec<_>>();
-            let mut text = if lines.is_empty() {
-                "No matching elements.".into()
-            } else {
+        let lines = info["matches"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|row| {
+                let score = row["score"]
+                    .as_f64()
+                    .map_or(String::new(), |score| format!(" {score:.2}"));
+                let label = row["label"]
+                    .as_str()
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or("(unlabeled)");
                 format!(
-                    "Found {} matching elements. StateId {}.\n{}",
-                    info["totalMatches"],
-                    self.id,
-                    lines.join("\n")
+                    "{} {} {} [{}{score}]\n  path: {}",
+                    row["ref"].as_str().unwrap_or(""),
+                    row["role"].as_str().unwrap_or("Unknown"),
+                    json!(label),
+                    row["matchReason"].as_str().unwrap_or(""),
+                    row["path"].as_str().unwrap_or("")
                 )
-            };
-            if let Some(detail) = info["detail"].as_str() {
-                text.push('\n');
-                text.push_str(detail);
-            }
-            return Ok(
-                json!({"content":[{"type":"text","text":text}],"structuredContent":structured,"isError":false}),
-            );
+            })
+            .collect::<Vec<_>>();
+        let total = info["totalMatches"].as_u64().unwrap_or(0);
+        let plural = if total == 1 { "" } else { "es" };
+        let mut text = format!(
+            "Found {total} outline match{plural}; returned {}.",
+            lines.len()
+        );
+        if let Some(detail) = info["detail"].as_str() {
+            text.push(' ');
+            text.push_str(detail);
         }
-        Ok(output(structured, None))
+        if !lines.is_empty() {
+            text.push('\n');
+            text.push_str(&lines.join("\n"));
+        }
+        Ok(
+            json!({"content":[{"type":"text","text":text}],"structuredContent":structured,"isError":false}),
+        )
     }
 
     fn path(&self, node: &Node) -> String {

@@ -31,7 +31,7 @@ fn native_error(error: crate::ProtocolError) -> io::Error {
     if error.message == crate::atspi::SETUP_GUIDANCE {
         return bad(error.message);
     }
-    io::Error::other(error)
+    io::Error::other(error.message)
 }
 #[cfg(target_os = "macos")]
 fn native_error(error: impl std::error::Error + Send + Sync + 'static) -> io::Error {
