@@ -44,15 +44,15 @@ pub(super) struct Row {
 pub(super) const ROWS: [Row; 3] = [
     Row {
         setting: Setting::ShowFiles,
-        label: "Show Files from Other Apps",
+        label: "Preview File Reveal",
         key: "showFiles",
-        description: "When an app, such as your browser's downloads list, asks to show a file in its folder, AmpleFile opens the folder with the file selected, starting if it isn't running.",
+        description: "Apps that address this preview can ask it to show a file in its folder.",
     },
     Row {
         setting: Setting::OpenFolders,
-        label: "Open Folders with AmpleFile",
+        label: "Open Folders with This Preview",
         key: "openFolders",
-        description: "Folders you open from the desktop and other apps open in AmpleFile.",
+        description: "Folders you open from the desktop and other apps open in this preview.",
     },
     Row {
         setting: Setting::FilePicker,
@@ -64,7 +64,13 @@ pub(super) const ROWS: [Row; 3] = [
 
 impl Row {
     pub fn disabled(&self, data: &serde_json::Value) -> bool {
-        matches!(self.setting, Setting::OpenFolders) && data["openFoldersAvailable"] == false
+        match self.setting {
+            Setting::ShowFiles => data["showFilesState"].as_str().is_some_and(|state| {
+                state == "Elsewhere" || (!data["showFiles"].as_bool().unwrap_or(false) && state.starts_with("Unavailable"))
+            }),
+            Setting::OpenFolders => data["openFoldersAvailable"] == false,
+            Setting::FilePicker => data["filePickerAvailable"] == false,
+        }
     }
 
     fn warning(&self, data: &serde_json::Value) -> bool {
@@ -78,21 +84,20 @@ impl Row {
     pub fn detail(&self, data: &serde_json::Value) -> Option<String> {
         match self.setting {
             Setting::ShowFiles => {
-                let other = data["showFilesOther"].as_str();
                 let state = data["showFilesState"].as_str()?;
                 Some(match state {
-                    "Ready" => other.map_or_else(
-                        || "AmpleFile is answering.".into(),
-                        |name| format!("AmpleFile is answering. Turning this off gives them back to {name}."),
-                    ),
-                    "Waiting for the current file manager to close" => "Another file manager is answering for now. AmpleFile takes over when it closes.".into(),
-                    "Elsewhere" => "Set up for another copy of AmpleFile. Turn this on to use this copy.".into(),
-                    "Off" => other.map_or_else(|| "Off.".into(), |name| format!("Off: {name} shows them.")),
-                    _ => "AmpleFile can't answer right now.".into(),
-                })
+                    "Ready" => "The preview service is answering.",
+                    "Waiting for the current file manager to close" => "The preview service is waiting for its bus name.",
+                    "Elsewhere" => "The preview service belongs to another installation.",
+                    "Off" => "Off.",
+                    _ => "The preview service can’t answer right now.",
+                }.into())
             }
             Setting::OpenFolders if self.disabled(data) => {
-                Some("This desktop doesn't let AmpleFile change how folders open.".into())
+                Some(data["folderHandlerName"].as_str().map_or_else(
+                    || "The preview’s folder-handler setting is unavailable.".into(),
+                    |name| format!("Folders open with {name} now.")
+                ))
             }
             Setting::OpenFolders if data[self.key] == true => {
                 let previous = data["previousFolderHandlerName"]
@@ -106,6 +111,9 @@ impl Row {
                 || "No app is set to open folders now.".into(),
                 |name| format!("Folders open with {name} now."),
             )),
+            Setting::FilePicker if self.disabled(data) => {
+                Some("The released AmpleFile is the desktop file picker.".into())
+            }
             Setting::FilePicker => None,
         }
     }
@@ -181,7 +189,7 @@ pub fn render(
         });
     }
     let mut block=div().flex().flex_col().gap_2()
-        .child("Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.")
+        .child("Choose how other apps can use this preview.")
         .child(crate::settings::settings_heading("Other Apps"));
     let mut card = crate::settings::settings_card();
     for (index, row) in ROWS.iter().enumerate() {

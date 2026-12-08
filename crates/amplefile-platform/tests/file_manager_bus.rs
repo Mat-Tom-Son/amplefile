@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use amplefile_platform::linux_file_manager::{
-    self as fm, DESKTOP_ID, LinuxFileManager, Setting,
+    self as fm, DESKTOP_ID, FILE_REVEAL_BUS, LinuxFileManager, PICKER_BUS, Setting,
     picker::{self, Event, Selection},
 };
 use std::{
@@ -81,12 +81,19 @@ fn private_session_child() {
     let previous = "# A hand-written file\n[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=/bin/false\n";
     put(&activation, previous);
     assert!(!service.status().unwrap().show_files);
+    let released = Connection::session().unwrap();
+    released.request_name("org.freedesktop.FileManager1").unwrap();
     let status = service.set(Setting::ShowFiles, true).unwrap();
+    assert_eq!(fs::read_to_string(&activation).unwrap(), previous);
+    assert!(root.join(format!("data/dbus-1/services/{FILE_REVEAL_BUS}.service")).is_file());
+    assert!(zbus::blocking::fdo::DBusProxy::new(&released).unwrap()
+        .get_name_owner("org.freedesktop.FileManager1".try_into().unwrap())
+        .is_ok_and(|owner| Some(owner.as_str()) == released.unique_name().map(|name| name.as_str())));
     assert_eq!(status.show_files_state, "Ready");
     let conn = Connection::session().unwrap();
     let proxy = Proxy::new(
         &conn,
-        "org.freedesktop.FileManager1",
+        FILE_REVEAL_BUS,
         "/org/freedesktop/FileManager1",
         "org.freedesktop.FileManager1",
     )
@@ -133,6 +140,12 @@ fn private_session_child() {
     let mime = root.join("config/mimeapps.list");
     let prior =
         "[Default Applications]\ninode/directory=original.desktop;\ntext/plain=old.desktop;\n";
+    put(&applications.join("amplefile-desktop.desktop"), &app("Released AmpleFile"));
+    let release_default = "[Default Applications]\ninode/directory=amplefile-desktop.desktop;\ntext/plain=old.desktop;\n";
+    put(&mime, release_default);
+    assert!(!service.status().unwrap().open_folders_available);
+    assert!(service.set(Setting::OpenFolders, true).is_err());
+    assert_eq!(fs::read_to_string(&mime).unwrap(), release_default);
     put(&mime, prior);
     let before = service.status().unwrap();
     assert_eq!(before.folder_handler.as_deref(), Some("original.desktop"));
@@ -165,11 +178,16 @@ fn private_session_child() {
     assert!(
         fs::read_to_string(&user)
             .unwrap()
-            .contains("amplefile;gtk;kde;")
+            .contains("amplefile-native;gtk;kde;")
     );
     assert!(!service.set(Setting::FilePicker, false).unwrap().file_picker);
     assert!(!user.exists());
     assert_eq!(fs::read_to_string(cfg).unwrap(), inherited);
+    let release_picker = "[preferred]\norg.freedesktop.impl.portal.FileChooser=amplefile;gtk;\n";
+    put(&user, release_picker);
+    assert!(!service.status().unwrap().file_picker_available);
+    assert!(service.set(Setting::FilePicker, true).is_err());
+    assert_eq!(fs::read_to_string(&user).unwrap(), release_picker);
     let (_backend, requests) = picker::start().unwrap();
     let frontend = Connection::session().unwrap();
     frontend
@@ -180,7 +198,7 @@ fn private_session_child() {
     let submit = |bus: &Connection, op: &str, options: Dict| {
         Proxy::new(
             bus,
-            "org.freedesktop.impl.portal.desktop.amplefile",
+            PICKER_BUS,
             "/org/freedesktop/portal/desktop",
             "org.freedesktop.impl.portal.FileChooser",
         )
@@ -262,7 +280,7 @@ fn private_session_child() {
         let cancel = |bus: &Connection| {
             Proxy::new(
                 bus,
-                "org.freedesktop.impl.portal.desktop.amplefile",
+                PICKER_BUS,
                 &*path,
                 "org.freedesktop.impl.portal.Request",
             )
