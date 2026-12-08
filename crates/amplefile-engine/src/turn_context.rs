@@ -65,6 +65,34 @@ fn environment() -> String {
     )
 }
 
+fn nested_folders(registry: &Registry, owner: &str, cwd: &Path) -> Vec<Value> {
+    registry
+        .folders()
+        .iter()
+        .filter(|folder| {
+            registry
+                .parent(folder)
+                .is_some_and(|parent| parent.id == owner)
+        })
+        .filter_map(|folder| {
+            let relative = folder
+                .root
+                .strip_prefix(cwd)
+                .map(Path::to_owned)
+                .ok()
+                .or_else(|| {
+                    let canonical_root = folder.root.canonicalize().ok()?;
+                    canonical_root.strip_prefix(cwd).ok().map(Path::to_owned)
+                })?;
+            let mut row = json!({"connectedFolderId":folder.id,"name":folder.name,"path":relative});
+            if let Some(role) = read_role(&folder.root) {
+                row["role"] = json!(role.fields);
+            }
+            Some(row)
+        })
+        .collect()
+}
+
 #[derive(Default)]
 pub(crate) struct Lineage {
     pub parent_task: Option<String>,
@@ -110,24 +138,7 @@ pub(crate) fn turn(
             ));
             lines.push("When the assignment is done, report back with chat report before your final reply, then give the complete useful answer in that reply. Ask with chat ask --to parent when you need that request to decide something.".into());
         }
-        let mut nested = Vec::new();
-        for folder in registry.folders() {
-            if registry
-                .parent(folder)
-                .is_some_and(|parent| &parent.id == owner)
-            {
-                let relative = folder
-                    .root
-                    .strip_prefix(&record.request.cwd)
-                    .map_err(io::Error::other)?;
-                let mut row =
-                    json!({"connectedFolderId":folder.id,"name":folder.name,"path":relative});
-                if let Some(role) = read_role(&folder.root) {
-                    row["role"] = serde_json::to_value(role.fields)?;
-                }
-                nested.push(row);
-            }
-        }
+        let nested = nested_folders(&registry, owner, &record.request.cwd);
         if !nested.is_empty() {
             lines.push(format!("Connected Folders inside this one, each with its own Worker (host-owned; the person nested them here):\n{}\nA role, when a nested folder has one, says what that folder is for (purpose), what to ask it for (askFor), what it produces, and what it accepts; route work by it. Files under those paths belong to their Workers. Hand work there off with chat handoff --to-connected-folder <connectedFolderId> instead of editing it yourself, follow it with chat wait --parent-task <this request's task id>, and coordinate when a request spans several. Their files are already in their Connected Folder, so leave --file off for anything under those paths.", serde_json::to_string_pretty(&nested)?));
         }
@@ -168,4 +179,46 @@ pub(crate) fn turn(
         lines.push(context);
     }
     Ok(lines.join("\n\n"))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn nested_registry_roots_resolve_under_the_canonical_worker_path() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let state = scratch.path().join("state");
+        let root = scratch.path().join("worker");
+        fs::create_dir_all(root.join("nested"))?;
+        fs::create_dir_all(root.join("outside-alias"))?;
+        let root = root.canonicalize()?;
+        let owner = Registry::connect(&state, &root)?;
+        let nested = Registry::connect(&state, &root.join("nested"))?;
+        let outside = Registry::connect(&state, &root.join("outside-alias"))?;
+        let alias = scratch.path().join("worker-alias");
+        symlink(&root, &alias)?;
+        // Model a registry written using a different spelling of the root.
+        let file = state.join("connected-folder-registry.json");
+        let mut stored: Value = serde_json::from_slice(&fs::read(&file)?)?;
+        for row in stored["connectedFolders"].as_array_mut().unwrap() {
+            let path = Path::new(row["connectedFolderRoot"].as_str().unwrap());
+            row["connectedFolderRoot"] = json!(alias.join(path.strip_prefix(&root).unwrap()));
+        }
+        fs::write(file, serde_json::to_vec(&stored)?)?;
+        fs::rename(root.join("outside-alias"), scratch.path().join("outside"))?;
+        symlink(scratch.path().join("outside"), root.join("outside-alias"))?;
+        let registry = Registry::load(&state)?;
+        assert!(registry.select(&outside.id).is_ok());
+        assert_eq!(
+            nested_folders(&registry, &owner.id, &root),
+            vec![json!({
+                "connectedFolderId": nested.id,
+                "name": nested.name,
+                "path": "nested",
+            })]
+        );
+        Ok(())
+    }
 }
