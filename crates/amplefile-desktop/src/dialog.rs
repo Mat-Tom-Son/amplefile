@@ -374,6 +374,9 @@ impl Render for DialogLayer {
                 .opacity(fraction)
                 .w(width)
                 .when_some(dialog.sheet_top, |card, top| card.mt(px(top)))
+                .when(dialog.sheet_top.is_some(), |card| {
+                    card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                })
                 .when_some(dialog.surface, |card, (_, height)| {
                     let maximum = w.viewport_size().height - px(48.);
                     card.max_h(maximum)

@@ -310,6 +310,7 @@ impl Render for PathSheet {
                                     input.set_value("", w, cx);
                                     input.focus(w, cx);
                                 });
+                                s.refresh(cx);
                             })),
                     )),
             )
