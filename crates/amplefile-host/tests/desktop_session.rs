@@ -35,7 +35,7 @@ fn desktop_engine_readiness_starts_after_a_slow_login_shell() -> io::Result<()> 
     )?;
     fs::set_permissions(&shell, fs::Permissions::from_mode(0o700))?;
     let launcher = scratch.path().join("desktop-fixture");
-    fs::copy(std::env::current_exe()?, &launcher)?;
+    copy_desktop_fixture(&launcher)?;
     symlink(
         env!("CARGO_BIN_EXE_amplefile-engine"),
         scratch.path().join("amplefile-engine"),
@@ -63,6 +63,76 @@ fn desktop_engine_readiness_starts_after_a_slow_login_shell() -> io::Result<()> 
         String::from_utf8_lossy(&result.stderr)
     );
     Ok(())
+}
+
+#[test]
+fn concurrent_desktop_launches_share_one_failed_attempt() -> io::Result<()> {
+    use std::{os::unix::fs::PermissionsExt, sync::Barrier};
+
+    const FIXTURE: &str = "AMPLEFILE_TEST_FAILED_START";
+    const TEST: &str = "concurrent_desktop_launches_share_one_failed_attempt";
+    if let Some(profile) = std::env::var_os(FIXTURE) {
+        let profile = Path::new(&profile);
+        amplefile_host::own_desktop_session(profile)?;
+        let arrive = Barrier::new(4);
+        let failures = thread::scope(|scope| {
+            let calls: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        arrive.wait();
+                        HostClient::launch(profile)
+                            .err()
+                            .expect("fixture Engine never starts")
+                    })
+                })
+                .collect();
+            calls
+                .into_iter()
+                .map(|call| call.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert!(failures.iter().all(|error| {
+            error.kind() == io::ErrorKind::TimedOut && error.to_string() == failures[0].to_string()
+        }));
+        assert_eq!(fs::read_to_string(profile.join("attempts"))?, "start\n");
+        return Ok(());
+    }
+
+    let scratch = tempfile::tempdir()?;
+    let profile = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    fs::create_dir(&profile)?;
+    fs::create_dir(&home)?;
+    let launcher = scratch.path().join("desktop-fixture");
+    copy_desktop_fixture(&launcher)?;
+    let engine = scratch.path().join("amplefile-engine");
+    fs::write(
+        &engine,
+        "#!/bin/sh\nprintf 'start\\n' >> \"$2/attempts\"\nexit 1\n",
+    )?;
+    fs::set_permissions(&engine, fs::Permissions::from_mode(0o700))?;
+    let result = Command::new(launcher)
+        .args(["--exact", TEST])
+        .env(FIXTURE, &profile)
+        .env("HOME", &home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .output()?;
+    assert!(
+        result.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Ok(())
+}
+
+fn copy_desktop_fixture(launcher: &Path) -> io::Result<()> {
+    let executable = std::env::current_exe()?;
+    fs::hard_link(&executable, launcher).or_else(|_| fs::copy(executable, launcher).map(drop))
 }
 
 struct Session {

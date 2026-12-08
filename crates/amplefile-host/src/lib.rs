@@ -60,7 +60,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -113,22 +113,61 @@ fn spawn_engine(mut command: Process, binary: &Path) -> io::Result<()> {
     Ok(())
 }
 
+type EngineStartResult = Result<HostClient, (io::ErrorKind, String)>;
+
+#[derive(Default)]
+struct EngineStart {
+    result: Mutex<Option<EngineStartResult>>,
+    finished: Condvar,
+}
+
 fn start_desktop_engine(
     mut command: Process,
     binary: &Path,
     root: &Path,
 ) -> io::Result<HostClient> {
-    // Desktop callers already run on the background executor. Serialize
-    // launches so each caller waits for the shell probe before the readiness
-    // deadline starts and a concurrent caller can reuse the live Engine.
-    static STARTING: Mutex<()> = Mutex::new(());
-    let _starting = STARTING.lock().unwrap_or_else(|error| error.into_inner());
-    if let Ok(client) = HostClient::connect(root) {
-        return Ok(client);
+    // One desktop process owns one interactive profile. Concurrent calls
+    // keep the same attempt alive until each has received its result.
+    static STARTING: Mutex<Option<Arc<EngineStart>>> = Mutex::new(None);
+    let mut current = STARTING.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(start) = current.as_ref().cloned() {
+        drop(current);
+        let result = start
+            .result
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let completed = start
+            .finished
+            .wait_while(result, |result| result.is_none())
+            .unwrap_or_else(|error| error.into_inner());
+        return match completed.as_ref() {
+            Some(Ok(client)) => Ok(client.clone()),
+            Some(Err((kind, message))) => Err(io::Error::new(*kind, message.clone())),
+            None => Err(io::Error::other(
+                "AmpleFile Engine startup did not report a result.",
+            )),
+        };
     }
-    login_environment::apply(&mut command);
-    spawn_engine(command, binary)?;
-    HostClient::wait_for_engine(root)
+    let start = Arc::new(EngineStart::default());
+    *current = Some(start.clone());
+    drop(current);
+    let result = HostClient::connect(root).or_else(|_| {
+        login_environment::apply(&mut command);
+        spawn_engine(command, binary)?;
+        HostClient::wait_for_engine(root)
+    });
+    *start
+        .result
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = Some(
+        result
+            .as_ref()
+            .cloned()
+            .map_err(|error| (error.kind(), error.to_string())),
+    );
+    *STARTING.lock().unwrap_or_else(|error| error.into_inner()) = None;
+    start.finished.notify_all();
+    result
 }
 
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
@@ -256,9 +295,6 @@ impl HostClient {
     }
     /// Called by a desktop session; command-line writes only use connect.
     pub fn launch(root: &Path) -> io::Result<Self> {
-        if let Ok(client) = Self::connect(root) {
-            return Ok(client);
-        }
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -267,19 +303,22 @@ impl HostClient {
         let profile = root.canonicalize()?;
         let mut command = Process::new(&binary);
         let interactive = desktop_lifetime::owns(&profile);
+        if !interactive && let Ok(client) = Self::connect(&profile) {
+            return Ok(client);
+        }
         command
             .arg(if interactive {
                 "--desktop-state-root"
             } else {
                 "--state-root"
             })
-            .arg(profile)
+            .arg(&profile)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(0);
         if interactive {
-            return start_desktop_engine(command, &binary, root);
+            return start_desktop_engine(command, &binary, &profile);
         }
         spawn_engine(command, &binary)?;
         Self::wait_for_engine(root)
