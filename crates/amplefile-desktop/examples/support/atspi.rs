@@ -250,7 +250,9 @@ pub(crate) fn inside(item: &Proxy<'_>, ancestor: &str) -> Result<bool> {
         if proxy.get_property::<String>("Name")? == ancestor {
             return Ok(true);
         }
-        parent = proxy.get_property("Parent")?;
+        let next = proxy.get_property("Parent")?;
+        drop(proxy);
+        parent = next;
     }
     Ok(false)
 }
