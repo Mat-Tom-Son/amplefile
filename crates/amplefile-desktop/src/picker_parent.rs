@@ -168,26 +168,48 @@ pub(super) fn x11(window: &mut Window, identifier: &str, modal: bool) {
     ) {
         let _ = cookie.check();
     }
-    if modal {
-        let atom = |name: &[u8]| {
-            connection
-                .intern_atom(false, name)
-                .ok()?
-                .reply()
-                .ok()
-                .map(|a| a.atom)
-        };
-        if let (Some(state), Some(modal)) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_MODAL"))
-            && let Ok(cookie) = connection.change_property32(
-                PropMode::APPEND,
-                child,
-                state,
-                AtomEnum::ATOM,
-                &[modal],
-            )
-        {
-            let _ = cookie.check();
-        }
-    }
     let _ = connection.flush();
+    if modal {
+        modal_after_map(window, connection, root, child, 12);
+    }
+}
+
+fn modal_after_map(
+    window: &Window,
+    connection: x11rb::rust_connection::RustConnection,
+    root: u32,
+    child: u32,
+    attempts: u8,
+) {
+    use x11rb::{
+        connection::Connection,
+        protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask, MapState},
+    };
+    window.on_next_frame(move |window, _| {
+        let attributes = connection
+            .get_window_attributes(child)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok());
+        match attributes.map(|attributes| attributes.map_state) {
+            Some(MapState::VIEWABLE) => {}
+            Some(_) if attempts > 1 => {
+                window.request_animation_frame();
+                modal_after_map(window, connection, root, child, attempts - 1);
+                return;
+            }
+            _ => return,
+        }
+        let atom = |name: &[u8]| Some(connection.intern_atom(false, name).ok()?.reply().ok()?.atom);
+        if let (Some(state), Some(modal)) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_MODAL")) {
+            // EWMH: add one state, from an application, via the root window.
+            let event = ClientMessageEvent::new(32, child, state, [1, modal, 0, 1, 0]);
+            let _ = connection.send_event(
+                false,
+                root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                event,
+            );
+            let _ = connection.flush();
+        }
+    });
 }
