@@ -287,6 +287,12 @@ impl Service {
             result
         };
         let mut result = result?;
+        if name == "find_roots" {
+            let native: Value =
+                serde_json::from_str(result["content"][0]["text"].as_str().unwrap_or("{}"))?;
+            result["content"][0]["text"] = outputs::root_text(&native, &args).into();
+            result["structuredContent"] = native;
+        }
         live.outputs
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -372,7 +378,12 @@ impl Service {
                 )
                 .await
                 .map_err(native_error)?;
-                Ok(output(result, None))
+                let text = result["text"]
+                    .as_str()
+                    .filter(|text| !text.is_empty())
+                    .unwrap_or("(empty text slice)");
+                Ok(json!({"content":[{"type":"text","text":text}],
+                    "structuredContent":result,"isError":false}))
             }
             "wait_for" => {
                 let condition = action::condition(&cap, args)?;
@@ -567,6 +578,12 @@ impl Service {
                     }
                 }
                 let mut headline = format!("Outcome: {outcome}.");
+                if let Some(message) = results
+                    .iter()
+                    .find_map(|step| step["error"]["message"].as_str())
+                {
+                    headline.push_str(&format!("\n{message}"));
+                }
                 if let Some(status) = verification {
                     headline.push_str(&format!("\nPostcondition: {status}."));
                 }
