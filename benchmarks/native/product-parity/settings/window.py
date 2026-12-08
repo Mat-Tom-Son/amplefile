@@ -113,7 +113,7 @@ def launch(path):
         )
     try:
         win = wait_window("AmpleFile")
-        front(win)
+        front(win, resize=True)
         time.sleep(1.2)
         return app, win
     except BaseException:
@@ -191,10 +191,14 @@ def transfer_journey(win, scratch):
     assert sorted(path.read_text() for path in destination.iterdir()) == [
         "copy 0", "copy 1", "copy 2", "existing 0", "existing 1", "existing 2",
     ]
+    # Return focus to the file list after the completed transfer's notice.
+    click(310, 135)
     keys("Control_L+v")
     time.sleep(0.6)
+    capture(win, "native-conflict-batch")
     click(414, 440)
     click(724, 479)
+    capture(win, "native-conflict-batch-answer")
     settle(lambda: len(list(destination.iterdir())) == 9, "Apply to all did not copy all three files")
     assert [(destination / f"{index}.txt").read_text() for index in range(3)] == [
         "existing 0", "existing 1", "existing 2",

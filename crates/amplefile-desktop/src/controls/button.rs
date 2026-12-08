@@ -10,7 +10,6 @@ use gpui::{
 use gpui_component::{
     ActiveTheme, Disableable, Selectable, Sizable, Size,
     button::{Button as KitButton, ButtonRounded, ButtonVariant, ButtonVariants},
-    menu::DropdownMenu,
 };
 use std::rc::Rc;
 
@@ -141,10 +140,43 @@ impl Disableable for Button {
         self
     }
 }
-impl DropdownMenu for Button {}
+impl Button {
+    /// Resolve the same focus handle as gpui-component's Button. RenderOnce
+    /// scopes keyed state by component type, and the semantic wrapper adds
+    /// the control ID in front of the toolkit component.
+    fn kit_focus(id: ElementId, w: &mut Window, cx: &mut App) -> FocusHandle {
+        w.with_id(id.clone(), |w| {
+            w.with_id(std::any::type_name::<KitButton>(), |w| {
+                w.use_keyed_state(id, cx, |_, cx| cx.focus_handle())
+                    .read(cx)
+                    .clone()
+            })
+        })
+    }
+
+    pub(crate) fn dropdown_trigger(id: ElementId, w: &mut Window, cx: &mut App) -> FocusHandle {
+        w.with_id(std::any::type_name::<Self>(), |w| {
+            Self::kit_focus(id, w, cx)
+        })
+    }
+
+    pub(crate) fn dropdown_menu(
+        self,
+        accessible_name: impl Into<SharedString>,
+        builder: impl Fn(
+            crate::menus::PopupMenu,
+            &mut Window,
+            &mut gpui::Context<crate::menus::PopupMenu>,
+        ) -> crate::menus::PopupMenu
+        + 'static,
+    ) -> crate::menus::Dropdown {
+        let id = self.id.clone();
+        crate::menus::Dropdown::new(self, id, accessible_name, builder)
+    }
+}
 
 impl RenderOnce for Button {
-    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         // The kit gives the button's children the hover foreground. Pin app
         // labels to their semantic ink while preserving native disabled ink.
         let desc = self.semantics.take().and_then(|(role, label)| {
@@ -166,7 +198,7 @@ impl RenderOnce for Button {
                 desc = if let Some(focus) = self.focus.take() {
                     desc.focused_with(focus)
                 } else {
-                    desc.kit_focus(self.id.clone())
+                    desc.focused_with(Self::kit_focus(self.id.clone(), w, cx))
                 };
             }
             if let Some(click) = self.click.take() {

@@ -9,7 +9,7 @@ mode=${2:-all}
 
 private_session() {
     local size=1440x900
-    if [[ "$1" == request-work || "$1" == domain-controls ]]; then size=1280x800; fi
+    if [[ "$1" == request-work || "$1" == domain-controls || "$1" == settings-controls ]]; then size=1280x800; fi
     dbus-run-session -- xvfb-run -a -s "-screen 0 ${size}x24" \
         /usr/bin/python3 benchmarks/native/accessibility/parity.py "$1" "$desktop"
 }
@@ -31,10 +31,10 @@ walk() {
 
 case "$mode" in
     all)
-        for journey in window dialogs chooser chooser-keys; do
+        for journey in drives window dialogs chooser chooser-keys settings-controls; do
             walk "$journey"
         done
         ;;
-    window|dialogs|chooser|chooser-keys|request-work|domain-controls|caret-idle|caret-idle-chooser) walk "$mode" ;;
+    drives|window|dialogs|chooser|chooser-keys|settings-controls|request-work|domain-controls|caret-idle|caret-idle-chooser) walk "$mode" ;;
     *) echo "Unknown accessibility journey: $mode" >&2; exit 2 ;;
 esac

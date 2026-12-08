@@ -1,8 +1,9 @@
 use super::{Dialog, Mode, listing};
+use crate::menus::PopupMenuItem;
 use crate::{
     appearance::{self, rgb, theme::Color},
     controls::{Button, ControlFeedback},
-    menus::{MenuButton, MenuItems},
+    menus::MenuButton,
     places::{Sort, bytes, date, kind_label},
     semantics::{self, Click, Description},
     views::entry_glyph,
@@ -10,9 +11,7 @@ use crate::{
 use accesskit::{Live, NodeId, Role, SortDirection};
 use amplefile_core::EntryKind;
 use gpui::{Context, Image, ImageFormat, Render, Window, div, img, prelude::*, px, uniform_list};
-use gpui_component::{
-    ActiveTheme, Disableable, Selectable, StyledExt, input::Input, menu::PopupMenuItem,
-};
+use gpui_component::{ActiveTheme, Disableable, Selectable, StyledExt, input::Input};
 use std::{cell::OnceCell, path::Path, rc::Rc, sync::Arc};
 
 fn row_id(path: &Path) -> NodeId {
@@ -68,9 +67,10 @@ impl Dialog {
             .border_r_1()
             .border_color(rgb(Color::Border))
             .bg(rgb(Color::Sidebar))
-            .children(
-                lockup(cx.theme().is_dark()).map(|image| img(image).ml_1().w(px(130.)).h(px(24.))),
-            )
+            .children(lockup(cx.theme().is_dark()).map(|image| {
+                Description::new("chooser-lockup", Role::Image, "AmpleFile")
+                    .wrap(img(image).ml_1().w(px(130.)).h(px(24.)))
+            }))
             .children(
                 self.places
                     .iter()
@@ -427,7 +427,7 @@ impl Dialog {
                             let dialog = dialog.clone();
                             menu = menu.entry(
                                 PopupMenuItem::new(label.clone())
-                                    .checked(index == current)
+                                    .radio(index == current)
                                     .on_click(move |_, w, cx| {
                                         let _ = dialog.update(cx, |this, cx| {
                                             this.filter = index;
@@ -485,7 +485,7 @@ impl Dialog {
                                         let value = value.clone();
                                         menu = menu.entry(
                                             PopupMenuItem::new(title.clone())
-                                                .checked(selected)
+                                                .radio(selected)
                                                 .on_click(move |_, _, cx| {
                                                     let _ = dialog.update(cx, |this, cx| {
                                                         this.choices[i] = value.clone();

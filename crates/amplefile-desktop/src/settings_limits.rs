@@ -1,4 +1,6 @@
 use super::*;
+use crate::semantics;
+use accesskit::Role;
 use amplefile_engine::limits::*;
 
 fn mib(n: usize) -> String {
@@ -8,12 +10,16 @@ fn group(name: &'static str, entries: Vec<(&'static str, String)>) -> Div {
     let mut panel = col()
         .mt_2()
         .child(div().font_weight(FontWeight::SEMIBOLD).child(name));
-    for (label, value) in entries {
-        panel = panel.child(row().justify_between().child(label).child(note(value)));
+    for (i, (label, value)) in entries.into_iter().enumerate() {
+        panel = panel.child(semantics::text(
+            (name, i),
+            format!("{label}, {value}"),
+            row().justify_between().child(label).child(note(value)),
+        ));
     }
     panel
 }
-pub(super) fn groups() -> [(&'static str, Vec<(&'static str, String)>); 4] {
+fn groups() -> [(&'static str, Vec<(&'static str, String)>); 4] {
     [
         (
             "Requests",
@@ -85,8 +91,11 @@ pub(super) fn groups() -> [(&'static str, Vec<(&'static str, String)>); 4] {
 
 impl Settings {
     pub(super) fn limits(&self, cx: &Context<Self>) -> Div {
+        let open = self.limits_open;
         let mut panel = col().mt_3().items_start().child(
             Button::new("show-automation-limits")
+                .accessible_as(Role::Button, "Limits")
+                .accessible_properties(move |node| node.set_expanded(open))
                 .small()
                 .compact()
                 .ghost()
@@ -114,6 +123,8 @@ impl Settings {
                     .child("Continue requests when handed-out work or background jobs finish")
                     .child(
                         Button::new("request-continuations")
+                            .accessible_as(Role::Switch, "Follow-up turns")
+                            .accessible_properties(move |node| node.set_toggled(enabled.into()))
                             .label(if enabled { "On" } else { "Off" })
                             .disabled(self.busy)
                             .on_click(cx.listener(move |s, _, _, cx| {
@@ -127,6 +138,7 @@ impl Settings {
             .child(
                 Button::new("limits-recently-deleted")
                     .label("Open Recently Deleted")
+                    .accessible()
                     .on_click(cx.listener(|s, _, _, cx| s.load(Page::RecentlyDeleted, false, cx))),
             );
         panel

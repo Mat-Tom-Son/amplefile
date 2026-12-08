@@ -6,6 +6,10 @@ use accesskit::{Action, ActionData, Node, NodeId, Role, TreeId, TreeInfo, TreeUp
 use amplefile_engine::{Harness, SetupAction, SetupPhase, SetupRequest};
 use std::{cell::RefCell, collections::HashMap};
 
+pub(super) fn panel_id() -> NodeId {
+    platform::id("settings-page-content")
+}
+
 #[derive(Clone, Hash)]
 enum Control {
     Page(Page),
@@ -31,7 +35,6 @@ enum Control {
     SaveImageKey(String, bool),
     ImageModel(Option<(String, String)>),
     SubmitCode(Harness, Uuid),
-    Choice(&'static str, &'static str),
     Builtin(Palette),
     Undo,
     Reset,
@@ -43,39 +46,26 @@ enum Control {
     RemovePreset(String),
     Accent,
     PresetName,
-    CustomAccent,
     ApplyAccent,
-    Limits,
-    Continuations(bool),
-    Scope(usize),
-    DefaultModel(usize),
     ImageMenu,
-    Reasoning(String),
     Filter,
     Refresh,
     OpenProviders,
     Updates,
-    Model(Harness, String),
     RetryRead,
     SearchMaster(bool),
     SearchFolder(Option<String>, super::search_page::Action),
-    Proposal(String, String),
     AutomationSelect(String),
     AutomationFilter(Option<String>),
     AutomationEdit,
     AutomationHistory(String),
     AutomationHistoryText(String, usize),
     AutomationWatchText(usize),
-    LimitText(String),
-    AutomationToggle(String, bool),
     AutomationRun(String, bool),
-    AutomationDelete(String, String),
     InstallCommand(Option<String>),
     RemoveCommand(Option<String>),
     ShowSkill,
     CopySkill,
-    #[cfg(target_os = "linux")]
-    FileManagerSetting(usize, bool),
     CopyNotice(String),
 }
 impl Control {
@@ -118,7 +108,6 @@ impl Control {
                 cx.notify();
             }
             Self::Computer(a) => s.computer_action(a, cx),
-            Self::Choice(key, value) => s.choose_appearance(key, value, cx),
             Self::Builtin(p) => s.apply_builtin(p, cx),
             Self::Undo => s.undo_appearance(cx),
             Self::Reset => s.save_appearance(Default::default(), cx),
@@ -135,18 +124,6 @@ impl Control {
                 }
             }
             Self::RemovePreset(name) => s.remove_preset(&name, cx),
-            Self::CustomAccent => {
-                let p = appearance::settings();
-                let col = match p.preset(p.palette).accent {
-                    appearance::Accent::Hex(v) => v,
-                    _ => theme::PREVIEW_SYSTEM_ACCENT,
-                };
-                let hex = format!("#{col:06x}");
-                s.style
-                    .accent
-                    .update(cx, |input, cx| input.set_value(hex.clone(), w, cx));
-                s.choose_appearance("accent", &hex, cx);
-            }
             Self::ApplyAccent => {
                 let value = s.style.accent.read(cx).value().to_string();
                 s.choose_appearance("accent", &value, cx)
@@ -156,27 +133,12 @@ impl Control {
                     crate::customize::open(f, s.state.clone(), cx);
                 }
             }
-            Self::Limits => {
-                s.limits_open = !s.limits_open;
-                cx.notify();
-            }
-            Self::Continuations(enabled) => s.act(ManagementAct::SetContinuations { enabled }, cx),
-            Self::Scope(index) => s.open_model_row(index, s.model_row != Some(index), w, cx),
-            Self::DefaultModel(index) => s.save_model_row(index, None, cx),
             Self::ImageMenu => s.open_model_row(
                 s.model_rows.len(),
                 s.model_row != Some(s.model_rows.len()),
                 w,
                 cx,
             ),
-            Self::Reasoning(level) => {
-                if let Some(i) = s.model_row
-                    && let Some(mut choice) = s.model_rows.get(i).and_then(|m| m.choice.clone())
-                {
-                    choice.thinking = Some(level);
-                    s.save_model_row(i, Some(choice), cx);
-                }
-            }
             Self::Status(_)
             | Self::ComputerStatus
             | Self::ComputerSharing(_)
@@ -213,36 +175,16 @@ impl Control {
             Self::AgentAppsHeading | Self::ImageProvidersHeading | Self::ImageProviderStatus(_) => {
                 ()
             }
-            Self::Model(id, model) => {
-                if let Some(i) = s.model_row {
-                    s.save_model_row(
-                        i,
-                        Some(ModelChoice {
-                            id,
-                            model,
-                            thinking: None,
-                        }),
-                        cx,
-                    );
-                }
-            }
-            Self::Proposal(file, digest) => {
-                s.act(ManagementAct::EnableListedAutomation { file, digest }, cx)
-            }
             Self::AutomationFilter(id) => s.filter_automations(id, cx),
             Self::AutomationEdit => s.edit_automation(cx),
             Self::AutomationHistory(id) => s.expand_automation_run(&id, cx),
             Self::AutomationHistoryText(..) => (),
-            Self::AutomationWatchText(..) | Self::LimitText(..) => (),
+            Self::AutomationWatchText(..) => (),
             Self::AutomationSelect(id) => {
                 s.automation_list_focus.focus(w);
                 s.select_automation(id, cx);
             }
-            Self::AutomationToggle(id, enabled) => {
-                s.act(ManagementAct::SetAutomationEnabled { id, enabled }, cx)
-            }
             Self::AutomationRun(id, stop) => s.run_or_stop(id, stop, cx),
-            Self::AutomationDelete(id, name) => s.confirm_delete_automation(id, name, w, cx),
             Self::InstallCommand(target) => s.act(
                 ManagementAct::InstallCommandLine {
                     targets: target.into_iter().collect(),
@@ -255,10 +197,6 @@ impl Control {
                 cx.notify()
             }
             Self::CopySkill => s.copy_skill(cx),
-            #[cfg(target_os = "linux")]
-            Self::FileManagerSetting(i, enabled) => {
-                crate::linux_integration::change(s, i, enabled, cx)
-            }
             Self::RetryRead => s.load(s.page, true, cx),
             Self::SearchFolder(_, action) => action.apply(s, w, cx),
             Self::SearchMaster(enabled) => s.change(
@@ -345,32 +283,9 @@ impl SettingsTree {
                         node.set_value(label.clone());
                     }
                     node.set_label(label);
-                    #[cfg(target_os = "linux")]
-                    if let Control::FileManagerSetting(i, _) = &act
-                        && let Some(detail) = crate::linux_integration::ROWS
-                            .get(*i)
-                            .and_then(|row| row.detail(&s.data))
-                    {
-                        node.set_description(detail);
-                    }
-                    #[cfg(target_os = "linux")]
-                    if let Control::FileManagerSetting(i, _) = &act
-                        && crate::linux_integration::ROWS
-                            .get(*i)
-                            .is_some_and(|row| row.disabled(&s.data))
-                    {
-                        node.set_disabled();
-                    }
                     if let Some(v) = selected {
-                        if matches!(act, Control::Limits) {
-                            node.set_expanded(v);
-                        } else if matches!(role, Role::Switch | Role::RadioButton | Role::CheckBox)
-                        {
-                            node.set_toggled(if v {
-                                accesskit::Toggled::True
-                            } else {
-                                accesskit::Toggled::False
-                            });
+                        if matches!(role, Role::Switch | Role::RadioButton | Role::CheckBox) {
+                            node.set_toggled(v.into());
                         } else {
                             node.set_selected(v);
                         }
@@ -387,9 +302,7 @@ impl SettingsTree {
                         if input.read(cx).focus_handle(cx).is_focused(w) {
                             focus = key;
                         }
-                    } else if (matches!(act, Control::Scope(_))
-                        && !s.catalog.iter().any(HarnessModels::ready))
-                        || (matches!(act, Control::ImageMenu) && s.image_choices().len() <= 1)
+                    } else if (matches!(act, Control::ImageMenu) && s.image_choices().len() <= 1)
                         || matches!(act, Control::Computer(action) if s.computer_action_disabled(action))
                     {
                         node.set_disabled();
@@ -452,37 +365,6 @@ impl SettingsTree {
                                 None,
                             );
                         }
-                        for choice in appearance::CHOICES {
-                            for &(value, label) in choice.options {
-                                if cfg!(target_os = "macos")
-                                    && choice.key == "font"
-                                    && value == "stable"
-                                {
-                                    continue;
-                                }
-                                let current = &values[choice.key];
-                                let active = current.as_str() == Some(value)
-                                    || current.as_u64().is_some_and(|n| value.parse() == Ok(n));
-                                add(
-                                    format!("{}, {label}", choice.label),
-                                    Role::RadioButton,
-                                    Control::Choice(choice.key, value),
-                                    Some(active),
-                                );
-                            }
-                        }
-                        add(
-                            "Accent, Device Setting".into(),
-                            Role::RadioButton,
-                            Control::Choice("accent", "system"),
-                            Some(values["accent"] == "system"),
-                        );
-                        add(
-                            "Custom Color".into(),
-                            Role::RadioButton,
-                            Control::CustomAccent,
-                            Some(values["accent"] != "system"),
-                        );
                         if values["accent"] != "system" {
                             add(
                                 "Custom Accent".into(),
@@ -738,24 +620,6 @@ impl SettingsTree {
                         }
                     }
                     Page::Automations => {
-                        for p in s.data["proposals"]["items"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                        {
-                            if let (Some(file), Some(digest), Some(title)) = (
-                                p["fileName"].as_str(),
-                                p["digest"].as_str(),
-                                p["title"].as_str(),
-                            ) {
-                                add(
-                                    format!("Turn On Proposal, {title}"),
-                                    Role::Button,
-                                    Control::Proposal(file.into(), digest.into()),
-                                    None,
-                                );
-                            }
-                        }
                         for (id, name) in s.automation_filters() {
                             let selected = s.automation_folder == id;
                             add(
@@ -847,20 +711,6 @@ impl SettingsTree {
                                             }
                                         }
                                     }
-                                    if matches!(
-                                        row["health"].as_str(),
-                                        Some("enabled" | "disabled" | "suspended")
-                                    ) {
-                                        add(
-                                            format!(
-                                                "{} {title}",
-                                                if enabled { "Turn Off" } else { "Turn On" }
-                                            ),
-                                            Role::Button,
-                                            Control::AutomationToggle(id.into(), !enabled),
-                                            None,
-                                        );
-                                    }
                                     if row["activeRunId"].is_string() {
                                         add(
                                             format!("Stop {title}"),
@@ -875,63 +725,12 @@ impl SettingsTree {
                                             Control::AutomationRun(id.into(), false),
                                             None,
                                         );
-                                    } else if matches!(
-                                        row["health"].as_str(),
-                                        Some("completed" | "disabled" | "suspended")
-                                    ) {
-                                        add(
-                                            format!("Delete {title}"),
-                                            Role::Button,
-                                            Control::AutomationDelete(id.into(), title.into()),
-                                            None,
-                                        );
                                     }
                                 }
                             }
                         }
-                        add(
-                            "Limits".into(),
-                            Role::Button,
-                            Control::Limits,
-                            Some(s.limits_open),
-                        );
-                        if s.limits_open {
-                            for (group, limits) in super::limits_page::groups() {
-                                for (label, value) in limits {
-                                    add(
-                                        format!("{label}, {value}"),
-                                        Role::Label,
-                                        Control::LimitText(format!("{group}:{label}")),
-                                        None,
-                                    );
-                                }
-                            }
-                            let enabled = s.data["continuationsEnabled"].as_bool().unwrap_or(true);
-                            add(
-                                "Follow-up turns".into(),
-                                Role::Switch,
-                                Control::Continuations(!enabled),
-                                Some(enabled),
-                            );
-                        }
                     }
                     Page::Models => {
-                        for (i, row) in s.model_rows.iter().enumerate() {
-                            add(
-                                row.label.clone(),
-                                Role::ComboBox,
-                                Control::Scope(i),
-                                Some(s.model_row == Some(i)),
-                            );
-                            if row.overridden {
-                                add(
-                                    format!("Use Default for {}", row.label),
-                                    Role::Button,
-                                    Control::DefaultModel(i),
-                                    None,
-                                );
-                            }
-                        }
                         add(
                             "Image Model".into(),
                             Role::ComboBox,
@@ -952,60 +751,12 @@ impl SettingsTree {
                         if s.error.is_some() {
                             add("Try Again".into(), Role::Button, Control::Refresh, None);
                         }
-                        if let Some(i) = s.model_row {
-                            add(
-                                "Search Models".into(),
-                                Role::TextInput,
-                                Control::Filter,
-                                None,
-                            );
+                        if s.model_row == Some(s.model_rows.len()) {
+                            add("Search Models".into(), Role::TextInput, Control::Filter, None);
                             let query = s.filter.read(cx).value().to_lowercase();
-                            if let Some(row) = s.model_rows.get(i) {
-                                for provider in &s.catalog {
-                                    for model in provider
-                                        .models
-                                        .iter()
-                                        .filter(|m| models::matches(provider, m, &query))
-                                    {
-                                        let h = provider.status.harness;
-                                        add(
-                                            format!("{}, {}", h.label(), model.name),
-                                            Role::RadioButton,
-                                            Control::Model(h, model.id.clone()),
-                                            Some(
-                                                row.choice.as_ref().is_some_and(|c| {
-                                                    c.id == h && c.model == model.id
-                                                }),
-                                            ),
-                                        );
-                                    }
-                                }
-                                if let Some(c) = &row.choice
-                                    && let Some(r) =
-                                        models::visible_reasoning(&s.catalog, c, &query)
-                                {
-                                    for level in &r.levels {
-                                        add(
-                                            format!("Reasoning, {level}"),
-                                            Role::RadioButton,
-                                            Control::Reasoning(level.clone()),
-                                            Some(
-                                                c.thinking.as_ref().or(r.initial.as_ref())
-                                                    == Some(level),
-                                            ),
-                                        );
-                                    }
-                                }
-                            } else {
-                                for (name, choice, selected) in s.image_choices() {
-                                    if name.to_lowercase().contains(&query) {
-                                        add(
-                                            format!("Image Model, {name}"),
-                                            Role::RadioButton,
-                                            Control::ImageModel(choice),
-                                            Some(selected),
-                                        );
-                                    }
+                            for (name, choice, selected) in s.image_choices() {
+                                if name.to_lowercase().contains(&query) {
+                                    add(format!("Image Model, {name}"), Role::RadioButton, Control::ImageModel(choice), Some(selected));
                                 }
                             }
                         }
@@ -1088,18 +839,6 @@ impl SettingsTree {
                             }
                         }
                     }
-                    #[cfg(target_os = "linux")]
-                    Page::FileManager if s.data.is_object() => {
-                        for (i, row) in crate::linux_integration::ROWS.iter().enumerate() {
-                            let enabled = s.data[row.key] == true;
-                            add(
-                                row.label.into(),
-                                Role::Switch,
-                                Control::FileManagerSetting(i, !enabled),
-                                Some(enabled),
-                            );
-                        }
-                    }
                     Page::Search => {
                         if let Some(enabled) = s.data["enabled"].as_bool() {
                             add(
@@ -1165,36 +904,6 @@ impl SettingsTree {
                         window.push_child(key);
                     }
                 }
-                #[cfg(target_os = "linux")]
-                if let Some((index, message)) = &s.file_manager_feedback.error
-                    && s.page == Page::FileManager
-                {
-                    let key = platform::id(&("file-manager-error", index));
-                    let mut error = Node::new(Role::Alert);
-                    error.set_label(message.clone());
-                    error.set_live(accesskit::Live::Assertive);
-                    nodes.push((key, error));
-                    window.push_child(key);
-                }
-                if let Some(message) = &s.notice {
-                    let key = NodeId(3);
-                    let mut status = Node::new(Role::Status);
-                    status.set_label(message.clone());
-                    status.set_live(accesskit::Live::Polite);
-                    nodes.push((key, status));
-                    window.push_child(key);
-                }
-                let authority_error = (s.page == Page::Automations)
-                    .then(|| s.data["authorityError"].as_str())
-                    .flatten();
-                if let Some(message) = s.error.as_deref().or(authority_error) {
-                    let key = NodeId(2);
-                    let mut error = Node::new(Role::Alert);
-                    error.set_label(message.to_owned());
-                    error.set_live(accesskit::Live::Assertive);
-                    nodes.push((key, error));
-                    window.push_child(key);
-                }
                 let mut tabs = Node::new(Role::TabList);
                 tabs.set_label("Settings Pages");
                 let mut panel = Node::new(Role::TabPanel);
@@ -1216,7 +925,7 @@ impl SettingsTree {
                     }
                 }
                 let tabs_id = platform::id("settings-pages");
-                let panel_id = platform::id("settings-page-content");
+                let panel_id = panel_id();
                 window.set_children(vec![close, tabs_id, panel_id]);
                 nodes.push((tabs_id, tabs));
                 nodes.push((panel_id, panel));

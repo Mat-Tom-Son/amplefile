@@ -1,16 +1,13 @@
 use super::{Placement, *};
 use crate::appearance::theme::Color;
+use crate::menus::{PopupMenu, PopupMenuItem};
 use crate::semantics;
 use crate::{controls::Button, dialog::FileDialog};
 use accesskit::Role;
 use amplefile_core::{ConflictChoice, ConflictPolicy, InsideChoice};
 use chrono::{DateTime, Local};
 use gpui::{KeyBinding, actions};
-use gpui_component::{
-    ActiveTheme, Selectable, StyledExt, h_flex,
-    menu::{PopupMenu, PopupMenuItem},
-    v_flex,
-};
+use gpui_component::{ActiveTheme, Selectable, StyledExt, h_flex, v_flex};
 use serde::Deserialize;
 
 actions!(transfer_conflicts, [KeepBoth]);
@@ -296,27 +293,29 @@ impl Render for Conflicts {
                 .map_or("Keep Both", |(_, label)| *label);
             let view = cx.weak_entity();
             body = body.child(
-                h_flex().gap_2().justify_between().child(caption).child(
-                    gpui_component::menu::DropdownMenu::dropdown_menu(
+                h_flex()
+                    .gap_2()
+                    .justify_between()
+                    .child(caption.clone())
+                    .child(
                         Button::new("inside-conflicts")
                             .compact()
-                            .label(format!("{selected}  ⌄")),
-                        move |mut menu: PopupMenu, _, _| {
-                            for (choice, label) in INSIDE {
-                                let view = view.clone();
-                                menu = menu.item(PopupMenuItem::new(label).on_click(
-                                    move |_, _, cx| {
-                                        let _ = view.update(cx, |s, cx| {
-                                            s.decisions.inside = choice;
-                                            cx.notify();
-                                        });
-                                    },
-                                ));
-                            }
-                            menu
-                        },
+                            .label(format!("{selected}  ⌄"))
+                            .dropdown_menu(caption, move |mut menu: PopupMenu, _, _| {
+                                for (choice, label) in INSIDE {
+                                    let view = view.clone();
+                                    menu = menu.entry(PopupMenuItem::new(label).on_click(
+                                        move |_, _, cx| {
+                                            let _ = view.update(cx, |s, cx| {
+                                                s.decisions.inside = choice;
+                                                cx.notify();
+                                            });
+                                        },
+                                    ));
+                                }
+                                menu
+                            }),
                     ),
-                ),
             );
         }
 

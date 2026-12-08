@@ -20,9 +20,9 @@ Numeric IDs have the `FE-SET-` prefix.
 | --- | --- | --- |
 | 062, 124 | Closed | The chooser walk discovers Places buttons and the file grid, verifies the Connected Folder eligibility and recency rules, exercises both dropdowns, and checks selection and the returned URI. Escape and obsolete row actions leave the request pending. |
 | 115 | Closed | The window walk invokes New Tab, checks selected and inactive tabs, activates an inactive tab, and closes the active tab through its Close Tab button. |
-| 116 | Partial | The Drives group has named Mount and Eject actions that use the device command. Exercise both actions with a removable device. |
+| 116 | Closed | The Drives walk invokes Mount and Eject through AT-SPI against a removable-volume fixture at the OS command boundary. It also verifies the Engine refuses Eject while a Worker on that volume runs. |
 | 118 | Partial | The Action button opens its accessible menu. AccessKit stores `HasPopup::Menu`. The pinned Unix adapter omits that AT-SPI state, so the button also describes the menu. |
-| 119 | Partial | Application menus, Action, and converted context menus publish menu items. Finish the toolkit dropdown and submenu paths and verify focus on each. |
+| 119 | Closed | The window and dialog walks verify first-item focus, arrow travel, independent checkboxes, radio choices, separators, submenu navigation and Escape focus restoration. |
 | 121 | Closed | The window walk finds File, Edit, View, and Help, invokes File and Edit commands, and finds Minimize, Maximize, and Close. The 0.4.1 Linux menu template uses Help. |
 | 122 | Closed | The window walk checks the named conflict dialog, default focus, and Apply to all checkbox, then invokes Keep Both and compares all four files. |
 | 125 | Closed | The window walk enters a search, locates a result by role and name, selects it through AT-SPI, reads its measured size in Info, and opens the focused result with Return. |
@@ -34,8 +34,8 @@ Numeric IDs have the `FE-SET-` prefix.
 | --- | --- | --- |
 | FE-PANEL-078 | Partial | The visible Chat publishes a polite reply announcement when an observed turn settles successfully. Verify the emitted announcement count through a complete live turn. |
 | 064–068 | Closed | The chooser walk checks columns and sorting, picks filter and option values, toggles a checkbox, and invokes Cancel then Replace. Cancel returns focus to File name and leaves the portal request pending. |
-| 071 | Partial | The Xvfb probe verifies `WM_TRANSIENT_FOR` and observes the EWMH modal request after MapNotify. Window-manager enforcement and Wayland modality remain unverified. GPUI's Wayland handle exposes the surface; the modal protocol needs the toplevel. |
-| 073 | Partial | Device appearance supplies the chooser colors. The X11 comparison verifies light appearance. Exercise a live light-to-dark transition. |
+| 071 | Partial | The Xvfb probe verifies `WM_TRANSIENT_FOR` for both choices and observes the EWMH modal request after MapNotify only with `modal=true`. A window-manager run and Wayland modality remain open. GPUI exposes the Wayland surface, and the modal protocol needs its toplevel. |
+| 073 | Closed | A private portal settings service changes from Light to Dark while the same chooser stays open. The chooser walk samples the sidebar before and after the change. |
 | 077, 078, 080, 082 | Closed | The keyboard walk exercises Ctrl+H, Ctrl+L, Home, End, type-to-select, Space, Ctrl+A, Return, Ctrl+Return, and a file path beginning with `~`. |
 | 079 | Closed | The keyboard walk Shift-clicks through AT-SPI from a named anchor to the last row and verifies every row in the range is selected. The selection tests verify the anchor across successive ranges. |
 | 086, 087 | Closed | The backend and chooser checks cover an unlisted current filter and Plain Text matching Markdown and Python. |
@@ -46,32 +46,35 @@ Numeric IDs have the `FE-SET-` prefix.
 | 133 | Partial | Place rows are keyboard stops. Verify travel through the whole sidebar in both Tab directions, including the visual focus indicators. |
 | 142, 143 | Partial | Jobs publish progress and Stop, and Trash publishes busy status. Verify both through running operations and count their events. |
 | 144 | Closed | The dialog walk opens Preview with Space and closes its named dialog using the AT-SPI action. |
-| 145, 146 | Partial | Worker and Agent New Chat controls and Worker Chat row labels are described. The window walk invokes the row's Actions menu. Exercise New Chat and live activity in both surfaces. |
+| 145 | Closed | The window walk opens a saved Chat in each surface and invokes the Worker and Agent New Chat buttons through AT-SPI. |
+| 146 | Closed | The request-work walk finds the running Chat by title, Connected Folder and Working, checks its selected state, and finds its Actions button. The window walk invokes the menu. |
 | 147 | Partial | Attached reference chips expose Remove. The composer still needs the full Attach menu. |
-| 148, 149 | Partial | Rendered steps and resolved file mentions expose their commands. Verify live expansion and file reveal in a complete Worker turn. |
+| 148 | Partial | Rendered steps expose their descriptions and expansion controls. The request-work walk reads live progress and uses its controls. Verify the full sequence of live tool steps and their expansion. |
+| 149 | Closed | The window walk finds the saved reply's file list, opens one file through its named button, and checks the exact path delivered to the desktop opener. |
 | 159 | Blocked | GPUI supplies a platform scale factor and rem sizing. The native layout combines rems and explicit pixel dimensions. Whole-interface zoom needs a per-window layout and input coordinate scale, or shared scalable UI metrics across the fixed-size controls. |
 
 ## P3
 
 | IDs | Status | Evidence or remaining work |
 | --- | --- | --- |
-| 063 | Partial | The chooser uses the released lockup artwork for light and dark. The visual comparison exercises light appearance. |
+| 063 | Closed | The chooser walk finds the AmpleFile image by name and validates the different light and dark lockup pixels on the same window. |
 | 069, 070, 074–076, 084, 085 | Closed | The chooser walk checks titles and dimensions, Select Folder, disabled acceptance, Hidden files, the empty listing, and the SaveFiles names and returned URIs. |
 | 072 | Partial | The chooser publishes the preview app ID as both X11 class fields before its first map. The Xvfb probe intercepts that map and verifies both fields. The icon still needs verification in X11 and Wayland window switchers. |
 | 081 | Closed | The chooser walk double-clicks another file through AT-SPI, observes the Save name change, and verifies the request stays open. |
 | 083 | Closed | The chooser walk verifies initial focus, types over the selected Save name, and confirms that one Escape closes a Save request with the name selected. |
 | 088, 089, 090 | Closed | The portal integration test checks existing selection and SaveFile directory behavior. The chooser walk checks SaveFile's visible files and the disabled Parent folder action at root. |
-| 092 | Partial | The chooser walk waits for the GPUI backend to exit and sends another request to a fresh process. Verify service activation after exit through a private portal installation. |
+| 092 | Closed | A private D-Bus activation service receives a chooser request, observes its window, and confirms the process exits after cancellation. The next request activates a distinct process. |
 | 093, 094 | Closed | Real D-Bus tests cover the failure reply. A failing preference write and a failed ReloadConfig both restore prior preferences and owned activation files. |
 | 128, 129 | Closed | The dialog walk checks Trash sort, a regular file's displayed kind, and its fixed modification date. The window walk also scrolls a different file into position through AT-SPI and verifies that the selected file stays selected. |
-| 130 | Partial | Icon tiles set row and column indices in the projection. Verify the positions in the external AT-SPI tree. |
+| 130 | Closed | The dialog walk finds an icon tile through its grid row and checks its position and selection through AT-SPI. |
 | 132 | Closed | The dialog walk finds Standard Folders, Connected Folders, Drives and Chats grouped under Sidebar. |
 | 136–138 | Closed | The window walk checks disabled Back and Forward, the reference's search name, and opens a selected folder through the Path navigation group. |
-| 150–153 | Partial | The window walk reads a rendered Worker message and edits the shared composer. Model choices, Context details, and Send Message have descriptions. Verify a live turn and the Unix adapter's expansion state. |
+| 150, 153 | Closed | The window walk reads Worker and Agent messages as paragraphs with their original wording and verifies the named Send Message button is disabled for an empty draft. |
+| 151, 152 | Partial | The dialog walk checks the selected fixture model, Context details and Compact Chat. The fixture supplies no reasoning levels. The Unix adapter omits the expanded state. |
 | 157 | Closed | The dialog walk enters Settings through the selected tab and finds the page's tab panel. |
 | 158 | Partial | The dialog walk verifies that Limits reveals the existing labels and values. Verify expansion as an AT-SPI state. |
-| 160 | Partial | Errors and notices use distinct roles. The Save walk sees the released invalid-name message as a notification. Verify event priority across file-window errors and notices. |
-| 161 | Partial | The Go to Folder walk checks the focused combobox and named completions. The combobox sets the active descendant and expanded relationships in AccessKit. Reliable evidence for suggestion activation, keyboard announcements and AT-SPI expanded state remains open. |
+| 160 | Closed | The window root publishes alerts and notices for the listing, Search, Trash, Recents and the Agent. The window and dialog walks verify the priority of the AT-SPI announcement events for a sidebar removal during Search and a failed Empty Trash request. Settings also verifies an inline alert and a distinct success status. |
+| 161 | Partial | The Go to Folder walk checks the focused combobox, arrow-selected suggestion and its AT-SPI action. Verification of expanded state and active-suggestion announcements remains open. |
 
 ## File-window integration verification
 
@@ -132,31 +135,64 @@ disclosure, question choice, and Continue with Saved Results. The durable
 request recorded one continuation. The structured question, single-choice,
 recorded work steps, and folder-size variants also passed.
 
-## Remaining architecture
+## File-window descriptions
 
-Component-owned descriptions cover the toolbar, sidebar, menus, folder tabs,
-Search, path bar, Go to Folder, ordinary and Recents file rows, Trash rows,
-pane splitters, Worker receipts, Info and History tabs, folder-size measurement,
-rendered Worker and Agent messages, live turn announcements, Work progress,
-questions, native child steps, and the shared composer entry.
+The window now collects the guided tour, Version History, Info details and
+setup, History rows, Chat headings and child navigation, pictures,
+references, model choices, Context details, Agent Chat history, and
+notifications from the components that paint them. The former file-window
+builder and its Version History action dispatcher were removed. Settings
+still publishes part of its page from settings_accessibility.rs.
+Customize is collected inside its file-window dialog.
 
-The [legacy file-window builder](../../../crates/amplefile-desktop/src/accessibility.rs)
-still supplies these nodes and actions.
+Context menus, the Action menu, Settings dropdowns, Open With, the chooser
+dropdowns, and Chat submenus use the same popup component. Its real focus
+targets and AT-SPI actions share the painted menu items. The pinned Unix
+adapter exports the checked state but omits AccessKit's popup and expanded
+states. The Action button also has the description “Opens a menu.”
+The adapter needs to map those properties to AT-SPI HasPopup, Expandable
+and Expanded before the affected state findings can close.
 
-- The guided tour and its provider, sign-in and model controls.
-- The Version History modal and its compare and restore controls, plus the
-  shortcut for the selected file.
-- Info content and controls for item details, setup, related files,
-  Smart Search, suggested requests, and Automations. History content and
-  controls for loading, restore, undo, and showing more.
-- Chat headings, Back and child navigation, opening saved and generated
-  pictures, attached-reference removal, and the model, reasoning, and
-  Context popovers.
-- The AmpleFile Agent's Chats history, search, draft, rename and delete
-  controls, and load errors and retry.
-- File-window errors and operation notices.
+The drive walk runs the complete native desktop and Engine in a private
+mount namespace. Its three stand-ins check the actual lsblk, udisksctl,
+and gio calls and report the resulting mount state. The walk invokes
+Mount and Eject by role and name and verifies the displayed folder changes.
+The host has no attached removable drive, so this exercises the software
+path without issuing a command to a physical device.
 
-Settings and Customize have separate publishers. Open With still uses its
-toolkit submenu. The incoming file-menu model defines New Folder with
-Selection. The renderer skips that command until there is a host operation
-to handle it.
+## Settings3 evidence
+
+The desktop SHA-256 for this pass is
+`ab64858611fc60a44dce39527023bf84e0767eec1f5989231fd578352fe106ee`.
+The workspace all-target check and all 71 desktop tests passed. The
+AT-SPI runner used private sessions for the drive, window, dialogs,
+chooser, chooser keys and Settings controls. Separate walks covered
+domain controls, a delegated Worker request and the focused caret in
+the file window and chooser. The runner retried intermittent initial
+AT-SPI export stalls in fresh sessions.
+
+Version History opens from the painted file context menu. The dialog walk
+compares a CLI-created checkpoint, reads technical details, restores it,
+and undoes the restore, checking the file contents. The window walk also
+opens a saved Agent Chat through the Agent's own Chats search before
+invoking New Chat. [Runner and prerequisites](README.md)
+
+## Settings3 merge review
+
+The integration at `5a3aecf6` merges `22f6c491`. The application menu
+retains live View choices and Open Recent, Search retains stable result
+identity and its keyboard handlers, the sidebar uses its cached index, and
+Chat tab menus still load their summary asynchronously. All use the
+component-owned popup renderer. The full desktop suite exercises the
+release-derived item menu contract and the popup focus model.
+
+The History panel's `Undo Restore` toast and Version History's `Undo`
+button are exercised separately. The dialog walk compares the restored
+and undone bytes for each.
+
+The file-navigation journey passed, including the release-derived menus,
+sidebar changes, cross-folder Search, file grouping and undo, and
+permission-denied recovery. This workstation lacks the Openbox,
+xdotool and Tesseract command-line executables. The journey ran in an
+isolated Xvfb session using local adapters for the installed XTest and
+Tesseract libraries.

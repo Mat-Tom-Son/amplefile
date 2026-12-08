@@ -496,58 +496,66 @@ impl FileManager {
         let key = format!("{id}-reply-files");
         let all = self.chat.expanded_steps.contains(&key);
         let label = if all { "Show Less" } else { "Show All" };
-        Some(
-            crate::views::column()
-                .gap(px(4.))
-                .child(caption("Files from this reply"))
-                .children(
-                    files
-                        .iter()
-                        .take(if all { files.len() } else { 5 })
-                        .enumerate()
-                        .map(|(i, entry)| {
-                            let file = entry.file.clone();
-                            let path = Path::new(&file.path);
-                            let name = path
-                                .file_name()
-                                .and_then(|name| name.to_str())
-                                .unwrap_or(&file.path);
-                            let action = if entry.action == Action::Write {
-                                "Saved"
-                            } else {
-                                "Edited"
-                            };
-                            Button::new((SharedString::from(key.clone()), i))
-                                .ghost()
-                                .compact()
-                                .accessible_as(
-                                    accesskit::Role::Button,
-                                    format!("{action} {name}, {}", file.connected_folder_name),
-                                )
-                                .tooltip(folder.root.join(path).display().to_string())
-                                .child(
-                                    caption(format!(
-                                        "{action} {name} · {}",
-                                        file.connected_folder_name
-                                    ))
-                                    .truncate(),
-                                )
-                                .on_click(cx.listener(move |v, _, _, cx| {
-                                    v.open_work_file(file.clone(), cx)
-                                }))
-                        }),
-                )
-                .when(files.len() > 5, |list| {
-                    list.child(
-                        Button::new(SharedString::from(key.clone()))
-                            .compact()
+        let list = crate::views::column()
+            .gap(px(4.))
+            .child(caption("Files from this reply"))
+            .children(
+                files
+                    .iter()
+                    .take(if all { files.len() } else { 5 })
+                    .enumerate()
+                    .map(|(i, entry)| {
+                        let file = entry.file.clone();
+                        let path = Path::new(&file.path);
+                        let name = path
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .unwrap_or(&file.path);
+                        let action = if entry.action == Action::Write {
+                            "Saved"
+                        } else {
+                            "Edited"
+                        };
+                        Button::new((SharedString::from(key.clone()), i))
                             .ghost()
-                            .label(label)
-                            .accessible()
-                            .accessible_properties(move |node| node.set_expanded(all))
-                            .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
-                    )
-                }),
+                            .compact()
+                            .accessible_as(
+                                accesskit::Role::Button,
+                                format!("{action} {name}, {}", file.connected_folder_name),
+                            )
+                            .tooltip(folder.root.join(path).display().to_string())
+                            .child(
+                                caption(format!(
+                                    "{action} {name} · {}",
+                                    file.connected_folder_name
+                                ))
+                                .truncate(),
+                            )
+                            .on_click(
+                                cx.listener(move |v, _, _, cx| v.open_work_file(file.clone(), cx)),
+                            )
+                    }),
+            )
+            .when(files.len() > 5, |list| {
+                list.child(
+                    Button::new(SharedString::from(key.clone()))
+                        .compact()
+                        .ghost()
+                        .label(label)
+                        .accessible()
+                        .accessible_properties(move |node| node.set_expanded(all))
+                        .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
+                )
+            });
+        Some(
+            div().child(
+                crate::semantics::Description::new(
+                    SharedString::from(format!("{id}-reply-file-list")),
+                    accesskit::Role::List,
+                    "Files from this reply",
+                )
+                .wrap(list),
+            ),
         )
     }
 }

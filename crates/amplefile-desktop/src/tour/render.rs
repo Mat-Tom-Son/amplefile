@@ -2,6 +2,8 @@
 use super::*;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
+use crate::semantics::{self, Description};
+use accesskit::Role;
 use gpui::SharedString;
 impl FileManager {
     fn tour_button(
@@ -52,11 +54,14 @@ impl FileManager {
                 b.border_1().border_color(gpui::rgb(accent.focus))
             })
             .child(label.clone());
-        let accessible = crate::semantics::Description::new(
-            ("tour-action", index),
-            accesskit::Role::Button,
-            label.to_string(),
-        );
+        let spoken = match action {
+            Command::Setup(h)
+            | Command::Cancel(h, _)
+            | Command::Update(h)
+            | Command::SubmitCode(h, _) => format!("{label} {}", h.label()),
+            _ => label.to_string(),
+        };
+        let accessible = Description::new(("tour-action", index), Role::Button, spoken);
         if enabled {
             accessible.press(control, click).into_any_element()
         } else {
@@ -158,13 +163,15 @@ impl FileManager {
                     .child(title),
             );
         }
-        content = content.child(
+        content = content.child(semantics::text(
+            "tour-copy",
+            body.clone(),
             div()
                 .text_color(crate::appearance::rgb(Color::TextMuted))
                 .text_size(px(13.))
                 .line_height(px(19.))
                 .child(body),
-        );
+        ));
         if step == Model {
             content = content.child(self.tour_ai(cx));
         }
@@ -235,14 +242,21 @@ impl FileManager {
                 .then_some("AmpleFile couldn’t connect this folder.")
         });
         if let Some(problem) = problem {
-            content = content.child(div().text_size(px(12.)).child(problem.to_owned()));
+            content = content.child(
+                Description::new("tour-error", Role::Alert, problem)
+                    .wrap(div().text_size(px(12.)).child(problem.to_owned())),
+            );
         }
         let mut footer = div()
             .flex()
             .items_center()
             .gap(px(6.))
             .mt(px(12.))
-            .child(dots)
+            .child(semantics::text(
+                "tour-progress",
+                self.tour.progress(step),
+                dots,
+            ))
             .child(self.tour_button(step, Command::Skip, "Skip", false, cx));
         if !matches!(step, Open | Connect | Make) {
             footer = footer.child(self.tour_button(
@@ -300,6 +314,10 @@ impl FileManager {
                 .absolute()
                 .inset_0(),
             );
+        let card = Description::new("tour-dialog", Role::Dialog, title)
+            .modal()
+            .focused_with(self.tour.focus.clone())
+            .wrap(card);
         let measure = self.tour.container.clone();
         let mut shell = div().absolute().inset_0().child(
             gpui::canvas(

@@ -1,7 +1,6 @@
 use super::*;
-use crate::menus::MenuItems;
+use crate::menus::{PopupMenu, PopupMenuItem};
 use gpui::{ClipboardItem, WeakEntity};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use std::path::Path;
 
 actions!(
@@ -61,7 +60,7 @@ impl FileManager {
                 cx.spawn(async move |this, cx| {
                     if let Err(e) = run.await {
                         let _ = this.update(cx, |this, cx| {
-                            this.operation_notice = Some(e.to_string());
+                            this.operation_notice = Some(OperationNotice::Error(e.to_string()));
                             cx.notify()
                         });
                     }

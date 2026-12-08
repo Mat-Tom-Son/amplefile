@@ -79,11 +79,16 @@ impl HistoryText {
         uniform_list(label, rows, move |visible, _, _| {
             visible
                 .map(|i| {
-                    div()
-                        .h(px(ROW_HEIGHT))
-                        .font_family("monospace")
-                        .whitespace_nowrap()
-                        .child(text.row(i).to_owned())
+                    let line = text.row(i).to_owned();
+                    crate::semantics::text(
+                        (label, i),
+                        line.clone(),
+                        div()
+                            .h(px(ROW_HEIGHT))
+                            .font_family("monospace")
+                            .whitespace_nowrap()
+                            .child(line),
+                    )
                 })
                 .collect()
         })

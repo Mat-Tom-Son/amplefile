@@ -1,4 +1,4 @@
-use super::history_model::{HistoryRow, Projection};
+use super::history_model::Projection;
 use super::*;
 use amplefile_engine::WorkerChatActivity;
 use amplefile_host::{ManagementAct, Surface};
@@ -72,22 +72,6 @@ impl History {
 }
 
 impl FileManager {
-    pub(crate) fn agent_filtered_chats(&self) -> impl Iterator<Item = &HistoryRow> {
-        self.agent_history.iter().flat_map(|history| {
-            history
-                .projection
-                .groups
-                .iter()
-                .flat_map(|group| group.rows.iter())
-        })
-    }
-
-    pub(crate) fn agent_unsaved_draft_visible(&self) -> bool {
-        self.agent_history
-            .as_ref()
-            .is_some_and(|history| history.projection.show_draft)
-    }
-
     pub(crate) fn agent_history_escape(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(history) = &mut self.agent_history {
             if history.busy {

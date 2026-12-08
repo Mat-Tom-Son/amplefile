@@ -1,7 +1,9 @@
 //! Inline provider setup and Worker Model selection use the same Engine and control implementations as Settings.
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
+use crate::semantics::{self, Description};
+use accesskit::Role;
 impl FileManager {
     pub(crate) fn read_tour_apps(&mut self, cx: &mut Context<Self>) {
         self.tour.check += 1;
@@ -119,7 +121,7 @@ impl FileManager {
         cx.notify();
     }
     pub(super) fn tour_ai(&self, cx: &Context<Self>) -> Div {
-        use gpui_component::Sizable;
+        use gpui_component::{Disableable, Sizable};
         let mut body = div().flex().flex_col().gap(px(6.));
         let Some(catalog) = self.tour.catalog.as_ref() else {
             return body;
@@ -142,9 +144,21 @@ impl FileManager {
                 .rounded(px(6.))
                 .h(px(28.))
                 .px(px(9.))
-                .child(div().truncate().child(label))
-                .child("⌄")
-                .on_click(cx.listener(|s, _, w, cx| s.tour_command(Model, Command::Models, w, cx)));
+                .child(div().truncate().child(label.clone()))
+                .child("⌄");
+            let trigger = Description::new(
+                "tour-model-trigger",
+                Role::Button,
+                format!("Worker Model, {label}"),
+            )
+            .properties(|node| {
+                node.set_has_popup(accesskit::HasPopup::Listbox);
+                node.set_expanded(self.tour.picker);
+            })
+            .press(
+                trigger,
+                cx.listener(|s, _, w, cx| s.tour_command(Model, Command::Models, w, cx)),
+            );
             body = body.child(
                 div()
                     .flex()
@@ -171,7 +185,13 @@ impl FileManager {
                         .border_1()
                         .border_color(crate::appearance::rgb(Color::Border))
                         .bg(crate::appearance::rgb(Color::Stripe))
-                        .child(Input::new(field).small())
+                        .child(semantics::input(
+                            "tour-model-filter",
+                            "Search Models",
+                            field,
+                            cx,
+                            Input::new(field).small(),
+                        ))
                         .child(models::options(
                             &ready,
                             self.tour.choice.as_ref(),
@@ -198,20 +218,25 @@ impl FileManager {
             apps = apps.child(self.setup_controls(h, cx));
         }
         if let Some(other) = catalog.iter().find(|h| harness_setup::other(h)) {
+            let expanded = self.provider_controls().other_open;
             apps = apps.child(
-                div()
-                    .id("tour-other-apps")
-                    .px(px(11.))
-                    .py(px(5.))
-                    .text_size(px(12.))
-                    .text_color(crate::appearance::rgb(Color::TextMuted))
-                    .control_feedback()
-                    .child(if self.provider_controls().other_open {
-                        "⌄   Other AI Agent Apps"
-                    } else {
-                        "›   Other AI Agent Apps"
-                    })
-                    .on_click(cx.listener(|s, _, _, cx| s.toggle_other_apps(cx))),
+                Description::new("tour-other-apps", Role::Button, "Other AI Agent Apps")
+                    .properties(|node| node.set_expanded(expanded))
+                    .press(
+                        div()
+                            .id("tour-other-apps")
+                            .px(px(11.))
+                            .py(px(5.))
+                            .text_size(px(12.))
+                            .text_color(crate::appearance::rgb(Color::TextMuted))
+                            .control_feedback()
+                            .child(if self.provider_controls().other_open {
+                                "⌄   Other AI Agent Apps"
+                            } else {
+                                "›   Other AI Agent Apps"
+                            }),
+                        cx.listener(|s, _, _, cx| s.toggle_other_apps(cx)),
+                    ),
             );
             if self.provider_controls().other_open {
                 apps = apps.child(self.setup_controls(other, cx));
@@ -219,20 +244,19 @@ impl FileManager {
         }
         body = body.child(apps);
         if !self.tour.has_ready() {
-            body = body.child(
-                div()
-                    .id("tour-check")
-                    .when(!self.tour.checking, |b| b.control_feedback())
-                    .text_size(px(13.))
-                    .text_color(gpui::rgb(appearance::accent_roles().text))
-                    .py(px(5.))
-                    .child(if self.tour.checking {
-                        "Checking…"
-                    } else {
-                        "Check Again"
-                    })
-                    .when(!self.tour.checking, |b| b.on_click(cx.listener(|s, _, _, cx| s.check_providers(cx)))),
-            );
+            let label = if self.tour.checking {
+                "Checking…"
+            } else {
+                "Check Again"
+            };
+            let button = crate::controls::Button::new("tour-check")
+                .compact()
+                .ghost()
+                .label(label)
+                .accessible()
+                .disabled(self.tour.checking)
+                .on_click(cx.listener(|s, _, _, cx| s.check_providers(cx)));
+            body = body.child(button);
         }
         body
     }

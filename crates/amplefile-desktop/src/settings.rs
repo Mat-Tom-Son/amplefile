@@ -244,14 +244,33 @@ fn management_feedback(act: &ManagementAct) -> Option<String> {
         ManagementAct::StopAutomation { .. } => "Stopping run",
         ManagementAct::SetRetention { .. } | ManagementAct::SetContinuations { .. } => "Saved",
         ManagementAct::InstallCommandLine { targets } => {
-            return targets.first().map(|id| {
-                let name = if id == "claude" {
-                    "Claude Code"
-                } else {
-                    "Codex"
-                };
-                format!("{name} can use AmpleFile now.")
-            });
+            let command = "amplefile-native";
+            let product = "AmpleFile";
+            return Some(targets.first().map_or_else(
+                || format!("{command} is in Terminal. Open a new window to use it."),
+                |id| {
+                    let name = if id == "claude" {
+                        "Claude Code"
+                    } else {
+                        "Codex"
+                    };
+                    format!("{name} can use {product} now.")
+                },
+            ));
+        }
+        ManagementAct::RemoveCommandLine { target } => {
+            let command = "amplefile-native";
+            return Some(target.as_deref().map_or_else(
+                || format!("{command} was removed from Terminal."),
+                |id| {
+                    let name = if id == "claude" {
+                        "Claude Code"
+                    } else {
+                        "Codex"
+                    };
+                    format!("The {command} skill was removed from {name}.")
+                },
+            ));
         }
         _ => return None,
     };
