@@ -5,7 +5,7 @@ use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
 use amplefile_platform::OpenTarget;
-use gpui::{EventEmitter, Subscription, div, svg};
+use gpui::{EventEmitter, ScrollHandle, Subscription, div, svg};
 use gpui_component::tooltip::Tooltip;
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -215,6 +215,8 @@ pub struct FileTabs {
     pub(super) dialogs: Entity<crate::dialog::DialogLayer>,
     jobs: Entity<crate::file_jobs::FileJobs>,
     tab_menu: crate::file_menu_popup::FileMenuPopup,
+    strip_focus: FocusHandle,
+    strip_scroll: ScrollHandle,
     tabs: Vec<Tab>,
     active: usize,
     show_bar: bool,
@@ -277,6 +279,8 @@ impl FileTabs {
             dialogs: cx.new(|_| crate::dialog::DialogLayer::default()),
             jobs: cx.new(|_| crate::file_jobs::FileJobs::new(state.clone())),
             tab_menu: Default::default(),
+            strip_focus: cx.focus_handle().tab_stop(true),
+            strip_scroll: ScrollHandle::new(),
             tabs,
             active,
             show_bar: saved.show_bar,
@@ -730,6 +734,27 @@ impl FileTabs {
         self.save(cx);
     }
 
+    fn strip_keys(&mut self, event: &gpui::KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers.modified() {
+            return;
+        }
+        let last = self.tabs.len() - 1;
+        let next = match event.keystroke.key.as_str() {
+            "left" => self.active.saturating_sub(1),
+            "right" => (self.active + 1).min(last),
+            "home" => 0,
+            "end" => last,
+            _ => return,
+        };
+        if next != self.active {
+            self.activate(next, w, cx);
+            self.strip_focus.focus(w);
+            self.strip_scroll.scroll_to_item(next);
+        }
+        cx.stop_propagation();
+        w.prevent_default();
+    }
+
     fn transfer_to_tab(
         &self,
         tab_id: u64,
@@ -830,6 +855,9 @@ impl Render for FileTabs {
                 .items_center()
                 .gap(px(4.))
                 .overflow_x_scroll()
+                .track_scroll(&self.strip_scroll)
+                .track_focus(&self.strip_focus)
+                .on_key_down(cx.listener(Self::strip_keys))
                 .px(px(8.))
                 .h(px(35.))
                 .bg(rgb(Color::Stripe))
@@ -991,6 +1019,7 @@ impl Render for FileTabs {
             );
             body = body.child(
                 Description::new("folder-tabs", Role::TabList, "Folder Tabs")
+                    .focused_with(self.strip_focus.clone())
                     .wrap(strip.child(add)),
             );
         }
