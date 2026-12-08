@@ -50,11 +50,22 @@ impl Clipboard {
         })
     }
     pub(crate) fn text(&self) -> Result<String> {
+        self.read(self.utf8)
+    }
+    pub(crate) fn uri_list(&self) -> Result<String> {
+        let target = self
+            .conn
+            .intern_atom(false, b"text/uri-list")?
+            .reply()?
+            .atom;
+        self.read(target)
+    }
+    fn read(&self, target: Atom) -> Result<String> {
         self.conn
             .convert_selection(
                 self.window,
                 self.clipboard,
-                self.utf8,
+                target,
                 self.prop,
                 x11rb::CURRENT_TIME,
             )?

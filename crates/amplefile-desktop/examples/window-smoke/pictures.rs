@@ -127,8 +127,9 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         let uri = url::Url::from_file_path(&placed)
             .map_err(|_| "bad file URI")?
             .to_string();
+        let expected = format!("{uri}\r\n");
         wait_until(
-            || clip.text().ok().as_deref() == Some(uri.as_str()),
+            || clip.uri_list().ok().as_deref() == Some(expected.as_str()),
             "selected picture path on system clipboard",
         )?;
     }
