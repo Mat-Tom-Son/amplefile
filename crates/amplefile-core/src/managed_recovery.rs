@@ -22,6 +22,8 @@ use std::{
     time::SystemTime,
 };
 const INTENT: &str = "native-managed-transfer.json";
+const RECOVERY_PREFIX: &str = "native-managed-recovery-";
+const RECOVERY_HOLD: &str = "managed-transfer-pending";
 #[derive(Serialize, Deserialize, PartialEq, Eq, Debug)]
 struct Pin {
     dev: u64,
@@ -63,14 +65,14 @@ struct CrossCopy {
     copy_stamp: Vec<u8>,
     #[serde(default)]
     incoming: bool,
-}
-fn leaf(p: &Path) -> io::Result<&str> {
     #[serde(default, skip_serializing_if = "release_not_started")]
     release_started: Cell<bool>,
 }
 
 fn release_not_started(started: &Cell<bool>) -> bool {
     !started.get()
+}
+fn leaf(p: &Path) -> io::Result<&str> {
     p.file_name()
         .and_then(|s| s.to_str())
         .filter(|s| !matches!(*s, "" | "." | ".."))
@@ -172,9 +174,9 @@ fn remove_if_present(dir: &OwnedFd, name: &str, flags: AtFlags) -> io::Result<()
 }
 
 fn transfer_folder(
+    lease: &OwnedFd,
     from: &OwnedFd,
     source: &str,
-    lease: &OwnedFd,
     to: &OwnedFd,
     dest: &str,
     workspace: &OwnedFd,
@@ -284,8 +286,6 @@ fn transfer_folder(
     Ok(saved)
 }
 
-fn retained_name(source: &str, entry: &str) -> String {
-    format!(
 fn retained_at(path: PathBuf, partly_removed: bool) -> Retained {
     let status = if partly_removed {
         "The original was partly removed. Remaining material is at"
@@ -300,6 +300,8 @@ fn retained_at(path: PathBuf, partly_removed: bool) -> Retained {
     }
 }
 
+fn retained_name(source: &str, entry: &str) -> String {
+    format!(
         "Transfer Remainder {entry} ({})",
         source.chars().take(35).collect::<String>()
     )
@@ -361,6 +363,14 @@ fn record(
     mut change: Change,
     prepared: Option<(Stage, CrossCopy)>,
 ) -> io::Result<Change> {
+    if deferred(lease)?
+        .iter()
+        .any(|(_, pending)| pending.folder.id == change.folder.id || pending.entry == change.entry)
+    {
+        return Err(invalid(
+            "This Connected Folder has a pending transfer. See Settings → Recently Deleted.",
+        ));
+    }
     let mut stage = prepared.map(|(stage, copy)| {
         change.cross = Some(copy);
         stage
@@ -517,6 +527,10 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
         Err(error) => {
             if let Some(copy) = &change.cross
                 && at_pin(to, dest, &copy.root).is_ok_and(|published| !published)
+                && at_pin(from, source, &change.root).unwrap_or(false)
+                && checked_stage(workspace, copy).is_ok_and(|stage| {
+                    stage.is_some_and(|stage| at_pin(&stage, dest, &copy.root).unwrap_or(false))
+                })
             {
                 // Publication never happened. Keep the live original, or the
                 // complete recovery entry when preparing a restore.
@@ -559,6 +573,7 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
             manifest["stateDir"] = json!(false);
             manifest["held"] = json!({"reason":"original-retained"});
             manifest["note"] = json!(&retained.note);
+            manifest["partlyRemoved"] = json!(retained.partly_removed);
             atomic_json(&entry, "manifest.json", &manifest, true)?;
         } else {
             for (name, flags) in [
@@ -573,7 +588,6 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
     } else {
         let mut m: Value = json_at(&entry, "manifest.json", 1024 * 1024)?;
         data_limits(&m, &change.entry)?;
-            manifest["partlyRemoved"] = json!(retained.partly_removed);
         let meta = child_dir(&child_dir(&payload, &change.leaf)?, ".amplefile")?;
         if identity_from(json_at(&meta, MANIFEST, 1024 * 1024)?)?.id != f.id {
             return Err(invalid("The claimed folder identity changed."));
@@ -589,8 +603,15 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
             );
         }
         m["complete"] = json!(true);
+        if m["held"]["reason"] == RECOVERY_HOLD
+            && let Some(fields) = m.as_object_mut()
+        {
+            fields.remove("held");
+            fields.remove("note");
+        }
         if let Some(retained) = &change.retained {
             m["note"] = json!(&retained.note);
+            m["partlyRemoved"] = json!(retained.partly_removed);
         }
         atomic_json(&entry, "manifest.json", &m, true)?;
         if existing.is_some() {
@@ -611,42 +632,112 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
     Ok(())
 }
 
-            m["partlyRemoved"] = json!(retained.partly_removed);
 fn finish_intent(lease: &OwnedFd) -> io::Result<()> {
     remove_if_present(lease, INTENT, AtFlags::empty())?;
     fs::fsync(lease)?;
     Ok(())
 }
 
-fn replay(state: &Path, lease: &OwnedFd) -> io::Result<()> {
-    if let Some(mut change) = optional(json_at::<Change>(lease, INTENT, 128 * 1024))? {
-        validate_entry_id(&change.entry)?;
-        let (_lock, entries) = store(lease)?;
-        finish(state, lease, &entries, &mut change)?;
+fn deferred(lease: &OwnedFd) -> io::Result<Vec<(String, Change)>> {
+    let mut changes = Vec::new();
+    for item in fs::Dir::read_from(lease)? {
+        let item = item?;
+        let Ok(name) = item.file_name().to_str() else {
+            continue;
+        };
+        if name
+            .strip_prefix(RECOVERY_PREFIX)
+            .and_then(|name| name.strip_suffix(".json"))
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+            && let Ok(change) = json_at::<Change>(lease, name, 128 * 1024)
+        {
+            changes.push((name.to_owned(), change));
+        }
+    }
+    Ok(changes)
+}
+
+fn hold_entry(lease: &OwnedFd, change: &Change, error: &io::Error) -> io::Result<()> {
+    validate_entry_id(&change.entry)?;
+    let (_lock, entries) = store(lease)?;
+    let Some(entry) = optional(child_dir(&entries, &change.entry))? else {
+        return Ok(());
+    };
+    let mut manifest: Value = json_at(&entry, "manifest.json", 1024 * 1024)?;
+    data_limits(&manifest, &change.entry)?;
+    if manifest["connectedFolderId"] != change.folder.id
+        || manifest["payload"]["name"] != change.leaf
+        || (!manifest["held"].is_null() && manifest["held"]["reason"] != RECOVERY_HOLD)
+    {
+        return Ok(());
+    }
+    manifest["held"] = json!({"reason": RECOVERY_HOLD});
+    let action = if change.restore {
+        "restore"
+    } else {
+        "deletion"
+    };
+    manifest["note"] = json!(format!(
+        "Connected Folder {action} needs recovery. Make sure the volumes containing {} and Recently Deleted are available, then reopen AmpleFile to retry. {error}",
+        change.folder.root.display()
+    ));
+    atomic_json(&entry, "manifest.json", &manifest, true)
+}
+
+fn defer(state: &Path, lease: &OwnedFd, name: &str, error: &io::Error) -> io::Result<()> {
+    if optional(fs::statat(lease, INTENT, AtFlags::SYMLINK_NOFOLLOW).map_err(io::Error::from))?
+        .is_some()
+    {
+        if let Ok(change) = json_at::<Change>(lease, INTENT, 128 * 1024)
+            && let Err(hold_error) = hold_entry(lease, &change, error)
+        {
+            eprintln!("AmpleFile could not mark a pending Recently Deleted entry: {hold_error}");
+        }
+        fs::renameat_with(lease, INTENT, lease, name, RenameFlags::NOREPLACE)?;
+        fs::fsync(lease)?;
+        eprintln!(
+            "AmpleFile retained a managed folder recovery record at {}: {error}",
+            state.join(name).display()
+        );
+    } else {
+        eprintln!("AmpleFile rolled back a managed folder transfer: {error}");
+    }
+    Ok(())
+}
+
+fn replay(state: &Path, lease: &OwnedFd, on_failure: &str) -> io::Result<()> {
+    let attempt = || {
+        if let Some(mut change) = optional(json_at::<Change>(lease, INTENT, 128 * 1024))? {
+            validate_entry_id(&change.entry)?;
+            let (_lock, entries) = store(lease)?;
+            finish(state, lease, &entries, &mut change)?;
+        }
+        Ok::<_, io::Error>(())
+    };
+    if let Err(error) = attempt() {
+        defer(state, lease, on_failure, &error)?;
+    }
+    Ok(())
+}
+
+fn retry_transfers(state: &Path, lease: &OwnedFd) -> io::Result<()> {
+    // Each saved transfer gets one attempt per registry lease, including
+    // records set aside by earlier previews. Preserve their queue on error.
+    let pending = deferred(lease)?;
+    let active = format!("{RECOVERY_PREFIX}{}.json", uuid::Uuid::new_v4());
+    replay(state, lease, &active)?;
+    for (name, _) in pending {
+        fs::renameat_with(lease, name.as_str(), lease, INTENT, RenameFlags::NOREPLACE)?;
+        fs::fsync(lease)?;
+        replay(state, lease, &name)?;
     }
     Ok(())
 }
 
 pub(crate) fn recover(state: &Path, lease: &OwnedFd) {
-    if let Err(error) = replay(state, lease) {
-        let name = format!("native-managed-recovery-{}.json", uuid::Uuid::new_v4());
-        match fs::renameat_with(lease, INTENT, lease, name.as_str(), RenameFlags::NOREPLACE) {
-            Ok(()) => {
-                let _ = fs::fsync(lease);
-                eprintln!(
-                    "AmpleFile retained a managed folder recovery record at {}: {error}",
-                    state.join(name).display()
-                );
-            }
-            Err(rustix::io::Errno::NOENT) => {
-                eprintln!("AmpleFile rolled back a managed folder transfer: {error}");
-            }
-            Err(save) => {
-                eprintln!(
-                    "AmpleFile could not set aside a managed folder recovery record: {error} ({save})"
-                );
-            }
-        }
+    if let Err(error) = retry_transfers(state, lease) {
+        eprintln!("AmpleFile kept a pending managed folder transfer: {error}");
+        return;
     }
     staging::collect(state, lease);
     if let Err(error) = released::resume(state, lease) {

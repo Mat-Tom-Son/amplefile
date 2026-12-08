@@ -13,6 +13,7 @@ pub(super) fn transaction(claim: &str) -> io::Result<String> {
 
 pub(super) fn resume(state: &Path, lease: &OwnedFd) -> io::Result<()> {
     let (raw, data) = registry_data(state)?;
+    let deferred = deferred(lease)?;
     for intent in raw["pendingRemovals"].as_array().into_iter().flatten() {
         if intent["storage"] != "managed"
             || intent["folderDisposition"] == "preserve"
@@ -34,6 +35,9 @@ pub(super) fn resume(state: &Path, lease: &OwnedFd) -> io::Result<()> {
             .connected_folders
             .iter()
             .any(|f| f.id != folder.id && f.root.starts_with(&folder.root))
+            || deferred
+                .iter()
+                .any(|(_, change)| change.folder.id == folder.id)
         {
             continue;
         }
