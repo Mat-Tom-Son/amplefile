@@ -617,6 +617,28 @@ def notice_cards(exe, folder, scratch):
     print("A failed paste showed a visible, assertive card with Dismiss Notification")
 
 
+def drive_menu(exe, folder, scratch):
+    fixture = ROOT / "benchmarks/native/product-parity/file-window/drive-menu-contract.json"
+    expected = json.loads(fixture.read_text())
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            group = named("Drives", "panel", named("Sidebar", "landmark"))
+            drive = named("File System", "button", group)
+            pointer(drive, "b3c")
+            menu = named("Context Menu", "menu")
+            items = [n for n in tree(menu) if n.getRoleName() == "menu item"]
+            assert [n.name for n in items] == expected
+            assert all(n.getState().contains(at.STATE_SENSITIVE) for n in items)
+            activate(items[0])
+            named("File System contents", "list box")
+            tabs = named("Folder Tabs", "page tab list")
+            assert len([n for n in tree(tabs) if n.getRoleName() == "page tab"]) == 2
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("Drive menu matches the released command order and opens the selected drive in a new tab")
+
+
 def drives(exe, folder, scratch):
     # Replace utilities only inside the app and Engine's mount namespace.
     # The product still enumerates, resolves, mounts, and ejects through the
@@ -2014,6 +2036,8 @@ def isolated(mode, exe):
                         search_worker(exe, folder, scratch)
                     elif mode == "notice-cards":
                         notice_cards(exe, folder, scratch)
+                    elif mode == "drive-menu":
+                        drive_menu(exe, folder, scratch)
                     elif mode == "drives":
                         drives(exe, folder, scratch)
                     elif mode == "chooser":
