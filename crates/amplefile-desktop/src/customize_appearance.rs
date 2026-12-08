@@ -10,7 +10,7 @@ use gpui_component::{
     menu::{DropdownMenu, PopupMenuItem},
     v_flex,
 };
-use serde_json::json;
+use serde::{Serialize, Serializer, ser::SerializeMap};
 use std::io;
 
 pub(super) const COLORS: [(&str, u32); 24] = [
@@ -196,11 +196,7 @@ impl Customize {
             };
             let result = cx
                 .background_executor()
-                .spawn(async move {
-                    let mut bytes = serde_json::to_vec_pretty(&proposal?)?;
-                    bytes.push(b'\n');
-                    std::fs::write(path, bytes)
-                })
+                .spawn(async move { std::fs::write(path, proposal?) })
                 .await;
             let _ = this.update_in(cx, |view, _, cx| {
                 view.notice = result
@@ -228,37 +224,116 @@ fn export_name(name: &str) -> String {
     format!("{slug}-appearance.connected-folder.json")
 }
 
-fn proposal(folder: &ConnectedFolder, appearance: &Value, color: u32) -> io::Result<Value> {
-    let upgraded = amplefile_core::normalize_appearance(appearance, true);
-    let mut customization = upgraded.as_object().cloned().unwrap_or_default();
-    customization.insert("schema".into(), json!(2));
-    if !customization.contains_key("primary") {
-        customization.insert(
-            "primary".into(),
-            amplefile_core::accent(&format!("#{color:06x}"))?,
-        );
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Proposal<'a> {
+    kind: &'static str,
+    version: u8,
+    name: String,
+    description: &'static str,
+    target: Target<'a>,
+    customization: OrderedFields<'a>,
+    created_by: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Target<'a> {
+    connected_folder_id: &'a str,
+    connected_folder_name: &'a str,
+}
+
+// The exported wire format owns key order independently of serde_json features.
+struct OrderedFields<'a>(&'a Value, &'static [&'static str]);
+
+impl Serialize for OrderedFields<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        for &key in self.1 {
+            let Some(value) = self.0.get(key) else {
+                continue;
+            };
+            match key {
+                "primary" | "secondary" => {
+                    map.serialize_entry(
+                        key,
+                        &OrderedFields(value, &["schema", "hue", "chroma", "referenceHex"]),
+                    )?;
+                }
+                "bannerFraming" => {
+                    map.serialize_entry(key, &OrderedFields(value, &["x", "y", "zoom"]))?;
+                }
+                "x" | "y" | "zoom" if value.as_f64().is_some_and(|n| n.fract() == 0.) => {
+                    map.serialize_entry(key, &(value.as_f64().unwrap_or_default() as u64))?;
+                }
+                _ => map.serialize_entry(key, value)?,
+            }
+        }
+        map.end()
     }
-    let name: String = format!("{} appearance", folder.name)
+}
+
+fn proposal(folder: &ConnectedFolder, appearance: &Value, color: u32) -> io::Result<Vec<u8>> {
+    let mut customization = amplefile_core::normalize_appearance(appearance, true);
+    customization["schema"] = 2.into();
+    if customization.get("primary").is_none() {
+        customization["primary"] = amplefile_core::accent(&format!("#{color:06x}"))?;
+    }
+    let mut remaining = 80;
+    let name = format!("{} appearance", folder.name)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
         .chars()
-        .take(80)
+        .take_while(|character| {
+            let n = character.len_utf16();
+            if remaining < n {
+                return false;
+            }
+            remaining -= n;
+            true
+        })
         .collect();
-    Ok(json!({
-        "kind": "amplefile.connected-folder-appearance",
-        "version": 1,
-        "name": name,
-        "description": "A safe, code-free Connected Folder appearance preset.",
-        "target": { "connectedFolderId": folder.id, "connectedFolderName": folder.name },
-        "customization": customization,
-        "createdBy": "human",
-    }))
+    let export = Proposal {
+        kind: "amplefile.connected-folder-appearance",
+        version: 1,
+        name,
+        description: "A safe, code-free Connected Folder appearance preset.",
+        target: Target {
+            connected_folder_id: &folder.id,
+            connected_folder_name: &folder.name,
+        },
+        customization: OrderedFields(
+            &customization,
+            &[
+                "schema",
+                "primary",
+                "secondary",
+                "iconName",
+                "bannerName",
+                "bannerImage",
+                "bannerImagePosition",
+                "bannerPreset",
+                "bannerFraming",
+                "bannerLayout",
+                "bannerIconStyle",
+                "bannerTitleFill",
+            ],
+        ),
+        created_by: "human",
+    };
+    let mut bytes = serde_json::to_vec_pretty(&export)?;
+    bytes.push(b'\n');
+    Ok(bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
-    fn export_upgrades_a_legacy_preset_and_keeps_its_banner_and_icon() {
+    fn export_matches_the_fixed_release_proposal_byte_for_byte() {
         let folder: ConnectedFolder = serde_json::from_value(json!({
             "id": "space-0000000000000001", "name": "Field Notes!", "connectedFolderRoot": "/tmp/field-notes", "location": {"kind":"linked","storage":"local"},
             "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
@@ -266,22 +341,16 @@ mod tests {
         let input = json!({
             "schema": 1, "color": "#388ea5", "color2": "#b90000",
             "iconName": "coffee", "bannerPreset": "ember", "css": "discard me",
+            "bannerFraming": {"x": 42, "y": 38.5, "zoom": 1.25},
         });
         let value = proposal(&folder, &input, 0xfaabba).unwrap();
         assert_eq!(
             export_name(&folder.name),
             "field-notes-appearance.connected-folder.json"
         );
-        assert_eq!(value["kind"], "amplefile.connected-folder-appearance");
-        assert_eq!(value["version"], 1);
-        assert_eq!(value["customization"]["schema"], 2);
-        assert_eq!(value["customization"]["primary"]["referenceHex"], "#388ea5");
         assert_eq!(
-            value["customization"]["secondary"]["referenceHex"],
-            "#b90000"
+            value,
+            include_bytes!("../tests/fixtures/linux-0.4.1-appearance-export.json")
         );
-        assert_eq!(value["customization"]["iconName"], "coffee");
-        assert_eq!(value["customization"]["bannerPreset"], "ember");
-        assert!(value["customization"].get("css").is_none());
     }
 }
