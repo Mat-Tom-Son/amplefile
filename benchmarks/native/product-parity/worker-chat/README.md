@@ -21,7 +21,7 @@ The [reference receipt](evidence/review-release.json) and [native receipt](evide
 | Closed | FE-PANEL-037, 038 | Ctrl+. settles a waiting person request. The fixture receives compaction instructions, and the slash command creates no user message. |
 | Closed | FE-PANEL-041, 042 | The driver uses Archive, Restore to Active, Snooze, Resume Now, and Make a Copy from the folder tab. It also opens archived and snoozed Chats through the window and resumes them from their banners. The copied Chat is renamed and deleted through the sidebar, including its saved composer draft. |
 | Closed | FE-PANEL-044, 046, 050, FE-WIN-018, 019 | The background row paints its Working status while Research is frontmost. The folded heading paints an attention badge for a waiting question and drops it after settlement. The rows stay folded across Quit. The empty profile has no Chats heading. |
-| Closed | FE-PANEL-058, 060, 065 | The 401 recovery card opens Settings. Expanding the saved work line paints the details and the portable trail carries the command and edit. Clicking the sent attachment chip navigates to its containing folder. |
+| Closed | FE-PANEL-058, 060, 065 | The 401 recovery card opens Settings. Expanding the saved work line paints the details and the portable trail carries the command and edit. The native driver drops a file into the Message Box and activates its named sent chip to open the containing folder. The released Worker CLI rejects `chat send --attach`. |
 | Capture only | FE-PANEL-056, 071 | The compaction notice is saved and the running placeholder is visible. The window driver does not independently assert their exact rendered wording. |
 
 ## Findings still open

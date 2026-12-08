@@ -565,7 +565,8 @@ def main():
             material.mkdir()
             notes = material / "notes.txt"
             notes.write_text("Workshop notes for the reply.")
-            # Worker attachments enter through the Message Box in 0.4.1.
+            # The released Worker command rejects --attach. Use the preview's
+            # file drop into the Message Box to create the sent attachment.
             composer = until(lambda: native_control("Message Worker", Atspi.Role.ENTRY), "Message Worker")
             target = native_bounds(composer)
             display.click(target.x + target.width // 2, target.y + target.height // 2)
