@@ -24,6 +24,9 @@ if scenario in {"Info", "History"}:
 elif scenario == "color":
     assert named("Use Rose Color", at.ROLE_TOGGLE_BUTTON).getState().contains(at.STATE_PRESSED)
     assert named("Connected Folder color presets", at.ROLE_PANEL)
+elif scenario == "selected-icon-page":
+    assert named("Use Smile Icon", at.ROLE_TOGGLE_BUTTON).getState().contains(at.STATE_PRESSED)
+    assert not any(node.name == "Use Folder Icon" for node in tree)
 elif scenario == "bad-role":
     assert not any(node.name == "Role Purpose" for node in tree)
     retry = named("Try Again", at.ROLE_PUSH_BUTTON)

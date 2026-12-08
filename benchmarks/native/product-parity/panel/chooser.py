@@ -24,7 +24,6 @@ iface = Gio.DBusNodeInfo.new_for_xml("""
 </node>
 """).interfaces[0]
 base = Path(os.environ["PANEL_TEST_RUN"])
-destination = base / "field-notes-appearance.connected-folder.json"
 conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 conn.call_sync(
     "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
@@ -33,6 +32,10 @@ conn.call_sync(
 )
 
 def choose(conn, sender, path, interface, method, parameters, call):
+    destination = base / (
+        "field-notes-appearance.connected-folder.json" if method == "SaveFile"
+        else "field-notes-appearance.proposal"
+    )
     _, _, options = parameters.unpack()
     name = sender.lstrip(":").replace(".", "_")
     handle = f"/org/freedesktop/portal/desktop/request/{name}/{options['handle_token']}"

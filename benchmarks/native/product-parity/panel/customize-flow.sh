@@ -1,3 +1,4 @@
+"$cli" history list --connected-folder "$id" --json >"$base/history-before-rename.json"
 printf '{"version":9,"purpose":"fixture to retain"}\n' > "$folder/.amplefile/role.json"
 input click 1194 324
 sleep .5
@@ -9,10 +10,21 @@ input key Control_L+a
 input type 'Field Notes'
 input key Return
 sleep .45
-python3 - "$manifest" <<'PY'
+"$cli" history list --connected-folder "$id" --json >"$base/history-after-rename.json"
+python3 - "$manifest" "$id" "$base/history-before-rename.json" "$base/history-after-rename.json" <<'PYTHON'
 import json, sys
-assert json.load(open(sys.argv[1]))["name"] == "Field Notes"
-PY
+from pathlib import Path
+
+manifest, original_id, before, after = sys.argv[1:]
+identity = json.loads(Path(manifest).read_text())
+assert identity["name"] == "Field Notes"
+assert identity["id"] == original_id
+def checkpoints(file):
+    records = json.loads(Path(file).read_text())["data"]["checkpoints"]
+    return [(record["checkpointId"], record.get("label")) for record in records]
+assert {label for _, label in checkpoints(before)} == {"First", "Second"}
+assert checkpoints(before) == checkpoints(after)
+PYTHON
 input key Control_L+a
 input type 'Discarded'
 input key Escape
@@ -58,15 +70,20 @@ for _ in $(seq 1 25); do
     test ! -e "$export_path" || break
     sleep .15
 done
-python3 - "$export_path" "$id" <<'PY'
+node --import "$PANEL_SCRIPT_DIR/resolve-appearance-ts.mjs" scripts/amplefile-appearance.ts \
+    validate "$export_path" --json >"$base/export-validation.json"
+python3 - "$base/export-validation.json" "$id" <<'PYTHON'
 import json, sys
-proposal = json.load(open(sys.argv[1]))
-assert proposal["kind"] == "amplefile.connected-folder-appearance"
-assert proposal["version"] == 1
+from pathlib import Path
+
+validation = json.loads(Path(sys.argv[1]).read_text())
+assert validation["valid"] is True
+proposal = validation["proposal"]
 assert proposal["target"]["connectedFolderId"] == sys.argv[2]
 assert proposal["customization"]["iconName"] == "coffee"
 assert proposal["customization"]["primary"]["referenceHex"] == "#f43f5e"
-PY
+PYTHON
+cp "$export_path" "$base/field-notes-appearance.proposal"
 input click 382 415
 sleep .35
 appearance color '#64748b'
@@ -92,3 +109,13 @@ if input window 'Customize Connected Folder' >"$base/remaining-dialog"; then
     exit 1
 fi
 capture customize-escape-closed
+
+# A symbol late in the All catalog should be visible immediately on reopening.
+"$cli" connected-folders appearance apply --connected-folder "$id" --icon smile --json >"$base/last-icon.json"
+input click 1194 324
+sleep .5
+win=$(input window 'Customize Connected Folder' 325 64 630 672)
+input focus "$win"
+capture customize-selected-icon-page
+python3 "$PANEL_SCRIPT_DIR/atspi.py" selected-icon-page
+input key Escape
