@@ -35,7 +35,16 @@ fn transfer_lock(lease: &OwnedFd) -> io::Result<OwnedFd> {
         OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::RUSR | Mode::WUSR,
     )?;
-    fs::flock(&lock, FlockOperation::NonBlockingLockExclusive)?;
+    match fs::flock(&lock, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => {}
+        Err(rustix::io::Errno::WOULDBLOCK) => {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Another Connected Folder transfer is in progress. Try again when it finishes.",
+            ));
+        }
+        Err(error) => return Err(error.into()),
+    }
     Ok(lock)
 }
 
@@ -887,6 +896,7 @@ pub fn delete_managed_folder(
     receipt: &str,
 ) -> io::Result<Value> {
     let lease = locked(state)?;
+    let _transfer = transfer_lock(&lease)?;
     let root = deletable(state, f)?;
     let (store, entries) = store(&lease)?;
     let settings: Option<Value> = optional(json_at(&store, "settings.json", 1024 * 1024))?;
@@ -950,7 +960,6 @@ pub fn delete_managed_folder(
         manifest: Some(m),
         released_claim: None,
     };
-    let _transfer = transfer_lock(&lease)?;
     let mut change = record(&lease, change, prepared)?;
     finish(
         state,
@@ -979,6 +988,7 @@ fn delete_result(change: &Change, restore_by: &str) -> Value {
 pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
     validate_entry_id(id)?;
     let lease = locked(state)?;
+    let _transfer = transfer_lock(&lease)?;
     let (store_lock, entries) = store(&lease)?;
     let dir = child_dir(&entries, id)?;
     let m: Value = json_at(&dir, "manifest.json", 1024 * 1024)?;
@@ -1075,7 +1085,6 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
     };
     let expected_entry = pin(&dir)?;
     let restored = if same_mount(&parent, &archive)? {
-        let _transfer = transfer_lock(&lease)?;
         let mut change = record(&lease, initial, None)?;
         finish(
             state,
@@ -1103,7 +1112,6 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         {
             return Err(invalid("The saved managed folder changed during restore."));
         }
-        let _transfer = transfer_lock(&lease)?;
         let mut change = record(&lease, initial, Some(copy))?;
         finish(
             state,

@@ -451,6 +451,38 @@ fn release_preserves_a_later_file_if_either_verified_inode_is_replaced() {
     }
 }
 
+#[test]
+fn another_managed_transfer_reports_a_busy_message_for_delete_and_restore() {
+    let Some((state, _)) =
+        child("another_managed_transfer_reports_a_busy_message_for_delete_and_restore")
+    else {
+        return;
+    };
+    disk::create_dir(&state).unwrap();
+    let archive = create_managed_folder(&state, "Archive").unwrap();
+    let deleted = delete_managed_folder(&state, &archive, "fixture").unwrap();
+    let id = deleted["recentlyDeleted"]["entryId"].as_str().unwrap();
+    let folder = create_managed_folder(&state, "Local Work").unwrap();
+    let guard = transfer_lock(&root_dir_no_link(&state).unwrap()).unwrap();
+    for error in [
+        delete_managed_folder(&state, &folder, "fixture").unwrap_err(),
+        restore_managed_folder(&state, id).unwrap_err(),
+    ] {
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert!(
+            error
+                .to_string()
+                .contains("Another Connected Folder transfer")
+        );
+    }
+    assert!(folder.root.exists());
+    drop(guard);
+    assert_eq!(
+        restore_managed_folder(&state, id).unwrap()["connectedFolder"]["id"],
+        archive.id
+    );
+}
+
 fn abandoned_stage(name: &str, restore: bool) {
     let Some((state, linked)) = child(name) else {
         return;
