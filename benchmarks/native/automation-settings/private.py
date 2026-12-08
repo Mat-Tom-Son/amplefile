@@ -111,9 +111,13 @@ try:
     focus(dialog);press("Automations",role=Atspi.Role.PAGE_TAB)
     for title in [primary,other]:press("Turn On Proposal, "+title);on(title)
     f="Filter by Connected Folder, "
-    press(f+"Dispatch");on("Run "+primary);assert not tree(other)
-    press(f+"Intake");on("Run "+primary);assert not tree(other)
-    press(f+"Archive");on("Run "+other);assert not tree(primary)
+    def filter_to(folder, included, excluded):
+        press(f+folder)
+        until(lambda:tree("Run "+included) and not tree(excluded),
+              f"{folder} shows {included} and hides {excluded}")
+    filter_to("Dispatch", primary, other)
+    filter_to("Intake", primary, other)
+    filter_to("Archive", other, primary)
     press(f+"All");on("Run "+other);on(primary)
     press(primary);on("Run "+primary)
     frame(dialog,"folder-filter")
