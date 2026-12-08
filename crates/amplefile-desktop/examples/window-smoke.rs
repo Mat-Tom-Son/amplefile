@@ -827,14 +827,27 @@ fn scenario(evidence: &Path) -> Result<()> {
     };
     open_form("ctrl+shift+g", "Go to Folder")?;
     #[cfg(target_os = "linux")]
-    accessibility.find(atspi::Role::ComboBox, "Folder or file path")?;
+    let path_field = accessibility.find(atspi::Role::ComboBox, "Folder or file path")?;
     xd(&["key", "ctrl+a"])?;
     xd(&["type", "--", "appe"])?;
     #[cfg(target_os = "linux")]
     accessibility.find(atspi::Role::ListItem, "appearance")?;
-    xd(&["key", "Down", "Tab", "ctrl+a", "ctrl+c"])?;
-    let completed = long_chat::Clipboard::open()?;
+    xd(&["key", "Down", "Tab"])?;
     let appearance_path = format!("{}/", sample.join("appearance").display());
+    #[cfg(target_os = "linux")]
+    wait_until(
+        || {
+            path_field
+                .text(&accessibility.bus)
+                .is_ok_and(|text| text == appearance_path)
+        },
+        "Tab filled in the absolute folder path",
+    )?;
+    #[cfg(not(target_os = "linux"))]
+    xd(&["key", "ctrl+a", "ctrl+c"])?;
+    #[cfg(not(target_os = "linux"))]
+    let completed = long_chat::Clipboard::open()?;
+    #[cfg(not(target_os = "linux"))]
     wait_until(
         || completed.text().is_ok_and(|text| text == appearance_path),
         "Tab filled in the absolute folder path",
