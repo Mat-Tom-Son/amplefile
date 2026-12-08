@@ -2673,8 +2673,7 @@ done
             "find_roots".into(),
             json!({"kind":"shared_screen"}),
         )?;
-        let output: Value = serde_json::from_str(roots["content"][0]["text"].as_str().unwrap())?;
-        assert_eq!(output["totalMatches"], 1);
+        assert_eq!(roots["structuredContent"]["totalMatches"], 1);
         let finish = home.join("finish-turn");
         fs::write(&finish, [])?;
         wait_for_worker_state(|| {
