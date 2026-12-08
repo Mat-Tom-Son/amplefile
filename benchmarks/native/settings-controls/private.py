@@ -201,13 +201,16 @@ try:
     original="[Default Applications]\ninode/directory=org.example.Viewer.desktop;\ntext/plain=notes.desktop;\n"
     mime.write_text(original)
     tab("File Manager");on("Choose Files in Other Apps")
+    open_folders="Open Folders with This Preview"
     def handler_description(expected):
-        eventually(lambda:on("Open Folders with AmpleFile").get_description()==expected,expected)
+        control=on(open_folders)
+        eventually(lambda:literal_eval(atspi_call(
+            control,"org.a11y.atspi.Accessible.GetDescription"))==(expected,),expected)
     handler_description("Folders open with Studio Files now.")
-    press("Open Folders with AmpleFile")
+    press(open_folders)
     handler_description("Turning this off gives folders back to Studio Files.")
     assert "com.amplefile.desktop.rust-development.desktop" in mime.read_text()
-    press("Open Folders with AmpleFile")
+    press(open_folders)
     handler_description("Folders open with Studio Files now.")
     assert mime.read_text()==original
     capture(dialog,"file-manager");passed("File Manager named the current and previous folder handler, then restored the exact private MIME associations")
