@@ -76,7 +76,7 @@ impl FileManager {
             }
     }
 
-    fn path_segments(&self, window: &Window) -> Vec<Segment> {
+    fn path_segments(&self, window: &Window, cx: &App) -> Vec<Segment> {
         let width = self.path_bar_width(window);
         let retained = if width < 360. {
             1
@@ -102,9 +102,7 @@ impl FileManager {
         } else {
             (self.path.as_path(), true)
         };
-        let (disk, label) = self
-            .drives
-            .rows
+        let (disk, label) = crate::drives::DriveInventory::rows(cx)
             .iter()
             .filter_map(|drive| {
                 let mount = drive.mount_point.as_deref()?;
@@ -164,7 +162,7 @@ impl FileManager {
             .items_center()
             .gap(px(3.))
             .overflow_x_scroll();
-        let pieces = self.path_segments(window);
+        let pieces = self.path_segments(window, cx);
         let count = pieces.len();
         if pieces.is_empty() {
             trail = trail.child(if let Some(place) = self.special {
@@ -258,7 +256,7 @@ impl FileManager {
                 .actions(
                     &[Action::Click],
                     Rc::new(cx.listener(move |v, _: &accesskit::ActionRequest, w, cx| {
-                        if v.path_segments(w)
+                        if v.path_segments(w, cx)
                             .iter()
                             .any(|segment| segment.path == current && segment.opens == opens)
                         {

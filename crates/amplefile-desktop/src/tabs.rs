@@ -50,6 +50,11 @@ pub enum TabEvent {
     Open(PathBuf),
     OpenSpecial(SpecialPlace),
     OpenLocation(Location, bool),
+    DriveEjected {
+        mounts: Vec<PathBuf>,
+        fallback: PathBuf,
+        name: String,
+    },
 }
 impl EventEmitter<TabEvent> for FileManager {}
 
@@ -385,6 +390,13 @@ impl FileTabs {
             });
             tab._events = Some(
                 cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+                    TabEvent::DriveEjected {
+                        mounts,
+                        fallback,
+                        name,
+                    } => {
+                        this.drive_ejected(mounts, fallback, name, window, cx);
+                    }
                     TabEvent::Navigated => {
                         this.save(cx);
                         cx.notify()
@@ -660,6 +672,50 @@ impl FileTabs {
             self.active.min(self.tabs.len() - 1)
         };
         self.activate(next, window, cx)
+    }
+
+    fn drive_ejected(
+        &mut self,
+        mounts: &[PathBuf],
+        fallback: &Path,
+        name: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let gone = |path: &Path| mounts.iter().any(|mount| path.starts_with(mount));
+        let keep = |location: &Location| !matches!(location, Location::Folder(path) if gone(path));
+        for tab in &mut self.tabs {
+            if let Some(manager) = &tab.view {
+                manager.update(cx, |view, cx| {
+                    if view.special.is_none() && gone(&view.path) {
+                        view.direction.clear();
+                        view.forward.clear();
+                        view.show_location(Location::Folder(fallback.to_owned()), w, cx);
+                    } else {
+                        view.direction.retain(keep);
+                        view.forward.retain(keep);
+                    }
+                });
+            } else if tab.saved.special().is_none() && gone(&tab.saved.path()) {
+                tab.saved = SavedTab::at(fallback);
+            } else {
+                let keep_saved = |saved: &SavedPlace| saved.read().as_ref().is_some_and(keep);
+                tab.saved.back.retain(keep_saved);
+                tab.saved.forward.retain(keep_saved);
+            }
+        }
+        if let Some(view) = self.front_view() {
+            view.update(cx, |view, cx| {
+                view.show_operation_notice(
+                    OperationNotice::Success(format!(
+                        "“{name}” was ejected. You can disconnect it now."
+                    )),
+                    None,
+                    cx,
+                )
+            });
+        }
+        self.save(cx);
     }
 
     fn transfer_to_tab(

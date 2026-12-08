@@ -208,13 +208,27 @@ pub fn kind_label(entry: &FileEntry) -> String {
 pub fn free_space(path: &Path) -> Option<String> {
     let disk = rustix::fs::statvfs(path).ok()?;
     let available = disk.f_bavail.saturating_mul(disk.f_frsize);
+    Some(format!("{} available", capacity(available)))
+}
+
+pub(super) fn drive_capacity(path: &Path) -> Option<String> {
+    let disk = rustix::fs::statvfs(path).ok()?;
+    let free = disk
+        .f_bavail
+        .min(disk.f_blocks)
+        .saturating_mul(disk.f_frsize);
+    let total = disk.f_blocks.saturating_mul(disk.f_frsize);
+    Some(format!("{} free of {}", capacity(free), capacity(total)))
+}
+
+fn capacity(available: u64) -> String {
     let unit = if available >= 1 << 40 {
         (1_u64 << 40, "TB")
     } else {
         (1_u64 << 30, "GB")
     };
     if available < unit.0 {
-        return Some(format!("{} available", bytes(available)));
+        return bytes(available);
     }
     let n = available as f64 / unit.0 as f64;
     let mut value = if n < 100. {
@@ -225,7 +239,7 @@ pub fn free_space(path: &Path) -> Option<String> {
     if value.ends_with(".0") {
         value.truncate(value.len() - 2);
     }
-    Some(format!("{value} {} available", unit.1))
+    format!("{value} {}", unit.1)
 }
 
 pub fn item_count(count: usize) -> String {

@@ -17,6 +17,10 @@ if utility == "lsblk":
         "--json", "--paths", "--output",
         "NAME,TYPE,RM,HOTPLUG,TRAN,FSTYPE,LABEL,UUID,MAJ:MIN,MOUNTPOINTS",
     ]
+    present = os.environ.get("AMPLEFILE_TEST_DRIVE_PRESENT")
+    if present and not Path(present).is_file():
+        print('{"blockdevices":[]}')
+        sys.exit(0)
     print(json.dumps({"blockdevices": [{
         "name": device, "type": "disk", "rm": True, "fstype": "ext4",
         "label": "AT-SPI Drive", "uuid": "test", "maj:min": "99:1",

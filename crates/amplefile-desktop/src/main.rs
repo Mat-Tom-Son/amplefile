@@ -179,7 +179,7 @@ struct FileManager {
     restoring: Option<tabs::SavedView>,
     preview: Option<preview::Preview>,
     thumbs: preview::Thumbnails,
-    drives: drives::Drives,
+    pending_drives: BTreeSet<String>,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
     revision: u64,
@@ -267,7 +267,7 @@ impl FileManager {
             restoring: None,
             preview: None,
             thumbs: Default::default(),
-            drives: Default::default(),
+            pending_drives: Default::default(),
             forward: Vec::new(),
             scroll: Default::default(),
             focus,
@@ -305,6 +305,7 @@ impl FileManager {
         smart_search::observe(cx);
         if !agent {
             view.observe_sidebar(cx);
+            drives::DriveInventory::observe(cx);
             let host_state = view.state.clone();
             cx.background_executor()
                 .spawn(async move {
@@ -371,7 +372,8 @@ impl FileManager {
         self.background_menu = Default::default();
         self.item_menu = Default::default();
         self.watch_folder(false, window, cx);
-        self.refresh_drives(false, cx);
+        #[cfg(not(target_os = "linux"))]
+        drives::DriveInventory::refresh(cx);
         if self.is_trash() {
             self.read_trash(window, cx);
             return;

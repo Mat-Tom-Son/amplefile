@@ -4,16 +4,22 @@ use super::*;
 impl FileManager {
     pub(super) fn sidebar_drives(&self, cx: &Context<Self>) -> impl IntoElement {
         let mut drives = column().child(section("Drives"));
-        for drive in self.drives.rows.iter().cloned() {
+        use crate::drives::DriveInventory;
+        for drive in DriveInventory::rows(cx).iter().cloned() {
             let mounted = drive.mount_point.is_some();
-            let pending = self.drives.pending.contains(&drive.id);
+            let pending = self.pending_drives.contains(&drive.id);
             let key = gpui::SharedString::from(format!("drive:{}", drive.id));
             let name = if !mounted && drive.mountable {
                 format!("Mount {}", drive.name)
             } else {
                 drive.name.clone()
             };
-            let desc = Description::new(key.clone(), Role::Button, name);
+            let capacity = DriveInventory::space(&drive.id, cx).map(str::to_owned);
+            let desc = Description::new(key.clone(), Role::Button, name).properties(|node| {
+                if let Some(space) = &capacity {
+                    node.set_description(space.clone());
+                }
+            });
             let entry = row()
                 .id(key)
                 .flex_1()
@@ -23,6 +29,9 @@ impl FileManager {
                 .pl(px(12.))
                 .pr(px(4.))
                 .rounded(px(6.))
+                .when_some(capacity, |entry, space| {
+                    entry.tooltip(move |w, cx| Tooltip::new(space.clone()).build(w, cx))
+                })
                 .child(icon("drive", 17., BLUE))
                 .child(div().min_w_0().truncate().child(drive.name.clone()));
             let eject = (drive.ejectable && mounted).then(|| {
