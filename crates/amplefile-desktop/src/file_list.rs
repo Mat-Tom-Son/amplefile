@@ -365,12 +365,14 @@ impl FileManager {
             list.relative()
                 .child(crate::controls::scrollbar(&self.scroll)),
         );
-        if let Some(error) = self.error.as_ref().or(self.operation_notice.as_ref()) {
+        if let Some(error) = &self.error {
             area = area.child(
                 caption(error.clone())
                     .m(px(9.))
                     .text_color(rgb(Color::DangerText)),
             )
+        } else if let Some(notice) = &self.operation_notice {
+            area = area.child(caption(notice.clone()).m(px(9.)));
         }
         area.child(self.path_bar(window, cx))
     }

@@ -453,6 +453,61 @@ impl FileTabs {
         }
     }
 
+    pub(super) fn sidebar_folder_removed(
+        &mut self,
+        removed: &Path,
+        folders: &[ConnectedFolder],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let belongs = |path: &Path| {
+            path.starts_with(removed)
+                && !folders.iter().any(|folder| {
+                    folder.root.starts_with(removed) && path.starts_with(&folder.root)
+                })
+        };
+        let fallback = env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|path| !belongs(path))
+            .unwrap_or_else(|| PathBuf::from("/"));
+        for (i, tab) in self.tabs.iter_mut().enumerate() {
+            let affected = tab.view.as_ref().map_or_else(
+                || tab.saved.special().is_none() && belongs(&tab.saved.path()),
+                |manager| {
+                    let view = manager.read(cx);
+                    view.special.is_none() && belongs(&view.path)
+                },
+            );
+            if !affected {
+                continue;
+            }
+            if i == self.active
+                && let Some(manager) = &tab.view
+            {
+                manager.update(cx, |view, cx| {
+                    view.restoring = None;
+                    view.direction.clear();
+                    view.forward.clear();
+                    view.show_location(Location::Folder(fallback.clone()), window, cx);
+                });
+            } else {
+                let panel = tab
+                    .view
+                    .as_ref()
+                    .map(|view| view.read(cx).panel)
+                    .or(tab.saved.view.panel);
+                if let Some(view) = &tab.view {
+                    view.read(cx).flush_chat_draft(cx);
+                }
+                let mut saved = SavedTab::at(&fallback);
+                saved.view.panel = panel;
+                *tab = Tab::from(saved);
+            }
+        }
+        self.save(cx);
+        cx.notify();
+    }
+
     pub fn refresh_panel(&mut self, cx: &mut Context<Self>) {
         if let Some(manager) = &self.tabs[self.active].view {
             manager.update(cx, |manager, cx| {

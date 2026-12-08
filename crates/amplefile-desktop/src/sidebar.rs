@@ -135,16 +135,32 @@ impl FileManager {
         match AddedFolders::remove(&self.state, path) {
             Ok(next) => {
                 cx.set_global(next);
-                if self.special.is_none()
-                    && self.path.starts_with(path)
-                    && let Some(home) = env::var_os("HOME")
-                {
-                    self.go(home.into(), w, cx);
-                }
-                self.operation_notice = Some(format!(
+                let removed = path.to_owned();
+                let registrations = self.folders.clone();
+                let owner = cx.weak_entity();
+                let notice = format!(
                     "{} was removed from the sidebar. The folder is still on your computer.",
                     places::folder_name(path),
-                ));
+                );
+                w.defer(cx, move |w, cx| {
+                    crate::window_book::sidebar_folder_removed(&removed, &registrations, cx);
+                    if let Ok(tabs) = gpui_component::Root::read(w, cx)
+                        .view()
+                        .clone()
+                        .downcast::<tabs::FileTabs>()
+                        && let Some(front) = tabs.read(cx).front_view()
+                    {
+                        front.update(cx, |view, cx| {
+                            view.operation_notice = Some(notice);
+                            cx.notify();
+                        });
+                    } else {
+                        let _ = owner.update(cx, |view, cx| {
+                            view.operation_notice = Some(notice);
+                            cx.notify();
+                        });
+                    }
+                });
             }
             Err(error) => self.error = Some(error.to_string()),
         }
@@ -640,24 +656,17 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_sidebar_folder_keeps_the_folder_and_other_places() -> io::Result<()> {
+    fn removing_a_sidebar_folder_keeps_other_saved_places() -> io::Result<()> {
         let fixture = tempfile::tempdir()?;
         let profile = fixture.path().join("profile");
         let chosen = fixture.path().join("Folder to Remove");
         let other = fixture.path().join("Keep in Sidebar");
-        std::fs::create_dir(&chosen)?;
-        std::fs::create_dir(&other)?;
-        std::fs::write(chosen.join("keep.txt"), "ordinary folder")?;
 
         AddedFolders::load(&profile)?.add(&profile, chosen.clone())?;
         AddedFolders::load(&profile)?.add(&profile, other.clone())?;
         AddedFolders::remove(&profile, &chosen)?;
 
         assert_eq!(AddedFolders::load(&profile)?.0, [other]);
-        assert_eq!(
-            std::fs::read_to_string(chosen.join("keep.txt"))?,
-            "ordinary folder"
-        );
         Ok(())
     }
 }

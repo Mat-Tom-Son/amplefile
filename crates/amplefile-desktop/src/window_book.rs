@@ -270,6 +270,24 @@ pub fn registrations_changed(folders: &[ConnectedFolder], cx: &mut App) {
     }
 }
 
+pub(super) fn sidebar_folder_removed(path: &Path, folders: &[ConnectedFolder], cx: &mut App) {
+    let Some(book) = cx.try_global::<Book>() else {
+        return;
+    };
+    let windows: Vec<_> = book
+        .active
+        .values()
+        .map(|window| (window.handle, window.tabs.clone()))
+        .collect();
+    for (handle, tabs) in windows {
+        let _ = handle.update(cx, |_, w, cx| {
+            let _ = tabs.update(cx, |tabs, cx| {
+                tabs.sidebar_folder_removed(path, folders, w, cx)
+            });
+        });
+    }
+}
+
 pub fn closed(cx: &mut App) {
     let live = cx.windows();
     let Some(book) = cx.try_global::<Book>() else {
