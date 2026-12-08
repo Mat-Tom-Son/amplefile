@@ -395,7 +395,9 @@ impl FileManager {
                 .line_height(px(15.))
                 .px(px(3.))
                 .whitespace_normal()
-                .when(!selected, |d| d.line_clamp(2).overflow_hidden())
+                // Both states share GPUI's wrapped text layout. Clip unselected
+                // captions after wrapping so expansion can reuse the full layout.
+                .when(!selected, |d| d.max_h(px(30.)).overflow_hidden())
                 .when(selected, |d| d.rounded(px(4.)).bg(color))
                 .when_some(name_opacity, |name, opacity| name.opacity(opacity))
                 .when(changed, |name| {
