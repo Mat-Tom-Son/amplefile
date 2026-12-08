@@ -19,9 +19,9 @@ def eventually(fn,what,timeout=24):
         except Exception as e: last=e
         time.sleep(.12)
     raise RuntimeError(what+" "+str(locals().get("last","")))
-def node(label, role=None):
-    desktop=Atspi.get_desktop(0)
-    queue=[desktop]; seen=[]
+def node(label, role=None, scope=None):
+    root = node(*scope) if scope else Atspi.get_desktop(0)
+    queue=[root]; seen=[]
     while queue:
         item=queue.pop()
         if not item:continue
@@ -39,10 +39,10 @@ def on(label):
 def atspi_call(n,method,*args):
     return call("gdbus","call","--address",busaddr,"--dest",n.app.bus_name,
                 "--object-path",n.path,"--method",method,*args)
-def press(label):
+def press(label, scope=None):
     print("Activating",label,flush=True)
     def activate():
-        n = node(label)
+        n = node(label, scope=scope)
         if n is None:
             return False
         n.clear_cache_single()
@@ -182,9 +182,15 @@ try:
     capture(win,"customize-search")
     press("Close Customize Connected Folder");wait_closed("Close Customize Connected Folder")
     press("Settings");on("Close Settings");tab("Search")
-    press("Details, Sketchbook");on("Hide Details, Sketchbook")
-    on("Technical Details, Sketchbook")
-    eventually(lambda:node("Stop, Sketchbook") or node("Turn Off, Sketchbook"),
+    folder_card = ("Sketchbook", Atspi.Role.PANEL)
+
+    def folder_action(label):
+        return node(label, Atspi.Role.PUSH_BUTTON, scope=folder_card)
+
+    press("Details", scope=folder_card)
+    eventually(lambda: folder_action("Hide Details"), "Sketchbook details opened")
+    eventually(lambda: folder_action("Technical Details"), "Sketchbook technical details")
+    eventually(lambda: folder_action("Stop") or folder_action("Turn Off"),
                "the released index stop or turn-off action")
     capture(dialog,"indexed-folder")
     call(xd,"windowsize","--sync",dialog,"530","700");capture(dialog,"indexed-folder-narrow")
@@ -208,12 +214,12 @@ try:
     eventually(selected_search_visible,"Selected Search tab in the narrow Settings viewport")
     call(xd,"windowsize","--sync",dialog,"880","640")
     set_master_search(False)
-    wait_closed("Hide Details, Sketchbook")
+    eventually(lambda: node(*folder_card) is None, "the Sketchbook index card is gone while Search is off")
     press("Close Settings");wait_closed("AmpleFile Settings")
     assert not index_tile() and not node("Turn On Smart Search")
     press("Settings");on("Close Settings");tab("Search")
     set_master_search(True)
-    eventually(lambda:node("Details, Sketchbook") or node("Hide Details, Sketchbook"),
+    eventually(lambda: folder_action("Details") or folder_action("Hide Details"),
                "Sketchbook index available again")
     # A read error offers a safe retry after the disposable profile is repaired.
     registry_file=base/"state/connected-folder-registry.json"
@@ -223,7 +229,8 @@ try:
         tab("Appearance");tab("Search");on("Try Again")
     finally:
         registry_file.write_bytes(original)
-    press("Try Again");on("Details, Sketchbook")
+    press("Try Again")
+    eventually(lambda: folder_action("Details"), "the Sketchbook index card after Retry")
     passed("Folder search controls, whole-computer precedence, and retry after a failed Settings read")
     proposal_dir=base/"state/management";proposal_dir.mkdir(exist_ok=True)
     proposal={"kind":"amplefile.automation-proposal","version":6,"name":"Private review","createdAt":"2025-01-01T00:00:00.000Z","createdBy":"human","automation":{"title":"Run private review","trigger":{"kind":"manual"},"steps":[{"kind":"agent","id":"review","message":"Read private fixture."}]}}
