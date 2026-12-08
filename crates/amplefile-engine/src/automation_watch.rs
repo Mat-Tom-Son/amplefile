@@ -170,17 +170,22 @@ pub(crate) fn snapshot(
     }
     Ok(out)
 }
-pub(crate) fn changes(old: &Snapshot, new: &Snapshot, only_new: bool) -> Vec<String> {
-    if only_new {
+pub(crate) fn changes(
+    old: &Snapshot,
+    new: &Snapshot,
+    vacated: Option<&HashSet<crate::automations::provenance::FileId>>,
+) -> Vec<String> {
+    if let Some(vacated) = vacated {
         let old_ids = old.values().map(Metadata::file_id).collect::<HashSet<_>>();
         let new_ids = new.values().map(Metadata::file_id).collect::<HashSet<_>>();
         return new
             .iter()
             .filter(|(path, item)| {
                 !old_ids.contains(&item.file_id())
-                    && old
-                        .get(*path)
-                        .is_none_or(|prior| new_ids.contains(&prior.file_id()))
+                    && old.get(*path).is_none_or(|prior| {
+                        let id = prior.file_id();
+                        new_ids.contains(&id) || vacated.contains(&id)
+                    })
             })
             .map(|(path, _)| path.clone())
             .collect();
@@ -250,8 +255,12 @@ mod tests {
         for (case, before, after, live, paused) in snapshots {
             let before = map(before);
             let after = map(after);
-            assert_eq!(changes(&before, &after, false), live, "{case}");
-            assert_eq!(changes(&before, &after, true), paused, "{case}");
+            assert_eq!(changes(&before, &after, None), live, "{case}");
+            assert_eq!(
+                changes(&before, &after, Some(&HashSet::new())),
+                paused,
+                "{case}"
+            );
         }
     }
 }

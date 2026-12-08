@@ -246,14 +246,16 @@ impl Server {
                 value["scope"] = scope.into();
                 value
             }
-            FolderAct::Delete { path } => self.with_settled(f, || {
-                Ok(json!(amplefile_core::delete_entry(
-                    &self.root,
-                    f,
-                    &path,
-                    &id.to_string()
-                )?))
-            })?,
+            FolderAct::Delete { path } => {
+                let removed = self.automations.capture_removal(f, parent, &path);
+                let entry = self.with_settled(f, || {
+                    amplefile_core::delete_entry(&self.root, f, &path, &id.to_string())
+                })?;
+                if entry.deleted && let Some(removed) = removed {
+                    self.automations.note_removed_files(removed);
+                }
+                json!(entry)
+            }
             FolderAct::Rename { path, name } => {
                 json!(amplefile_core::rename_entry(&self.root, f, &path, &name)?)
             }
@@ -275,8 +277,11 @@ impl Server {
                 )
                 .map(|p| f.root.join(p))
                 .collect::<Vec<_>>();
-            self.automations
-                .note_placed_files(Some(&f.id), parent, &paths);
+            if matches!(name, "files.rename" | "files.move") && data["fromPath"] != data["path"] {
+                self.automations.note_moved_files(&f.id, parent, &paths);
+            } else {
+                self.automations.note_placed_files(Some(&f.id), parent, &paths);
+            }
         }
         data["connectedFolder"] = folder_ref(f);
         Ok(data)

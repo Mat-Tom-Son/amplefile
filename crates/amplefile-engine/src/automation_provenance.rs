@@ -7,13 +7,19 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::Weak,
 };
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub(crate) struct FileId(pub u64, pub u64);
 pub(crate) struct Observer(pub(super) Weak<Inner>);
+
+/// File identities sampled before a lineage-authorized deletion.
+pub struct RemovedFiles {
+    epoch: u64,
+    identities: HashSet<FileId>,
+}
 
 fn files(paths: &[PathBuf]) -> Option<HashSet<FileId>> {
     let mut ids = HashSet::new();
@@ -69,24 +75,91 @@ impl Automations {
             files(&paths.iter().map(|p| root.join(p)).collect::<Vec<_>>()),
         );
     }
-    /// Immediately after the host places files. Paths are absolute. Capture
-    /// identities only when that explicit actor is part of a running step.
-    pub fn note_placed_files(&self, folder: Option<&str>, task: Option<Uuid>, paths: &[PathBuf]) {
-        let mut st = lock(&self.inner.state);
-        if st.active.is_empty() {
-            return;
+    fn attribution_epoch(&self, folder: Option<&str>, task: Option<Uuid>) -> Option<u64> {
+        let state = lock(&self.inner.state);
+        if state.active.is_empty() {
+            return None;
         }
         let graph = lock(&self.inner.engine.inner.graph);
-        if !st
+        state
             .active
             .values()
             .filter_map(|a| a.turn)
             .any(|origin| graph.in_lineage(origin, folder, task))
-        {
+            .then_some(state.watch_epoch)
+    }
+
+    /// Immediately after the host places files. Paths are absolute.
+    pub fn note_placed_files(&self, folder: Option<&str>, task: Option<Uuid>, paths: &[PathBuf]) {
+        self.note_placement(folder, task, paths, false);
+    }
+
+    /// A same-disk move also vacates the earlier name for each moved identity.
+    pub fn note_moved_files(&self, folder: &str, task: Option<Uuid>, paths: &[PathBuf]) {
+        self.note_placement(Some(folder), task, paths, true);
+    }
+
+    fn note_placement(
+        &self,
+        folder: Option<&str>,
+        task: Option<Uuid>,
+        paths: &[PathBuf],
+        moved: bool,
+    ) {
+        let Some(epoch) = self.attribution_epoch(folder, task) else {
+            return;
+        };
+        let ids = files(paths);
+        let mut state = lock(&self.inner.state);
+        if state.watch_epoch != epoch {
             return;
         }
-        drop(graph);
-        Self::placed(&mut st, files(paths));
+        if moved && let Some(ids) = &ids {
+            Self::vacated(&mut state, ids);
+        }
+        Self::placed(&mut state, ids);
+    }
+
+    pub fn capture_removal(
+        &self,
+        folder: &amplefile_core::ConnectedFolder,
+        task: Option<Uuid>,
+        path: &Path,
+    ) -> Option<RemovedFiles> {
+        let epoch = self.attribution_epoch(Some(&folder.id), task)?;
+        if !path
+            .components()
+            .all(|segment| matches!(segment, Component::Normal(_)))
+        {
+            return None;
+        }
+        let path = folder.root.join(path);
+        let parent = path.parent()?;
+        if parent.canonicalize().ok().as_deref() != Some(parent) {
+            return None;
+        }
+        Some(RemovedFiles {
+            epoch,
+            identities: files(&[path])?,
+        })
+    }
+
+    pub fn note_removed_files(&self, removed: RemovedFiles) {
+        let mut state = lock(&self.inner.state);
+        if state.watch_epoch == removed.epoch {
+            Self::vacated(&mut state, &removed.identities);
+        }
+    }
+
+    fn vacated(state: &mut State, identities: &HashSet<FileId>) {
+        for watch in state.watch.values_mut().filter(|watch| watch.working) {
+            for id in identities {
+                if watch.vacated.len() >= 50_000 {
+                    break;
+                }
+                watch.vacated.insert(*id);
+            }
+        }
     }
     pub(super) fn attach_observer(&self) {
         *lock(&self.inner.engine.inner.automation_observer) =

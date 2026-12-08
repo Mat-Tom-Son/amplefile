@@ -29,14 +29,18 @@ impl Watch {
         let changed_baseline = self.baseline.as_ref() != Some(&current);
         let before_pending = self.pending.len();
         if let Some(previous) = self.baseline.as_ref() {
-            let changes = automation_watch::changes(previous, &current, self.working)
-                .into_iter()
-                .filter(|path| {
-                    current
-                        .get(path)
-                        .is_some_and(|item| !self.suppressed.contains(&item.file_id()))
-                })
-                .collect::<Vec<_>>();
+            let changes = automation_watch::changes(
+                previous,
+                &current,
+                self.working.then_some(&self.vacated),
+            )
+            .into_iter()
+            .filter(|path| {
+                current
+                    .get(path)
+                    .is_some_and(|item| !self.suppressed.contains(&item.file_id()))
+            })
+            .collect::<Vec<_>>();
             if !changes.is_empty() && !self.followup {
                 if keep && self.owed_catchup.is_none() {
                     self.owed_catchup = gap.or(restored.then_some("closed")).map(str::to_owned);
@@ -54,6 +58,7 @@ impl Watch {
         self.working = false;
         self.followup = false;
         self.suppressed.clear();
+        self.vacated.clear();
         self.baseline = Some(current);
         self.error = None;
         self.last_observed = Some(ms);

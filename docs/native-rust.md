@@ -157,6 +157,7 @@ On Linux, a folder watch using the default skip policy takes a fresh baseline af
 A folder watch that opts into catch-up records whether the gap came from sleep, Turn Off, or an unavailable folder.
 When another Automation is ready to run before that first scan, AmpleFile takes the baseline before its first step.
 Settings and the CLI show the current folder-watch state or next scheduled time.
+A rename, move, or removal attributed to a run records the file identity that left. An unrelated arrival at that vacated name can start a follow-up.
 On Linux, a logind sleep notification interrupts active Automation runs and holds admissions. After wake, an eligible missed scheduled slot runs with a resume cause.
 Removing a Connected Folder reserves it, stops the Automations that reference it, and waits for their running hops to drain before removing the registration or moving a managed folder. Other unfinished requests still prevent removal. Enabled Automations that referenced the removed folder become suspended.
 

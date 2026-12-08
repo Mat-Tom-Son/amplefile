@@ -3456,6 +3456,50 @@ fn automation_suite() {
     println!(
         "PASS a renamed file produced by the harness does not retrigger the watch; unreported files produce one follow-up."
     );
+    let watched_name = one.join("vacated.md");
+    let safe_save = one.join("safe-save.md");
+    fs::write(&watched_name, b"move this out of the watch").unwrap();
+    fs::write(&safe_save, b"ordinary document").unwrap();
+    fs::create_dir(one.join("Archive")).unwrap();
+    let mut vacated_watch = wd["declaration"].clone();
+    vacated_watch["id"] = "automation-vacated01".into();
+    let pinned = amplefile_engine::Automations::declaration(vacated_watch.clone()).unwrap();
+    svc.enable(Uuid::new_v4(), "cli", vacated_watch, pinned["digest"].as_str().unwrap()).unwrap();
+    let mut mover = decl.clone();
+    mover["id"] = "automation-mover001".into();
+    mover["steps"] = json!([{"kind":"chat","id":"work","connectedFolder":a.id,"message":"finish on signal vacate"}]);
+    let pinned = amplefile_engine::Automations::declaration(mover.clone()).unwrap();
+    svc.enable(Uuid::new_v4(), "cli", mover, pinned["digest"].as_str().unwrap()).unwrap();
+    let active = svc.run(Uuid::new_v4(), "cli", "automation-mover001").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let task = loop {
+        if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
+            turn.request.prompt == "finish on signal vacate" && turn.reply == "Hel"
+        }) {
+            break turn.request.id;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(15));
+    };
+    let moved = amplefile_core::move_entry(&state, &a, Path::new("vacated.md"), Path::new("Archive")).unwrap();
+    svc.note_moved_files(&a.id, Some(task), &[one.join(moved.path)]);
+    fs::write(&watched_name, b"unattributed arrival").unwrap();
+    fs::write(one.join("safe-save.tmp"), b"new bytes in the same document").unwrap();
+    fs::rename(one.join("safe-save.tmp"), &safe_save).unwrap();
+    fs::write(&signal, b"done").unwrap();
+    assert_eq!(settled(&svc, active["runId"].as_str().unwrap())["outcome"], "succeeded");
+    fs::remove_file(&signal).unwrap();
+    svc.tick().unwrap();
+    std::thread::sleep(Duration::from_millis(1050));
+    svc.tick().unwrap();
+    let follow = svc.receipts(Some("automation-vacated01")).unwrap().into_iter()
+        .find(|receipt| receipt["scope"] == "run" && receipt["outcome"] == "accepted").unwrap();
+    assert_eq!(follow["cause"]["changedPaths"], json!(["vacated.md"]));
+    assert_eq!(follow["cause"]["followUp"]["count"], 1);
+    assert_eq!(settled(&svc, follow["runId"].as_str().unwrap())["outcome"], "succeeded");
+    assert_eq!(fs::read(one.join("Archive/vacated.md")).unwrap(), b"move this out of the watch");
+    assert_eq!(fs::read(&watched_name).unwrap(), b"unattributed arrival");
+    svc.disable(Uuid::new_v4(), "cli", "automation-vacated01").unwrap();
     let mut once = decl.clone();
     once["id"] = "automation-onetime1".into();
     once["steps"] = json!([{"id":"notify","kind":"agent","message":"One time"}]);

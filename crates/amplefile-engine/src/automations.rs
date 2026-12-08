@@ -122,6 +122,7 @@ struct Watch {
     last_catch_up: Option<u64>,
     error: Option<String>,
     suppressed: HashSet<provenance::FileId>,
+    vacated: HashSet<provenance::FileId>,
 }
 impl Watch {
     fn begin_gap(&mut self, reason: &'static str, catch_up: bool) {
@@ -137,6 +138,7 @@ impl Watch {
         self.working = false;
         self.followup = false;
         self.suppressed.clear();
+        self.vacated.clear();
     }
 }
 struct State {
