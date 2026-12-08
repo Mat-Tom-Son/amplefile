@@ -53,7 +53,13 @@ impl FileManager {
         if self.folder.is_some() {
             self.create_untitled(w, cx);
         } else {
-            self.name(file_actions::NameAction::Create { parent: self.path.clone() }, w, cx);
+            self.name(
+                file_actions::NameAction::Create {
+                    parent: self.path.clone(),
+                },
+                w,
+                cx,
+            );
         }
     }
 

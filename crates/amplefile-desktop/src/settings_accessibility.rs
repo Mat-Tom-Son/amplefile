@@ -181,7 +181,11 @@ impl Control {
                     s.save_model_row(i, Some(choice), cx);
                 }
             }
-            Self::Status(_) | Self::ComputerStatus | Self::ComputerSharing(_) | Self::Code(_) | Self::ImageKey(_) => (),
+            Self::Status(_)
+            | Self::ComputerStatus
+            | Self::ComputerSharing(_)
+            | Self::Code(_)
+            | Self::ImageKey(_) => (),
             Self::EditImageKey(id) => s.edit_image_key(id, w, cx),
             Self::SaveImageKey(id, remove) => s.save_image_key(id, remove, w, cx),
             Self::ImageModel(model) => s.choose_image_model(model, cx),
@@ -229,11 +233,11 @@ impl Control {
             Self::Proposal(file, digest) => {
                 s.act(ManagementAct::EnableListedAutomation { file, digest }, cx)
             }
-            Self::AutomationFilter(id)=>s.filter_automations(id,cx),
-            Self::AutomationEdit=>s.edit_automation(cx),
-            Self::AutomationHistory(id)=>s.expand_automation_run(&id,cx),
-            Self::AutomationHistoryText(..)=>(),
-            Self::AutomationWatchText(..)=>(),
+            Self::AutomationFilter(id) => s.filter_automations(id, cx),
+            Self::AutomationEdit => s.edit_automation(cx),
+            Self::AutomationHistory(id) => s.expand_automation_run(&id, cx),
+            Self::AutomationHistoryText(..) => (),
+            Self::AutomationWatchText(..) => (),
             Self::AutomationSelect(id) => s.select_automation(id, cx),
             Self::AutomationToggle(id, enabled) => {
                 s.act(ManagementAct::SetAutomationEnabled { id, enabled }, cx)
@@ -256,7 +260,9 @@ impl Control {
             }
             Self::CopySkill => s.copy_skill(cx),
             #[cfg(target_os = "linux")]
-            Self::FileManagerSetting(i, enabled) => crate::linux_integration::change(s, i, enabled, cx),
+            Self::FileManagerSetting(i, enabled) => {
+                crate::linux_integration::change(s, i, enabled, cx)
+            }
             Self::RetryRead => s.load(s.page, true, cx),
             Self::SearchFolder(_, action) => action.apply(s, w, cx),
             Self::SearchMaster(enabled) => s.change(
@@ -277,7 +283,12 @@ pub(super) struct SettingsTree {
 }
 
 impl Settings {
-    pub(crate) fn accessibility_event(&mut self, event: Event, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn accessibility_event(
+        &mut self,
+        event: Event,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match event {
             Event::Activate => cx.notify(),
             Event::Deactivate => self.access.actions.borrow_mut().clear(),
@@ -345,7 +356,9 @@ impl SettingsTree {
                     }
                     #[cfg(target_os = "linux")]
                     if let Control::FileManagerSetting(i, _) = &act
-                        && crate::linux_integration::ROWS.get(*i).is_some_and(|row| row.disabled(&s.data))
+                        && crate::linux_integration::ROWS
+                            .get(*i)
+                            .is_some_and(|row| row.disabled(&s.data))
                     {
                         node.set_disabled();
                     }
@@ -523,7 +536,12 @@ impl SettingsTree {
                             None,
                         );
                         for (index, line) in s.computer_sharing_lines().into_iter().enumerate() {
-                            add(line.into(), Role::Label, Control::ComputerSharing(index), None);
+                            add(
+                                line.into(),
+                                Role::Label,
+                                Control::ComputerSharing(index),
+                                None,
+                            );
                         }
                         for (label, action) in s.computer_actions() {
                             add(label, Role::Button, Control::Computer(action), None);
@@ -742,10 +760,34 @@ impl SettingsTree {
                                     Some(selected),
                                 );
                                 if selected {
-                                    add("Edit with AmpleFile Agent".into(),Role::Button,Control::AutomationEdit,None);
-                                    let detail=automations_page::detail::inspect(&s.data["details"],&s.data["history"],&s.data["connectedFolders"]);
-                                    for (index,line) in detail.into_iter().flat_map(|section| section.title.into_iter().map(str::to_owned).chain(section.lines)).enumerate(){
-                                        add(line,Role::Label,Control::AutomationWatchText(index),None);
+                                    add(
+                                        "Edit with AmpleFile Agent".into(),
+                                        Role::Button,
+                                        Control::AutomationEdit,
+                                        None,
+                                    );
+                                    let detail = automations_page::detail::inspect(
+                                        &s.data["details"],
+                                        &s.data["history"],
+                                        &s.data["connectedFolders"],
+                                    );
+                                    for (index, line) in detail
+                                        .into_iter()
+                                        .flat_map(|section| {
+                                            section
+                                                .title
+                                                .into_iter()
+                                                .map(str::to_owned)
+                                                .chain(section.lines)
+                                        })
+                                        .enumerate()
+                                    {
+                                        add(
+                                            line,
+                                            Role::Label,
+                                            Control::AutomationWatchText(index),
+                                            None,
+                                        );
                                     }
                                     if let Some(activity)=s.run_activity(){add(activity,Role::Label,Control::AutomationHistoryText("active".into(),0),None);}
                                     let runs=s.data["history"]["runs"].as_array().into_iter().flatten();
@@ -1062,7 +1104,12 @@ impl SettingsTree {
                                     let label = format!("{name}, {description}");
                                     add(label.clone(), Role::Label, Control::CopyNotice(label), None);
                                     for (path, reason, action) in folder.files {
-                                        add(format!("{path} · {reason}"), Role::Button, Control::SearchFolder(Some(folder.id.clone()), action), None);
+                                        add(
+                                            format!("{path} · {reason}"),
+                                            Role::Button,
+                                            Control::SearchFolder(Some(folder.id.clone()), action),
+                                            None,
+                                        );
                                     }
                                     for (label, action) in folder.actions {
                                         add(format!("{label}, {name}"), Role::Button, Control::SearchFolder(Some(folder.id.clone()), action), None);
@@ -1084,7 +1131,9 @@ impl SettingsTree {
                     }
                 }
                 #[cfg(target_os = "linux")]
-                if let Some((index, message)) = &s.file_manager_feedback.error && s.page == Page::FileManager {
+                if let Some((index, message)) = &s.file_manager_feedback.error
+                    && s.page == Page::FileManager
+                {
                     let key = platform::id(&("file-manager-error", index));
                     let mut error = Node::new(Role::Alert);
                     error.set_label(message.clone());

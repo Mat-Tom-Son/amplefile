@@ -242,6 +242,7 @@ impl Render for Conflicts {
             .pb(px(20.))
             .text_size(px(crate::appearance::text_size()))
             .bg(rgb(0x28282d))
+            .rounded(crate::appearance::theme::DIALOG_RADIUS)
             .text_color(rgb(0xf1f1f3))
             .child(div().font_semibold().child(format!(
                 "“{}” already exists in {}",

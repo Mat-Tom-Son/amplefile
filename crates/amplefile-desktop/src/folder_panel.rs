@@ -30,7 +30,9 @@ impl FolderStyle {
         let color = hex
             .and_then(|h| u32::from_str_radix(h.strip_prefix('#')?, 16).ok())
             .unwrap_or(palette[(hash as usize) % palette.len()]);
-        let icon = value["iconName"].as_str().and_then(crate::file_icons::folder_name);
+        let icon = value["iconName"]
+            .as_str()
+            .and_then(crate::file_icons::folder_name);
         Self { color, icon }
     }
 }

@@ -138,7 +138,13 @@ impl FileManager {
                 } else {
                     None
                 };
-                settings::open_destination(self.state.clone(), self.folder.clone(), page, scope, cx);
+                settings::open_destination(
+                    self.state.clone(),
+                    self.folder.clone(),
+                    page,
+                    scope,
+                    cx,
+                );
                 cx.notify();
             }
         }

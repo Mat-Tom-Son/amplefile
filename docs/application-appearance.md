@@ -9,9 +9,8 @@ manager window drawn in the current choices, with **Undo** and **Reset** — and
 Presets**. At the end, **Customize This Connected Folder** opens the Connected Folder's own
 identity popup.
 
-Selection feedback is immediate; the preview follows the actual controls. Hover and focus use the
-short shared transitions. Settings opens like every dialog, and each page fades up as it opens
-([Motion](visual-design.md#motion)). Reduced motion removes those transitions and animations.
+The Preview updates with each choice. Settings and its pages have entrance animations.
+Reduced Motion skips those entrances. [Motion](visual-design.md#motion)
 
 Application preferences describe the person's working environment. Connected Folder appearance
 describes the working context. Changing the former never overwrites a Connected Folder's color, icon,

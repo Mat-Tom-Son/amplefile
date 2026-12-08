@@ -73,7 +73,10 @@ pub(super) fn entry_glyph(path: &Path, folder: bool, size: f32) -> Div {
     if folder {
         glyph(true, false, size)
     } else {
-        div().size(px(size)).flex_shrink_0().child(crate::file_icons::file(path, size))
+        div()
+            .size(px(size))
+            .flex_shrink_0()
+            .child(crate::file_icons::file(path, size))
     }
 }
 
@@ -148,9 +151,12 @@ fn styled_glyph(
                 .border_color(rgb(edge))
                 .when_some(style.and_then(|s| s.icon), |d, glyph| {
                     d.flex().items_center().justify_center().child(
-                        svg().path(crate::file_icons::folder_symbol(glyph))
+                        svg()
+                            .path(crate::file_icons::folder_symbol(glyph))
                             .size(px(n * 0.31))
-                            .text_color(rgb(style.map_or(0xb64161, |s| tint(s.color, 0x100016, 24))))
+                            .text_color(rgb(
+                                style.map_or(0xb64161, |s| tint(s.color, 0x100016, 24))
+                            )),
                     )
                 }),
         )
@@ -721,7 +727,12 @@ impl FileManager {
     fn list_entry_glyph(&self, entry: &FileEntry, size: f32) -> Div {
         let folder = self.folders.iter().find(|folder| folder.root == entry.path);
         if entry.kind == EntryKind::Folder {
-            styled_glyph(true, folder.is_some(), folder.and_then(|folder| self.extras.styles.get(&folder.id)), size)
+            styled_glyph(
+                true,
+                folder.is_some(),
+                folder.and_then(|folder| self.extras.styles.get(&folder.id)),
+                size,
+            )
         } else {
             entry_glyph(&entry.path, false, size)
         }
@@ -790,9 +801,16 @@ impl FileManager {
                     },
                 ))
                 .child(if changed {
-                    row().w(px(96.)).min_w_0().justify_center().gap(px(3.))
-                        .child(worker_change_dot(i,selected && focused)).child(div().min_w_0().truncate().child(file.name.clone()))
-                } else { div().max_w(px(96.)).truncate().child(file.name.clone()) });
+                    row()
+                        .w(px(96.))
+                        .min_w_0()
+                        .justify_center()
+                        .gap(px(3.))
+                        .child(worker_change_dot(i, selected && focused))
+                        .child(div().min_w_0().truncate().child(file.name.clone()))
+                } else {
+                    div().max_w(px(96.)).truncate().child(file.name.clone())
+                });
         } else {
             out = out
                 .h(px(crate::appearance::row_height()))
@@ -805,8 +823,16 @@ impl FileManager {
                         .gap(px(7.))
                         .pr(px(8.))
                         .child(self.list_entry_glyph(&file, 19.))
-                        .child(div().min_w_0().when(!changed, |d|d.flex_1()).truncate().child(file.name.clone()))
-                        .when(changed,|r|r.child(worker_change_dot(i,selected && focused)))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .when(!changed, |d| d.flex_1())
+                                .truncate()
+                                .child(file.name.clone()),
+                        )
+                        .when(changed, |r| {
+                            r.child(worker_change_dot(i, selected && focused))
+                        })
                         .when(self.special.is_some(), |d| {
                             d.child(
                                 caption(
@@ -974,7 +1000,10 @@ impl FileManager {
                 .flex_1(),
             );
         }
-        area = area.child(list.relative().child(crate::controls::scrollbar(&self.scroll)));
+        area = area.child(
+            list.relative()
+                .child(crate::controls::scrollbar(&self.scroll)),
+        );
         if let Some(error) = self.error.as_ref().or(self.operation_notice.as_ref()) {
             area = area.child(caption(error.clone()).m(px(9.)).text_color(rgb(0xffa39f)))
         }
@@ -1270,7 +1299,9 @@ impl FileManager {
             )
             .flex_1()
             .min_h_0();
-            log.relative().child(list).child(crate::controls::scrollbar(&self.chat.transcript.list))
+            log.relative()
+                .child(list)
+                .child(crate::controls::scrollbar(&self.chat.transcript.list))
         } else {
             log = log
                 .track_scroll(&self.chat.transcript.compact_scroll)
@@ -1279,9 +1310,11 @@ impl FileManager {
             for i in 0..self.chat.transcript.len() {
                 log = log.child(self.transcript_line(i, window, cx));
             }
-            self.chat.transcript.compact_view(
-                log.relative().child(crate::controls::scrollbar(&self.chat.transcript.compact_scroll)),
-            )
+            self.chat
+                .transcript
+                .compact_view(log.relative().child(crate::controls::scrollbar(
+                    &self.chat.transcript.compact_scroll,
+                )))
         }
     }
     fn transcript_line(
@@ -1866,11 +1899,18 @@ impl FileManager {
         } else if !self.loading && self.special.is_none() {
             view = view.child(
                 column().p(px(14.)).child(
-                    row().gap(px(6.)).flex_wrap()
-                        .child(text_button("connect", "Connect This Folder").relative().children(self.tour.mark(tour::Step::Connect,cx))
-                            .on_click(cx.listener(|this, _, w, cx| this.connect(w, cx))))
-                        .child(text_button("connect-ai", "Set Up AI…")
-                            .on_click(cx.listener(|this, _, w, cx| settings::connect_your_ai(this, w, cx)))),
+                    row()
+                        .gap(px(6.))
+                        .flex_wrap()
+                        .child(
+                            text_button("connect", "Connect This Folder")
+                                .relative()
+                                .children(self.tour.mark(tour::Step::Connect, cx))
+                                .on_click(cx.listener(|this, _, w, cx| this.connect(w, cx))),
+                        )
+                        .child(text_button("connect-ai", "Set Up AI…").on_click(
+                            cx.listener(|this, _, w, cx| settings::connect_your_ai(this, w, cx)),
+                        )),
                 ),
             );
         }

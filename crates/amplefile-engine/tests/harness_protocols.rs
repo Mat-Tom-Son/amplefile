@@ -2393,7 +2393,8 @@ fn automation_suite() {
     watched_subfolder["id"] = json!(watch_id);
     watched_subfolder["trigger"]["watch"]["path"] = json!("Watched");
     fs::create_dir(one.join("Watched")).unwrap();
-    let declaration = amplefile_engine::Automations::declaration(watched_subfolder.clone()).unwrap();
+    let declaration =
+        amplefile_engine::Automations::declaration(watched_subfolder.clone()).unwrap();
     svc.enable(
         Uuid::new_v4(),
         "cli",
@@ -2401,7 +2402,10 @@ fn automation_suite() {
         declaration["digest"].as_str().unwrap(),
     )
     .unwrap();
-    assert_eq!(svc.file_watch_status(watch_id).unwrap()["state"], "watching");
+    assert_eq!(
+        svc.file_watch_status(watch_id).unwrap()["state"],
+        "watching"
+    );
     fs::rename(one.join("Watched"), one.join("Moved")).unwrap();
     assert!(svc.tick().is_err());
     let failed = svc.file_watch_status(watch_id).unwrap();
@@ -2409,7 +2413,10 @@ fn automation_suite() {
     assert!(failed["detail"].is_string());
     fs::rename(one.join("Moved"), one.join("Watched")).unwrap();
     svc.tick().unwrap();
-    assert_eq!(svc.file_watch_status(watch_id).unwrap()["state"], "watching");
+    assert_eq!(
+        svc.file_watch_status(watch_id).unwrap()["state"],
+        "watching"
+    );
     svc.disable(Uuid::new_v4(), "cli", watch_id).unwrap();
     assert!(!svc.has_active_triggers());
     // The enabled setting may be restored from the released store. A snapshot taken
@@ -2438,6 +2445,12 @@ fn automation_suite() {
         settled(&svc, catch_up["runId"].as_str().unwrap())["outcome"],
         "succeeded"
     );
+    let displayed = svc.settings_history("automation-watch123").unwrap();
+    assert_eq!(
+        displayed["lastCatchUp"]["count"],
+        catch_up["cause"]["catchUp"]["count"]
+    );
+    assert_eq!(displayed["lastCatchUp"]["at"], catch_up["at"]);
     // Simulate a crash before the post-run observer could save and clear the marker.
     assert!(snapshot.with_extension("running").exists());
     svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
@@ -2511,12 +2524,17 @@ fn automation_suite() {
     let sum = amplefile_engine::Automations::declaration(once.clone()).unwrap();
     svc.enable(Uuid::new_v4(), "cli", once, sum["digest"].as_str().unwrap())
         .unwrap();
+    assert_eq!(
+        svc.next_scheduled_run("automation-onetime1").as_deref(),
+        Some("2020-01-01T00:00:00.000Z")
+    );
     svc.tick().unwrap();
     let claim = svc.show("automation-onetime1").unwrap()["atOccurrence"]["runId"]
         .as_str()
         .unwrap()
         .to_owned();
     assert_eq!(settled(&svc, &claim)["outcome"], "succeeded");
+    assert!(svc.next_scheduled_run("automation-onetime1").is_none());
     svc.tick().unwrap();
     assert_eq!(
         svc.receipts(Some("automation-onetime1"))

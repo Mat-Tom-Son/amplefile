@@ -143,7 +143,8 @@ impl FileManager {
             .child(header(
                 item.name.clone(),
                 "In the Trash".into(),
-                super::views::entry_glyph(Path::new(&item.name), item.directory, 36.).into_any_element(),
+                super::views::entry_glyph(Path::new(&item.name), item.directory, 36.)
+                    .into_any_element(),
                 false,
             ))
             .child(details)
@@ -169,7 +170,11 @@ impl FileManager {
         {
             list = list.child(
                 card_row(i > 0)
-                    .child(super::views::entry_glyph(&entry.path, entry.kind == EntryKind::Folder, 18.))
+                    .child(super::views::entry_glyph(
+                        &entry.path,
+                        entry.kind == EntryKind::Folder,
+                        18.,
+                    ))
                     .child(div().flex_1().truncate().child(entry.name.clone()))
                     .children(entry.size_bytes.map(|n| caption(bytes(n)).flex_shrink_0())),
             );

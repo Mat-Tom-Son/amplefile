@@ -211,7 +211,8 @@ impl Paths {
                 return Some(name);
             }
             let paths = fs::read_dir(services).ok()?;
-            paths.flatten()
+            paths
+                .flatten()
                 .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "service"))
                 .find_map(|entry| {
                     let service = text(&entry.path()).ok()??;

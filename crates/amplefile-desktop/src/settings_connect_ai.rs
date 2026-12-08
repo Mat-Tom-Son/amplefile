@@ -2,11 +2,9 @@
 use super::*;
 use crate::dialog::{self, FileDialog};
 use amplefile_engine::Harness;
-use gpui::WeakEntity;
 
 struct ConnectAi {
     state: PathBuf,
-    owner: WeakEntity<FileManager>,
     setup: harness_setup::Controls,
     catalog: Option<Vec<HarnessModels>>,
     expanded: Option<Option<Harness>>,
@@ -20,7 +18,6 @@ pub(crate) fn open(owner: &FileManager, w: &mut Window, cx: &mut Context<FileMan
     if dialog::active(w, cx) {
         return;
     }
-    let manager = cx.weak_entity();
     let state = owner.state.clone();
     let view = cx.new(|cx| {
         let setup = harness_setup::Controls::new(w, cx);
@@ -33,7 +30,6 @@ pub(crate) fn open(owner: &FileManager, w: &mut Window, cx: &mut Context<FileMan
         .detach();
         ConnectAi {
             state,
-            owner: manager,
             setup,
             catalog: None,
             expanded: None,
@@ -133,7 +129,7 @@ impl ConnectAi {
                             "Worker Model set to {model_name} via {}.",
                             harness.label()
                         ));
-                        let _ = s.owner.update(cx, |v, cx| v.read_saved_model(true, cx));
+                        crate::models::changed(cx);
                     }
                     Err(error) => s.error = Some(error.to_string()),
                 }

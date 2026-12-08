@@ -79,6 +79,7 @@ impl Settings {
     }
     pub(super) fn navigation(&self, narrow: bool, cx: &Context<Self>) -> Div {
         let font = crate::appearance::text_size();
+        let radius = crate::appearance::theme::DIALOG_RADIUS;
         let rail = div()
             .flex()
             .id("settings-nav-pages")
@@ -152,6 +153,8 @@ impl Settings {
                 .border_b_1()
                 .border_color(rgb(0x37373c))
                 .bg(rgb(0x27272a))
+                .rounded_tl(radius)
+                .rounded_tr(radius)
                 .child(rail)
                 .child(close())
         } else {
@@ -164,6 +167,8 @@ impl Settings {
                 .border_r_1()
                 .border_color(rgb(0x37373c))
                 .bg(rgb(0x27272a))
+                .rounded_tl(radius)
+                .rounded_bl(radius)
                 .child(
                     note("Settings")
                         .px(px(8.))

@@ -72,7 +72,9 @@ impl Server {
             .collect::<Vec<_>>();
         status["activeTurns"] = serde_json::json!(turns);
         #[cfg(target_os = "linux")]
-        if let Some(turn) = service.sharing_owner().and_then(|id| self.engine.get(id).ok())
+        if let Some(turn) = service
+            .sharing_owner()
+            .and_then(|id| self.engine.get(id).ok())
             && !turn.status.is_terminal()
         {
             status["computerSession"]["owner"] = serde_json::json!({

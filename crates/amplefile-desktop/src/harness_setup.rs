@@ -572,6 +572,9 @@ pub(crate) trait ProviderSurface: Sized + 'static {
             .filter(|op| op.phase != SetupPhase::Failed)
         {
             return match (op.action, op.phase) {
+                (SetupAction::Update, SetupPhase::Waiting) => {
+                    format!("Waiting to Update {}…", model.status.harness.label())
+                }
                 (_, SetupPhase::Waiting) => "Waiting for active work".into(),
                 (SetupAction::SignIn, _) => "Signing in…".into(),
                 (action, _) => {

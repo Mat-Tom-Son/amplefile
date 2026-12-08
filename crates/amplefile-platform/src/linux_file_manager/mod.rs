@@ -114,16 +114,23 @@ impl LinuxFileManager {
         let on = self.show_on()?;
         let activation = config::read(&self.activation(), 128 * 1024)?
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-        let owned = activation.as_deref().is_some_and(|body| body.starts_with(MARK));
-        let other = activation.as_deref().and_then(|body| {
-            if owned {
-                let encoded = body.lines().find_map(|line| line.strip_prefix("# amplefile-replaced: "))?;
-                let bytes = STANDARD.decode(encoded.trim()).ok()?;
-                service_program(&String::from_utf8_lossy(&bytes))
-            } else {
-                service_program(body)
-            }
-        }).or_else(|| self.0.paths.system_file_manager());
+        let owned = activation
+            .as_deref()
+            .is_some_and(|body| body.starts_with(MARK));
+        let other = activation
+            .as_deref()
+            .and_then(|body| {
+                if owned {
+                    let encoded = body
+                        .lines()
+                        .find_map(|line| line.strip_prefix("# amplefile-replaced: "))?;
+                    let bytes = STANDARD.decode(encoded.trim()).ok()?;
+                    service_program(&String::from_utf8_lossy(&bytes))
+                } else {
+                    service_program(body)
+                }
+            })
+            .or_else(|| self.0.paths.system_file_manager());
         let show_files_state = if on {
             match self.connect() {
                 Err(e) => format!("Unavailable: {e}"),
@@ -220,13 +227,16 @@ fn service_program(body: &str) -> Option<String> {
         _ => exec.split_ascii_whitespace().next()?,
     };
     let name = Path::new(program).file_name()?.to_str()?;
-    Some(match name {
-        "nautilus" => "Files",
-        "dolphin" => "Dolphin",
-        "thunar" => "Thunar",
-        "nemo" => "Nemo",
-        "pcmanfm" => "PCManFM",
-        "caja" => "Caja",
-        name => name,
-    }.to_owned())
+    Some(
+        match name {
+            "nautilus" => "Files",
+            "dolphin" => "Dolphin",
+            "thunar" => "Thunar",
+            "nemo" => "Nemo",
+            "pcmanfm" => "PCManFM",
+            "caja" => "Caja",
+            name => name,
+        }
+        .to_owned(),
+    )
 }

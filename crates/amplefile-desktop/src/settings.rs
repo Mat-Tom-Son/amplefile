@@ -517,6 +517,7 @@ impl Render for Settings {
             .flex()
             .when(narrow, |d| d.flex_col())
             .bg(rgb(0x19191d))
+            .rounded(theme::DIALOG_RADIUS)
             .text_color(rgb(0xf1f1f3))
             .text_size(px(crate::appearance::text_size()))
             .font_family(crate::appearance::interface_family())

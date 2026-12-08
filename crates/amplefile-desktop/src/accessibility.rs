@@ -293,7 +293,10 @@ impl Accessibility {
 
 fn window_accessibility(w: &Window) -> Option<Rc<RefCell<WindowAccessibility>>> {
     WINDOWS.with(|windows| {
-        windows.borrow().get(&w.window_handle().window_id()).and_then(Weak::upgrade)
+        windows
+            .borrow()
+            .get(&w.window_handle().window_id())
+            .and_then(Weak::upgrade)
     })
 }
 
@@ -302,7 +305,9 @@ pub(super) fn set_settings(
     settings: Option<WeakEntity<crate::settings::Settings>>,
     cx: &mut App,
 ) {
-    let Some(shared) = window_accessibility(w) else { return };
+    let Some(shared) = window_accessibility(w) else {
+        return;
+    };
     let mut shared = shared.borrow_mut();
     if shared.settings == settings {
         return;
@@ -1218,7 +1223,10 @@ fn act(
             let (page, scope) = if providers.is_some() {
                 (settings::Page::Providers, None)
             } else {
-                (settings::Page::Models, v.folder.as_ref().map(|folder| folder.id.clone()))
+                (
+                    settings::Page::Models,
+                    v.folder.as_ref().map(|folder| folder.id.clone()),
+                )
             };
             settings::open_destination(v.state.clone(), v.folder.clone(), page, scope, cx);
             cx.notify();

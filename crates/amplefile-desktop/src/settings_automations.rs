@@ -134,6 +134,7 @@ impl Settings {
                     Button::new(("automation-choice", i))
                         .ghost()
                         .justify_start()
+                        .h(px(crate::appearance::text_size() * 3. + 6.))
                         .selected(selected == Some(id.as_str()))
                         .child(
                             col()
