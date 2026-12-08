@@ -1,28 +1,9 @@
 {
-  "compatible": false,
-  "failed": [
-    {
-      "case": "help-flag",
-      "differences": [
-        "helpTextSha256"
-      ]
-    },
-    {
-      "case": "help-implicit",
-      "differences": [
-        "helpTextSha256"
-      ]
-    },
-    {
-      "case": "help-unknown",
-      "differences": [
-        "helpTextSha256"
-      ]
-    }
-  ],
-  "failedCount": 3,
-  "nativeCliSha256": "2590abf6af027f0ab9b6c95ac81d028bb575f6d768343dfd55f7fb6022798e97",
-  "nativeEvidenceSha256": "7d2dfdb69ffeb6d8a8bc22991736f84f1629e1ab0e7ded82b2e0578de04d1972",
+  "compatible": true,
+  "failed": [],
+  "failedCount": 0,
+  "nativeCliSha256": "d1b0afb7b12e0741149c1b6e17e38b691ca0e388277b8e2d3ec9e5b52c09f727",
+  "nativeEvidenceSha256": "f236536cdd606fa65e4362afbade5be2934d2e32305502afc866aa503fd07ee0",
   "passed": [
     "agent-abort-current",
     "agent-result-current",
@@ -34,8 +15,42 @@
     "chat-wait-bad-timeout",
     "context",
     "context-whitespace",
+    "duplicate-scope",
     "files-move-no-destination",
+    "global-scope",
+    "help-agent",
+    "help-automations",
+    "help-chat",
+    "help-chats",
+    "help-collaborate",
+    "help-collaboration-alias",
+    "help-connected-folders",
+    "help-context",
+    "help-files-unknown",
+    "help-flag",
+    "help-history",
+    "help-implicit",
+    "help-jobs",
+    "help-receipts",
+    "help-recently-deleted",
+    "help-request-id",
+    "help-requests",
+    "help-search",
+    "help-skill",
+    "help-tasks",
+    "help-unknown",
+    "help-version",
+    "help-worktrees",
+    "human-instructions",
+    "human-mkdir",
+    "human-role",
+    "invalid-search-scope",
     "jobs-start-empty-file",
+    "missing-folder-name",
+    "missing-folder-path",
+    "missing-option-value",
+    "missing-request",
+    "missing-scope",
     "mkdir",
     "mkdir-replay",
     "receipts-show",
@@ -43,10 +58,13 @@
     "report-empty-file",
     "report-malformed-data",
     "report-missing-file",
+    "unexpected-positional",
+    "unknown-command",
+    "unknown-option",
     "version"
   ],
-  "passedCount": 20,
-  "releaseEvidenceSha256": "0601513f14a02f0b48435f26ec27a57dbb04eac9eddd6740b3110703888b66ef",
+  "passedCount": 57,
+  "releaseEvidenceSha256": "12bdb29a007f8bf71db530ab6a0c392d72ee3534c0b2ed600130a68b4fecf5cd",
   "releasedCliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
   "scenario": "CLI flag, default and refusal contract"
 }
