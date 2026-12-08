@@ -113,7 +113,12 @@ impl Drop for Dialog {
 }
 
 impl Dialog {
-    fn new(request: Request, w: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        request: Request,
+        x11_parent: Option<picker_parent::X11Parent>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let name = cx.new(|cx| InputState::new(w, cx).default_value(request.name.clone()));
         let location =
             cx.new(|cx| InputState::new(w, cx).default_value(request.folder.display().to_string()));
@@ -167,15 +172,12 @@ impl Dialog {
         } else {
             focus.focus(w);
         }
-        w.set_app_id(picker_parent::APP_ID);
-        let parent = match cx.compositor_name() {
-            "Wayland" => picker_parent::WaylandParent::attach(w, &request.parent_window),
-            "X11" => {
-                picker_parent::x11(w, &request.parent_window, request.modal, cx);
-                None
-            }
-            _ => None,
-        };
+        let parent = (cx.compositor_name() == "Wayland")
+            .then(|| picker_parent::WaylandParent::attach(w, &request.parent_window))
+            .flatten();
+        if let Some(parent) = x11_parent {
+            parent.attach(w, cx);
+        }
         let mut dialog = Self {
             dropdowns: Default::default(),
             accessibility: semantics::Surface::new(request.title.clone(), w, cx),
@@ -520,7 +522,16 @@ pub fn run() {
                         Event::Open(request) => {
                             let id = request.id.clone();
                             let failure = request.clone();
+                            let x11_parent = (cx.compositor_name() == "X11")
+                                .then(|| {
+                                    picker_parent::X11Parent::watch(
+                                        &request.parent_window,
+                                        request.modal,
+                                    )
+                                })
+                                .flatten();
                             let options = WindowOptions {
+                                app_id: Some(picker_parent::APP_ID.into()),
                                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                                     None,
                                     size(px(850.), px(550.)),
@@ -530,7 +541,8 @@ pub fn run() {
                             };
                             match cx.open_window(options, move |w, cx| {
                                 w.set_window_title(&request.title);
-                                let view = cx.new(|cx| Dialog::new((*request).clone(), w, cx));
+                                let view =
+                                    cx.new(|cx| Dialog::new((*request).clone(), x11_parent, w, cx));
                                 cx.new(|cx| Root::new(view, w, cx))
                             }) {
                                 Ok(handle) => {

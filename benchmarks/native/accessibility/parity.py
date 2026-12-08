@@ -255,12 +255,19 @@ def x11_parent():
     class Mapped(c.Structure):
         _fields_ = head + [("event", xid), ("window", xid), ("override_redirect", c.c_int)]
 
+    class MapRequest(c.Structure):
+        _fields_ = head + [("parent", xid), ("window", xid)]
+
+    class ClassHint(c.Structure):
+        _fields_ = [("instance", c.c_void_p), ("window_class", c.c_void_p)]
+
     class ClientMessage(c.Structure):
         _fields_ = head + [("window", xid), ("message_type", xid), ("format", c.c_int),
                            ("data", c.c_long * 5)]
 
     class Event(c.Union):
-        _fields_ = [("type", c.c_int), ("mapped", Mapped), ("client", ClientMessage),
+        _fields_ = [("type", c.c_int), ("mapped", Mapped), ("map_request", MapRequest),
+                    ("client", ClientMessage),
                     ("storage", c.c_long * 24)]
 
     x = c.CDLL("libX11.so.6")
@@ -277,15 +284,42 @@ def x11_parent():
     x.XNextEvent.argtypes = [display, c.POINTER(Event)]
     x.XInternAtom.argtypes, x.XInternAtom.restype = [display, c.c_char_p, c.c_int], xid
     x.XGetTransientForHint.argtypes = [display, xid, c.POINTER(xid)]
+    x.XGetClassHint.argtypes = [display, xid, c.POINTER(ClassHint)]
+    x.XFree.argtypes = [c.c_void_p]
 
     connection = x.XOpenDisplay(None)
     assert connection
     try:
         root = x.XDefaultRootWindow(connection)
-        x.XSelectInput(connection, root, 1 << 19)  # SubstructureNotifyMask
+        notify, redirect = 1 << 19, 1 << 20
+        x.XSelectInput(connection, root, notify | redirect)
         parent = x.XCreateSimpleWindow(connection, root, 0, 0, 100, 80, 0, 0, 0)
         x.XMapWindow(connection, parent)
         x.XSync(connection, 0)
+
+        def map_chooser():
+            def map_requested():
+                while x.XPending(connection):
+                    event = Event()
+                    x.XNextEvent(connection, c.byref(event))
+                    if event.type == 20 and event.map_request.parent == root:
+                        return event.map_request.window
+                return None
+
+            child = eventually("the X11 window manager received the chooser map request", map_requested)
+            hint = ClassHint()
+            assert x.XGetClassHint(connection, child, c.byref(hint)), "no WM_CLASS at the first MapRequest"
+            try:
+                identity = b"com.amplefile.desktop.rust-development"
+                assert c.string_at(hint.instance) == identity
+                assert c.string_at(hint.window_class) == identity
+            finally:
+                x.XFree(hint.instance)
+                x.XFree(hint.window_class)
+            x.XMapWindow(connection, child)
+            x.XSelectInput(connection, root, notify)
+            x.XSync(connection, 0)
+            return child
 
         def verify(child):
             owner = xid()
@@ -312,7 +346,7 @@ def x11_parent():
 
             eventually("mapped chooser requested _NET_WM_STATE_MODAL", requested)
 
-        yield f"x11:{parent:x}", verify
+        yield f"x11:{parent:x}", map_chooser, verify
     finally:
         x.XCloseDisplay(connection)
 
@@ -702,7 +736,7 @@ def chooser(exe, folder, scratch):
             }]
         registry["connectedFolders"].append(identity)
     registry_path.write_text(json.dumps(registry))
-    with x11_parent() as (parent, verify_parent), chooser_backend(exe, scratch) as backend:
+    with x11_parent() as (parent, map_chooser, verify_parent), chooser_backend(exe, scratch) as backend:
         (folder / "part2.md").write_text("A markdown document.\n")
         (folder / "Part10.py").write_text("print(10)\n")
         (folder / ".hidden.txt").write_text("Hidden fixture.\n")
@@ -715,7 +749,9 @@ def chooser(exe, folder, scratch):
                 ("format", "Output Format", [("compact", "Compact"), ("full", "Full")], "compact"),
             ]),
         }, parent=parent)
-        verify_parent(focus_window("Choose a File", expected_size=(850, 550)))
+        child = map_chooser()
+        assert focus_window("Choose a File", expected_size=(850, 550)) == child
+        verify_parent(child)
         named("Choose a File — AmpleFile", "frame")
         sidebar = named("Sidebar", "landmark")
         named("Places", "panel", sidebar)
