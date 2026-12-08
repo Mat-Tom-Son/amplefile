@@ -128,16 +128,16 @@ deletes. The Host suite passed its row-receipt, delete and restore checks.
 | BE-ENG-121 | Partial | Some Computer Control results have prose. Root lists, text reads and full action formatting still differ. |
 | BE-DOM-012 | Closed at the domain boundary | The compatibility suite covers the released written-path reconnect, a fresh path-derived identity, migration of an existing preview checkpoint, a move through the migrated registration, and protection of its physical ancestor. |
 | BE-DOM-041 | Per-item receipts | The Host Cut fixture checks three separate departures including an error for the original the filesystem refused to release. |
-| BE-DOM-050 | Partial | Window dispatch still admits a batch act for plain copies and Trash reads. |
+| BE-DOM-050 | Journal exclusions | The Host fixture checks both journals across plain Copy, Trash listing, Move to Trash, and Put Back. |
 | BE-DOM-044 | Closed for window rename and transfer | [The fuse2fs fixture](noreplace-mount.sh) first checks that renameat2 rejects RENAME_NOREPLACE, then exercises a file rename, an occupied name, a folder move, and staged copy publication on that mount. |
 | BE-DOM-049 | Shared restore point | The Host IPC fixture deletes three rows, verifies that they point to one restore point, and restores their original bytes in one action. |
-| BE-DOM-055 | Partial | `db781993`, `d94d59f0`. The Host suite checks operation-specific refusals during a Worker turn. Job and Automation refusals still need the kernel's individual blocker text. |
+| BE-DOM-055 | Settled-work wording | The Host suite covers direct deletion and moving out during an outstanding Worker turn. The Engine fixture checks the running Automation and files-hop reason. |
 | BE-DOM-061 | Copy and release | The transfer suite checks that Copy preserves bytes, mode and mtime without the source xattr, and that a move between the worktree and tmpfs retains an original whose destination lacks that xattr. |
-| BE-DOM-084 | Partial | History restore has an effectful safety plan. The read-only preview projection remains. |
+| BE-DOM-084 | Restore preview | A Core test checks the would-write and would-remove sets, a folder collision, and verifies there are no new objects or checkpoints. |
 | BE-DOM-089 | Files-first pages | The search suite checks the files-first continuation, file and byte stop reasons, the UTF-16 query limit, and a long-path fixture that crosses the result-byte budget without skipping rows. |
-| BE-DOM-093 | Partial | `c58a6401`. Single-folder recall identifies unread material, stale and empty hits, and supplies age. Tree recall still needs aggregate coverage text. |
-| BE-DOM-094 | Partial | `feb0ebd3`. Ranked coverage is true during an actual active refresh. Queued and due work remain outside that projection. |
-| BE-DOM-027 | Blocked in this lane | The window's Connect This Folder action needs to pass its parent registration to a nested Connect route. |
+| BE-DOM-093 | Worker recall coverage | Engine tests exercise single-folder and tree recall over real indexed files, unsupported and oversized files, stale hits, and an empty search. |
+| BE-DOM-094 | Ranked coverage | The active-refresh fixture remains in Core. The low-power queue fixture checks both single-folder and everywhere ranked coverage while work is pending. |
+| BE-DOM-027 | Nested Connect refusals | The Host fixture checks connecting an existing child, a subfolder owned by that child, hidden Pi data, and an eligible new child. |
 | BE-DOM-079, 080, 081, 095 | Blocked | Packaged readers and OCR remain explicitly blocked. |
 | BE-ENG-007–011 | Blocked | Browser tools remain explicitly blocked. |
 

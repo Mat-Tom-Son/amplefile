@@ -434,6 +434,8 @@ fn rank(
     };
     let scope = refreshed.as_ref().unwrap_or(scope);
     let st = status(scope, state)?;
+    let running =
+        st.mode == "on" && (st.indexing_now || super::service::catching_up(state, &scope.id));
     let mut result = RecallResult {
         query: query.into(),
         hits: Vec::new(),
@@ -448,7 +450,7 @@ fn rank(
             "lexicalOnlyReason": "embedder-unavailable",
             "lastSyncAt": st.last_sync_at,
             "walk": null,
-            "running": st.indexing_now,
+            "running": running,
             "staleHits": 0
         }),
     };
@@ -522,7 +524,7 @@ fn rank(
         "ranking": "lexical",
         "lexicalOnlyReason": "embedder-unavailable",
         "lastSyncAt": st.last_sync_at,
-        "running": st.indexing_now,
+        "running": running,
         "walk": walk,
         "staleHits": 0
     });
