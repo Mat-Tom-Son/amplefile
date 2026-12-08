@@ -1,3 +1,5 @@
+mod thumbnail_cache;
+
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
@@ -156,7 +158,10 @@ fn pdf(file: File, page: u32, side: u32) -> io::Result<Vec<u8>> {
     })
 }
 fn picture(key: &Fingerprint, page: u32, side: u32) -> io::Result<Arc<Image>> {
-    let file = open_file(key)?;
+    picture_file(open_file(key)?, key, page, side)
+}
+
+fn picture_file(file: File, key: &Fingerprint, page: u32, side: u32) -> io::Result<Arc<Image>> {
     let kind = ext(&key.path);
     let png = if kind == "pdf" {
         pdf(file, page, side)?
@@ -308,9 +313,10 @@ impl FileManager {
             return None;
         }
         let target = key.clone();
+        let profile = self.state.clone();
         let read = cx
             .background_executor()
-            .spawn(async move { picture(&target, 1, 160).ok() });
+            .spawn(async move { thumbnail_cache::thumbnail(&profile, &target).ok() });
         cx.spawn(async move |this, cx| {
             let pic = read.await;
             let _ = this.update(cx, |this, cx| {
