@@ -11,6 +11,7 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Comparison {
+    path: PathBuf,
     before: Observation,
     after: Observation,
     change: Change,
@@ -27,6 +28,8 @@ struct Observation {
     reason: Option<String>,
     size_bytes: Option<u64>,
     hash_sha256: Option<String>,
+    observed_at: Option<String>,
+    captured_at: Option<String>,
     #[serde(default)]
     hash_verified: bool,
     text: Option<HistoryText>,
@@ -93,6 +96,18 @@ impl Observation {
             .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
             .child(caption(detail))
             .children(self.explanation().map(caption))
+            .children(self.observed_at.as_deref().map(|time| {
+                caption(format!(
+                    "Read {}; the file can change afterward.",
+                    super::version_history::format_date_time(time),
+                ))
+            }))
+            .children(self.captured_at.as_deref().map(|time| {
+                caption(format!(
+                    "Saved {}",
+                    super::version_history::format_date_time(time),
+                ))
+            }))
             .children(self.hash_sha256.as_ref().map(|hash| {
                 let verification = if self.hash_verified {
                     "checked against the bytes read"
@@ -192,18 +207,20 @@ impl Lines {
         result
     }
 
-    fn summary(&self) -> String {
-        [(self.added, "added"), (self.removed, "removed")]
-            .into_iter()
-            .filter(|(count, _)| *count != 0)
-            .map(|(count, verb)| {
-                format!(
-                    "{count} {} {verb}",
-                    if count == 1 { "line" } else { "lines" }
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
+    fn summary(&self) -> Option<String> {
+        (self.added + self.removed != 0).then(|| {
+            [(self.added, "added"), (self.removed, "removed")]
+                .into_iter()
+                .filter(|(count, _)| *count != 0)
+                .map(|(count, verb)| {
+                    format!(
+                        "{count} {} {verb}",
+                        if count == 1 { "line" } else { "lines" }
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
     }
 }
 
@@ -266,7 +283,7 @@ pub(super) fn render(
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(comparison.change.label()),
                     )
-                    .child(caption(comparison.lines.summary())),
+                    .children(comparison.lines.summary().map(caption)),
             )
             .child(retry("Compare Again")),
     );
@@ -355,12 +372,13 @@ fn technical(
     if view.technical {
         let limits = &comparison.limits;
         details = details
+            .child(caption(comparison.path.display().to_string()))
             .child(comparison.before.details("Saved Version"))
             .child(comparison.after.details(after_title))
             .child(caption(format!(
                 "Text reads: {} per file. Differences: {} lines, {}.",
                 places::bytes(limits.max_file_bytes),
-                limits.max_diff_lines,
+                grouped_count(limits.max_diff_lines),
                 places::bytes(limits.max_diff_bytes)
             )));
         let after_text = if view.comparison_target.is_some() {
@@ -389,6 +407,18 @@ fn technical(
     details
 }
 
+fn grouped_count(value: u64) -> String {
+    let digits = value.to_string();
+    let mut text = String::with_capacity(digits.len() + (digits.len() - 1) / 3);
+    for (i, digit) in digits.bytes().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(char::from(digit));
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,6 +444,10 @@ mod tests {
         fs::write(&file, "keep\ncurrent\n")?;
 
         let live = read(&state, &folder, path, &first, None)?;
+        assert_eq!(live.path, path);
+        assert!(live.before.captured_at.is_some());
+        assert!(live.after.observed_at.is_some());
+        assert_eq!(grouped_count(live.limits.max_diff_lines), "200,000");
         assert!(
             live.lines
                 .rows
@@ -467,7 +501,10 @@ mod tests {
             .iter()
             .map(|(kind, text)| (*kind, text.as_ref()))
             .collect();
-        assert_eq!(lines.summary(), "1 line added, 2 lines removed");
+        assert_eq!(
+            lines.summary().as_deref(),
+            Some("1 line added, 2 lines removed")
+        );
         assert_eq!(
             rows,
             [

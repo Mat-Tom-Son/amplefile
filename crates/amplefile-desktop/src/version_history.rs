@@ -80,13 +80,17 @@ impl FileManager {
 }
 
 fn version_date(version: &FileVersion) -> String {
-    DateTime::parse_from_rfc3339(&version.captured_at)
+    format_date_time(&version.captured_at)
+}
+
+pub(super) fn format_date_time(value: &str) -> String {
+    DateTime::parse_from_rfc3339(value)
         .map(|time| {
             time.with_timezone(&Local)
                 .format("%b %-d, %-I:%M %p")
                 .to_string()
         })
-        .unwrap_or_else(|_| version.captured_at.clone())
+        .unwrap_or_else(|_| value.to_owned())
 }
 
 fn source_label(version: &FileVersion) -> &'static str {
