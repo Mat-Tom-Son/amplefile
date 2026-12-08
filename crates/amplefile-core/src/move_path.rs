@@ -111,7 +111,7 @@ fn flags(dir: &OwnedFd, n: &CStr, s: &fs::Stat) -> io::Result<u64> {
         }
     }
 }
-fn file_hash(dir: &OwnedFd, name: &CStr, expected: &fs::Stat) -> io::Result<String> {
+fn file_hash(dir: &OwnedFd, name: &CStr, expected: &EntryStamp) -> io::Result<String> {
     let mut f = File::from(fs::openat(
         dir,
         name,
@@ -119,7 +119,7 @@ fn file_hash(dir: &OwnedFd, name: &CStr, expected: &fs::Stat) -> io::Result<Stri
         Mode::empty(),
     )?);
     let m = f.metadata()?;
-    if !m.is_file() || !same_stamp(expected, &fs::fstat(&f)?) {
+    if !m.is_file() || *expected != EntryStamp::from(&fs::fstat(&f)?) {
         return Err(invalid("The transfer source changed."));
     }
     let hash = sha(&mut f)?;
@@ -136,27 +136,54 @@ struct Pair<'a> {
 }
 
 pub(crate) struct VerifiedPair {
-    source: fs::Stat,
-    destination: fs::Stat,
+    source: EntryStamp,
+    destination: EntryStamp,
     children: Vec<(CString, VerifiedPair)>,
 }
 
-fn same_inode(expected: &fs::Stat, current: &fs::Stat) -> bool {
-    expected.st_dev == current.st_dev
-        && expected.st_ino == current.st_ino
-        && expected.st_mode == current.st_mode
+// Keep only the identity fields removal checks. Both sides stay in memory
+// for the whole tree, so the unused fields in stat add up on large transfers.
+#[derive(PartialEq, Eq)]
+struct EntryStamp {
+    device: u64,
+    inode: u64,
+    mode: fs::RawMode,
+    size: i64,
+    modified: (i64, u64),
+    changed: (i64, u64),
+    uid: u32,
+    gid: u32,
+    links: u64,
 }
 
-fn same_stamp(expected: &fs::Stat, current: &fs::Stat) -> bool {
-    same_inode(expected, current)
-        && expected.st_size == current.st_size
-        && expected.st_mtime == current.st_mtime
-        && expected.st_mtime_nsec == current.st_mtime_nsec
-        && expected.st_ctime == current.st_ctime
-        && expected.st_ctime_nsec == current.st_ctime_nsec
-        && expected.st_uid == current.st_uid
-        && expected.st_gid == current.st_gid
-        && expected.st_nlink == current.st_nlink
+#[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
+#[test]
+fn verified_entry_keeps_only_the_stat_fields_needed_at_removal() {
+    assert!(std::mem::size_of::<(CString, VerifiedPair)>() <= 200);
+}
+
+impl From<&fs::Stat> for EntryStamp {
+    fn from(stat: &fs::Stat) -> Self {
+        Self {
+            device: crate::portable::device(stat),
+            inode: stat.st_ino,
+            mode: stat.st_mode,
+            size: stat.st_size,
+            modified: (stat.st_mtime as i64, stat.st_mtime_nsec as u64),
+            changed: (stat.st_ctime as i64, stat.st_ctime_nsec as u64),
+            uid: stat.st_uid,
+            gid: stat.st_gid,
+            links: stat.st_nlink as u64,
+        }
+    }
+}
+
+impl EntryStamp {
+    fn same_inode(&self, current: &fs::Stat) -> bool {
+        self.device == crate::portable::device(current)
+            && self.inode == current.st_ino
+            && self.mode == current.st_mode
+    }
 }
 
 impl Pair<'_> {
@@ -193,8 +220,8 @@ impl Pair<'_> {
             ));
         }
         let mut verified = VerifiedPair {
-            source: a,
-            destination: b,
+            source: EntryStamp::from(&a),
+            destination: EntryStamp::from(&b),
             children: Vec::new(),
         };
         match ty {
@@ -217,8 +244,8 @@ impl Pair<'_> {
             DiskType::Directory => {
                 let left = real_child(self.src, self.s)?;
                 let right = real_child(self.dst, self.d)?;
-                if !same_stamp(&verified.source, &fs::fstat(&left)?)
-                    || !same_stamp(&verified.destination, &fs::fstat(&right)?)
+                if verified.source != EntryStamp::from(&fs::fstat(&left)?)
+                    || verified.destination != EntryStamp::from(&fs::fstat(&right)?)
                 {
                     return Err(invalid("A folder changed during verification."));
                 }
@@ -259,8 +286,8 @@ impl Pair<'_> {
     fn check_stamps(&self, verified: &VerifiedPair) -> io::Result<()> {
         let destination = fs::statat(self.dst, self.d, AtFlags::SYMLINK_NOFOLLOW)?;
         let source = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
-        if !same_stamp(&verified.destination, &destination)
-            || !same_stamp(&verified.source, &source)
+        if verified.destination != EntryStamp::from(&destination)
+            || verified.source != EntryStamp::from(&source)
         {
             return Err(invalid(
                 "The source or destination changed after verification.",
@@ -276,12 +303,12 @@ impl Pair<'_> {
         after_unlink: &impl Fn(usize) -> io::Result<()>,
     ) -> io::Result<()> {
         self.check_stamps(verified)?;
-        let folder = DiskType::from_raw_mode(verified.source.st_mode) == DiskType::Directory;
+        let folder = DiskType::from_raw_mode(verified.source.mode) == DiskType::Directory;
         if folder {
             let dir = real_child(self.src, self.s)?;
             let right = real_child(self.dst, self.d)?;
-            if !same_stamp(&verified.source, &fs::fstat(&dir)?)
-                || !same_stamp(&verified.destination, &fs::fstat(&right)?)
+            if verified.source != EntryStamp::from(&fs::fstat(&dir)?)
+                || verified.destination != EntryStamp::from(&fs::fstat(&right)?)
                 || !crate::portable::same_mount(self.src, &dir)?
                 || !crate::portable::same_mount(self.dst, &right)?
             {
@@ -300,8 +327,8 @@ impl Pair<'_> {
             // Keep checking its identity and the unchanged destination.
             let destination = fs::statat(self.dst, self.d, AtFlags::SYMLINK_NOFOLLOW)?;
             let source = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
-            if !same_inode(&verified.source, &source)
-                || !same_stamp(&verified.destination, &destination)
+            if !verified.source.same_inode(&source)
+                || verified.destination != EntryStamp::from(&destination)
             {
                 return Err(invalid(
                     "The source or destination folder changed during removal.",
