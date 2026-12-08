@@ -29,6 +29,8 @@ pub(super) fn lock(parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
     Ok(fd)
 }
 fn erase(record: &OwnedFd) -> io::Result<()> {
+    let lease = lock(record, "index-refresh.lock")?;
+    fs::flock(&lease, FlockOperation::LockExclusive)?;
     let Some(named) =
         optional(fs::statat(record, "index", AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
     else {
@@ -43,8 +45,8 @@ fn erase(record: &OwnedFd) -> io::Result<()> {
     if !crate::portable::same_mount(record, &index)? {
         return Err(invalid("The index directory is a mounted filesystem."));
     }
-    let lease = lock(record, "index-refresh.lock")?;
-    fs::flock(&lease, FlockOperation::LockExclusive)?;
+    // Wait for ranked reads to close their SQLite handles as well as refreshes.
+    fs::flock(&index, FlockOperation::LockExclusive)?;
     match fs::unlinkat(record, progress::SNAPSHOT, AtFlags::empty()) {
         Ok(()) | Err(rustix::io::Errno::NOENT) => {}
         Err(error) => return Err(error.into()),
@@ -58,12 +60,7 @@ fn erase(record: &OwnedFd) -> io::Result<()> {
         Ok(())
     };
     check()?;
-    for file in [
-        "index.sqlite",
-        "index.sqlite-shm",
-        "index.sqlite-wal",
-        "index.sqlite-journal",
-    ] {
+    for file in INDEX_FILES {
         match fs::unlinkat(&index, file, AtFlags::empty()) {
             Ok(()) | Err(rustix::io::Errno::NOENT) => {}
             Err(e) => return Err(e.into()),

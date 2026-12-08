@@ -25,6 +25,12 @@ pub use attention::{INDEX_ATTENTION_PAGE_SIZE, IndexAttention, smart_search_atte
 mod progress;
 pub use progress::{IndexPhase, IndexProgress};
 const SCHEMA: &str = include_str!("index_schema.sql");
+const INDEX_FILES: [&str; 4] = [
+    "index.sqlite",
+    "index.sqlite-shm",
+    "index.sqlite-wal",
+    "index.sqlite-journal",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -156,7 +162,21 @@ pub fn configure_smart_search(
 fn sql(e: rusqlite::Error) -> io::Error {
     io::Error::other(e)
 }
-fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connection>> {
+struct IndexDb {
+    // SQLite closes before the directory lease releases.
+    db: Connection,
+    _dir: OwnedFd,
+}
+
+impl std::ops::Deref for IndexDb {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.db
+    }
+}
+
+fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<IndexDb>> {
     let Some(folder_state) = &scope.folder_state else {
         return Ok(None);
     };
@@ -168,6 +188,10 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
     else {
         return Ok(None);
     };
+    fs::flock(&dir, FlockOperation::LockShared)?;
+    if !settings::enabled_at(scope.state_lease()?)? {
+        return Ok(None);
+    }
     let state = state.canonicalize()?.join("state");
     let path = if scope.agent_chats {
         state.join(AGENT_INDEX_SCOPE)
@@ -180,12 +204,7 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
     if dm.dev() != crate::portable::device(&held) || dm.ino() != held.st_ino {
         return Err(invalid("The index directory changed."));
     }
-    for n in [
-        "index.sqlite",
-        "index.sqlite-shm",
-        "index.sqlite-wal",
-        "index.sqlite-journal",
-    ] {
+    for n in INDEX_FILES {
         if let Some(st) =
             optional(fs::statat(&dir, n, AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
         {
@@ -204,12 +223,21 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
             OpenFlags::SQLITE_OPEN_READ_ONLY
         };
     let db = Connection::open_with_flags(path.join("index.sqlite"), flags).map_err(sql)?;
-    db.busy_timeout(Duration::from_secs(5)).map_err(sql)?;
+    db.busy_timeout(Duration::from_millis(25)).map_err(sql)?;
     db.execute_batch("PRAGMA trusted_schema=OFF;")
         .map_err(sql)?;
-    let version: i64 = db
-        .query_row("PRAGMA user_version", [], |r| r.get(0))
-        .map_err(sql)?;
+    let version: i64 = match db.query_row("PRAGMA user_version", [], |r| r.get(0)) {
+        Ok(version) => version,
+        // During WAL startup or recovery, a reader may miss this snapshot.
+        // Treat it as unavailable for this read and let the next query retry.
+        Err(error)
+            if !write
+                && error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(sql(error)),
+    };
     if version == 0 && write {
         let count: i64 = db
             .query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))
@@ -219,10 +247,7 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
                 "Unknown Smart Search index. Its data has been preserved.",
             ));
         }
-        let tx = db.unchecked_transaction().map_err(sql)?;
-        tx.execute_batch(SCHEMA).map_err(sql)?;
-        tx.commit().map_err(sql)?;
-    } else if version == 0 && refresh_in_progress(scope)? {
+    } else if version == 0 {
         // The writer creates the SQLite file before it commits the first schema.
         return Ok(None);
     } else if version != 16 {
@@ -241,8 +266,21 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
         if triggers != 0 {
             return Err(invalid("Unexpected objects in the Smart Search index."));
         }
+        let journal: String = db
+            .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))
+            .map_err(sql)?;
+        if journal != "wal" {
+            return Err(io::Error::other("Could not enable WAL for Smart Search."));
+        }
+        db.execute_batch("PRAGMA synchronous=NORMAL; PRAGMA wal_autocheckpoint=128;")
+            .map_err(sql)?;
+        if version == 0 {
+            let tx = db.unchecked_transaction().map_err(sql)?;
+            tx.execute_batch(SCHEMA).map_err(sql)?;
+            tx.commit().map_err(sql)?;
+        }
     }
-    Ok(Some(db))
+    Ok(Some(IndexDb { db, _dir: dir }))
 }
 fn count(db: &Connection, q: &str) -> rusqlite::Result<usize> {
     db.query_row(q, [], |r| Ok(r.get::<_, u32>(0)? as usize))

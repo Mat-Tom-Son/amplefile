@@ -1150,6 +1150,87 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
+    fn a_legacy_index_migrates_to_wal_and_readers_keep_their_snapshot() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        let note = root.join("notes.txt");
+        std::fs::write(&note, "The first revision describes a cobalt archive.")?;
+        refresh_smart_search(&state, &folder)?;
+        let index = state
+            .join("state/connected-folders")
+            .join(state_key(&root))
+            .join("index");
+        let file = index.join("index.sqlite");
+        {
+            let legacy = Connection::open(&file).map_err(sql)?;
+            let mode: String = legacy
+                .query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))
+                .map_err(sql)?;
+            assert_eq!(mode, "delete");
+        }
+        refresh_smart_search(&state, &folder)?;
+        let scope = Scope::new(&state, &folder, false)?;
+        let writer = open_db(&scope, &state, true)?.expect("writer");
+        let journal: String = writer
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(journal, "wal");
+        for (pragma, want) in [("synchronous", 1), ("wal_autocheckpoint", 128), ("busy_timeout", 25)] {
+            let value: i64 = writer
+                .pragma_query_value(None, pragma, |row| row.get(0))
+                .map_err(sql)?;
+            assert_eq!(value, want, "{pragma}");
+        }
+        drop(writer);
+        assert!(!index.join("index.sqlite-wal").exists());
+        assert!(!index.join("index.sqlite-shm").exists());
+
+        // Reset must wait for even a read-only WAL snapshot before unlinking it.
+        let (ready, erased) = std::thread::scope(|threads| -> io::Result<_> {
+            let reader = open_db(&scope, &state, false)?.expect("reader");
+            let snapshot = reader.unchecked_transaction().map_err(sql)?;
+            let contents = |db: &Connection| -> io::Result<String> {
+                db.query_row(
+                    "SELECT identity FROM files WHERE path='notes.txt'",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(sql)
+            };
+            let old = contents(&snapshot)?;
+            std::fs::write(&note, "The new revision describes the alpine crossing.")?;
+            refresh_smart_search(&state, &folder)?;
+            assert_eq!(contents(&snapshot)?, old);
+            assert_eq!(smart_search(&state, &folder, "alpine", 5)?.hits.len(), 1);
+            assert!(index.join("index.sqlite-wal").exists());
+
+            let reset = threads.spawn(|| set_smart_search_master(&state, false));
+            let deadline = std::time::Instant::now() + Duration::from_secs(30);
+            let marker = state.join("search-index-off");
+            while !marker.exists() && !reset.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let ready = marker.exists() && !reset.is_finished() && file.exists();
+            drop(snapshot);
+            drop(reader);
+            Ok((ready, !reset.join().expect("reset thread")?))
+        })?;
+        assert!(ready && erased);
+        assert!(!index.exists());
+        assert!(set_smart_search_master(&state, true)?);
+        refresh_smart_search(&state, &folder)?;
+        assert_eq!(smart_search(&state, &folder, "alpine", 5)?.hits.len(), 1);
+        drop(scope);
+        assert!(!crate::unregister_folder(&state, &folder)?);
+        assert!(!index.exists());
+        Ok(())
+    }
+
+    #[test]
     fn refresh_reports_its_live_phase_separately_from_committed_counts() -> io::Result<()> {
         let fixture = tempfile::tempdir()?;
         let state = fixture.path().join("state");
