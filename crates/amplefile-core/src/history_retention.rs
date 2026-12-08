@@ -82,6 +82,11 @@ pub(super) fn prune(history: &OwnedFd, dir: &OwnedFd, published: &str) -> io::Re
         return Ok(());
     }
     let mut entries: Vec<_> = names.into_iter().map(|name| entry(dir, name)).collect();
+    // Preserve unreadable manifests, even beyond the bound. Removing one
+    // would let the next sweep collect blobs whose references we never saw.
+    if entries.iter().any(|entry| entry.hashes.is_none()) {
+        return Ok(());
+    }
     entries.sort_by(|left, right| {
         (right.name == published)
             .cmp(&(left.name == published))

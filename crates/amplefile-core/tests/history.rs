@@ -168,6 +168,66 @@ fn history_retention_loses_only_unreferenced_objects() -> io::Result<()> {
             fs::read(object(&shared_hash))?,
             b"shared by every checkpoint"
         );
+
+        // The readable damaged record sits within the retained window even
+        // after the last ordinary checkpoint referencing this object expires.
+        let checkpoints = history.join("checkpoints");
+        fs::write(root.join("notes.txt"), b"referenced by a damaged manifest")?;
+        let old = save_checkpoint(&state, &folder, None)?
+            .checkpoint
+            .checkpoint_id;
+        let protected = list_file_versions(&state, &folder, Path::new("notes.txt"))?
+            .remove(0)
+            .hash_sha256;
+        let damaged = checkpoints.join("cp-20990101000000-bad00001.json");
+        fs::write(
+            &damaged,
+            format!(r#"{{"files":[{{"hashSha256":"{protected}""#),
+        )?;
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        for n in 0..bound {
+            fs::write(root.join("notes.txt"), format!("later {n}"))?;
+            assert!(save_checkpoint(&state, &folder, None)?.created);
+        }
+        assert!(!checkpoints.join(format!("{old}.json")).exists());
+        assert_eq!(
+            fs::read(object(&protected))?,
+            b"referenced by a damaged manifest"
+        );
+        fs::remove_file(&damaged)?;
+
+        // An unreadable record predates the retention window. Even this
+        // record must survive, so a later sweep cannot forget its reference.
+        use std::os::unix::fs::PermissionsExt;
+        let unreadable = checkpoints.join("cp-20000101000000-bad00002.json");
+        let published = list_checkpoints(&state, &root)?.remove(0).checkpoint_id;
+        let template = checkpoints.join(format!("{published}.json"));
+        fs::copy(&template, &unreadable)?;
+        fs::set_permissions(&unreadable, fs::Permissions::from_mode(0))?;
+        if fs::File::open(&unreadable).is_ok() {
+            fs::remove_file(&unreadable)?;
+            symlink(&template, &unreadable)?;
+        }
+        let objects_before: Vec<_> = fs::read_dir(history.join("objects"))?
+            .map(|prefix| fs::read_dir(prefix?.path()))
+            .collect::<io::Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .map(|file| file.map(|entry| entry.path()))
+            .collect::<io::Result<_>>()?;
+        for content in [
+            b"after an unreadable manifest".as_slice(),
+            b"one more sweep",
+        ] {
+            fs::write(root.join("notes.txt"), content)?;
+            assert!(save_checkpoint(&state, &folder, None)?.created);
+            assert!(unreadable.symlink_metadata().is_ok());
+            assert!(objects_before.iter().all(|file| file.is_file()));
+        }
+        assert_eq!(
+            fs::read(object(&protected))?,
+            b"referenced by a damaged manifest"
+        );
     } else {
         for (bound, value) in [(100, None), (2, Some("2.9"))] {
             let mut cmd = std::process::Command::new(std::env::current_exe()?);
