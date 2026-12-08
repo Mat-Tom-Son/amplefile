@@ -46,6 +46,32 @@ pub fn portable(message: &amplefile_core::ChatMessage) -> impl Iterator<Item = &
 }
 
 impl FileManager {
+    fn copy_chat_picture(&mut self, id: String, cx: &mut Context<Self>) {
+        let state = self.state.clone();
+        let generation = self.chat.generation;
+        let read = cx.background_executor().spawn(async move {
+            let (picture, bytes) = read_generated_image(&state, &id)?;
+            let format = gpui::ImageFormat::from_mime_type(&picture.mime_type)
+                .ok_or_else(|| io::Error::other("This picture format cannot be copied."))?;
+            Ok::<_, io::Error>(Image::from_bytes(format, bytes))
+        });
+        cx.spawn(async move |view, cx| {
+            let result = read.await;
+            let _ = view.update(cx, |v, cx| {
+                if v.chat.generation == generation {
+                    match result {
+                        Ok(image) => cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image)),
+                        Err(error) => {
+                            v.chat.error = Some(format!("Couldn’t copy the picture. {error}"));
+                            cx.notify();
+                        }
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
     fn load_chat_picture(&mut self, id: String, generation: u64, cx: &mut Context<Self>) {
         let slots = &mut self.chat.pictures;
         if self.chat.generation != generation
@@ -220,29 +246,54 @@ impl FileManager {
                             cx.listener(move |v, _, _, cx| v.open_chat_picture(open.clone(), cx)),
                         ),
                 );
+                let copy = key.clone();
+                let mut actions = crate::views::row().gap(px(5.)).child(
+                    Button::new(SharedString::from(format!("copy-picture-{row}-{key}")))
+                        .label("Copy")
+                        .tooltip("Copy Picture")
+                        .small()
+                        .accessible_as(accesskit::Role::Button, "Copy Picture")
+                        .on_click(
+                            cx.listener(move |v, _, _, cx| v.copy_chat_picture(copy.clone(), cx)),
+                        ),
+                );
                 if self.folder.is_some() && !self.agent {
                     let reveal = *placed;
                     let busy = state.working.contains(&key);
-                    card = card.child(caption(label)).child(
+                    actions = actions.child(
                         Button::new(SharedString::from(format!("place-picture-{row}-{key}")))
                             .label(if reveal {
                                 "Show in Files"
                             } else {
                                 "Add to Folder"
                             })
+                            .accessible()
                             .small()
                             .disabled(busy)
                             .on_click(cx.listener(move |v, _, w, cx| {
                                 v.folder_picture(key.clone(), reveal, w, cx)
                             })),
                     );
-                    return card.into_any_element();
                 }
+                return card.child(caption(label)).child(actions).into_any_element();
             }
             Some(_) => {
                 return card
                     .child(caption(label))
                     .child(caption("Picture unavailable on this computer"))
+                    .child(
+                        Button::new(SharedString::from(format!("retry-picture-{row}-{key}")))
+                            .label("Try Again")
+                            .compact()
+                            .accessible()
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                if v.chat.pictures.pending.len() < 2 {
+                                    v.chat.pictures.ready.retain(|cached| cached.id != key);
+                                    v.load_chat_picture(key.clone(), v.chat.generation, cx);
+                                    cx.notify();
+                                }
+                            })),
+                    )
                     .into_any_element();
             }
             None => {
