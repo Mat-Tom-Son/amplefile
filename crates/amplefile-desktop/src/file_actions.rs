@@ -386,6 +386,7 @@ impl FileManager {
             return;
         }
         let changes_trash = matches!(action, WindowAction::Trash { .. });
+        let group = matches!(action, WindowAction::NewFolderWithSelection { .. });
         let jobs = self.edits.jobs.clone();
         if let Some(j) = &jobs
             && !j.update(cx, |j, _| j.undo.begin())
@@ -471,6 +472,9 @@ impl FileManager {
                                 this.reveal_on_load = Some(target.clone());
                                 this.selected.clear();
                                 this.selected.insert(target.clone());
+                                if group && this.front_tab && outcome["partial"] != true {
+                                    this.name(NameAction::Rename(target), window, cx);
+                                }
                             }
                             if !crate::dialog::active(window, cx) {
                                 this.focus.focus(window);

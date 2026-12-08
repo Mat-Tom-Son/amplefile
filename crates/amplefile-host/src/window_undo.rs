@@ -52,6 +52,33 @@ impl Place {
         }
         Ok(())
     }
+
+    fn open_parent(
+        &self,
+        s: &Server,
+        r: &Registry,
+    ) -> io::Result<(std::os::fd::OwnedFd, &std::ffi::OsStr)> {
+        use rustix::fs::{Mode, OFlags, fstat, open};
+        self.check(s, r)?;
+        let path = self
+            .path
+            .parent()
+            .ok_or_else(|| changed("Missing parent."))?;
+        let name = self
+            .path
+            .file_name()
+            .ok_or_else(|| changed("Missing name."))?;
+        let parent = open(
+            path,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        let actual = fstat(&parent)?;
+        if (actual.st_dev as u64, actual.st_ino as u64) != self.parent {
+            return Err(changed("The original folder changed."));
+        }
+        Ok((parent, name))
+    }
 }
 #[derive(Clone)]
 struct MoveTarget {
@@ -172,6 +199,11 @@ enum Step {
         at: Place,
         stamp: Vec<u8>,
     },
+    RemoveEmptyFolder {
+        at: Place,
+        identity: (u64, u64),
+    },
+    CreateEmptyFolder(Place),
     PutBack {
         at: Place,
         id: String,
@@ -351,6 +383,24 @@ impl Server {
                     steps.push(self.remove_step(r, &path)?);
                 }
                 format!("Create {name}")
+            }
+            WindowAction::NewFolderWithSelection { .. } => {
+                for row in items(v, "moves").rev() {
+                    if !items(v, "partlyRemoved").any(|item| item["path"] == row["from"]) {
+                        steps.push(self.move_step(
+                            r,
+                            Path::new(text(row, "to")?),
+                            Path::new(text(row, "from")?),
+                        )?);
+                    }
+                }
+                let path = Path::new(text(v, "path")?);
+                let identity = serde_json::from_value(v["folderIdentity"].clone())?;
+                steps.push(Step::RemoveEmptyFolder {
+                    at: Place::new(self, r, path)?,
+                    identity,
+                });
+                "New Folder with Selection".into()
             }
             WindowAction::Rename { path, name } => {
                 let parent = path
@@ -538,9 +588,11 @@ impl Server {
                 Step::Move { from, to, .. } => {
                     folders.extend(from.owner.iter().chain(&to.owner).cloned())
                 }
-                Step::Remove { at, .. } | Step::Recover { at, .. } | Step::PutBack { at, .. } => {
-                    folders.extend(at.owner.clone())
-                }
+                Step::Remove { at, .. }
+                | Step::Recover { at, .. }
+                | Step::PutBack { at, .. }
+                | Step::RemoveEmptyFolder { at, .. }
+                | Step::CreateEmptyFolder(at) => folders.extend(at.owner.clone()),
             }
         }
         folders.sort();
@@ -736,6 +788,28 @@ impl Server {
                         Err(changed("Use Move to Trash for this file."))
                     }
                 }
+            }
+            Step::RemoveEmptyFolder { at, identity } => {
+                use rustix::fs::{AtFlags, statat, unlinkat};
+                let (parent, name) = at.open_parent(self, r)?;
+                let current = statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+                if (current.st_dev as u64, current.st_ino as u64) != *identity {
+                    return Err(changed("The new folder has changed and was left in place."));
+                }
+                unlinkat(&parent, name, AtFlags::REMOVEDIR)?;
+                Ok(Step::CreateEmptyFolder(at.clone()))
+            }
+            Step::CreateEmptyFolder(at) => {
+                use rustix::fs::{AtFlags, Mode, mkdirat, statat};
+                let (parent, name) = at.open_parent(self, r)?;
+                mkdirat(&parent, name, Mode::from_raw_mode(0o777))?;
+                let folder = statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+                let identity = (folder.st_dev as u64, folder.st_ino as u64);
+                created_parents.insert(at.path.clone(), identity);
+                Ok(Step::RemoveEmptyFolder {
+                    at: at.clone(),
+                    identity,
+                })
             }
             Step::PutBack { at, id } => {
                 at.check(self, r)?;

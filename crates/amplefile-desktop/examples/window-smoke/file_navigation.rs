@@ -367,6 +367,27 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         expected
     );
 
+    at(plain, "3")?;
+    click_row(&["New", "Folder", "with", "Selection"], None, "1")?;
+    let group = docs.join("New Folder With Items");
+    wait_until(
+        || {
+            expected.iter().all(|path| {
+                group
+                    .join(path.file_name().unwrap())
+                    .symlink_metadata()
+                    .is_ok()
+            })
+        },
+        "New Folder with Selection moved all selected entries",
+    )?;
+    label_position(&id, evidence, &["Rename"], None)?;
+    xd(&["key", "Escape", "ctrl+z"])?;
+    wait_until(
+        || !group.exists() && expected.iter().all(|path| path.symlink_metadata().is_ok()),
+        "one Undo returned the files and removed the grouping folder",
+    )?;
+
     at(plain, "1")?;
     xd(&["key", "ctrl+c"])?;
     let drop_zone = docs.join("Drop Zone");

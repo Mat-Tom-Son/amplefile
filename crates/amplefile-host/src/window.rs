@@ -67,6 +67,9 @@ pub enum WindowAction {
         name: String,
         directory: bool,
     },
+    NewFolderWithSelection {
+        paths: Vec<PathBuf>,
+    },
     Rename {
         path: PathBuf,
         name: String,
@@ -117,6 +120,7 @@ impl WindowAction {
             Self::Create {
                 directory: false, ..
             } => "files.create",
+            Self::NewFolderWithSelection { .. } => "files.group-selection",
             Self::Rename { .. } => "files.rename",
             Self::ReviewTransfer { .. } => "files.review-transfer",
             Self::ResolveTransfer { cut: true, .. } | Self::Paste { cut: true, .. } => "files.move",
@@ -415,6 +419,9 @@ impl Server {
                     )
                 }
             }
+            WindowAction::NewFolderWithSelection { paths } => {
+                self.group_selection(receipt, &reg, &paths)
+            }
             WindowAction::Rename { path, name } => {
                 amplefile_core::check_entry_name(&name)?;
                 let entry = Entry::open(&path)?;
@@ -519,6 +526,9 @@ impl Server {
         Ok(result)
     }
 }
+
+#[path = "window_group.rs"]
+mod group;
 
 impl Server {
     #[cfg(target_os = "linux")]
