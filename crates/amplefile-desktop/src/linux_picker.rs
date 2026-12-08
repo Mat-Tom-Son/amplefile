@@ -128,6 +128,9 @@ impl Dialog {
             this.sections.invalidate(cx);
         })
         .detach();
+        // The chooser's cached sections also depend on the shared appearance.
+        cx.observe_global::<gpui_component::Theme>(|_, cx| cx.notify())
+            .detach();
         cx.subscribe_in(&location, w, |this, _, event, w, cx| match event {
             InputEvent::PressEnter { .. } => this.navigate(
                 PathBuf::from(this.location.read(cx).value().as_str()),

@@ -428,6 +428,21 @@ def drives(exe, folder, scratch):
             subprocess.run([*command, "--quit"], timeout=8, check=False)
 
 
+def tile_color(node, x_offset=4, y_offset=4):
+    x, y, _, _ = node.queryComponent().getExtents(at.DESKTOP_COORDS)
+    return subprocess.check_output([
+        "import", "-window", "root", "-crop", f"1x1+{x + x_offset}+{y + y_offset}", "-depth", "8", "rgb:-",
+    ])
+
+
+def image_pixels(node):
+    x, y, width, height = node.queryComponent().getExtents(at.DESKTOP_COORDS)
+    assert (width, height) == (130, 24), (width, height)
+    return subprocess.check_output([
+        "import", "-window", "root", "-crop", f"{width}x{height}+{x}+{y}", "-depth", "8", "rgb:-",
+    ])
+
+
 def cli(exe, *args, cwd=None):
     result = subprocess.run(
         [str(Path(exe).with_name("amplefile")), *args, "--json"],
@@ -888,6 +903,26 @@ def dialogs(exe, folder, scratch):
 
 
 
+def portal_appearance(bus):
+    data = Gio.DBusNodeInfo.new_for_xml("""
+        <node><interface name="org.freedesktop.portal.Settings">
+          <method name="ReadAll">
+            <arg type="as" direction="in"/>
+            <arg type="a{sa{sv}}" direction="out"/>
+          </method>
+        </interface></node>
+    """)
+    mode = [2]  # Prefer light, then change to prefer dark during the walk.
+
+    def read_all(_bus, _sender, _path, _interface, _method, _params, call):
+        call.return_value(GLib.Variant("(a{sa{sv}})", ({
+            "org.freedesktop.appearance": {"color-scheme": GLib.Variant("u", mode[0])},
+        },)))
+
+    bus.register_object(PORTAL_PATH, data.interfaces[0], read_all, None, None)
+    return mode
+
+
 def portal_frontend():
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     request = bus.call_sync(
@@ -939,6 +974,7 @@ def chooser_backend(exe, scratch):
 
 
 def chooser(exe, folder, scratch):
+    appearance = portal_appearance(portal_frontend())
     registry_path = scratch / "state" / "connected-folder-registry.json"
     registry = json.loads(registry_path.read_text())
     template = registry["connectedFolders"][0]
@@ -974,6 +1010,26 @@ def chooser(exe, folder, scratch):
         verify_parent(child)
         named("Choose a File — AmpleFile", "frame")
         sidebar = named("Sidebar", "landmark")
+        brand = named("AmpleFile", "image", sidebar)
+
+        def painted_sidebar(rgb):
+            while GLib.MainContext.default().iteration(False):
+                pass
+            actual = tile_color(sidebar)
+            if actual != bytes.fromhex(rgb):
+                raise RuntimeError(f"Sidebar is #{actual.hex()} instead of #{rgb}; "
+                                   f"extents {sidebar.queryComponent().getExtents(at.DESKTOP_COORDS)}")
+            return True
+
+        eventually("chooser follows the portal's light preference", lambda: painted_sidebar("f1f1f4"))
+        light_logo = image_pixels(brand)
+        appearance[0] = 1
+        eventually("the same open chooser repaints in dark mode", lambda: painted_sidebar("28282c"))
+        dark_logo = image_pixels(brand)
+        assert light_logo != dark_logo
+        for logo, background in [(light_logo, "f1f1f4"), (dark_logo, "28282c")]:
+            assert len(logo) == 130 * 24 * 3
+            assert sum(logo[i:i+3] != bytes.fromhex(background) for i in range(0, len(logo), 3)) > 250
         named("Places", "panel", sidebar)
         registered = named("Connected Folders", "panel", sidebar)
         assert [node.name for node in tree(registered) if node.getRoleName() == "button"] == [
