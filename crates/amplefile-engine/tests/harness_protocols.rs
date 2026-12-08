@@ -2355,6 +2355,13 @@ fn automation_suite() {
     )
     .unwrap();
     let svc = amplefile_engine::Automations::open(&state, e.clone()).unwrap();
+    let invalid = json!({"kind":"amplefile.automation","version":6,"id":"automation-nochanges","createdBy":"human",
+        "createdAt":"2025-01-01T00:00:00.000Z","title":"Reminder",
+        "trigger":{"kind":"interval","intervalMinutes":10},
+        "steps":[{"kind":"agent","id":"notify","message":"Show {{trigger.changedFiles}}"}]});
+    let error = svc.enable(Uuid::new_v4(), "cli", invalid, "unused").unwrap_err();
+    assert_eq!(error.to_string(), "Automation step \"notify\" uses {{trigger.changedFiles}}, but the trigger is not a folder-change trigger.");
+    assert!(svc.list().unwrap().is_empty());
     let id = "automation-12345678";
     let decl = json!({"kind":"amplefile.automation","version":6,"id":id,"createdBy":"human","createdAt":"2025-01-01T00:00:00.000Z","title":"Prepare meeting note","trigger":{"kind":"manual"},"steps":[
         {"kind":"chat","id":"write","connectedFolder":a.id,"message":"make a meeting note","model":{"provider":"codex","id":"fast"}},

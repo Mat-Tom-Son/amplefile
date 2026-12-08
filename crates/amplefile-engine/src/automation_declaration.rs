@@ -253,6 +253,7 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
         }
         _ => return Err(invalid("Unsupported Automation trigger.")),
     }
+    let folder_trigger = tr["kind"] == "files-changed";
     let mut seen = HashSet::new();
     let mut prior_chat = HashSet::new();
     let steps = v["steps"]
@@ -287,6 +288,11 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
                 }
                 if version >= 4 {
                     for (_, name) in placeholders(message)? {
+                        if name == "trigger.changedFiles" && !folder_trigger {
+                            return Err(invalid(format!(
+                                "Automation step \"{id}\" uses {{{{trigger.changedFiles}}}}, but the trigger is not a folder-change trigger."
+                            )));
+                        }
                         if let Some(id) = name
                             .strip_prefix("steps.")
                             .and_then(|s| s.strip_suffix(".createdFiles"))
