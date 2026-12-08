@@ -576,7 +576,11 @@ fn scan(
                 && let lower = pos.tail.to_lowercase()
                 && let Some(index) = lower.find(needle)
             {
-                let preview = match_preview(&pos.tail, lower[..index].chars().count(), needle.chars().count());
+                let preview = match_preview(
+                    &pos.tail,
+                    lower[..index].chars().count(),
+                    needle.chars().count(),
+                );
                 page.files.push(TextMatch {
                     path: pos.path.clone(),
                     line: pos.line,
@@ -832,7 +836,9 @@ fn run_search(
         (options.max_scanned_bytes, 64 * 1024 * 1024),
     ] {
         if !(1..=maximum).contains(&value) {
-            return Err(invalid(&format!("Search page budget must be between 1 and {maximum}.")));
+            return Err(invalid(&format!(
+                "Search page budget must be between 1 and {maximum}."
+            )));
         }
     }
     let needle = query.to_lowercase();
@@ -979,7 +985,12 @@ fn run_search(
     while page.files.len() + page.names.len() < options.max_matches
         && page.scanned_files < options.max_scanned_files
         && page.coverage.scanned_bytes < options.max_scanned_bytes
-        && page.coverage.visited_entries < if plain { 20_000 } else { options.max_scanned_files }
+        && page.coverage.visited_entries
+            < if plain {
+                20_000
+            } else {
+                options.max_scanned_files
+            }
     {
         if let Some(pos) = cursor.current.as_mut() {
             page.scanned_files += 1;
@@ -1239,8 +1250,16 @@ fn next_chat(logs: &OwnedFd, after: Option<&str>) -> io::Result<Option<String>> 
 
 fn match_preview(text: &str, at: usize, length: usize) -> String {
     let start = at.saturating_sub(80);
-    let nearby = text.chars().skip(start).take(at - start + length + 80).collect::<String>();
-    let mut preview = if start == 0 { String::new() } else { String::from("…") };
+    let nearby = text
+        .chars()
+        .skip(start)
+        .take(at - start + length + 80)
+        .collect::<String>();
+    let mut preview = if start == 0 {
+        String::new()
+    } else {
+        String::from("…")
+    };
     preview.push_str(nearby.trim());
     if let Some((end, _)) = preview.char_indices().nth(240) {
         preview.truncate(end);
@@ -1345,7 +1364,11 @@ fn search_chats(
                         let text = msg.content.split_whitespace().collect::<Vec<_>>().join(" ");
                         let lower = text.to_lowercase();
                         if let Some(index) = lower.find(needle) {
-                            let preview = match_preview(&text, lower[..index].chars().count(), needle.chars().count());
+                            let preview = match_preview(
+                                &text,
+                                lower[..index].chars().count(),
+                                needle.chars().count(),
+                            );
                             page.chats.push(ChatMatch {
                                 conversation_id: id.clone(),
                                 title: pos.title.clone().unwrap_or_else(|| "New Chat".into()),

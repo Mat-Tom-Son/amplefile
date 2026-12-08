@@ -372,11 +372,16 @@ fn pending_removals_refuse_without_overwriting() -> io::Result<()> {
     let child = mkdir(&root, "child");
     let refused = Registry::connect(&state, &child).unwrap_err();
     assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
-    assert_eq!(refused.to_string(), "This folder belongs to a Connected Folder that is still being removed. Wait for its cleanup before registering it.");
+    assert_eq!(
+        refused.to_string(),
+        "This folder belongs to a Connected Folder that is still being removed. Wait for its cleanup before registering it."
+    );
     assert!(!child.join(".amplefile").exists());
     assert!(Registry::load(&state)?.folders().is_empty());
-    assert_eq!(Registry::connect(&state, &root).unwrap_err().to_string(),
-        "This Connected Folder is still being removed. Restart AmpleFile to retry its cleanup.");
+    assert_eq!(
+        Registry::connect(&state, &root).unwrap_err().to_string(),
+        "This Connected Folder is still being removed. Restart AmpleFile to retry its cleanup."
+    );
     Ok(())
 }
 
@@ -389,13 +394,31 @@ fn connect_refusals_name_the_released_filesystem_boundaries() -> io::Result<()> 
     let link = tmp.path().join("link");
     std::os::unix::fs::symlink(&ordinary, &link)?;
     for (path, expected) in [
-        (Path::new("/").to_path_buf(), "A filesystem root cannot be used as a Connected Folder."),
-        (link.join("."), "A Connected Folder cannot be a symbolic link or junction."),
-        (tmp.path().join("missing"), "The folder selected for this Connected Folder does not exist."),
-        (parent, "Linked folders cannot contain, or be contained by, AmpleFile application data. Choose a different folder."),
-        (mkdir(&state, "inside"), "Linked folders cannot contain, or be contained by, AmpleFile application data. Choose a different folder."),
+        (
+            Path::new("/").to_path_buf(),
+            "A filesystem root cannot be used as a Connected Folder.",
+        ),
+        (
+            link.join("."),
+            "A Connected Folder cannot be a symbolic link or junction.",
+        ),
+        (
+            tmp.path().join("missing"),
+            "The folder selected for this Connected Folder does not exist.",
+        ),
+        (
+            parent,
+            "Linked folders cannot contain, or be contained by, AmpleFile application data. Choose a different folder.",
+        ),
+        (
+            mkdir(&state, "inside"),
+            "Linked folders cannot contain, or be contained by, AmpleFile application data. Choose a different folder.",
+        ),
     ] {
-        assert_eq!(Registry::connect(&state, &path).unwrap_err().to_string(), expected);
+        assert_eq!(
+            Registry::connect(&state, &path).unwrap_err().to_string(),
+            expected
+        );
     }
     Ok(())
 }
@@ -566,6 +589,9 @@ fn reconnecting_a_released_written_registration_keeps_its_history_key() -> io::R
     assert!(!new_identity);
     assert_eq!(reconnected.root, written);
     assert_eq!(reconnected.id, original.id);
-    assert_eq!(list_checkpoints(&state, &written)?[0].checkpoint_id, captured.checkpoint.checkpoint_id);
+    assert_eq!(
+        list_checkpoints(&state, &written)?[0].checkpoint_id,
+        captured.checkpoint.checkpoint_id
+    );
     Ok(())
 }

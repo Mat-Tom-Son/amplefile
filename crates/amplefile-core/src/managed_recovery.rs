@@ -448,7 +448,9 @@ pub(super) fn managed_parent_path(state: &Path, root: &Path) -> io::Result<PathB
     let base = managed_base(state)?.canonicalize()?;
     let outside = || invalid("The managed folder is outside its registered content directory.");
     if !root.is_absolute()
-        || root.components().any(|part| part == std::path::Component::ParentDir)
+        || root
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
     {
         return Err(outside());
     }
@@ -1038,7 +1040,9 @@ fn deletable(state: &Path, f: &ConnectedFolder) -> io::Result<OwnedFd> {
     if data.connected_folders.iter().any(|r| {
         r.id != f.id
             && (r.root.starts_with(&f.root)
-                || r.root.canonicalize().is_ok_and(|path| path.starts_with(&physical)))
+                || r.root
+                    .canonicalize()
+                    .is_ok_and(|path| path.starts_with(&physical)))
     }) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
@@ -1157,7 +1161,9 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
             .ok_or_else(|| invalid("Invalid original managed folder path."))?,
     );
     let physical_parent = managed_parent_path(state, &original)?;
-    let original_parent = original.parent().ok_or_else(|| invalid("Missing managed folder parent."))?;
+    let original_parent = original
+        .parent()
+        .ok_or_else(|| invalid("Missing managed folder parent."))?;
     let (_, registry) = registry_data(state)?;
     if registry
         .connected_folders
@@ -1238,7 +1244,8 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
     let restored = if same_mount(&parent, &archive)? {
         run_new_transfer(state, &lease, store_lock, &entries, initial, None)?
     } else {
-        let prepared = staging::Prepare::new(&lease, staging::Area::Managed(physical_parent), parent)?;
+        let prepared =
+            staging::Prepare::new(&lease, staging::Area::Managed(physical_parent), parent)?;
         drop(entries);
         drop(store_lock);
         drop(lease);

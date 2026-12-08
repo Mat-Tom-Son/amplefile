@@ -125,7 +125,8 @@ pub(crate) fn projected_path(path: &Path) -> io::Result<PathBuf> {
 
 const STATE_OVERLAP: &str = "Linked folders cannot contain, or be contained by, AmpleFile application data. Choose a different folder.";
 const IDENTITY_IN_USE: &str = "This Connected Folder identity is already linked to another folder.";
-const REMOVAL_PENDING: &str = "This Connected Folder is still being removed. Restart AmpleFile to retry its cleanup.";
+const REMOVAL_PENDING: &str =
+    "This Connected Folder is still being removed. Restart AmpleFile to retry its cleanup.";
 
 impl Registry {
     /// Explicitly register one ordinary directory. Reads never create identity.
@@ -140,20 +141,23 @@ impl Registry {
     ) -> io::Result<(ConnectedFolder, bool)> {
         let folder = crate::registry::lexical(folder)?;
         if folder.parent().is_none() {
-            return Err(invalid("A filesystem root cannot be used as a Connected Folder."));
+            return Err(invalid(
+                "A filesystem root cannot be used as a Connected Folder.",
+            ));
         }
         let missing = || invalid("The folder selected for this Connected Folder does not exist.");
         match optional(fs::symlink_metadata(&folder))? {
-            Some(info) if info.is_symlink() => return Err(invalid("A Connected Folder cannot be a symbolic link or junction.")),
+            Some(info) if info.is_symlink() => {
+                return Err(invalid(
+                    "A Connected Folder cannot be a symbolic link or junction.",
+                ));
+            }
             Some(info) if info.is_dir() => {}
             _ => return Err(missing()),
         }
         let root = usual_root(&fs::canonicalize(&folder)?);
         let state = usual_root(&projected_path(state)?);
-        if root.to_str().is_none()
-            || path_reserved(&folder)
-            || path_reserved(&root)
-        {
+        if root.to_str().is_none() || path_reserved(&folder) || path_reserved(&root) {
             return Err(invalid(
                 "Choose a content folder outside AmpleFile application data.",
             ));
@@ -185,12 +189,20 @@ impl Registry {
             root != r.connected_folder_root
                 && folder != r.connected_folder_root
                 && r.storage == "managed"
-                    && r.folder_disposition.as_deref() != Some("preserve")
-                    && (root.starts_with(&r.connected_folder_root) || folder.starts_with(&r.connected_folder_root))
+                && r.folder_disposition.as_deref() != Some("preserve")
+                && (root.starts_with(&r.connected_folder_root)
+                    || folder.starts_with(&r.connected_folder_root))
         }) {
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "This folder belongs to a Connected Folder that is still being removed. Wait for its cleanup before registering it."));
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "This folder belongs to a Connected Folder that is still being removed. Wait for its cleanup before registering it.",
+            ));
         }
-        if data.pending_removals.iter().any(|r| root == r.connected_folder_root || folder == r.connected_folder_root) {
+        if data
+            .pending_removals
+            .iter()
+            .any(|r| root == r.connected_folder_root || folder == r.connected_folder_root)
+        {
             return Err(invalid(REMOVAL_PENDING));
         }
         let dir = crate::portable::root_dir_no_link(&root)?;
@@ -219,7 +231,11 @@ impl Registry {
         });
         let owner = data.connected_folders.iter().find(|f| f.id == id);
         if let Some(prior) = owner {
-            if data.pending_removals.iter().any(|r| r.connected_folder_id == id) {
+            if data
+                .pending_removals
+                .iter()
+                .any(|r| r.connected_folder_id == id)
+            {
                 return Err(invalid(REMOVAL_PENDING));
             }
             if portable.is_none() || optional(fs::symlink_metadata(&prior.root))?.is_some() {

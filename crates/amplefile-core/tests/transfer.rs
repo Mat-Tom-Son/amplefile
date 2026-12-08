@@ -181,10 +181,20 @@ fn window_copy_keeps_project_configuration_without_copying_portable_identity() -
     )?;
     assert!(!result.partial, "{:?}", result.failed);
     let copied = destination.join("Project");
-    assert_eq!(fs::read(copied.join(".pi/settings.json"))?, b"harness settings");
-    assert_eq!(fs::read(copied.join("sub/.work-fold/config"))?, b"project settings");
+    assert_eq!(
+        fs::read(copied.join(".pi/settings.json"))?,
+        b"harness settings"
+    );
+    assert_eq!(
+        fs::read(copied.join("sub/.work-fold/config"))?,
+        b"project settings"
+    );
     assert!(!copied.join("sub/.AmpleFile").exists());
-    assert!(project.join("sub/.AmpleFile/connected-folder.json").is_file());
+    assert!(
+        project
+            .join("sub/.AmpleFile/connected-folder.json")
+            .is_file()
+    );
     Ok(())
 }
 
@@ -436,7 +446,9 @@ fn transfer_review_accepts_five_thousand_items_and_refuses_larger_selections() -
     }
     paths.push(source.join("extra"));
     assert_eq!(
-        amplefile_core::review_transfer(&state, &paths, &destination, false).unwrap_err().to_string(),
+        amplefile_core::review_transfer(&state, &paths, &destination, false)
+            .unwrap_err()
+            .to_string(),
         "Choose items to copy or move."
     );
     Ok(())

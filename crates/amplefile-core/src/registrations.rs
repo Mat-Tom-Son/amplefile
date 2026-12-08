@@ -136,9 +136,7 @@ pub fn touch_connected_folder(state: &Path, folder: &ConnectedFolder) -> io::Res
     let index = registered_index(&raw, folder)?;
     let (metadata, _, previous) = pinned(folder)?;
     let time = now();
-    if raw["connectedFolders"][index]["updatedAt"] == time
-        && previous["updatedAt"] == time
-    {
+    if raw["connectedFolders"][index]["updatedAt"] == time && previous["updatedAt"] == time {
         return Ok(());
     }
     let mut updated = previous.clone();
@@ -148,10 +146,9 @@ pub fn touch_connected_folder(state: &Path, folder: &ConnectedFolder) -> io::Res
     if let Err(error) = atomic_json(&lease, REGISTRY, &raw, true) {
         // An error after rename can leave the registry published. Only roll
         // back the portable time if the registry still has its previous value.
-        if registry_data(state).is_ok_and(|(stored, _)| {
-            stored["connectedFolders"][index]["updatedAt"] != time
-        }) && json_at::<Value>(&metadata, MANIFEST, 1024 * 1024)
-            .is_ok_and(|live| live == updated)
+        if registry_data(state)
+            .is_ok_and(|(stored, _)| stored["connectedFolders"][index]["updatedAt"] != time)
+            && json_at::<Value>(&metadata, MANIFEST, 1024 * 1024).is_ok_and(|live| live == updated)
         {
             let _ = atomic_json(&metadata, MANIFEST, &previous, true);
         }
@@ -361,7 +358,10 @@ fn preserve_intent(intent: &Value) -> bool {
         && intent["managedBase"].is_null()
         && intent["managedRootIdentity"].is_null()
         && intent["managedRootClaimed"] == false
-        && matches!(intent["phase"].as_str(), Some("requested" | "app-state-removed"))
+        && matches!(
+            intent["phase"].as_str(),
+            Some("requested" | "app-state-removed")
+        )
 }
 fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::Result<()> {
     let (mut registry, data) = registry_data(state)?;

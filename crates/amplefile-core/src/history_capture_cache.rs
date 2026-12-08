@@ -30,9 +30,12 @@ impl From<&Metadata> for FileIdentity {
 
 impl FileIdentity {
     fn old_enough(self, started: i128) -> bool {
-        [self.modified, self.changed].into_iter().all(|(seconds, nanoseconds)| {
-            i128::from(seconds) * 1_000_000_000 + i128::from(nanoseconds) < started - RACY_WINDOW_NS
-        })
+        [self.modified, self.changed]
+            .into_iter()
+            .all(|(seconds, nanoseconds)| {
+                i128::from(seconds) * 1_000_000_000 + i128::from(nanoseconds)
+                    < started - RACY_WINDOW_NS
+            })
     }
 }
 
@@ -65,14 +68,23 @@ impl Cache {
         if file_provider_path(&real_root) {
             return None;
         }
-        let started = i128::try_from(started.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_nanos()).ok()?;
+        let started = i128::try_from(
+            started
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .ok()?
+                .as_nanos(),
+        )
+        .ok()?;
         let previous = json_at::<CacheFile>(history, NAME, MAX_CACHE_BYTES)
             .ok()
             .filter(|cache| cache.version == 1)
             .unwrap_or_default();
         Some(Self {
             previous,
-            captured: CacheFile { version: 1, files: BTreeMap::new() },
+            captured: CacheFile {
+                version: 1,
+                files: BTreeMap::new(),
+            },
             started,
             real_root,
         })
@@ -94,9 +106,9 @@ impl Cache {
             && crate::portable::same_mount(&scope.root, &source).unwrap_or(false);
         if let Some(entry) = trusted.then(|| self.previous.files.get(path)).flatten()
             && identity == entry.source
-            && object(history, &entry.sha256).and_then(|blob| blob.metadata()).is_ok_and(|blob| {
-                entry.blob == FileIdentity::from(&blob)
-            })
+            && object(history, &entry.sha256)
+                .and_then(|blob| blob.metadata())
+                .is_ok_and(|blob| entry.blob == FileIdentity::from(&blob))
             && same(&metadata, &file_at(dir, name)?.metadata()?)
         {
             self.captured.files.insert(path.to_owned(), entry.clone());
@@ -112,17 +124,22 @@ impl Cache {
         if trusted
             && let Ok(blob) = object(history, &record.hash_sha256).and_then(|blob| blob.metadata())
         {
-            self.captured.files.insert(path.to_owned(), CacheEntry {
-                source: identity,
-                blob: FileIdentity::from(&blob),
-                sha256: record.hash_sha256.clone(),
-            });
+            self.captured.files.insert(
+                path.to_owned(),
+                CacheEntry {
+                    source: identity,
+                    blob: FileIdentity::from(&blob),
+                    sha256: record.hash_sha256.clone(),
+                },
+            );
         }
         Ok(record)
     }
 
     pub(super) fn save(self, history: &OwnedFd) {
-        if self.previous != self.captured && (!self.previous.files.is_empty() || !self.captured.files.is_empty()) {
+        if self.previous != self.captured
+            && (!self.previous.files.is_empty() || !self.captured.files.is_empty())
+        {
             let _ = atomic_json(history, NAME, &self.captured, true);
         }
     }
@@ -147,12 +164,20 @@ fn trusted_volume(dir: &OwnedFd) -> bool {
     #[cfg(target_os = "linux")]
     {
         // Linux UAPI magic numbers for ext4, Btrfs, XFS, and tmpfs.
-        matches!(volume.f_type as u32, 0xef53 | 0x9123_683e | 0x5846_5342 | 0x0102_1994)
+        matches!(
+            volume.f_type as u32,
+            0xef53 | 0x9123_683e | 0x5846_5342 | 0x0102_1994
+        )
     }
     #[cfg(target_os = "macos")]
     {
-        volume.f_fstypename.iter().copied().take_while(|byte| *byte != 0)
-            .map(|byte| byte as u8).eq(b"apfs".iter().copied())
+        volume
+            .f_fstypename
+            .iter()
+            .copied()
+            .take_while(|byte| *byte != 0)
+            .map(|byte| byte as u8)
+            .eq(b"apfs".iter().copied())
     }
 }
 
@@ -182,7 +207,8 @@ mod tests {
 
         let version = list_file_versions(&state, &folder, Path::new("note.txt"))?.remove(0);
         let hash = &version.hash_sha256;
-        let blob = state.join("state/connected-folders")
+        let blob = state
+            .join("state/connected-folders")
             .join(state_key(&folder.root))
             .join("history/objects")
             .join(&hash[..2])
@@ -205,7 +231,10 @@ mod tests {
         std::fs::write(&source, b"rewritten note")?;
         File::open(&source)?.set_modified(modified)?;
         save_checkpoint(&state, &folder, Some("Rewrite"))?;
-        assert_eq!(list_file_versions(&state, &folder, Path::new("note.txt"))?.len(), 2);
+        assert_eq!(
+            list_file_versions(&state, &folder, Path::new("note.txt"))?.len(),
+            2
+        );
         Ok(())
     }
 }

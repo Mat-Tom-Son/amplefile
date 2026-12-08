@@ -232,7 +232,10 @@ pub(crate) fn run(e: &Engine, r: &TurnRecord, args: &Value) -> io::Result<Value>
             continue;
         };
         let hit = pointer(hit, prefix);
-        if let Some((_, hits)) = grouped.iter_mut().find(|(folder, _)| folder["connectedFolder"] == id) {
+        if let Some((_, hits)) = grouped
+            .iter_mut()
+            .find(|(folder, _)| folder["connectedFolder"] == id)
+        {
             hits.push(hit);
         } else {
             grouped.push((reference.clone(), vec![hit]));

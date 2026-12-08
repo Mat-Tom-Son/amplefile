@@ -824,7 +824,9 @@ impl Walker<'_> {
                     }
                     let captured = match &mut self.cache {
                         Some(cache) => cache.capture(self.scope, self.history, dir, name, text),
-                        None => capture_file(self.history, dir, name, text).map(|(record, _)| record),
+                        None => {
+                            capture_file(self.history, dir, name, text).map(|(record, _)| record)
+                        }
                     };
                     match captured {
                         Ok(record) => self.capture.files.push(record),

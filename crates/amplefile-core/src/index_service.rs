@@ -166,7 +166,10 @@ impl Signals {
                 ));
             }
             if let Some(deadline) = rescan.into_iter().chain(power_check).min() {
-                let (next, status) = self.wake.wait_timeout(p, deadline.saturating_duration_since(Instant::now())).unwrap();
+                let (next, status) = self
+                    .wake
+                    .wait_timeout(p, deadline.saturating_duration_since(Instant::now()))
+                    .unwrap();
                 p = next;
                 if status.timed_out() {
                     return Some((
@@ -311,7 +314,11 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
     let mut parked = BTreeSet::new();
     while let Some((reconcile, mut dirty)) = signals.take(
         watches.degraded,
-        if parked.is_empty() { None } else { power.next_check() },
+        if parked.is_empty() {
+            None
+        } else {
+            power.next_check()
+        },
     ) {
         if reconcile {
             let config = (|| -> io::Result<_> {
@@ -358,7 +365,8 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
             let Some(scan) = signals.begin_scan(&id) else {
                 continue;
             };
-            let scan_cancelled = || cancelled() || scan.cancelled.load(Ordering::Acquire) || power.paused();
+            let scan_cancelled =
+                || cancelled() || scan.cancelled.load(Ordering::Acquire) || power.paused();
             let meta = folder.root.join(".amplefile");
             let logs = meta.join("conversations");
             let settings = state
@@ -406,12 +414,18 @@ impl SmartSearchService {
         Self::start_with_power(state, || false)
     }
 
-    pub fn start_with_power(state: &Path, paused: impl Fn() -> bool + Send + 'static) -> io::Result<Self> {
-        Self::start_with_monitor(state, PowerMonitor {
-            read: Box::new(paused),
-            interval: Duration::from_secs(20),
-            last: Cell::new(None),
-        })
+    pub fn start_with_power(
+        state: &Path,
+        paused: impl Fn() -> bool + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::start_with_monitor(
+            state,
+            PowerMonitor {
+                read: Box::new(paused),
+                interval: Duration::from_secs(20),
+                last: Cell::new(None),
+            },
+        )
     }
 
     fn start_with_monitor(state: &Path, power: PowerMonitor) -> io::Result<Self> {
@@ -507,8 +521,12 @@ mod tests {
     #[test]
     fn index_watch_allowance_is_a_bounded_share_of_the_linux_limit_per_folder() -> io::Result<()> {
         for (limit, expected) in [
-            (None, 8192), (Some("broken"), 8192), (Some("0"), 8192),
-            (Some("127"), 256), (Some("65536\n"), 8192), (Some("1048576"), 16384),
+            (None, 8192),
+            (Some("broken"), 8192),
+            (Some("0"), 8192),
+            (Some("127"), 256),
+            (Some("65536\n"), 8192),
+            (Some("1048576"), 16384),
         ] {
             assert_eq!(watch_budget(limit), expected);
         }
@@ -546,27 +564,41 @@ mod tests {
         let paused = Arc::new(AtomicBool::new(true));
         let power = Arc::clone(&paused);
         let (probe, sampled) = std::sync::mpsc::channel();
-        let service = SmartSearchService::start_with_monitor(&state, PowerMonitor {
-            read: Box::new(move || {
-                let value = power.load(Ordering::Acquire);
-                let _ = probe.send(value);
-                value
-            }),
-            interval: Duration::from_millis(40),
-            last: Cell::new(None),
-        })?;
+        let service = SmartSearchService::start_with_monitor(
+            &state,
+            PowerMonitor {
+                read: Box::new(move || {
+                    let value = power.load(Ordering::Acquire);
+                    let _ = probe.send(value);
+                    value
+                }),
+                interval: Duration::from_millis(40),
+                last: Cell::new(None),
+            },
+        )?;
         for _ in 0..2 {
-            assert!(sampled.recv_timeout(Duration::from_secs(5)).expect("power check"));
+            assert!(
+                sampled
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("power check")
+            );
         }
         assert_eq!(smart_search_status(&state, &folder)?.last_sync_at, None);
-        assert!(smart_search(&state, &folder, "telescope", 2)?.hits.is_empty());
+        assert!(
+            smart_search(&state, &folder, "telescope", 2)?
+                .hits
+                .is_empty()
+        );
         paused.store(false, Ordering::Release);
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             if smart_search(&state, &folder, "telescope", 2)?.hits.len() == 1 {
                 break;
             }
-            assert!(Instant::now() < deadline, "index should resume without a new file event");
+            assert!(
+                Instant::now() < deadline,
+                "index should resume without a new file event"
+            );
             thread::sleep(Duration::from_millis(25));
         }
         service.shutdown();

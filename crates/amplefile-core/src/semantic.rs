@@ -164,7 +164,11 @@ enum EmbeddingMiss {
     WorkerEnded,
 }
 
-fn try_embedding(text: &str, query: bool, source: Option<&[f32]>) -> Result<Embedding, EmbeddingMiss> {
+fn try_embedding(
+    text: &str,
+    query: bool,
+    source: Option<&[f32]>,
+) -> Result<Embedding, EmbeddingMiss> {
     use EmbeddingMiss::{Unavailable, WorkerEnded};
     let cache = LAST_QUERY.get_or_init(Default::default);
     if query
@@ -358,8 +362,9 @@ pub(super) fn candidates(
     Ok(Some(best))
 }
 pub(super) fn index_pending(db: &Connection, cancelled: &dyn Fn() -> bool) -> io::Result<bool> {
-    let mut q = db.prepare(
-        "SELECT c.id,coalesce(t.tries,0) FROM chunks c
+    let mut q = db
+        .prepare(
+            "SELECT c.id,coalesce(t.tries,0) FROM chunks c
          JOIN contents s ON s.sha256=c.sha256
          LEFT JOIN embedding_tries t ON t.chunk_id=c.id AND t.embedder=?1
          WHERE c.ordinal<400 AND length(c.body)<=131072
@@ -367,12 +372,18 @@ pub(super) fn index_pending(db: &Connection, cancelled: &dyn Fn() -> bool) -> io
          AND coalesce(t.tries,0)<2
          AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.chunk_id=c.id AND v.embedder=?1)
          ORDER BY c.id LIMIT 400",
-    ).map_err(sql)?;
-    let waiting = q.query_map([ID], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?)))
+        )
+        .map_err(sql)?;
+    let waiting = q
+        .query_map([ID], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?))
+        })
         .map_err(sql)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(sql)?;
-    let mut read = db.prepare("SELECT body FROM chunks WHERE id=?").map_err(sql)?;
+    let mut read = db
+        .prepare("SELECT body FROM chunks WHERE id=?")
+        .map_err(sql)?;
     let mut scanned = 0;
     let mut endings = 0;
     let mut updated = false;
@@ -389,7 +400,10 @@ pub(super) fn index_pending(db: &Connection, cancelled: &dyn Fn() -> bool) -> io
         let body = rank::inflate(&bytes)?;
         let result = try_embedding(&body, false, None);
         if cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "Indexing stopped."));
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Indexing stopped.",
+            ));
         }
         scanned += 1;
         match result {
@@ -397,11 +411,13 @@ pub(super) fn index_pending(db: &Connection, cancelled: &dyn Fn() -> bool) -> io
                 db.execute(
                     "INSERT INTO vectors(chunk_id,embedder,encoded) VALUES(?,?,?)",
                     params![chunk, ID, encode(&e.vector)],
-                ).map_err(sql)?;
+                )
+                .map_err(sql)?;
                 db.execute(
                     "DELETE FROM embedding_tries WHERE chunk_id=? AND embedder=?",
                     params![chunk, ID],
-                ).map_err(sql)?;
+                )
+                .map_err(sql)?;
                 endings = 0;
                 updated = true;
             }
@@ -411,7 +427,8 @@ pub(super) fn index_pending(db: &Connection, cancelled: &dyn Fn() -> bool) -> io
                     "INSERT INTO embedding_tries(chunk_id,embedder,tries) VALUES(?,?,?)
                      ON CONFLICT(chunk_id,embedder) DO UPDATE SET tries=excluded.tries",
                     params![chunk, ID, tries],
-                ).map_err(sql)?;
+                )
+                .map_err(sql)?;
                 confirming |= tries == 1;
                 endings += 1;
                 if endings == 9 {
@@ -458,12 +475,19 @@ for line in sys.stdin:
             )?;
             std_fs::set_permissions(&worker, std_fs::Permissions::from_mode(0o700))?;
             let result = Command::new(std::env::current_exe()?)
-                .args(["poisoned_passage_is_confirmed_once_and_does_not_block_later_vectors", "--nocapture"])
+                .args([
+                    "poisoned_passage_is_confirmed_once_and_does_not_block_later_vectors",
+                    "--nocapture",
+                ])
                 .env("AMPLEFILE_TEST_POISONED_PASSAGE", temp.path())
                 .env("AMPLEFILE_INDEX_WORKER", &worker)
                 .env("AMPLEFILE_INDEX_MODEL", temp.path().join("model"))
                 .output()?;
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stdout));
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stdout)
+            );
             assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
             return Ok(());
         };
@@ -474,17 +498,22 @@ for line in sys.stdin:
         let folder = Registry::connect(&state, &root)?;
         set_smart_search_enabled(&state, &folder, true)?;
         // One file orders both chunks independently of directory traversal.
-        std_fs::write(root.join("notes.txt"), format!("poison {}\nhealthy", "word ".repeat(399)))?;
+        std_fs::write(
+            root.join("notes.txt"),
+            format!("poison {}\nhealthy", "word ".repeat(399)),
+        )?;
         for expected in [1, 2, 2] {
             refresh_smart_search(&state, &folder)?;
             let scope = Scope::new(&state, &folder, false)?;
             let db = open_db(&scope, &state, false)?.expect("index database");
-            let tries: u32 = db.query_row(
-                "SELECT t.tries FROM embedding_tries t JOIN chunks c ON c.id=t.chunk_id
+            let tries: u32 = db
+                .query_row(
+                    "SELECT t.tries FROM embedding_tries t JOIN chunks c ON c.id=t.chunk_id
                  WHERE t.embedder=? AND c.ordinal=0",
-                [ID],
-                |row| row.get(0),
-            ).map_err(sql)?;
+                    [ID],
+                    |row| row.get(0),
+                )
+                .map_err(sql)?;
             assert_eq!(tries, expected);
             let vector_ordinals = db.prepare(
                 "SELECT c.ordinal FROM vectors v JOIN chunks c ON c.id=v.chunk_id WHERE v.embedder=?",

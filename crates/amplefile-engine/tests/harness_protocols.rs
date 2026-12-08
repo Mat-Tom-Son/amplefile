@@ -3887,8 +3887,18 @@ fn automation_suite() {
     s.note_folder_registered(&returned.id).unwrap();
     let projection = s.show(removal).unwrap();
     assert_eq!(projection["health"], "suspended");
-    assert_eq!(projection["suspension"]["reRegisteredConnectedFolderIds"], json!([b.id]));
-    assert_eq!(s.receipts(Some(removal)).unwrap().iter().filter(|row| row["outcome"] == "re-registered").count(), 1);
+    assert_eq!(
+        projection["suspension"]["reRegisteredConnectedFolderIds"],
+        json!([b.id])
+    );
+    assert_eq!(
+        s.receipts(Some(removal))
+            .unwrap()
+            .iter()
+            .filter(|row| row["outcome"] == "re-registered")
+            .count(),
+        1
+    );
     assert!(s.run(Uuid::new_v4(), "cli", removal).is_err());
     s.shutdown();
     e.shutdown();
@@ -3963,9 +3973,17 @@ fn product_tools() {
     let own = reg(&root);
     let nested = reg(&child);
     let unrelated = reg(&other);
-    let (older, newer) = if own.id < nested.id { (&own, &nested) } else { (&nested, &own) };
+    let (older, newer) = if own.id < nested.id {
+        (&own, &nested)
+    } else {
+        (&nested, &own)
+    };
     for folder in [older, newer] {
-        fs::write(folder.root.join("recall-order.txt"), "chartreuse ranks here").unwrap();
+        fs::write(
+            folder.root.join("recall-order.txt"),
+            "chartreuse ranks here",
+        )
+        .unwrap();
     }
     fs::File::open(older.root.join("recall-order.txt"))
         .unwrap()
@@ -4036,7 +4054,10 @@ fn product_tools() {
             && !detail.contains(&unrelated.id),
         "{tree}"
     );
-    let ranked = act("recall", json!({"query":"chartreuse","scope":"tree","kinds":["files"]}));
+    let ranked = act(
+        "recall",
+        json!({"query":"chartreuse","scope":"tree","kinds":["files"]}),
+    );
     let groups = ranked["folders"].as_array().unwrap();
     assert_eq!(groups.len(), 2, "{ranked}");
     assert_eq!(groups[0]["connectedFolder"], newer.id, "{ranked}");

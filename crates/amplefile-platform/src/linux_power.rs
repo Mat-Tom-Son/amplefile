@@ -25,7 +25,10 @@ pub fn pause_background_indexing() -> bool {
 
 fn get_power_profile(connection: &zbus::blocking::Connection) -> Option<String> {
     for (service, path) in [
-        ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+        (
+            "org.freedesktop.UPower.PowerProfiles",
+            "/org/freedesktop/UPower/PowerProfiles",
+        ),
         ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
     ] {
         if let Ok(profile) = Proxy::new(connection, service, path, service)

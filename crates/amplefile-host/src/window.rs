@@ -528,7 +528,12 @@ impl Server {
             }
         };
         let paths = |key: &str| {
-            result[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(Path::new)
+            result[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(Path::new)
         };
         match action {
             WindowAction::Create { parent, .. } => add(parent),

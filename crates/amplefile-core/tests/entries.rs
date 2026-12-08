@@ -136,8 +136,7 @@ fn checkpoint_failure_rolls_back_published_copies() -> io::Result<()> {
 }
 
 #[test]
-fn plain_copy_preserves_links_and_project_settings_and_rename_has_release_undo() -> io::Result<()>
-{
+fn plain_copy_preserves_links_and_project_settings_and_rename_has_release_undo() -> io::Result<()> {
     use amplefile_core::{copy_to_plain, rename_entry};
     let temp = tempdir()?;
     let src = temp.path().join("source");

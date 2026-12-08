@@ -8,7 +8,9 @@ use std::{fs, io, os::unix::fs::symlink};
 
 #[test]
 fn newly_created_and_connected_folders_fill_the_starting_palette() -> io::Result<()> {
-    use amplefile_core::{accent, create_managed_folder, folder_accent, read_appearance, update_appearance};
+    use amplefile_core::{
+        accent, create_managed_folder, folder_accent, read_appearance, update_appearance,
+    };
     let scratch = tempfile::tempdir()?;
     let state = scratch.path().join("profile");
     fs::create_dir(&state)?;
@@ -23,10 +25,16 @@ fn newly_created_and_connected_folders_fill_the_starting_palette() -> io::Result
             Registry::connect(&state, &root)?
         };
         let appearance = read_appearance(&state, &folder.id)?;
-        assert!(colors.insert(folder_accent(&folder.id, &appearance)), "{appearance}");
+        assert!(
+            colors.insert(folder_accent(&folder.id, &appearance)),
+            "{appearance}"
+        );
         if !appearance.is_null() {
             overrides += 1;
-            assert_ne!(folder_accent(&folder.id, &appearance), folder_accent(&folder.id, &serde_json::Value::Null));
+            assert_ne!(
+                folder_accent(&folder.id, &appearance),
+                folder_accent(&folder.id, &serde_json::Value::Null)
+            );
         }
         if n == 11 {
             let saved = json!({"schema": 2, "primary": accent("#417ca3")?});
@@ -48,8 +56,14 @@ fn newly_created_and_connected_folders_fill_the_starting_palette() -> io::Result
     assert!(overrides > 0);
     fs::write(state.join("appearance.json"), br#"{"version":99}"#)?;
     let created = create_managed_folder(&state, "With a newer appearance store")?;
-    assert_eq!(Registry::load(&state)?.select(&created.id)?.root, created.root);
-    assert_eq!(fs::read(state.join("appearance.json"))?, br#"{"version":99}"#);
+    assert_eq!(
+        Registry::load(&state)?.select(&created.id)?.root,
+        created.root
+    );
+    assert_eq!(
+        fs::read(state.join("appearance.json"))?,
+        br#"{"version":99}"#
+    );
     Ok(())
 }
 
@@ -154,9 +168,11 @@ fn released_managed_root_through_symlinked_config_can_be_deleted_and_restored() 
     let f = registry.select(&created.id)?;
     assert_eq!(f.root, original);
     assert_eq!(fs::read(actual.join("notes.txt"))?, b"portable content");
-    assert!(list_checkpoints(&profile, &original)?.iter().any(|row| {
-        row.checkpoint_id == checkpoint.checkpoint.checkpoint_id
-    }));
+    assert!(
+        list_checkpoints(&profile, &original)?
+            .iter()
+            .any(|row| { row.checkpoint_id == checkpoint.checkpoint.checkpoint_id })
+    );
 
     let outside = scratch.path().join("outside");
     fs::create_dir(&outside)?;
@@ -164,7 +180,10 @@ fn released_managed_root_through_symlinked_config_can_be_deleted_and_restored() 
     fs::remove_dir(&nested)?;
     symlink(&outside, &nested)?;
     assert!(delete_managed_folder(&profile, f, "refuse-escape").is_err());
-    assert_eq!(fs::read(outside.join("project/notes.txt"))?, b"portable content");
+    assert_eq!(
+        fs::read(outside.join("project/notes.txt"))?,
+        b"portable content"
+    );
     Ok(())
 }
 
@@ -200,7 +219,10 @@ fn managed_removal_and_restore_keep_identity_chat_history_and_new_occupants() ->
     apply_appearance(state, &child.id)?;
     let refusal = delete_managed_folder(state, &f, "test").unwrap_err();
     assert_eq!(refusal.kind(), io::ErrorKind::AlreadyExists);
-    assert_eq!(refusal.to_string(), "Remove the nested Connected Folder registrations before deleting this Connected Folder.");
+    assert_eq!(
+        refusal.to_string(),
+        "Remove the nested Connected Folder registrations before deleting this Connected Folder."
+    );
     unregister_folder(state, &child)?;
     assert_appearance_retired(state, &child.id)?;
     assert!(apply_appearance(state, &child.id).is_err());
@@ -274,10 +296,16 @@ fn appearance_reads_release_banner_names_with_case_and_whitespace_normalized() -
         (" Aurora ", json!("aurora")),
         ("UNAVAILABLE-BANNER", serde_json::Value::Null),
     ] {
-        fs::write(&data, serde_json::to_vec(&json!({
-            "version":2,"revision":1,"customizations":{&folder.id:{"bannerName":name}}
-        }))?)?;
-        assert_eq!(amplefile_core::read_appearance(&state, &folder.id)?["bannerName"], expected);
+        fs::write(
+            &data,
+            serde_json::to_vec(&json!({
+                "version":2,"revision":1,"customizations":{&folder.id:{"bannerName":name}}
+            }))?,
+        )?;
+        assert_eq!(
+            amplefile_core::read_appearance(&state, &folder.id)?["bannerName"],
+            expected
+        );
     }
     Ok(())
 }

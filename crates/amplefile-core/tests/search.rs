@@ -356,19 +356,61 @@ fn connected_search_uses_released_page_budgets_and_validation_messages() -> io::
     options.max_matches = 1_000;
     options.max_scanned_files = 50_000;
     options.max_scanned_bytes = 64 * 1024 * 1024;
-    assert_eq!(search_files(&state, &folder, "cobalt", &options)?.files.len(), 1000);
-    assert_eq!(search_files(&state, &folder, "  ", &options).unwrap_err().to_string(), "Enter something to search for.");
-    assert_eq!(search_files(&state, &folder, &"x".repeat(65_537), &options).unwrap_err().to_string(), "Search text is too long.");
-    let empty = SearchOptions { max_matches: 0, ..options.clone() };
-    assert_eq!(search_files(&state, &folder, "cobalt", &empty).unwrap_err().to_string(), "Search page budget must be between 1 and 1000.");
-    let high = SearchOptions { max_scanned_files: 50_001, ..options.clone() };
-    assert_eq!(search_files(&state, &folder, "cobalt", &high).unwrap_err().to_string(), "Search page budget must be between 1 and 50000.");
-    let high = SearchOptions { max_scanned_bytes: 64 * 1024 * 1024 + 1, ..options.clone() };
-    assert_eq!(search_files(&state, &folder, "cobalt", &high).unwrap_err().to_string(), "Search page budget must be between 1 and 67108864.");
+    assert_eq!(
+        search_files(&state, &folder, "cobalt", &options)?
+            .files
+            .len(),
+        1000
+    );
+    assert_eq!(
+        search_files(&state, &folder, "  ", &options)
+            .unwrap_err()
+            .to_string(),
+        "Enter something to search for."
+    );
+    assert_eq!(
+        search_files(&state, &folder, &"x".repeat(65_537), &options)
+            .unwrap_err()
+            .to_string(),
+        "Search text is too long."
+    );
+    let empty = SearchOptions {
+        max_matches: 0,
+        ..options.clone()
+    };
+    assert_eq!(
+        search_files(&state, &folder, "cobalt", &empty)
+            .unwrap_err()
+            .to_string(),
+        "Search page budget must be between 1 and 1000."
+    );
+    let high = SearchOptions {
+        max_scanned_files: 50_001,
+        ..options.clone()
+    };
+    assert_eq!(
+        search_files(&state, &folder, "cobalt", &high)
+            .unwrap_err()
+            .to_string(),
+        "Search page budget must be between 1 and 50000."
+    );
+    let high = SearchOptions {
+        max_scanned_bytes: 64 * 1024 * 1024 + 1,
+        ..options.clone()
+    };
+    assert_eq!(
+        search_files(&state, &folder, "cobalt", &high)
+            .unwrap_err()
+            .to_string(),
+        "Search page budget must be between 1 and 67108864."
+    );
     options.cursor = first.next_cursor;
     let changed = search_files(&state, &folder, "different", &options).unwrap_err();
     assert_eq!(changed.kind(), io::ErrorKind::AlreadyExists);
-    assert_eq!(changed.to_string(), "Search selection or ignore rules changed. Start the search again.");
+    assert_eq!(
+        changed.to_string(),
+        "Search selection or ignore rules changed. Start the search again."
+    );
     Ok(())
 }
 
@@ -399,10 +441,17 @@ fn chat_search_reads_a_large_record_and_formats_a_bounded_excerpt() -> io::Resul
     fs::create_dir(&root)?;
     let folder = Registry::connect(&state, &root)?;
     let query = "quartz".repeat(20);
-    let text = format!("{} {query} {}", "x".repeat(9 * 1024 * 1024), "y".repeat(300));
+    let text = format!(
+        "{} {query} {}",
+        "x".repeat(9 * 1024 * 1024),
+        "y".repeat(300)
+    );
     let message = ChatMessage::turn("first".into(), "user", text, 1_782_000_000_000);
     append_chat_message_pinned(&root, &folder.id, "large", &message)?;
-    let options = SearchOptions { max_scanned_bytes: 64 * 1024 * 1024, ..Default::default() };
+    let options = SearchOptions {
+        max_scanned_bytes: 64 * 1024 * 1024,
+        ..Default::default()
+    };
     let page = search_connected_folder(&state, &folder, &query, &options, false, true)?;
     let preview = &page.chats[0].preview;
     assert!(preview.contains(&query));

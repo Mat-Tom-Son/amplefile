@@ -247,7 +247,10 @@ fn content_acts_update_both_folder_timestamps_and_most_recent_order() -> io::Res
     let folder = amplefile_core::Registry::connect(&state, &root)?;
     std::thread::sleep(Duration::from_millis(10));
     let neighbor = amplefile_core::Registry::connect(&state, &other)?;
-    assert_eq!(amplefile_core::Registry::load(&state)?.folders()[0].id, neighbor.id);
+    assert_eq!(
+        amplefile_core::Registry::load(&state)?.folders()[0].id,
+        neighbor.id
+    );
     let manifest = root.join(".amplefile/connected-folder.json");
     let mut portable: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
     portable["extension"] = json!({"keep":true});
@@ -267,15 +270,28 @@ fn content_acts_update_both_folder_timestamps_and_most_recent_order() -> io::Res
         let portable: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
         assert_eq!(portable["updatedAt"], latest.updated_at);
         assert_eq!(portable["extension"], json!({"keep":true}));
-        assert_eq!(registry.select(&neighbor.id)?.updated_at, neighbor.updated_at);
+        assert_eq!(
+            registry.select(&neighbor.id)?.updated_at,
+            neighbor.updated_at
+        );
         Ok(latest.updated_at.clone())
     };
     assert!(root.join("draft.txt").is_file());
     let created_at = check(&folder.updated_at)?;
     assert!(window.window_action(created).is_err());
-    assert_eq!(amplefile_core::Registry::load(&state)?.folders()[0].updated_at, created_at);
+    assert_eq!(
+        amplefile_core::Registry::load(&state)?.folders()[0].updated_at,
+        created_at
+    );
     std::thread::sleep(Duration::from_millis(10));
-    act(&cli, &folder.id, FolderAct::Rename { path: "draft.txt".into(), name: "notes.txt".into() })?;
+    act(
+        &cli,
+        &folder.id,
+        FolderAct::Rename {
+            path: "draft.txt".into(),
+            name: "notes.txt".into(),
+        },
+    )?;
     assert!(root.join("notes.txt").is_file());
     check(&created_at)?;
     Ok(())

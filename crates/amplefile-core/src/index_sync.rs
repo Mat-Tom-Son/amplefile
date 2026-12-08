@@ -62,7 +62,12 @@ fn chunks(text: &str, kind: &str) -> (Vec<Chunk>, bool) {
                 json!({"lines":{"start":start,"end":end}})
             };
             if headings.iter().any(|heading| !heading.is_empty()) {
-                location["headings"] = json!(headings.iter().filter(|heading| !heading.is_empty()).collect::<Vec<_>>());
+                location["headings"] = json!(
+                    headings
+                        .iter()
+                        .filter(|heading| !heading.is_empty())
+                        .collect::<Vec<_>>()
+                );
             }
             out.push(Chunk {
                 body: std::mem::take(body),
@@ -72,7 +77,9 @@ fn chunks(text: &str, kind: &str) -> (Vec<Chunk>, bool) {
     };
     for (i, line) in text.lines().enumerate() {
         let num = i + 1;
-        if kind == "markdown" && let Some((level, title)) = markdown_heading(line, &mut fence) {
+        if kind == "markdown"
+            && let Some((level, title)) = markdown_heading(line, &mut fence)
+        {
             flush(&mut result, &mut chunk, start, last, &headings);
             count = 0;
             headings.resize(level - 1, String::new());
@@ -113,8 +120,18 @@ fn markdown_heading<'a>(line: &'a str, fence: &mut Option<u8>) -> Option<(usize,
     if line.len() - body.len() > 3 {
         return None;
     }
-    if let Some(mark) = body.as_bytes().first().copied().filter(|b| matches!(b, b'`' | b'~'))
-        && body.as_bytes().iter().take(3).filter(|&&b| b == mark).count() == 3
+    if let Some(mark) = body
+        .as_bytes()
+        .first()
+        .copied()
+        .filter(|b| matches!(b, b'`' | b'~'))
+        && body
+            .as_bytes()
+            .iter()
+            .take(3)
+            .filter(|&&b| b == mark)
+            .count()
+            == 3
     {
         if *fence == Some(mark) {
             *fence = None;
@@ -203,7 +220,10 @@ struct Sync<'a, 's> {
 impl Sync<'_, '_> {
     fn check_running(&self) -> io::Result<()> {
         if (self.cancelled)() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "Indexing stopped."));
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Indexing stopped.",
+            ));
         }
         Ok(())
     }
@@ -219,7 +239,8 @@ impl Sync<'_, '_> {
 
     fn next_slice(&mut self) -> io::Result<()> {
         self.commit()?;
-        self.transaction = Some(Transaction::new_unchecked(self.db, TransactionBehavior::Immediate).map_err(sql)?);
+        self.transaction =
+            Some(Transaction::new_unchecked(self.db, TransactionBehavior::Immediate).map_err(sql)?);
         Ok(())
     }
 
@@ -306,9 +327,14 @@ impl Sync<'_, '_> {
         let id = identity(&info);
         let path_kind = kind(Path::new(path));
         let format = reader::format(Path::new(path));
-        let export = Path::new(path).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
-            ["json", "jsonl", "ndjson"].iter().any(|kind| kind.eq_ignore_ascii_case(ext))
-        });
+        let export = Path::new(path)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                ["json", "jsonl", "ndjson"]
+                    .iter()
+                    .any(|kind| kind.eq_ignore_ascii_case(ext))
+            });
         let partial_export = export && info.len() > MAX_FILE && info.len() <= MAX_EXPORT;
         let previous = self
             .db
@@ -371,7 +397,9 @@ impl Sync<'_, '_> {
                     while total < MAX_EXPORT {
                         self.check_running()?;
                         let read = file.read(&mut buffer)?;
-                        if read == 0 { break; }
+                        if read == 0 {
+                            break;
+                        }
                         total += read as u64;
                         digest.update(&buffer[..read]);
                     }
@@ -479,7 +507,14 @@ impl Sync<'_, '_> {
                     search::decode_text(&bytes)
                 } {
                     let (pieces, truncated) = chunks(&text, kind);
-                    put_pieces(self.db, &sha, kind, &pieces, truncated || partial_export, &self.now)?;
+                    put_pieces(
+                        self.db,
+                        &sha,
+                        kind,
+                        &pieces,
+                        truncated || partial_export,
+                        &self.now,
+                    )?;
                     key = Some(sha);
                     status = "indexed"
                 } else {
@@ -540,8 +575,9 @@ impl Sync<'_, '_> {
                 let mut messages = 0;
                 loop {
                     self.check_running()?;
-                    let Some((oversized, terminated)) = read_chat_line(&mut reader, &mut line)? else {
-                        break
+                    let Some((oversized, terminated)) = read_chat_line(&mut reader, &mut line)?
+                    else {
+                        break;
                     };
                     if oversized || (!terminated && info.len() > CHAT_BYTES) {
                         partial = true;
@@ -586,18 +622,23 @@ impl Sync<'_, '_> {
     }
 
     fn collect_unreferenced(&mut self) -> io::Result<()> {
-        self.db.execute_batch(
-            "CREATE TEMP TABLE unreferenced AS SELECT sha256 FROM contents
+        self.db
+            .execute_batch(
+                "CREATE TEMP TABLE unreferenced AS SELECT sha256 FROM contents
              WHERE NOT EXISTS(SELECT 1 FROM files f WHERE f.sha256=contents.sha256)
              AND NOT EXISTS(SELECT 1 FROM chat_messages m WHERE m.sha256=contents.sha256);
              CREATE TEMP TABLE garbage(sha256 TEXT PRIMARY KEY);",
-        ).map_err(sql)?;
+            )
+            .map_err(sql)?;
         loop {
             self.check_running()?;
-            let selected = self.db.execute(
-                "INSERT INTO garbage SELECT sha256 FROM unreferenced LIMIT ?",
-                [GARBAGE_SLICE],
-            ).map_err(sql)?;
+            let selected = self
+                .db
+                .execute(
+                    "INSERT INTO garbage SELECT sha256 FROM unreferenced LIMIT ?",
+                    [GARBAGE_SLICE],
+                )
+                .map_err(sql)?;
             if selected == 0 {
                 return Ok(());
             }
@@ -617,7 +658,10 @@ impl Sync<'_, '_> {
     }
 }
 
-fn read_chat_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Option<(bool, bool)>> {
+fn read_chat_line(
+    reader: &mut impl BufRead,
+    line: &mut Vec<u8>,
+) -> io::Result<Option<(bool, bool)>> {
     line.clear();
     let mut oversized = false;
     loop {
@@ -681,8 +725,7 @@ pub(super) fn refresh_watching(
     if mode(&scope)? != "on" {
         return Err(invalid("Smart Search is paused."));
     }
-    let db = open_db(&scope, state, true)?
-        .ok_or_else(|| invalid("Missing Smart Search index."))?;
+    let db = open_db(&scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
     db.execute_batch("CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY); CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);").map_err(sql)?;
     let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate).map_err(sql)?;
     let pictures = preferences(scope._state_lease.as_ref().unwrap())?
@@ -710,8 +753,16 @@ pub(super) fn refresh_watching(
         [r#"{"complete":false,"stoppedBy":null,"excluded":{}}"#],
     )
     .map_err(sql)?;
-    if tx.execute("INSERT OR IGNORE INTO meta VALUES ('nativeChatBounds','1')", []).map_err(sql)? == 1 {
-        tx.execute("UPDATE conversations SET identity=NULL", []).map_err(sql)?;
+    if tx
+        .execute(
+            "INSERT OR IGNORE INTO meta VALUES ('nativeChatBounds','1')",
+            [],
+        )
+        .map_err(sql)?
+        == 1
+    {
+        tx.execute("UPDATE conversations SET identity=NULL", [])
+            .map_err(sql)?;
     }
     let mut sync = Sync {
         monitor,
@@ -776,9 +827,8 @@ mod tests {
             let count = checks.get() + 1;
             checks.set(count);
             count.is_multiple_of(20)
-                && smart_search_status(&state, &folder).is_ok_and(|status| {
-                    status.files == Some(CONTENT_SLICE) && status.indexing_now
-                })
+                && smart_search_status(&state, &folder)
+                    .is_ok_and(|status| status.files == Some(CONTENT_SLICE) && status.indexing_now)
         };
         let result = refresh_watching(&state, &folder, &mut |_| {}, &cancel);
         assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::Interrupted));
@@ -787,11 +837,13 @@ mod tests {
         assert_eq!(partial.last_sync_at, None);
         let scope = Scope::new(&state, &folder, false)?;
         let db = open_db(&scope, &state, false)?.expect("committed index");
-        let saved: (String, String) = db.query_row(
-            "SELECT path,indexed_at FROM files ORDER BY path LIMIT 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).map_err(sql)?;
+        let saved: (String, String) = db
+            .query_row(
+                "SELECT path,indexed_at FROM files ORDER BY path LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(sql)?;
         drop(db);
         drop(scope);
         std::thread::sleep(Duration::from_millis(10));
@@ -801,11 +853,13 @@ mod tests {
         assert_ne!(finished.last_sync_at.as_deref(), Some(saved.1.as_str()));
         let scope = Scope::new(&state, &folder, false)?;
         let db = open_db(&scope, &state, false)?.expect("completed index");
-        let indexed_at: String = db.query_row(
-            "SELECT indexed_at FROM files WHERE path=?",
-            [&saved.0],
-            |row| row.get(0),
-        ).map_err(sql)?;
+        let indexed_at: String = db
+            .query_row(
+                "SELECT indexed_at FROM files WHERE path=?",
+                [&saved.0],
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
         assert_eq!(indexed_at, saved.1);
         Ok(())
     }

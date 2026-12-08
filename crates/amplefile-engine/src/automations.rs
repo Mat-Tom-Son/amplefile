@@ -1768,13 +1768,19 @@ impl Automations {
         for row in next["automations"].as_array_mut().into_iter().flatten() {
             if row["health"] != "suspended"
                 || !row["suspension"]["missingConnectedFolderIds"]
-                    .as_array().is_some_and(|missing| missing.iter().any(|value| value == folder))
+                    .as_array()
+                    .is_some_and(|missing| missing.iter().any(|value| value == folder))
             {
                 continue;
             }
             let returned = &mut row["suspension"]["reRegisteredConnectedFolderIds"];
-            let mut ids: BTreeSet<String> = returned.as_array().into_iter().flatten()
-                .filter_map(Value::as_str).map(str::to_owned).collect();
+            let mut ids: BTreeSet<String> = returned
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
             if ids.insert(folder.into()) {
                 *returned = json!(ids);
                 notes.push(json!({

@@ -11,8 +11,8 @@ mod reader;
 #[path = "semantic.rs"]
 mod semantic;
 pub use rank::{
-    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, smart_search,
-    order_across_hits, related_files, smart_search_everywhere, smart_search_scoped,
+    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, order_across_hits,
+    related_files, smart_search, smart_search_everywhere, smart_search_scoped,
 };
 #[path = "search_settings.rs"]
 mod settings;
