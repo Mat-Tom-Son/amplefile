@@ -290,7 +290,9 @@ fn attach_display(evidence: &Path) -> Result<()> {
     capture(&id, evidence, "before-drag.png")?;
     let before = image_words(&evidence.join("before-drag.png"), chip_region)?;
     assert!(
-        before.iter().all(|(word, ..)| !word.eq_ignore_ascii_case("Proposal")),
+        before
+            .iter()
+            .all(|(word, ..)| !word.eq_ignore_ascii_case("Proposal")),
         "the attachment chip was already visible before the drop: {before:?}"
     );
     drag_to_composer(&id, file, composer)?;
@@ -441,8 +443,7 @@ fn image_words(
                     .to_owned(),
                 left + (fields[6].parse::<u32>().ok()? + fields[8].parse::<u32>().ok()? / 2)
                     / scale,
-                top + (fields[7].parse::<u32>().ok()? + fields[9].parse::<u32>().ok()? / 2)
-                    / scale,
+                top + (fields[7].parse::<u32>().ok()? + fields[9].parse::<u32>().ok()? / 2) / scale,
             ))
         })
         .collect())
