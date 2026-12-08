@@ -1,10 +1,26 @@
 use super::*;
 
-fn selected(w: &str, y: usize) -> bool {
-    sample_color(w, 515, y, [54, 91, 130])
-}
-
 pub fn scenario(evidence: &Path) -> Result<()> {
+    let accessibility = atspi::Session::start()?;
+    let list = |name: &str| -> Result<Vec<atspi::Item>> {
+        Ok(atspi::flat(&accessibility.bus)?
+            .into_iter()
+            .filter(|item| {
+                item.name == name
+                    && item
+                        .has_role(&accessibility.bus, atspi::Role::ListItem)
+                        .unwrap_or(false)
+            })
+            .collect())
+    };
+    let selected_image = |expected: usize| {
+        list("Sample.png").is_ok_and(|rows| {
+            rows.len() == expected
+                && rows
+                    .iter()
+                    .all(|row| row.is_selected(&accessibility.bus).unwrap_or(false))
+        })
+    };
     let bin = env::current_exe()?
         .parent()
         .and_then(Path::parent)
@@ -50,7 +66,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     let first = windows[0].clone();
     xd(&["windowfocus", &first])?;
-    first_row(&first, evidence)?;
+    accessibility.activate(atspi::Role::ListItem, "Sample.png")?;
+    wait_until(|| selected_image(1), "first window selected the image")?;
     xd(&["key", "ctrl+n"])?;
     let mut new_window = String::new();
     wait_until(
@@ -87,40 +104,52 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         .find(|w| w != &first)
         .ok_or("Missing second window")?;
     xd(&["windowfocus", &second])?;
-    first_row(&second, evidence)?;
+    wait_until(
+        || list("Sample.png").is_ok_and(|rows| rows.len() == 2),
+        "both windows expose the image row",
+    )?;
+    for row in list("Sample.png")? {
+        row.activate(&accessibility.bus)?;
+    }
+    wait_until(|| selected_image(2), "both windows selected the image")?;
     let new = folder.join("A folder");
     fs::create_dir(&new)?;
-    for w in [&first, &second] {
-        xd(&["windowfocus", w])?;
-        wait_until(
-            || selected(w, 154) && !selected(w, 128),
-            "both windows reflect external creation and preserve selected file",
-        )?;
-    }
-    capture(&second, evidence, "external-create.png")?;
-    let size_text = || {
-        Command::new("import")
-            .args([
-                "-window",
-                &second,
-                "-crop",
-                "115x19+1155+305",
-                "-depth",
-                "8",
-                "gray:-",
-            ])
-            .output()
-            .map(|o| o.stdout)
+    let rows_reordered = |folder_name: &str, folder_first: bool| -> Result<bool> {
+        let rows = |name| -> Result<Vec<i32>> {
+            list(name)?
+                .iter()
+                .map(|row| row.screen_bounds(&accessibility.bus).map(|(_, y, _, _)| y))
+                .collect()
+        };
+        let folder = rows(folder_name)?;
+        let image = rows("Sample.png")?;
+        Ok(selected_image(2)
+            && folder.len() == 2
+            && image.len() == 2
+            && folder.into_iter().zip(image).all(|(folder_y, image_y)| {
+                if folder_first {
+                    folder_y < image_y
+                } else {
+                    folder_y > image_y
+                }
+            }))
     };
-    let before = size_text()?;
-    image::RgbImage::from_pixel(190, 165, image::Rgb([51u8, 190, 104])).save(&path)?;
     wait_until(
-        || size_text().is_ok_and(|p| p != before),
-        "visible selected Info size after external edit",
+        || rows_reordered("A folder", true).unwrap_or(false),
+        "both windows reflect external creation and preserve selected file",
     )?;
-    wait_until(
-        || fs::metadata(&path).is_ok_and(|m| m.len() > 0),
-        "changed image",
+    capture(&second, evidence, "external-create.png")?;
+    let initial_bytes = fs::metadata(&path)?.len();
+    atspi::wait_for(
+        &accessibility.bus,
+        &format!("Sample.png, {initial_bytes} B"),
+    )?;
+    image::RgbImage::from_pixel(190, 165, image::Rgb([51u8, 190, 104])).save(&path)?;
+    let updated_bytes = fs::metadata(&path)?.len();
+    assert_ne!(initial_bytes, updated_bytes);
+    atspi::wait_for(
+        &accessibility.bus,
+        &format!("Sample.png, {updated_bytes} B"),
     )?;
     xd(&["key", "space"])?;
     wait_until(
@@ -134,7 +163,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let renamed = folder.join("Z folder");
     fs::rename(&new, &renamed)?;
     wait_until(
-        || selected(&second, 128) && !selected(&second, 154),
+        || rows_reordered("Z folder", false).unwrap_or(false),
         "external rename reorders selection",
     )?;
     fs::remove_dir(&renamed)?;
@@ -150,7 +179,10 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "window creates folder on disk",
     )?;
     xd(&["windowfocus", &first])?;
-    wait_until(|| selected(&first, 154), "other window sees the new folder")?;
+    wait_until(
+        || rows_reordered("A cross-window folder", true).unwrap_or(false),
+        "other window sees the new folder",
+    )?;
     xd(&["key", "Home", "Return"])?;
     wait_until(
         || xd(&["getwindowname", &first]).is_ok_and(|n| n.starts_with("A cross-window folder")),
