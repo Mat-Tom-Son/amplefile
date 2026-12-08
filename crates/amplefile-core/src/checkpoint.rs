@@ -110,6 +110,8 @@ struct Checkpoint {
     #[serde(flatten)]
     summary: CheckpointSummary,
     manifest_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observation_order: Option<i64>,
     #[serde(default)]
     skipped_large_files: Vec<String>,
     #[serde(default)]
@@ -400,6 +402,37 @@ fn checkpoints(history: &OwnedFd) -> io::Result<Vec<Checkpoint>> {
             .then_with(|| b.summary.checkpoint_id.cmp(&a.summary.checkpoint_id))
     });
     Ok(rows)
+}
+
+const BEFORE_RECOVERY: &str = "pre_recently_deleted_restore";
+
+fn observation_order(checkpoint: &Checkpoint) -> i64 {
+    checkpoint.observation_order.unwrap_or_else(|| {
+        DateTime::parse_from_rfc3339(&checkpoint.summary.created_at)
+            .ok()
+            .and_then(|at| at.timestamp_nanos_opt())
+            .unwrap_or_default()
+    })
+}
+
+/// A successful additive restore carries its exact destination (including a
+/// conflict rename) in its inverse. Both the inverse and the turn snapshots
+/// are recorded under the same History lock.
+fn restored_during<'a>(
+    ledger: &'a [Checkpoint],
+    before: &Checkpoint,
+    after: &Checkpoint,
+) -> Vec<&'a Path> {
+    let first = observation_order(before);
+    let last = observation_order(after);
+    ledger
+        .iter()
+        .filter(|cp| {
+            cp.summary.reason == BEFORE_RECOVERY && (first < observation_order(cp))
+                && observation_order(cp) < last
+        })
+        .flat_map(|cp| cp.delete_on_restore.iter().map(Path::new))
+        .collect()
 }
 
 fn object(history: &OwnedFd, hash: &str) -> io::Result<File> {
@@ -873,6 +906,15 @@ fn persist(
         }
     }
     let now = DateTime::<Utc>::from(SystemTime::now());
+    // Preserve capture order for operations within the same wall-clock tick,
+    // including a backwards clock adjustment while this Engine is running.
+    use std::sync::atomic::{AtomicI64, Ordering};
+    static OBSERVATION: AtomicI64 = AtomicI64::new(0);
+    let wall_time = now.timestamp_nanos_opt().unwrap_or_default();
+    let next = |last: i64| last.saturating_add(1).max(wall_time);
+    let order = OBSERVATION.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
+        Some(next(last))
+    });
     let summary = CheckpointSummary {
         checkpoint_id: format!(
             "cp-{}-{}",
@@ -895,6 +937,7 @@ fn persist(
         schema_version: "0.2.0".into(),
         summary: summary.clone(),
         manifest_hash: hash,
+        observation_order: Some(next(order.unwrap_or_default())),
         skipped_large_files: capture
             .skipped
             .iter()
@@ -1180,6 +1223,7 @@ fn checkpoint_file_delta(
     };
     let before = get(before)?;
     let after = get(after)?;
+    let restored = restored_during(&summaries, before, after);
     let prior: std::collections::HashMap<_, _> = before
         .files
         .iter()
@@ -1188,6 +1232,9 @@ fn checkpoint_file_delta(
     let mut changed = Vec::new();
     for file in &after.files {
         let path = Path::new(&file.path);
+        if restored.iter().any(|root| path.starts_with(root)) {
+            continue;
+        }
         relative(path)?;
         scope.check_read_path(path)?;
         if !valid_hash(&file.hash_sha256) {

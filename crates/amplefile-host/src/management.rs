@@ -366,9 +366,9 @@ impl Server {
                 })
             }
             ManagementAct::RestoreRecentlyDeleted { id } => {
-                let _fence = self
+                let read = self
                     .work_fence
-                    .write()
+                    .read()
                     .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
                 let list = amplefile_core::list_recently_deleted(&self.root)?;
                 let entry = list
@@ -378,6 +378,16 @@ impl Server {
                     .ok_or_else(|| {
                         io::Error::new(io::ErrorKind::NotFound, "Recently Deleted entry not found.")
                     })?;
+                if entry["reason"] == "files.delete" {
+                    return Ok(json!(amplefile_core::restore_recently_deleted(
+                        &self.root, &id
+                    )?));
+                }
+                drop(read);
+                let _fence = self
+                    .work_fence
+                    .write()
+                    .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
                 if entry["connectedFolderId"] == "amplefile-agent"
                     && entry["reason"] == "agent.chat.delete"
                 {
@@ -394,13 +404,6 @@ impl Server {
                             &self.root, &id
                         )?))
                     });
-                }
-                if entry["reason"] == "files.delete" {
-                    // An ordinary restore adds back a pinned item under the
-                    // folder's History lease and never replaces an occupant.
-                    return Ok(json!(amplefile_core::restore_recently_deleted(
-                        &self.root, &id
-                    )?));
                 }
                 let folder = entry["connectedFolderId"]
                     .as_str()

@@ -196,6 +196,41 @@ fn a_partial_checkpoint_names_the_actual_uncovered_paths() -> io::Result<()> {
 }
 
 #[test]
+fn restoring_during_a_turn_excludes_the_recovered_path_from_undo_and_handoffs() -> io::Result<()> {
+    use amplefile_core::{
+        checkpoint_handoff, finish_turn_checkpoint, start_turn_checkpoint, undo_worker_changes,
+    };
+    let fixture = tempdir()?;
+    let state = fixture.path().join("state");
+    let root = fixture.path().join("folder");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let private = root.join("notes.txt");
+    fs::write(&private, "restored by the person")?;
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o600))?;
+    let deleted = delete_entry(&state, &folder, Path::new("notes.txt"), "delete")?;
+    let entry = deleted.recovery["entryId"].as_str().unwrap();
+    fs::write(&private, "an existing replacement")?;
+
+    let before = start_turn_checkpoint(&state, &folder)?;
+    let restored = restore_recently_deleted(&state, entry)?;
+    assert_eq!(restored.restored["path"], "notes (2).txt");
+    fs::write(root.join("worker.txt"), "Worker output")?;
+    let turn = finish_turn_checkpoint(&state, &folder, &before)?;
+    assert_eq!(turn.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["worker.txt"]);
+    let handoff = checkpoint_handoff(&state, &folder, &before, &turn.after_checkpoint_id, |_| true)?;
+    assert_eq!(handoff.files().map(|(path, _)| path).collect::<Vec<_>>(), ["worker.txt"]);
+    drop(handoff);
+
+    let undone = undo_worker_changes(&state, &folder, &before, &turn.after_checkpoint_id)?;
+    assert_eq!(undone["undone"], serde_json::json!(["worker.txt"]));
+    assert!(!root.join("worker.txt").exists());
+    assert_eq!(fs::read_to_string(root.join("notes (2).txt"))?, "restored by the person");
+    assert_eq!(fs::read_to_string(private)?, "an existing replacement");
+    Ok(())
+}
+
+#[test]
 fn registration_and_store_errors_leave_original_intact() -> io::Result<()> {
     let temp = tempdir()?;
     let state = temp.path().join("state");

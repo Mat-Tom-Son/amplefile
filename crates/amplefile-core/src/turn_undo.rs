@@ -16,7 +16,7 @@ impl Difference {
             "noEarlierVersion":self.no_earlier})
     }
 }
-fn difference(before: &Checkpoint, after: &Checkpoint) -> Difference {
+fn difference(before: &Checkpoint, after: &Checkpoint, restored: &[&Path]) -> Difference {
     let offline: BTreeMap<_, _> = before
         .skipped_files
         .iter()
@@ -29,7 +29,10 @@ fn difference(before: &Checkpoint, after: &Checkpoint) -> Difference {
         .filter(|f| f.reason != "not_downloaded")
         .chain(&after.skipped_files)
         .collect();
-    let counted = |p: &str| !skipped.iter().any(|f| covers(&f.path, p));
+    let counted = |p: &str| {
+        !restored.iter().any(|root| Path::new(p).starts_with(root))
+            && !skipped.iter().any(|f| covers(&f.path, p))
+    };
     let prior: BTreeMap<_, _> = before
         .files
         .iter()
@@ -115,7 +118,7 @@ fn difference(before: &Checkpoint, after: &Checkpoint) -> Difference {
         no_earlier,
     }
 }
-fn pair(history: &OwnedFd, before: &str, after: &str) -> io::Result<(Checkpoint, Checkpoint)> {
+fn pair(history: &OwnedFd, before: &str, after: &str) -> io::Result<(Checkpoint, Checkpoint, Difference)> {
     if before == after {
         return Err(invalid("This turn has no file changes."));
     }
@@ -127,7 +130,10 @@ fn pair(history: &OwnedFd, before: &str, after: &str) -> io::Result<(Checkpoint,
             .ok_or_else(|| invalid("Missing full Worker checkpoint."))?;
         Ok(rows.swap_remove(index))
     };
-    Ok((take(before)?, take(after)?))
+    let before = take(before)?;
+    let after = take(after)?;
+    let changes = difference(&before, &after, &restored_during(&rows, &before, &after));
+    Ok((before, after, changes))
 }
 pub fn worker_changes(
     state: &Path,
@@ -140,8 +146,8 @@ pub fn worker_changes(
         .history(false)?
         .ok_or_else(|| invalid("No History."))?;
     fs::flock(&history, FlockOperation::LockShared)?;
-    let (before, after) = pair(&history, before, after)?;
-    Ok(difference(&before, &after).project())
+    let (_, _, changes) = pair(&history, before, after)?;
+    Ok(changes.project())
 }
 pub fn undo_worker_changes(
     state: &Path,
@@ -154,8 +160,7 @@ pub fn undo_worker_changes(
         .history(false)?
         .ok_or_else(|| invalid("No History."))?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
-    let (mut before, after) = pair(&history, before, after)?;
-    let changes = difference(&before, &after);
+    let (mut before, after, changes) = pair(&history, before, after)?;
     let later: BTreeMap<_, _> = after
         .files
         .iter()

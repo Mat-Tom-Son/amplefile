@@ -931,7 +931,7 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         Capture::default(),
         Plan {
             kind: "targeted",
-            reason: "pre_add",
+            reason: BEFORE_RECOVERY,
             label: Some("Before restoring from Recently Deleted"),
             roots: vec![],
             delete: vec![path_text(&final_path)?.into()],
