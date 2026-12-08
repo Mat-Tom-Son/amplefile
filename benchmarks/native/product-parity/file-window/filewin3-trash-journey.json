@@ -1,0 +1,17 @@
+{
+  "sameMainWindow": true,
+  "inspectorSelection": true,
+  "keyboardMultiselection": true,
+  "search": true,
+  "duplicateTrashTab": true,
+  "restoredSelectionAndQuery": true,
+  "backAndForward": true,
+  "deleteCancelledThenConfirmed": true,
+  "putBackPreservedConflictAndShow": true,
+  "emptyCancelledThenConfirmed": true,
+  "privateListingCheckedBeforeDestruction": true,
+  "readErrorAndRetry": true,
+  "openInNewTabMenu": true,
+  "secondWindowIndependent": true,
+  "fileShortcutsIsolated": true
+}

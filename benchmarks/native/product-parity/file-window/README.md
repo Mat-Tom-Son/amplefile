@@ -128,7 +128,7 @@ The review reran the native List pilot on `a66bf45d` and `7fd5873f` after Icons 
 | 10,000 | 435.7 → 436.5 ms | 175.8 → 178.7 ms | 50.7 → 50.3 ms |
 | 100,000 | 1,370.1 → 1,365.9 ms | 166.4 → 184.7 ms | 54.3 → 58.2 ms |
 
-Build the desktop, Engine and window driver with the command above. Give `--file-window-display`, `--transfer-jobs-display`, `--file-navigation-display` and `--background-menu-display` a fresh evidence directory each. A private bus with no service activation keeps portal startup out of these X11 input and OCR checks. The `--trash-display` driver starts its own window manager. The Trash run used `at-spi-bus-launcher --a11y=1 --screen-reader=1` on the private session bus and set `AT_SPI_BUS_ADDRESS` to a separate private D-Bus daemon, on which the driver started the real AT-SPI registry.
+Build the desktop, Engine and window driver with the command above. Give `--file-window-display`, `--transfer-jobs-display`, `--file-navigation-display` and `--background-menu-display` a fresh evidence directory each. A private bus with no service activation keeps portal startup out of these X11 input and OCR checks. The `--trash-display` driver can start its own window manager. The passing Trash run used `at-spi-bus-launcher --a11y=1 --screen-reader=1` on the private session bus and set `AT_SPI_BUS_ADDRESS` to a separate private D-Bus daemon, on which the driver started the real AT-SPI registry. It set `MESA_VK_WSI_PRESENT_MODE=immediate` to recover from intermittent black frames in software-rendered Xvfb. [Trash journey assertions](filewin3-trash-journey.json)
 
 ```sh
 export TMPDIR="$PWD/target"

@@ -2,6 +2,7 @@
 use super::*;
 use amplefile_host::{HostClient, WindowAction};
 use amplefile_platform::system_trash::Listing;
+use zbus::{blocking::Proxy, zvariant::OwnedObjectPath};
 
 fn title(w: &str, name: &str) -> Result<()> {
     wait_until(
@@ -30,6 +31,29 @@ fn listing(host: &HostClient) -> Result<Listing> {
     Ok(serde_json::from_value(
         host.window_action(WindowAction::ListTrash)?,
     )?)
+}
+fn visible_items(bus: &zbus::blocking::Connection) -> Result<Vec<atspi::Item>> {
+    let tree = atspi::flat(bus)?;
+    let list = tree
+        .iter()
+        .find(|node| node.name == "Trash contents")
+        .ok_or("Trash list is not visible")?;
+    let proxy = Proxy::new(
+        bus,
+        list.bus.as_str(),
+        list.path.as_str(),
+        "org.a11y.atspi.Accessible",
+    )?;
+    let children: Vec<(String, OwnedObjectPath)> = proxy.call("GetChildren", &())?;
+    children
+        .into_iter()
+        .map(|(bus, path)| {
+            tree.iter()
+                .find(|node| node.bus == bus && node.path == path)
+                .cloned()
+                .ok_or_else(|| "Trash row is not visible".into())
+        })
+        .collect()
 }
 fn only_owned(host: &HostClient, originals: &[PathBuf]) -> Result<()> {
     let entries = listing(host)?;
@@ -112,13 +136,54 @@ pub fn scenario(ev: &Path) -> Result<()> {
         paths: vec![notes.clone(), budget.clone()],
     })?;
     only_owned(&host, &[notes.clone(), budget.clone()])?;
-    let press = |name: &str| tour::press_control(&bus, name);
+    let press = |name: &str| {
+        tour::press_control(&bus, name)
+            .map_err(|error| format!("Could not press {name:?}: {error}"))
+    };
+    let both = ["Field notes.txt", "Trip budget.csv"];
+    let filtered = ["Trip budget.csv"];
+    let rows = |names: &[&str]| -> Result<()> {
+        let mut observed = Ok(Vec::new());
+        wait_until(
+            || {
+                observed = visible_items(&bus).map(|items| {
+                    let mut actual: Vec<_> = items.into_iter().map(|item| item.name).collect();
+                    actual.sort_unstable();
+                    actual
+                });
+                observed.as_ref().is_ok_and(|actual| actual == names)
+            },
+            &format!("visible Trash rows {names:?}"),
+        )
+        .map_err(|error| format!("{error}. Last observed: {observed:?}").into())
+    };
+    let press_row = |name: &str| -> Result<()> {
+        let mut row = None;
+        wait_until(
+            || {
+                row = visible_items(&bus)
+                    .ok()
+                    .and_then(|items| items.into_iter().find(|item| item.name == name));
+                row.is_some()
+            },
+            &format!("Trash row {name:?}"),
+        )?;
+        tour::press_item(&bus, &row.ok_or("Missing Trash row")?)
+    };
+    let empty = |id: &str| {
+        label_position(
+            id,
+            ev,
+            &["The", "Trash", "is", "empty"],
+            Some((230, 165, 930, 680)),
+        )
+    };
     press("Trash")?;
     title(&id, "Trash")?;
-    atspi::wait_for(&bus, "2 items in Trash")?;
+    rows(&both)?;
     std::thread::sleep(Duration::from_millis(140));
     capture(&id, ev, "trash-list.png")?;
-    press("Field notes.txt")?;
+    press_row("Field notes.txt")?;
     atspi::wait_for(&bus, "Put Back")?;
     capture(&id, ev, "trash-selected.png")?;
     xd(&["mousemove", "--window", &id, "420", "360", "click", "1"])?;
@@ -126,7 +191,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         || atspi::flat(&bus).is_ok_and(|tree| !tree.iter().any(|n| n.name == "Put Back")),
         "clear Trash selection by clicking the list background",
     )?;
-    press("Field notes.txt")?;
+    press_row("Field notes.txt")?;
     atspi::wait_for(&bus, "Put Back")?;
     xd(&["windowsize", "--sync", &id, "860", "640"])?;
     std::thread::sleep(Duration::from_millis(150));
@@ -139,41 +204,50 @@ pub fn scenario(ev: &Path) -> Result<()> {
     }
 
     xd(&["key", "Delete"])?;
-    label_position(&id, ev, &["Cancel"], Some((400, 160, 870, 330)))?;
+    atspi::wait_for(&bus, "Cancel")?;
     capture(&id, ev, "trash-confirm.png")?;
     xd(&["key", "Escape"])?;
     only_owned(&host, &[notes.clone(), budget.clone()])?;
     xd(&["key", "ctrl+a"])?;
-    atspi::wait_for(&bus, "2 items in the Trash")?;
-    press("Name")?;
+    atspi::wait_for(&bus, "2 items")?;
+    click_label_in(&id, ev, &["Name"], None, Some((230, 126, 430, 155)), "1")?;
     xd(&["key", "ctrl+f"])?;
     xd(&["type", "budget"])?;
-    atspi::wait_for(&bus, "1 item in Trash")?;
-    press("Trip budget.csv")?;
+    rows(&filtered)?;
+    press_row("Trip budget.csv")?;
     xd(&["key", "ctrl+t"])?;
     title(&id, "Trash")?;
-    atspi::wait_for(&bus, "2 items in Trash")?;
+    rows(&both)?;
     xd(&["key", "ctrl+Tab"])?;
-    atspi::wait_for(&bus, "1 item in Trash")?;
-    press("Trip budget.csv")?;
+    rows(&filtered)?;
+    press_row("Trip budget.csv")?;
     capture(&id, ev, "trash-two-tabs.png")?;
     xd(&["key", "ctrl+q"])?;
     wait_until(
         || app.0.try_wait().is_ok_and(|s| s.is_some()),
         "Quit for Trash restoration",
     )?;
+    wait_until(
+        || atspi::flat(&bus).is_ok_and(|tree| tree.len() == 1),
+        "the closed window to leave the private accessibility tree",
+    )?;
+    tour::set_accessibility_enabled(false)?;
     app.0 = start("amplefile-desktop")?.spawn()?;
     let id = named("Trash")?;
     xd(&["windowactivate", "--sync", &id])?;
-    atspi::wait_for(&bus, "1 item in Trash")?;
+    tour::set_accessibility_enabled(true)?;
+    if let Err(error) = rows(&filtered) {
+        capture(&id, ev, "trash-restored-failure.png")?;
+        return Err(error);
+    }
     atspi::wait_for(&bus, "Put Back")?;
     xd(&["key", "ctrl+Tab"])?;
-    atspi::wait_for(&bus, "2 items in Trash")?;
+    rows(&both)?;
     xd(&["key", "ctrl+w"])?;
-    atspi::wait_for(&bus, "1 item in Trash")?;
+    rows(&filtered)?;
     xd(&["key", "ctrl+bracketleft"])?;
     title(&id, "Documents")?;
-    xd(&["key", "alt+Right"])?;
+    xd(&["key", "ctrl+bracketright"])?;
     title(&id, "Trash")?;
     wait_until(
         || HostClient::connect(&state).is_ok(),
@@ -181,16 +255,15 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
     let host = HostClient::connect(&state)?;
     only_owned(&host, &[notes.clone(), budget.clone()])?;
-    press("Field notes.txt")?;
+    press_row("Field notes.txt")?;
     press("Delete Immediately…")?;
-    label_position(&id, ev, &["Cancel"], Some((400, 160, 870, 330)))?;
-    xd(&["key", "Return"])?;
+    press("Delete Immediately")?;
     wait_until(
         || listing(&host).is_ok_and(|l| l.total_items == 1),
         "Confirmed delete",
     )?;
     only_owned(&host, std::slice::from_ref(&budget))?;
-    press("Trip budget.csv")?;
+    press_row("Trip budget.csv")?;
     fs::write(&budget, b"keep me")?;
     press("Put Back")?;
     press("Show")?;
@@ -209,20 +282,22 @@ pub fn scenario(ev: &Path) -> Result<()> {
     })?;
     press("Trash")?;
     title(&id, "Trash")?;
-    atspi::wait_for(&bus, "1 item in Trash")?;
+    rows(&[restored
+        .file_name()
+        .and_then(OsStr::to_str)
+        .ok_or("Invalid restored filename")?])?;
     only_owned(&host, std::slice::from_ref(&restored))?;
     press("Empty Trash…")?;
-    label_position(&id, ev, &["Cancel"], Some((400, 160, 870, 330)))?;
+    atspi::wait_for(&bus, "Cancel")?;
     xd(&["key", "Escape"])?;
     only_owned(&host, std::slice::from_ref(&restored))?;
     press("Empty Trash…")?;
-    label_position(&id, ev, &["Cancel"], Some((400, 160, 870, 330)))?;
-    xd(&["key", "Return"])?;
+    press("Empty Trash")?;
     wait_until(
         || listing(&host).is_ok_and(|l| l.total_items == 0),
         "Empty completed",
     )?;
-    atspi::wait_for(&bus, "0 items in Trash")?;
+    empty(&id)?;
     capture(&id, ev, "trash-empty.png")?;
     // A broken private Trash metadata directory must be reported as a read
     // failure. Recover it in place and activate the offered retry.
@@ -255,11 +330,12 @@ pub fn scenario(ev: &Path) -> Result<()> {
         Some((12, 87, 420, 270)),
         "1",
     )?;
-    atspi::wait_for(&bus, "0 items in Trash")?;
+    empty(&id)?;
     xd(&["key", "ctrl+w"])?;
     title(&id, "Trash")?;
     xd(&["key", "ctrl+n"])?;
-    let other = named("home")?;
+    let other = named("Documents")?;
+    assert_ne!(other, id, "New Window used the folder underlying Trash");
     xd(&["windowactivate", "--sync", &other])?;
     // Keyboard commands are routed to the front window; Trash stays in place.
     title(&id, "Trash")?;
@@ -269,7 +345,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         "second window closed",
     )?;
     xd(&["windowactivate", "--sync", &id])?;
-    atspi::wait_for(&bus, "0 items in Trash")?;
+    empty(&id)?;
 
     xd(&["key", "ctrl+q"])?;
     wait_until(|| app.0.try_wait().is_ok_and(|s| s.is_some()), "Quit")?;
