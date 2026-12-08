@@ -186,15 +186,7 @@ pub fn mount_drive(id: &str) -> io::Result<PathBuf> {
 }
 fn unmount(selected: Volume) -> io::Result<()> {
     #[cfg(target_os = "linux")]
-    run(
-        "/usr/bin/udisksctl",
-        &[
-            "unmount",
-            "--no-user-interaction",
-            "--block-device",
-            &selected.device,
-        ],
-    )?;
+    linux::eject(&selected, |program, args| run(program, args).map(|_| ()))?;
     #[cfg(target_os = "macos")]
     run("/usr/sbin/diskutil", &["unmount", &selected.device])?;
     if volumes()?
@@ -210,6 +202,59 @@ mod linux {
     use super::*;
     use serde_json::Value;
     use std::path::Path;
+
+    pub(super) fn eject(
+        volume: &Volume,
+        mut invoke: impl FnMut(&str, &[&str]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let mount = volume
+            .drive
+            .mount_point
+            .as_ref()
+            .and_then(|path| path.to_str())
+            .ok_or_else(no_drive)?;
+        let mut first_failure = None;
+        for (program, arguments) in [
+            ("/usr/bin/gio", &["mount", "-e", mount][..]),
+            ("/usr/bin/gio", &["mount", "-u", mount][..]),
+            (
+                "/usr/bin/udisksctl",
+                &["unmount", "--no-user-interaction", "-b", &volume.device][..],
+            ),
+        ] {
+            let Err(error) = invoke(program, arguments) else {
+                return Ok(());
+            };
+            if error.kind() == io::ErrorKind::NotFound {
+                continue;
+            }
+            if error.kind() == io::ErrorKind::TimedOut {
+                return Err(error);
+            }
+            let detail = error.to_string().to_ascii_lowercase();
+            if detail.contains("busy") || detail.contains("in use") || detail.contains("open files")
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    format!(
+                        "“{}” is in use. Close the files and apps using it, then try again.",
+                        volume.drive.name
+                    ),
+                ));
+            }
+            first_failure.get_or_insert(error);
+        }
+        if let Some(error) = first_failure {
+            return Err(io::Error::other(format!(
+                "“{}” couldn’t be ejected: {error}",
+                volume.drive.name
+            )));
+        }
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "AmpleFile can’t eject drives here: neither gio nor udisksctl is installed. Eject it from your file manager instead.",
+        ))
+    }
     fn children(n: &Value) -> impl Iterator<Item = &Value> {
         n["children"].as_array().into_iter().flatten()
     }
@@ -389,6 +434,43 @@ mod linux {
                 ("Camera", Path::new("/media/camera")),
             ]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn linux_eject_tries_the_system_eject_then_unmount_and_stops_on_busy() -> io::Result<()> {
+        let volumes = parse(br#"{"blockdevices":[{"type":"disk","name":"/dev/sdz","hotplug":true,"children":[
+            {"type":"part","name":"/dev/sdz1","fstype":"ext4","label":"Camera","mountpoints":["/media/Camera Disk"]}
+        ]}]}"#)?;
+        let mut calls = Vec::new();
+        eject(&volumes[1], |program, args| {
+            calls.push((program.to_owned(), args.join("|")));
+            if calls.len() <= 2 {
+                Err(io::Error::new(io::ErrorKind::NotFound, "gio unavailable"))
+            } else {
+                Ok(())
+            }
+        })?;
+        assert_eq!(
+            calls,
+            [
+                ("/usr/bin/gio".into(), "mount|-e|/media/Camera Disk".into()),
+                ("/usr/bin/gio".into(), "mount|-u|/media/Camera Disk".into()),
+                (
+                    "/usr/bin/udisksctl".into(),
+                    "unmount|--no-user-interaction|-b|/dev/sdz1".into()
+                ),
+            ],
+        );
+        let mut calls = 0;
+        let error = eject(&volumes[1], |_, _| {
+            calls += 1;
+            Err(io::Error::other("Device or resource busy"))
+        })
+        .expect_err("busy drive must stay mounted");
+        assert_eq!(calls, 1);
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert!(error.to_string().contains("“Camera” is in use."));
         Ok(())
     }
 }
