@@ -298,6 +298,8 @@ dependencies = [
  "cbc",
  "chrono",
  "flate2",
+ "icu_collator",
+ "icu_locale_core",
  "image",
  "libc",
  "libloading 0.8.9",

@@ -1,7 +1,9 @@
 use crate::{Harness, invalid};
 use chrono::SecondsFormat;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
+#[path = "automation_digest.rs"]
+mod canonical;
+pub(crate) use canonical::digest;
 use std::{collections::HashSet, io, path::Path};
 
 pub(crate) fn field<'a>(v: &'a Value, k: &str) -> io::Result<&'a str> {
@@ -401,32 +403,4 @@ pub(crate) fn check_at_horizon(trigger: &Value, now: u64) -> io::Result<()> {
         ));
     }
     Ok(())
-}
-pub(crate) fn digest(v: &Value) -> io::Result<String> {
-    fn canonical(v: &Value) -> io::Result<String> {
-        Ok(match v {
-            Value::Object(o) => {
-                let mut pairs = o.iter().collect::<Vec<_>>();
-                pairs.sort_by_key(|(k, _)| k.to_ascii_lowercase());
-                let mut out = vec![];
-                for (k, value) in pairs {
-                    out.push(format!(
-                        "{}:{}",
-                        serde_json::to_string(k)?,
-                        canonical(value)?
-                    ));
-                }
-                format!("{{{}}}", out.join(","))
-            }
-            Value::Array(a) => format!(
-                "[{}]",
-                a.iter()
-                    .map(canonical)
-                    .collect::<io::Result<Vec<_>>>()?
-                    .join(",")
-            ),
-            _ => serde_json::to_string(v)?,
-        })
-    }
-    Ok(format!("{:x}", Sha256::digest(canonical(v)?.as_bytes())))
 }
