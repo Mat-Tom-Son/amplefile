@@ -8,6 +8,7 @@ if [[ ${1:-} != --inside ]]; then
     exit $?
 fi
 shift
+here=$(cd -- "$(dirname -- "$0")" && pwd)
 display=${DISPLAY%%.*}
 ps -C Xvfb -o args= | awk -v wanted="$display" '{for (i=2;i<=NF;i++) if ($i==wanted) ok=1} END {exit !ok}'
 [[ ${DBUS_SESSION_BUS_ADDRESS:-} == unix:* ]]
@@ -23,6 +24,13 @@ cleanup() {
     rm -rf -- "$scratch"
 }
 trap cleanup EXIT
+# shellcheck source=benchmarks/native/window/fixture-manager.sh
+source "$here/../window/fixture-manager.sh"
+manager=$(select_fixture_manager "$here/../window" "$scratch") || exit $?
+if ! command -v xprop >/dev/null; then
+    echo 'blocked: needs xprop to verify the private X11 window manager' >&2
+    exit 77
+fi
 export XDG_SESSION_TYPE=x11 GTK_A11Y=atspi GDK_BACKEND=x11
 unset NO_AT_BRIDGE
 /usr/libexec/at-spi-bus-launcher --a11y=1 --screen-reader=1 >"$scratch/accessibility.log" 2>&1 &
@@ -37,9 +45,21 @@ if ! gdbus wait --address "$AT_SPI_BUS_ADDRESS" --timeout 5 org.a11y.atspi.Regis
     cat "$scratch/accessibility.log" "$scratch/registry.log" >&2
     exit 1
 fi
-"${AMPLEFILE_PILOT_OPENBOX:-openbox}" --sm-disable >"$scratch/wm.log" 2>&1 &
+"$manager" --sm-disable >"$scratch/wm.log" 2>&1 &
 wm=$!
-/usr/bin/python3 "$(dirname "$0")/fixture.py" >"$scratch/gtk.log" 2>&1 &
+for _ in $(seq 1 100); do
+    if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+        break
+    fi
+    if ! kill -0 "$wm" 2>/dev/null; then break; fi
+    sleep 0.05
+done
+if ! xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
+    cat "$scratch/wm.log" >&2
+    echo "$manager did not become the manager of the private display." >&2
+    exit 1
+fi
+/usr/bin/python3 "$here/fixture.py" >"$scratch/gtk.log" 2>&1 &
 gtk=$!
 if ! "$1" "$gtk"; then
     cat "$scratch/registry.log" "$scratch/gtk.log" "$scratch/wm.log" >&2
