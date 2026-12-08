@@ -55,6 +55,15 @@ impl FileOperation {
         f(&mut s);
         Ok(())
     }
+    pub(super) fn finish_completed_items(&self, done: usize) {
+        let mut status = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        status.stage = "finishing".into();
+        status.items_done = done as u64;
+        status.stopping = false;
+    }
     pub fn begin_removing_item(&self, done: usize, total: usize, name: &str) -> bool {
         self.update(|s| {
             s.stage = "removing".into();
