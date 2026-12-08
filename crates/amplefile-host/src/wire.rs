@@ -76,6 +76,11 @@ pub enum Command {
         provider: String,
         key: Option<String>,
     },
+    ChangeImageProviderKey {
+        provider: String,
+        key: Option<String>,
+        revision: String,
+    },
     AddGeneratedImage {
         id: Uuid,
         folder: String,

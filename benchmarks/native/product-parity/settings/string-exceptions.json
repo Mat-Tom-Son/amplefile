@@ -101,15 +101,7 @@
     {
       "reason": "Open pane parity. The native setup or credential workflow omits this release state or uses different copy.",
       "strings": [
-        "agent",
-        "API key removed",
-        "API key saved",
-        "Makes pictures with a {} API key.",
-        "Makes pictures with a Google API key.",
-        "Makes pictures with an OpenAI API key.",
-        "Removing…",
-        "Saved API keys could not be read. Add your keys again.",
-        "Saving…"
+        "agent"
       ]
     }
   ],
@@ -117,7 +109,6 @@
     {
       "reason": "Open pane parity. Model options or image-model status have different native presentation.",
       "strings": [
-        "Automatic is in use until the selected image model is available again.",
         "Codex · ChatGPT sign-in",
         "Image Model · {}",
         "Loading Image Models…",

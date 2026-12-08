@@ -932,6 +932,9 @@ impl Server {
             Command::ContinuationSettings=>Response::from_result(self.engine.continuation_settings()),
             Command::ImageSettings=>Response::from_result(self.engine.image_settings()),
             Command::SetImageProviderKey{provider,key}=>Response::from_result(self.engine.set_image_provider_key(&provider,key.as_deref())),
+            Command::ChangeImageProviderKey { provider, key, revision } => Response::from_result(
+                self.engine.change_image_provider_key(&provider, key.as_deref(), Some(&revision))
+            ),
             Command::SetImageModel{model}=>Response::from_result(self.engine.set_image_model(model)),
             Command::AddGeneratedImage{id,folder,picture}=>self.perform(id,"files.add-generated-image",Surface::MainWindow,||{
                 let _guard=self.work_fence.read().map_err(|_|io::Error::other("Connected Folder reservation unavailable"))?;

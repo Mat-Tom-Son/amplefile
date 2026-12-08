@@ -258,6 +258,23 @@ pub(crate) fn marker(state: &Path, provider: &str) -> std::path::PathBuf {
         .join(format!("image-key-{provider}.json"))
 }
 
+/// An atomic marker replacement records every committed change, including one
+/// that keeps the same provider configured. Its file identity contains no key.
+pub(super) fn revision(state: &Path, provider: &str) -> io::Result<String> {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::metadata(marker(state, provider)) {
+        Ok(metadata) => Ok(format!(
+            "{}:{}:{}:{}",
+            metadata.dev(),
+            metadata.ino(),
+            metadata.mtime(),
+            metadata.mtime_nsec()
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok("missing".into()),
+        Err(error) => Err(error),
+    }
+}
+
 pub(crate) fn slot(state: &Path, provider: &str) -> io::Result<Option<Slot>> {
     match std::fs::read(marker(state, provider)) {
         Ok(bytes) => Ok(Some(match serde_json::from_slice(&bytes)? {
