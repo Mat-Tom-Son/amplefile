@@ -13,7 +13,11 @@ impl Settings {
             .map(Vec::as_slice)
             .unwrap_or_default();
         if !proposals.is_empty() {
-            body = body.child(settings_heading("Pending Proposals"));
+            body = body.child(settings_heading(if proposals.iter().any(|proposal| proposal["digest"].is_string()) {
+                "Ready to Turn On"
+            } else {
+                "Automation Files"
+            }));
             let mut card = settings_card().p_3().gap_2();
             for (i, proposal) in proposals.iter().enumerate() {
                 let Some(file) = proposal["fileName"].as_str() else {

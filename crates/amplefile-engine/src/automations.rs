@@ -224,6 +224,19 @@ impl Automations {
         let declaration = normalize(document)?;
         Ok(json!({"digest":digest(&declaration)?,"declaration":declaration}))
     }
+    /// Settings previews normalized documents without granting authority.
+    pub fn review_declaration(root: &Path, declaration: &Value) -> io::Result<()> {
+        check_at_horizon(&declaration["trigger"], now())?;
+        let registry = Registry::load(root)?;
+        for id in referenced(declaration) {
+            if !registry.folders().iter().any(|folder| folder.id == id) {
+                return Err(invalid(format!(
+                    "The Automation references a Connected Folder that is not registered on this machine ({id})."
+                )));
+            }
+        }
+        Ok(())
+    }
     fn save(&self, file: &Value) -> io::Result<()> {
         self.ensure_operational()?;
         store::atomic(
