@@ -8674,8 +8674,12 @@
       },
       "closeWhen": "Updating Claude Code from Settings shows progress there, as in 0.4.1.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-044",
@@ -9192,8 +9196,12 @@
       },
       "closeWhen": "Results after several observations of a window include the region note.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-062",
@@ -9377,8 +9385,12 @@
       },
       "closeWhen": "act_ui [{click ref:@eText},{typeText text:'abc'}] and [{click x,y},{keypress ['Return']}] behave as in 0.4.1: caret placed by click, keys to the focused control.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-068",
@@ -9465,8 +9477,12 @@
       },
       "closeWhen": "expand_ui on a truncated container in a large window returns its children.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-071",
@@ -19790,8 +19806,12 @@
       },
       "closeWhen": "The reported runtime mode matches the mode each child really runs with.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-077",
@@ -20319,8 +20339,12 @@
       },
       "closeWhen": "tool_search returns the same tools for the same queries as 0.4.1.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-097",
@@ -20403,8 +20427,12 @@
       },
       "closeWhen": "Decided and documented; a Copilot transcript does not repeat the instructions in every user message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-100",
@@ -20881,8 +20909,12 @@
       },
       "closeWhen": "The refusal texts match 0.4.1, or the difference is a recorded wording decision.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-117",
@@ -20941,8 +20973,12 @@
       },
       "closeWhen": "Validation matches 0.4.1, or the differences are documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-119",
@@ -20999,8 +21035,12 @@
       },
       "closeWhen": "inspect_ui output carries 0.4.1's fields, and its capability names work in search_ui.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-121",
@@ -21175,8 +21215,12 @@
       },
       "closeWhen": "Deleting a Chat whose turn holds the shared desktop stops sharing.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-127",
