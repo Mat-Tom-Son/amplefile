@@ -67,13 +67,16 @@ fn row_pitch(d: &Display, id: u32, background: u32) -> Result<u16> {
     // Measure the painted gap from stripe start to stripe start. All four rows
     // are synthetic regular files, and this x falls between the columns.
     let mut starts = Vec::new();
-    let mut previous = false;
+    let mut stripe_start = None;
     for y in 119..235 {
         let striped = d.pixel(id, 462, y)? != background;
-        if striped && !previous {
-            starts.push(y);
+        if striped {
+            stripe_start.get_or_insert(y);
+        } else if let Some(start) = stripe_start.take()
+            && y - start > 1
+        {
+            starts.push(start);
         }
-        previous = striped;
     }
     if starts.len() < 2 {
         return Err(format!("Missing alternating file stripes {starts:?}").into());
