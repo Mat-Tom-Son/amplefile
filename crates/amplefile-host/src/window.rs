@@ -10,6 +10,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[path = "drive_eject.rs"]
+mod drive_eject;
+
 #[derive(Clone, Serialize, Deserialize)]
 pub enum WindowAction {
     ReverseFileChange {
@@ -49,6 +52,9 @@ pub enum WindowAction {
     },
     StopOperation {
         operation: uuid::Uuid,
+    },
+    EjectDrive {
+        id: String,
     },
     EmptyTrash {
         token: String,
@@ -104,6 +110,7 @@ impl WindowAction {
             Self::ReviewExtract { .. } => "files.review-extract",
             Self::Extract { .. } => "files.extract",
             Self::StopOperation { .. } => "files.stop-operation",
+            Self::EjectDrive { .. } => "drives.eject",
             Self::Create {
                 directory: true, ..
             } => "files.mkdir",
@@ -325,6 +332,7 @@ impl Server {
         let original = action.clone();
         let mut result = match action {
             WindowAction::ReverseFileChange { .. } => unreachable!(),
+            WindowAction::EjectDrive { id } => self.eject_drive(&id, &reg),
             WindowAction::RestoreHistory {
                 folder,
                 version,

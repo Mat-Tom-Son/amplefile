@@ -44,9 +44,12 @@ impl FileManager {
             return;
         }
         let id = drive.id.clone();
+        let state = self.state.clone();
         let work = cx.background_executor().spawn(async move {
             if eject {
-                amplefile_platform::eject_drive(&id).map(|()| None)
+                amplefile_host::HostClient::launch(&state)?
+                    .window_action(amplefile_host::WindowAction::EjectDrive { id })
+                    .map(|_| None)
             } else {
                 amplefile_platform::mount_drive(&id).map(Some)
             }

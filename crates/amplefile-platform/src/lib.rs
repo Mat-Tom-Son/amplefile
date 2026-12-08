@@ -131,7 +131,7 @@ pub fn create(parent: &Path, name: &OsStr, folder: bool) -> io::Result<PathBuf> 
 }
 
 mod drives;
-pub use drives::{Drive, drives, eject_drive, mount_drive};
+pub use drives::{Drive, DriveMount, EjectPlan, drives, mount_drive};
 
 /// Remove only the named Trash member and directories on the same mount. An
 /// open parent anchors each unlink, so a link in the tree never redirects it.

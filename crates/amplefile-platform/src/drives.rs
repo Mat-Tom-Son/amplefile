@@ -6,6 +6,7 @@ use std::{
     io,
     path::PathBuf,
     process::{Command, Stdio},
+    sync::Arc,
 };
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,6 +20,48 @@ pub struct Drive {
 struct Volume {
     drive: Drive,
     device: String,
+    disk_mounts: Arc<[DriveMount]>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DriveMount {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+pub struct EjectPlan {
+    volume: Volume,
+}
+
+impl EjectPlan {
+    pub fn prepare(id: &str) -> io::Result<Self> {
+        let volume = resolve(id)?;
+        if !volume.drive.ejectable {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("“{}” can’t be ejected.", volume.drive.name),
+            ));
+        }
+        Ok(Self { volume })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.volume.drive.name
+    }
+
+    pub fn disk_mounts(&self) -> &[DriveMount] {
+        &self.volume.disk_mounts
+    }
+
+    pub fn eject(&self) -> io::Result<()> {
+        let current = Self::prepare(&self.volume.drive.id)?;
+        if current.volume.device != self.volume.device
+            || current.volume.disk_mounts != self.volume.disk_mounts
+        {
+            return Err(io::Error::other("The drive changed. Try Eject again."));
+        }
+        unmount(current.volume)
+    }
 }
 fn stable(parts: &[&str]) -> String {
     let mut h = Sha256::new();
@@ -38,6 +81,7 @@ fn root() -> Volume {
             mountable: false,
         },
         device: String::new(),
+        disk_mounts: Arc::from([]),
     }
 }
 fn no_drive() -> io::Error {
@@ -140,14 +184,7 @@ pub fn mount_drive(id: &str) -> io::Result<PathBuf> {
         .mount_point
         .ok_or_else(|| io::Error::other("The drive did not report a mount point."))
 }
-pub fn eject_drive(id: &str) -> io::Result<()> {
-    let selected = resolve(id)?;
-    if !selected.drive.ejectable {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "This drive cannot be ejected.",
-        ));
-    }
+fn unmount(selected: Volume) -> io::Result<()> {
     #[cfg(target_os = "linux")]
     run(
         "/usr/bin/udisksctl",
@@ -162,7 +199,7 @@ pub fn eject_drive(id: &str) -> io::Result<()> {
     run("/usr/sbin/diskutil", &["unmount", &selected.device])?;
     if volumes()?
         .iter()
-        .any(|v| v.drive.id == id && v.drive.mount_point.is_some())
+        .any(|v| v.drive.id == selected.drive.id && v.drive.mount_point.is_some())
     {
         return Err(io::Error::other("The drive is still mounted."));
     }
@@ -194,6 +231,34 @@ mod linux {
                     .any(|prefix| p.starts_with(prefix))
         }) || children(n).any(protects_system)
     }
+    fn disk_mounts(node: &Value, out: &mut Vec<DriveMount>) {
+        for path in mounts(node) {
+            out.push(DriveMount {
+                path: path.to_owned(),
+                name: volume_name(node, Some(path), ""),
+            });
+        }
+        for child in children(node) {
+            disk_mounts(child, out);
+        }
+    }
+
+    fn volume_name(node: &Value, mount: Option<&Path>, device: &str) -> String {
+        let label: String = node["label"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(128)
+            .collect();
+        if !label.trim().is_empty() {
+            return label.trim().to_owned();
+        }
+        mount.and_then(Path::file_name).map_or_else(
+            || device.trim_start_matches("/dev/").to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    }
     fn token(s: &str) -> bool {
         !s.is_empty()
             && s.bytes()
@@ -213,6 +278,10 @@ mod linux {
             .ok_or_else(|| io::Error::other("Invalid drive listing."))?;
         let mut volumes = vec![root()];
         for disk in rows.iter().filter(|d| d["type"] == "disk") {
+            let mut mounted = Vec::new();
+            disk_mounts(disk, &mut mounted);
+            mounted.sort_by(|a, b| a.path.cmp(&b.path));
+            let disk_mounts: Arc<[DriveMount]> = mounted.into();
             let protected = protects_system(disk);
             let external = disk["rm"] == true || disk["hotplug"] == true || disk["tran"] == "usb";
             for n in std::iter::once(disk).chain(children(disk).filter(|n| n["type"] == "part")) {
@@ -239,23 +308,7 @@ mod linux {
                 if visible.is_none() && (!available || mounts(n).next().is_some()) {
                     continue;
                 }
-                let label = n["label"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .take(128)
-                    .collect::<String>();
-                let name = if !label.trim().is_empty() {
-                    label.trim().to_owned()
-                } else if let Some(path) = &visible {
-                    path.file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned()
-                } else {
-                    device.trim_start_matches("/dev/").to_owned()
-                };
+                let name = volume_name(n, visible.as_deref(), device);
                 let id = stable(&[
                     device,
                     n["uuid"].as_str().unwrap_or(""),
@@ -271,6 +324,7 @@ mod linux {
                         mount_point: visible,
                     },
                     device: device.to_owned(),
+                    disk_mounts: disk_mounts.clone(),
                 });
             }
         }
@@ -301,6 +355,41 @@ mod linux {
         let protected =
             parse(&serde_json::to_vec(&disk(json!("/media/Backup"), true)).unwrap()).unwrap();
         assert!(!protected[1].drive.ejectable);
+    }
+
+    #[test]
+    fn eject_inventory_includes_mounts_that_the_sidebar_omits() -> io::Result<()> {
+        let volumes = parse(br#"{"blockdevices":[
+            {"type":"disk","name":"/dev/sdz","hotplug":true,"children":[
+                {"type":"part","name":"/dev/sdz1","fstype":"ext4","label":"Camera","mountpoints":["/media/camera"]},
+                {"type":"part","name":"/dev/sdz2","fstype":"ext4","label":"Photos","mountpoints":["/exports/photos"]},
+                {"type":"part","name":"/dev/sdz3","children":[
+                    {"type":"crypt","name":"/dev/private","label":"Work","mountpoints":["/exports/work"]}
+                ]}
+            ]},
+            {"type":"disk","name":"/dev/sdy","hotplug":true,"children":[
+                {"type":"part","name":"/dev/sdy1","fstype":"ext4","label":"Other","mountpoints":["/media/other"]}
+            ]}
+        ]}"#)?;
+        let listed: Vec<_> = volumes
+            .iter()
+            .map(|volume| volume.drive.name.as_str())
+            .collect();
+        assert_eq!(listed, ["File System", "Camera", "Other"]);
+        let protected: Vec<_> = volumes[1]
+            .disk_mounts
+            .iter()
+            .map(|mount| (mount.name.as_str(), mount.path.as_path()))
+            .collect();
+        assert_eq!(
+            protected,
+            [
+                ("Photos", Path::new("/exports/photos")),
+                ("Work", Path::new("/exports/work")),
+                ("Camera", Path::new("/media/camera")),
+            ]
+        );
+        Ok(())
     }
 }
 #[cfg(target_os = "linux")]
@@ -339,6 +428,10 @@ fn volumes() -> io::Result<Vec<Volume>> {
         let name = field("VolumeName").unwrap_or(p).to_owned();
         let external = info.get("Internal").and_then(plist::Value::as_boolean) == Some(false);
         rows.push(Volume {
+            disk_mounts: Arc::from([DriveMount {
+                name: name.clone(),
+                path: path.clone(),
+            }]),
             drive: Drive {
                 id: stable(&[device, field("VolumeUUID").unwrap_or(""), p]),
                 name,
