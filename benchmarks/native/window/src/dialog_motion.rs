@@ -62,6 +62,7 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     let (x, y) = menu("Original title", "Rename…")?;
     let rename = watch(backdrop, || d.click(id, x, y))?;
     expect_entrance(&rename, "Rename Chat", mode, reduced)?;
+    control("--focused", "entry", "Chat Title")?;
     xd(&["key", "BackSpace", "Return"])?;
     sleep(Duration::from_millis(100));
     if backdrop()? != rename.last().unwrap().1 {
@@ -71,7 +72,8 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     xd(&["key", "Return"])?;
     wait(
         || {
-            let contents = fs::read_to_string(log)?;
+            let contents = fs::read_to_string(log)
+                .map_err(|error| format!("Read renamed Chat at {}: {error}", log.display()))?;
             let last: Value = serde_json::from_str(contents.lines().last().unwrap())?;
             Ok(last["kind"] == "conversation_title" && last["content"] == "New title")
         },
@@ -79,7 +81,8 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     )?;
     wait(|| Ok(backdrop()? == rename[0].1), "dismissed rename")?;
     let bare_window = backdrop()?;
-    let renamed_chat = fs::read(log)?;
+    let renamed_chat = fs::read(log)
+        .map_err(|error| format!("Read Chat before Cancel at {}: {error}", log.display()))?;
     let (x, y) = menu("New title", "Delete…")?;
     let delete = watch(backdrop, || d.click(id, x, y))?;
     expect_entrance(&delete, "Delete Chat", mode, reduced)?;
@@ -187,12 +190,13 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
             "openingMsAndPixels":summary(&opening), "closingMsAndPixels":summary(&closing)}),
         );
     }
-    let confirmations = chat_dialogs(d, id, &chat, mode, reduced)?;
+    let confirmations = chat_dialogs(d, id, &chat, mode, reduced)
+        .map_err(|error| format!("Chat confirmations ({mode}, reduced={reduced}): {error}"))?;
     // Reopening the window-local dialog must focus its field and select the original path.
     let dest = folder.join("Oak");
     fs::create_dir(&dest)?;
     d.chord(&open)?;
-    sleep(Duration::from_millis(320));
+    control("--focused", "combo box", "Folder or file path")?;
     xd(&["type", dest.to_str().ok_or("non-UTF8 fixture")?])?;
     xd(&["key", "Return"])?;
     wait(
@@ -214,7 +218,11 @@ pub fn verify(app: &Path) -> Result<()> {
     let mut runs = vec![];
     for mode in ["dark", "light"] {
         for reduced in [true, false] {
-            runs.push(trial(&d, app, mode, reduced)?);
+            runs.push(
+                trial(&d, app, mode, reduced).map_err(|error| {
+                    format!("Dialog Motion ({mode}, reduced={reduced}): {error}")
+                })?,
+            );
         }
     }
     println!(

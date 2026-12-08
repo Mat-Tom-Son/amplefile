@@ -9,6 +9,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, Gio, GLib
 
 ROLES = {
+    "combo box": Atspi.Role.COMBO_BOX,
     "entry": Atspi.Role.ENTRY,
     "list item": Atspi.Role.LIST_ITEM,
     "menu item": Atspi.Role.MENU_ITEM,
@@ -39,6 +40,8 @@ def control(operation, role, label):
                 if node.get_role() == expected_role and node.get_name() == label:
                     node.clear_cache_single()
                     if operation == "--wait":
+                        return
+                    if operation == "--focused" and node.get_state_set().contains(Atspi.StateType.FOCUSED):
                         return
                     if operation == "--bounds":
                         bounds = node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
