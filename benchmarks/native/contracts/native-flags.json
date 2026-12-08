@@ -60,6 +60,114 @@
       "ok": false,
       "stream": "stderr"
     },
+    "agent-result-limit-zero": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--messages must be an integer between 1 and 100000.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "agent-result-task-and-chat": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Use either --conversation <id> or --task <id>, not both.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "agent-result-task-messages": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--messages applies to conversation results; a --task result is one message.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "agent-send-new-and-chat": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Use either --conversation <id> or --new, not both.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
     "agent-status-current": {
       "command": null,
       "envelope": {
@@ -189,6 +297,60 @@
       },
       "errorCode": "usage",
       "errorMessage": "--timeout must be an integer between 1 and 2592000 seconds.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "chat-result-limit-too-high": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--messages must be an integer between 1 and 100000.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "chat-result-task-messages": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--messages applies to --conversation results; a --task result is one message.\nRun 'amplefile help' for usage.",
       "exitCode": 2,
       "fields": {
         "data": [
@@ -358,6 +520,33 @@
       },
       "errorCode": "usage",
       "errorMessage": "Provide --to <folder-in-connected-folder>.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "foreign-request-id-variant": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--request-id must be a UUID, such as one uuidgen prints.",
       "exitCode": 2,
       "fields": {
         "data": [
@@ -1216,6 +1405,168 @@
       "ok": true,
       "stream": "stdout"
     },
+    "history-list-limit-too-high": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--limit must be between 1 and 1000.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "history-list-limit-zero": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--limit must be between 1 and 1000.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "history-read-length-too-large": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--length-bytes must be between 4 and 131072.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "history-read-length-too-short": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--length-bytes must be between 4 and 131072.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "history-read-unsafe-offset": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--offset-bytes must be between 0 and 9007199254740991.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "history-versions-fractional-limit": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--limit must be between 1 and 1000.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
     "human-instructions": {
       "envelope": {},
       "exitCode": 0,
@@ -1258,6 +1609,60 @@
       },
       "errorCode": "usage",
       "errorMessage": "--scope must be files, chats, or all.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "job-output-offset-zero": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--offset must be between 1 and 9007199254740991.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "job-output-unsafe-limit": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--limit must be between 1 and 9007199254740991.\nRun 'amplefile help' for usage.",
       "exitCode": 2,
       "fields": {
         "data": [
@@ -1498,6 +1903,33 @@
       "errorCode": "conflict",
       "errorMessage": "This act request id was already executed (files mkdir, ok at <receipt-time>), so it was not run again. 'amplefile receipts show --id 934ad4e3-2542-4d8c-82f9-6b25d62c36ff' shows its receipt; send the command with a new --request-id to run it again.",
       "exitCode": 5,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "null-request-id": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--request-id must be a UUID, such as one uuidgen prints.",
+      "exitCode": 2,
       "fields": {
         "data": [
           "null"
@@ -1789,6 +2221,168 @@
       "ok": false,
       "stream": "stderr"
     },
+    "search-everywhere-cursor": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--everywhere returns one ranked page; --cursor cannot be used with it.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "search-everywhere-over-limit": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--limit must be between 1 and 50.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "search-everywhere-path": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--path names a place inside one Connected Folder, so it cannot be used with --everywhere.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "search-everywhere-plain": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--everywhere needs --ranked: it asks each Connected Folder's index for its best matches.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "search-everywhere-scope": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--everywhere searches every Connected Folder; leave out --connected-folder, or drop --everywhere to search one.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "search-exponent-limit": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--limit must be between 1 and 1000.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
     "unexpected-positional": {
       "command": null,
       "envelope": {
@@ -1900,8 +2494,8 @@
       "stream": "stdout"
     }
   },
-  "cliSha256": "192548bda102f85c5d8bd40b0118fab698c77556b8c7750c820b42b7a1d27223",
-  "desktopSha256": "63e15e6040e9a60391b7dd96c0dd1b27737bb7324b8f4d9288b109e43027548f",
+  "cliSha256": "4df9697a3d0932eae53a68afc00ac658df5d0f3b120d833acf5111b11db8c89e",
+  "desktopSha256": "af8f28fc422f9b5f6b047f8d831d5a86bbf32e3257b2bc7df2d2753c535c18ff",
   "scenario": "CLI flag, default and refusal contract",
   "variant": "native"
 }

@@ -1319,7 +1319,7 @@
       "stream": "stdout"
     }
   },
-  "cliSha256": "192548bda102f85c5d8bd40b0118fab698c77556b8c7750c820b42b7a1d27223",
+  "cliSha256": "4df9697a3d0932eae53a68afc00ac658df5d0f3b120d833acf5111b11db8c89e",
   "scenario": "CLI-02 released and native file and Automation effects",
   "variant": "native"
 }

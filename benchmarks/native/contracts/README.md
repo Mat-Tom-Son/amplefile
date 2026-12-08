@@ -38,7 +38,7 @@ the preview command name, generated folder and task identifiers, and the
 replay receipt's time. It checks three non-JSON mutations against the
 released Terminal output and looks up each printed receipt.
 
-The 60 cases cover every released help family and selected usage and host refusals. The help pages and errors refer to `amplefile-native` in
+The 82 cases cover every released help family and selected usage and host refusals. The help pages and errors refer to `amplefile-native` in
 the preview. The `provider set` case checks the unknown-command message on
 stderr and exit 2 in Terminal and JSON. Both shipped shims route this
 family through the same command selection as other unrecognized verbs.

@@ -2,8 +2,8 @@
   "compatible": true,
   "failed": [],
   "failedCount": 0,
-  "nativeCliSha256": "192548bda102f85c5d8bd40b0118fab698c77556b8c7750c820b42b7a1d27223",
-  "nativeEvidenceSha256": "33b9c6193d1cc5367a9c245886244d9d910ffe7e6c7ba383bfd497051a6017a8",
+  "nativeCliSha256": "4df9697a3d0932eae53a68afc00ac658df5d0f3b120d833acf5111b11db8c89e",
+  "nativeEvidenceSha256": "bf938da41623e5044b1c1208018bbba3377ebb4ea02ea4a6de21a600a113cb40",
   "ownerDecisionCount": 7,
   "ownerDecisions": [
     "chat-archive",
