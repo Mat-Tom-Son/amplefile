@@ -1,7 +1,7 @@
 access() { python3 "$PANEL_SCRIPT_DIR/history-atspi.py" "$@"; }
-input click 311 129 3
+access menu
 capture history-menu
-input click 372 377
+access open
 capture history-versions
 access versions
 access compare
@@ -27,5 +27,6 @@ access undo
 capture history-undone
 test "$(tail -1 "$file")" = "Current revision"
 access undone
+access menu
 access open
 access versions

@@ -41,9 +41,13 @@ def click(role, name, **kwargs):
     assert find(role, name, **kwargs).queryAction().doAction(0), name
 
 
-def scroll_at(x, y):
+def input_event(*args):
     subprocess.run([sys.executable, Path(__file__).with_name("xinput.py"),
-                    "click", str(x), str(y), "5"], check=True)
+                    *args], check=True)
+
+
+def scroll_at(x, y):
+    input_event("click", str(x), str(y), "5")
 
 
 def scroll_saved_text(dialog):
@@ -70,9 +74,20 @@ def scroll_saved_text(dialog):
 
 
 scenario = sys.argv[1]
-if scenario == "open":
-    click(at.ROLE_LIST_ITEM, "example.txt")
-    click(at.ROLE_PUSH_BUTTON, "Version History")
+if scenario == "menu":
+    row = find(at.ROLE_LIST_ITEM, "example.txt")
+    assert row.queryComponent().grabFocus()
+    for _ in range(30):
+        row.clearCache()
+        if row.getState().contains(at.STATE_FOCUSED):
+            break
+        time.sleep(.1)
+    else:
+        raise AssertionError("The file row did not receive keyboard focus")
+    input_event("key", "Shift_L+F10")
+    find(at.ROLE_MENU_ITEM, "Version History", parent=find(at.ROLE_MENU, "Context Menu"))
+elif scenario == "open":
+    click(at.ROLE_MENU_ITEM, "Version History", parent=find(at.ROLE_MENU, "Context Menu"))
 elif scenario == "confirm":
     dialog = find(at.ROLE_DIALOG, 'Restore "example.txt" to the version from ', prefix=True)
     assert dialog.getState().contains(at.STATE_MODAL)
