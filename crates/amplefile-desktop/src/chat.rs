@@ -384,17 +384,16 @@ impl FileManager {
                 self.chat_for_folder.remove(&folder.id);
             }
             self.chat.clear_conversation(w, cx);
-            self.chat.tab = tab;
+            self.chat.tab = PanelTab::Info;
             self.restore_folder_composer(w, cx);
             if self.front_tab {
                 self.focus.focus(w);
             }
         }
-        self.chat.tab = tab;
         if tab == PanelTab::History {
             self.show_history(cx);
-        }
-        if self.chat.tab == PanelTab::Info {
+        } else {
+            self.chat.tab = PanelTab::Info;
             self.refresh_item_info(cx);
             self.read_smart_search(cx);
         }
