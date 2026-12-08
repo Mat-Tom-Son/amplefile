@@ -63,3 +63,42 @@ and sharing state change before shutdown completes, and an unrelated file
 creation enters while the helper is still stopping. The inherited lock fix is
 `f3f0ee51`, which also removed repeated verification around each embedding
 commit.
+
+## Disposition
+
+| ID | Status | Commit and evidence |
+| --- | --- | --- |
+| BE-DOM-024 | Closed | `16072048`. Entry and recovery tests refuse a path inside or containing a nested Connected Folder and check the path, owner, and released text. |
+| BE-DOM-028 | Closed by documented preview policy | `b1bf3e8b`, `25a79b9d`. The real managed creation and portable Role test verifies the owner-only defaults. |
+| BE-DOM-029 | Closed by documented preview policy | `11af97af`. The Connect fixture refuses reserved paths and a path with invalid UTF-8. |
+| BE-DOM-030 | Closed by documented preview policy | `e546529c`. The real folder listing hides a UUID stage and shows an ordinary hidden name with the same prefix when requested. |
+| BE-DOM-057 | Closed | `6d4e7df1`, `d94d59f0`. Empty Trash includes a payload and stray record that arrived after listing, tested against a disposable Trash. |
+| BE-DOM-058 | Closed at the backend | `94e1a687`, `89ecdb45`, `8a0e6e88`. A damaged record is listed with `canPutBack: false` and the reason. The host response carries the kind, source and additive ISO timestamp. The window still needs to display the per-row capability. |
+| BE-DOM-059 | Closed | `416ab7c6`. Host IPC moves a file into owned 0755 home Trash folders, and the same test refuses a group-writable destination with the source intact. |
+| BE-DOM-063 | Closed for selection size | `90e36d78`, `8a0e6e88`. Compress writes a readable Zip64 archive with 200,101 entries and the expected contents. Mount and depth checks remain. |
+| BE-DOM-085 | Closed | `e79bb846`, `0e5d4ade`. History tests exercise uncovered current content, a folder collision, nested ownership and an unavailable version. |
+| BE-DOM-128 | Closed | `751bf6da`. The real harness suite checks the exact question, result and job command limit wording. |
+| BE-DOM-138 | Closed | `d9d5814d`. The Engine suite checks Tool and CLI attribution, an 8 MiB rotation, and recovery from the previous generation. Engine4's Pi script checks external MCP output, early matching and service completion through the same route. |
+
+| ID | Status | Remaining evidence or implementation |
+| --- | --- | --- |
+| BE-ENG-006 | Partial | Managed Node works in the no-system-Node fixture. Real vendor package installs and signed-in turns on a Node-free machine remain unqualified. |
+| BE-ENG-024 | Partial | The Claude Code and Antigravity harness journeys wait while the provider process reports completion. A task that outlives that process still needs a durable completion source. |
+| BE-ENG-029 | Partial | The private Pi turn wrote and reread the metric preference, and the resume fixture propagated changed instructions. Independent model behavior remains unqualified. |
+| BE-ENG-073 | Partial | Asynchronous uncertain-effect errors exist. Synchronous native X11 still needs bounded process isolation. |
+| BE-ENG-078 | Partial | The Pi fixture checks preflight, per-line matching, exit output and service behavior. Fractional waits and release regex and output-window semantics still differ. |
+| BE-ENG-113 | Partial | The Engine4 Pi fixture records one picture step. Live Claude Code and ACP picture step rendering remains unqualified. |
+| BE-ENG-121 | Partial | Some Computer Control results have prose. Root lists, text reads and full action formatting still differ. |
+| BE-DOM-012 | Partial | The released written-path reconnect fixture retains its original History key. Fresh alias-root registration still uses the resolved spelling. |
+| BE-DOM-041, BE-DOM-050 | Partial | Cut still journals the batch. Per-item departure receipts and exclusions for plain copies and Trash reads remain. |
+| BE-DOM-044 | Partial | The fixture exercises claims, occupied names and crash cleanup. No actual NFS mount was available, and the fallback deliberately limits itself to Linux NFS. |
+| BE-DOM-049 | Partial | Per-row receipts exist. A shared pre-delete restore point for the selection remains. |
+| BE-DOM-055 | Partial | `db781993`, `d94d59f0`. The Host suite checks operation-specific refusals during a Worker turn. Job and Automation refusals still need the kernel's individual blocker text. |
+| BE-DOM-061 | Partial | Ordinary copy still transfers supported extended attributes. Cross-volume release continues to verify the landed copy. |
+| BE-DOM-084 | Partial | History restore has an effectful safety plan. The read-only preview projection remains. |
+| BE-DOM-089 | Partial | Standard Folder search still differs in page budgets, order and stop reasons. |
+| BE-DOM-093 | Partial | `c58a6401`. Single-folder recall identifies unread material, stale and empty hits, and supplies age. Tree recall still needs aggregate coverage text. |
+| BE-DOM-094 | Partial | `feb0ebd3`. Ranked coverage is true during an actual active refresh. Queued and due work remain outside that projection. |
+| BE-DOM-027 | Blocked in this lane | The window's Connect This Folder action needs to pass its parent registration to a nested Connect route. |
+| BE-DOM-079, 080, 081, 095 | Blocked | Packaged readers and OCR remain explicitly blocked. |
+| BE-ENG-007–011 | Blocked | Browser tools remain explicitly blocked. |
