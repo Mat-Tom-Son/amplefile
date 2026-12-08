@@ -184,7 +184,11 @@ impl Automations {
         Self::open_with_capacity(root, engine, crate::limits::RUNNING_AUTOMATIONS)
     }
 
-    fn open_with_capacity(root: impl AsRef<Path>, engine: Engine, capacity: usize) -> io::Result<Self> {
+    fn open_with_capacity(
+        root: impl AsRef<Path>,
+        engine: Engine,
+        capacity: usize,
+    ) -> io::Result<Self> {
         let root = root.as_ref().canonicalize()?;
         let (file, damage_reason) = authority::load(&root.join("automations/automations.json"));
         let svc = Self {
@@ -577,8 +581,11 @@ impl Automations {
         self.append(json!({"scope":"automation","outcome":"disabled","automationId":id,"digest":row["digest"],"requestId":receipt,"surface":surface}))?;
         self.save(&next)?;
         state.file = next;
-        self.cancel_queued(&mut state, |admission| admission.automation == id,
-            "Automation was disabled before this run could start.");
+        self.cancel_queued(
+            &mut state,
+            |admission| admission.automation == id,
+            "Automation was disabled before this run could start.",
+        );
         state.watch_epoch = state.watch_epoch.wrapping_add(1);
         state.watch.remove(id);
         for active in state.active.values_mut().filter(|a| a.automation == id) {
@@ -694,20 +701,27 @@ impl Automations {
         let row = record(&state.file, id)?.clone();
         Self::check_removing(&state, &row["declaration"])?;
         self.exact(&row)?;
-        if state.suspended {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "Automation scheduling is suspended.",
-            ));
-        }
         self.preflight_models(&row["declaration"])?;
         let overlaps = Self::pending_or_active(&state, id);
-        if overlaps && cause["kind"] == "run-now" && !state.quitting {
+        let suspended = "Automation scheduling is suspended.";
+        let refusal = if state.suspended {
+            Some(suspended)
+        } else if overlaps && !state.quitting {
+            Some("Another run of this automation is already pending or active.")
+        } else {
+            None
+        };
+        if cause["kind"] == "run-now"
+            && let Some(detail) = refusal
+        {
             return self.append(json!({
                 "scope":"run","outcome":"skipped","automationId":id,"runId":run_id,
                 "digest":row["digest"],"cause":cause,"title":row["declaration"]["title"],
-                "detail":"Another run of this automation is already pending or active."
+                "detail":detail
             }));
+        }
+        if state.suspended {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, suspended));
         }
         if state.quitting || overlaps {
             return Err(io::Error::new(
@@ -1232,7 +1246,11 @@ impl Automations {
     pub fn shutdown(&self) {
         let mut state = lock(&self.inner.state);
         state.quitting = true;
-        self.cancel_queued(&mut state, |_| true, "Automation service is closed.");
+        self.cancel_queued(
+            &mut state,
+            |_| true,
+            "Automation service closed before this run could start.",
+        );
         for active in state.active.values_mut() {
             active.cancel.store(true, Ordering::Release);
         }
@@ -1265,7 +1283,11 @@ impl Automations {
         }
         st.suspended = true;
         st.watch_epoch = st.watch_epoch.wrapping_add(1);
-        self.cancel_queued(st, |_| true, "Automation scheduling is suspended.");
+        self.cancel_queued(
+            st,
+            |_| true,
+            "Automation scheduling was suspended before this run could start.",
+        );
         let State {
             file,
             watch,
@@ -1389,14 +1411,10 @@ impl Automations {
             "manual" => {}
             "interval" | "at" => {
                 let mut state = lock(&self.inner.state);
-                if state.quitting
-                    || state.suspended
-                    || Self::pending_or_active(&state, id)
-                {
+                if state.quitting || state.suspended {
                     return Ok(());
                 }
-                let mut next = state.file.clone();
-                let current = record_mut(&mut next, id)?;
+                let current = record(&state.file, id)?;
                 if current["health"] != "enabled" || current["digest"] != row["digest"] {
                     return Ok(());
                 }
@@ -1408,6 +1426,8 @@ impl Automations {
                 }
                 let slot = stamp(due.at);
                 if due.skip {
+                    let mut next = state.file.clone();
+                    let current = record_mut(&mut next, id)?;
                     current["health"] = "completed".into();
                     let missed = format!("missed-{id}-{}", due.at);
                     current["atOccurrence"] =
@@ -1425,14 +1445,26 @@ impl Automations {
                 } else {
                     occurrence(&slot)
                 };
-                return self
-                    .admit_locked(
-                        key,
-                        id,
-                        json!({"kind":kind,"slotAt":slot}),
-                        state,
-                    )
-                    .map(|_| ());
+                let cause = json!({"kind":kind,"slotAt":slot});
+                if Self::pending_or_active(&state, id) {
+                    // Rechecking an occurrence that already has a place in the
+                    // FIFO must leave its admission intact.
+                    if self.run_status(&format!("run-{key}")).is_ok_and(|result| {
+                        result["outcome"] == "queued" && result["automationId"] == id
+                    }) {
+                        return Ok(());
+                    }
+                    let one_time = trigger["kind"] == "at";
+                    let overlap = if one_time {
+                        occurrence(&format!("{slot}:overlap"))
+                    } else {
+                        key
+                    };
+                    let current = current.clone();
+                    self.record_scheduled_overlap(&mut state, &current, overlap, cause, one_time)?;
+                    return Ok(());
+                }
+                return self.admit_locked(key, id, cause, state).map(|_| ());
             }
             "files-changed" => {
                 let folder = self.folder(field(trigger, "connectedFolder")?)?;
@@ -1568,10 +1600,7 @@ impl Automations {
                     "This Connected Folder is already being removed.",
                 ));
             }
-            _reservation = FolderRemoval {
-                service: self,
-                id,
-            };
+            _reservation = FolderRemoval { service: self, id };
             state.watch_epoch = state.watch_epoch.wrapping_add(1);
             for run in state.active.values().filter(|run| run.folders.contains(id)) {
                 // The hop executor owns its turn and drains it after seeing Stop.
@@ -1591,8 +1620,11 @@ impl Automations {
             .and_then(|registry| registry.select(id).ok().map(|folder| folder.name.clone()));
         let outcome = effect()?;
         let mut st = lock(&self.inner.state);
-        self.cancel_queued(&mut st, |run| run.folders.iter().any(|folder| folder == id),
-            "Automation registration changed before this run could start.");
+        self.cancel_queued(
+            &mut st,
+            |run| run.folders.iter().any(|folder| folder == id),
+            "Automation registration changed before this run could start.",
+        );
         let mut next = st.file.clone();
         let mut missing = vec![];
         for r in next["automations"]

@@ -1,7 +1,7 @@
 //! Capacity is shared by Run Now and automatic triggers. A pending admission
 //! pins its grant and cause, but holds no folder leases until it can launch.
 use super::{Automations, State, record, referenced};
-use crate::{invalid, lock};
+use crate::{Uuid, invalid, lock};
 use serde_json::{Value, json};
 
 pub(super) struct Admission {
@@ -55,6 +55,44 @@ impl Admission {
 }
 
 impl Automations {
+    pub(super) fn record_scheduled_overlap(
+        &self,
+        state: &mut State,
+        row: &Value,
+        key: Uuid,
+        cause: Value,
+        one_time: bool,
+    ) -> std::io::Result<()> {
+        let id = super::field(&row["declaration"], "id")?;
+        let run = format!("run-{key}");
+        let detail = "Another run of this automation is already pending or active.";
+        let mut receipt = json!({
+            "scope":"run","runId":run,"automationId":id,"cause":cause,
+            "digest":row["digest"],"title":row["declaration"]["title"],
+            "outcome":"accepted",
+        });
+        if let Ok(existing) = self.run_status(&run) {
+            if one_time || existing["outcome"] != "accepted" {
+                return Ok(());
+            }
+            receipt = existing;
+        } else if !one_time {
+            receipt = self.append(receipt)?;
+        }
+        if !one_time {
+            self.claim_slot(state, id, &receipt)?;
+        }
+        receipt["outcome"] = "skipped".into();
+        receipt["detail"] = if one_time {
+            format!("{detail} The one-time slot remains pending until the manual copy settles.")
+                .into()
+        } else {
+            detail.into()
+        };
+        self.append(receipt)?;
+        Ok(())
+    }
+
     pub(super) fn pending_or_active(state: &State, id: &str) -> bool {
         state.active.values().any(|run| run.automation == id)
             || state.queued.iter().any(|run| run.automation == id)
@@ -77,7 +115,9 @@ impl Automations {
             };
             let row = record(&state.file, &admission.automation).and_then(|row| {
                 if !admission.holds(row) {
-                    return Err(invalid("This automation's enablement was revoked before the run could start."));
+                    return Err(invalid(
+                        "This automation's enablement was revoked before the run could start.",
+                    ));
                 }
                 self.exact(row)?;
                 self.preflight_models(&row["declaration"])?;
@@ -86,27 +126,37 @@ impl Automations {
             match row {
                 Ok(row) => {
                     if let Err(error) = self.launch_locked(
-                        state, admission.run.clone(), &admission.automation, admission.cause.clone(), row,
+                        state,
+                        admission.run.clone(),
+                        &admission.automation,
+                        admission.cause.clone(),
+                        row,
                     ) {
                         // A durable accepted row owns any incomplete cadence
                         // write. Leave that interruption for startup recovery.
-                        if self.run_status(&admission.run).is_ok_and(|r| r["outcome"] == "queued") {
-                            self.skip_queued(admission, &error.to_string());
+                        if self
+                            .run_status(&admission.run)
+                            .is_ok_and(|r| r["outcome"] == "queued")
+                        {
+                            self.skip_queued(admission, &error.to_string(), None);
                         }
                     }
                 }
                 Err(error) => {
-                    self.skip_queued(admission, &error.to_string());
+                    self.skip_queued(admission, &error.to_string(), None);
                 }
             }
         }
     }
 
     fn can_drain(&self, state: &State) -> bool {
-        !state.quitting && !state.suspended && state.active.len() < self.inner.capacity
-            && state.queued.front().is_some_and(|run| {
-                !run.folders.iter().any(|id| state.removing.contains(id))
-            })
+        !state.quitting
+            && !state.suspended
+            && state.active.len() < self.inner.capacity
+            && state
+                .queued
+                .front()
+                .is_some_and(|run| !run.folders.iter().any(|id| state.removing.contains(id)))
     }
 
     pub(super) fn cancel_queued(
@@ -121,29 +171,58 @@ impl Automations {
                 state.queued.push_back(admission);
                 continue;
             }
-            let skip_slot = (state.suspended || state.quitting)
-                && admission.cause["slotAt"].is_string()
-                && record(&state.file, &admission.automation).is_ok_and(|row| {
-                    let trigger = &row["declaration"]["trigger"];
-                    admission.holds(row) && trigger["kind"] == "at" && trigger["ifMissed"] == "skip"
-                });
+            let paused_slot =
+                (state.suspended || state.quitting) && admission.cause["slotAt"].is_string();
+            let trigger = record(&state.file, &admission.automation)
+                .ok()
+                .filter(|row| paused_slot && admission.holds(row))
+                .map(|row| &row["declaration"]["trigger"]);
+            let skip_slot = trigger.is_some_and(|t| t["kind"] == "at" && t["ifMissed"] == "skip");
+            let catch_up =
+                trigger.is_some_and(|t| t["kind"] == "interval" || t["ifMissed"] == "run");
+            let mut occurrence = None;
             if skip_slot {
-                let result = self.append(admission.receipt("accepted")).and_then(|mut receipt| {
-                    receipt["outcome"] = "skipped".into();
-                    self.claim_slot(state, &admission.automation, &receipt)
-                });
+                let result = self
+                    .append(admission.receipt("accepted"))
+                    .and_then(|mut receipt| {
+                        receipt["outcome"] = "skipped".into();
+                        self.claim_slot(state, &admission.automation, &receipt)
+                    });
                 if let Err(error) = result {
                     eprintln!("AmpleFile could not record a skipped one-time slot: {error}");
                     continue;
                 }
+                occurrence = record(&state.file, &admission.automation)
+                    .ok()
+                    .and_then(|row| row["atOccurrence"]["occurrenceId"].as_str())
+                    .map(str::to_owned);
             }
-            self.skip_queued(admission, detail);
+            let reason = if catch_up {
+                format!("{detail} Its durable schedule remains eligible for catch-up.")
+            } else {
+                detail.to_owned()
+            };
+            let completion = occurrence.as_ref().map(|_| {
+                json!({
+                    "scope":"automation","outcome":"completed","automationId":admission.automation,
+                    "digest":admission.digest,"runId":admission.run,
+                })
+            });
+            self.skip_queued(admission, &reason, occurrence);
+            if let Some(completion) = completion
+                && let Err(error) = self.append(completion)
+            {
+                eprintln!("AmpleFile could not record a completed one-time Automation: {error}");
+            }
         }
     }
 
-    fn skip_queued(&self, admission: Admission, detail: &str) {
+    fn skip_queued(&self, admission: Admission, detail: &str, occurrence: Option<String>) {
         let mut result = admission.receipt("skipped");
         result["detail"] = detail.into();
+        if let Some(occurrence) = occurrence {
+            result["occurrenceId"] = occurrence.into();
+        }
         if let Err(error) = self.append(result.clone()) {
             lock(&self.inner.runs).insert(admission.run, result);
             eprintln!("AmpleFile could not journal a skipped Automation: {error}");
@@ -154,13 +233,12 @@ impl Automations {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Engine, Uuid};
+    use crate::Engine;
     use amplefile_core::{Registry, save_checkpoint};
     use std::{
         collections::HashMap,
         fs::{self, File},
-        io,
-        thread,
+        io, thread,
         time::{Duration, Instant},
     };
 
@@ -190,11 +268,28 @@ mod tests {
         let scheduled = "automation-queue-scheduled";
         let manual = "automation-queue-manual";
         let revoked = "automation-queue-revoked";
+        let one_time = "automation-queue-once";
+        let catch_up = "automation-queue-catch-up";
+        let no_catch_up = "automation-queue-no-catch-up";
+        let one_time_due = super::super::now() + 120_000;
+        let one_time_slot = super::super::stamp(one_time_due);
         for (id, trigger) in [
-            (running, json!({"kind":"manual"})),
+            (running, json!({"kind":"interval","intervalMinutes":1})),
             (scheduled, json!({"kind":"interval","intervalMinutes":1})),
             (manual, json!({"kind":"manual"})),
             (revoked, json!({"kind":"manual"})),
+            (
+                one_time,
+                json!({"kind":"at","at":one_time_slot,"ifMissed":"skip"}),
+            ),
+            (
+                catch_up,
+                json!({"kind":"at","at":one_time_slot,"ifMissed":"run"}),
+            ),
+            (
+                no_catch_up,
+                json!({"kind":"at","at":one_time_slot,"ifMissed":"skip"}),
+            ),
         ] {
             let declaration = json!({
                 "kind":"amplefile.automation","version":5,"id":id,"createdBy":"human",
@@ -204,7 +299,12 @@ mod tests {
                     "toConnectedFolder":destination.id,"to":id}]
             });
             let pinned = Automations::declaration(declaration.clone())?;
-            service.enable(Uuid::new_v4(), "cli", declaration, pinned["digest"].as_str().unwrap())?;
+            service.enable(
+                Uuid::new_v4(),
+                "cli",
+                declaration,
+                pinned["digest"].as_str().unwrap(),
+            )?;
         }
 
         save_checkpoint(&profile, &destination, None)?;
@@ -216,40 +316,170 @@ mod tests {
         let history = File::open(history)?;
         history.lock()?;
         service.run(Uuid::new_v4(), "cli", running)?;
-        wait_for(|| {
-            Ok(service.receipts(Some(running))?.iter().any(|row| {
-                row["scope"] == "hop" && row["outcome"] == "accepted"
-            }))
-        }, "the first Files hop did not start")?;
+        wait_for(
+            || {
+                Ok(service
+                    .receipts(Some(running))?
+                    .iter()
+                    .any(|row| row["scope"] == "hop" && row["outcome"] == "accepted"))
+            },
+            "the first Files hop did not start",
+        )?;
 
-        let due = super::super::millis(&service.show(scheduled)?["lastScheduledAt"]).unwrap() + 60_000;
+        let due =
+            super::super::millis(&service.show(scheduled)?["lastScheduledAt"]).unwrap() + 60_000;
+        let running_due =
+            super::super::millis(&service.show(running)?["lastScheduledAt"]).unwrap() + 60_000;
+        let interval_slot = super::super::stamp(running_due);
+        service.tick_at(due.max(running_due))?;
         service.tick_at(due)?;
+        assert_eq!(service.show(running)?["lastScheduledAt"], interval_slot);
+        assert_eq!(
+            service
+                .receipts(Some(running))?
+                .iter()
+                .filter(|row| row["outcome"] == "skipped" && row["cause"]["slotAt"] == interval_slot)
+                .count(),
+            1
+        );
         let key = Uuid::new_v4();
         let waiting = service.run(key, "cli", manual)?;
         let run = waiting["runId"].as_str().unwrap();
         assert_eq!(service.status_view(manual, run)?["run"]["state"], "queued");
         assert_eq!(service.run(key, "cli", manual)?["runId"], run);
-        assert_eq!(service.run(Uuid::new_v4(), "cli", manual)?["detail"],
-            "Another run of this automation is already pending or active.");
+        assert_eq!(
+            service.run(Uuid::new_v4(), "cli", manual)?["detail"],
+            "Another run of this automation is already pending or active."
+        );
         let dropped = service.run(Uuid::new_v4(), "cli", revoked)?;
         service.disable(Uuid::new_v4(), "cli", revoked)?;
-        assert_eq!(service.run_status(dropped["runId"].as_str().unwrap())?["outcome"], "skipped");
+        assert_eq!(
+            service.run_status(dropped["runId"].as_str().unwrap())?["outcome"],
+            "skipped"
+        );
         assert!(!destination.root.join(scheduled).exists());
-        assert!(service.receipts(Some(manual))?.iter().all(|row| row["scope"] != "hop"));
+        assert!(
+            service
+                .receipts(Some(manual))?
+                .iter()
+                .all(|row| row["scope"] != "hop")
+        );
 
         history.unlock()?;
-        wait_for(|| Ok(service.run_status(run)?["outcome"] == "succeeded"), "queued runs did not drain")?;
+        wait_for(
+            || Ok(service.run_status(run)?["outcome"] == "succeeded"),
+            "queued runs did not drain",
+        )?;
         let receipts = service.receipts(None)?;
-        let order: Vec<_> = receipts.iter().filter(|row| {
-            row["scope"] == "run" && row["outcome"] == "accepted"
-        }).map(|row| row["automationId"].as_str().unwrap()).collect();
-        assert_eq!(order, [running, scheduled, manual]);
+        let order: Vec<_> = receipts
+            .iter()
+            .filter(|row| row["scope"] == "run" && row["outcome"] == "accepted")
+            .map(|row| row["automationId"].as_str().unwrap())
+            .collect();
+        assert_eq!(order, [running, running, scheduled, manual]);
         assert!(receipts.iter().any(|row| row["automationId"] == scheduled
-            && row["cause"]["kind"] == "scheduled" && row["cause"]["slotAt"] == super::super::stamp(due)));
+            && row["cause"]["kind"] == "scheduled"
+            && row["cause"]["slotAt"] == super::super::stamp(due)));
         for id in order {
-            assert_eq!(fs::read(destination.root.join(id).join("note.txt"))?, b"Copy these notes.");
+            assert_eq!(
+                fs::read(destination.root.join(id).join("note.txt"))?,
+                b"Copy these notes."
+            );
         }
         assert!(!destination.root.join(revoked).exists());
+
+        history.lock()?;
+        let manual = service.run(Uuid::new_v4(), "cli", one_time)?;
+        service.tick_one(&service.show(one_time)?, one_time_due)?;
+        service.tick_one(&service.show(one_time)?, one_time_due)?;
+        let receipts = service.receipts(Some(one_time))?;
+        let overlaps: Vec<_> = receipts
+            .iter()
+            .filter(|row| row["outcome"] == "skipped")
+            .collect();
+        assert_eq!(overlaps.len(), 1);
+        assert_eq!(overlaps[0]["cause"]["slotAt"], one_time_slot);
+        assert_eq!(
+            overlaps[0]["detail"],
+            "Another run of this automation is already pending or active. The one-time slot remains pending until the manual copy settles."
+        );
+        assert!(service.show(one_time)?["atOccurrence"].is_null());
+        history.unlock()?;
+        wait_for(
+            || Ok(service.run_status(manual["runId"].as_str().unwrap())?["outcome"] == "succeeded"),
+            "the manual copy of the one-time Automation did not settle",
+        )?;
+        service.tick_one(&service.show(one_time)?, one_time_due)?;
+        let claimed = service.show(one_time)?;
+        assert_eq!(claimed["health"], "completed");
+        assert_eq!(claimed["atOccurrence"]["slotAt"], one_time_slot);
+        assert_ne!(claimed["atOccurrence"]["runId"], overlaps[0]["runId"]);
+        wait_for(
+            || {
+                Ok(
+                    service.run_status(claimed["atOccurrence"]["runId"].as_str().unwrap())?["outcome"]
+                        == "succeeded",
+                )
+            },
+            "the scheduled one-time Automation did not settle",
+        )?;
+
+        history.lock()?;
+        let holding = service.run(Uuid::new_v4(), "cli", running)?;
+        service.tick_one(&service.show(catch_up)?, one_time_due)?;
+        service.tick_one(&service.show(no_catch_up)?, one_time_due)?;
+        assert_eq!(lock(&service.inner.state).queued.len(), 2);
+        service.suspend_locked(&mut lock(&service.inner.state));
+        for id in [catch_up, no_catch_up] {
+            let receipts = service.receipts(Some(id))?;
+            assert!(receipts.iter().all(|row| row["scope"] != "hop"));
+            assert!(receipts.iter().any(|row| row["outcome"] == "skipped"));
+        }
+        let skipped = service.show(no_catch_up)?;
+        let receipts = service.receipts(Some(no_catch_up))?;
+        assert_eq!(skipped["health"], "completed");
+        assert_eq!(skipped["atOccurrence"]["slotAt"], one_time_slot);
+        assert!(receipts.iter().any(|row| row["outcome"] == "skipped"
+            && row["occurrenceId"] == skipped["atOccurrence"]["occurrenceId"]));
+        assert!(
+            receipts
+                .iter()
+                .any(|row| row["scope"] == "automation" && row["outcome"] == "completed")
+        );
+        assert_eq!(service.show(catch_up)?["health"], "enabled");
+        assert!(service.show(catch_up)?["atOccurrence"].is_null());
+        history.unlock()?;
+        wait_for(
+            || {
+                Ok(
+                    service.run_status(holding["runId"].as_str().unwrap())?["outcome"]
+                        == "interrupted",
+                )
+            },
+            "the capacity holder did not interrupt",
+        )?;
+        let wake = one_time_due + 1_000;
+        service.resume_locked(&mut lock(&service.inner.state), wake);
+        let ready = wake + super::super::schedule::catch_up_delay(catch_up);
+        service.tick_one(&service.show(catch_up)?, ready - 1)?;
+        assert!(service.show(catch_up)?["atOccurrence"].is_null());
+        service.tick_one(&service.show(catch_up)?, ready)?;
+        let resumed = service.show(catch_up)?;
+        assert_eq!(resumed["atOccurrence"]["slotAt"], one_time_slot);
+        wait_for(
+            || {
+                Ok(
+                    service.run_status(resumed["atOccurrence"]["runId"].as_str().unwrap())?["outcome"]
+                        == "succeeded",
+                )
+            },
+            "the queued one-time slot did not resume",
+        )?;
+        assert_eq!(
+            fs::read(destination.root.join(catch_up).join("note.txt"))?,
+            b"Copy these notes."
+        );
+        assert!(!destination.root.join(no_catch_up).exists());
         service.shutdown();
         Ok(())
     }
