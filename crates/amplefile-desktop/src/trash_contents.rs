@@ -30,12 +30,16 @@ impl FileManager {
                             .flex_1()
                             .min_w_0()
                             .relative()
-                            .child(Input::new(&self.search.input).w_full())
-                            .children(self.accessibility.search_input_bounds(cx)),
+                            .child(crate::semantics::input(
+                                "trash-search-field", "Search Trash", &self.search.input,
+                                cx, Input::new(&self.search.input).w_full(),
+                            )),
                     )
                     .child(
-                        button("trash-close-search", "Close Search", "close", false)
-                            .on_click(cx.listener(|v, _, w, cx| v.toggle_search(w, cx))),
+                        Description::new("trash-search-close", Role::Button, "Close Search").press(
+                            button("trash-close-search", "Close Search", "close", false),
+                            cx.listener(|v, _, w, cx| v.toggle_search(w, cx)),
+                        ),
                     ),
             );
         }

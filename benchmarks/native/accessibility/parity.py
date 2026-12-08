@@ -410,7 +410,7 @@ def dialogs(exe, folder, scratch):
             path_field = named("Folder or file path", "combo box", path_dialog)
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict"))
             completions = named("Completions", "list box", path_dialog)
-            named("Conflict source", "list item", completions)
+            option = named("Conflict source", "list item", completions)
             assert all(node.name != "Settings" for node in tree())
             activate(named("Close Go to Folder", "button", path_dialog))
             named("Settings", "button", named("Sidebar", "landmark"))

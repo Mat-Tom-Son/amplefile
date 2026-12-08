@@ -469,6 +469,39 @@ impl FileManager {
             );
         Description::new("file-sidebar", Role::Navigation, "Sidebar").wrap(pane)
     }
+    fn toolbar_navigation(&self, cx: &Context<Self>) -> impl IntoElement {
+        row().rounded_full().bg(rgb(CONTROL)).children(
+            [
+                ("Back", "back", !self.direction.is_empty(), Self::history_back as fn(&mut Self, &mut Window, &mut Context<Self>)),
+                ("Forward", "forward", !self.forward.is_empty(), Self::history_forward),
+            ]
+            .into_iter()
+            .map(|(label, glyph, enabled, navigate)| {
+                let control = icon_button(glyph, label, glyph, false, enabled);
+                let description = Description::new(label, Role::Button, label);
+                if enabled {
+                    description.press(control, cx.listener(move |this, _, w, cx| navigate(this, w, cx))).into_any_element()
+                } else {
+                    description.properties(|node| node.set_disabled()).wrap(control).into_any_element()
+                }
+            }),
+        )
+    }
+
+    fn toolbar_panel(&self, cx: &Context<Self>) -> impl IntoElement {
+        let label = if self.panel { "Hide Panel" } else { "Show Panel" };
+        Description::new("toolbar-panel", Role::Button, label)
+            .properties(|node| node.set_toggled(self.panel.into()))
+            .press(
+                button("panel", "Show or Hide Panel", "panel", self.panel),
+                cx.listener(|this, _, _, cx| {
+                    this.panel = !this.panel;
+                    this.mark_current_reply_seen();
+                    cx.notify()
+                }),
+            )
+    }
+
     fn toolbar(&self, cx: &Context<Self>) -> Div {
         if self.special.is_some() {
             return row()
@@ -477,37 +510,7 @@ impl FileManager {
                 .gap(px(8.))
                 .px(px(10.))
                 .map(|pane| with_separator(pane, Placement::Bottom))
-                .child(
-                    row()
-                        .rounded_full()
-                        .bg(rgb(CONTROL))
-                        .child(
-                            icon_button(
-                                "recent-back",
-                                "Back",
-                                "back",
-                                false,
-                                !self.direction.is_empty(),
-                            )
-                            .when(!self.direction.is_empty(), |b| {
-                                b.on_click(cx.listener(|this, _, w, cx| this.history_back(w, cx)))
-                            }),
-                        )
-                        .child(
-                            icon_button(
-                                "recent-forward",
-                                "Forward",
-                                "forward",
-                                false,
-                                !self.forward.is_empty(),
-                            )
-                            .when(!self.forward.is_empty(), |b| {
-                                b.on_click(
-                                    cx.listener(|this, _, w, cx| this.history_forward(w, cx)),
-                                )
-                            }),
-                        ),
-                )
+                .child(self.toolbar_navigation(cx))
                 .child(icon(
                     if self.is_trash() { "trash" } else { "history" },
                     20.,
@@ -521,25 +524,21 @@ impl FileManager {
                 )
                 .when(self.is_trash(), |d| {
                     d.child(
-                        button("trash-search", "Search", "search", self.search.open)
-                            .on_click(cx.listener(|v, _, w, cx| v.toggle_search(w, cx))),
+                        Description::new("toolbar-search", Role::Button, "Search").press(
+                            button("trash-search", "Search", "search", self.search.open),
+                            cx.listener(|v, _, w, cx| v.toggle_search(w, cx)),
+                        ),
                     )
                 })
                 .when(!self.is_trash(), |d| {
                     d.child(
-                        button("recent-refresh", "Refresh", "refresh", false)
-                            .on_click(cx.listener(|this, _, w, cx| this.load(w, cx))),
+                        Description::new("toolbar-refresh", Role::Button, "Refresh").press(
+                            button("recent-refresh", "Refresh", "refresh", false),
+                            cx.listener(|this, _, w, cx| this.load(w, cx)),
+                        ),
                     )
                 })
-                .child(
-                    button("recent-panel", "Show or Hide Panel", "panel", self.panel).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.panel = !this.panel;
-                            this.mark_current_reply_seen();
-                            cx.notify()
-                        }),
-                    ),
-                );
+                .child(self.toolbar_panel(cx));
         }
         let organize = self.folder.clone();
         let target = self.path.clone();
@@ -552,19 +551,7 @@ impl FileManager {
             .gap(px(8.))
             .px(px(10.))
             .map(|pane| with_separator(pane, Placement::Bottom))
-            .child(
-                row()
-                    .rounded_full()
-                    .bg(rgb(CONTROL))
-                    .child(
-                        icon_button("back", "Back", "back", false, !self.direction.is_empty())
-                        .when(!self.direction.is_empty(), |b| b.on_click(cx.listener(|this, _, w, cx| this.history_back(w, cx)))),
-                    )
-                    .child(
-                        icon_button("forward", "Forward", "forward", false, !self.forward.is_empty())
-                        .when(!self.forward.is_empty(), |b| b.on_click(cx.listener(|this, _, w, cx| this.history_forward(w, cx)))),
-                    ),
-            )
+            .child(self.toolbar_navigation(cx))
             .child(styled_glyph(
                 true,
                 self.folder.as_ref().is_some_and(|f| f.root == self.path),
@@ -629,23 +616,15 @@ impl FileManager {
                     .command("Show Hidden Files", Box::new(ShowHidden))
                 },
             ))
-            .child(
-                button("refresh", "Refresh", "refresh", false)
-                    .on_click(cx.listener(|this, _, w, cx| this.load(w, cx))),
-            )
-            .child(
-                button("find", "Search", "search", self.search.open)
-                    .on_click(cx.listener(|this, _, w, cx| this.toggle_search(w, cx))),
-            )
-            .child(
-                button("panel", "Show or Hide Panel", "panel", self.panel).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.panel = !this.panel;
-                        this.mark_current_reply_seen();
-                        cx.notify()
-                    },
-                )),
-            )
+            .child(Description::new("toolbar-refresh", Role::Button, "Refresh").press(
+                button("refresh", "Refresh", "refresh", false),
+                cx.listener(|this, _, w, cx| this.load(w, cx)),
+            ))
+            .child(Description::new("toolbar-search", Role::Button, "Search").press(
+                button("find", "Search", "search", self.search.open),
+                cx.listener(|this, _, w, cx| this.toggle_search(w, cx)),
+            ))
+            .child(self.toolbar_panel(cx))
     }
     fn table_columns(&self, w: &Window) -> [f32; 3] {
         let center = f32::from(w.viewport_size().width)
@@ -1022,8 +1001,10 @@ impl FileManager {
                 .flex_1()
                 .min_w_0()
                 .relative()
-                .child(Input::new(&self.search.input).w_full())
-                .children(self.accessibility.search_input_bounds(cx)),
+                .child(crate::semantics::input(
+                    "file-search", format!("Search {}", self.place_name()), &self.search.input,
+                    cx, Input::new(&self.search.input).w_full(),
+                )),
         );
         if self.search.running {
             controls = controls.child(

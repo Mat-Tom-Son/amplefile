@@ -32,11 +32,6 @@ enum Target {
     Child(String),
     ConnectFromInfo,
     SetUpPanelAi,
-    Back,
-    Forward,
-    Search,
-    Find,
-    Panel,
     Divider(panes::Pane),
     ChatBack,
     AgentChats,
@@ -237,9 +232,6 @@ impl Accessibility {
             px((row.x0 / scale) as f32),
             px((row.y1 / scale) as f32),
         ))
-    }
-    pub fn search_input_bounds(&self, cx: &Context<FileManager>) -> Option<gpui::AnyElement> {
-        self.control_bounds(|| Target::Find, cx)
     }
     pub fn composer_bounds(&self, cx: &Context<FileManager>) -> Option<gpui::AnyElement> {
         self.control_bounds(|| Target::Composer, cx)
@@ -672,46 +664,6 @@ fn build(
                 t.focus = key;
             }
             t.rows.push((key, divider));
-        }
-        for (label, target, enabled) in [
-            ("Back", Target::Back, !v.direction.is_empty()),
-            ("Forward", Target::Forward, !v.forward.is_empty()),
-        ] {
-            let (key, mut node) = t.node(
-                &mut root,
-                Role::Button,
-                label,
-                target,
-                if enabled { &[Action::Click] } else { &[] },
-            );
-            if !enabled {
-                node.set_disabled();
-            }
-            t.rows.push((key, node));
-        }
-        t.button(&mut root, "Search", Target::Search);
-        let (id, mut panel) = t.node(
-            &mut root,
-            Role::Button,
-            if v.panel { "Hide Panel" } else { "Show Panel" },
-            Target::Panel,
-            &[Action::Click],
-        );
-        panel.set_toggled(v.panel.into());
-        t.rows.push((id, panel));
-        if v.search.open {
-            t.input(
-                &mut root,
-                &if v.is_trash() {
-                    "Search Trash".into()
-                } else {
-                    format!("Search {}", v.place_name())
-                },
-                Target::Find,
-                &v.search.input,
-                w,
-                cx,
-            );
         }
         if !v.search.open && !v.is_trash() {
             let len = v.entries.len();
@@ -1609,9 +1561,6 @@ fn act(
             }
         }
         Target::SmartSearch => v.open_smart_search(cx),
-        Target::Back => v.history_back(w, cx),
-        Target::Forward => v.history_forward(w, cx),
-        Target::Search => v.toggle_search(w, cx),
         Target::Divider(pane) => {
             let width = v.pane_width(pane, w);
             match (req.action, req.data) {
@@ -1623,10 +1572,6 @@ fn act(
                 }
                 _ => (),
             }
-        }
-        Target::Panel => {
-            v.panel = !v.panel;
-            cx.notify();
         }
         Target::ChatBack => v.chat_back(w, cx),
         Target::AgentChats => v.toggle_agent_chats(w, cx),
@@ -1771,7 +1716,7 @@ fn act(
             }),
             cx,
         ),
-        Target::Composer | Target::Find | Target::ModelFilter => {
+        Target::Composer | Target::ModelFilter => {
             if target == Target::Composer && v.agent_send_pending() {
                 return;
             }
