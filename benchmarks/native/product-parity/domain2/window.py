@@ -9,7 +9,7 @@ import time
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "settings"))
-from x11 import button, display, focused_window, front, keys, motion, sync, wait_window
+from x11 import attributes, button, display, focused_window, front, keys, motion, sync, wait_window
 
 
 def wait_for(read, description):
@@ -56,6 +56,64 @@ def drag(source, target):
     finally:
         button(display, 1, 0, 0)
         sync(display, 0)
+
+
+def saved_acts(profile):
+    return [json.loads(line) for line in (profile / "cli/receipts/act.jsonl").read_text().splitlines()]
+
+
+def role_editor(cli, work, profile, folder, scope):
+    cli("connected-folders", "role", "set", "--connected-folder", scope,
+        "--purpose", "summarize notes", "--produces", "Briefs")
+    def open_role():
+        click(1185, 330)
+        customize = wait_window("Customize Connected Folder")
+        front(customize)
+        frame = attributes(customize)
+        motion(display, 0, frame.x + frame.width // 2, frame.y + frame.height - 150, 0)
+        sync(display, 0)
+        for _ in range(12):
+            button(display, 5, 1, 0)
+            button(display, 5, 0, 0)
+            sync(display, 0)
+            time.sleep(0.1)
+
+    manifest = folder / ".amplefile/connected-folder.json"
+    identity = json.loads(manifest.read_text())
+    identity["x"] = {"keep": "foreign field"}
+    manifest.write_text(json.dumps(identity))
+    open_role()
+    cli("connected-folders", "role", "set", "--connected-folder", scope, "--purpose", "review notes")
+    click(455, 346)
+    keys("Control_L+a")
+    type_name("write notes")
+    click(643, 635)
+    wait_for(lambda: any(act["command"] == "connected-folders.role.set"
+                         and act["surface"] == "main-window" and act["outcome"] == "error"
+                         for act in saved_acts(profile)), "the Role's field conflict")
+    subprocess.run(["import", "-window", "root", work / "role-conflict.png"], check=True)
+    path = folder / ".amplefile/role.json"
+    assert json.loads(path.read_text())["purpose"] == "review notes"
+    click(865, 100)
+    time.sleep(0.4)
+    open_role()
+    click(455, 508)
+    keys("Control_L+a", "BackSpace")
+    click(643, 635)
+    role = wait_for(lambda: (row if "produces" not in (row := json.loads(path.read_text())) else None),
+                    "Produces to clear")
+    assert role["purpose"] == "review notes"
+    click(567, 162)
+    keys("Control_L+a")
+    type_name("project notes")
+    keys("Return")
+    renamed = wait_for(
+        lambda: (row if (row := json.loads(manifest.read_text()))["name"] == "project notes" else None),
+        "the Connected Folder rename",
+    )
+    assert renamed["x"] == identity["x"]
+    print(json.dumps({"fieldConflict": True, "clearedOnlyProduces": True,
+                      "renamePreservedForeignFields": True}))
 
 
 def answer_in_composer(cli, profile, scope, task):
@@ -132,6 +190,9 @@ def run(work, bins, action):
                            env=env, check=True, timeout=10)
             win = wait_window("Projects")
             front(win)
+            if action == "role":
+                role_editor(cli, work, profile, folder, scope)
+                return
             started = cli("chat", "send", "--connected-folder", scope, "--new", "--harness",
                           "claude", "--model", "smoke-model", "--message",
                           "Crash continuity Wait across closed windows")
