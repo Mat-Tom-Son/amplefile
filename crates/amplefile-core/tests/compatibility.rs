@@ -96,6 +96,22 @@ fn hidden_metadata_aliases_and_links_are_never_exposed() -> io::Result<()> {
 }
 
 #[test]
+fn connect_replaces_invalid_metadata_without_touching_content() -> io::Result<()> {
+    let tmp = tempdir()?;
+    let root = mkdir(tmp.path(), "ordinary");
+    let state = tmp.path().join("state");
+    let meta = mkdir(&root, ".amplefile");
+    fs::write(meta.join("connected-folder.json"), b"{")?;
+    fs::write(root.join("notes.txt"), b"keep these bytes")?;
+    let (folder, minted) = Registry::connect_with_identity(&state, &root)?;
+    assert!(minted);
+    assert_eq!(read_identity(&root)?.unwrap().id, folder.id);
+    assert_eq!(fs::read(root.join("notes.txt"))?, b"keep these bytes");
+    assert_eq!(Registry::connect(&state, &root)?.id, folder.id);
+    Ok(())
+}
+
+#[test]
 fn reads_existing_profile_chat_role_and_machine_history() -> io::Result<()> {
     let tmp = tempdir()?;
     let root = mkdir(tmp.path(), "Linux test folder");
@@ -207,17 +223,11 @@ fn connect_is_concurrent_replayable_preserves_identity_and_moves_legacy_history(
 }
 
 #[test]
-fn pending_removals_and_damaged_identity_refuse_without_overwriting() -> io::Result<()> {
+fn pending_removals_refuse_without_overwriting() -> io::Result<()> {
     let tmp = tempdir()?;
     let state = tmp.path().join("profile");
     let root = mkdir(tmp.path(), "ordinary");
     let meta = mkdir(&root, ".amplefile");
-    fs::write(meta.join("connected-folder.json"), "broken")?;
-    assert!(Registry::connect(&state, &root).is_err());
-    assert_eq!(
-        fs::read_to_string(meta.join("connected-folder.json"))?,
-        "broken"
-    );
     fs::write(meta.join("connected-folder.json"), MANIFEST)?;
     let f = Registry::connect(&state, &root)?;
     let mut reg: Value = serde_json::from_slice(&fs::read(state.join(REGISTRY))?)?;

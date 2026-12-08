@@ -183,9 +183,9 @@ impl Registry {
         }
         let dir = crate::portable::root_dir_no_link(&root)?;
         let metadata = ensure_dir_at(&dir, ".amplefile")?;
-        let portable = optional(json_at::<Value>(&metadata, MANIFEST, 1024 * 1024))?
-            .map(identity_from)
-            .transpose()?;
+        let portable = json_at::<Value>(&metadata, MANIFEST, 1024 * 1024)
+            .and_then(identity_from)
+            .ok();
         if let Some(existing) = existing {
             if let Some(identity) = portable {
                 if identity.id != existing.id {
@@ -276,11 +276,20 @@ pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::R
     };
     match atomic_json(dir, MANIFEST, &identity, false) {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            let existing = identity_from(json_at(dir, MANIFEST, 1024 * 1024)?)?;
-            if existing.id != identity.id {
-                return Err(invalid("The folder identity changed during registration."));
+            let raw = json_at::<Value>(dir, MANIFEST, 1024 * 1024).ok();
+            if let Some(existing) = raw.clone().and_then(|value| identity_from(value).ok()) {
+                return if existing.id == identity.id {
+                    Ok(())
+                } else {
+                    Err(invalid("The folder identity changed during registration."))
+                };
             }
-            Ok(())
+            let mut fields = match raw {
+                Some(Value::Object(fields)) => fields,
+                _ => Default::default(),
+            };
+            fields.extend(serde_json::to_value(&identity)?.as_object().cloned().unwrap_or_default());
+            atomic_json(dir, MANIFEST, &fields, true)
         }
         result => result,
     }
