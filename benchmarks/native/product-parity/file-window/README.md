@@ -15,7 +15,7 @@ To replay the sidebar observations, set `XDG_DOCUMENTS_DIR="$HOME/Docs"` and `XD
 
 The release menu capabilities keep Attach to Chat and Add Files Here disabled. The preview omits both, and the coordinator withdrew FE-WIN-037 and FE-WIN-040. The folder and link screenshots record the earlier window run.
 
-The Rust menu model is checked against 21 released cases. Regenerate the fixture with Node 24 from the read-only reference checkout. The extractor executes the tagged menu functions and checks the entry points for Recents and Trash.
+The Rust menu model is checked against 23 released cases. The selection cases cover ordinary and Connected Folders, including selections containing links and nested registrations. Regenerate the fixture with Node 24 from the read-only reference checkout. The extractor executes the tagged menu functions and checks the entry points for Recents and Trash.
 
 ```sh
 node benchmarks/native/product-parity/file-window/extract-menu-contract.mjs /home/mat/Documents/Dev/amplefile
@@ -51,7 +51,26 @@ The review build was also sampled against the original frozen baseline with the 
 
 System load was higher and differed between launches in this repeat. The samples show slower wheel response and selection in the reviewed preview for both sizes, with mixed first-row times. [Raw events and build hashes](render-samples.json)
 
-## Register disposition
+### Second file-window pass
+
+The paired pilot ran one release and one preview trial per size before and after the second pass. Each trial reached the final filename with End. The first-row and selection checks used the same recalibrated glyph masks and a 97% pixel intersection threshold. Wheel latency used 12 inputs per window and an 8 ms poll. The selection column is the interval from the first-row endpoint to the selected row and matching Info.
+
+| Files | First row, before → after | Selection to Info, before → after | Median wheel response, before → after |
+| --- | ---: | ---: | ---: |
+| 10,000 | 665.30 → 589.71 ms | 155.71 → 264.25 ms | 51.03 → 60.13 ms |
+| 100,000 | 1,543.83 → 1,888.54 ms | 165.33 → 255.73 ms | 49.45 → 68.08 ms |
+
+The sidebar now retains its registered-folder hierarchy, visible rows and caret focus handles across paints. Selection and wheel latency were slower in this software-rendered sample after the changes. Concurrent load varied. The private Radeon Xwayland attempt timed out at the filename oracle, leaving hardware qualification open. [Samples and executable hashes](filewin2-render-samples.json) · [Glyph masks](filewin2-render-masks.json)
+
+Use the large-folder pilot with `AMPLEFILE_WINDOW_ORACLE_FILE=$PWD/benchmarks/native/product-parity/file-window/filewin2-render-masks.json`. Run it with software Vulkan and the native document-reader binary as described in the [large-folder qualification](../../large-folders/README.md).
+
+The second-pass window checks exercised type-to-select and horizontal arrow navigation in Icons, a permission-denied folder and successful **Try Again**, empty Recents, and the metadata Preview for a DOCX file. An SVG with a solid red illustration kept its system SVG icon in the grid. The View menu displayed its check mark with Show Hidden Files enabled. The Help menu displayed Shortcut Keys and the preview's version. [Folder recovery](filewin2-folder-recovery.png) · [SVG tile](filewin2-svg-tile.png) · [View menu](filewin2-view-menu.png) · [Help menu](filewin2-help-menu.png)
+
+The sidebar check used three disposable XDG folders and checked Downloads before Pictures and the two commands under the **Connected Folders** heading's **+**. The navigation driver confirmed that a background tab retained Forward history after sidebar removal, that the hidden-files setting carried to a new tab, and that Ctrl+F kept Search open. Down selected the first result in Info, single-click kept the result selected, and Return opened the folder. A separate window run reopened the disposable profile and displayed its hidden file. [Sidebar order](filewin2-sidebar-order.png) · [Connected Folders menu](filewin2-sidebar-add.png) · [Selected Search result](filewin2-search-selection.png)
+
+The host process test groups files and a folder in an ordinary folder and a Connected Folder. It checks effect and receipt identity, one-use Undo and Redo, rejected collisions and preservation of a new occupant during a partial Undo. The grouping inverse lasts for the Engine session. The Rename prompt uses the preview's dialog. Automatic recovery of a grouping operation interrupted by an Engine crash still needs a durable grouping intent.
+
+## First-pass register disposition
 
 The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 

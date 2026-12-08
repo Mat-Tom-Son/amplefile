@@ -282,6 +282,13 @@ ownership changes.
 
 #### Moves between places
 
+The window accepts **New Folder with Selection** as `files.group-selection` on the
+`main-window` surface. It checks that the selected entries are eligible siblings
+before creating the folder, then uses the reviewed transfer path. The IPC result
+reports any completed moves and where a partial transfer stopped. The window's
+inverse returns the completed moves and removes the grouping folder only when
+the recorded folder is empty and still has the same identity.
+
 `files move` moves inside one Connected Folder. The window also moves items
 between places ([the file manager window](product-model.md#the-file-manager-window),
 "Moves"); those moves are the window's, with no act verb. Each item leaves

@@ -463,12 +463,12 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+f"])?;
     xd(&["type", "Keyboard Target"])?;
     let search_rows = Some((230, 203, 920, 650));
-    label_position(&id, evidence, &["Keyboard", "Target"], search_rows)?;
+    let keyboard_target = label_position(&id, evidence, &["Keyboard", "Target"], search_rows)?;
     xd(&["key", "ctrl+f"])?;
     label_position(&id, evidence, &["Keyboard", "Target"], search_rows)?;
     xd(&["key", "Down"])?;
     label_position(&id, evidence, &["selected"], Some((745, 741, 955, 794)))?;
-    click_row(&["Keyboard", "Target"], search_rows, "1")?;
+    at(keyboard_target, "1")?;
     title("Drop Zone")?;
     xd(&["key", "Return"])?;
     title("Keyboard Target")?;
