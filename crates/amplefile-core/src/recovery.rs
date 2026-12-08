@@ -1,4 +1,6 @@
-use super::entries::{Stage, check_parent, discard_checkpoint, move_checked};
+use super::entries::{
+    Stage, check_parent, clear_stage, discard_checkpoint, fingerprint, move_checked,
+};
 use super::*;
 use rustix::fs::{Mode, RenameFlags};
 use serde_json::{Value, json};
@@ -552,36 +554,15 @@ pub(super) fn delete_pinned(
         kind,
         original: stat,
     };
-    let mut reason = match disk_type {
-        DiskType::Symlink => Some("symbolic_link"),
-        DiskType::Directory => Some("excluded"),
-        _ if stat.st_size as u64 > limit() => Some("too_large"),
-        _ => None,
-    };
-    if path
-        .components()
-        .any(|c| c.as_os_str().to_str().is_some_and(excluded))
-    {
-        reason = Some("excluded")
-    }
-    #[cfg(target_os = "macos")]
-    if stat.st_flags & 0x40000000 != 0 {
-        reason = Some("not_downloaded");
-    }
+    let leaf = CString::new(name.as_str()).map_err(io::Error::other)?;
+    let tree_before = (disk_type == DiskType::Directory).then(|| fingerprint(&parent, &leaf));
     let mut capture = Capture::default();
-    let mut hash = None;
-    if reason.is_none() {
-        match capture_file(&history, &parent, &name, text) {
-            Ok((item, _)) => {
-                hash = Some(item.hash_sha256.clone());
-                capture.files.push(item);
-            }
-            Err(_) => reason = Some("unreadable"),
-        }
-    }
-    if let Some(reason) = reason {
-        capture.skip(text, stat.st_size.max(0) as u64, reason);
-    }
+    restore::targeted(&scope, &history, text, &mut capture)?;
+    let reason = capture.skipped.first().map(|entry| entry.reason.clone());
+    let tree_pin = if reason.is_none() { tree_before.transpose()? } else { None };
+    let file_hash = capture.files.first()
+        .filter(|record| record.path == text)
+        .map(|record| record.hash_sha256.clone());
     let saved = persist(
         &scope,
         &history,
@@ -597,7 +578,7 @@ pub(super) fn delete_pinned(
     )?;
     let id = saved.checkpoint.checkpoint_id;
     let recovery = if let Some(reason) = reason {
-        match keep_in_recently_deleted(state, folder.into(), &src, receipt_id, reason) {
+        match keep_in_recently_deleted(state, folder.into(), &src, receipt_id, &reason) {
             Ok(r) => r,
             Err(e) => {
                 if fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
@@ -629,9 +610,16 @@ pub(super) fn delete_pinned(
         // retained staging directory is left intact for human recovery.
         stage.preserve = true;
         let verify = || -> io::Result<()> {
+            if let Some(expected) = &tree_pin {
+                if fingerprint(&stage.dir, &leaf)? != *expected {
+                    return Err(invalid("Content changed before deletion."));
+                }
+                return Ok(());
+            }
             let mut original = file_at(&stage.dir, &name)?;
             let meta = original.metadata()?;
-            let hash = hash.as_deref().unwrap();
+            let hash = file_hash.as_deref()
+                .ok_or_else(|| invalid("History did not capture the selected file."))?;
             let mut archived = object(&history, hash)?;
             if meta.dev() != crate::portable::device(&stat)
                 || meta.ino() != stat.st_ino
@@ -655,7 +643,7 @@ pub(super) fn delete_pinned(
             return Err(error);
         }
         fs::fsync(&parent)?;
-        fs::unlinkat(&stage.dir, name.as_str(), AtFlags::empty())?;
+        clear_stage(&stage.dir)?;
         stage.preserve = false;
         json!({"kind":"history"})
     };

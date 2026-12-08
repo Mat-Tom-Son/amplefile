@@ -64,6 +64,29 @@ fn deletion_uses_history_for_covered_files_with_modes_links_and_attributes() -> 
 }
 
 #[test]
+fn deleting_an_ordinary_tree_restores_its_files_and_empty_folders_from_history() -> io::Result<()> {
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("root");
+    let tree = root.join("collection");
+    fs::create_dir_all(tree.join("notes/empty"))?;
+    fs::write(tree.join("notes/index.txt"), b"Index")?;
+    fs::write(tree.join("readme.txt"), b"Read this first")?;
+    let folder = Registry::connect(&state, &root)?;
+
+    let deleted = delete_entry(&state, &folder, Path::new("collection"), "test-delete")?;
+    assert!(deleted.deleted);
+    assert_eq!(deleted.recovery["kind"], "history");
+    assert!(!tree.exists());
+    assert!(list_recently_deleted(&state)?.entries.is_empty());
+    amplefile_core::restore_checkpoint(&state, &folder, &deleted.safety_checkpoint_id)?;
+    assert_eq!(fs::read(tree.join("notes/index.txt"))?, b"Index");
+    assert_eq!(fs::read(tree.join("readme.txt"))?, b"Read this first");
+    assert!(tree.join("notes/empty").is_dir());
+    Ok(())
+}
+
+#[test]
 fn uncovered_move_keeps_inode_attributes_children_and_symlink_collision_recovers() -> io::Result<()>
 {
     let temp = tempdir()?;
@@ -115,7 +138,7 @@ fn registration_and_store_errors_leave_original_intact() -> io::Result<()> {
     Registry::connect(&state, &child)?;
     assert!(delete_entry(&state, &folder, Path::new("folder"), "test").is_err());
     assert!(child.exists());
-    fs::create_dir(root.join("ordinary"))?;
+    fs::create_dir_all(root.join("ordinary/.pi"))?;
     fs::write(root.join("ordinary/user.data"), "all there")?;
     fs::write(state.join("recently-deleted"), "blocked")?;
     assert!(delete_entry(&state, &folder, Path::new("ordinary"), "test").is_err());
@@ -180,6 +203,7 @@ fn recovery_repairs_interrupted_records_and_roundtrips_directory_across_volumes(
     let folder = Registry::connect(&state, &root)?;
     fs::create_dir(root.join("tree"))?;
     fs::write(root.join("tree/item"), "recoverable")?;
+    symlink("item", root.join("tree/link"))?;
     let deletion = delete_entry(&state, &folder, Path::new("tree"), "receipt-1")?;
     assert!(deletion.deleted);
     let id = deletion.recovery["entryId"].as_str().unwrap();
@@ -204,6 +228,7 @@ fn recovery_repairs_interrupted_records_and_roundtrips_directory_across_volumes(
     );
     restore_recently_deleted(&state, id)?;
     assert_eq!(fs::read(root.join("tree/item"))?, b"recoverable");
+    assert_eq!(fs::read_link(root.join("tree/link"))?, Path::new("item"));
     assert!(list_recently_deleted(&state)?.entries.is_empty());
     let del = delete_entry(&state, &folder, Path::new("tree"), "receipt-2")?;
     let result = purge_expired_recently_deleted(
@@ -252,6 +277,7 @@ fn reviewed_permanent_deletion_pins_one_payload_and_refuses_held_records() -> io
     for name in ["alpha", "beta"] {
         fs::create_dir(root.join(name))?;
         fs::write(root.join(name).join("page"), name)?;
+        symlink("page", root.join(name).join("link"))?;
         delete_entry(&state, &folder, Path::new(name), "test-delete")?;
     }
     let rows = list_recently_deleted(&state)?.entries;

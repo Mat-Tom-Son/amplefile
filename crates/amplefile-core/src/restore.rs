@@ -72,22 +72,27 @@ pub(super) fn targeted(
     capture: &mut Capture,
 ) -> io::Result<()> {
     let absolute = Path::new(path);
-    let (dir, name) = scope.parent(absolute)?;
-    let info = fs::statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
     if absolute
         .components()
         .any(|c| c.as_os_str().to_str().is_some_and(excluded))
         || scope.contains(absolute).is_err()
-        || office_lock(&name)
+        || absolute.file_name().and_then(|name| name.to_str()).is_some_and(office_lock)
     {
         capture.skip(path, 0, "excluded");
         return Ok(());
     }
+    let (dir, name) = scope.parent(absolute)?;
+    let info = fs::statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
     match DiskType::from_raw_mode(info.st_mode) {
         DiskType::Symlink => capture.skip(path, 0, "symbolic_link"),
         DiskType::RegularFile => {
             if info.st_size as u64 > limit() {
                 capture.skip(path, info.st_size as u64, "too_large");
+                return Ok(());
+            }
+            #[cfg(target_os = "macos")]
+            if info.st_flags & 0x40000000 != 0 {
+                capture.skip(path, info.st_size as u64, "not_downloaded");
                 return Ok(());
             }
             match capture_file(history, &dir, &name, path) {
@@ -96,7 +101,14 @@ pub(super) fn targeted(
             }
         }
         DiskType::Directory => {
-            let child = child_dir(&dir, &name)?;
+            let child = match child_dir(&dir, &name) {
+                Ok(child) => child,
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                    capture.skip_unreadable_subtree(path);
+                    return Ok(());
+                }
+                Err(e) => return Err(e),
+            };
             if !crate::portable::same_mount(&scope.root, &child)? {
                 return Err(invalid(
                     "A mounted folder cannot be withdrawn by a restore.",
@@ -109,10 +121,12 @@ pub(super) fn targeted(
             }
             for e in fs::Dir::read_from(&child)? {
                 let e = e?;
-                let n = e
-                    .file_name()
-                    .to_str()
-                    .map_err(|_| invalid("Cannot capture non-UTF-8 content for a restore."))?;
+                let raw_name = e.file_name();
+                let Some(n) = raw_name.to_str().ok().filter(|name| !name.contains('\\')) else {
+                    let display = absolute.join(raw_name.to_string_lossy().as_ref());
+                    capture.skip_unreadable_subtree(&display.to_string_lossy());
+                    continue;
+                };
                 if matches!(n, "." | "..") {
                     continue;
                 }
