@@ -373,7 +373,7 @@ impl Sync<'_, '_> {
                     };
                     self.db
                         .prepare_cached(
-                            "INSERT INTO seen_files(path,identity,size,mtime) VALUES (?,?,?,?)",
+                            "INSERT INTO scan.seen_files(path,identity,size,mtime) VALUES (?,?,?,?)",
                         )
                         .and_then(|mut stmt| stmt.execute(params![name_in_index, id, size, mtime]))
                         .map_err(sql)?;
@@ -394,7 +394,7 @@ impl Sync<'_, '_> {
             let observed = self
                 .db
                 .prepare_cached(
-                    "SELECT rowid,path,identity,size,mtime FROM seen_files
+                    "SELECT rowid,path,identity,size,mtime FROM scan.seen_files
                  WHERE rowid>? AND identity IS NOT NULL ORDER BY rowid LIMIT ?",
                 )
                 .map_err(sql)?
@@ -424,7 +424,7 @@ impl Sync<'_, '_> {
                      ON CONFLICT(path) DO UPDATE SET status='pending'"
                 ).and_then(|mut stmt| stmt.execute(params![path, size, mtime, id])).map_err(sql)?;
                 self.db
-                    .prepare_cached("UPDATE seen_files SET tries=? WHERE rowid=?")
+                    .prepare_cached("UPDATE scan.seen_files SET tries=? WHERE rowid=?")
                     .and_then(|mut stmt| stmt.execute(params![tries, row]))
                     .map_err(sql)?;
                 to_read += 1;
@@ -436,7 +436,7 @@ impl Sync<'_, '_> {
                 self.start_slice()?;
                 let removed = self.db.execute(
                     "DELETE FROM files WHERE path IN
-                     (SELECT path FROM files WHERE path NOT IN (SELECT path FROM seen_files) LIMIT ?)",
+                     (SELECT path FROM files WHERE path NOT IN (SELECT path FROM scan.seen_files) LIMIT ?)",
                     [COMPARE_SLICE as u32],
                 ).map_err(sql)?;
                 self.commit()?;
@@ -457,7 +457,7 @@ impl Sync<'_, '_> {
         let mut read = self
             .db
             .prepare(
-                "SELECT path,identity,tries FROM seen_files WHERE tries IS NOT NULL ORDER BY rowid",
+                "SELECT path,identity,tries FROM scan.seen_files WHERE tries IS NOT NULL ORDER BY rowid",
             )
             .map_err(sql)?;
         let mut rows = read.query([]).map_err(sql)?;
@@ -1037,6 +1037,37 @@ fn refresh_scope(
     Ok((status(scope, state)?, more))
 }
 
+impl IndexDb {
+    fn attach_file_scan(&mut self) -> io::Result<()> {
+        let dir = &self.lease.dir;
+        // A refresh owns the scope's refresh lease. Reclaim any scratch file
+        // left by an interrupted process before opening a fresh database.
+        optional(fs::unlinkat(dir, SCAN_DB, AtFlags::empty()).map_err(Into::into))?;
+        fs::openat(
+            dir,
+            SCAN_DB,
+            fs::OFlags::WRONLY | fs::OFlags::CREATE | fs::OFlags::EXCL | fs::OFlags::CLOEXEC,
+            fs::Mode::from_raw_mode(0o600),
+        )?;
+        self.lease.has_scratch = true;
+        let index = self
+            .path()
+            .ok_or_else(|| invalid("Missing Smart Search path."))?;
+        let scratch = Path::new(index).with_file_name(SCAN_DB);
+        self.execute("ATTACH DATABASE ? AS scan", [path_text(&scratch)?])
+            .map_err(sql)?;
+        self.execute_batch(
+            "PRAGMA scan.journal_mode=OFF;
+             PRAGMA scan.synchronous=OFF;
+             PRAGMA scan.cache_size=-2048;
+             CREATE TABLE scan.seen_files(
+                 path TEXT PRIMARY KEY, identity TEXT, size INTEGER, mtime REAL, tries INTEGER
+             );",
+        )
+        .map_err(sql)
+    }
+}
+
 fn run_pass(
     scope: &Scope,
     state: &Path,
@@ -1044,16 +1075,13 @@ fn run_pass(
     cancelled: &dyn Fn() -> bool,
     progress: &mut progress::Pass<'_>,
 ) -> io::Result<bool> {
-    let db = open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
-    // The bundled SQLite defaults to an in-memory temp database. Allow the
-    // enumerated file list to spill and bound its cached pages independently
-    // of the durable index.
-    db.pragma_update(None, "temp_store", "FILE").map_err(sql)?;
-    db.execute_batch(
-        "CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY, identity TEXT, size INTEGER, mtime REAL, tries INTEGER);
-         CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);
-         PRAGMA temp.cache_size = -2048;"
-    ).map_err(sql)?;
+    let mut db =
+        open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
+    if !scope.agent_chats {
+        db.attach_file_scan()?;
+    }
+    db.execute_batch("CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);")
+        .map_err(sql)?;
     let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate).map_err(sql)?;
     let pictures = !scope.agent_chats
         && preferences(scope.state_lease()?)?
@@ -1227,6 +1255,55 @@ mod tests {
         drop(scope);
         assert!(!crate::unregister_folder(&state, &folder)?);
         assert!(!index.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn file_scan_uses_private_scratch_and_cleans_up_after_cancellation() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("profile");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        std::fs::write(root.join("notes.txt"), "The charcoal drawing.")?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        let scope = Scope::new(&state, &folder, true)?;
+        let index = state
+            .join("state/connected-folders")
+            .join(state_key(&root))
+            .join("index");
+        let mut writer = open_db(&scope, &state, true)?.expect("writer");
+        let temp: i64 = writer
+            .query_row("PRAGMA temp_store", [], |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(temp, 2);
+        writer.attach_file_scan()?;
+        assert!(index.join(SCAN_DB).is_file());
+        let journal: String = writer
+            .query_row("PRAGMA scan.journal_mode", [], |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(journal, "off");
+        let synchronous: i64 = writer
+            .query_row("PRAGMA scan.synchronous", [], |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(synchronous, 0);
+        drop(writer);
+        assert!(!index.join(SCAN_DB).exists());
+
+        drop(scope);
+        std::fs::write(index.join(SCAN_DB), "scratch left by a stopped process")?;
+        let walking = Cell::new(false);
+        let stop = || walking.get();
+        let mut monitor = |_: &Path| {
+            assert!(index.join(SCAN_DB).is_file());
+            walking.set(true);
+        };
+        let error = refresh_watching(&state, &folder, &mut monitor, &stop).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+        assert!(walking.get());
+        assert!(!index.join(SCAN_DB).exists());
+        refresh_smart_search(&state, &folder)?;
+        assert_eq!(smart_search(&state, &folder, "charcoal", 5)?.hits.len(), 1);
         Ok(())
     }
 

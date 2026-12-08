@@ -388,7 +388,8 @@ Smart Search counts files during its folder walk and records pending reads in a
 temporary SQLite table. It retains the progress total while reading files one
 at a time. A file that changes between the walk and the read stays pending
 until the next pass. Each finished file commits to a rebuildable WAL index
-with normal synchronization and a 128-page autocheckpoint. Ranked reads can
+with normal synchronization and a 128-page autocheckpoint. Each file scan
+uses a private scratch database with its own bounded cache. Ranked reads can
 keep using their committed snapshot during a refresh. Turning off Smart Search
 waits for index handles to close before erasing the cache and its sidecars.
 Long files write up to 250 chunks at a time and become searchable when their final group commits. An interrupted scan reuses completed files on the next pass. Lexical results are available during embedding. On Linux, the index service shares up to one eighth of the user’s inotify watch allowance across indexed folders, at most 8,192 watches including its profile watcher. When the watch budget is exhausted, the index service also polls for changes. Linux pauses background indexing in Power Saver or when a discharging battery is below 20 percent. Saved results remain searchable. Ranked results record Markdown headings, and coverage reports truncated Chat transcripts and partially indexed JSON exports.

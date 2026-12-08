@@ -60,7 +60,7 @@ fn erase(record: &OwnedFd) -> io::Result<()> {
         Ok(())
     };
     check()?;
-    for file in INDEX_FILES {
+    for file in INDEX_FILES.into_iter().chain([SCAN_DB]) {
         match fs::unlinkat(&index, file, AtFlags::empty()) {
             Ok(()) | Err(rustix::io::Errno::NOENT) => {}
             Err(e) => return Err(e.into()),

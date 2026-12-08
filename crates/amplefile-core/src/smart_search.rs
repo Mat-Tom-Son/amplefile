@@ -25,6 +25,7 @@ pub use attention::{INDEX_ATTENTION_PAGE_SIZE, IndexAttention, smart_search_atte
 mod progress;
 pub use progress::{IndexPhase, IndexProgress};
 const SCHEMA: &str = include_str!("index_schema.sql");
+const SCAN_DB: &str = "scan.sqlite";
 const INDEX_FILES: [&str; 4] = [
     "index.sqlite",
     "index.sqlite-shm",
@@ -163,9 +164,22 @@ fn sql(e: rusqlite::Error) -> io::Error {
     io::Error::other(e)
 }
 struct IndexDb {
-    // SQLite closes before the directory lease releases.
+    // SQLite closes before the lease releases or removes the scratch file.
     db: Connection,
-    _dir: OwnedFd,
+    lease: IndexLease,
+}
+
+struct IndexLease {
+    dir: OwnedFd,
+    has_scratch: bool,
+}
+
+impl Drop for IndexLease {
+    fn drop(&mut self) {
+        if self.has_scratch {
+            let _ = fs::unlinkat(&self.dir, SCAN_DB, AtFlags::empty());
+        }
+    }
 }
 
 impl std::ops::Deref for IndexDb {
@@ -224,7 +238,7 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<IndexD
         };
     let db = Connection::open_with_flags(path.join("index.sqlite"), flags).map_err(sql)?;
     db.busy_timeout(Duration::from_millis(25)).map_err(sql)?;
-    db.execute_batch("PRAGMA trusted_schema=OFF;")
+    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;")
         .map_err(sql)?;
     let version: i64 = match db.query_row("PRAGMA user_version", [], |r| r.get(0)) {
         Ok(version) => version,
@@ -280,7 +294,13 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<IndexD
             tx.commit().map_err(sql)?;
         }
     }
-    Ok(Some(IndexDb { db, _dir: dir }))
+    Ok(Some(IndexDb {
+        db,
+        lease: IndexLease {
+            dir,
+            has_scratch: false,
+        },
+    }))
 }
 fn count(db: &Connection, q: &str) -> rusqlite::Result<usize> {
     db.query_row(q, [], |r| Ok(r.get::<_, u32>(0)? as usize))
