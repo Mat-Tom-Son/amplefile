@@ -295,6 +295,12 @@ env -u WAYLAND_DISPLAY AMPLEFILE_TEST_X11_FOCUS="$(command -v xdotool)" \
 
 The separate `vendor_loopback` Engine example exercises real installed provider executables against scripted local model peers. Pass `--product-bin /absolute/path/to/target/release` to include Claude Code's call through the native MCP server and CLI. Its output identifies which vendors actually ran.
 
+Managed Pi and GitHub Copilot setup use the preview profile's pinned Node and npm on Linux x86-64 and macOS arm64. The archive qualification test installs into a disposable profile, checks exactly which paths were extracted, and runs both binaries for their version. It downloads the pinned archive by default. Set `AMPLEFILE_TEST_NODE_ARCHIVE` to the absolute path of a local copy of the official archive to run without a download. Either path verifies the pinned SHA-256.
+
+```sh
+cargo test -p amplefile-engine --lib --locked --offline -j 3 setup::node_runtime::tests::pinned_node_archive_contains_only_the_runtime_and_npm -- --ignored --exact
+```
+
 ## Computer Control on Linux
 
 The person chooses the monitor in the desktop's Wayland chooser. Stop on a controlling turn, screen lock and a sleep notification revoke the grant. A new turn needs a new share. A malformed action or an ordinary helper refusal leaves the grant active. The model uses the current image's pixel coordinates and follows successful actions with their successor image. The tool catalog only offers a Shared Screen root in Wayland sessions. [Wayland qualification](../benchmarks/native/computer-control/wayland-parity.json)

@@ -2,6 +2,7 @@
 //! in the preview profile so setup and launches need no system Node or npm.
 use super::{Operation, install, private_dir};
 use crate::invalid;
+use rustix::fs::{FlockOperation, flock};
 use sha2::{Digest, Sha256};
 use std::{
     ffi::{OsStr, OsString},
@@ -34,10 +35,17 @@ fn root(state: &Path) -> PathBuf {
 }
 
 pub(crate) fn bin(state: &Path) -> Option<PathBuf> {
-    let root = root(state);
+    runtime_bin(&root(state))
+}
+
+fn runtime_bin(root: &Path) -> Option<PathBuf> {
     let bin = root.join("bin");
+    let node = bin.join("node").symlink_metadata().ok()?;
     (root.canonicalize().ok()? == root
-        && bin.join("node").symlink_metadata().ok()?.is_file()
+        && node.is_file()
+        && node.permissions().mode() & 0o111 != 0
+        && root.join("LICENSE").is_file()
+        && root.join("lib/node_modules/npm/package.json").is_file()
         && bin.join("npm").canonicalize().ok()? == root.join(NPM_CLI))
     .then_some(bin)
 }
@@ -51,17 +59,21 @@ pub(super) fn ensure(state: &Path, op: &Operation) -> io::Result<Option<PathBuf>
     if let Some(bin) = bin(state) {
         return Ok(Some(bin));
     }
-    let os = std::env::consts::OS;
-    let arch = std::env::consts::ARCH;
-    let Some(&(_, _, sha256)) = ARCHIVES.iter().find(|&&(o, a, _)| o == os && a == arch) else {
+    let Some((archive, sha256)) = pinned_archive() else {
         return Ok(None);
     };
+    let url = format!("https://nodejs.org/dist/v{VERSION}/{archive}.tar.gz");
+    let response = install::fetch(&url)?.into_reader();
+    publish(state, &archive, sha256, response, op).map(Some)
+}
+
+fn pinned_archive() -> Option<(String, &'static str)> {
+    let os = std::env::consts::OS;
+    let arch = std::env::consts::ARCH;
+    let &(_, _, sha256) = ARCHIVES.iter().find(|&&(o, a, _)| o == os && a == arch)?;
     let platform = if os == "macos" { "darwin" } else { os };
     let cpu = if arch == "x86_64" { "x64" } else { "arm64" };
-    let archive = format!("node-v{VERSION}-{platform}-{cpu}");
-    let url = format!("https://nodejs.org/dist/v{VERSION}/{archive}.tar.gz");
-    let mut response = install::fetch(&url)?.into_reader();
-    publish(state, &archive, sha256, &mut response, op).map(Some)
+    Some((format!("node-v{VERSION}-{platform}-{cpu}"), sha256))
 }
 
 fn publish(
@@ -104,15 +116,23 @@ fn publish(
     let unpacked = stage.path().join("runtime");
     fs::create_dir(&unpacked)?;
     unpack(&download, archive_name, &unpacked, op)?;
+    runtime_bin(&unpacked).ok_or_else(|| invalid("The unpacked Node runtime is incomplete."))?;
+
+    // Only publication needs the lock. Both managed installs can download and
+    // verify concurrently, and either can use a complete runtime published first.
+    let directory = fs::File::open(parent)?;
+    flock(&directory, FlockOperation::LockExclusive)?;
     op.check()?;
-    if let Err(error) = fs::rename(&unpacked, &destination) {
-        // Pi and Copilot can install concurrently using the same runtime pin.
-        if let Some(bin) = bin(state) {
-            return Ok(bin);
-        }
-        return Err(error);
+    if let Some(bin) = bin(state) {
+        return Ok(bin);
     }
-    fs::File::open(parent)?.sync_all()?;
+    match fs::rename(&destination, stage.path().join("incomplete")) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    fs::rename(&unpacked, &destination)?;
+    directory.sync_all()?;
     bin(state).ok_or_else(|| invalid("The installed Node runtime is incomplete."))
 }
 
@@ -202,6 +222,11 @@ printf '#!/usr/bin/env node\ntest "$USED_MANAGED_NODE" = 1 || exit 86\nprintf "%
             ("bin/node", node.as_slice()),
             (NPM_CLI, npm.as_slice()),
             ("LICENSE", b"Fixture only".as_slice()),
+            ("lib/node_modules/npm/package.json", b"{}".as_slice()),
+            (
+                "include/node/node.h",
+                b"Headers are not part of the runtime".as_slice(),
+            ),
         ] {
             let mut header = tar::Header::new_gnu();
             header.set_size(contents.len() as u64);
@@ -210,6 +235,91 @@ printf '#!/usr/bin/env node\ntest "$USED_MANAGED_NODE" = 1 || exit 86\nprintf "%
             archive.append_data(&mut header, format!("test-node/{name}"), contents)?;
         }
         archive.into_inner()?.finish()
+    }
+
+    #[test]
+    fn a_verified_install_replaces_an_incomplete_runtime() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let state = scratch.path().canonicalize()?;
+        let bytes = archive()?;
+        let digest = format!("{:x}", Sha256::digest(&bytes));
+        let op = Operation::new(SetupAction::Install);
+        let runtime = publish(&state, "test-node", &digest, &bytes[..], &op)?;
+        for missing in [
+            "bin/node",
+            NPM_CLI,
+            "LICENSE",
+            "lib/node_modules/npm/package.json",
+        ] {
+            let installed = root(&state);
+            fs::remove_file(installed.join(missing))?;
+            fs::write(installed.join("leftover"), [])?;
+            assert!(bin(&state).is_none(), "runtime missing {missing}");
+            assert!(publish(&state, "test-node", "wrong digest", &bytes[..], &op).is_err());
+            assert!(installed.join("leftover").exists());
+            std::thread::scope(|scope| -> io::Result<()> {
+                let publish_again = || publish(&state, "test-node", &digest, &bytes[..], &op);
+                let competitor = scope.spawn(publish_again);
+                assert_eq!(publish_again()?, runtime);
+                assert_eq!(competitor.join().unwrap()?, runtime);
+                Ok(())
+            })?;
+            assert!(installed.join(missing).is_file());
+            assert!(!installed.join("leftover").exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "downloads the pinned Node archive unless AMPLEFILE_TEST_NODE_ARCHIVE is set"]
+    fn pinned_node_archive_contains_only_the_runtime_and_npm() -> io::Result<()> {
+        fn names(dir: &Path) -> io::Result<Vec<OsString>> {
+            let mut names = fs::read_dir(dir)?
+                .map(|entry| entry.map(|entry| entry.file_name()))
+                .collect::<io::Result<Vec<_>>>()?;
+            names.sort();
+            Ok(names)
+        }
+
+        let scratch = tempfile::tempdir()?;
+        let state = scratch.path().canonicalize()?;
+        let op = Operation::new(SetupAction::Install);
+        let (archive, digest) = pinned_archive().expect("Use Linux x86-64 or macOS arm64.");
+        let bin = if let Some(path) = std::env::var_os("AMPLEFILE_TEST_NODE_ARCHIVE") {
+            publish(&state, &archive, digest, fs::File::open(path)?, &op)?
+        } else {
+            ensure(&state, &op)?.expect("This platform has a pinned archive.")
+        };
+        let installed = root(&state);
+        assert_eq!(names(&installed)?, ["LICENSE", "bin", "lib"]);
+        assert_eq!(names(&bin)?, ["node", "npm"]);
+        assert_eq!(names(&installed.join("lib"))?, ["node_modules"]);
+        assert_eq!(names(&installed.join("lib/node_modules"))?, ["npm"]);
+        assert_eq!(
+            fs::read_link(bin.join("npm"))?,
+            Path::new("..").join(NPM_CLI)
+        );
+        let run = |tool| {
+            Command::new(bin.join(tool))
+                .arg("--version")
+                .env_clear()
+                .env("HOME", &state)
+                .env("PATH", &bin)
+                .output()
+        };
+        let node = run("node")?;
+        assert!(node.status.success(), "{:?}", node.stderr);
+        assert_eq!(node.stdout, format!("v{VERSION}\n").as_bytes());
+        let npm = run("npm")?;
+        assert!(npm.status.success(), "{:?}", npm.stderr);
+        let manifest: serde_json::Value = serde_json::from_slice(&fs::read(
+            installed.join("lib/node_modules/npm/package.json"),
+        )?)?;
+        assert_eq!(
+            Some(String::from_utf8_lossy(&npm.stdout).trim()),
+            manifest["version"].as_str()
+        );
+        Ok(())
     }
 
     #[test]
