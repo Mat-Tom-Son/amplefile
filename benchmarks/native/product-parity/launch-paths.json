@@ -11,7 +11,18 @@
   "release": {
     "fileShownInContainingFolder": true,
     "selectedFileShownInInfo": true,
-    "captureSha256": "6428abd54e173c315b0da0ec821c026f6a8a1c192d6a0c7e7a2f1355c076b957"
+    "captureSha256": "6428abd54e173c315b0da0ec821c026f6a8a1c192d6a0c7e7a2f1355c076b957",
+    "groupedLaunch": {
+      "route": "org.freedesktop.FileManager1.ShowItems",
+      "filesInOneFolder": 2,
+      "windowsForOneFolder": 1,
+      "filesInTwoFolders": 4,
+      "windowsForTwoFolders": 2,
+      "captureSha256": {
+        "initial": "8a04abc418f8860f92f8b88684d1abe76c699073dd11ad29d9f653f86847e5e1",
+        "second": "4d7d1af43b206de3cd8caaab41a7b5af646775f9833d4ef73de97eca0eea054d"
+      }
+    }
   },
   "preview": {
     "initialFileSelected": true,
@@ -23,6 +34,17 @@
     "scheduledRunAfterLastWindowClosed": "succeeded",
     "copyBytesMatched": true,
     "quitRemovedSession": true,
-    "captureSha256": "2ce67e60b213b2233ef94a6e5558f3fce7c397e3a69e8857270056ea49455f0d"
+    "captureSha256": "2ce67e60b213b2233ef94a6e5558f3fce7c397e3a69e8857270056ea49455f0d",
+    "groupedLaunch": {
+      "route": "initial argv and second-process forwarding",
+      "filesInOneFolder": 2,
+      "windowsForOneFolder": 1,
+      "filesInTwoFolders": 4,
+      "windowsForTwoFolders": 2,
+      "captureSha256": {
+        "initial": "e9b070eee504e382c8a149c679f813f72d4d742d6b71af8b21b25ecb9fc76664",
+        "second": "68285694becdbf6c45b86c7bb1c1ff69efe0d0f7904e2b7e3f3a176fb1a558b9"
+      }
+    }
   }
 }

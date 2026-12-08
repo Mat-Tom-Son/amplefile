@@ -49,7 +49,7 @@ class Display:
             raise RuntimeError("Start a private Xvfb display.")
         self.root = self.x.XDefaultRootWindow(self.connection)
 
-    def find(self, title):
+    def windows(self):
         root, parent, length = c.c_ulong(), c.c_ulong(), c.c_uint()
         children = c.POINTER(c.c_ulong)()
         self.x.XQueryTree(self.connection, self.root, c.byref(root), c.byref(parent), c.byref(children), c.byref(length))
@@ -60,19 +60,19 @@ class Display:
                     continue
                 if attrs.map_state != 2 or attrs.width < 700 or attrs.height < 400:
                     continue
-                if title is None:
-                    return window
                 name = c.c_char_p()
-                if self.x.XFetchName(self.connection, window, c.byref(name)):
+                if self.x.XFetchName(self.connection, window, c.byref(name)) and name.value:
                     try:
-                        if title in name.value.decode(errors="replace"):
-                            return window
+                        yield window, name.value.decode(errors="replace")
                     finally:
                         self.x.XFree(name)
+                else:
+                    yield window, ""
         finally:
             if children:
                 self.x.XFree(children)
-        return None
+    def find(self, title):
+        return next((window for window, name in self.windows() if title is None or title in name), None)
 
     def close_window(self, window):
         xtest = c.CDLL("libXtst.so.6")
@@ -180,6 +180,10 @@ def main():
     other.mkdir()
     second = other / "-second report.txt"
     second.write_text("second file\n")
+    first_extra = fixture / "first unselected.txt"
+    second_extra = other / "second unselected.txt"
+    first_extra.write_text("same first folder\n")
+    second_extra.write_text("same second folder\n")
     (fixture / ".pi").mkdir()
     extra = work / "Extra Fixture"
     extra.mkdir()
@@ -202,6 +206,14 @@ def main():
         })
         os.environ.pop("TERM", None)
 
+    else:
+        service = Path(os.environ["XDG_DATA_HOME"]) / "dbus-1/services/org.freedesktop.FileManager1.service"
+        service.parent.mkdir(parents=True)
+        service.write_text(
+            f"# Written by AmpleFile\n[D-BUS Service]\n"
+            f"Name=org.freedesktop.FileManager1\nExec={binary}\n"
+        )
+
     display = Display()
     children = []
     with (work / "launch.log").open("wb") as log:
@@ -212,27 +224,58 @@ def main():
             return process
 
         try:
-            initial = start(*(["--ozone-platform=x11"] if variant == "released" else []), first)
+            initial = start(*(["--ozone-platform=x11", first] if variant == "released" else [first, first_extra]))
             window = wait_for(lambda: display.find(None if variant == "released" else "Reveal Fixture"), "the file's containing folder")
             if variant == "native":
                 wait_for(lambda: state_selection(state, first), "the initial file selection")
             display.capture(window, work / "initial.png")
             if variant == "released":
-                print("Release file launch displayed the containing folder.")
+                def owns_service():
+                    result = subprocess.run([
+                        "gdbus", "call", "--session", "--dest", "org.freedesktop.DBus",
+                        "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.NameHasOwner",
+                        "org.freedesktop.FileManager1",
+                    ], capture_output=True, check=True, timeout=4)
+                    return b"true" in result.stdout
+
+                def reveal(*paths):
+                    uris = repr([path.as_uri() for path in paths])
+                    subprocess.run([
+                        "gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",
+                        "--object-path", "/org/freedesktop/FileManager1", "--method",
+                        "org.freedesktop.FileManager1.ShowItems", uris, "",
+                    ], check=True, timeout=6, stdout=log)
+
+                wait_for(owns_service, "the released private FileManager1 service")
+                reveal(first, first_extra)
+                time.sleep(0.7)
+                assert len(list(display.windows())) == 1, "Release did not group the first folder"
+                reveal(first, first_extra, second, second_extra)
+                wait_for(lambda: len(list(display.windows())) > 1, "the second release window")
+                time.sleep(0.7)
+                windows = list(display.windows())
+                assert len(windows) == 2, "Release did not group the second folder"
+                extra_window = next(item for item, _ in windows if item != window)
+                display.capture(extra_window, work / "second.png")
+                print("Release FileManager1 grouped one and two folders.")
                 return
             assert start("--quit").wait(timeout=10) == 0
             assert initial.wait(timeout=10) == 0
             assert state_selection(state, first), "Initial file was not selected"
+            saved = json.loads((state / "native-window/windows.json").read_text())
+            assert len(saved["windows"]) == 1, "Same-folder files opened extra windows at launch"
             socket_dir = state / "native-window/instance"
             assert socket_dir.stat().st_mode & 0o777 == 0o700
 
             initial = start(fixture)
             window = wait_for(lambda: display.find("Reveal Fixture"), "the original window")
-            forwarded = start("--unrelated-option", "missing", fixture / ".pi", second.as_uri(), "--", extra, extra)
+            forwarded = start("--unrelated-option", "missing", fixture / ".pi", second.as_uri(), second_extra, "--", first, first_extra, first)
             assert forwarded.wait(timeout=10) == 0
             assert wait_for(lambda: display.find("Forward Fixture"), "the forwarded file") == window
-            assert wait_for(lambda: display.find("Extra Fixture"), "the additional window") != window
+            assert wait_for(lambda: display.find("Reveal Fixture"), "the additional window") != window
             wait_for(lambda: state_selection(state, second), "the forwarded file selection")
+            wait_for(lambda: state_selection(state, first), "the other folder's first file selection")
+            display.capture(window, work / "second.png")
             assert start("--quit").wait(timeout=10) == 0
             assert initial.wait(timeout=10) == 0
             assert state_selection(state, second), "Forwarded file was not selected"

@@ -26,3 +26,10 @@ dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' \
 The captures are 1120×760 pixels. The release observation leaves onboarding
 in place. The initial file's name in Info and the path bar confirm its
 selection.
+
+The grouping fixture opens two files in one folder, then four files across
+two folders. Both runs map one window per folder. The preview uses launch
+arguments and single-instance forwarding and checks the first selection in
+each saved tab. The release uses FileManager1 `ShowItems`, which exercises
+the grouping used by its Finder-style open handler. The release Linux argv
+handler sends the paths one at a time.

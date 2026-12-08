@@ -1,8 +1,7 @@
 use super::{FILE_REVEAL_BUS, OpenTarget};
-use crate::MAX_OPEN_WINDOWS;
 use percent_encoding::percent_decode_str;
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::VecDeque,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -56,15 +55,7 @@ impl FileManager {
         }
         recent.push_back(now);
         drop(recent);
-        let mut folders = HashSet::new();
-        let targets: Vec<_> = uris
-            .iter()
-            .take(64)
-            .filter_map(|uri| path(uri))
-            .filter_map(|path| OpenTarget::resolve(&path, reveal))
-            .filter(|target| folders.insert(target.folder.clone()))
-            .take(MAX_OPEN_WINDOWS)
-            .collect();
+        let targets = OpenTarget::grouped(uris.iter().take(64).filter_map(|uri| path(uri)), reveal);
         if !targets.is_empty() {
             (self.open)(targets);
         }

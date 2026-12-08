@@ -1,9 +1,10 @@
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
 };
 
-pub const MAX_OPEN_WINDOWS: usize = 8;
+const MAX_OPEN_WINDOWS: usize = 8;
 
 /// The folder and optional selection for an item the desktop has been asked to open.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -13,6 +14,17 @@ pub struct OpenTarget {
 }
 
 impl OpenTarget {
+    /// Each folder gets one window and keeps the first target's selection.
+    pub fn grouped(paths: impl IntoIterator<Item = impl AsRef<Path>>, reveal: bool) -> Vec<Self> {
+        let mut folders = HashSet::new();
+        paths
+            .into_iter()
+            .filter_map(|path| Self::resolve(path.as_ref(), reveal))
+            .filter(|target| folders.insert(target.folder.clone()))
+            .take(MAX_OPEN_WINDOWS)
+            .collect()
+    }
+
     pub fn resolve(path: &Path, reveal: bool) -> Option<Self> {
         let real = path.canonicalize().ok()?;
         if real

@@ -1,5 +1,5 @@
 use super::*;
-use amplefile_platform::{MAX_OPEN_WINDOWS, OpenTarget};
+use amplefile_platform::OpenTarget;
 use rustix::fs::{FlockOperation, flock};
 use std::{
     fs::{File, OpenOptions},
@@ -44,19 +44,10 @@ impl Intent {
         let Self::Folders(paths) = self else {
             return Vec::new();
         };
-        let mut targets = Vec::new();
-        for bytes in paths {
-            let path = Path::new(std::ffi::OsStr::from_bytes(bytes));
-            if let Some(target) = OpenTarget::resolve(path, false)
-                && !targets.contains(&target)
-            {
-                targets.push(target);
-                if targets.len() == MAX_OPEN_WINDOWS {
-                    break;
-                }
-            }
-        }
-        targets
+        let paths = paths
+            .iter()
+            .map(|bytes| Path::new(std::ffi::OsStr::from_bytes(bytes)));
+        OpenTarget::grouped(paths, false)
     }
     fn valid(&self) -> bool {
         match self {

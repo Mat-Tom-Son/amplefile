@@ -28,8 +28,9 @@ The window starts the Engine for that profile. Closing the last file window on L
 
 
 Pass a path or a local file URI to the desktop to open it in the front
-window. A file is selected in its folder. Each additional distinct target
-opens a new window, with up to eight targets per launch.
+window. When a launch names several files in one folder, the folder opens once
+with the first file selected. Each additional folder opens a new window, up to
+eight folders per launch.
 `--new-window` opens a separate file window, `--agent` opens the AmpleFile
 Agent, and `--quit` closes the preview and its Engine. On graphical launches,
 the Engine can find tools configured by the user's login shell. Set

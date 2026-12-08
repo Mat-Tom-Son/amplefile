@@ -1007,7 +1007,11 @@ mod launch_tests {
         let root = fixture.path().canonicalize()?;
         std::fs::create_dir(root.join(".amplefile"))?;
         std::fs::write(root.join("-selected file.txt"), "fixture")?;
-        let target = root.join("-selected file.txt");
+        let second = root.join("second");
+        std::fs::create_dir(&second)?;
+        let target = second.join("-selected file.txt");
+        std::fs::rename(root.join("-selected file.txt"), &target)?;
+        std::fs::write(root.join("another file.txt"), "fixture")?;
         let other = root.join("uri file.txt");
         std::fs::write(&other, "fixture")?;
         let mut args = vec![
@@ -1017,8 +1021,10 @@ mod launch_tests {
             "file://remote.invalid/unavailable".into(),
             url::Url::from_file_path(&other).unwrap().as_str().into(),
             "uri file.txt".into(),
+            "another file.txt".into(),
             "--".into(),
-            "-selected file.txt".into(),
+            target.clone().into_os_string(),
+            second.into_os_string(),
         ];
         for index in 0..10 {
             let folder = format!("folder-{index}");
