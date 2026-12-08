@@ -5,7 +5,7 @@ use chrono::{SecondsFormat, Utc};
 use serde_json::{Value, json};
 use std::{io, sync::OnceLock};
 use uuid::Uuid;
-fn templates() -> &'static [Value] {
+pub(crate) fn templates() -> &'static [Value] {
     static T: OnceLock<Vec<Value>> = OnceLock::new();
     T.get_or_init(|| {
         serde_json::from_str(include_str!("automation-templates.json"))
@@ -19,13 +19,26 @@ impl Server {
     pub(crate) fn folder_templates(&self, selector: &str) -> io::Result<Value> {
         let registry = amplefile_core::Registry::load(&self.root)?;
         let f = registry.select(selector)?;
-        let rows = self.automations.list()?;
-        let suggestions=templates().iter().map(|t|{
-            let template=t["id"].as_str().unwrap();
-            let id=key(template,&f.id);
-            let saved=rows.iter().find(|a|a["declaration"]["id"]==id);
-            json!({"templateId":template,"title":t["title"],"description":t["description"],"enabled":saved.is_some_and(|a|a["health"]=="enabled"),"automationId":id,"needsDestination":false})
-        }).collect::<Vec<_>>();
+        let rows = self.automations.summaries()?;
+        let mut suggestions = Vec::new();
+        for row in rows.iter().filter(|row| {
+            row["referencedConnectedFolderIds"]
+                .as_array()
+                .is_some_and(|ids| ids.iter().any(|id| id == &f.id))
+        }) {
+            let template = templates().iter().find(|t| {
+                t["id"]
+                    .as_str()
+                    .is_some_and(|id| row["automationId"] == key(id, &f.id))
+            });
+            suggestions.push(json!({"templateId":template.map(|t|&t["id"]),"title":row["title"],"description":template.map(|t|&t["description"]),"automationId":row["automationId"],"enabled":row["health"]=="enabled","existing":true,"needsDestination":false}));
+        }
+        for t in templates() {
+            let id = key(t["id"].as_str().unwrap(), &f.id);
+            if !suggestions.iter().any(|s| s["automationId"] == id) {
+                suggestions.push(json!({"templateId":t["id"],"title":t["title"],"description":t["description"],"automationId":id,"enabled":false,"existing":false,"needsDestination":false}));
+            }
+        }
         Ok(json!({"suggestions":suggestions}))
     }
     pub(crate) fn set_template(

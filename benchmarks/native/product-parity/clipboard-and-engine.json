@@ -1,0 +1,15 @@
+{
+  "package": "linux-native-c0f8eb99473d",
+  "x11ClipboardTargets": [
+    "TARGETS",
+    "SAVE_TARGETS",
+    "UTF8_STRING",
+    "{text/plain;charset=utf-8}",
+    "{text/plain;charset=UTF-8}"
+  ],
+  "fileUriTextCopied": true,
+  "fixtureDesktopTerminatedWithoutQuit": true,
+  "fixtureEngineAliveTwoSecondsLater": true,
+  "freshDesktopReattachedAndQuit": true,
+  "fixtureEnginesAfterQuit": 0
+}

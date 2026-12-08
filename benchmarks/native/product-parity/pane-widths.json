@@ -1,0 +1,66 @@
+{
+  "widthOrder": [
+    "sidebar",
+    "panel"
+  ],
+  "unit": "logical pixels",
+  "source": "AT-SPI splitter CurrentValue after X11 input",
+  "observations": {
+    "default": [
+      228.0,
+      320.0
+    ],
+    "two pointer drags": [
+      302.0,
+      410.0
+    ],
+    "reopened same profile": [
+      302.0,
+      410.0
+    ],
+    "constrained window": [
+      302.0,
+      338.0
+    ],
+    "widened again": [
+      302.0,
+      410.0
+    ],
+    "double-click both": [
+      228.0,
+      320.0
+    ],
+    "sidebar arrow": [
+      236.0,
+      320.0
+    ],
+    "sidebar shift arrow": [
+      268.0,
+      320.0
+    ],
+    "sidebar minimum": [
+      168.0,
+      320.0
+    ],
+    "sidebar maximum": [
+      360.0,
+      320.0
+    ],
+    "sidebar enter reset": [
+      228.0,
+      320.0
+    ],
+    "panel left arrow": [
+      228.0,
+      328.0
+    ],
+    "panel maximum": [
+      228.0,
+      600.0
+    ],
+    "panel enter reset": [
+      228.0,
+      320.0
+    ]
+  }
+}

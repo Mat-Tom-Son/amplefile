@@ -46,6 +46,15 @@ impl FileOperation {
         f(&mut s);
         Ok(())
     }
+    pub fn begin_removing_item(&self, done: usize, total: usize, name: &str) -> bool {
+        self.update(|s| {
+            s.stage = "removing".into();
+            s.items_done = done as u64;
+            s.total_items = Some(total as u64);
+            s.current = Some(name.into());
+        })
+        .is_ok()
+    }
     fn current(&self, name: &str) -> io::Result<()> {
         self.update(|s| s.current = Some(name.into()))
     }

@@ -3,7 +3,8 @@ use crate::appearance::rgb;
 use amplefile_core::FileOperationStatus;
 use amplefile_host::{HostClient, WindowAction};
 use gpui::Task;
-use gpui_component::{Disableable, button::Button};
+use crate::controls::Button;
+use gpui_component::Disableable;
 use serde_json::Value;
 use std::io;
 use std::time::Duration;
@@ -162,15 +163,19 @@ impl Render for FileJobs {
                         Some(total) => format!("{} of {total} items", s.items_done),
                         None => format!("{} items", s.items_done),
                     };
-                    let size = match s.total_bytes {
-                        Some(bytes) => format!(
-                            "{} of {}",
-                            places::bytes(s.bytes_done),
-                            places::bytes(bytes)
-                        ),
-                        None => places::bytes(s.bytes_done),
-                    };
-                    format!("{} · {count} · {size}", job.title)
+                    if s.stage == "removing" {
+                        format!("{} · {count}", job.title)
+                    } else {
+                        let size = match s.total_bytes {
+                            Some(bytes) => format!(
+                                "{} of {}",
+                                places::bytes(s.bytes_done),
+                                places::bytes(bytes)
+                            ),
+                            None => places::bytes(s.bytes_done),
+                        };
+                        format!("{} · {count} · {size}", job.title)
+                    }
                 }
                 None => job.title.into(),
             };

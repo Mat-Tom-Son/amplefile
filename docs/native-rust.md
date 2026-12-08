@@ -2,6 +2,8 @@
 
 The native candidate uses a GPUI window, an AmpleFile Engine written in Rust, and a Rust CLI. The development profile defaults to **AmpleFile Rust Development** in the platform configuration directory. The current Mac and Linux releases remain the compatibility references. Their source and fixtures stay available in this checkout while the candidate is under development.
 
+In a Connected Folder, Info uses the saved Worker model to suggest up to four requests and matching ready-made Automations. It considers the visible folder’s items, short text excerpts allowed by its ignore rules, recent Chat titles and requests, its Role and Worker instructions. Selecting a suggested request sends it to a new Worker Chat. Enabling an Automation creates its normal declaration. Existing Automations remain available when the model recommends other templates. A folder without a usable model offers the standard requests and templates.
+
 ## Build and open a folder
 
 On Fedora x86_64, GPUI uses the platform's Vulkan driver and Wayland or X11. Building it needs the development libraries for Fontconfig, FreeType, xkbcommon, xkbcommon-x11, Xcursor, Xfixes, and Xrandr, plus the usual Rust and C build toolchains. Build the desktop, Engine and CLI into the same directory. The full Smart Search configuration also uses the separate document reader, embedding worker and model assets. The window locates its Engine there and the Engine supplies that directory's CLI to Workers.
@@ -22,7 +24,43 @@ target/debug/amplefile connected-folders register --path "$scratch/Test folder" 
 target/debug/amplefile connected-folders list --json
 ```
 
-The window starts the Engine for that profile. The CLI reads context even when the app is closed. Acts need a running interactive session. Each accepted act uses a request UUID and leaves a receipt. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
+The window starts the Engine for that profile. Closing the last window keeps the interactive app alive. If its process crashes, an idle Engine exits. A busy Engine finishes accepted work and persists its results. Reopening the app during a turn reattaches to the running Engine. [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. Each accepted act uses a request UUID and leaves a receipt. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
+
+A Worker accepts files dropped onto its message box. Each file appears in the draft and can be removed before sending.
+
+Click a segment in the path bar to copy its absolute path. Double-click a folder to open it, or right-click to open it in another tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) opens a path field. The arrow keys select a completion, Tab fills it in, and Return opens it. Opening a file path selects the file in its containing folder.
+
+### AI Providers and AI Models
+
+Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The default development profile recognizes the completed Codex and Antigravity installations managed by the released app on this computer. Codex uses its regular CLI sign-in or the account signed in through native Settings. Antigravity can use the released app’s Google login. An explicitly selected development profile keeps its own provider setup. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
+
+### File window and Worker Chats
+
+Drag the sidebar or panel edge to resize it. Double-click restores its default width. A focused divider also takes Left, Right, Shift with either arrow, Home, End and Enter. The app remembers the widths on this computer.
+
+In the bottom path bar, click a segment to copy its absolute path. Double-click a folder to open it, or use its context menu to open it in a new tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) accepts folder and file paths. Tab completes a suggested path. Enter opens a folder or reveals a file.
+
+An open Worker Chat shows its title, conversation and Reply field. Back returns to the Info or History view it opened from. Its accepted Worker turn keeps running. The folder message box starts a separate Chat and keeps its own draft while a Chat is open. Choose the Chat title to switch to another Chat in the same Connected Folder.
+
+Drag across a reply to select text. The message’s Copy action copies its original Markdown. Click a filename in a Worker paragraph, list, quote or table cell to reveal the file and keep the Chat open. Inline code can name a file. Fenced code stays literal. Its Copy button copies just the code, including indentation and line breaks. AmpleFile checks that the target still belongs to the Connected Folder and is unambiguous when clicked. [Chat layout and file links](../benchmarks/native/product-parity/chat-layout/README.md)
+
+The Engine requests full filesystem access for first and resumed Codex turns and keeps MCP questions enabled. For Claude Code, it negotiates `bypassPermissions` with the installed CLI before sending the prompt. If settings disable bypass, it tries Auto and then Default. The Worker can present a tool confirmation when the active policy requires it. [Installed CLI permission checks](../benchmarks/native/engine/worker-permissions/run.py)
+
+Once a Worker reply is saved, the selected provider can name the Chat in a separate request. The sidebar and open Chat share that title. Right-click a Chat in the sidebar to rename it or move it to Recently Deleted. A manual title takes precedence if the provider answers later.
+
+Expand a Chat in the sidebar to see its delegated work. Open a child to read its progress or answer a question it has asked. Back follows the same branch to its parent. The folder model applies to new Chats. A reasoning choice made inside a Chat applies to that Chat’s next turns.
+
+The [Linux file window and Chat parity inventory](../benchmarks/native/product-parity/README.md) records paired observations, release model requests and remaining native work.
+
+### Tour and folder settings
+
+The first file window offers a tour. **Settings → About → Take the Tour** reopens it over the file manager. The tour walks through making or connecting a folder. Its AI Agent Apps step shows provider readiness, offers the same setup actions as Settings, and lets the person search and save the Worker Model without leaving the tour.
+
+In **Settings → Automations**, select a Connected Folder to filter its Automations. Open a run to see its steps and their results. **Edit with AmpleFile Agent** prepares a draft you can review before sending.
+
+Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. Once enabled, the same button opens the folder’s Smart Search controls in Customize, including **Read Text in Pictures and Scans**. **Settings → Search** shows the status of each enabled folder and controls indexing across this computer. On Linux, **Settings → File Manager** names the current default folder handler and the previous app AmpleFile can restore.
+
+For an indexed file, **Related** in Info shows matching files from that Connected Folder. Selecting a result opens its folder and selects the file. **History** shows checkpoints for the folder and versions for a selected file. After a Worker changes files, its receipt can reveal them. **Done** clears the receipt and the markers on affected files and folders. [Inspector checks](../benchmarks/native/product-parity/inspector/checks.json)
 
 ## Source map
 
@@ -35,6 +73,12 @@ The window starts the Engine for that profile. The CLI reads context even when t
 | `amplefile-cli` | Terminal arguments and the public JSON projection |
 | `amplefile-computer` | Native accessibility, screen sharing and per-turn input on supported OS backends |
 | `amplefile-platform` | OS Trash, Linux file-manager associations and the native file chooser portal |
+
+### Shared window controls
+
+GPUI builds the window from Rust elements. The [appearance module](../crates/amplefile-desktop/src/appearance.rs) resolves the palette, typography, and accessibility preferences for both the toolkit and app-drawn controls. [Shared controls](../crates/amplefile-desktop/src/controls.rs) provide command buttons, switch feedback, and hover and press styles for rows. A filled row blends those states with its existing surface so its selection or stripe stays visible. The button adapter keeps the toolkit's focus, selection, disabling, and popover behavior. The asset source supplies the app artwork and the toolkit icons.
+
+The [motion module](../crates/amplefile-desktop/src/motion.rs) owns the timing and reduced-motion behavior of app-drawn panel transitions. Test interactive changes against the [Linux window record](../benchmarks/native/product-parity/README.md) at normal and constrained widths. Check the painted result as well as the action and accessible state.
 
 ## Qualification
 
@@ -98,7 +142,11 @@ The Linux CLI comparison checks 66 released read, refusal and mutation responses
 
 ### Reversing file-window changes
 
+On Linux, Ctrl+C and Ctrl+X publish a file selection on the system clipboard. Ctrl+V accepts files from another file manager. A copy keeps the original and a cut moves it. The window publishes the file URI list, the GNOME copied-files format and the KDE cut marker on Wayland and X11. [Wayland qualification](../benchmarks/native/window/qualify-wayland-clipboard.sh) · [X11 qualification](../benchmarks/native/window/clipboard/nautilus-x11.py)
+
 Edit → Undo File Change and Redo File Change use Ctrl+Z and Ctrl+Shift+Z on Linux and the corresponding Command shortcuts on Mac. Each file window remembers up to 50 changes in each direction across its tabs. The interactive host retains one-use inverse tokens. The installed CLI has no access to them. Undo and Redo identify the original folders and files even after the person navigates elsewhere.
+
+Trash opens in the current file tab. Select an item to see its original location, deletion date and size. Put Back restores the selected items. Delete Immediately and Empty Trash ask for confirmation. A running deletion can be stopped between items.
 
 Connected Folder changes use targeted History or Recently Deleted. An ordinary file can be renamed or moved back to its original location. On Linux the host can take a new item to the system Trash and put the exact item back on Redo. A newer file occupying the original place stays in place. The window reports partial moves and retains a reverse action for the portion that succeeded. An item that Replace sent to the system Trash is recovered through Trash. A full History restore can be undone while the captured file set and contents still match the result of that restore.
 

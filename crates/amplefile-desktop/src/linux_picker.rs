@@ -3,6 +3,8 @@
 //! receives the selected URIs.
 #[path = "picker_parent.rs"]
 mod picker_parent;
+use crate::controls::Button;
+use crate::controls::ControlFeedback;
 use amplefile_platform::linux_file_manager::picker::{self, Event, Mode, Request, Selection};
 use gpui::{
     Application, Bounds, Context, Entity, Window, WindowBounds, WindowOptions, div, prelude::*, px,
@@ -10,7 +12,6 @@ use gpui::{
 };
 use gpui_component::{
     Root,
-    button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
 };
 use std::{
@@ -234,8 +235,7 @@ impl Render for Dialog {
                             .items_center()
                             .gap_2()
                             .rounded_sm()
-                            .when(chosen, |d| d.bg(rgb(0x354b69)))
-                            .hover(|s| s.bg(rgb(0x37383c)))
+                            .map(|d| if chosen { d.filled_feedback(rgb(0x354b69)) } else { d.control_feedback() })
                             .child(if dir { "▸" } else { " " })
                             .child(name.clone())
                             .on_click(cx.listener(move |this, e: &gpui::ClickEvent, w, cx| {

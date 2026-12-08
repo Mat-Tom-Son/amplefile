@@ -116,28 +116,46 @@ fn private_session_child() {
     service.set(Setting::ShowFiles, false).unwrap();
     assert_eq!(fs::read_to_string(&activation).unwrap(), previous);
     let applications = root.join("data/applications");
-    for id in [DESKTOP_ID, "original.desktop"] {
-        put(
-            &applications.join(id),
-            "[Desktop Entry]\nType=Application\nName=Disposable handler\nExec=/bin/true %U\nMimeType=inode/directory;\n",
-        );
-    }
+    let app = |name: &str| {
+        format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nExec=/bin/true %U\nMimeType=inode/directory;\n\n[Desktop Action Other]\nName=Other action\n"
+        )
+    };
+    put(
+        &applications.join(DESKTOP_ID),
+        &app("AmpleFile Rust Development"),
+    );
+    put(
+        &root.join("sysdata/applications/original.desktop"),
+        &app("System file manager"),
+    );
+    put(&applications.join("original.desktop"), &app("My Files"));
     let mime = root.join("config/mimeapps.list");
     let prior =
         "[Default Applications]\ninode/directory=original.desktop;\ntext/plain=old.desktop;\n";
     put(&mime, prior);
-    assert!(
-        service
-            .set(Setting::OpenFolders, true)
-            .unwrap()
-            .open_folders
+    let before = service.status().unwrap();
+    assert_eq!(before.folder_handler.as_deref(), Some("original.desktop"));
+    assert_eq!(before.folder_handler_name.as_deref(), Some("My Files"));
+    assert!(before.previous_folder_handler_name.is_none());
+    let enabled = service.set(Setting::OpenFolders, true).unwrap();
+    assert!(enabled.open_folders);
+    assert_eq!(
+        enabled.folder_handler_name.as_deref(),
+        Some("AmpleFile Rust Development")
     );
-    assert!(
-        !service
-            .set(Setting::OpenFolders, false)
-            .unwrap()
-            .open_folders
+    assert_eq!(
+        enabled.previous_folder_handler_name.as_deref(),
+        Some("My Files")
     );
+    fs::remove_file(applications.join("original.desktop")).unwrap();
+    let restored = service.set(Setting::OpenFolders, false).unwrap();
+    assert!(!restored.open_folders);
+    assert_eq!(
+        restored.folder_handler_name.as_deref(),
+        Some("System file manager")
+    );
+    assert!(restored.previous_folder_handler_name.is_none());
     assert_eq!(fs::read_to_string(&mime).unwrap(), prior);
     let cfg = root.join("sysdata/xdg-desktop-portal/test-portals.conf");
     let inherited = "[preferred]\ndefault=gtk;\norg.freedesktop.impl.portal.FileChooser=gtk;kde;\n";

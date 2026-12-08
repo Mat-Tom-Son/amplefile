@@ -124,6 +124,8 @@ enum ConnectedFolders {
     Appearance(Appearance),
     Create {
         #[arg(long)]
+        parent_task: Option<Uuid>,
+        #[arg(long)]
         name: String,
         #[command(flatten)]
         receipt: ReceiptId,
@@ -142,6 +144,8 @@ enum ConnectedFolders {
     Worker(Worker),
     List(OptionalScope),
     Register {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[arg(long)]
         path: PathBuf,
         #[command(flatten)]
@@ -656,9 +660,9 @@ fn execute(cli: Action) -> io::Result<Output> {
         Action::ConnectedFolders(ConnectedFolders::Unregister(scope)) => {
             perform(&root, scope, FolderAct::UnregisterFolder)
         }
-        Action::ConnectedFolders(ConnectedFolders::Create { name, receipt }) => {
+        Action::ConnectedFolders(ConnectedFolders::Create { name, receipt, parent_task }) => {
             let id = receipt.get();
-            let data = client(&root)?.management(
+            let data = client(&root)?.with_parent(parent_task).management(
                 id,
                 amplefile_host::ManagementAct::CreateFolder { name },
                 Surface::Cli,
@@ -734,12 +738,12 @@ fn execute(cli: Action) -> io::Result<Output> {
         Action::ConnectedFolders(ConnectedFolders::List(s)) => {
             read("connected-folders.list", &root, s)
         }
-        Action::ConnectedFolders(ConnectedFolders::Register { path, receipt }) => {
+        Action::ConnectedFolders(ConnectedFolders::Register { path, receipt, parent_task }) => {
             if !path.is_absolute() {
                 return Err(invalid("Provide an absolute folder path."));
             }
             let id = receipt.get();
-            let f = client(&root)?.register(id, &path, Surface::Cli)?;
+            let f = client(&root)?.with_parent(parent_task).register(id, &path, Surface::Cli)?;
             Ok(Output::act(
                 "connected-folders.register",
                 id,

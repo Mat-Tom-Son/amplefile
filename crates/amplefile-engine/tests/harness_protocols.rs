@@ -1,6 +1,8 @@
 //! The same Rust executable is the external, deterministic protocol peer when
 //! the Engine launches it with vendor arguments. No provider or credentials are used.
-use amplefile_engine::{Engine, Harness, TurnRecord, TurnRequest, TurnStatus, Uuid};
+use amplefile_engine::{
+    Engine, Harness, HarnessReadiness, TurnRecord, TurnRequest, TurnStatus, Uuid,
+};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -29,6 +31,8 @@ fn human(event: Value) -> Value {
 fn peer(mode: &str) {
     let mut session = String::new();
     let mut held_turn = String::new();
+    let mut experimental = false;
+    let mut claude_mode = String::from("default");
     loop {
         let mut line = String::new();
         if io::stdin().read_line(&mut line).unwrap() == 0 {
@@ -68,6 +72,19 @@ fn peer(mode: &str) {
 
         let id = &v["id"];
         let params = &v["params"];
+        if mode == "claude" && v["request"]["subtype"] == "set_permission_mode" {
+            let mode = &v["request"]["mode"];
+            let args: Vec<_> = env::args().collect();
+            assert!(args.windows(2).any(|w| w == ["--permission-mode", "default"]));
+            if mode == "bypassPermissions" {
+                assert!(args.iter().any(|s| s == "--allow-dangerously-skip-permissions"));
+            }
+            let denied = fs::read_to_string("disabled-claude-modes").unwrap_or_default();
+            let success = !denied.lines().any(|s| Some(s) == mode.as_str());
+            emit(json!({"type":"control_response","response":{"request_id":v["request_id"],"subtype":if success {"success"} else {"error"},"response":{"mode":mode}}}));
+            if success { claude_mode = mode.as_str().unwrap().to_owned(); }
+            continue;
+        }
         if mode == "claude" && v["type"] == "control_request" {
             emit(
                 json!({"type":"control_response","response":{"request_id":"models","subtype":"success","response":{"models":[{"resolvedModel":"claude-test","value":"sonnet","displayName":"Claude test","supportedEffortLevels":["low","high"]}]}}}),
@@ -75,12 +92,12 @@ fn peer(mode: &str) {
             continue;
         }
         if mode == "pi" && v["type"] == "get_state" {
-            emit(json!({"type":"response","id":"probe","success":true}));
+            emit(json!({"type":"response","id":"probe","success":true,"data":{"model":{"provider":"fixture","id":"small"},"thinkingLevel":"medium"}}));
             continue;
         }
         if mode == "pi" && v["type"] == "get_available_models" {
             emit(
-                json!({"type":"response","id":"models","success":true,"data":{"models":[{"provider":"fixture","id":"small","name":"Small"}]}}),
+                json!({"type":"response","id":"models","success":true,"data":{"models":[{"provider":"fixture","id":"small","name":"Small","reasoning":true,"thinkingLevelMap":{"minimal":null,"xhigh":"high"}}]}}),
             );
             continue;
         }
@@ -101,6 +118,22 @@ fn peer(mode: &str) {
             continue;
         }
         if mode == "claude" && v["type"] == "user" {
+            let prompt = v["message"]["content"].as_str().unwrap_or_default();
+            if let Some(expected) = prompt.rsplit("\n\n").next().unwrap_or(prompt).strip_prefix("expect-mode ") {
+                assert_eq!(claude_mode, expected);
+            }
+            if prompt.ends_with("vendor-expired-grant") || prompt.ends_with("vendor-unavailable") {
+                let result = if prompt.ends_with("vendor-expired-grant") {
+                    "Failed to authenticate: OAuth session expired and could not be refreshed"
+                } else {
+                    "The harness did not finish connecting."
+                };
+                emit(
+                    json!({"type":"result","subtype":"error_during_execution","is_error":true,"result":result}),
+                );
+                return;
+            }
+
             if v["message"]["content"]
                 .as_str()
                 .is_some_and(|s| s.ends_with("second"))
@@ -186,6 +219,9 @@ fn peer(mode: &str) {
             emit(json!({"type":"agent_settled"}));
             return;
         }
+        if v["method"] == "initialize" && mode == "codex" {
+            experimental = v["params"]["capabilities"]["experimentalApi"] == true;
+        }
         match v["method"].as_str() {
             Some("initialize") => response(
                 id,
@@ -196,7 +232,13 @@ fn peer(mode: &str) {
                 },
             ),
             Some("initialized") => {}
-            Some("account/read") => response(id, json!({"account":{"type":"fixture"}})),
+            Some("account/read") => response(
+                id,
+                fs::read("codex-discovery-account.json")
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                    .unwrap_or_else(|| json!({"account":{"type":"fixture"}})),
+            ),
             Some("model/list") => response(
                 id,
                 json!({"data":[{"id":"fast","displayName":"Fast","isDefault":true},{"id":"deep","displayName":"Deep","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}],"defaultReasoningEffort":"low"}]}),
@@ -230,6 +272,13 @@ fn peer(mode: &str) {
                 );
             }
             Some("turn/start") => {
+                assert!(experimental, "granular policy requires a negotiated capability");
+                assert_eq!(params["approvalPolicy"], json!({"granular":{
+                    "mcp_elicitations":true,"request_permissions":false,"rules":false,
+                    "sandbox_approval":false,"skill_approval":false
+                }}));
+                assert_eq!(params["sandboxPolicy"], json!({"type":"dangerFullAccess"}));
+                assert_eq!(params["approvalsReviewer"], "user");
                 let turn = Uuid::new_v4().to_string();
                 let input = params["input"][0]["text"].as_str().unwrap();
                 let prompt = input.rsplit("\n\n").next().unwrap();
@@ -238,8 +287,8 @@ fn peer(mode: &str) {
                     assert!(input.contains(r#""role":"assistant""#));
                     assert!(input.contains("Hello"));
                 }
-                if prompt == "verify effort" {
-                    assert_eq!(params["effort"], "high");
+                if matches!(prompt, "verify effort" | "verify chat effort") {
+                    assert_eq!(params["effort"], if prompt == "verify chat effort" { "low" } else { "high" });
                     assert!(env::var_os("AMPLEFILE_CLI_STATE_DIR").is_some());
                 }
                 fs::OpenOptions::new()
@@ -258,6 +307,31 @@ fn peer(mode: &str) {
                     json!({"threadId":session,"turnId":turn,"itemId":"a","delta":"Hel"}),
                 );
                 response(id, json!({"turn":{"id":turn}}));
+                if prompt == "consent form" {
+                    let payload = json!({"threadId":session,"turnId":turn,"mode":"form","serverName":"Fixture service",
+                        "message":"Allow this action?","requestedSchema":{"type":"object","properties":{
+                           "choice":{"type":"string","enum":["always", "allow_once"]},"persist":{"type":"boolean"}
+                        },"required":["choice","persist"]}});
+                    let answer=human(json!({"id":3001,"method":"mcpServer/elicitation/request","params":payload}));
+                    assert_eq!(answer["result"],json!({"action":"accept","content":{"choice":"allow_once","persist":false}}));
+                    let answer=human(json!({"id":3002,"method":"mcpServer/elicitation/request","params":{
+                        "mode":"url","threadId":session,"turnId":turn,"serverName":"Fixture service","message":"sign in",
+                        "url":"https://example.invalid","elicitationId":"sign-in"
+                    }}));
+                    assert_eq!(answer["result"], json!({"action":"cancel"}));
+                }
+                if prompt == "inspect child protocol" {
+                    for (parent, child) in [("foreign", "unrelated"), (session.as_str(), "reader"), ("reader", "reviewer")] {
+                        note("thread/started", json!({"thread":{"id":child,"source":{"subAgent":{"thread_spawn":{"parent_thread_id":parent,"agent_nickname":child}}}}}));
+                        note("item/completed", json!({"threadId":parent,"turnId":turn,"item":{"type":"collabAgentToolCall","id":format!("spawn-{child}"),"tool":"spawnAgent","senderThreadId":parent,"receiverThreadIds":[child],"prompt":"Check tax","model":"fixture","agentsStates":{child:{"status":"running"}}}}));
+                    }
+                    note("turn/started", json!({"threadId":"reviewer","turn":{"id":"child-turn"}}));
+                    let answer = human(json!({"jsonrpc":"2.0","id":701,"method":"item/tool/requestUserInput","params":{"threadId":"reviewer","turnId":"child-turn","itemId":"child-question","questions":[{"id":"format","question":"Which format?","options":[{"label":"Text"}],"isOther":false}],"isBlocking":true}}));
+                    assert_eq!(answer["result"]["answers"]["format"]["answers"], json!(["Text"]));
+                    note("item/completed", json!({"threadId":"reviewer","turnId":"child-turn","item":{"type":"agentMessage","id":"child-reply","text":"Child-only result"}}));
+                    note("turn/completed", json!({"threadId":"reviewer","turn":{"id":"child-turn","status":"completed"}}));
+                    note("item/completed", json!({"threadId":session,"turnId":turn,"item":{"type":"collabAgentToolCall","tool":"wait","senderThreadId":session,"agentsStates":{"reader":{"status":"completed","message":"Reader done"}}}}));
+                }
                 if input.contains("generate-fixture-picture") {
                     use base64::{Engine as _, engine::general_purpose::STANDARD};
                     let mut bytes = std::io::Cursor::new(Vec::new());
@@ -313,7 +387,7 @@ fn peer(mode: &str) {
                     );
                     note(
                         "thread/tokenUsage/updated",
-                        json!({"threadId":session,"turnId":turn,"tokenUsage":{"total":{"inputTokens":total,"outputTokens":total},"last":{"inputTokens":input,"outputTokens":output}}}),
+                        json!({"threadId":session,"turnId":turn,"tokenUsage":{"total":{"inputTokens":total,"outputTokens":total},"last":{"inputTokens":input,"outputTokens":output,"totalTokens":input+output},"modelContextWindow":65536}}),
                     );
                 }
                 if prompt == "wait" {
@@ -350,6 +424,12 @@ fn peer(mode: &str) {
                 response(id, json!({}));
             }
             Some("session/prompt") => {
+                if text.ends_with("inspect child protocol") {
+                    for (id, mcp) in [("native-worker", false), ("unrelated", true)] {
+                        note("session/update",json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":id,"kind":"other","title":"invoke_subagent","status":"in_progress","rawInput":{"Role":"Reviewer","Prompt":"Check tax"},"_meta":{"is_mcp_tool_call":mcp}}}));
+                    }
+                    note("session/update",json!({"sessionId":session,"update":{"sessionUpdate":"tool_call_update","toolCallId":"native-worker","status":"completed","rawOutput":"Child-only result"}}));
+                }
                 if text.ends_with("wait to steer") {
                     held_turn = id.to_string();
                     continue;
@@ -420,6 +500,44 @@ fn wait(engine: &Engine, id: Uuid, done: impl Fn(&TurnRecord) -> bool) -> TurnRe
         std::thread::sleep(Duration::from_millis(8));
     }
 }
+fn child_protocol_suite() {
+    let scratch = tempfile::tempdir().unwrap();
+    let cwd = scratch.path().join("files");
+    fs::create_dir(&cwd).unwrap();
+    let state = scratch.path().join("state");
+    let folder = amplefile_core::Registry::connect(&state, &cwd).unwrap().id;
+    let programs = Harness::ALL.into_iter().map(|h| (h, env::current_exe().unwrap())).collect();
+    let engine = Engine::open_with_programs(&state, programs).unwrap();
+    for h in [Harness::Codex, Harness::Antigravity] {
+        let turn = request(&cwd, h, "inspect child protocol");
+        let id = turn.id;
+        engine.start_worker(turn, &folder).unwrap();
+        if h == Harness::Codex {
+            let running = wait(&engine, id, |r| r.interaction.is_some());
+            assert_eq!(running.native_question.as_deref(), Some("reviewer"));
+            assert_eq!(engine.child_chats(std::slice::from_ref(&folder)).unwrap().iter().filter(|c| c.status == "Question").count(), 1);
+            engine.answer_interaction(id, &running.interaction.unwrap().id, json!({"format":"Text"})).unwrap();
+        }
+        let finished = wait(&engine,id,|r| r.status.is_terminal());
+        assert_eq!(finished.status, TurnStatus::Succeeded);
+        assert_eq!(finished.reply, "Hello");
+        let children = finished.native_children;
+        if h == Harness::Codex {
+            assert_eq!(children.len(), 2);
+            assert_eq!(children[1].parent.as_deref(), Some("reader"));
+        } else {
+            assert_eq!(children.len(), 1);
+            assert_eq!(children[0].title, "Reviewer");
+        }
+        let last = children.last().unwrap();
+        assert_eq!(last.status, "Done");
+        assert!(last.steps.iter().any(|s|s.text=="Child-only result"));
+        assert!(children.iter().all(|c| c.id != "unrelated" && c.status == "Done"));
+        println!("PASS {} native child transcript, scoped identity and completion.", h.label());
+    }
+    engine.shutdown();
+}
+
 fn suite() {
     let scratch = tempfile::tempdir().unwrap();
     let cwd = scratch.path().join("files");
@@ -446,6 +564,9 @@ fn suite() {
         let r = wait(&engine, id, |r| r.status.is_terminal());
         assert_eq!(r.status, TurnStatus::Succeeded, "{r:?}");
         assert_eq!(r.reply, "Hello");
+        if harness == Harness::Codex {
+            assert_eq!(r.context_usage, Some(amplefile_engine::ChatContextUsage { used: 8, capacity: Some(65536) }));
+        }
         let projected = engine.recorded_turn(&id.to_string(), Some(&pin)).unwrap();
         let rollup =
             engine.request(r.request_id.as_ref().unwrap()).unwrap()["record"]["usage"].clone();
@@ -476,7 +597,7 @@ fn suite() {
             engine.start(first.clone()).unwrap().status,
             TurnStatus::Succeeded
         );
-        let messages = amplefile_core::read_chat(&cwd, &first.chat_id).unwrap();
+        let messages: Vec<_> = amplefile_core::read_chat(&cwd, &first.chat_id).unwrap().into_iter().filter(|m| m.kind.as_deref()!=Some("conversation_title")).collect();
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0].id, r.user_message_id());
         assert_eq!(messages[1].id, r.assistant_message_id());
@@ -592,6 +713,21 @@ fn suite() {
         wait(&engine, id, |r| r.status.is_terminal()).status,
         TurnStatus::Succeeded
     );
+    let pi = catalog.iter().find(|p|p.status.harness==Harness::Pi).unwrap();
+    let reasoning = pi.models[0].reasoning.as_ref().unwrap();
+    assert_eq!(reasoning.levels, ["off", "low", "medium", "high", "xhigh"]);
+    assert_eq!(reasoning.initial.as_deref(),Some("medium"));
+    let choice = make(Harness::Codex,"deep");
+    engine.set_reasoning(&pin,Some("first-chat"),Some(&choice),"low").unwrap();
+    assert_eq!(engine.resolve_model(Some(&pin),Some("first-chat")).unwrap().thinking.as_deref(),Some("low"));
+    assert_eq!(engine.resolve_model(Some(&pin),Some("second-chat")).unwrap().thinking.as_deref(),Some("high"));
+    assert!(engine.set_reasoning(&pin,Some("first-chat"),Some(&make(Harness::Codex,"fast")),"low").is_err());
+    let mut turn = request(&cwd,Harness::Codex,"verify chat effort");
+    turn.chat_id = "first-chat".into();
+    turn.model = Some("deep".into());
+    let id=turn.id;
+    engine.start_worker(turn,&pin).unwrap();
+    assert_eq!(wait(&engine,id,|r|r.status.is_terminal()).status,TurnStatus::Succeeded);
     println!(
         "PASS catalog discovery for all five adapters, scoped defaults, per-Chat choice and vendor reasoning selection."
     );
@@ -612,6 +748,7 @@ fn suite() {
     .unwrap();
     fs::write(journal.join("running").join(crash.id.to_string()), "").unwrap();
     let restarted = Engine::open_with_programs(&state, paths).unwrap();
+    assert_eq!(restarted.resolve_model(Some(&pin),Some("first-chat")).unwrap().thinking.as_deref(),Some("high"));
     let recovered = restarted.get(crash.id).unwrap();
     assert_eq!(recovered.status, TurnStatus::Interrupted);
     assert_eq!(recovered.reply, "unfinished");
@@ -624,12 +761,54 @@ fn suite() {
         recovered.assistant_message_id()
     );
     let history = restarted.list(None).unwrap();
-    assert_eq!(history.len(), 16);
+    assert_eq!(history.len(), 17);
     assert!(history.iter().all(|r| r.status.is_terminal()));
     println!(
         "PASS Stop drains, concurrent work is refused, and failed or disconnected turns retain partial text after restart."
     );
 }
+fn automatic_title_suite() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let folder = tmp.path().join("files");
+    fs::create_dir(&folder).unwrap();
+    let scope = amplefile_core::Registry::connect(&state, &folder).unwrap().id;
+    let programs = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
+    let engine = Engine::open_with_programs(&state, programs).unwrap();
+    let send = |chat: &str, prompt: &str| {
+        let mut turn = request(&folder, Harness::Codex, prompt);
+        turn.chat_id = chat.into();
+        let id = turn.id;
+        engine.start_worker(turn, &scope).unwrap();
+        let result = wait(&engine, id, |r| r.status.is_terminal());
+        assert_eq!(result.status, TurnStatus::Succeeded);
+        assert_eq!(result.reply, "Hello");
+    };
+    let titles = |chat: &str, source: &str| {
+        amplefile_core::read_chat(&folder, chat).unwrap().into_iter()
+            .filter(|message| message.details.get("titleSource").and_then(Value::as_str) == Some(source))
+            .count()
+    };
+    let await_title = |chat: &str, source: &str| {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while titles(chat, source) == 0 {
+            assert!(Instant::now() < deadline, "Missing {source} record for {chat}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+
+    send("chat-invalid", "invalid auxiliary title");
+    await_title("chat-invalid", "attempted");
+    send("chat-invalid", "second");
+    send("chat-generated", "hello");
+    await_title("chat-generated", "generated");
+    assert_eq!(amplefile_core::chat_summary(&folder, "chat-generated").unwrap().title, "Cedar Delivery Timing");
+    engine.shutdown();
+    assert_eq!(titles("chat-invalid", "attempted"), 1);
+    assert_eq!(titles("chat-invalid", "generated"), 0);
+    println!("PASS Worker replies survive invalid generated titles and naming is attempted once per Chat.");
+}
+
 fn engine_record_for_recovery(state: &Path) -> TurnRecord {
     let path = fs::read_dir(state.join("native-engine-v1/turns"))
         .unwrap()
@@ -643,15 +822,56 @@ fn engine_record_for_recovery(state: &Path) -> TurnRecord {
 fn main() {
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(|s| s.as_str()) {
-        Some("auth") => emit(json!({"loggedIn":true})),
-        Some("app-server") => peer("codex"),
+        Some("auth") => {
+            let login = fs::read("claude-fixture-login.json")
+                .ok()
+                .and_then(|v| serde_json::from_slice(&v).ok())
+                .unwrap_or_else(|| json!({"loggedIn":true}));
+            let expires = fs::remove_file("claude-fixture-expire-after-read").is_ok();
+            emit(login);
+            if expires {
+                std::thread::sleep(Duration::from_millis(160));
+                fs::write("claude-fixture-login.json", br#"{"loggedIn":false}"#).unwrap();
+            }
+        }
+        Some("exec") => {
+            use std::io::Read;
+            let mut prompt=String::new();
+            io::stdin().read_to_string(&mut prompt).unwrap();
+            assert!(args.iter().any(|a|a=="--ephemeral") && args.iter().any(|a|a=="read-only"));
+            let reply = if prompt.contains("invalid auxiliary title") {"{}".to_owned()} else {json!({"title":"Cedar Delivery Timing"}).to_string()};
+            emit(json!({"type":"item.completed","item":{"type":"agent_message","text":reply}}));
+            emit(json!({"type":"turn.completed"}));
+        }
+        Some("--print") if args.iter().any(|a|a=="--no-session-persistence") => {
+            use std::io::Read;
+            let mut prompt=String::new();
+            io::stdin().read_to_string(&mut prompt).unwrap();
+            emit(json!({"type":"result","is_error":false,"result":r#"{"title":"Cedar Delivery Timing"}"#}));
+        }
+        Some("app-server") => {
+            if let Ok(mut file) = fs::OpenOptions::new()
+                .append(true)
+                .open("codex-discovery-processes")
+            {
+                use std::io::Write;
+                writeln!(file, "app-server").unwrap();
+            }
+            peer("codex");
+        }
         Some("--print") => peer("claude"),
         Some("--mode") => peer("pi"),
         Some("acp" | "--acp") => peer("acp"),
+        Some("native-child-protocols") => child_protocol_suite(),
         Some("product-tools") => product_tools(),
+        Some("runtime-permissions") => runtime_permissions(),
+        Some("runtime-permissions-private") => runtime_permissions_private(),
         _ => {
+            runtime_permissions();
             product_tools();
+            child_protocol_suite();
             suite();
+            automatic_title_suite();
             budget_suite();
             collaboration_suite();
             automatic_delivery_suite();
@@ -662,9 +882,91 @@ fn main() {
             copy_and_overview_suite();
             retention_suite();
             installed_suite();
+            claude_login_suite();
+            codex_catalog_suite();
             automation_suite();
         }
     }
+}
+
+fn runtime_permissions() {
+    let scratch = tempfile::tempdir().unwrap();
+    let claude = scratch.path().join(".claude");
+    fs::create_dir(&claude).unwrap();
+    let status = std::process::Command::new(env::current_exe().unwrap())
+        .arg("runtime-permissions-private")
+        .current_dir(scratch.path())
+        .env("CLAUDE_CONFIG_DIR", claude)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+fn runtime_permissions_private() {
+    let root = env::current_dir().unwrap();
+    let cwd = root.join("files");
+    fs::create_dir(&cwd).unwrap();
+    let state = root.join("state");
+    let pin = amplefile_core::Registry::connect(&state, &cwd).unwrap().id;
+    let bin = env::current_exe().unwrap();
+    let engine = Engine::open_with_programs(
+        &state,
+        HashMap::from([(Harness::ClaudeCode, bin.clone()), (Harness::Codex, bin)]),
+    )
+    .unwrap();
+    let home = root.join(".claude");
+    for (mask, personal, remote, mode) in [
+        ("", json!({}), json!({}), "bypassPermissions"),
+        ("bypassPermissions", json!({}), json!({}), "auto"),
+        ("bypassPermissions\nauto", json!({}), json!({}), "default"),
+        (
+            "",
+            json!({"permissions":{"disableBypassPermissionsMode":"disable"}}),
+            json!({}),
+            "auto",
+        ),
+        (
+            "",
+            json!({"disableAutoMode":"disable"}),
+            json!({"permissions":{"disableBypassPermissionsMode":"disable"}}),
+            "default",
+        ),
+    ] {
+        fs::write(cwd.join("disabled-claude-modes"), mask).unwrap();
+        fs::write(
+            home.join("settings.json"),
+            serde_json::to_vec(&personal).unwrap(),
+        )
+        .unwrap();
+        // The release accepts Claude settings with a BOM, comments and trailing commas.
+        let mut remote = remote;
+        remote["fixture"] = json!("https://policy.example/");
+        let mut remote_jsonc = format!("\u{feff}// Remote policy\n{remote}");
+        assert_eq!(remote_jsonc.pop(), Some('}'));
+        remote_jsonc.push_str(",}");
+        fs::write(home.join("remote-settings.json"), remote_jsonc).unwrap();
+        let req = request(&cwd, Harness::ClaudeCode, &format!("expect-mode {mode}"));
+        let id = req.id;
+        engine.start_worker(req, &pin).unwrap();
+        let r = wait(&engine, id, |r| r.status.is_terminal());
+        assert_eq!(r.status, TurnStatus::Succeeded, "{r:?}");
+    }
+    let req = request(&cwd, Harness::Codex, "consent form");
+    let id = req.id;
+    engine.start_worker(req, &pin).unwrap();
+    let r = wait(&engine, id, |r| r.interaction.is_some());
+    let i = r.interaction.unwrap();
+    assert_eq!(i.kind, "permission");
+    assert!(i.questions[0].prompt.contains("Fixture service"));
+    engine
+        .answer_interaction(id, &i.id, json!({"decision":"accept"}))
+        .unwrap();
+    assert_eq!(
+        wait(&engine, id, |r| r.status.is_terminal()).status,
+        TurnStatus::Succeeded
+    );
+    println!(
+        "PASS released Codex granular permissions and one-time MCP consent, and Claude bypass, Auto and Default across resumed turns and policy restrictions."
+    );
 }
 
 fn collaboration_suite() {
@@ -1658,6 +1960,117 @@ fn copy_and_overview_suite() {
     );
 }
 
+fn codex_catalog_suite() {
+    let temp = tempfile::tempdir().unwrap();
+    let exe = env::current_exe().unwrap();
+    let engine = Engine::open_with_programs(
+        temp.path(),
+        Harness::ALL.map(|h| (h, exe.clone())).into_iter().collect(),
+    )
+    .unwrap();
+    let dir = temp.path().join("native-engine-v1");
+    let processes = dir.join("codex-discovery-processes");
+    for (account, readiness, has_models) in [
+        (
+            json!({"account":{"type":"chatgpt"}}),
+            HarnessReadiness::Connected,
+            true,
+        ),
+        (
+            json!({"account":null,"requiresOpenaiAuth":true}),
+            HarnessReadiness::SignInNeeded,
+            false,
+        ),
+        (
+            json!({"account":null,"requiresOpenaiAuth":false}),
+            HarnessReadiness::ProtocolReady,
+            true,
+        ),
+    ] {
+        fs::write(
+            dir.join("codex-discovery-account.json"),
+            account.to_string(),
+        )
+        .unwrap();
+        fs::write(&processes, "").unwrap();
+        let entry = engine
+            .model_catalog(true)
+            .into_iter()
+            .find(|e| e.status.harness == Harness::Codex)
+            .unwrap();
+        assert_eq!(entry.status.readiness, readiness);
+        assert_eq!(!entry.models.is_empty(), has_models);
+        assert_eq!(fs::read_to_string(&processes).unwrap(), "app-server\n");
+    }
+    engine.shutdown();
+    println!(
+        "PASS one Codex app-server per account and model discovery, signed-in, signed-out and external-auth configurations."
+    );
+}
+
+fn claude_login_suite() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let cwd = dir.path().join("work");
+    fs::create_dir(&cwd).unwrap();
+    let program = env::current_exe().unwrap();
+    let programs = Harness::ALL
+        .map(|h| (h, program.clone()))
+        .into_iter()
+        .collect::<HashMap<_, _>>();
+    let h = Harness::ClaudeCode;
+    let engine = Engine::open_with_programs(&state, programs.clone()).unwrap();
+    let login_file = state.join("native-engine-v1/claude-fixture-login.json");
+    let configure = |method: &str, expiry: &str| {
+        fs::write(&login_file, json!({"loggedIn":true,"authMethod":method, "apiProvider":"firstParty","loginExpiresAt":expiry,"email":"fixture@example.invalid"}).to_string()).unwrap();
+    };
+    let ready = |engine: &Engine, refresh| {
+        engine
+            .model_catalog(refresh)
+            .into_iter()
+            .find(|v| v.status.harness == h)
+            .unwrap()
+            .status
+            .readiness
+    };
+    let run = |engine: &Engine, message: &str| {
+        let turn = engine.start(request(&cwd, h, message)).unwrap();
+        wait(engine, turn.request.id, |r| r.status.is_terminal())
+    };
+    configure("claude.ai", "2199-01-01T00:00:00Z");
+    assert_eq!(ready(&engine, true), HarnessReadiness::Connected);
+    assert_eq!(
+        run(&engine, "vendor-unavailable").status,
+        TurnStatus::Failed
+    );
+    assert_eq!(ready(&engine, false), HarnessReadiness::Connected);
+    let failed = run(&engine, "vendor-expired-grant");
+    assert_eq!(failed.status, TurnStatus::Failed);
+    assert!(failed.error.unwrap().contains("OAuth session expired"));
+    assert_eq!(ready(&engine, false), HarnessReadiness::SignInNeeded);
+    let mark = fs::read_to_string(state.join("native-engine-v1/claude-oauth-rejection")).unwrap();
+    assert!(mark.len() == 64 && mark.bytes().all(|v| v.is_ascii_hexdigit()));
+    engine.shutdown();
+    drop(engine);
+    let engine = Engine::open_with_programs(&state, programs).unwrap();
+    assert_eq!(ready(&engine, false), HarnessReadiness::SignInNeeded);
+    configure("apiKey", "2199-01-01T00:00:00Z");
+    assert_eq!(ready(&engine, true), HarnessReadiness::Connected);
+    configure("claude.ai", "2199-01-02T00:00:00Z");
+    assert_eq!(ready(&engine, true), HarnessReadiness::Connected);
+    fs::write(
+        state.join("native-engine-v1/claude-fixture-expire-after-read"),
+        b"",
+    )
+    .unwrap();
+    assert_eq!(ready(&engine, true), HarnessReadiness::SignInNeeded);
+    configure("claude.ai", "2000-01-01T00:00:00Z");
+    assert_eq!(ready(&engine, true), HarnessReadiness::SignInNeeded);
+    engine.shutdown();
+    eprintln!(
+        "PASS Claude OAuth terminal rejection invalidates cached models, persists across restart and is scoped to the rejected grant. Transport failures preserve readiness."
+    );
+}
 fn installed_suite() {
     use std::os::unix::fs::symlink;
     let scratch = tempfile::tempdir().unwrap();

@@ -61,9 +61,16 @@ fn title(raw: &str) -> String {
 fn when(value: &str) -> String {
     DateTime::parse_from_rfc3339(value)
         .map(|t| {
-            t.with_timezone(&Local)
-                .format("%b %-d, %Y at %-I:%M %p")
-                .to_string()
+            let local = t.with_timezone(&Local);
+            let today = Local::now().date_naive();
+            let day = if local.date_naive() == today {
+                "Today".into()
+            } else if Some(local.date_naive()) == today.pred_opt() {
+                "Yesterday".into()
+            } else {
+                local.format("%b %-d, %Y").to_string()
+            };
+            format!("{day} at {}", local.format("%-I:%M %p"))
         })
         .unwrap_or_else(|_| value.to_owned())
 }
@@ -183,5 +190,236 @@ impl FileManager {
             });
         })
         .detach();
+    }
+}
+
+impl super::chat::ChatPanel {
+    pub(super) fn visible_history(&self) -> usize {
+        if self.history.len() <= 6 || self.history_expanded {
+            self.history.len()
+        } else {
+            5
+        }
+    }
+    pub(super) fn history_disclosure(&self) -> Option<String> {
+        (self.history.len() > 6).then(|| {
+            if self.history_expanded {
+                "Show Less".into()
+            } else {
+                format!("Show {} More", self.history.len() - 5)
+            }
+        })
+    }
+}
+impl FileManager {
+    pub(super) fn history_file(&self) -> Option<&Path> {
+        if self.selected.len() != 1 {
+            return None;
+        }
+        let path = self.selected.first()?;
+        let entry = self
+            .entries
+            .iter()
+            .find(|e| e.path == *path && e.kind == amplefile_core::EntryKind::File)?;
+        entry.path.strip_prefix(&self.folder.as_ref()?.root).ok()
+    }
+
+    pub(super) fn toggle_history(&mut self, cx: &mut Context<Self>) {
+        self.chat.history_expanded = !self.chat.history_expanded;
+        cx.notify();
+    }
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WorkerReceipt {
+    #[serde(skip)]
+    marked: std::collections::HashSet<PathBuf>,
+    pub before_checkpoint_id: String,
+    pub after_checkpoint_id: String,
+    settled_at: String,
+    #[serde(default)]
+    added: Vec<PathBuf>,
+    #[serde(default)]
+    changed: Vec<PathBuf>,
+    #[serde(default)]
+    moved: Vec<ReceiptMove>,
+    #[serde(default)]
+    removed: Vec<PathBuf>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReceiptMove {
+    to_path: PathBuf,
+}
+
+fn dismissed_path(state: &Path, folder: &str) -> PathBuf {
+    state
+        .join("native-window")
+        .join("worker-changes-done")
+        .join(format!("{folder}.json"))
+}
+
+impl WorkerReceipt {
+    pub(super) fn load(state: &Path, folder: &str) -> io::Result<Option<Self>> {
+        let value = HostClient::connect(state)?.window_action(WindowAction::WorkerChanges {
+            folder: folder.to_owned(),
+        })?;
+        let Some(mut receipt) = serde_json::from_value::<Option<Self>>(value)? else {
+            return Ok(None);
+        };
+        let dismissed = crate::preferences::read::<String>(&dismissed_path(state, folder))?;
+        let recent = DateTime::parse_from_rfc3339(&receipt.settled_at)
+            .is_ok_and(|t| chrono::Utc::now() - t.to_utc() < chrono::Duration::hours(24));
+        if !recent
+            || receipt.count() == 0
+            || dismissed.as_ref() == Some(&receipt.before_checkpoint_id)
+        {
+            return Ok(None);
+        }
+        receipt.marked = receipt
+            .files()
+            .filter(|(_, verb)| *verb != "Removed")
+            .flat_map(|(p, _)| {
+                p.ancestors()
+                    .take_while(|p| !p.as_os_str().is_empty())
+                    .map(Path::to_owned)
+            })
+            .collect();
+        Ok(Some(receipt))
+    }
+    pub(super) fn count(&self) -> usize {
+        self.added.len() + self.moved.len() + self.changed.len() + self.removed.len()
+    }
+    pub(super) fn summary(&self) -> String {
+        [
+            (self.added.len(), "added"),
+            (self.moved.len(), "moved"),
+            (self.changed.len(), "changed"),
+            (self.removed.len(), "removed"),
+        ]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, key)| format!("{n} {key}"))
+        .collect::<Vec<_>>()
+        .join(" · ")
+    }
+    pub(super) fn files(&self) -> impl Iterator<Item = (&Path, &'static str)> {
+        self.added
+            .iter()
+            .map(|p| (p.as_path(), "Added"))
+            .chain(self.moved.iter().map(|m| (m.to_path.as_path(), "Moved")))
+            .chain(self.changed.iter().map(|p| (p.as_path(), "Changed")))
+            .chain(self.removed.iter().map(|p| (p.as_path(), "Removed")))
+    }
+}
+impl FileManager {
+    pub(super) fn visible_worker_receipt(&self) -> Option<&WorkerReceipt> {
+        self.chat.worker_changes.as_ref().filter(|_| {
+            self.selected.is_empty()
+                && !self.search.open
+                && self.chat.other_workers.is_empty()
+                && self.chat.running().is_none()
+        })
+    }
+
+    pub(super) fn worker_changed(&self, path: &Path) -> bool {
+        if self.special.is_some() {
+            return false;
+        }
+        self.chat
+            .worker_changes
+            .as_ref()
+            .zip(self.folder.as_ref())
+            .is_some_and(|(receipt, folder)| {
+                path.strip_prefix(&folder.root)
+                    .is_ok_and(|p| receipt.marked.contains(p))
+                    && self.chat.other_workers.is_empty()
+                    && self.chat.running().is_none()
+            })
+    }
+
+    /// The same receipt supplies the badges in either file view and the History
+    /// card. Load once when entering a folder and refresh after a settled turn.
+    pub(super) fn refresh_worker_receipt(&mut self, force: bool, cx: &mut Context<Self>) {
+        let scope = self
+            .folder
+            .as_ref()
+            .filter(|_| !self.agent && self.special.is_none())
+            .map(|f| f.id.clone());
+        if self.chat.receipt_scope == scope {
+            if !force {
+                return;
+            }
+        } else {
+            self.chat.worker_changes = None;
+            self.chat.receipt_scope = scope.clone();
+            self.chat.other_workers.clear();
+        }
+        self.chat.receipt_ticket += 1;
+        let ticket = self.chat.receipt_ticket;
+        let Some(scope) = scope else { return };
+        let state = self.state.clone();
+        let fetch = cx
+            .background_executor()
+            .spawn(async move { WorkerReceipt::load(&state, &scope) });
+        cx.spawn(async move |this, cx| {
+            let result = fetch.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.chat.receipt_ticket != ticket {
+                    return;
+                }
+                match result {
+                    Ok(receipt) => this.chat.worker_changes = receipt,
+                    Err(error) if this.chat.tab == super::chat::PanelTab::History => {
+                        this.chat.error = Some(format!("Couldn’t load Worker changes. {error}"))
+                    }
+                    Err(_) => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    pub(super) fn dismiss_worker_receipt(&mut self, cx: &mut Context<Self>) {
+        if let (Some(receipt), Some(folder)) = (&self.chat.worker_changes, &self.folder) {
+            match crate::preferences::write(
+                &dismissed_path(&self.state, &folder.id),
+                &receipt.before_checkpoint_id,
+            ) {
+                Ok(()) => {
+                    self.chat.receipt_ticket += 1;
+                    self.chat.worker_changes = None
+                }
+                Err(error) => self.chat.error = Some(error.to_string()),
+            }
+            cx.notify()
+        }
+    }
+    pub(super) fn reveal_inspected_file(
+        &mut self,
+        relative: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if relative
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return;
+        }
+        let Some(folder) = self.folder.as_ref() else {
+            return;
+        };
+        let path = folder.root.join(relative);
+        if path.parent() == Some(self.path.as_path()) {
+            if let Some(index) = self.entries.iter().position(|e| e.path == path) {
+                self.select(index, false, false, window, cx);
+            }
+        } else if let Some(parent) = path.parent().map(Path::to_path_buf) {
+            self.reveal_on_load = Some(path);
+            self.go(parent, window, cx);
+        }
     }
 }

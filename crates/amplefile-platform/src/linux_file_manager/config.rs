@@ -51,7 +51,7 @@ pub(super) fn write(path: &Path, b: &[u8]) -> io::Result<()> {
     f.persist(dest.as_path())?;
     File::open(dir)?.sync_all()
 }
-fn setting<'a>(body: &'a str, group: &str, key: &str) -> Option<&'a str> {
+pub(super) fn setting<'a>(body: &'a str, group: &str, key: &str) -> Option<&'a str> {
     let mut inside = false;
     for line in body.lines() {
         let l = line.trim();
@@ -115,9 +115,13 @@ fn xdg(k: &str, fallback: PathBuf) -> PathBuf {
         .unwrap_or(fallback)
 }
 fn dirs(k: &str, fallback: &str) -> Vec<PathBuf> {
-    env::split_paths(&env::var_os(k).unwrap_or_else(|| fallback.into()))
-        .filter(|p| p.is_absolute())
-        .collect()
+    env::split_paths(
+        &env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| fallback.into()),
+    )
+    .filter(|p| p.is_absolute())
+    .collect()
 }
 fn run(program: &str, args: &[&str]) -> io::Result<String> {
     let mut child = Command::new(program)
@@ -187,10 +191,41 @@ impl Paths {
     fn user_mime(&self) -> PathBuf {
         self.config.join("mimeapps.list")
     }
-    fn entry(&self, id: &str) -> bool {
+    fn entry_path(&self, id: &str) -> Option<PathBuf> {
+        if !super::desktop_entry::valid_id(id) {
+            return None;
+        }
         std::iter::once(&self.data)
             .chain(&self.data_dirs)
-            .any(|d| d.join("applications").join(id).is_file())
+            .find_map(|dir| super::desktop_entry::locate(&dir.join("applications"), id))
+    }
+    pub fn handler_name(&self, id: &str) -> Option<String> {
+        if !super::desktop_entry::valid_id(id) {
+            return None;
+        }
+        let label = self
+            .entry_path(id)
+            .and_then(|p| read(&p, 256 * 1024).ok().flatten())
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .and_then(|text| {
+                super::desktop_entry::name(&text, super::desktop_entry::locale().as_deref())
+            });
+        label.or_else(|| id.strip_suffix(".desktop").map(str::to_owned))
+    }
+    pub fn previous_handler(&self) -> Option<String> {
+        let bytes = read(
+            &self.profile.join("file-manager-integration.json"),
+            1024 * 1024,
+        )
+        .ok()??;
+        let saved: Value = serde_json::from_slice(&bytes).ok()?;
+        let prior = &saved["folderHandler"];
+        prior["userEntry"]
+            .as_str()
+            .and_then(|v| v.split(';').find(|id| !id.is_empty()))
+            .or_else(|| prior["effective"].as_str())
+            .filter(|id| *id != DESKTOP_ID)
+            .map(str::to_owned)
     }
     pub fn handler(&self) -> io::Result<Option<String>> {
         match run("xdg-mime", &["query", "default", "inode/directory"]) {
@@ -214,7 +249,7 @@ impl Paths {
             if effective.as_deref() == Some(DESKTOP_ID) {
                 return Ok(());
             }
-            if !self.entry(DESKTOP_ID) {
+            if self.entry_path(DESKTOP_ID).is_none() {
                 return Err(problem(format!(
                     "The desktop entry {DESKTOP_ID} is not installed."
                 )));
@@ -391,5 +426,36 @@ impl Paths {
             let _ = bus::reload();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handler_label_falls_back_to_the_id_for_missing_or_invalid_metadata() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            profile: temp.path().join("profile"),
+            data: temp.path().join("data"),
+            config: temp.path().join("config"),
+            data_dirs: vec![temp.path().join("system")],
+        };
+        let app = paths.data.join("applications/org.example.Files.desktop");
+        let system = paths.data_dirs[0].join("applications/org.example.Files.desktop");
+        fs::create_dir_all(app.parent().unwrap()).unwrap();
+        fs::create_dir_all(system.parent().unwrap()).unwrap();
+        let name = || paths.handler_name("org.example.Files.desktop");
+        assert_eq!(name().as_deref(), Some("org.example.Files"));
+        fs::write(&system, "[Desktop Entry]\nName=System Files\n").unwrap();
+        assert_eq!(name().as_deref(), Some("System Files"));
+        fs::write(&app, "[Desktop Action New]\nName=New Window\n").unwrap();
+        assert_eq!(name().as_deref(), Some("org.example.Files"));
+        fs::write(&app, vec![b'A'; 256 * 1024 + 1]).unwrap();
+        assert_eq!(name().as_deref(), Some("org.example.Files"));
+        fs::write(&app, "[Desktop Entry]\nName=Hidden Files\nHidden=true\n").unwrap();
+        assert_eq!(name().as_deref(), Some("org.example.Files"));
+        assert!(paths.handler_name("../secret.desktop").is_none());
     }
 }

@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-07",
+  "platform": "Linux x86_64",
+  "reference": "amplefile-desktop-0.4.1-1.x86_64",
+  "referenceSourceTag": "linux-0.4.1",
+  "nativeBinarySha256": "910cf8ec946226ce97d5a0eb3a0fd109840b02a4419d25ce1ad212beac60d975",
+  "method": "The installed Electron product and native GPUI desktop ran in independent private Xvfb, D-Bus, HOME and state directories. The images are crops of actual windows. The private Codex executable for the send check was a deterministic fixture.",
+  "paneWidthsLogicalPx": [
+    320,
+    270
+  ],
+  "files": 12,
+  "scenarios": [
+    {
+      "name": "Selected folder",
+      "observed": "Samples has 3 direct children. Calculate Size returns 32 B and 4 descendant items. The info card includes location, dates, mode, owner, and group."
+    },
+    {
+      "name": "Opened subfolder",
+      "observed": "Opening Samples shows its item header, Where = Audit Workshop and Work in Samples when nothing is selected."
+    },
+    {
+      "name": "Selected picture",
+      "observed": "Selecting Cedar ridge.png in list view shows a preview in the panel and metadata below it."
+    },
+    {
+      "name": "Selected link",
+      "observed": "The inspector shows Link to Plain text, the original path, 14 B, and link permissions 0777. The link alone produces no composer reference."
+    },
+    {
+      "name": "Multi-selection",
+      "observed": "Ctrl+A on the file list shows 12 Items Selected, eight rows and 4 more. The composer references 11 eligible items and excludes the link."
+    },
+    {
+      "name": "Change history",
+      "observed": "Created eight real manual checkpoints in each product and observed five initial rows, Show 3 More, all eight expanded and Show Less in the native panel."
+    },
+    {
+      "name": "File versions and reversible restoration",
+      "observed": "Selecting minutes.txt switched to Versions and identified the current revision. Clicking Restore on revision 7 changed the disposable file from revision 8 to 7. Undo Restore returned its exact revision 8 content."
+    },
+    {
+      "name": "Latest Worker changes",
+      "observed": "A synthetic settled journal row linked two real checkpoints. History showed one changed item; clicking it selected minutes.txt and opened Versions. Clicking Done suppressed the receipt after leaving and reopening History."
+    },
+    {
+      "name": "Selection-aware Worker draft",
+      "observed": "A selected file exposed Summarize, Suggest a name, a removable chip and Work on this file. Removing it cleared the selection. A selected folder exposed folder prompts and Work on this folder. Sending typed text preserved the selected file reference in the portable user message.",
+      "recordedAttachments": [
+        {
+          "sourcePath": "minutes.txt",
+          "mode": "path_only_reference",
+          "sourceSizeBytes": 18
+        }
+      ]
+    },
+    {
+      "name": "Worker markers in List and Icon views",
+      "observed": "With a real checkpoint diff (minutes.txt changed and Samples/Cedar/receipt.md added) and a synthetic settled-turn journal entry, cold launch showed markers without opening History. List and Icon views exposed Changed by the Worker in the existing AT-SPI descriptions for exactly minutes.txt and Samples. Opening Samples marked Cedar; opening Cedar marked receipt.md. Done removed both the receipt and all markers and they remained absent after restart."
+    },
+    {
+      "name": "Related files",
+      "observed": "After enabling Smart Search in Info, selecting A field notebook.md suggested Archive/2022 survey.md from the local words index. Pointer activation entered Archive and selected 2022 survey.md. Rapid keyboard navigation to a different source cleared the previous results. The focused Rust regression also asserted unique live in-scope hits, external and ignored path exclusion, source freshness and disabled search. It passed again with the packaged Granite model and the rebuilt embedding worker, asserting a semantic hit with a cosine score.",
+      "model": "granite-embedding-107m-multilingual-Q8_0.gguf",
+      "indexWorkerSha256": "b96735e4182ff7cf0d4ed7b538b79d2ac4a4423022b6805695b9604d2c6aca66"
+    }
+  ],
+  "open": [
+    "In the native binary recorded by this inspector check, Trash lived in a separate window. The subsequent Trash journey covers the main-window inspector."
+  ],
+  "markerNativeBinarySha256": "d9221d3ae4b0547d82a9198d767e5f011ad29615de948f531b87d740f3d92857",
+  "relatedNativeBinarySha256": "d7e213738229ad265a8bd1453144c3c06b4d7300ca51280b6e26361ab2f5fba0"
+}

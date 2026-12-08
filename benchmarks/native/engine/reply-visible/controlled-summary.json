@@ -1,0 +1,223 @@
+{
+  "sessionCount": 8,
+  "balancedPairedSessions": [
+    {
+      "pair": 1,
+      "first-after-launch": {
+        "nativeMs": 798.34,
+        "releaseMs": 1483.58,
+        "nativeMinusReleaseMs": -685.24,
+        "nativeOverRelease": 0.5381
+      },
+      "subsequent": {
+        "nativeMs": 797.37,
+        "releaseMs": 1005.93,
+        "nativeMinusReleaseMs": -208.56,
+        "nativeOverRelease": 0.7927
+      }
+    },
+    {
+      "pair": 2,
+      "first-after-launch": {
+        "nativeMs": 795.91,
+        "releaseMs": 1508.52,
+        "nativeMinusReleaseMs": -712.61,
+        "nativeOverRelease": 0.5276
+      },
+      "subsequent": {
+        "nativeMs": 785.71,
+        "releaseMs": 1000.32,
+        "nativeMinusReleaseMs": -214.61,
+        "nativeOverRelease": 0.7855
+      }
+    },
+    {
+      "pair": 3,
+      "first-after-launch": {
+        "nativeMs": 829.12,
+        "releaseMs": 1448.68,
+        "nativeMinusReleaseMs": -619.56,
+        "nativeOverRelease": 0.5723
+      },
+      "subsequent": {
+        "nativeMs": 814.46,
+        "releaseMs": 999.82,
+        "nativeMinusReleaseMs": -185.36,
+        "nativeOverRelease": 0.8146
+      }
+    },
+    {
+      "pair": 4,
+      "first-after-launch": {
+        "nativeMs": 799.92,
+        "releaseMs": 1435.41,
+        "nativeMinusReleaseMs": -635.49,
+        "nativeOverRelease": 0.5573
+      },
+      "subsequent": {
+        "nativeMs": 802.32,
+        "releaseMs": 993.59,
+        "nativeMinusReleaseMs": -191.27,
+        "nativeOverRelease": 0.8075
+      }
+    }
+  ],
+  "metricsByCondition": {
+    "first-after-launch": {
+      "release": {
+        "returnToFirstVisibleMs": {
+          "n": 4,
+          "min": 1435.41,
+          "p25": 1445.37,
+          "median": 1466.13,
+          "p75": 1489.81,
+          "p90": 1501.03,
+          "max": 1508.52
+        },
+        "modelEmitToFirstVisibleMs": {
+          "n": 4,
+          "min": 573.94,
+          "p25": 583.78,
+          "median": 587.81,
+          "p75": 589.1,
+          "p90": 590.05,
+          "max": 590.68
+        },
+        "firstPiTextToFirstVisibleMs": {
+          "n": 4,
+          "min": 572.88,
+          "p25": 582.82,
+          "median": 586.89,
+          "p75": 588.2,
+          "p90": 589.2,
+          "max": 589.86
+        },
+        "paintSamplingBracketMs": {
+          "n": 4,
+          "min": 10.67,
+          "p25": 10.67,
+          "median": 10.73,
+          "p75": 10.82,
+          "p90": 10.89,
+          "max": 10.93
+        }
+      },
+      "native": {
+        "returnToFirstVisibleMs": {
+          "n": 4,
+          "min": 795.91,
+          "p25": 797.73,
+          "median": 799.13,
+          "p75": 807.22,
+          "p90": 820.36,
+          "max": 829.12
+        },
+        "modelEmitToFirstVisibleMs": {
+          "n": 4,
+          "min": 56.53,
+          "p25": 87.03,
+          "median": 116.94,
+          "p75": 138.63,
+          "p90": 142.13,
+          "max": 144.46
+        },
+        "firstPiTextToFirstVisibleMs": {
+          "n": 4,
+          "min": 55.58,
+          "p25": 86.12,
+          "median": 115.94,
+          "p75": 137.33,
+          "p90": 140.46,
+          "max": 142.55
+        },
+        "paintSamplingBracketMs": {
+          "n": 4,
+          "min": 10.86,
+          "p25": 11.2,
+          "median": 12.98,
+          "p75": 14.92,
+          "p90": 15.39,
+          "max": 15.71
+        }
+      }
+    },
+    "subsequent": {
+      "release": {
+        "returnToFirstVisibleMs": {
+          "n": 12,
+          "min": 960.72,
+          "p25": 992.32,
+          "median": 1000.07,
+          "p75": 1006.9,
+          "p90": 1017.74,
+          "max": 1024.45
+        },
+        "modelEmitToFirstVisibleMs": {
+          "n": 12,
+          "min": 544.95,
+          "p25": 556.74,
+          "median": 557.97,
+          "p75": 563.08,
+          "p90": 570.1,
+          "max": 586.83
+        },
+        "firstPiTextToFirstVisibleMs": {
+          "n": 12,
+          "min": 544.36,
+          "p25": 555.96,
+          "median": 557.19,
+          "p75": 562.46,
+          "p90": 569.45,
+          "max": 586.11
+        },
+        "paintSamplingBracketMs": {
+          "n": 12,
+          "min": 10.2,
+          "p25": 10.39,
+          "median": 10.46,
+          "p75": 10.67,
+          "p90": 10.9,
+          "max": 11.31
+        }
+      },
+      "native": {
+        "returnToFirstVisibleMs": {
+          "n": 12,
+          "min": 785.67,
+          "p25": 794.47,
+          "median": 796.97,
+          "p75": 802.61,
+          "p90": 813.36,
+          "max": 1036.08
+        },
+        "modelEmitToFirstVisibleMs": {
+          "n": 12,
+          "min": 91.16,
+          "p25": 97.36,
+          "median": 118.32,
+          "p75": 133.7,
+          "p90": 136.26,
+          "max": 214.41
+        },
+        "firstPiTextToFirstVisibleMs": {
+          "n": 12,
+          "min": 90.01,
+          "p25": 96.24,
+          "median": 115.82,
+          "p75": 132.62,
+          "p90": 134.45,
+          "max": 213.5
+        },
+        "paintSamplingBracketMs": {
+          "n": 12,
+          "min": 10.29,
+          "p25": 10.94,
+          "median": 11.37,
+          "p75": 12.11,
+          "p90": 13.33,
+          "max": 15.79
+        }
+      }
+    }
+  }
+}

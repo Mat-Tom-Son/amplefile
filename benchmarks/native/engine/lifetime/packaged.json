@@ -1,0 +1,27 @@
+{
+  "nativePackage": "linux-native-95ef79db23ed",
+  "engineSha256": "6445cf900ae83e72ca6aeab425b39592a5922c406ba61298460a8429ccc83562",
+  "conditions": "Private Linux processes and a scripted Claude Code peer. All persisted changes occurred in a disposable profile.",
+  "recoveredStorageWithoutReattachment": {
+    "requestState": "done",
+    "terminalRecords": 1,
+    "assistantMessages": 1
+  },
+  "schedulerPausedWhileDetachedAndResumed": true,
+  "reopenRacingRetirement": 5,
+  "twoOwners": true,
+  "reattachedDuringJob": true,
+  "jobExitCode": 0,
+  "jobHistory": "captured",
+  "parentAndContinuation": 2,
+  "automationOutcome": "success",
+  "standaloneQuit": true,
+  "explicitQuitDuringWorker": "stopped",
+  "sessionRemovedAtEveryExit": true,
+  "socketAbsent": true,
+  "releasedLocks": [
+    "native-host/desktop.lock",
+    "native-host/owner.lock",
+    "native-engine-v1/owner.lock"
+  ]
+}

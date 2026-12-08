@@ -15,6 +15,13 @@ pub struct AutomationId {
     #[command(flatten)]
     receipt: ReceiptId,
 }
+#[derive(Args)]
+pub struct AttributedAutomation {
+    #[command(flatten)]
+    target: AutomationId,
+    #[arg(long)]
+    parent_task: Option<Uuid>,
+}
 #[derive(Subcommand)]
 pub enum Automations {
     List(ReceiptId),
@@ -22,20 +29,22 @@ pub enum Automations {
     Show(AutomationId),
     Enable {
         #[arg(long)]
+        parent_task: Option<Uuid>,
+        #[arg(long)]
         proposal: PathBuf,
         #[command(flatten)]
         receipt: ReceiptId,
     },
-    Disable(AutomationId),
-    Delete(AutomationId),
+    Disable(AttributedAutomation),
+    Delete(AttributedAutomation),
     Restore {
         #[arg(long)]
         receipt: Uuid,
         #[command(flatten)]
         request: ReceiptId,
     },
-    Run(AutomationId),
-    Stop(AutomationId),
+    Run(AttributedAutomation),
+    Stop(AttributedAutomation),
     Status {
         #[command(flatten)]
         target: AutomationId,
@@ -62,30 +71,41 @@ pub enum RecentlyDeleted {
     List(ReceiptId),
     Restore {
         #[arg(long)]
+        parent_task: Option<Uuid>,
+        #[arg(long)]
         entry: String,
         #[command(flatten)]
         receipt: ReceiptId,
     },
 }
 pub(super) fn perform(root: &Path, receipt: ReceiptId, act: ManagementAct) -> io::Result<Output> {
+    perform_for(root, receipt, act, None)
+}
+fn perform_for(root: &Path, receipt: ReceiptId, act: ManagementAct, parent: Option<Uuid>) -> io::Result<Output> {
     let id = receipt.get();
     let name = act.name();
     Ok(Output::act(
         name,
         id,
-        client(root)?.management(id, act, Surface::Cli)?,
+        client(root)?.with_parent(parent).management(id, act, Surface::Cli)?,
     ))
 }
 pub fn recently_deleted(root: &Path, action: RecentlyDeleted) -> io::Result<Output> {
+    let parent = match &action { RecentlyDeleted::Restore { parent_task, .. } => *parent_task, _ => None };
     let (id, act) = match action {
         RecentlyDeleted::List(id) => (id, ManagementAct::ListRecentlyDeleted),
-        RecentlyDeleted::Restore { entry, receipt } => {
+        RecentlyDeleted::Restore { entry, receipt, .. } => {
             (receipt, ManagementAct::RestoreRecentlyDeleted { id: entry })
         }
     };
-    perform(root, id, act)
+    perform_for(root, id, act, parent)
 }
 pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
+    let parent = match &action {
+        Automations::Enable { parent_task, .. } => *parent_task,
+        Automations::Run(a) | Automations::Stop(a) | Automations::Disable(a) | Automations::Delete(a) => a.parent_task,
+        _ => None,
+    };
     let (id, act) = match action {
         Automations::List(id) => (id, ManagementAct::ListAutomations),
         Automations::Models(id) => (id, ManagementAct::AutomationModels),
@@ -93,13 +113,13 @@ pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
             a.receipt,
             ManagementAct::ShowAutomation { id: a.automation },
         ),
-        Automations::Enable { proposal, receipt } => (
+        Automations::Enable { proposal, receipt, .. } => (
             receipt,
             ManagementAct::EnableAutomation {
                 proposal: std::path::absolute(proposal)?,
             },
         ),
-        Automations::Delete(a) => (
+        Automations::Delete(AttributedAutomation { target: a, .. }) => (
             a.receipt,
             ManagementAct::DeleteAutomation { id: a.automation },
         ),
@@ -109,12 +129,12 @@ pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
                 deleted_by: receipt,
             },
         ),
-        Automations::Disable(a) => (
+        Automations::Disable(AttributedAutomation { target: a, .. }) => (
             a.receipt,
             ManagementAct::DisableAutomation { id: a.automation },
         ),
-        Automations::Run(a) => (a.receipt, ManagementAct::RunAutomation { id: a.automation }),
-        Automations::Stop(a) => (
+        Automations::Run(AttributedAutomation { target: a, .. }) => (a.receipt, ManagementAct::RunAutomation { id: a.automation }),
+        Automations::Stop(AttributedAutomation { target: a, .. }) => (
             a.receipt,
             ManagementAct::StopAutomation { id: a.automation },
         ),
@@ -170,5 +190,5 @@ pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
             }
         }
     };
-    perform(root, id, act)
+    perform_for(root, id, act, parent)
 }

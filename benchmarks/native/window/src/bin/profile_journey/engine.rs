@@ -30,6 +30,12 @@ mod recovery_test;
 use peer::Peer;
 pub(super) use recovery_test::recovery;
 use screen::Screen;
+#[path = "engine/visible.rs"]
+mod visible;
+pub(super) use visible::run as visible_reply;
+#[path = "engine/live_visible.rs"]
+mod live_visible;
+pub(super) use live_visible::run as live_codex;
 const WORDS: &[&str] = &[
     "Vermilion",
     "Magnolia",

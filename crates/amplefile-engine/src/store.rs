@@ -11,6 +11,17 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+// Resume the first unfinished durable step after a transient storage error.
+#[derive(Default, PartialEq)]
+pub(super) enum Settlement {
+    #[default]
+    Record,
+    Journal,
+    RunningMarker,
+    DirectorySync,
+    Complete,
+}
+
 pub struct Store {
     pub root: PathBuf,
     pub base: PathBuf,
@@ -232,9 +243,46 @@ impl Store {
     }
 
     pub fn settle(&self, record: &mut TurnRecord) -> io::Result<()> {
+        self.settle_remaining(record, &mut Settlement::default())
+    }
+
+    pub(super) fn settle_remaining(
+        &self,
+        record: &mut TurnRecord,
+        stage: &mut Settlement,
+    ) -> io::Result<()> {
+        if *stage == Settlement::Record {
+            self.save_result(record)?;
+            *stage = Settlement::Journal;
+        }
+        if *stage == Settlement::Journal {
+            self.journal.terminal(record)?;
+            *stage = Settlement::RunningMarker;
+        }
+        let dir = self.root.join("running");
+        if *stage == Settlement::RunningMarker {
+            match fs::remove_file(dir.join(record.request.id.to_string())) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                result => result?,
+            }
+            *stage = Settlement::DirectorySync;
+        }
+        if *stage == Settlement::DirectorySync {
+            File::open(dir)?.sync_all()?;
+            *stage = Settlement::Complete;
+        }
+        Ok(())
+    }
+
+    fn save_result(&self, record: &mut TurnRecord) -> io::Result<()> {
         // The terminal receipt must survive an exit between the two portable appends.
         self.save(record)?;
         if let Err(error) = self.deliver(record, true) {
+            if matches!(error.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
+                | io::ErrorKind::ReadOnlyFilesystem | io::ErrorKind::Interrupted
+                | io::ErrorKind::WouldBlock | io::ErrorKind::ResourceBusy | io::ErrorKind::TimedOut) {
+                return Err(error);
+            }
             if record.status == TurnStatus::Succeeded {
                 record.status = TurnStatus::Failed;
             }
@@ -257,10 +305,7 @@ impl Store {
                 )?;
             }
         }
-        self.journal.terminal(record)?;
-        let dir = self.root.join("running");
-        fs::remove_file(dir.join(record.request.id.to_string()))?;
-        File::open(dir)?.sync_all()
+        Ok(())
     }
     /// Restore the same settled user/assistant records the released app used
     /// when it launched a fresh thread. The machine-local request stores the

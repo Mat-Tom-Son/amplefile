@@ -1,5 +1,26 @@
 //! Drives the shipped window through X11 input. The executable doubles as a
 //! private Claude Code protocol fixture; this proof never spends a model turn.
+#[cfg(target_os="linux")]
+#[path = "window-smoke/folder_actions.rs"]
+mod folder_actions;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/rich_links.rs"]
+mod rich_links;
+#[cfg(target_os="linux")]
+#[path = "window-smoke/child_chats.rs"]
+#[cfg(target_os="linux")]
+mod child_chats;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/trash_tab.rs"]
+mod trash_tab;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/engine_crash.rs"]
+mod engine_crash;
+#[cfg(target_os="linux")]
+#[path = "window-smoke/chat_focus.rs"]
+mod chat_focus;
+#[path = "window-smoke/engine_lifetime.rs"]
+mod engine_lifetime;
 #[path = "window-smoke/archives.rs"]
 mod archives;
 #[cfg(target_os = "linux")]
@@ -24,6 +45,9 @@ mod setup;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/tray.rs"]
 mod tray;
+#[cfg(target_os="linux")]
+#[path = "window-smoke/tour.rs"]
+mod tour;
 #[path = "window-smoke/watch.rs"]
 mod watch;
 use serde_json::{Value, json};
@@ -52,8 +76,13 @@ fn peer() -> Result<()> {
         return Ok(());
     }
     let mut pending = false;
+    let mut native_child=false;
     for line in io::stdin().lock().lines() {
         let msg: Value = serde_json::from_str(&line?)?;
+        if msg["request"]["subtype"] == "set_permission_mode" {
+            println!("{}", json!({"type":"control_response","response":{"request_id":msg["request_id"],"subtype":"success","response":{"mode":msg["request"]["mode"]}}}));
+            continue;
+        }
         if msg["type"] == "control_request" {
             println!(
                 "{}",
@@ -69,10 +98,23 @@ fn peer() -> Result<()> {
             if msg.to_string().contains("Wait across closed windows") {
                 let gate = PathBuf::from(env::var_os("HOME").ok_or("Missing fixture HOME")?)
                     .join("release-turn");
+                if msg.to_string().contains("Crash continuity") {
+                    fs::write(gate.with_file_name("turn-started"), b"ready")?;
+                }
                 wait_until(
                     || gate.exists(),
                     "fixture released after last window closed",
                 )?;
+            }
+            if msg.to_string().contains("Provider child acceptance") {
+                native_child=true;pending=true;
+                for event in [
+                    json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"provider-worker","name":"Agent","input":{"description":"Native researcher","prompt":"Review prices","model":"smoke-model"}}]}}),
+                    json!({"type":"assistant","parent_tool_use_id":"provider-worker","message":{"content":[{"type":"tool_use","id":"provider-nested","name":"Agent","input":{"description":"Native reviewer","prompt":"Review tax","model":"smoke-model"}}]}}),
+                    json!({"type":"assistant","uuid":"reply-step","parent_tool_use_id":"provider-nested","message":{"content":[{"type":"text","text":"The estimate includes tax."}]}}),
+                    json!({"type":"control_request","request_id":"child-question","parent_tool_use_id":"provider-nested","request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"estimate.txt"}}}),
+                ] {println!("{event}");}
+                continue;
             }
             if msg.to_string().contains("Echo this test message") {
                 pending = true;
@@ -88,17 +130,22 @@ fn peer() -> Result<()> {
             }
         } else if pending {
             if msg["type"] != "control_response"
-                || msg["response"]["request_id"] != "native-question"
+                || msg["response"]["request_id"] != if native_child {"child-question"} else {"native-question"}
             {
                 continue;
             }
             if msg["response"]["response"]["behavior"] != "allow" {
                 return Err("Unexpected answer to the native question".into());
             }
+            if native_child {
+                println!("{}",json!({"type":"user","parent_tool_use_id":"provider-worker","message":{"content":[{"type":"tool_result","tool_use_id":"provider-nested","content":"Tax checked."}]}}));
+                println!("{}",json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"provider-worker","content":"Prices checked."}]}}));
+            }else{
             println!(
                 "{}",
                 json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool-1","content":"Read the fixture."}]}})
             );
+            }
         } else {
             continue;
         }
@@ -131,6 +178,12 @@ fn xd(args: &[&str]) -> Result<String> {
     }
     Ok(String::from_utf8(run(cmd)?.stdout)?.trim().to_owned())
 }
+fn previously_onboarded(profile:&Path)->Result<()> {
+    let prefs=profile.join("native-window");
+    fs::create_dir_all(&prefs)?;
+    fs::write(prefs.join("tour-done.json"),b"true")?;
+    Ok(())
+}
 fn wait_until(mut ready: impl FnMut() -> bool, what: &str) -> Result<()> {
     let end = Instant::now() + Duration::from_secs(15);
     while !ready() {
@@ -161,12 +214,64 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
 /// Find a visible label in a screenshot. A wrapped profile path or a different
 /// interface font can change control positions even at the same window size.
 fn click_label(window: &str, evidence: &Path, label: &[&str], row_x: Option<u32>) -> Result<()> {
+    click_label_in(window, evidence, label, row_x, None, "1")
+}
+fn click_label_in(
+    window: &str,
+    evidence: &Path,
+    label: &[&str],
+    row_x: Option<u32>,
+    region: Option<(u32, u32, u32, u32)>,
+    button: &str,
+) -> Result<()> {
+    let (x, y) = label_position(window, evidence, label, region)?;
+    xd(&[
+        "mousemove",
+        "--window",
+        window,
+        &row_x.unwrap_or(x).to_string(),
+        &y.to_string(),
+        "click",
+        button,
+    ])?;
+    Ok(())
+}
+fn label_position(
+    window: &str,
+    evidence: &Path,
+    label: &[&str],
+    region: Option<(u32, u32, u32, u32)>,
+) -> Result<(u32, u32)> {
     let image = evidence.join("locate-control.png");
     let until = Instant::now() + Duration::from_secs(12);
     loop {
         capture(window, evidence, "locate-control.png")?;
+        // A low-contrast placeholder can disappear during full-window text segmentation.
+        // Normalize only the searched region. Convert its coordinates back before clicking.
+        let (source, left, top, scale) = if let Some((l, t, r, b)) = region {
+            let source = evidence.join("locate-region.png");
+            let mut preprocess = Command::new("magick");
+            preprocess
+                .arg(&image)
+                .args([
+                    "-crop",
+                    &format!("{}x{}+{l}+{t}", r - l, b - t),
+                    "+repage",
+                    "-colorspace",
+                    "gray",
+                    "-auto-level",
+                    "-negate",
+                    "-resize",
+                    "200%",
+                ])
+                .arg(&source);
+            run(preprocess)?;
+            (source, l, t, 2)
+        } else {
+            (image.clone(), 0, 0, 1)
+        };
         let words = Command::new("tesseract")
-            .arg(&image)
+            .arg(&source)
             .args(["stdout", "--psm", "11", "tsv"])
             .output()?;
         if !words.status.success() {
@@ -181,14 +286,20 @@ fn click_label(window: &str, evidence: &Path, label: &[&str], row_x: Option<u32>
                     return None;
                 }
                 Some((
-                    fields[11].trim().trim_end_matches(['.', '…']),
-                    fields[6].parse::<u32>().ok()? + fields[8].parse::<u32>().ok()? / 2,
-                    fields[7].parse::<u32>().ok()? + fields[9].parse::<u32>().ok()? / 2,
+                    fields[11]
+                        .trim()
+                        .trim_matches(['.', '…', '‘', '’', '“', '”', '\'', '"']),
+                    left + (fields[6].parse::<u32>().ok()? + fields[8].parse::<u32>().ok()? / 2)
+                        / scale,
+                    top + (fields[7].parse::<u32>().ok()? + fields[9].parse::<u32>().ok()? / 2)
+                        / scale,
                 ))
             })
             .collect();
         for matched in words.windows(label.len()) {
-            if matched
+            if region.is_none_or(|(l, t, r, b)| {
+                (l..r).contains(&matched[0].1) && (t..b).contains(&matched[0].2)
+            }) && matched
                 .iter()
                 .zip(label)
                 .all(|(word, expected)| word.0.eq_ignore_ascii_case(expected))
@@ -197,16 +308,7 @@ fn click_label(window: &str, evidence: &Path, label: &[&str], row_x: Option<u32>
                     .all(|word| word.2.abs_diff(matched[0].2) < 10)
             {
                 let (.., x, y) = matched[0];
-                xd(&[
-                    "mousemove",
-                    "--window",
-                    window,
-                    &row_x.unwrap_or(x).to_string(),
-                    &y.to_string(),
-                    "click",
-                    "1",
-                ])?;
-                return Ok(());
+                return Ok((x, y));
             }
         }
         if Instant::now() >= until {
@@ -268,14 +370,17 @@ fn preview_color(w: &str, want: [u8; 3]) -> bool {
     sample_color(w, 635, 420, want)
 }
 fn first_row(w: &str, evidence: &Path) -> Result<()> {
+    first_row_with_color(w, evidence, [54, 91, 130])
+}
+fn first_row_with_color(w: &str, evidence: &Path, selection_color: [u8; 3]) -> Result<()> {
     let mut last = Instant::now() - Duration::from_secs(1);
     wait_until(
         || {
-            if sample_color(w, 415, 128, [54, 91, 130]) {
+            if sample_color(w, 415, 128, selection_color) {
                 return true;
             }
             if last.elapsed() > Duration::from_millis(750) {
-                let _ = xd(&["mousemove", "--window", w, "300", "128", "click", "1"]);
+                let _ = xd(&["mousemove", "--window", w, "300", "128", "click", "1", "mousemove", "--window", w, "600", "550"]);
                 last = Instant::now();
             }
             false
@@ -303,6 +408,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         .join("amplefile-desktop");
     let sample = evidence.join("ThinkPad-Desktop");
     let profile = evidence.join("profile");
+    previously_onboarded(&profile)?;
     let ready = evidence.join("ready.json");
     let fixtures = evidence.join("bin");
     fs::create_dir_all(&fixtures)?;
@@ -391,6 +497,19 @@ fn scenario(evidence: &Path) -> Result<()> {
     )?;
     thread::sleep(Duration::from_millis(220));
     capture(&id, evidence, "connected.png")?;
+    // An accessibility label alone cannot prove that GPUI painted the input.
+    let composer_region = Some((977, 709, 1267, 753));
+    click_label_in(&id, evidence, &["Work", "in"], None, composer_region, "1")?;
+    xd(&["type", "--clearmodifiers", "Visible draft"])?;
+    click_label_in(
+        &id,
+        evidence,
+        &["Visible", "draft"],
+        None,
+        composer_region,
+        "1",
+    )?;
+    xd(&["key", "ctrl+a", "BackSpace"])?;
     let folder = amplefile_core::Registry::load(&profile)?
         .context(&sample)
         .cloned()
@@ -409,16 +528,16 @@ fn scenario(evidence: &Path) -> Result<()> {
                 v["suggestions"].as_array().is_some_and(|items| {
                     items
                         .iter()
-                        .any(|i| i["templateId"] == "weekly-tidy" && i["enabled"] == enabled)
+                        .any(|i| i["templateId"] == "organize-new-files" && i["enabled"] == enabled)
                 })
             })
     };
-    xd(&["mousemove", "--window", &id, "1230", "375", "click", "1"])?;
-    wait_until(|| toggled(true), "Weekly Tidy-Up enabled")?;
+    click_label(&id, evidence, &["Organize", "New", "Files"], None)?;
+    wait_until(|| toggled(true), "Organize New Files enabled")?;
     thread::sleep(Duration::from_millis(220));
-    xd(&["mousemove", "--window", &id, "1230", "375", "click", "1"])?;
-    wait_until(|| toggled(false), "Weekly Tidy-Up disabled")?;
-    xd(&["mousemove", "--window", &id, "1190", "300", "click", "1"])?;
+    click_label(&id, evidence, &["Organize", "New", "Files"], None)?;
+    wait_until(|| toggled(false), "Organize New Files disabled")?;
+    click_label(&id, evidence, &["Customize"], None)?;
     let mut customize = String::new();
     wait_until(
         || {
@@ -481,57 +600,67 @@ fn scenario(evidence: &Path) -> Result<()> {
     ])?;
     thread::sleep(Duration::from_millis(240));
     capture(&settings, evidence, "settings-models.png")?;
-    // Tab order follows the Settings sidebar. Enter opens Command Line.
+    // A page tab is one keyboard stop. Arrow keys navigate the Settings sections.
+    let page_tab = |label: &[&str]| {
+        click_label_in(
+            &settings,
+            evidence,
+            label,
+            None,
+            Some((38, 32, 183, 374)),
+            "1",
+        )
+    };
+    page_tab(&["Appearance"])?;
     xd(&[
-        "key", "--delay", "70", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Return",
+        "key", "--delay", "60", "Home", "Down", "Down", "Down", "Down", "Down", "Down",
     ])?;
     thread::sleep(Duration::from_millis(200));
     capture(&settings, evidence, "settings-command-line.png")?;
-    click_label(&settings, evidence, &["Install", "Command"], None)?;
+    click_label(&settings, evidence, &["Add", "to", "Terminal"], None)?;
     wait_until(
         || host_home.join(".local/bin/amplefile").is_file(),
         "Install Command",
     )?;
     thread::sleep(Duration::from_millis(180));
-    click_label(&settings, evidence, &["Codex", "Skill"], Some(665))?;
+    click_label(&settings, evidence, &["Codex"], Some(798))?;
     wait_until(
         || host_home.join(".codex/skills/amplefile/SKILL.md").is_file(),
         "install outside-agent Codex Skill",
     )?;
     capture(&settings, evidence, "settings-installed.png")?;
     // Keyboard focus stays on the chosen page when a setup button is clicked.
-    click_label(&settings, evidence, &["Search"], Some(74))?;
+    page_tab(&["Search"])?;
     thread::sleep(Duration::from_millis(350));
     capture(&settings, evidence, "settings-search.png")?;
-    xd(&[
-        "mousemove",
-        "--window",
+    click_label_in(
         &settings,
-        "660",
-        "70",
-        "click",
+        evidence,
+        &["Smart", "Search"],
+        Some(823),
+        Some((230, 65, 420, 100)),
         "1",
-    ])?;
+    )?;
     wait_until(
         || amplefile_core::smart_search_master_enabled(&profile).is_ok_and(|v| !v),
         "turning off Smart Search in Settings",
     )?;
-    xd(&[
-        "mousemove",
-        "--window",
+    click_label_in(
         &settings,
-        "660",
-        "70",
-        "click",
+        evidence,
+        &["Smart", "Search"],
+        Some(823),
+        Some((230, 65, 420, 100)),
         "1",
-    ])?;
+    )?;
     wait_until(
         || amplefile_core::smart_search_master_enabled(&profile).is_ok_and(|v| v),
         "turning on Smart Search in Settings",
     )?;
-    click_label(&settings, evidence, &["Appearance"], Some(75))?;
+    page_tab(&["Appearance"])?;
     thread::sleep(Duration::from_millis(180));
     capture(&settings, evidence, "appearance-settings.png")?;
+    click_label(&settings, evidence, &["Color", "Mode"], Some(794))?;
     click_label(&settings, evidence, &["Light"], None)?;
     let mode = |expected: &str| {
         fs::read(profile.join("native-window/appearance.json"))
@@ -544,16 +673,23 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Light settings applied to the file window",
     )?;
     capture(&settings, evidence, "light-settings.png")?;
+    click_label(&settings, evidence, &["Color", "Mode"], Some(794))?;
     click_label(&settings, evidence, &["Dark"], None)?;
     wait_until(
         || mode("dark") && sample_color(&id, 810, 753, [32, 32, 36]),
         "Dark settings restored",
     )?;
-    xd(&["key", "ctrl+w"])?;
+    // The menu lives in its own focus scope. Move back to the page tab before
+    // checking the window shortcut, then verify the X11 window really closed.
+    page_tab(&["Appearance"])?;
+    xd(&["windowfocus", &settings, "key", "ctrl+w"])?;
     wait_until(
         || xd(&["getwindowname", &settings]).is_err(),
         "closing Settings",
-    )?;
+    )
+    .inspect_err(|_| {
+        let _ = capture(&settings, evidence, "settings-close-failed.png");
+    })?;
     xd(&[
         "windowfocus",
         &id,
@@ -563,7 +699,15 @@ fn scenario(evidence: &Path) -> Result<()> {
         "300",
         "94",
     ])?;
-    xd(&["key", "Down", "ctrl+Down"])?;
+    click_label_in(
+        &id,
+        evidence,
+        &["appearance"],
+        None,
+        Some((270, 111, 515, 383)),
+        "1",
+    )?;
+    xd(&["key", "ctrl+Down"])?;
     wait_until(
         || {
             xd(&["getwindowname", &id])
@@ -587,14 +731,25 @@ fn scenario(evidence: &Path) -> Result<()> {
             .ok()
             .and_then(|s| serde_json::from_slice::<Value>(&s).ok())
     };
-    let enter_path = |key: &str, path: &str| -> Result<()> {
+    let enter_path = |key: &str, title: &[&str], path: &str| -> Result<()> {
         xd(&["key", key])?;
-        thread::sleep(Duration::from_millis(140));
+        label_position(&id, evidence, title, Some((320, 75, 970, 340)))?;
         xd(&["type", "--", path])?;
         xd(&["key", "Return"])?;
         Ok(())
     };
-    enter_path("ctrl+shift+g", "appearance")?;
+    xd(&["key", "ctrl+shift+g"])?;
+    label_position(&id, evidence, &["Go", "to", "Folder"], Some((320, 75, 970, 340)))?;
+    xd(&["type", "--", "appe"])?;
+    label_position(&id, evidence, &["appearance"], Some((320, 145, 970, 430)))?;
+    xd(&["key", "Down", "Tab", "ctrl+a", "ctrl+c"])?;
+    let completed = long_chat::Clipboard::open()?;
+    let appearance_path = format!("{}/", sample.join("appearance").display());
+    wait_until(
+        || completed.text().is_ok_and(|text| text == appearance_path),
+        "Tab filled in the absolute folder path",
+    )?;
+    xd(&["key", "Return"])?;
     wait_until(
         || xd(&["getwindowname", &id]).is_ok_and(|t| t == "appearance — AmpleFile"),
         "Go to Folder by relative path",
@@ -602,6 +757,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     let inventory = sample.join("build_inventory.py");
     enter_path(
         "ctrl+shift+g",
+        &["Go", "to", "Folder"],
         inventory.to_str().ok_or("Invalid test path")?,
     )?;
     wait_until(
@@ -610,19 +766,22 @@ fn scenario(evidence: &Path) -> Result<()> {
     )?;
     // The title changes before the asynchronous directory listing is painted.
     // Wait for the selected file's row on screen before sending Rename.
-    let selected = || {
-        if capture(&id, evidence, "goto-row.png").is_err() {
-            return false;
-        }
-        image::open(evidence.join("goto-row.png")).is_ok_and(|img| {
-            let pix = img.to_rgb8();
-            (108..360).any(|y| pix.get_pixel(415, y).0 == [54, 91, 130])
-        })
-    };
-    wait_until(selected, "the file row painted after Go to Folder").inspect_err(|_| {
+    label_position(
+        &id,
+        evidence,
+        &["build_inventory.py"],
+        Some((970, 89, 1272, 415)),
+    )
+    .inspect_err(|_| {
         let _ = capture(&id, evidence, "goto-selection-failed.png");
     })?;
     capture(&id, evidence, "goto-selected.png")?;
+    // The desktop portal can supply its own accent. Sample the row whose exact name
+    // was just verified in Info and will also be checked through Rename below.
+    let selection_color = image::open(evidence.join("goto-selected.png"))?
+        .to_rgb8()
+        .get_pixel(415, 154)
+        .0;
     xd(&["key", "Return"])?;
     thread::sleep(Duration::from_millis(150));
     #[cfg(target_os = "linux")]
@@ -636,16 +795,20 @@ fn scenario(evidence: &Path) -> Result<()> {
         )?;
     }
     xd(&["key", "Escape"])?;
-    enter_path("ctrl+alt+n", "Keyboard Workshop")?;
+    enter_path("ctrl+alt+n", &["Save"], "Keyboard Workshop")?;
     wait_until(
         || xd(&["getwindowname", &id]).is_ok_and(|t| t == "Keyboard Workshop — AmpleFile"),
         "New Connected Folder",
     )?;
-    enter_path("ctrl+shift+g", sample.to_str().ok_or("Invalid test path")?)?;
-    wait_until(
+    enter_path("ctrl+shift+g", &["Go", "to", "Folder"], sample.to_str().ok_or("Invalid test path")?)?;
+    let returned = wait_until(
         || xd(&["getwindowname", &id]).is_ok_and(|t| t == "ThinkPad-Desktop — AmpleFile"),
         "Return to the original Connected Folder",
-    )?;
+    );
+    if let Err(error) = returned {
+        capture(&id, evidence, "return-to-connected-folder.png")?;
+        return Err(error);
+    }
     xd(&["key", "ctrl+t"])?;
     wait_until(
         || tabs().and_then(|s| s["tabs"].as_array().map(Vec::len)) == Some(2),
@@ -688,16 +851,52 @@ fn scenario(evidence: &Path) -> Result<()> {
     capture(&id, evidence, "search.png")?;
     xd(&["mousemove", "--window", &id, "942", "110", "click", "1"])?;
     thread::sleep(Duration::from_millis(200));
-    xd(&["mousemove", "--window", &id, "300", "206", "click", "1"])?;
-    thread::sleep(Duration::from_millis(120));
-    xd(&["mousemove", "--window", &id, "993", "748", "click", "1"])?;
-    thread::sleep(Duration::from_millis(120));
-    capture(&id, evidence, "attach-menu.png")?;
-    xd(&["key", "Down", "Down", "Return"])?;
-    thread::sleep(Duration::from_millis(160));
+    let (file_x, file_y) =
+        label_position(&id, evidence, &["DESIGN.md"], Some((270, 186, 510, 222)))?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &id,
+        &file_x.to_string(),
+        &file_y.to_string(),
+        "click",
+        "1",
+    ])?;
+    label_position(&id, evidence, &["DESIGN.md"], Some((1000, 245, 1235, 416)))?;
+    let (composer_x, composer_y) =
+        label_position(&id, evidence, &["Work", "on", "this", "file"], composer_region)?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &id,
+        &file_x.to_string(),
+        &file_y.to_string(),
+        "mousedown",
+        "1",
+        "sleep",
+        "0.12",
+        "mousemove_relative",
+        "--",
+        "20",
+        "2",
+        "sleep",
+        "0.12",
+        "mousemove",
+        "--window",
+        &id,
+        &composer_x.to_string(),
+        &composer_y.to_string(),
+        "sleep",
+        "0.15",
+        "mouseup",
+        "1",
+    ])?;
+    thread::sleep(Duration::from_millis(180));
     capture(&id, evidence, "attached-file.png")?;
-    xd(&["mousemove", "--window", &id, "1070", "750", "click", "1"])?;
+    label_position(&id, evidence, &["DESIGN.md"], Some((975, 651, 1230, 713)))?;
+    xd(&["key", "ctrl+l"])?;
     xd(&["type", "Echo this test message"])?;
+    label_position(&id,evidence,&["Echo","this","test","message"],Some((850,680,1260,795)))?;
     xd(&["key", "Return"])?;
     wait_until(
         || {
@@ -709,8 +908,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     )?;
     thread::sleep(Duration::from_millis(650));
     capture(&id, evidence, "question.png")?;
-    xd(&["mousemove", "--window", &id, "1100", "339", "click", "1"])?;
-    xd(&["mousemove", "--window", &id, "1100", "403", "click", "1"])?;
+    click_label(&id, evidence, &["Allow", "once"], None)?;
+    click_label(&id, evidence, &["Send", "Answer"], None)?;
     let mut messages = vec![];
     let reply = wait_until(
         || {
@@ -798,7 +997,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "Escape"])?;
     click("50", "126")?;
     at("Desktop")?;
-    first_row(&id, evidence)?;
+    first_row_with_color(&id, evidence, selection_color)?;
     capture(&id, evidence, "desktop-selection.png")?;
     xd(&["key", "ctrl+c", "Down", "ctrl+Down"])?;
     at("b-target")?;
@@ -809,50 +1008,28 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Paste",
     )?;
     thread::sleep(Duration::from_millis(160));
-    first_row(&id, evidence)?;
+    first_row_with_color(&id, evidence, selection_color)?;
     xd(&["key", "Delete"])?;
     wait_until(|| !pasted.exists(), "Move to Trash")?;
     thread::sleep(Duration::from_millis(300));
     capture(&id, evidence, "after-delete.png")?;
     click("49", "60")?;
-    let mut trash = String::new();
-    wait_until(
-        || {
-            trash = xd(&["search", "--onlyvisible", "--name", "^Trash"]).unwrap_or_default();
-            !trash.is_empty()
-        },
-        "the Trash window",
-    )
-    .inspect_err(|_| {
-        let _ = capture(&id, evidence, "trash-error.png");
-        if let Ok(ids) = xd(&["search", "--onlyvisible", "--name", "."]) {
-            for w in ids.lines() {
-                eprintln!("Found window {w} {:?}", xd(&["getwindowname", w]));
-            }
-        }
-    })?;
-    xd(&[
-        "windowfocus",
-        &trash,
-        "mousemove",
-        "--window",
-        &trash,
-        "200",
-        "100",
-    ])?;
-    thread::sleep(Duration::from_millis(330));
-    capture(&trash, evidence, "trash.png")?;
-    xd(&["mousemove", "--window", &trash, "550", "70", "click", "1"])?;
+    at("Trash")?;
+    click_label_in(&id,evidence,&["a-source.txt"],None,Some((232,100,720,220)),"1")?;
+    capture(&id, evidence, "trash.png")?;
+    click_label_in(&id,evidence,&["Put","Back"],None,Some((232,64,720,125)),"1")?;
     wait_until(
         || fs::read(&pasted).ok().as_deref() == Some(b"Window clipboard bytes"),
-        "Put Back",
+        "Put Back from the original file window",
     )?;
-    xd(&["windowfocus", &trash, "key", "ctrl+w"])?;
-    wait_until(|| xd(&["getwindowname", &trash]).is_err(), "closing Trash")?;
-    xd(&["windowfocus", &id, "key", "ctrl+r"])?;
-    thread::sleep(Duration::from_millis(200));
-    first_row(&id, evidence)?;
+    click_label_in(&id,evidence,&["Show"],None,Some((232,85,720,185)),"1")?;
+    at("b-target")?;
+    first_row_with_color(&id, evidence, selection_color)?;
     xd(&["key", "ctrl+x", "alt+Left"])?;
+    at("Trash")?;
+    xd(&["key", "alt+Right"])?;
+    at("b-target")?;
+    xd(&["key", "alt+Up"])?;
     at("Desktop")?;
     click("300", "146")?;
     xd(&["key", "ctrl+Down"])?;
@@ -1002,7 +1179,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     let b = named("^concepts")?;
     assert_ne!(a, b);
     xd(&["windowfocus", &b, "mousemove", "--window", &b, "400", "200"])?;
-    thread::sleep(Duration::from_millis(190));
+    // X11 assigns the title before GPUI paints the restored folder tab.
+    label_position(&b, evidence, &["concepts"], Some((240, 36, 730, 160)))?;
     capture(&b, evidence, "restored-tabs.png")?;
     xd(&["key", "ctrl+w"])?;
     thread::sleep(Duration::from_millis(120));
@@ -1028,6 +1206,26 @@ fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
     #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--folder-actions-display")) {
+        return folder_actions::scenario(&PathBuf::from(args.next().ok_or("Missing folder action evidence directory")?));
+    }
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--engine-crash-display")) {
+        return engine_crash::scenario(&PathBuf::from(args.next().ok_or("Missing crash evidence directory")?));
+    }
+    if mode.as_deref() == Some(OsStr::new("--hold-test-desktop")) {
+        return engine_lifetime::hold(&PathBuf::from(args.next().ok_or("Missing state")?), &PathBuf::from(args.next().ok_or("Missing ready marker")?), args.next().as_deref() == Some(OsStr::new("--launch")));
+    }
+    if mode.as_deref() == Some(OsStr::new("--engine-lifetime")) {
+        return engine_lifetime::scenario(&PathBuf::from(args.next().ok_or("Missing Engine executable")?), &PathBuf::from(args.next().ok_or("Missing empty evidence directory")?));
+    }
+    #[cfg(target_os = "linux")]
+    if mode.as_deref()==Some(OsStr::new("--trash-display")){return trash_tab::scenario(&PathBuf::from(args.next().ok_or("Missing Trash evidence")?));}
+    #[cfg(target_os = "linux")]
+    if mode.as_deref()==Some(OsStr::new("--child-chats-display")){return child_chats::scenario(&PathBuf::from(args.next().ok_or("Missing child Chat evidence")?));}
+    #[cfg(target_os="linux")]
+    if mode.as_deref()==Some(OsStr::new("--chat-focus-display")){return chat_focus::scenario(&PathBuf::from(args.next().ok_or("Missing shortcut evidence")?));}
+    #[cfg(target_os="linux")]
     if mode.as_deref() == Some(OsStr::new("--tray-display")) {
         return tray::scenario(&PathBuf::from(
             args.next().ok_or("Missing evidence directory")?,
@@ -1044,6 +1242,10 @@ fn main() -> Result<()> {
         ));
     }
     #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--rich-links-display")) {
+        return rich_links::scenario(&PathBuf::from(args.next().ok_or("Missing file link evidence directory")?));
+    }
+    #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--long-chat-display")) {
         return long_chat::scenario(&PathBuf::from(
             args.next().ok_or("Missing evidence folder")?,
@@ -1057,6 +1259,8 @@ fn main() -> Result<()> {
             mode.as_deref() == Some(OsStr::new("--questions-accessible-display")),
         );
     }
+    #[cfg(target_os="linux")]
+    if mode.as_deref()==Some(OsStr::new("--tour-display")){return tour::scenario(&PathBuf::from(args.next().ok_or("Missing tour evidence")?));}
     if mode.as_deref() == Some(OsStr::new("--setup-display")) {
         return setup::scenario(&PathBuf::from(args.next().ok_or("Missing setup evidence")?));
     }

@@ -21,30 +21,68 @@ const ROOT: NodeId = NodeId(1);
 
 #[derive(Clone, Hash, PartialEq, Eq)]
 enum Target {
+    Tour(tour::Step,tour::Command),
+    TourModel(amplefile_engine::Harness,String),
+    TourFilter, TourCode(amplefile_engine::Harness,Uuid),
     Files,
     File(PathBuf),
     Folder(PathBuf),
     Chat(String, String),
+    Branch(String,String),
+    Child(String),
+    ShowChats,
     Recents,
     Trash,
+    TrashRow(String),
+    TrashSort(trash::Column),
+    PutBack,
+    DeleteTrash,
+    EmptyTrash,
+    TrashRetry,
+    ShowPutBack,
+    GoToPath,
+    Crumb(PathBuf),
+    PathField,
+    CompletePath(PathBuf),
+    DismissPath,
     Settings,
     Back,
     Forward,
     Search,
     Find,
     Panel,
+    Divider(panes::Pane),
+    ChatBack,
     Info,
     History,
     Restore(crate::history_panel::Restore),
     UndoRestore(crate::history_panel::Restore),
     MoreHistory,
+    RetryHistory,
+    RelatedFile(PathBuf),
+    ReceiptFile(PathBuf),
+    ReceiptUndo(String),
+    ReceiptDone(String),
+    MeasureFolder(PathBuf),
+    RemoveInfoReference(String),
     QuestionOption(String, String),
     OpenPicture(String),
     FolderPicture(String, bool),
     FolderSetup(bool),
+    SuggestedRequest(PathBuf,String),
+    AutomationList(PathBuf),
+    FolderAutomation(PathBuf,String),
+    SmartSearch,
     QuestionInput(String),
     AnswerQuestion(String),
     Composer,
+    ModelMenu,
+    ModelFilter,
+    Model(amplefile_engine::Harness, String, Option<String>),
+    ModelDefault,
+    ComposerSettings(Option<amplefile_engine::Harness>),
+    ShowContext,
+    CompactChat,
     Send,
     Stop,
 }
@@ -163,6 +201,9 @@ impl Accessibility {
     }
     pub fn row_bounds(&self, path: &Path, cx: &Context<FileManager>) -> Option<gpui::AnyElement> {
         self.control_bounds(|| Target::File(path.to_owned()), cx)
+    }
+    pub fn trash_row_bounds(&self,id:&str,cx:&Context<FileManager>) -> Option<gpui::AnyElement> {
+        self.control_bounds(|| Target::TrashRow(id.into()), cx)
     }
     pub fn search_input_bounds(&self, cx: &Context<FileManager>) -> Option<gpui::AnyElement> {
         self.control_bounds(|| Target::Find, cx)
@@ -380,27 +421,111 @@ fn build(
     } else {
         format!("{} — AmpleFile", v.place_name())
     });
+    if let Some(sheet) = v.path_sheet.as_ref().and_then(WeakEntity::upgrade) {
+        let sheet = sheet.read(cx);
+        let mut dialog = Node::new(Role::Dialog);
+        dialog.set_label("Go to Folder");
+        t.input(&mut dialog, "Folder or file path", Target::PathField, &sheet.input, w, cx);
+        for item in &sheet.rows {
+            t.button(&mut dialog, format!("Open {}", item.path.display()), Target::CompletePath(item.path.clone()));
+        }
+        if let Some(msg) = &sheet.message {
+            t.text(&mut dialog, "path-status", msg.clone());
+        }
+        t.button(&mut dialog, "Close", Target::DismissPath);
+        root.push_child(NodeId(4));
+        t.rows.push((NodeId(4), dialog));
+        t.rows.push((ROOT, root));
+        return TreeUpdate { nodes: t.rows, tree: Some(TreeInfo::new(ROOT)), tree_id: TreeId::ROOT, focus: t.focus };
+    }
+    if let Some(step)=v.visible_tour() {
+        let (title,body)=v.tour.copy(step);
+        let mut tutorial=Node::new(Role::Dialog);
+        tutorial.set_label(title);
+        t.text(&mut tutorial,("tour-progress",step),v.tour.progress(step));
+        t.text(&mut tutorial,("tour-copy",step),body);
+        use crate::settings::harness_setup::{self,ProviderSurface};
+        if step==tour::Step::Model && let (Some(catalog),Some(setup))=(&v.tour.catalog,&v.tour.setup){
+            for h in catalog.iter().filter(|h|!harness_setup::other(h)||setup.other_open){
+                t.text(&mut tutorial,("tour-provider",h.status.harness),format!("{}, {}",h.status.harness.label(),v.provider_status(h)));
+                if let Some(op)=setup.states.get(&h.status.harness).filter(|op|op.phase==amplefile_engine::SetupPhase::Code){
+                    t.input(&mut tutorial,"Sign-in code",Target::TourCode(h.status.harness,op.id),&setup.codes[&h.status.harness],w,cx);
+                }
+            }
+            if let Some(c)=&v.tour.choice{t.text(&mut tutorial,"tour-model-choice",format!("Worker Model, {}",models::display_name(catalog,c)));}
+            if v.tour.picker && let Some(filter)=&v.tour.filter{
+                t.input(&mut tutorial,"Search Models",Target::TourFilter,filter,w,cx);
+                let q=filter.read(cx).value().trim().to_lowercase();
+                for h in catalog.iter().filter(|h|h.ready()){for m in h.models.iter().filter(|m|models::matches(h,m,&q)){t.button(&mut tutorial,format!("{}, {}",h.status.harness.label(),m.name),Target::TourModel(h.status.harness,m.id.clone()));}}
+            }
+        }
+        for (index,(action,label)) in v.tour.controls(step).into_iter().enumerate(){
+            let target=Target::Tour(step,action);
+            if index==v.tour.selected{ t.focus=id(&target); }
+            let accessible=match action{
+                tour::Command::Setup(h)|tour::Command::Cancel(h,_)|tour::Command::Update(h)|tour::Command::SubmitCode(h,_)=>format!("{label} {}",h.label()),
+                _=>label.to_owned()
+            };
+            t.button(&mut tutorial,accessible,target);
+        }
+        root.push_child(NodeId(4));t.rows.push((NodeId(4),tutorial));t.rows.push((ROOT,root));
+        return TreeUpdate{nodes:t.rows,tree:Some(TreeInfo::new(ROOT)),tree_id:TreeId::ROOT,focus:t.focus};
+    }
     if !v.agent {
+        for pane in [panes::Pane::Sidebar, panes::Pane::Inspector] {
+            if pane == panes::Pane::Inspector && !v.panel { continue; }
+            let (key, mut divider) = t.node(
+                &mut root, Role::Splitter, pane.label(), Target::Divider(pane),
+                &[Action::Focus, Action::Increment, Action::Decrement, Action::SetValue],
+            );
+            let (min, _, max) = pane.limits();
+            divider.set_orientation(accesskit::Orientation::Vertical);
+            divider.set_min_numeric_value(min.into());
+            divider.set_max_numeric_value(max.into());
+            divider.set_numeric_value(v.pane_width(pane, w).into());
+            divider.set_numeric_value_step(8.);
+            if v.panes.focus(pane).is_focused(w) { t.focus = key; }
+            t.rows.push((key, divider));
+        }
         let mut nav = Node::new(Role::Navigation);
         nav.set_label("Sidebar");
         t.button(&mut nav, "Recents", Target::Recents);
         t.button(&mut nav, "Trash", Target::Trash);
         for (path, label, _) in &v.standard {
-            t.button(&mut nav, label.clone(), Target::Folder(path.clone()));
-        }
-        for f in &v.folders {
-            // The same folder can also be a Standard Folder. Expose each
-            // destination once so the platform tree contains unique nodes.
-            if !t.actions.contains_key(&id(Target::Folder(f.root.clone()))) {
-                t.button(&mut nav, f.name.clone(), Target::Folder(f.root.clone()));
+            // Two XDG places can share a path. A registered place is exposed
+            // under its Connected Folder name, just as it is in the sidebar.
+            let target = Target::Folder(path.clone());
+            if !v.folders.iter().any(|folder| &folder.root == path)
+                && !t.actions.contains_key(&id(&target))
+            {
+                t.button(&mut nav, label.clone(), target);
             }
         }
-        for c in &v.extras.chats {
+        for f in &v.folders {
+            t.button(&mut nav, f.name.clone(), Target::Folder(f.root.clone()));
+        }
+        for c in v.extras.chats.iter().take(if v.extras.branches.show_all{usize::MAX}else{6}) {
             t.button(
                 &mut nav,
                 c.chat.title.clone(),
                 Target::Chat(c.folder.id.clone(), c.chat.id.clone()),
             );
+            let f=&c.folder.id;
+            let branches=&v.extras.branches;
+            if branches.children(f,&c.chat.id).next().is_some(){
+                let expanded=branches.expanded.contains(&(f.clone(),c.chat.id.clone()));
+                t.button(&mut nav,format!("{} child Chats of {}",if expanded{"Hide"}else{"Show"},c.chat.title),Target::Branch(f.clone(),c.chat.id.clone()));
+            }
+            for (_,child) in branches.visible(f,&c.chat.id){
+                t.button(&mut nav,format!("{}, {}",child.title,child.status),Target::Chat(f.clone(),child.chat.clone()));
+                if branches.children(f,&child.chat).next().is_some(){
+                    let expanded=branches.expanded.contains(&(f.clone(),child.chat.clone()));
+                    t.button(&mut nav,format!("{} child Chats of {}",if expanded{"Hide"}else{"Show"},child.title),Target::Branch(f.clone(),child.chat.clone()));
+                }
+            }
+        }
+        if v.extras.chats.len()>6{
+            t.button(&mut nav,if v.extras.branches.show_all{"Show Less"}else{"Show All"},Target::ShowChats);
         }
         t.button(&mut nav, "Settings", Target::Settings);
         root.push_child(NodeId(2));
@@ -410,6 +535,10 @@ fn build(
         }
         if !v.forward.is_empty() {
             t.button(&mut root, "Forward", Target::Forward)
+        }
+        t.button(&mut root, "Go to Folder", Target::GoToPath);
+        for segment in v.path_segments(w) {
+            t.button(&mut root, format!("Copy {}", segment.path.display()), Target::Crumb(segment.path));
         }
         t.button(&mut root, "Search", Target::Search);
         t.button(
@@ -427,11 +556,41 @@ fn build(
                 cx,
             );
         }
-        if !v.search.open {
+        if v.is_trash() {
+            if v.error.is_some() && v.trash.list.is_none() {
+                t.button(&mut root, "Try Again", Target::TrashRetry);
+            }
+            if let Some(l) = &v.trash.list {
+                for key in trash::Column::ALL {
+                    t.button(&mut root, key.label(), Target::TrashSort(key));
+                }
+                if v.trash.busy.is_none() {
+                    if l.total_items > 0 || l.stray_records > 0 {
+                        t.button(&mut root, "Empty Trash…", Target::EmptyTrash);
+                    }
+                    if v.trash.can_restore() {
+                        t.button(&mut root, "Put Back", Target::PutBack);
+                    }
+                    if !v.trash.saved.selected.is_empty() {
+                        t.button(&mut root, "Delete Immediately…", Target::DeleteTrash);
+                    }
+                }
+                if v.trash.restored.is_some() {
+                    t.button(&mut root, "Show", Target::ShowPutBack);
+                }
+            }
+        }
+        if !v.search.open || v.is_trash() {
+            let len = if v.is_trash() {
+                v.trash.visible.len()
+            } else {
+                v.entries.len()
+            };
+            let cols = if v.is_trash() { 1 } else { v.columns(w) };
             let (list_id, mut list) = t.node(
                 &mut root,
                 Role::ListBox,
-                format!("{} items in {}", v.entries.len(), v.place_name()),
+                format!("{} in {}", places::item_count(len), v.place_name()),
                 Target::Files,
                 &[Action::Focus, Action::ScrollDown, Action::ScrollUp],
             );
@@ -452,15 +611,24 @@ fn build(
                             .max(0.) as usize
                         })
                     });
-                row.saturating_mul(v.columns(w)).min(v.entries.len())
+                row.saturating_mul(cols).min(len)
             };
             let count =
-                ((f32::from(w.bounds().size.height) / 24.).ceil() as usize + 2) * v.columns(w);
-            let end = top.saturating_add(count).min(v.entries.len());
+                ((f32::from(w.bounds().size.height) / 24.).ceil() as usize + 2) * cols;
+            let end = top.saturating_add(count).min(len);
             for i in (top..end).chain(
                 v.cursor
                     .filter(|i| *i < v.entries.len() && !(*i >= top && *i < end)),
             ) {
+                if v.is_trash(){
+                    if let Some(item)=v.trash.item(i){
+                        let (key,mut node)=t.node(&mut list,Role::ListBoxOption,item.name.clone(),Target::TrashRow(item.id.clone()),&[Action::Focus,Action::Click,Action::ScrollIntoView]);
+                        node.set_selected(v.trash.saved.selected.contains(&item.id)); node.set_size_of_set(len);node.set_position_in_set(i+1);
+                        node.set_description(format!("Was in {}, deleted {}, {}",trash::location_text(item),trash::deleted_text(item),trash::size_text(item)));
+                        t.rows.push((key,node));
+                    }
+                    continue;
+                }
                 let e = &v.entries[i];
                 let (key, mut node) = t.node(
                     &mut list,
@@ -473,11 +641,12 @@ fn build(
                 node.set_size_of_set(v.entries.len());
                 node.set_position_in_set(i + 1);
                 node.set_description(format!(
-                    "{:?}{}",
+                    "{:?}{}{}",
                     e.kind,
                     e.size_bytes
                         .map(|size| format!(", {}", places::bytes(size)))
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    if v.worker_changed(&e.path) {", Changed by the Worker"} else {""},
                 ));
                 if v.focus.is_focused(w) && v.cursor == Some(i) {
                     t.focus = key
@@ -488,40 +657,142 @@ fn build(
         }
     }
     if v.agent || v.panel {
-        if !v.agent {
+        if let Some(child)=v.selected_child().filter(|_|v.chat.tab==chat::PanelTab::Chat){
+            t.button(&mut root,format!("Back to {}",v.parent_chat_title(child)),Target::ChatBack);
+            t.text(&mut root,"open-child-title",child.title.clone());
+            t.text(&mut root,"open-child-status",v.child_meta(child));
+            if let Some((task,id))=&child.native {
+                if let Some(n)=v.chat.turns.iter().find(|t|t.request.id==*task).and_then(|t|t.native_children.iter().find(|n|&n.id==id)){
+                    t.text(&mut root,"native-assignment",n.prompt.clone());
+                    for step in &n.steps{t.text(&mut root,("native-step",&step.id),format!("{}: {}",step.title,step.text));}
+                }
+            }
+        } else if !v.agent && v.chat.tab == chat::PanelTab::Chat {
+            t.button(&mut root, v.back_label(), Target::ChatBack);
+            if let Some(chat) = v.chat.chats.iter().find(|c| c.id == v.chat.id) {
+                t.text(&mut root, "open-chat-title", chat.title.clone());
+            }
+        } else if !v.agent && v.folder.is_some() {
             t.button(&mut root, "Info", Target::Info);
             t.button(&mut root, "History", Target::History);
         }
         match v.chat.tab {
             chat::PanelTab::Info => {
+                if !v.agent && v.special.is_none() && v.folder.is_some() && !v.chat.has_message {
+                    for label in v.suggested_requests() {
+                        t.button(&mut root,label.clone(),Target::SuggestedRequest(v.path.clone(),label));
+                    }
+                }
+                if v.special.is_none() && v.selected.is_empty() && v.folder.as_ref().is_some_and(|f|f.root==v.path) {
+                    let templates=v.suggested_automations();
+                    if !templates.is_empty() {
+                        let (id,mut list)=t.node(&mut root,Role::Button,"Automations",Target::AutomationList(v.path.clone()),&[Action::Click]);
+                        list.set_expanded(!v.extras.templates_collapsed);
+                        t.rows.push((id,list));
+                    }
+                    if !v.extras.templates_collapsed {
+                        for row in templates {
+                            if let (Some(title),Some(key))=(row["title"].as_str(),row["automationId"].as_str()) {
+                                let (id,mut item)=t.node(&mut root,Role::Switch,title,Target::FolderAutomation(v.path.clone(),key.to_owned()),&[Action::Click]);
+                                item.set_toggled((row["enabled"]==true).into());
+                                t.rows.push((id,item));
+                            }
+                        }
+                    }
+                }
+
+                if !v.agent && v.special.is_none() && v.selected.is_empty()
+                    && v.folder.as_ref().is_some_and(|f| f.root == v.path)
+                    && let Some(index) = v.smart.status.as_ref().filter(|s| s.master_enabled)
+                {
+                    t.button(&mut root, if index.enabled { "Smart Search Settings" } else { "Turn On Smart Search for This Folder" }, Target::SmartSearch);
+                }
                 if v.extras.setup_offer && !v.agent && v.folder.is_some() {
                     t.button(&mut root, "Set Up for Me", Target::FolderSetup(true));
                     t.button(&mut root, "No Thanks", Target::FolderSetup(false));
                 }
-                let content = v
-                    .cursor
-                    .and_then(|i| v.entries.get(i))
-                    .map(|e| {
+                if v.is_trash() {
+                    let text = if v.trash.saved.selected.len() == 1 {
+                        v.trash
+                            .chosen()
+                            .next()
+                            .map(|i| {
+                                format!(
+                                    "{}. In the Trash. Was in {}. Deleted {}. Size {}",
+                                    i.name,
+                                    trash::location_text(i),
+                                    trash::deleted_text(i),
+                                    trash::size_text(i)
+                                )
+                            })
+                            .unwrap_or_default()
+                    } else if v.trash.saved.selected.is_empty() {
+                        "The computer’s Trash".into()
+                    } else {
                         format!(
-                            "{}{}",
-                            e.name,
-                            e.size_bytes
-                                .map(|n| format!(", {}", places::bytes(n)))
-                                .unwrap_or_default()
+                            "{} in the Trash",
+                            places::item_count(v.trash.saved.selected.len())
                         )
-                    })
-                    .unwrap_or_else(|| v.place_name());
-                t.text(&mut root, "inspector", content);
+                    };
+                    t.text(&mut root, "inspector", text);
+                } else if v.special.is_some() {
+                    t.text(&mut root, "inspector", "Recents. Files changed in the last 30 days");
+                } else if v.selected.len() > 1 {
+                    t.text(&mut root, "inspector", format!("{} Items Selected",v.selected.len()));
+                    for (i,e) in v.entries.iter().filter(|e|v.selected.contains(&e.path)).take(8).enumerate() {
+                        t.text(&mut root,("selected-info",i), e.name.clone());
+                    }
+                    if v.selected.len()>8 {t.text(&mut root,"selection-overflow",format!("{} more",v.selected.len()-8));}
+                } else {
+                    let entry = v.selected.first().and_then(|path| v.entries.iter().find(|e| e.path==*path));
+                    let label=entry.map_or_else(||v.place_name(),|e|e.name.clone());
+                    t.text(&mut root, "inspector", label);
+                    for (k,value) in &v.item_info.rows {t.text(&mut root,("item-info",k), format!("{k}, {value}"));}
+                    if entry.is_none_or(|e|e.kind==amplefile_core::EntryKind::Folder) {
+                        let path=entry.map_or(&v.path, |e| &e.path);
+                        match v.measured.as_ref().filter(|(p,_)|p==path).map(|(_,m)|m) {
+                            Some(item_info::Measurement::Ready(size)) => t.text(&mut root,"folder-size",format!("{}, {}",places::bytes(size.bytes),places::item_count(size.items as usize))),
+                            Some(item_info::Measurement::Calculating) => t.text(&mut root,"folder-size","Calculating…"),
+                            other => t.button(&mut root, if other.is_some() {"Try Again"} else {"Calculate Size"}, Target::MeasureFolder(path.clone())),
+                        }
+                    }
+                }
+                if !v.item_info.related.is_empty() {
+                    t.text(&mut root,"related-files","Related");
+                    for p in &v.item_info.related {
+                        t.button(&mut root,format!("Show {}",p.display()),Target::RelatedFile(p.clone()));
+                    }
+                }
+
             }
             chat::PanelTab::History => {
+                if let Some(receipt)=v.visible_worker_receipt() {
+                    t.text(&mut root,"worker-receipt",format!("The Worker changed {}. {}",places::item_count(receipt.count()),receipt.summary()));
+                    for (i,(p,verb)) in receipt.files().take(4).enumerate() {
+                        let label=format!("{verb} {}",places::folder_name(p));
+                        if verb=="Removed" {t.text(&mut root,("receipt-removed",i),label);}
+                        else {t.button(&mut root,label,Target::ReceiptFile(p.to_owned()));}
+                    }
+                    t.button(&mut root,"Undo Worker Changes",Target::ReceiptUndo(receipt.before_checkpoint_id.clone()));
+                    t.button(&mut root,"Done",Target::ReceiptDone(receipt.before_checkpoint_id.clone()));
+                }
+                let file=v.history_file().is_some();
+                t.text(&mut root,"history-heading",if file {"Versions"} else {"Changes"});
+                if v.chat.history_loading {t.text(&mut root,"history-status","Loading History…");}
+                else if let Some(error)=&v.chat.history_read_error {
+                    t.text(&mut root,"history-status",error.clone());
+                    t.button(&mut root,"Try Again",Target::RetryHistory);
+                } else if v.chat.history.is_empty() {
+                    t.text(&mut root,"history-status",if file {"No earlier versions yet."} else {"No changes yet."});
+                }
                 if let Some(undo) = v.chat.history_undo.clone() {
                     t.button(&mut root, "Undo Restore", Target::UndoRestore(undo));
                 }
-                for (i, s) in v.chat.history.iter().take(v.chat.history_limit).enumerate() {
+                for (i, s) in v.chat.history.iter().take(v.chat.visible_history()).enumerate() {
                     t.text(
                         &mut root,
                         ("history", i),
-                        format!("{} · {}", s.title, s.detail),
+                        if s.restore.is_none() {format!("{} · {} · Current",s.title,s.detail)} else {format!("{} · {}", s.title, s.detail)},
                     );
                     if let Some(action) = s.restore.clone() {
                         t.button(
@@ -531,11 +802,16 @@ fn build(
                         );
                     }
                 }
-                if v.chat.history.len() > v.chat.history_limit {
-                    t.button(&mut root, "Show More", Target::MoreHistory);
+                if let Some(label)=v.chat.history_disclosure() {
+                    t.button(&mut root, label, Target::MoreHistory);
                 }
             }
             chat::PanelTab::Chat => {
+                if let Some((_,folder))=v.chat_context(){
+                    let id=v.selected_child().map_or(v.chat.id.as_str(),|c|c.chat.as_str());
+                    for c in v.extras.branches.children(&folder,id){t.button(&mut root,format!("Open {}",c.title),Target::Child(c.chat.clone()));}
+                }
+                if v.selected_child().is_none_or(|c|c.native.is_none()) {
                 for question in &v.chat.questions.rows {
                     let id = &question.question_id;
                     t.text(&mut root, ("person-question", id), question.text.clone());
@@ -559,12 +835,28 @@ fn build(
                     }
                 }
                 let mut image_ids = std::collections::HashSet::new();
-                for m in v
-                    .chat
-                    .transcript
-                    .portable_window()
-                    .filter_map(|i| v.chat.messages.get(i))
-                {
+                use crate::transcript::Line;
+                for line in v.chat.transcript.visible_lines() {
+                    let m = match line {
+                        Line::Portable(i) => &v.chat.messages[i],
+                        Line::Prompt(i) | Line::Reply(i) => {
+                            let turn = &v.chat.turns[i];
+                            let (id, role, text) = match line {
+                                Line::Prompt(_) => (turn.user_message_id(), "user", &turn.request.prompt),
+                                _ => (turn.assistant_message_id(), "assistant", &turn.reply),
+                            };
+                            t.text(&mut root, ("message", id), format!("{role}: {text}"));
+                            continue;
+                        }
+                        Line::Error(i) => {
+                            let turn = &v.chat.turns[i];
+                            if let Some(error) = &turn.error {
+                                t.text(&mut root, ("turn-error", turn.request.id), error.clone());
+                            }
+                            continue;
+                        }
+                        _ => continue,
+                    };
                     t.text(
                         &mut root,
                         ("message", &m.id),
@@ -589,24 +881,87 @@ fn build(
                         t.picture(&mut root, v, image);
                     }
                 }
+                }
             }
         }
-        if v.agent || v.folder.is_some() {
+        if (v.agent || v.folder.is_some()) && v.chat.child.is_none() {
+            if !v.agent && v.chat.tab!=chat::PanelTab::Chat {
+                let (count,first)=v.reference_summary();
+                if let Some((path,_))=first {
+                    t.button(&mut root,format!("Remove {}",places::folder_name(Path::new(path))),Target::RemoveInfoReference(path.to_owned()));
+                    if count>1 {t.text(&mut root,"additional-references",format!("+{}",count-1));}
+                }
+            }
+
             t.input(
                 &mut root,
-                if v.agent {
-                    "Message AmpleFile Agent"
-                } else {
-                    "Message this Worker"
-                },
+                &v.composer_hint(),
                 Target::Composer,
                 &v.chat.input,
                 w,
                 cx,
             );
+            t.button(
+                &mut root,
+                if v.chat.models.needs_setup() {
+                    v.chat.models.label()
+                } else {
+                    format!("Model, {}", v.chat.models.label())
+                },
+                Target::ModelMenu,
+            );
+            if v.chat.tab == crate::chat::PanelTab::Chat && v.chat.models.selected.is_some() {
+                t.button(&mut root,format!("Context, {}",v.context_details().0),Target::ShowContext);
+                if v.chat.models.context_open && v.can_compact_chat() {t.button(&mut root,"Compact Chat",Target::CompactChat);}
+            }
+            if v.chat.models.open {
+                let picker = &v.chat.models;
+                if picker.filterable() { t.input(
+                    &mut root,
+                    "Search Chat Models",
+                    Target::ModelFilter,
+                    &picker.filter,
+                    w,
+                    cx,
+                ); }
+                if picker.overridden {
+                    t.button(&mut root, "Use Default", Target::ModelDefault);
+                }
+                let query = picker.filter.read(cx).value().to_lowercase();
+                for provider in &picker.catalog {
+                    for model in provider
+                        .models
+                        .iter()
+                        .filter(|m| models::matches(provider, m, &query))
+                    {
+                        t.button(
+                            &mut root,
+                            format!("{}, {}", provider.status.harness.label(), model.name),
+                            Target::Model(provider.status.harness, model.id.clone(), None),
+                        );
+                    }
+                }
+                if query.trim().is_empty() && !v.agent {
+                    for provider in picker.catalog.iter().filter(|p| !p.ready()) {
+                        t.button(&mut root, format!("Set up {}",provider.status.harness.label()), Target::ComposerSettings(Some(provider.status.harness)));
+                    }
+                }
+                t.button(&mut root, "Model Settings", Target::ComposerSettings(None));
+                if let Some(c) = &picker.selected
+                    && let Some(r) = models::model_info(&picker.catalog,c).and_then(|m|m.reasoning.as_ref())
+                {
+                    for level in &r.levels {
+                        t.button(
+                            &mut root,
+                            format!("Reasoning, {level}"),
+                            Target::Model(c.id, c.model.clone(), Some(level.clone())),
+                        );
+                    }
+                }
+            }
             if v.chat.running().is_some() {
                 t.button(&mut root, "Stop", Target::Stop)
-            } else if !v.chat.input.read(cx).value().is_empty() {
+            } else if !v.chat.input.read(cx).value().trim().is_empty() && v.chat.refs.checking==0 && (!v.chat.busy||v.chat.opening) && v.chat.deferred_send.is_none() {
                 t.button(&mut root, "Send", Target::Send)
             }
         }
@@ -636,26 +991,56 @@ fn act(
     cx: &mut Context<FileManager>,
 ) {
     match target {
+        Target::Tour(step,action)=>v.tour_command(step,action,w,cx),
+        Target::TourModel(h,model)=>v.tour_choose_model(amplefile_engine::ModelChoice{id:h,model,thinking:None},cx),
+        Target::TourFilter|Target::TourCode(_,_)=>{
+            if v.tour.step!=Some(tour::Step::Model){return;}
+            let input=match target{
+                Target::TourFilter if v.tour.picker=>v.tour.filter.as_ref(),
+                Target::TourCode(h,id)=>v.tour.setup.as_ref().filter(|s|s.states.get(&h).is_some_and(|op|op.id==id)).and_then(|s|s.codes.get(&h)),
+                _=>None,
+            };
+            if let Some(input)=input{input.update(cx,|f,cx|{
+                f.focus(w,cx);
+                if let (Action::SetValue,Some(ActionData::Value(value)))=(req.action,req.data){f.set_value(value.into_string(),w,cx);}
+            });}
+        }
+        Target::GoToPath => v.open_path_sheet(w, cx),
+        Target::Crumb(path) => {
+            if v.path_segments(w).iter().any(|segment| segment.path == path) { v.copy_path_segment(&path, cx); }
+        }
+        Target::PathField | Target::CompletePath(_) | Target::DismissPath => {
+            if let Some(sheet) = v.path_sheet.as_ref().and_then(WeakEntity::upgrade) {
+                match target {
+                    Target::PathField => sheet.read(cx).input.clone().update(cx, |field,cx| {
+                        field.focus(w,cx);
+                        if let (Action::SetValue,Some(ActionData::Value(value))) = (req.action,req.data) {field.set_value(value.into_string(),w,cx);}
+                    }),
+                    Target::CompletePath(path) if sheet.read(cx).rows.iter().any(|row|row.path==path) =>
+                        sheet.update(cx, |sheet,cx| sheet.open(path.to_string_lossy().into_owned(),w,cx)),
+                    Target::DismissPath => { crate::dialog::close(w,cx); v.path_sheet=None;v.focus.focus(w);cx.notify(); }
+                    _ => {}
+                }
+            }
+        }
         Target::Files => match req.action {
             Action::Focus => v.focus.focus(w),
             Action::ScrollDown | Action::ScrollUp => {
                 let page = ((f32::from(w.bounds().size.height) / 32.).floor() as usize)
                     .saturating_sub(3)
                     .max(1)
-                    * v.columns(w);
-                let cur = v.cursor.unwrap_or(0);
+                    * if v.is_trash() { 1 } else { v.columns(w) };
+                let (cur, len) = if v.is_trash() {
+                    (v.trash.cursor().unwrap_or(0), v.trash.visible.len())
+                } else {
+                    (v.cursor.unwrap_or(0), v.entries.len())
+                };
                 let i = if req.action == Action::ScrollDown {
                     cur.saturating_add(page)
                 } else {
                     cur.saturating_sub(page)
                 };
-                v.select(
-                    i.min(v.entries.len().saturating_sub(1)),
-                    false,
-                    false,
-                    w,
-                    cx,
-                );
+                v.select(i.min(len.saturating_sub(1)), false, false, w, cx);
             }
             _ => (),
         },
@@ -671,7 +1056,24 @@ fn act(
             }
         }
         Target::Recents => v.go_recent(w, cx),
-        Target::Trash => crate::trash::open(v.state.clone(), cx),
+        Target::TrashRow(id) => {
+            if let Some(i) = v
+                .trash
+                .visible
+                .iter()
+                .position(|&idx| v.trash.list.as_ref().is_some_and(|l| l.items[idx].id == id))
+            {
+                v.select_trash(i, false, false, w, cx);
+            }
+        }
+        Target::TrashSort(c) => v.sort_trash(c, cx),
+        Target::PutBack => v.put_back(w, cx),
+        Target::ShowPutBack => v.show_put_back(w, cx),
+        Target::DeleteTrash => v.confirm_trash_delete(w, cx),
+        Target::EmptyTrash => v.confirm_empty_trash(w, cx),
+        Target::TrashRetry => v.read_trash(w, cx),
+        Target::Trash => v.go_special(SpecialPlace::Trash, w, cx),
+        Target::SmartSearch => v.open_smart_search(cx),
         Target::Settings => crate::settings::open(
             v.state.clone(),
             v.folder.clone(),
@@ -681,21 +1083,64 @@ fn act(
         Target::Back => v.history_back(w, cx),
         Target::Forward => v.history_forward(w, cx),
         Target::Search => v.toggle_search(w, cx),
+        Target::Divider(pane) => {
+            let width = v.pane_width(pane, w);
+            match (req.action, req.data) {
+                (Action::Focus, _) => v.panes.focus(pane).focus(w),
+                (Action::Increment, _) => v.adjust_pane(pane, width + 8., w, cx),
+                (Action::Decrement, _) => v.adjust_pane(pane, width - 8., w, cx),
+                (Action::SetValue, Some(ActionData::NumericValue(n))) if n.is_finite() =>
+                    v.adjust_pane(pane, n as f32, w, cx),
+                _ => (),
+            }
+        }
         Target::Panel => {
             v.panel = !v.panel;
             cx.notify();
         }
-        Target::Info => {
-            v.chat.tab = chat::PanelTab::Info;
-            cx.notify();
-        }
+        Target::ChatBack => v.chat_back(w,cx),
+        Target::Child(chat)=>v.open_chat(chat,w,cx),
+        Target::Branch(folder,chat)=> v.toggle_branch(&folder,&chat,cx),
+        Target::ShowChats=>{v.extras.branches.show_all=!v.extras.branches.show_all;cx.notify();}
+        Target::Info => v.show_folder_panel(false, w, cx),
         Target::History => v.show_history(cx),
         Target::Restore(action) | Target::UndoRestore(action) => v.restore_history(action, w, cx),
-        Target::MoreHistory => {
-            v.chat.history_limit += 20;
-            cx.notify();
+        Target::ReceiptFile(path) => {
+            if v.chat.tab==chat::PanelTab::History && v.chat.worker_changes.as_ref().is_some_and(|r|r.files().take(4).any(|(p,verb)|p==path && verb!="Removed")) {
+                v.reveal_inspected_file(&path,w,cx)
+            }
         }
+        Target::ReceiptUndo(id) => {
+            if v.chat.worker_changes.as_ref().is_some_and(|r|r.before_checkpoint_id==id) {v.undo_worker_interval(w,cx);}
+        }
+        Target::ReceiptDone(id) => {
+            if v.chat.worker_changes.as_ref().is_some_and(|r|r.before_checkpoint_id==id) {v.dismiss_worker_receipt(cx);}
+        }
+        Target::RelatedFile(path)=>v.show_related_file(path,w,cx),
+        Target::RetryHistory => v.show_history(cx),
+        Target::RemoveInfoReference(path) => {
+            if v.chat.tab!=chat::PanelTab::Chat && v.reference_summary().1.is_some_and(|(p,_)|p==path) {v.remove_info_reference(&path,cx);}
+        }
+        Target::MeasureFolder(path) => {
+            let current=v.selected.first().unwrap_or(&v.path);
+            if v.chat.tab==chat::PanelTab::Info && v.selected.len()<=1 && current==&path {v.measure(path,cx);}
+        }
+        Target::MoreHistory => v.toggle_history(cx),
         Target::FolderPicture(id, reveal) => v.folder_picture(id, reveal, w, cx),
+        Target::SuggestedRequest(path,label) => {
+            if v.path==path && v.chat.tab==chat::PanelTab::Info && !v.chat.has_message && v.suggested_requests().contains(&label) {
+                v.send_suggestion(label,w,cx);
+            }
+        }
+        Target::AutomationList(path) => {
+            if v.path==path {v.toggle_automation_list(cx)}
+        }
+        Target::FolderAutomation(path,id) => {
+            if v.path==path && let Some(row)=v.suggested_automations().into_iter().find(|row|row["automationId"]==id).cloned(){
+                let enabled=row["enabled"]!=true;
+                v.toggle_template(row,enabled,cx);
+            }
+        }
         Target::FolderSetup(send) => v.answer_setup(send, w, cx),
         Target::OpenPicture(id) => v.open_chat_picture(id, cx),
         Target::QuestionOption(id, answer) => v.answer_person_question(&id, answer, cx),
@@ -717,9 +1162,28 @@ fn act(
                 cx.notify();
             }
         }
-        Target::Composer | Target::Find => {
+        Target::ModelMenu => v.show_models(false, w, cx),
+        Target::ShowContext => {v.chat.models.context_open=!v.chat.models.context_open;v.chat.models.open=false;cx.notify();},
+        Target::CompactChat => v.compact_current_chat(cx),
+        Target::ComposerSettings(providers) => {
+            v.chat.models.open=false;
+            settings::open(v.state.clone(),v.folder.clone(),if providers.is_some() { settings::Page::Providers } else { settings::Page::Models },cx);
+            cx.notify();
+        }
+        Target::ModelDefault => v.choose_model(None, cx),
+        Target::Model(id, model, thinking) => v.choose_model(
+            Some(amplefile_engine::ModelChoice {
+                id,
+                model,
+                thinking,
+            }),
+            cx,
+        ),
+        Target::Composer | Target::Find | Target::ModelFilter => {
             let input = if target == Target::Composer {
                 &v.chat.input
+            } else if target == Target::ModelFilter {
+                &v.chat.models.filter
             } else {
                 &v.search.input
             };

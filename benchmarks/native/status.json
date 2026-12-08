@@ -261,7 +261,7 @@
       "id": "UPGRADE-01",
       "Linux": {
         "reference": {
-          "status": "installed release, native upgrade, shared Chat continuation and rollback verified on one disposable profile",
+          "status": "The installed Linux release created the fixture, then reopened the native-written Role, receipt, checkpoint and file. Its CLI read the continued Chat and the succeeded task after rollback.",
           "evidence": [
             "profile/upgrade.json",
             "profile/rollback.json",
@@ -271,7 +271,7 @@
           ]
         },
         "rust": {
-          "status": "installed release, native upgrade, shared Chat continuation and rollback verified on one disposable profile",
+          "status": "The native desktop opened the release-created profile, continued the same Chat through Pi and wrote the new file, checkpoint, Role and receipt on the disposable profile.",
           "evidence": [
             "profile/upgrade.json",
             "profile/rollback.json",

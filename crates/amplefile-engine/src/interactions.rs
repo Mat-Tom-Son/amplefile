@@ -96,6 +96,7 @@ impl Engine {
         let active = state.active.get_mut(&id)?;
         let answer = active.answer.take()?;
         active.record.interaction = None;
+        active.record.native_question=None;
         Some(answer)
     }
 }
@@ -103,6 +104,7 @@ impl Engine {
 enum Callback {
     CodexQuestion,
     CodexApproval,
+    CodexElicitation(Value),
     Acp,
     ClaudePermission(Value),
     ClaudeQuestion(Value),
@@ -151,6 +153,58 @@ fn values(v: &Value) -> Vec<&str> {
         _ => vec![],
     }
 }
+/// Only a one-time consent can be represented by the permission card. A URL
+/// flow or a form requiring other data must stay with the service that owns it.
+fn elicitation_content(params: &Value) -> Option<Value> {
+    if params["mode"] != "form" {
+        return None;
+    }
+    let schema = &params["requestedSchema"];
+    if schema["type"] != "object" {
+        return None;
+    }
+    let mut content = serde_json::Map::new();
+    for (name, field) in schema["properties"].as_object()? {
+        let choices = field["enum"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .chain(
+                field["oneOf"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|item| item["const"].as_str()),
+            );
+        if let Some(once) = choices.into_iter().find(|choice| {
+            let normalized = choice.to_ascii_lowercase().replace(['-', '_', ' '], "");
+            matches!(
+                normalized.as_str(),
+                "once"
+                    | "accept"
+                    | "allow"
+                    | "approve"
+                    | "allowonce"
+                    | "approveonce"
+                    | "acceptonce"
+            )
+        }) {
+            content.insert(name.clone(), json!(once));
+        } else if name.eq_ignore_ascii_case("persist") && field["type"] == "boolean" {
+            content.insert(name.clone(), Value::Bool(false));
+        }
+    }
+    if schema["required"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|key| key.as_str().is_none_or(|name| !content.contains_key(name)))
+    {
+        return None;
+    }
+    Some(Value::Object(content))
+}
 impl Pending {
     pub(crate) fn parse(v: &Value) -> Option<Self> {
         let p = &v["params"];
@@ -172,6 +226,12 @@ impl Pending {
                     })
                     .collect();
                 (v.get("id")?.clone(), Callback::CodexQuestion, qs)
+            }
+            Some("mcpServer/elicitation/request") => {
+                let content = elicitation_content(p)?;
+                let title = format!("{}: {}", p["serverName"].as_str()?, p["message"].as_str()?);
+                (v.get("id")?.clone(), Callback::CodexElicitation(content),
+                    vec![permits(&title, vec![opt("accept","Allow once"), opt("decline","Deny")])])
             }
             Some("item/commandExecution/requestApproval" | "item/fileChange/requestApproval") => {
                 let mut options = vec![];
@@ -280,7 +340,7 @@ impl Pending {
         }
         let name = if matches!(
             kind,
-            Callback::CodexApproval | Callback::Acp | Callback::ClaudePermission(_)
+            Callback::CodexApproval | Callback::CodexElicitation(_) | Callback::Acp | Callback::ClaudePermission(_)
         ) {
             "permission"
         } else {
@@ -306,6 +366,14 @@ impl Pending {
                     .map(|(k, v)| (k.clone(), json!({"answers":values(v)})))
                     .collect::<serde_json::Map<_, _>>();
                 json!({"jsonrpc":"2.0","id":self.req,"result":{"answers":answers}})
+            }
+            Callback::CodexElicitation(content) => {
+                let result = match v["decision"].as_str() {
+                    Some("accept") => json!({"action":"accept","content":content}),
+                    Some("decline") => json!({"action":"decline"}),
+                    _ => json!({"action":"cancel"}),
+                };
+                json!({"jsonrpc":"2.0","id":self.req,"result":result})
             }
             Callback::CodexApproval => {
                 json!({"jsonrpc":"2.0","id":self.req,"result":{"decision":v["decision"]}})

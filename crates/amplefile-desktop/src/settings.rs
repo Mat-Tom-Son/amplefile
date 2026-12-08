@@ -2,12 +2,26 @@
 mod accessibility;
 #[path = "settings_appearance.rs"]
 mod appearance_page;
+#[path = "settings_automations.rs"]
+mod automations_page;
+#[path = "settings_command_line.rs"]
+mod command_page;
+#[path = "settings_deleted.rs"]
+mod deleted_page;
 #[path = "harness_setup.rs"]
-mod harness_setup;
+pub(crate) mod harness_setup;
+use crate::controls::Button;
+use harness_setup::ProviderSurface;
 #[path = "settings_images.rs"]
 mod images;
 #[path = "settings_limits.rs"]
 mod limits_page;
+#[path = "settings_models.rs"]
+mod model_page;
+#[path = "settings_search.rs"]
+mod search_page;
+#[path = "settings_shell.rs"]
+mod shell;
 use super::*;
 use crate::appearance::rgb;
 use amplefile_engine::{HarnessModels, HarnessReadiness, ModelChoice};
@@ -15,9 +29,8 @@ use amplefile_host::{ComputerControlAction, HostClient, ManagementAct, Surface};
 #[path = "settings_computer.rs"]
 mod computer;
 use gpui::{Div, FontWeight, div};
-use gpui_component::Disableable;
+use gpui_component::{Disableable, Sizable};
 use gpui_component::{
-    button::Button,
     input::{Input, InputEvent, InputState},
 };
 use serde_json::Value;
@@ -72,21 +85,32 @@ impl Page {
 pub(super) struct Settings {
     access: accessibility::SettingsTree,
     setup: harness_setup::Controls,
+    navigation: shell::Navigation,
+    icon_credits: bool,
     limits_open: bool,
+    automation_selected: Option<String>,
+    automation_folder: Option<String>,
+    automation_stopping: Option<bool>,
+    automation_expanded: std::collections::HashSet<String>,
+    show_outside_skill: bool,
+    retention_field: Entity<InputState>,
+    retention_loaded: Option<u64>,
     images: images::Controls,
     style: appearance_page::Controls,
     focus: FocusHandle,
-    state: PathBuf,
+    pub(super) state: PathBuf,
     folder: Option<ConnectedFolder>,
-    page: Page,
-    agent: bool,
+    pub(super) page: Page,
+    model_row: Option<usize>,
+    model_rows: Vec<model_page::ModelRow>,
     filter: Entity<InputState>,
     catalog: Vec<HarnessModels>,
-    choice: Option<ModelChoice>,
     pub(super) data: Value,
-    busy: bool,
-    version: u64,
-    error: Option<String>,
+    pub(super) busy: bool,
+    pub(super) version: u64,
+    pub(super) error: Option<String>,
+    pub(super) read_failed: bool,
+    pub(super) search_details: std::collections::BTreeSet<String>,
 }
 fn col() -> Div {
     div().flex().flex_col().gap(px(9.))
@@ -94,7 +118,45 @@ fn col() -> Div {
 fn row() -> Div {
     div().flex().items_center().gap(px(7.))
 }
-fn note(s: impl Into<gpui::SharedString>) -> Div {
+pub(super) fn settings_card() -> Div {
+    col()
+        .gap_0()
+        .w_full()
+        .rounded(px(9.))
+        .border_1()
+        .border_color(rgb(0x37373c))
+        .bg(rgb(0x28282d))
+}
+pub(super) fn settings_action(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+) -> Button {
+    Button::new(id)
+        .xsmall()
+        .min_w(px(96.))
+        .h(px(27.))
+        .rounded(px(6.))
+        .bg(rgb(if crate::appearance::is_light() {
+            0x44444c
+        } else {
+            0x3d3d42
+        }))
+        .border_1()
+        .border_color(rgb(0x37373c))
+        .child(
+            div()
+                .line_height(px(16.))
+                .text_size(px(crate::appearance::text_size()))
+                .child(label.into()),
+        )
+}
+pub(super) fn settings_heading(label: impl Into<gpui::SharedString>) -> Div {
+    div()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(crate::appearance::text_size()))
+        .child(label.into())
+}
+pub(super) fn note(s: impl Into<gpui::SharedString>) -> Div {
     div().text_color(rgb(0xaaaab2)).child(s.into())
 }
 fn harness_status(readiness: HarnessReadiness) -> &'static str {
@@ -107,24 +169,26 @@ fn harness_status(readiness: HarnessReadiness) -> &'static str {
     }
 }
 impl Settings {
-    fn scope(&self) -> String {
-        if self.agent {
-            "amplefile-agent".into()
-        } else {
-            self.folder
-                .as_ref()
-                .map_or_else(|| "amplefile-agent".into(), |f| f.id.clone())
-        }
-    }
     pub(super) fn load(&mut self, page: Page, refresh: bool, cx: &mut Context<Self>) {
-        if self.page != page {
-            self.images.editing = None;
+        self.automation_stopping = None;
+        let same_providers = self.page == Page::Providers && page == Page::Providers;
+        if refresh || page != Page::Providers {
+            self.setup.refresh_on_return = false;
         }
+        self.model_row = None;
+        if self.page != page {
+            self.navigation.body.set_offset(gpui::Point::default());
+            self.search_details.clear();
+        }
+        self.read_failed = false;
+        self.retention_loaded = None;
         self.page = page;
         self.version += 1;
         let version = self.version;
         self.error = None;
-        self.data = Value::Null;
+        if !same_providers {
+            self.data = Value::Null;
+        }
         self.busy = matches!(
             page,
             Page::Search
@@ -140,6 +204,7 @@ impl Settings {
         #[cfg(target_os = "linux")]
         if page == Page::FileManager {
             self.busy = true;
+            crate::linux_integration::observe(self, version, cx);
         }
         cx.notify();
         if page == Page::ComputerControl {
@@ -153,13 +218,17 @@ impl Settings {
             return;
         }
         let state = self.state.clone();
-        let scope = self.scope();
+        let selected_automation = self.automation_selected.clone();
+        let automation_folder = self.automation_folder.clone();
+        if page == Page::Automations {
+            self.observe_automations(version, cx);
+        }
         let read = cx.background_executor().spawn(async move {
             let client = HostClient::launch(&state)?;
             let mut catalog = vec![];
-            let mut choice = None;
+            let mut model_rows = vec![];
             let data = match page {
-                Page::Search => crate::settings_search::read(&state)?,
+                Page::Search => search_page::read(&state)?,
                 Page::ComputerControl => client.computer_control(ComputerControlAction::Status)?,
                 Page::Providers => {
                     catalog = client.model_catalog(refresh)?;
@@ -167,7 +236,7 @@ impl Settings {
                 }
                 Page::Models => {
                     catalog = client.model_catalog(refresh)?;
-                    choice = client.resolve_model(Some(&scope), None).ok();
+                    model_rows = model_page::read_rows(&client, &state, &catalog)?;
                     images::read(&client)
                 }
                 #[cfg(target_os = "linux")]
@@ -183,18 +252,11 @@ impl Settings {
                     Surface::MainWindow,
                 )?,
                 Page::Automations => {
-                    let mut list = client.management(
-                        Uuid::new_v4(),
-                        ManagementAct::ListAutomations,
-                        Surface::MainWindow,
-                    )?;
-                    list["continuationsEnabled"] =
-                        client.continuation_settings()?["continuationsEnabled"].clone();
-                    list
+                    client.automation_settings(selected_automation, automation_folder, true)?
                 }
                 _ => Value::Null,
             };
-            Ok::<_, std::io::Error>((data, catalog, choice))
+            Ok::<_, std::io::Error>((data, catalog, model_rows))
         });
         cx.spawn(async move |this, cx| {
             let result = read.await;
@@ -204,13 +266,23 @@ impl Settings {
                 }
                 this.busy = false;
                 match result {
-                    Ok((data, catalog, choice)) => {
+                    Ok((data, catalog, model_rows)) => {
+                        if this.page == Page::Automations {
+                            this.accept_automation_selection(&data);
+                        }
                         this.data = data;
                         this.catalog = catalog;
-                        this.choice = choice
+                        this.model_rows = model_rows;
+                        if page == Page::Search {
+                            search_page::observe_work(this, cx);
+                        }
                     }
-                    Err(e) => this.error = Some(e.to_string()),
+                    Err(e) => {
+                        this.read_failed = true;
+                        this.error = Some(e.to_string());
+                    }
                 }
+                this.refresh_returned_accounts(cx);
                 cx.notify()
             });
         })
@@ -228,16 +300,23 @@ impl Settings {
         let state = self.state.clone();
         self.busy = true;
         self.error = None;
+        let search_changed = self.page == Page::Search;
+        let model_changed = matches!(self.page, Page::Models | Page::Providers);
         let work = cx
             .background_executor()
             .spawn(async move { operation(HostClient::launch(&state)?) });
         cx.spawn(async move |this, cx| {
             let result = work.await;
+            if model_changed && result.is_ok() { let _ = cx.update(crate::models::changed); }
+            if search_changed && result.is_ok() {
+                let _ = cx.update(crate::smart_search::changed);
+            }
             let _ = this.update(cx, |this, cx| {
                 if this.version != version {
                     return;
                 }
                 this.busy = false;
+                this.automation_stopping = None;
                 match result {
                     Ok(()) => this.load(this.page, false, cx),
                     Err(e) => {
@@ -260,322 +339,48 @@ impl Settings {
         )
     }
     fn providers(&self, cx: &Context<Self>) -> Div {
-        let mut content = col().child(self.update_button(cx));
-        if self.busy {
-            return content.child(note("Checking AI Providers…"));
-        }
-        for h in &self.catalog {
-            content = content
-                .child(
-                    row()
-                        .justify_between()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(h.status.harness.label()),
-                        )
-                        .child(note(harness_status(h.status.readiness))),
-                )
-                .child(self.setup_controls(h, cx));
-            if let Some(detail) = &h.status.detail {
-                content = content.child(note(detail.clone()));
+        let mut section = col().gap(px(8.)).child(
+            row()
+                .justify_between()
+                .child(settings_heading("AI Agent Apps"))
+                .child(self.update_button(cx)),
+        );
+        if self.catalog.is_empty() {
+            section = section.child(note(if self.busy {
+                "Checking AI Agent Apps…"
+            } else {
+                "No AI agent apps found."
+            }));
+        } else {
+            let mut list = settings_card().overflow_hidden();
+            for h in self.catalog.iter().filter(|h| !harness_setup::other(h)) {
+                list = list.child(self.setup_controls(h, cx));
             }
-        }
-        content.child(self.image_providers(cx))
-    }
-    fn model(&self, cx: &Context<Self>) -> Div {
-        let mut root = col();
-        let mut scopes = row();
-        if let Some(folder) = &self.folder {
-            scopes = scopes.child(
-                Button::new("scope-worker")
-                    .label(format!("This Worker · {}", folder.name))
-                    .when(!self.agent, |b| b.bg(rgb(0x3d546b)))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.agent = false;
-                        this.load(Page::Models, false, cx)
-                    })),
-            );
-        }
-        root = root
-            .child(
-                scopes.child(
-                    Button::new("scope-agent")
-                        .label("AmpleFile Agent")
-                        .when(self.agent, |b| b.bg(rgb(0x3d546b)))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.agent = true;
-                            this.load(Page::Models, false, cx)
-                        })),
-                ),
-            )
-            .child(Input::new(&self.filter))
-            .child(
-                Button::new("refresh-models")
-                    .label("Refresh Models")
-                    .on_click(cx.listener(|this, _, _, cx| this.load(Page::Models, true, cx))),
-            );
-        if self.busy {
-            return root.child(note("Loading Models…"));
-        }
-        let query = self.filter.read(cx).value().to_lowercase();
-        for (hi, h) in self.catalog.iter().enumerate() {
-            let models = h
-                .models
-                .iter()
-                .enumerate()
-                .filter(|(_, m)| {
-                    query.is_empty()
-                        || format!("{} {} {}", h.status.harness.label(), m.name, m.id)
-                            .to_lowercase()
-                            .contains(&query)
-                })
-                .collect::<Vec<_>>();
-            if models.is_empty() && !query.is_empty() {
-                continue;
-            }
-            root = root.child(
-                row()
-                    .justify_between()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(h.status.harness.label()),
-                    )
-                    .child(note(harness_status(h.status.readiness))),
-            );
-            for (mi, m) in models {
-                let choice = ModelChoice {
-                    id: h.status.harness,
-                    model: m.id.clone(),
-                    thinking: None,
-                };
-                let selected = self
-                    .choice
-                    .as_ref()
-                    .is_some_and(|c| c.id == choice.id && c.model == choice.model);
-                let scope = self.scope();
-                root = root.child(
-                    Button::new((gpui::SharedString::from(format!("settings-model-{hi}")), mi))
-                        .label(if selected {
-                            format!("✓  {}", m.name)
+            if let Some(pi) = self.catalog.iter().find(|h| harness_setup::other(h)) {
+                list = list.child(
+                    Button::new("other-agent-apps")
+                        .ghost()
+                        .xsmall()
+                        .h(px(34.))
+                        .px(px(14.))
+                        .justify_start()
+                        .child(div().text_size(px(13.)).child(if self.setup.other_open {
+                            "⌄   Other AI Agent Apps"
                         } else {
-                            m.name.clone()
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let choice = choice.clone();
-                            let scope = scope.clone();
-                            this.change(
-                                move |h| h.choose_model(Some(&scope), None, Some(choice)),
-                                cx,
-                            )
-                        })),
+                            "›   Other AI Agent Apps"
+                        }))
+                        .on_click(cx.listener(|s, _, _, cx| s.toggle_other_apps(cx))),
                 );
-                if selected && let Some(levels) = &m.reasoning {
-                    let mut efforts = row().flex_wrap();
-                    for (n, level) in levels.levels.iter().enumerate() {
-                        let scope = self.scope();
-                        let Some(mut choice) = self.choice.clone() else {
-                            continue;
-                        };
-                        choice.thinking = Some(level.clone());
-                        efforts = efforts.child(
-                            Button::new(("settings-effort", n))
-                                .label(level.clone())
-                                .when(
-                                    self.choice.as_ref().and_then(|c| c.thinking.as_ref())
-                                        == Some(level),
-                                    |b| b.bg(rgb(0x3d546b)),
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let scope = scope.clone();
-                                    let choice = choice.clone();
-                                    this.change(
-                                        move |h| h.choose_model(Some(&scope), None, Some(choice)),
-                                        cx,
-                                    )
-                                })),
-                        );
-                    }
-                    root = root.child(efforts)
+                if self.setup.other_open {
+                    list = list.child(self.setup_controls(pi, cx));
                 }
             }
+            section = section.child(list);
         }
-        root.child(self.image_models(cx))
-    }
-    fn command_line(&self, cx: &Context<Self>) -> Div {
-        let mut body = col().child(note(
-            self.data["commandPath"]
-                .as_str()
-                .unwrap_or("amplefile")
-                .to_owned(),
-        ));
-        if self.busy {
-            return body.child("Loading…");
-        }
-        let installed = self.data["installed"].as_bool() == Some(true);
-        body = body.child(if !installed {
-            "Command is not installed"
-        } else if self.data["onPath"].as_bool() == Some(true) {
-            "Command is available in Terminal"
-        } else {
-            "Command is installed outside PATH"
-        });
-        if !installed {
-            body = body.child(
-                Button::new("install-command")
-                    .label("Install Command")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.act(ManagementAct::InstallCommandLine { targets: vec![] }, cx)
-                    })),
-            );
-        }
-        for (i, (id, label)) in [("codex", "Codex"), ("claude", "Claude Code")]
-            .into_iter()
-            .enumerate()
-        {
-            let skill = &self.data["skills"][id];
-            body = body.child(
-                row()
-                    .justify_between()
-                    .child(format!("{label} Skill"))
-                    .child(if skill["installed"].as_str() == Some("current") {
-                        note("Installed").into_any_element()
-                    } else {
-                        Button::new(("install-skill", i))
-                            .label("Install")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.act(
-                                    ManagementAct::InstallCommandLine {
-                                        targets: vec![id.into()],
-                                    },
-                                    cx,
-                                )
-                            }))
-                            .into_any_element()
-                    }),
-            );
-        }
-        body
-    }
-    fn recently_deleted(&self, cx: &Context<Self>) -> Div {
-        if self.busy {
-            return col().child("Loading…");
-        }
-        let days = self.data["retentionDays"].as_u64().unwrap_or(30);
-        let mut choices = row().child("Keep for");
-        for count in [7, 30, 60, 90, 365] {
-            choices = choices.child(
-                Button::new(("retention", count as usize))
-                    .compact()
-                    .label(format!("{count} days"))
-                    .when(days == count, |b| b.bg(rgb(0x3d546b)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.act(ManagementAct::SetRetention { days: count }, cx)
-                    })),
-            );
-        }
-        let mut body = col().child(choices);
-        let entries = self.data["entries"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        if entries.is_empty() {
-            return body.child(note("Recently Deleted is empty"));
-        }
-        for (i, entry) in entries.iter().enumerate() {
-            let Some(id) = entry["id"].as_str().map(str::to_owned) else {
-                continue;
-            };
-            let label = entry["name"]
-                .as_str()
-                .or_else(|| entry["originalPath"].as_str())
-                .unwrap_or(&id)
-                .to_string();
-            body = body.child(
-                row().child(div().flex_1().truncate().child(label)).child(
-                    Button::new(("restore", i))
-                        .compact()
-                        .label("Restore")
-                        .disabled(entry["restorable"] == "blocked")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.act(ManagementAct::RestoreRecentlyDeleted { id: id.clone() }, cx)
-                        })),
-                ),
-            );
-        }
-        body
-    }
-    fn automations(&self, cx: &Context<Self>) -> Div {
-        let mut body = col().child(
-            Button::new("import-automation")
-                .label("Enable Automation from File…")
-                .on_click(cx.listener(|this, _, w, cx| {
-                    let prompt = cx.prompt_for_paths(PathPromptOptions {
-                        files: true,
-                        directories: false,
-                        multiple: false,
-                        prompt: Some("Enable Automation".into()),
-                    });
-                    cx.spawn_in(w, async move |this, w| {
-                        if let Ok(Ok(Some(paths))) = prompt.await
-                            && let Some(path) = paths.into_iter().next()
-                        {
-                            let _ = this.update(w, |this, cx| {
-                                this.act(ManagementAct::EnableAutomation { proposal: path }, cx)
-                            });
-                        }
-                    })
-                    .detach();
-                    let _ = this;
-                })),
-        );
-        if self.busy {
-            return body.child("Loading…");
-        }
-        let mut found = false;
-        for (i, r) in self.data["automations"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .enumerate()
-        {
-            let Some(id) = r["automationId"].as_str().map(str::to_owned) else {
-                continue;
-            };
-            found = true;
-            let enabled = r["health"] == "enabled";
-            let run = id.clone();
-            let name = r["title"].as_str().unwrap_or(&id).to_string();
-            body = body.child(
-                row()
-                    .child(div().flex_1().min_w_0().truncate().child(name))
-                    .child(
-                        Button::new(("toggle-automation", i))
-                            .label(if enabled { "Turn Off" } else { "Turn On" })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.act(
-                                    ManagementAct::SetAutomationEnabled {
-                                        id: id.clone(),
-                                        enabled: !enabled,
-                                    },
-                                    cx,
-                                )
-                            })),
-                    )
-                    .when(enabled, |d| {
-                        d.child(Button::new(("run-automation", i)).label("Run").on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.act(ManagementAct::RunAutomation { id: run.clone() }, cx)
-                            }),
-                        ))
-                    }),
-            );
-        }
-        if !found {
-            body = body.child(note("No Automations enabled"));
-        }
-        body.child(self.limits(cx))
+        col()
+            .gap(px(20.))
+            .child(section)
+            .child(self.image_providers(cx))
     }
 }
 impl Render for Settings {
@@ -586,42 +391,24 @@ impl Render for Settings {
             self.reload_presets();
         }
         self.access.update(self, w, cx);
-        let mut nav = col().w(px(150.)).h_full().p(px(9.)).bg(rgb(0x28282d));
-        for (i, page) in Page::ALL.iter().copied().enumerate() {
-            nav = nav.child(
-                Button::new(("settings-page", i))
-                    .label(page.label())
-                    .when(page == self.page, |b| b.bg(rgb(0x44444c)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.load(page, false, cx))),
-            );
-        }
+        let width = f32::from(w.viewport_size().width);
+        let narrow = width < 700.;
+        self.update_navigation_layout(w, cx);
+        let nav = self.navigation(narrow, cx);
         let inner = match self.page {
-            Page::Models => self.model(cx),
+            _ if self.read_failed && self.data.is_null() => col(),
+            Page::Models => self.model(width - if narrow { 48. } else { 244. }, cx),
             Page::Providers => self.providers(cx),
             Page::ComputerControl => self.computer(cx),
             Page::Appearance => self.appearance(cx),
-            Page::Search => crate::settings_search::render(self, cx),
+            Page::Search => search_page::render(self, cx),
             Page::CommandLine => self.command_line(cx),
             Page::Automations => self.automations(cx),
             #[cfg(target_os = "linux")]
             Page::FileManager => crate::linux_integration::render(self, cx),
-            Page::RecentlyDeleted => self.recently_deleted(cx),
-            Page::About => col()
-                .child("AmpleFile")
-                .child(note("Native Rust development build"))
-                .child(note(format!("Version {}", env!("CARGO_PKG_VERSION")))),
-            Page::Shortcuts => {
-                let mut c = col();
-                let mut section = "";
-                for (group, label, keys) in crate::shortcuts::bindings(cx) {
-                    if section != group {
-                        section = group;
-                        c = c.child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child(group));
-                    }
-                    c = c.child(row().justify_between().child(label).child(note(keys)));
-                }
-                c
-            }
+            Page::RecentlyDeleted => self.recently_deleted(w, cx),
+            Page::About => self.about(cx),
+            Page::Shortcuts => self.shortcuts(cx),
         };
         use gpui::AnimationExt;
         let inner = if crate::appearance::reduce_motion() {
@@ -635,31 +422,27 @@ impl Render for Settings {
                 )
                 .into_any_element()
         };
-        let mut content = col()
-            .id("settings-content")
-            .flex_1()
-            .h_full()
-            .min_w_0()
-            .overflow_y_scroll()
-            .p(px(18.))
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(18.))
-                    .child(self.page.label()),
-            )
-            .child(inner);
-        if let Some(e) = &self.error {
-            content = content.child(note(e.clone()));
-        }
+        let content = self.content(narrow, inner, cx);
         div()
             .size_full()
             .flex()
-            .bg(rgb(0x202024))
+            .when(narrow, |d| d.flex_col())
+            .bg(rgb(0x19191d))
             .text_color(rgb(0xf1f1f3))
             .text_size(px(crate::appearance::text_size()))
             .font_family(crate::appearance::interface_family())
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(|s, event: &gpui::KeyDownEvent, w, cx| {
+                if event.keystroke.key == "escape" {
+                    if s.model_row.take().is_some() {
+                        s.focus.focus(w);
+                        cx.notify();
+                    } else {
+                        w.remove_window();
+                    }
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(|_: &crate::tabs::CloseTab, w, _| w.remove_window())
             .child(nav)
             .child(content)
@@ -667,9 +450,11 @@ impl Render for Settings {
 }
 pub fn open(state: PathBuf, folder: Option<ConnectedFolder>, page: Page, cx: &mut App) {
     let opts = WindowOptions {
+        kind: gpui::WindowKind::Floating,
+        app_id: Some("com.amplefile.desktop.rust-development".into()),
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
-            size(px(720.), px(570.)),
+            size(px(880.), px(640.)),
             cx,
         ))),
         ..Default::default()
@@ -684,35 +469,64 @@ pub fn open(state: PathBuf, folder: Option<ConnectedFolder>, page: Page, cx: &mu
                 }
             })
             .detach();
+            let retention_field = cx.new(|cx| InputState::new(w, cx).placeholder("1–365"));
+            cx.subscribe(&retention_field, |_, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify()
+                }
+            })
+            .detach();
             let focus = cx.focus_handle();
-            focus.focus(w);
             let mut view = Settings {
                 access: accessibility::SettingsTree::new(w, cx),
+                navigation: shell::Navigation::new(cx),
+                icon_credits: false,
                 setup: harness_setup::Controls::new(w, cx),
                 limits_open: false,
+                automation_selected: None,
+                automation_folder: None,
+                automation_stopping: None,
+                automation_expanded: Default::default(),
+                show_outside_skill: false,
+                retention_field,
+                retention_loaded: None,
                 images: images::Controls::new(w, cx),
                 style: appearance_page::Controls::new(&state, w, cx),
                 focus,
                 state,
-                agent: folder.is_none(),
+                model_row: None,
+                model_rows: vec![],
                 folder,
                 page,
                 filter: input,
                 catalog: vec![],
-                choice: None,
                 data: Value::Null,
                 busy: false,
                 version: 0,
                 error: None,
+                read_failed: false,
+                search_details: Default::default(),
             };
+            cx.observe_global::<crate::smart_search::SearchPreferencesChanged>(
+                |s: &mut Settings, cx| {
+                    if s.page == Page::Search && !s.busy {
+                        s.load(Page::Search, false, cx);
+                    }
+                },
+            )
+            .detach();
             cx.observe_window_activation(w, |settings, w, cx| {
                 if w.is_window_active() {
                     crate::appearance::refresh_saved(&settings.state, cx);
                     crate::appearance::refresh_device(cx);
+                    if settings.page == Page::Providers {
+                        settings.setup.refresh_on_return = true;
+                        settings.refresh_returned_accounts(cx);
+                    }
                 }
             })
             .detach();
-            view.load(page, false, cx);
+            view.select_page(page, w, cx);
             view
         });
         cx.new(|cx| Root::new(view, w, cx))

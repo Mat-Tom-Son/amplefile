@@ -1,0 +1,1818 @@
+[
+  {
+    "cliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+    "desktopSha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+    "model": "linux-installed-fixture/fixture-model",
+    "nativeEngineSha256": null,
+    "piExecutableSha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
+    "piVersion": "1.8.0",
+    "samples": [
+      {
+        "backgroundModelRequests": 0,
+        "condition": "first-after-launch",
+        "firstFrameProofSha256": "d9538bafac2ee4a4f2c18941f8f9a47208e42d743709e4d4e25fe59506bc53ac",
+        "firstMatchingCaptureEndMs": 6628.1029849999995,
+        "firstModelTextMs": 6039.535049,
+        "inputAcknowledgedMs": 5144.6597010000005,
+        "inputStartMs": 5144.526159999999,
+        "lastModelEventMs": 6519.773715,
+        "modelEmitToFirstVisibleMs": 588.5679359999995,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            5860.349292999999
+          ],
+          [
+            "toolCallEmitted",
+            5940.633336999999
+          ],
+          [
+            "modelRequest2",
+            5959.235926
+          ],
+          [
+            "firstTextEmitted",
+            6039.535049
+          ],
+          [
+            "lastModelEvent",
+            6519.773715
+          ]
+        ],
+        "paintSamplingBracketMs": 10.672280999999202,
+        "portableReplyMs": 6599.700197,
+        "portableUserMs": 5239.888299,
+        "priorNonmatchingCaptureStartMs": 6617.430704,
+        "prompt": "Please file sample one",
+        "realFileObservedMs": 5959.243049999999,
+        "realToolRoundTrips": 2,
+        "reply": "Vermilion complete.",
+        "returnToFirstVisibleMs": 1483.576825,
+        "sampledFrames": 237,
+        "turn": 1,
+        "vendorWire": {
+          "agentEndMs": 6522.021907001734,
+          "agentStartMs": 5830.060924999416,
+          "firstTextMs": 6040.455260999501,
+          "firstTextToVisibleMs": 587.6477240004988,
+          "promptMs": 5821.556846000254
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "d994c5b0eaa116171aa948ae13b33c96ee25c665de71542cbb2905f9afb8e8ba",
+        "firstMatchingCaptureEndMs": 9288.501820000001,
+        "firstModelTextMs": 8730.680034,
+        "inputAcknowledgedMs": 8282.682611,
+        "inputStartMs": 8282.567054,
+        "lastModelEventMs": 9211.552092,
+        "modelEmitToFirstVisibleMs": 557.8217860000004,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            8558.426658
+          ],
+          [
+            "toolCallEmitted",
+            8638.668322000001
+          ],
+          [
+            "modelRequest2",
+            8650.46516
+          ],
+          [
+            "firstTextEmitted",
+            8730.680034
+          ],
+          [
+            "lastModelEvent",
+            9211.552092
+          ]
+        ],
+        "paintSamplingBracketMs": 10.518862000000809,
+        "portableReplyMs": 9279.049706,
+        "portableUserMs": 8377.644205999999,
+        "priorNonmatchingCaptureStartMs": 9277.982958,
+        "prompt": "Please file sample two",
+        "realFileObservedMs": 8643.487033,
+        "realToolRoundTrips": 2,
+        "reply": "Magnolia complete.",
+        "returnToFirstVisibleMs": 1005.9347660000021,
+        "sampledFrames": 187,
+        "turn": 2,
+        "vendorWire": {
+          "agentEndMs": 9213.42969699949,
+          "agentStartMs": 8549.52359700203,
+          "firstTextMs": 8731.353110000491,
+          "firstTextToVisibleMs": 557.1487099995102,
+          "promptMs": 8545.323080003262
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "6ffbccc7048cb4826cc2a4a6f8d5e5ce8ac53b4a5a519473ef17586af00d6c58",
+        "firstMatchingCaptureEndMs": 11844.492748,
+        "firstModelTextMs": 11299.539296,
+        "inputAcknowledgedMs": 10883.873788,
+        "inputStartMs": 10883.773259,
+        "lastModelEventMs": 11779.783172,
+        "modelEmitToFirstVisibleMs": 544.9534519999997,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            11128.880492
+          ],
+          [
+            "toolCallEmitted",
+            11209.243545
+          ],
+          [
+            "modelRequest2",
+            11219.283505
+          ],
+          [
+            "firstTextEmitted",
+            11299.539296
+          ],
+          [
+            "lastModelEvent",
+            11779.783172
+          ]
+        ],
+        "paintSamplingBracketMs": 10.493424000000232,
+        "portableReplyMs": 11844.492748,
+        "portableUserMs": 10980.304178,
+        "priorNonmatchingCaptureStartMs": 11833.999324,
+        "prompt": "Please file sample three",
+        "realFileObservedMs": 11215.446903,
+        "realToolRoundTrips": 2,
+        "reply": "Turquoise complete.",
+        "returnToFirstVisibleMs": 960.719489000001,
+        "sampledFrames": 185,
+        "turn": 3,
+        "vendorWire": {
+          "agentEndMs": 11781.492779999971,
+          "agentStartMs": 11120.309637002647,
+          "firstTextMs": 11300.132822997868,
+          "firstTextToVisibleMs": 544.3599250021325,
+          "promptMs": 11115.580484002829
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "37ed1abf21785f00173380b9ac6f7baf7c442ac706e0635ed7c2a12d505b2a76",
+        "firstMatchingCaptureEndMs": 14453.050792999999,
+        "firstModelTextMs": 13897.445118,
+        "inputAcknowledgedMs": 13443.450847,
+        "inputStartMs": 13443.246091,
+        "lastModelEventMs": 14377.632148,
+        "modelEmitToFirstVisibleMs": 555.6056749999989,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            13726.322191
+          ],
+          [
+            "toolCallEmitted",
+            13806.590545000001
+          ],
+          [
+            "modelRequest2",
+            13817.245112
+          ],
+          [
+            "firstTextEmitted",
+            13897.445118
+          ],
+          [
+            "lastModelEvent",
+            14377.632148
+          ]
+        ],
+        "paintSamplingBracketMs": 10.92174999999952,
+        "portableReplyMs": 14453.050792999999,
+        "portableUserMs": 13540.6159,
+        "priorNonmatchingCaptureStartMs": 14442.129042999999,
+        "prompt": "Please file sample four",
+        "realFileObservedMs": 13816.82956,
+        "realToolRoundTrips": 2,
+        "reply": "Glacier complete.",
+        "returnToFirstVisibleMs": 1009.8047019999976,
+        "sampledFrames": 189,
+        "turn": 4,
+        "vendorWire": {
+          "agentEndMs": 14379.142391003668,
+          "agentStartMs": 13719.566613003612,
+          "firstTextMs": 13897.988361001015,
+          "firstTextToVisibleMs": 555.0624319989838,
+          "promptMs": 13716.345949999988
+        }
+      }
+    ],
+    "variant": "release",
+    "pair": 1,
+    "ordinal": 1,
+    "loadAverageBefore": [
+      4.9248046875,
+      5.35546875,
+      4.22998046875
+    ],
+    "loadAverageAfter": [
+      4.13671875,
+      5.1328125,
+      4.18505859375
+    ]
+  },
+  {
+    "cliSha256": "01c6d4aa665b963cb55722c7dd24686e4fc757f914747f461c0e1a7a63c4d2e2",
+    "desktopSha256": "bc4a8a585818693ed28203b7137be13f3c7e732b50225307466a668f4345c91d",
+    "model": "linux-installed-fixture/fixture-model",
+    "nativeEngineSha256": "c0fff33a4ba117e31b7e19a446c27d1647d05139c84d7ace9e862099c455ee4f",
+    "piExecutableSha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
+    "piVersion": "1.8.0",
+    "samples": [
+      {
+        "backgroundModelRequests": 0,
+        "condition": "first-after-launch",
+        "firstFrameProofSha256": "c8f782784f15e1404f5a18b332bd65f37e1e3794fa47ba2b0f7f2a2c1163b7fc",
+        "firstMatchingCaptureEndMs": 4024.052075,
+        "firstModelTextMs": 3887.364571,
+        "inputAcknowledgedMs": 3225.849223,
+        "inputStartMs": 3225.713116,
+        "lastModelEventMs": 4367.592678,
+        "modelEmitToFirstVisibleMs": 136.687504,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            3704.415932
+          ],
+          [
+            "toolCallEmitted",
+            3784.720334
+          ],
+          [
+            "modelRequest2",
+            3806.278668
+          ],
+          [
+            "firstTextEmitted",
+            3887.364571
+          ],
+          [
+            "lastModelEvent",
+            4367.592678
+          ]
+        ],
+        "paintSamplingBracketMs": 11.307726999999886,
+        "portableReplyMs": 4452.913643999999,
+        "portableUserMs": 3258.255627,
+        "priorNonmatchingCaptureStartMs": 4012.744348,
+        "prompt": "Please file sample one",
+        "realFileObservedMs": 3806.4396509999997,
+        "realToolRoundTrips": 2,
+        "reply": "Vermilion complete.",
+        "returnToFirstVisibleMs": 798.3389590000002,
+        "sampledFrames": 204,
+        "turn": 1,
+        "vendorWire": {
+          "agentEndMs": 4370.02005700022,
+          "agentStartMs": 3651.166108995676,
+          "firstTextMs": 3888.468359000981,
+          "firstTextToVisibleMs": 135.5837159990192,
+          "promptMs": 3261.5959949940443
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "bdd7b245a7edca5cfebd3e496db44b04711ce27a2d63886ac34783400fc5937a",
+        "firstMatchingCaptureEndMs": 6657.876894,
+        "firstModelTextMs": 6564.799296,
+        "inputAcknowledgedMs": 5865.160901,
+        "inputStartMs": 5865.047628,
+        "lastModelEventMs": 7045.037953,
+        "modelEmitToFirstVisibleMs": 93.07759799999985,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            6378.3754149999995
+          ],
+          [
+            "toolCallEmitted",
+            6458.796176
+          ],
+          [
+            "modelRequest2",
+            6484.62051
+          ],
+          [
+            "firstTextEmitted",
+            6564.799296
+          ],
+          [
+            "lastModelEvent",
+            7045.037953
+          ]
+        ],
+        "paintSamplingBracketMs": 15.792808999999579,
+        "portableReplyMs": 7129.738902,
+        "portableUserMs": 5887.326117,
+        "priorNonmatchingCaptureStartMs": 6642.084085,
+        "prompt": "Please file sample two",
+        "realFileObservedMs": 6484.091464,
+        "realToolRoundTrips": 2,
+        "reply": "Magnolia complete.",
+        "returnToFirstVisibleMs": 792.8292659999997,
+        "sampledFrames": 205,
+        "turn": 2,
+        "vendorWire": {
+          "agentEndMs": 7046.876162998378,
+          "agentStartMs": 6335.067818000913,
+          "firstTextMs": 6565.829384997487,
+          "firstTextToVisibleMs": 92.04750900251292,
+          "promptMs": 5899.476309999824
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "37f87e1c8004f027948d8bb4ab490001140e64275bcdf995efb7dcb82b4d78bd",
+        "firstMatchingCaptureEndMs": 9326.078268,
+        "firstModelTextMs": 9199.043716,
+        "inputAcknowledgedMs": 8528.828299,
+        "inputStartMs": 8528.706610000001,
+        "lastModelEventMs": 9679.287322,
+        "modelEmitToFirstVisibleMs": 127.03455199999917,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            9016.795224000001
+          ],
+          [
+            "toolCallEmitted",
+            9097.094808
+          ],
+          [
+            "modelRequest2",
+            9118.19025
+          ],
+          [
+            "firstTextEmitted",
+            9199.043716
+          ],
+          [
+            "lastModelEvent",
+            9679.287322
+          ]
+        ],
+        "paintSamplingBracketMs": 11.174886999999217,
+        "portableReplyMs": 9765.240608,
+        "portableUserMs": 8552.023033,
+        "priorNonmatchingCaptureStartMs": 9314.903381,
+        "prompt": "Please file sample three",
+        "realFileObservedMs": 9118.205829,
+        "realToolRoundTrips": 2,
+        "reply": "Turquoise complete.",
+        "returnToFirstVisibleMs": 797.3716579999982,
+        "sampledFrames": 202,
+        "turn": 3,
+        "vendorWire": {
+          "agentEndMs": 9681.248222999275,
+          "agentStartMs": 8970.399243995547,
+          "firstTextMs": 9200.498984999955,
+          "firstTextToVisibleMs": 125.5792830000446,
+          "promptMs": 8564.644662998617
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "0047526f3c1219711f747b9c7cc31b71c92b983f905b6f27a130299867bdefb4",
+        "firstMatchingCaptureEndMs": 11992.359256,
+        "firstModelTextMs": 11895.489619999998,
+        "inputAcknowledgedMs": 11194.686392,
+        "inputStartMs": 11194.54736,
+        "lastModelEventMs": 12375.703249,
+        "modelEmitToFirstVisibleMs": 96.86963600000126,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            11707.451148
+          ],
+          [
+            "toolCallEmitted",
+            11790.14042
+          ],
+          [
+            "modelRequest2",
+            11815.215524
+          ],
+          [
+            "firstTextEmitted",
+            11895.489619999998
+          ],
+          [
+            "lastModelEvent",
+            12375.703249
+          ]
+        ],
+        "paintSamplingBracketMs": 10.824506999999358,
+        "portableReplyMs": 12460.222316,
+        "portableUserMs": 11226.970757000001,
+        "priorNonmatchingCaptureStartMs": 11981.534749,
+        "prompt": "Please file sample four",
+        "realFileObservedMs": 11816.109126000001,
+        "realToolRoundTrips": 2,
+        "reply": "Glacier complete.",
+        "returnToFirstVisibleMs": 797.8118959999993,
+        "sampledFrames": 205,
+        "turn": 4,
+        "vendorWire": {
+          "agentEndMs": 12377.828058995306,
+          "agentStartMs": 11653.689140997827,
+          "firstTextMs": 11896.59767499566,
+          "firstTextToVisibleMs": 95.76158100433895,
+          "promptMs": 11236.837850995362
+        }
+      }
+    ],
+    "variant": "native",
+    "pair": 1,
+    "ordinal": 2,
+    "loadAverageBefore": [
+      4.13671875,
+      5.1328125,
+      4.18505859375
+    ],
+    "loadAverageAfter": [
+      4.79052734375,
+      5.2119140625,
+      4.22509765625
+    ]
+  },
+  {
+    "cliSha256": "01c6d4aa665b963cb55722c7dd24686e4fc757f914747f461c0e1a7a63c4d2e2",
+    "desktopSha256": "bc4a8a585818693ed28203b7137be13f3c7e732b50225307466a668f4345c91d",
+    "model": "linux-installed-fixture/fixture-model",
+    "nativeEngineSha256": "c0fff33a4ba117e31b7e19a446c27d1647d05139c84d7ace9e862099c455ee4f",
+    "piExecutableSha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
+    "piVersion": "1.8.0",
+    "samples": [
+      {
+        "backgroundModelRequests": 0,
+        "condition": "first-after-launch",
+        "firstFrameProofSha256": "c8f782784f15e1404f5a18b332bd65f37e1e3794fa47ba2b0f7f2a2c1163b7fc",
+        "firstMatchingCaptureEndMs": 4045.476666,
+        "firstModelTextMs": 3901.017042,
+        "inputAcknowledgedMs": 3249.676307,
+        "inputStartMs": 3249.5681630000004,
+        "lastModelEventMs": 4381.297567,
+        "modelEmitToFirstVisibleMs": 144.45962400000008,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            3719.454111
+          ],
+          [
+            "toolCallEmitted",
+            3799.731032
+          ],
+          [
+            "modelRequest2",
+            3820.1551299999996
+          ],
+          [
+            "firstTextEmitted",
+            3901.017042
+          ],
+          [
+            "lastModelEvent",
+            4381.297567
+          ]
+        ],
+        "paintSamplingBracketMs": 15.705996000000596,
+        "portableReplyMs": 4465.478878,
+        "portableUserMs": 3270.923885,
+        "priorNonmatchingCaptureStartMs": 4029.7706699999994,
+        "prompt": "Please file sample one",
+        "realFileObservedMs": 3814.9838649999997,
+        "realToolRoundTrips": 2,
+        "reply": "Vermilion complete.",
+        "returnToFirstVisibleMs": 795.9085029999997,
+        "sampledFrames": 200,
+        "turn": 1,
+        "vendorWire": {
+          "agentEndMs": 4383.311328999698,
+          "agentStartMs": 3673.8102269992232,
+          "firstTextMs": 3902.9248939976096,
+          "firstTextToVisibleMs": 142.5517720023904,
+          "promptMs": 3285.090815000236
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "bdd7b245a7edca5cfebd3e496db44b04711ce27a2d63886ac34783400fc5937a",
+        "firstMatchingCaptureEndMs": 6662.846670000001,
+        "firstModelTextMs": 6554.7614,
+        "inputAcknowledgedMs": 5877.2583349999995,
+        "inputStartMs": 5877.137938,
+        "lastModelEventMs": 7035.150851,
+        "modelEmitToFirstVisibleMs": 108.08527000000049,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            6372.160665
+          ],
+          [
+            "toolCallEmitted",
+            6452.441383
+          ],
+          [
+            "modelRequest2",
+            6474.534493
+          ],
+          [
+            "firstTextEmitted",
+            6554.7614
+          ],
+          [
+            "lastModelEvent",
+            7035.150851
+          ]
+        ],
+        "paintSamplingBracketMs": 10.980240000000776,
+        "portableReplyMs": 7116.708212,
+        "portableUserMs": 5900.407483,
+        "priorNonmatchingCaptureStartMs": 6651.86643,
+        "prompt": "Please file sample two",
+        "realFileObservedMs": 6474.374983,
+        "realToolRoundTrips": 2,
+        "reply": "Magnolia complete.",
+        "returnToFirstVisibleMs": 785.708732000001,
+        "sampledFrames": 204,
+        "turn": 2,
+        "vendorWire": {
+          "agentEndMs": 7037.282072998583,
+          "agentStartMs": 6326.127027995884,
+          "firstTextMs": 6556.789197996259,
+          "firstTextToVisibleMs": 106.05747200374208,
+          "promptMs": 5909.124432995915
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "37f87e1c8004f027948d8bb4ab490001140e64275bcdf995efb7dcb82b4d78bd",
+        "firstMatchingCaptureEndMs": 9340.238834999998,
+        "firstModelTextMs": 9206.545888999999,
+        "inputAcknowledgedMs": 8545.176876,
+        "inputStartMs": 8543.807478,
+        "lastModelEventMs": 9686.770148000001,
+        "modelEmitToFirstVisibleMs": 133.6929459999992,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            9023.993756
+          ],
+          [
+            "toolCallEmitted",
+            9104.235831
+          ],
+          [
+            "modelRequest2",
+            9126.322038
+          ],
+          [
+            "firstTextEmitted",
+            9206.545888999999
+          ],
+          [
+            "lastModelEvent",
+            9686.770148000001
+          ]
+        ],
+        "paintSamplingBracketMs": 13.340753999998924,
+        "portableReplyMs": 9769.155809000002,
+        "portableUserMs": 8569.480867999999,
+        "priorNonmatchingCaptureStartMs": 9326.898081,
+        "prompt": "Please file sample three",
+        "realFileObservedMs": 9126.779529,
+        "realToolRoundTrips": 2,
+        "reply": "Turquoise complete.",
+        "returnToFirstVisibleMs": 796.4313569999977,
+        "sampledFrames": 202,
+        "turn": 3,
+        "vendorWire": {
+          "agentEndMs": 9688.723194994032,
+          "agentStartMs": 8980.781729996204,
+          "firstTextMs": 9207.680074997246,
+          "firstTextToVisibleMs": 132.55876000275202,
+          "promptMs": 8582.413563996553
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "0047526f3c1219711f747b9c7cc31b71c92b983f905b6f27a130299867bdefb4",
+        "firstMatchingCaptureEndMs": 11974.486361000001,
+        "firstModelTextMs": 11864.889946,
+        "inputAcknowledgedMs": 11188.931328,
+        "inputStartMs": 11188.813777,
+        "lastModelEventMs": 12345.145494,
+        "modelEmitToFirstVisibleMs": 109.5964150000018,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            11682.569308
+          ],
+          [
+            "toolCallEmitted",
+            11762.828195
+          ],
+          [
+            "modelRequest2",
+            11784.661917
+          ],
+          [
+            "firstTextEmitted",
+            11864.889946
+          ],
+          [
+            "lastModelEvent",
+            12345.145494
+          ]
+        ],
+        "paintSamplingBracketMs": 10.718909000001076,
+        "portableReplyMs": 12426.557622,
+        "portableUserMs": 11220.519212,
+        "priorNonmatchingCaptureStartMs": 11963.767452,
+        "prompt": "Please file sample four",
+        "realFileObservedMs": 11778.905791,
+        "realToolRoundTrips": 2,
+        "reply": "Glacier complete.",
+        "returnToFirstVisibleMs": 785.6725840000017,
+        "sampledFrames": 202,
+        "turn": 4,
+        "vendorWire": {
+          "agentEndMs": 12347.313235998154,
+          "agentStartMs": 11632.202713996172,
+          "firstTextMs": 11869.028788000345,
+          "firstTextToVisibleMs": 105.4575729996559,
+          "promptMs": 11226.676102995872
+        }
+      }
+    ],
+    "variant": "native",
+    "pair": 2,
+    "ordinal": 3,
+    "loadAverageBefore": [
+      4.48681640625,
+      5.1416015625,
+      4.20751953125
+    ],
+    "loadAverageAfter": [
+      3.7138671875,
+      4.93798828125,
+      4.1552734375
+    ]
+  },
+  {
+    "cliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+    "desktopSha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+    "model": "linux-installed-fixture/fixture-model",
+    "nativeEngineSha256": null,
+    "piExecutableSha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
+    "piVersion": "1.8.0",
+    "samples": [
+      {
+        "backgroundModelRequests": 0,
+        "condition": "first-after-launch",
+        "firstFrameProofSha256": "eb7fed2d896e621c35895954683caa618fe1c7edcdabec9568b1dab44444877f",
+        "firstMatchingCaptureEndMs": 6766.3643010000005,
+        "firstModelTextMs": 6175.681214,
+        "inputAcknowledgedMs": 5258.017417,
+        "inputStartMs": 5257.84885,
+        "lastModelEventMs": 6655.913428,
+        "modelEmitToFirstVisibleMs": 590.6830870000003,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            5991.698608
+          ],
+          [
+            "toolCallEmitted",
+            6071.986409
+          ],
+          [
+            "modelRequest2",
+            6095.4617610000005
+          ],
+          [
+            "firstTextEmitted",
+            6175.681214
+          ],
+          [
+            "lastModelEvent",
+            6655.913428
+          ]
+        ],
+        "paintSamplingBracketMs": 10.667772000000696,
+        "portableReplyMs": 6747.397016,
+        "portableUserMs": 5343.737204,
+        "priorNonmatchingCaptureStartMs": 6755.696529,
+        "prompt": "Please file sample one",
+        "realFileObservedMs": 6089.838395,
+        "realToolRoundTrips": 2,
+        "reply": "Vermilion complete.",
+        "returnToFirstVisibleMs": 1508.5154510000002,
+        "sampledFrames": 239,
+        "turn": 1,
+        "vendorWire": {
+          "agentEndMs": 6658.443490996957,
+          "agentStartMs": 5959.071036994457,
+          "firstTextMs": 6176.504133999348,
+          "firstTextToVisibleMs": 589.8601670006528,
+          "promptMs": 5951.488281995058
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "d994c5b0eaa116171aa948ae13b33c96ee25c665de71542cbb2905f9afb8e8ba",
+        "firstMatchingCaptureEndMs": 9466.106731,
+        "firstModelTextMs": 8909.318280000001,
+        "inputAcknowledgedMs": 8441.784059,
+        "inputStartMs": 8441.654375,
+        "lastModelEventMs": 9389.532068999999,
+        "modelEmitToFirstVisibleMs": 556.7884509999985,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            8735.606178
+          ],
+          [
+            "toolCallEmitted",
+            8815.888338
+          ],
+          [
+            "modelRequest2",
+            8829.09505
+          ],
+          [
+            "firstTextEmitted",
+            8909.318280000001
+          ],
+          [
+            "lastModelEvent",
+            9389.532068999999
+          ]
+        ],
+        "paintSamplingBracketMs": 10.40977699999894,
+        "portableReplyMs": 9466.106731,
+        "portableUserMs": 8529.012827,
+        "priorNonmatchingCaptureStartMs": 9455.696954000001,
+        "prompt": "Please file sample two",
+        "realFileObservedMs": 8825.5943,
+        "realToolRoundTrips": 2,
+        "reply": "Magnolia complete.",
+        "returnToFirstVisibleMs": 1024.4523559999998,
+        "sampledFrames": 191,
+        "turn": 2,
+        "vendorWire": {
+          "agentEndMs": 9391.035248994827,
+          "agentStartMs": 8726.797314994037,
+          "firstTextMs": 8910.372353993356,
+          "firstTextToVisibleMs": 555.7343770066436,
+          "promptMs": 8721.634455993772
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "6ffbccc7048cb4826cc2a4a6f8d5e5ce8ac53b4a5a519473ef17586af00d6c58",
+        "firstMatchingCaptureEndMs": 12073.725016999999,
+        "firstModelTextMs": 11516.429049999999,
+        "inputAcknowledgedMs": 11073.494037999999,
+        "inputStartMs": 11073.403988,
+        "lastModelEventMs": 11996.68541,
+        "modelEmitToFirstVisibleMs": 557.295967,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            11340.957486000001
+          ],
+          [
+            "toolCallEmitted",
+            11421.179263
+          ],
+          [
+            "modelRequest2",
+            11436.193167000001
+          ],
+          [
+            "firstTextEmitted",
+            11516.429049999999
+          ],
+          [
+            "lastModelEvent",
+            11996.68541
+          ]
+        ],
+        "paintSamplingBracketMs": 10.41092899999785,
+        "portableReplyMs": 12073.725016999999,
+        "portableUserMs": 11159.537905000001,
+        "priorNonmatchingCaptureStartMs": 12063.314088000001,
+        "prompt": "Please file sample three",
+        "realFileObservedMs": 11431.804335,
+        "realToolRoundTrips": 2,
+        "reply": "Turquoise complete.",
+        "returnToFirstVisibleMs": 1000.3210289999988,
+        "sampledFrames": 189,
+        "turn": 3,
+        "vendorWire": {
+          "agentEndMs": 11998.283027999103,
+          "agentStartMs": 11332.171576999128,
+          "firstTextMs": 11517.04807599634,
+          "firstTextToVisibleMs": 556.6769410036595,
+          "promptMs": 11327.593037992716
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "37ed1abf21785f00173380b9ac6f7baf7c442ac706e0635ed7c2a12d505b2a76",
+        "firstMatchingCaptureEndMs": 14668.091527,
+        "firstModelTextMs": 14105.661846,
+        "inputAcknowledgedMs": 13679.795484999999,
+        "inputStartMs": 13679.580801,
+        "lastModelEventMs": 14585.912204,
+        "modelEmitToFirstVisibleMs": 562.4296809999996,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            13932.668146
+          ],
+          [
+            "toolCallEmitted",
+            14013.314693
+          ],
+          [
+            "modelRequest2",
+            14025.409039999999
+          ],
+          [
+            "firstTextEmitted",
+            14105.661846
+          ],
+          [
+            "lastModelEvent",
+            14585.912204
+          ]
+        ],
+        "paintSamplingBracketMs": 10.724349000001894,
+        "portableReplyMs": 14658.689788,
+        "portableUserMs": 13774.988846,
+        "priorNonmatchingCaptureStartMs": 14657.367177999999,
+        "prompt": "Please file sample four",
+        "realFileObservedMs": 14023.529162,
+        "realToolRoundTrips": 2,
+        "reply": "Glacier complete.",
+        "returnToFirstVisibleMs": 988.5107260000004,
+        "sampledFrames": 186,
+        "turn": 4,
+        "vendorWire": {
+          "agentEndMs": 14587.663380995393,
+          "agentStartMs": 13924.4684509933,
+          "firstTextMs": 14106.243360996246,
+          "firstTextToVisibleMs": 561.8481660037542,
+          "promptMs": 13920.55710799247
+        }
+      }
+    ],
+    "variant": "release",
+    "pair": 2,
+    "ordinal": 4,
+    "loadAverageBefore": [
+      3.49609375,
+      4.87255859375,
+      4.13818359375
+    ],
+    "loadAverageAfter": [
+      3.107421875,
+      4.6875,
+      4.09228515625
+    ]
+  },
+  {
+    "cliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+    "desktopSha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+    "model": "linux-installed-fixture/fixture-model",
+    "nativeEngineSha256": null,
+    "piExecutableSha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
+    "piVersion": "1.8.0",
+    "samples": [
+      {
+        "backgroundModelRequests": 0,
+        "condition": "first-after-launch",
+        "firstFrameProofSha256": "d9538bafac2ee4a4f2c18941f8f9a47208e42d743709e4d4e25fe59506bc53ac",
+        "firstMatchingCaptureEndMs": 6676.184698,
+        "firstModelTextMs": 6089.124661,
+        "inputAcknowledgedMs": 5227.62879,
+        "inputStartMs": 5227.501700999999,
+        "lastModelEventMs": 6569.39675,
+        "modelEmitToFirstVisibleMs": 587.0600370000002,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            5908.642384
+          ],
+          [
+            "toolCallEmitted",
+            5988.875432000001
+          ],
+          [
+            "modelRequest2",
+            6008.655579
+          ],
+          [
+            "firstTextEmitted",
+            6089.124661
+          ],
+          [
+            "lastModelEvent",
+            6569.39675
+          ]
+        ],
+        "paintSamplingBracketMs": 10.930265999999392,
+        "portableReplyMs": 6656.96142,
+        "portableUserMs": 5313.985616,
+        "priorNonmatchingCaptureStartMs": 6665.254432000001,
+        "prompt": "Please file sample one",
+        "realFileObservedMs": 6005.806896,
+        "realToolRoundTrips": 2,
+        "reply": "Vermilion complete.",
+        "returnToFirstVisibleMs": 1448.6829970000008,
+        "sampledFrames": 233,
+        "turn": 1,
+        "vendorWire": {
+          "agentEndMs": 6571.468882001936,
+          "agentStartMs": 5881.391665004194,
+          "firstTextMs": 6090.0477290079,
+          "firstTextToVisibleMs": 586.1369689921003,
+          "promptMs": 5874.938347004354
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "d994c5b0eaa116171aa948ae13b33c96ee25c665de71542cbb2905f9afb8e8ba",
+        "firstMatchingCaptureEndMs": 9343.987380999999,
+        "firstModelTextMs": 8757.156726,
+        "inputAcknowledgedMs": 8325.495696,
+        "inputStartMs": 8325.364099,
+        "lastModelEventMs": 9237.427703,
+        "modelEmitToFirstVisibleMs": 586.8306549999998,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            8583.008162
+          ],
+          [
+            "toolCallEmitted",
+            8663.30469
+          ],
+          [
+            "modelRequest2",
+            8676.859967
+          ],
+          [
+            "firstTextEmitted",
+            8757.156726
+          ],
+          [
+            "lastModelEvent",
+            9237.427703
+          ]
+        ],
+        "paintSamplingBracketMs": 10.654767999998512,
+        "portableReplyMs": 9315.900658,
+        "portableUserMs": 8421.297772999998,
+        "priorNonmatchingCaptureStartMs": 9333.332613,
+        "prompt": "Please file sample two",
+        "realFileObservedMs": 8666.341356,
+        "realToolRoundTrips": 2,
+        "reply": "Magnolia complete.",
+        "returnToFirstVisibleMs": 1018.6232819999987,
+        "sampledFrames": 187,
+        "turn": 2,
+        "vendorWire": {
+          "agentEndMs": 9239.501527003944,
+          "agentStartMs": 8573.939230002463,
+          "firstTextMs": 8757.873846001923,
+          "firstTextToVisibleMs": 586.1135349980759,
+          "promptMs": 8570.719419002533
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "6ffbccc7048cb4826cc2a4a6f8d5e5ce8ac53b4a5a519473ef17586af00d6c58",
+        "firstMatchingCaptureEndMs": 11922.538418,
+        "firstModelTextMs": 11351.873876,
+        "inputAcknowledgedMs": 10923.011925,
+        "inputStartMs": 10922.717561000001,
+        "lastModelEventMs": 11832.052709,
+        "modelEmitToFirstVisibleMs": 570.6645420000004,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            11181.537338
+          ],
+          [
+            "toolCallEmitted",
+            11261.771749
+          ],
+          [
+            "modelRequest2",
+            11271.621290000001
+          ],
+          [
+            "firstTextEmitted",
+            11351.873876
+          ],
+          [
+            "lastModelEvent",
+            11832.052709
+          ]
+        ],
+        "paintSamplingBracketMs": 11.310801999999967,
+        "portableReplyMs": 11912.657437,
+        "portableUserMs": 11018.317387,
+        "priorNonmatchingCaptureStartMs": 11911.227616,
+        "prompt": "Please file sample three",
+        "realFileObservedMs": 11272.513139,
+        "realToolRoundTrips": 2,
+        "reply": "Turquoise complete.",
+        "returnToFirstVisibleMs": 999.8208569999988,
+        "sampledFrames": 187,
+        "turn": 3,
+        "vendorWire": {
+          "agentEndMs": 11833.924804002047,
+          "agentStartMs": 11172.356445007026,
+          "firstTextMs": 11352.50932200253,
+          "firstTextToVisibleMs": 570.02909599747,
+          "promptMs": 11168.003060005605
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "37ed1abf21785f00173380b9ac6f7baf7c442ac706e0635ed7c2a12d505b2a76",
+        "firstMatchingCaptureEndMs": 14494.381116999999,
+        "firstModelTextMs": 13937.777714,
+        "inputAcknowledgedMs": 13500.975225999999,
+        "inputStartMs": 13500.772625,
+        "lastModelEventMs": 14418.147406999999,
+        "modelEmitToFirstVisibleMs": 556.6034029999992,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            13761.471328000001
+          ],
+          [
+            "toolCallEmitted",
+            13841.769439
+          ],
+          [
+            "modelRequest2",
+            13857.556148
+          ],
+          [
+            "firstTextEmitted",
+            13937.777714
+          ],
+          [
+            "lastModelEvent",
+            14418.147406999999
+          ]
+        ],
+        "paintSamplingBracketMs": 10.325667999999496,
+        "portableReplyMs": 14485.076441000001,
+        "portableUserMs": 13596.331283,
+        "priorNonmatchingCaptureStartMs": 14484.055449,
+        "prompt": "Please file sample four",
+        "realFileObservedMs": 13844.649601000001,
+        "realToolRoundTrips": 2,
+        "reply": "Glacier complete.",
+        "returnToFirstVisibleMs": 993.6084919999994,
+        "sampledFrames": 187,
+        "turn": 4,
+        "vendorWire": {
+          "agentEndMs": 14419.720719002187,
+          "agentStartMs": 13751.159387007356,
+          "firstTextMs": 13938.350593008101,
+          "firstTextToVisibleMs": 556.030523991898,
+          "promptMs": 13746.716974005103
+        }
+      }
+    ],
+    "variant": "release",
+    "pair": 3,
+    "ordinal": 5,
+    "loadAverageBefore": [
+      3.0986328125,
+      4.6591796875,
+      4.0859375
+    ],
+    "loadAverageAfter": [
+      3.18017578125,
+      4.56982421875,
+      4.06884765625
+    ]
+  },
+  {
+    "cliSha256": "01c6d4aa665b963cb55722c7dd24686e4fc757f914747f461c0e1a7a63c4d2e2",
+    "desktopSha256": "bc4a8a585818693ed28203b7137be13f3c7e732b50225307466a668f4345c91d",
+    "model": "linux-installed-fixture/fixture-model",
+    "nativeEngineSha256": "c0fff33a4ba117e31b7e19a446c27d1647d05139c84d7ace9e862099c455ee4f",
+    "piExecutableSha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
+    "piVersion": "1.8.0",
+    "samples": [
+      {
+        "backgroundModelRequests": 0,
+        "condition": "first-after-launch",
+        "firstFrameProofSha256": "c8f782784f15e1404f5a18b332bd65f37e1e3794fa47ba2b0f7f2a2c1163b7fc",
+        "firstMatchingCaptureEndMs": 4030.2555519999996,
+        "firstModelTextMs": 3973.72288,
+        "inputAcknowledgedMs": 3203.070572,
+        "inputStartMs": 3201.1367809999997,
+        "lastModelEventMs": 4453.966936999999,
+        "modelEmitToFirstVisibleMs": 56.53267199999982,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            3786.6849719999996
+          ],
+          [
+            "toolCallEmitted",
+            3866.951884
+          ],
+          [
+            "modelRequest2",
+            3893.5030070000003
+          ],
+          [
+            "firstTextEmitted",
+            3973.72288
+          ],
+          [
+            "lastModelEvent",
+            4453.966936999999
+          ]
+        ],
+        "paintSamplingBracketMs": 14.662120999999388,
+        "portableReplyMs": 4541.760978,
+        "portableUserMs": 3247.762945,
+        "priorNonmatchingCaptureStartMs": 4015.5934310000002,
+        "prompt": "Please file sample one",
+        "realFileObservedMs": 3891.84188,
+        "realToolRoundTrips": 2,
+        "reply": "Vermilion complete.",
+        "returnToFirstVisibleMs": 829.1187709999999,
+        "sampledFrames": 212,
+        "turn": 1,
+        "vendorWire": {
+          "agentEndMs": 4456.232130996883,
+          "agentStartMs": 3736.228457994759,
+          "firstTextMs": 3974.677776992321,
+          "firstTextToVisibleMs": 55.57777500767861,
+          "promptMs": 3267.930168993771
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "bdd7b245a7edca5cfebd3e496db44b04711ce27a2d63886ac34783400fc5937a",
+        "firstMatchingCaptureEndMs": 6757.266254,
+        "firstModelTextMs": 6659.747125,
+        "inputAcknowledgedMs": 5942.9376950000005,
+        "inputStartMs": 5942.804234,
+        "lastModelEventMs": 7139.9794600000005,
+        "modelEmitToFirstVisibleMs": 97.51912900000025,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            6477.862598
+          ],
+          [
+            "toolCallEmitted",
+            6559.020428
+          ],
+          [
+            "modelRequest2",
+            6579.4842610000005
+          ],
+          [
+            "firstTextEmitted",
+            6659.747125
+          ],
+          [
+            "lastModelEvent",
+            7139.9794600000005
+          ]
+        ],
+        "paintSamplingBracketMs": 10.294568999999683,
+        "portableReplyMs": 7264.828958,
+        "portableUserMs": 5996.161619,
+        "priorNonmatchingCaptureStartMs": 6746.971685,
+        "prompt": "Please file sample two",
+        "realFileObservedMs": 6576.228442,
+        "realToolRoundTrips": 2,
+        "reply": "Magnolia complete.",
+        "returnToFirstVisibleMs": 814.4620199999999,
+        "sampledFrames": 212,
+        "turn": 2,
+        "vendorWire": {
+          "agentEndMs": 7141.928698994219,
+          "agentStartMs": 6431.369203992188,
+          "firstTextMs": 6660.868595995009,
+          "firstTextToVisibleMs": 96.39765800499117,
+          "promptMs": 6012.491939999163
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "37f87e1c8004f027948d8bb4ab490001140e64275bcdf995efb7dcb82b4d78bd",
+        "firstMatchingCaptureEndMs": 9500.972415,
+        "firstModelTextMs": 9409.80871,
+        "inputAcknowledgedMs": 8706.205691,
+        "inputStartMs": 8704.406995,
+        "lastModelEventMs": 9890.080699,
+        "modelEmitToFirstVisibleMs": 91.16370500000085,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            9226.065294
+          ],
+          [
+            "toolCallEmitted",
+            9306.654843
+          ],
+          [
+            "modelRequest2",
+            9329.589427
+          ],
+          [
+            "firstTextEmitted",
+            9409.80871
+          ],
+          [
+            "lastModelEvent",
+            9890.080699
+          ]
+        ],
+        "paintSamplingBracketMs": 11.65005100000053,
+        "portableReplyMs": 9975.865228,
+        "portableUserMs": 8736.149360000001,
+        "priorNonmatchingCaptureStartMs": 9489.322364,
+        "prompt": "Please file sample three",
+        "realFileObservedMs": 9322.35063,
+        "realToolRoundTrips": 2,
+        "reply": "Turquoise complete.",
+        "returnToFirstVisibleMs": 796.5654200000008,
+        "sampledFrames": 206,
+        "turn": 3,
+        "vendorWire": {
+          "agentEndMs": 9892.230785995722,
+          "agentStartMs": 9173.93676199764,
+          "firstTextMs": 9410.959084995091,
+          "firstTextToVisibleMs": 90.01333000490922,
+          "promptMs": 8745.751485995948
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "0047526f3c1219711f747b9c7cc31b71c92b983f905b6f27a130299867bdefb4",
+        "firstMatchingCaptureEndMs": 12460.362429,
+        "firstModelTextMs": 12245.95058,
+        "inputAcknowledgedMs": 11425.595897000001,
+        "inputStartMs": 11424.28548,
+        "lastModelEventMs": 12726.192122,
+        "modelEmitToFirstVisibleMs": 214.41184900000007,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            12060.630586000001
+          ],
+          [
+            "toolCallEmitted",
+            12140.907036
+          ],
+          [
+            "modelRequest2",
+            12165.719736
+          ],
+          [
+            "firstTextEmitted",
+            12245.95058
+          ],
+          [
+            "lastModelEvent",
+            12726.192122
+          ]
+        ],
+        "paintSamplingBracketMs": 11.719442000001436,
+        "portableReplyMs": 12836.078492,
+        "portableUserMs": 11494.462067,
+        "priorNonmatchingCaptureStartMs": 12448.642987,
+        "prompt": "Please file sample four",
+        "realFileObservedMs": 12160.778103,
+        "realToolRoundTrips": 2,
+        "reply": "Glacier complete.",
+        "returnToFirstVisibleMs": 1036.0769490000002,
+        "sampledFrames": 218,
+        "turn": 4,
+        "vendorWire": {
+          "agentEndMs": 12728.253020994365,
+          "agentStartMs": 12014.360452994704,
+          "firstTextMs": 12246.866413995624,
+          "firstTextToVisibleMs": 213.4960150043771,
+          "promptMs": 11514.783190995455
+        }
+      }
+    ],
+    "variant": "native",
+    "pair": 3,
+    "ordinal": 6,
+    "loadAverageBefore": [
+      3.18017578125,
+      4.56982421875,
+      4.06884765625
+    ],
+    "loadAverageAfter": [
+      2.8330078125,
+      4.4013671875,
+      4.02392578125
+    ]
+  },
+  {
+    "cliSha256": "01c6d4aa665b963cb55722c7dd24686e4fc757f914747f461c0e1a7a63c4d2e2",
+    "desktopSha256": "bc4a8a585818693ed28203b7137be13f3c7e732b50225307466a668f4345c91d",
+    "model": "linux-installed-fixture/fixture-model",
+    "nativeEngineSha256": "c0fff33a4ba117e31b7e19a446c27d1647d05139c84d7ace9e862099c455ee4f",
+    "piExecutableSha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
+    "piVersion": "1.8.0",
+    "samples": [
+      {
+        "backgroundModelRequests": 0,
+        "condition": "first-after-launch",
+        "firstFrameProofSha256": "c8f782784f15e1404f5a18b332bd65f37e1e3794fa47ba2b0f7f2a2c1163b7fc",
+        "firstMatchingCaptureEndMs": 3990.2821619999995,
+        "firstModelTextMs": 3893.0873840000004,
+        "inputAcknowledgedMs": 3190.4398340000002,
+        "inputStartMs": 3190.3576390000003,
+        "lastModelEventMs": 4373.321852,
+        "modelEmitToFirstVisibleMs": 97.19477799999913,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            3712.15008
+          ],
+          [
+            "toolCallEmitted",
+            3792.400121
+          ],
+          [
+            "modelRequest2",
+            3812.866889
+          ],
+          [
+            "firstTextEmitted",
+            3893.0873840000004
+          ],
+          [
+            "lastModelEvent",
+            4373.321852
+          ]
+        ],
+        "paintSamplingBracketMs": 10.861716999999317,
+        "portableReplyMs": 4485.625032,
+        "portableUserMs": 3231.7305429999997,
+        "priorNonmatchingCaptureStartMs": 3979.420445,
+        "prompt": "Please file sample one",
+        "realFileObservedMs": 3814.101213,
+        "realToolRoundTrips": 2,
+        "reply": "Vermilion complete.",
+        "returnToFirstVisibleMs": 799.9245229999992,
+        "sampledFrames": 207,
+        "turn": 1,
+        "vendorWire": {
+          "agentEndMs": 4375.1781260073185,
+          "agentStartMs": 3666.0889900028706,
+          "firstTextMs": 3893.984162002802,
+          "firstTextToVisibleMs": 96.29799999719762,
+          "promptMs": 3237.9259060025215
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "bdd7b245a7edca5cfebd3e496db44b04711ce27a2d63886ac34783400fc5937a",
+        "firstMatchingCaptureEndMs": 6677.764362,
+        "firstModelTextMs": 6541.2227029999995,
+        "inputAcknowledgedMs": 5882.871451,
+        "inputStartMs": 5882.7520460000005,
+        "lastModelEventMs": 7021.44062,
+        "modelEmitToFirstVisibleMs": 136.54165900000044,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            6358.216385000001
+          ],
+          [
+            "toolCallEmitted",
+            6438.521919000001
+          ],
+          [
+            "modelRequest2",
+            6460.254942
+          ],
+          [
+            "firstTextEmitted",
+            6541.2227029999995
+          ],
+          [
+            "lastModelEvent",
+            7021.44062
+          ]
+        ],
+        "paintSamplingBracketMs": 11.116115999999238,
+        "portableReplyMs": 7108.431911000001,
+        "portableUserMs": 5913.174456,
+        "priorNonmatchingCaptureStartMs": 6666.648246000001,
+        "prompt": "Please file sample two",
+        "realFileObservedMs": 6457.5907959999995,
+        "realToolRoundTrips": 2,
+        "reply": "Magnolia complete.",
+        "returnToFirstVisibleMs": 795.0123159999994,
+        "sampledFrames": 203,
+        "turn": 2,
+        "vendorWire": {
+          "agentEndMs": 7023.522028006613,
+          "agentStartMs": 6315.123903006315,
+          "firstTextMs": 6543.128991007805,
+          "firstTextToVisibleMs": 134.63537099219502,
+          "promptMs": 5928.694081008434
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "37f87e1c8004f027948d8bb4ab490001140e64275bcdf995efb7dcb82b4d78bd",
+        "firstMatchingCaptureEndMs": 9324.948320000001,
+        "firstModelTextMs": 9191.246968,
+        "inputAcknowledgedMs": 8522.733856,
+        "inputStartMs": 8522.627596,
+        "lastModelEventMs": 9671.490654,
+        "modelEmitToFirstVisibleMs": 133.70135200000186,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            9000.609644
+          ],
+          [
+            "toolCallEmitted",
+            9080.893157
+          ],
+          [
+            "modelRequest2",
+            9111.023247000001
+          ],
+          [
+            "firstTextEmitted",
+            9191.246968
+          ],
+          [
+            "lastModelEvent",
+            9671.490654
+          ]
+        ],
+        "paintSamplingBracketMs": 13.27393800000209,
+        "portableReplyMs": 9766.51699,
+        "portableUserMs": 8552.656966,
+        "priorNonmatchingCaptureStartMs": 9311.674382,
+        "prompt": "Please file sample three",
+        "realFileObservedMs": 9103.805971,
+        "realToolRoundTrips": 2,
+        "reply": "Turquoise complete.",
+        "returnToFirstVisibleMs": 802.3207240000011,
+        "sampledFrames": 204,
+        "turn": 3,
+        "vendorWire": {
+          "agentEndMs": 9673.565740004182,
+          "agentStartMs": 8957.62769100815,
+          "firstTextMs": 9192.140590004623,
+          "firstTextToVisibleMs": 132.8077299953784,
+          "promptMs": 8567.34767100215
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "0047526f3c1219711f747b9c7cc31b71c92b983f905b6f27a130299867bdefb4",
+        "firstMatchingCaptureEndMs": 11997.628114,
+        "firstModelTextMs": 11863.975895,
+        "inputAcknowledgedMs": 11194.280797,
+        "inputStartMs": 11194.156433,
+        "lastModelEventMs": 12344.23548,
+        "modelEmitToFirstVisibleMs": 133.6522189999996,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            11680.358977000002
+          ],
+          [
+            "toolCallEmitted",
+            11760.691472
+          ],
+          [
+            "modelRequest2",
+            11783.760178999999
+          ],
+          [
+            "firstTextEmitted",
+            11863.975895
+          ],
+          [
+            "lastModelEvent",
+            12344.23548
+          ]
+        ],
+        "paintSamplingBracketMs": 11.5717939999995,
+        "portableReplyMs": 12429.012973,
+        "portableUserMs": 11225.864834,
+        "priorNonmatchingCaptureStartMs": 11986.05632,
+        "prompt": "Please file sample four",
+        "realFileObservedMs": 11779.901926,
+        "realToolRoundTrips": 2,
+        "reply": "Glacier complete.",
+        "returnToFirstVisibleMs": 803.4716809999991,
+        "sampledFrames": 204,
+        "turn": 4,
+        "vendorWire": {
+          "agentEndMs": 12345.906215004623,
+          "agentStartMs": 11636.159932002425,
+          "firstTextMs": 11865.29193200916,
+          "firstTextToVisibleMs": 132.33618199083867,
+          "promptMs": 11238.965937003493
+        }
+      }
+    ],
+    "variant": "native",
+    "pair": 4,
+    "ordinal": 7,
+    "loadAverageBefore": [
+      2.8330078125,
+      4.4013671875,
+      4.02392578125
+    ],
+    "loadAverageAfter": [
+      2.44189453125,
+      4.2119140625,
+      3.96875
+    ]
+  },
+  {
+    "cliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+    "desktopSha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+    "model": "linux-installed-fixture/fixture-model",
+    "nativeEngineSha256": null,
+    "piExecutableSha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
+    "piVersion": "1.8.0",
+    "samples": [
+      {
+        "backgroundModelRequests": 0,
+        "condition": "first-after-launch",
+        "firstFrameProofSha256": "d9538bafac2ee4a4f2c18941f8f9a47208e42d743709e4d4e25fe59506bc53ac",
+        "firstMatchingCaptureEndMs": 6724.0639,
+        "firstModelTextMs": 6150.119854,
+        "inputAcknowledgedMs": 5288.760039,
+        "inputStartMs": 5288.652166000001,
+        "lastModelEventMs": 6630.313134999999,
+        "modelEmitToFirstVisibleMs": 573.9440460000005,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            5967.8053279999995
+          ],
+          [
+            "toolCallEmitted",
+            6048.1182069999995
+          ],
+          [
+            "modelRequest2",
+            6069.863001
+          ],
+          [
+            "firstTextEmitted",
+            6150.119854
+          ],
+          [
+            "lastModelEvent",
+            6630.313134999999
+          ]
+        ],
+        "paintSamplingBracketMs": 10.784591999999975,
+        "portableReplyMs": 6714.348491,
+        "portableUserMs": 5374.589863,
+        "priorNonmatchingCaptureStartMs": 6713.279308,
+        "prompt": "Please file sample one",
+        "realFileObservedMs": 6057.853373,
+        "realToolRoundTrips": 2,
+        "reply": "Vermilion complete.",
+        "returnToFirstVisibleMs": 1435.4117339999993,
+        "sampledFrames": 232,
+        "turn": 1,
+        "vendorWire": {
+          "agentEndMs": 6633.065406002104,
+          "agentStartMs": 5941.920519001782,
+          "firstTextMs": 6151.179728999734,
+          "firstTextToVisibleMs": 572.8841710002662,
+          "promptMs": 5935.477480001748
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "d994c5b0eaa116171aa948ae13b33c96ee25c665de71542cbb2905f9afb8e8ba",
+        "firstMatchingCaptureEndMs": 9369.978259,
+        "firstModelTextMs": 8811.85239,
+        "inputAcknowledgedMs": 8384.217169,
+        "inputStartMs": 8384.095209,
+        "lastModelEventMs": 9292.129778999999,
+        "modelEmitToFirstVisibleMs": 558.1258689999995,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            8635.836441
+          ],
+          [
+            "toolCallEmitted",
+            8716.077424
+          ],
+          [
+            "modelRequest2",
+            8731.614833
+          ],
+          [
+            "firstTextEmitted",
+            8811.85239
+          ],
+          [
+            "lastModelEvent",
+            9292.129778999999
+          ]
+        ],
+        "paintSamplingBracketMs": 10.418503000000783,
+        "portableReplyMs": 9351.279418,
+        "portableUserMs": 8470.017027000002,
+        "priorNonmatchingCaptureStartMs": 9359.559755999999,
+        "prompt": "Please file sample two",
+        "realFileObservedMs": 8725.745124,
+        "realToolRoundTrips": 2,
+        "reply": "Magnolia complete.",
+        "returnToFirstVisibleMs": 985.8830500000004,
+        "sampledFrames": 185,
+        "turn": 2,
+        "vendorWire": {
+          "agentEndMs": 9293.600307002664,
+          "agentStartMs": 8628.516100004315,
+          "firstTextMs": 8812.754407003522,
+          "firstTextToVisibleMs": 557.2238519964776,
+          "promptMs": 8624.626578003168
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "6ffbccc7048cb4826cc2a4a6f8d5e5ce8ac53b4a5a519473ef17586af00d6c58",
+        "firstMatchingCaptureEndMs": 11999.073916000001,
+        "firstModelTextMs": 11438.523333,
+        "inputAcknowledgedMs": 11005.586982,
+        "inputStartMs": 11005.479801,
+        "lastModelEventMs": 11919.304751,
+        "modelEmitToFirstVisibleMs": 560.550583000002,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            11264.581538
+          ],
+          [
+            "toolCallEmitted",
+            11344.877375
+          ],
+          [
+            "modelRequest2",
+            11358.072333999999
+          ],
+          [
+            "firstTextEmitted",
+            11438.523333
+          ],
+          [
+            "lastModelEvent",
+            11919.304751
+          ]
+        ],
+        "paintSamplingBracketMs": 10.204200000001947,
+        "portableReplyMs": 11980.47317,
+        "portableUserMs": 11101.096658999999,
+        "priorNonmatchingCaptureStartMs": 11988.869716,
+        "prompt": "Please file sample three",
+        "realFileObservedMs": 11356.239333,
+        "realToolRoundTrips": 2,
+        "reply": "Turquoise complete.",
+        "returnToFirstVisibleMs": 993.5941150000017,
+        "sampledFrames": 185,
+        "turn": 3,
+        "vendorWire": {
+          "agentEndMs": 11920.882129006088,
+          "agentStartMs": 11253.708890005946,
+          "firstTextMs": 11439.12579600513,
+          "firstTextToVisibleMs": 559.9481199948714,
+          "promptMs": 11248.010212004185
+        }
+      },
+      {
+        "backgroundModelRequests": 0,
+        "condition": "subsequent",
+        "firstFrameProofSha256": "37ed1abf21785f00173380b9ac6f7baf7c442ac706e0635ed7c2a12d505b2a76",
+        "firstMatchingCaptureEndMs": 14568.737312,
+        "firstModelTextMs": 14003.715401,
+        "inputAcknowledgedMs": 13566.185594,
+        "inputStartMs": 13566.01857,
+        "lastModelEventMs": 14483.974196000001,
+        "modelEmitToFirstVisibleMs": 565.0219109999998,
+        "modelEvents": [
+          [
+            "modelRequest1",
+            13829.606032000002
+          ],
+          [
+            "toolCallEmitted",
+            13909.826957
+          ],
+          [
+            "modelRequest2",
+            13923.414155
+          ],
+          [
+            "firstTextEmitted",
+            14003.715401
+          ],
+          [
+            "lastModelEvent",
+            14483.974196000001
+          ]
+        ],
+        "paintSamplingBracketMs": 10.233393999998952,
+        "portableReplyMs": 14550.247254,
+        "portableUserMs": 13662.947257999998,
+        "priorNonmatchingCaptureStartMs": 14558.503918,
+        "prompt": "Please file sample four",
+        "realFileObservedMs": 13917.828119,
+        "realToolRoundTrips": 2,
+        "reply": "Glacier complete.",
+        "returnToFirstVisibleMs": 1002.7187419999991,
+        "sampledFrames": 187,
+        "turn": 4,
+        "vendorWire": {
+          "agentEndMs": 14485.375373005867,
+          "agentStartMs": 13819.824337005615,
+          "firstTextMs": 14004.457858003676,
+          "firstTextToVisibleMs": 564.2794539963234,
+          "promptMs": 13815.879020005465
+        }
+      }
+    ],
+    "variant": "release",
+    "pair": 4,
+    "ordinal": 8,
+    "loadAverageBefore": [
+      2.44189453125,
+      4.2119140625,
+      3.96875
+    ],
+    "loadAverageAfter": [
+      2.53173828125,
+      4.11669921875,
+      3.9423828125
+    ]
+  }
+]

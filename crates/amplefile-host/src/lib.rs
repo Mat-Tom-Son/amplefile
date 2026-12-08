@@ -2,6 +2,8 @@
 //! per app profile owns turns; windows and the CLI only hold client handles.
 mod appearance;
 mod chat_edit;
+mod desktop_lifetime;
+pub use desktop_lifetime::own_desktop_session;
 mod conversation;
 #[cfg(target_os = "linux")]
 mod linux_tray;
@@ -19,14 +21,20 @@ pub use window::WindowAction;
 mod wire;
 pub use folder_act::{FolderAct, folder_ref};
 mod command_line;
+pub use command_line::SKILL as OUTSIDE_AGENT_SKILL;
 mod computer_control;
 pub mod folder_setup;
 mod pictures;
 pub use computer_control::ComputerControlAction;
 mod ledger;
+mod lineage;
 mod management;
+mod automation_proposals;
+mod automation_settings;
 mod receipt_journal;
 mod templates;
+mod suggestions;
+pub use suggestions::FolderSuggestions;
 use ledger::Ledger;
 pub use management::ManagementAct;
 pub use wire::{ReceiptError, Surface};
@@ -106,10 +114,16 @@ impl Endpoint {
 
 #[derive(Clone)]
 pub struct HostClient {
+    parent: Option<Uuid>,
     socket: PathBuf,
     token: String,
 }
 impl HostClient {
+    /// Attribute subsequent CLI acts to the explicitly named turn.
+    pub fn with_parent(mut self, parent: Option<Uuid>) -> Self {
+        self.parent = parent;
+        self
+    }
     /// Attach to a running interactive session. Read-only CLI commands need no session.
     pub fn connect(root: &Path) -> io::Result<Self> {
         Self::attach(root, "session")
@@ -128,6 +142,7 @@ impl HostClient {
         Ok(Self {
             socket: Endpoint::for_root(root)?.socket,
             token: token.to_owned(),
+            parent: None,
         })
     }
     fn attach(root: &Path, name: &str) -> io::Result<Self> {
@@ -136,6 +151,7 @@ impl HostClient {
         let client = Self {
             socket: endpoint.socket,
             token,
+            parent: None,
         };
         client.call::<()>(Command::Ping)?;
         Ok(client)
@@ -150,9 +166,10 @@ impl HostClient {
             .mode(0o700)
             .create(root)?;
         let binary = std::env::current_exe()?.with_file_name("amplefile-engine");
+        let profile = root.canonicalize()?;
         let mut child = Process::new(&binary)
-            .arg("--state-root")
-            .arg(root.canonicalize()?)
+            .arg(if desktop_lifetime::owns(&profile) { "--desktop-state-root" } else { "--state-root" })
+            .arg(profile)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -228,6 +245,9 @@ impl HostClient {
     pub fn model_catalog(&self, refresh: bool) -> io::Result<Vec<amplefile_engine::HarnessModels>> {
         self.call(Command::Catalog { refresh })
     }
+    pub fn model_preferences(&self) -> io::Result<amplefile_engine::ModelChoices> {
+        self.call(Command::ModelPreferences)
+    }
     pub fn saved_model(
         &self,
         scope: Option<&str>,
@@ -261,6 +281,12 @@ impl HostClient {
             chat: chat.map(str::to_owned),
             choice,
         })
+    }
+    pub fn compact_chat(&self, scope: Option<String>, chat: String) -> io::Result<TurnRecord> {
+        self.call(Command::CompactChat { id: Uuid::new_v4(), scope, chat })
+    }
+    pub fn set_model_reasoning(&self, scope: String, chat: Option<String>, expected: amplefile_engine::ModelChoice, level: String) -> io::Result<()> {
+        self.call(Command::SetModelReasoning { id: Uuid::new_v4(), scope, chat, expected, level })
     }
     pub fn window_action(&self, action: WindowAction) -> io::Result<serde_json::Value> {
         self.window_action_with_id(Uuid::new_v4(), action)
@@ -304,6 +330,9 @@ impl HostClient {
             surface: Surface::Popover,
         })
     }
+    pub fn child_chats(&self, folders:Vec<String>)->io::Result<Vec<amplefile_engine::ChildChat>> {
+        self.call(Command::ChildChats{folders})
+    }
     pub fn list_agent(&self) -> io::Result<Vec<TurnRecord>> {
         self.call(Command::ListAgent)
     }
@@ -325,6 +354,7 @@ impl HostClient {
         reader: Option<&str>,
     ) -> io::Result<serde_json::Value> {
         self.call(Command::Conversation {
+            parent: self.parent,
             reader: reader.map(str::to_owned),
             id,
             selector: folder.map(str::to_owned),
@@ -339,6 +369,7 @@ impl HostClient {
         op: amplefile_engine::EngineOperation,
     ) -> io::Result<serde_json::Value> {
         self.call(Command::EngineOperation {
+            parent: self.parent,
             id,
             selector: selector.map(str::to_owned),
             op,
@@ -364,7 +395,7 @@ impl HostClient {
         act: ManagementAct,
         surface: Surface,
     ) -> io::Result<serde_json::Value> {
-        self.call(Command::Management { id, act, surface })
+        self.call(Command::Management { id, act, surface, parent: self.parent })
     }
     pub fn request_read(
         &self,
@@ -448,6 +479,7 @@ impl HostClient {
         surface: Surface,
     ) -> io::Result<serde_json::Value> {
         self.call(Command::Register {
+            parent: self.parent,
             id,
             folder: folder.to_owned(),
             surface,
@@ -487,6 +519,7 @@ impl HostClient {
 struct Server {
     file_undo: Mutex<window_undo::Tokens>,
     file_operations: Mutex<std::collections::HashMap<Uuid, amplefile_core::FileOperation>>,
+    suggestions: Mutex<suggestions::SuggestionsCache>,
     appearance_slots: Mutex<std::collections::HashMap<String, appearance::Slot>>,
     automations: amplefile_engine::Automations,
     scheduler: management::Scheduler,
@@ -497,6 +530,7 @@ struct Server {
     cli_token: String,
     token: String,
     quitting: AtomicBool,
+    desktop_detached: AtomicBool,
     peers: AtomicUsize,
 }
 impl Server {
@@ -518,6 +552,10 @@ impl Server {
                 "AmpleFile Engine is quitting",
             )));
         }
+        let _work = match self.engine.begin_work() {
+            Ok(work) => work,
+            Err(error) => return Response::from_result::<()>(Err(error)),
+        };
         match request.command {
             Command::FileOperationStatus{operation}=>Response::from_result(self.file_operations.lock().map(|ops|ops.get(&operation).map(|op|op.status())).map_err(|_|io::Error::other("File operations unavailable"))),
             Command::WindowAction{id,action}=>self.perform(id,action.name(),Surface::MainWindow,||{
@@ -527,8 +565,9 @@ impl Server {
             }),
             Command::StartAgent{request,surface,attachments}=>self.perform(request.id,"agent.send",surface,||self.engine.start_agent_attached(request,surface.label(),None,&attachments)),
             Command::AnswerInteraction{turn,interaction,answers}=>Response::from_result(self.engine.answer_interaction(turn,&interaction,answers)),
+            Command::ChildChats{folders}=>Response::from_result(self.engine.child_chats(&folders)),
             Command::ListAgent=>Response::from_result(self.engine.list(None).map(|all|all.into_iter().filter(|r|r.is_agent).collect::<Vec<_>>())),
-            Command::Conversation{id,selector,act,surface,reader}=>self.perform(id,act.name(selector.is_none()),surface,||{
+            Command::Conversation{id,selector,act,surface,reader,parent}=>self.perform_attributed(id,act.name(selector.is_none()),surface,parent,||{
                 let reg=amplefile_core::Registry::load(&self.root)?;
                 let folder=selector.as_deref().map(|s|reg.select(s)).transpose()?;
                 let child = match &act {
@@ -548,7 +587,7 @@ impl Server {
                 }
                 self.perform_for(id, &format!("harness.{name}"), Surface::System, Some(task), ||self.engine.harness_tool(task,id,name,arguments))
             }
-            Command::Management{id,surface,act}=>self.perform(id,act.name(),surface,||self.management(id,surface,act)),
+            Command::Management{id,surface,act,parent}=>self.perform_attributed(id,act.name(),surface,parent,||self.management(id,surface,act)),
             Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},Surface::Cli,||self.request_read(&cwd,target.as_deref())),
             Command::HarnessUpdates{refresh} => Response::from_result(Ok(self.engine.harness_updates(refresh))),
             Command::HarnessSetupStates => Response::from_result(Ok(amplefile_engine::Harness::ALL.into_iter().filter_map(|h| self.engine.setup_state(h).map(|s|(h,s))).collect::<Vec<_>>())),
@@ -561,6 +600,7 @@ impl Server {
                 ComputerControlAction::TakeOver{task}=>self.perform_for(id,"computer-control.take-over",Surface::MainWindow,Some(task),||self.computer_control(action)),
                 _=>Response::from_result(self.computer_control(action))
             },
+            Command::AutomationSettings{selected,folder,proposals}=>Response::from_result(self.automation_settings(selected.as_deref(),folder.as_deref(),proposals)),
             Command::ContinuationSettings=>Response::from_result(self.engine.continuation_settings()),
             Command::ImageSettings=>Response::from_result(self.engine.image_settings()),
             Command::SetImageProviderKey{provider,key}=>Response::from_result(self.engine.set_image_provider_key(&provider,key.as_deref())),
@@ -576,25 +616,30 @@ impl Server {
                 amplefile_engine::generated_image_placement(&self.root,registry.select(&folder)?,&picture)
             })()),
             Command::PersonQuestions{folder,chat} => Response::from_result(Ok(self.engine.open_person_questions(folder.as_deref(), &chat))),
+            Command::ModelPreferences=>Response::from_result(self.engine.saved_models()),
             Command::SavedModel{scope,chat}=>Response::from_result(self.engine.saved_model(scope.as_deref(),chat.as_deref())),
             Command::ResolveModel{scope,chat}=>Response::from_result(self.engine.resolve_model(scope.as_deref(),chat.as_deref())),
             Command::ChooseModel{id,surface,scope,chat,choice}=>self.perform(id,"connected-folders.worker.model",surface,||self.engine.choose_model(scope.as_deref(),chat.as_deref(),choice)),
+            Command::CompactChat{id,scope,chat}=>self.perform(id,"chat.compact",Surface::MainWindow,||self.engine.compact(id,scope.as_deref(),&chat,None)),
+            Command::SetModelReasoning{id,scope,chat,expected,level}=>self.perform(id,"connected-folders.worker.reasoning",Surface::MainWindow,||self.engine.set_reasoning(&scope,chat.as_deref(),Some(&expected),&level).map(|_| ())),
             Command::ActiveTasks { folder_id } => Response::from_result(self.active_tasks(&folder_id)),
             Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),
-            Command::FolderAct {id,selector,act,surface,parent} => self.perform_for(id,act.name(),surface,parent,|| {
+            Command::FolderAct {id,selector,act,surface,parent} => self.perform_attributed(id,act.name(),surface,parent,|| {
                 if let Some(task)=parent { self.engine.require_agent_parent(task)?; }
                 self.folder_act(id,selector,act,parent)
             }),
-            Command::EngineOperation { id, selector, op } => self.perform(
-                id, op.name(), Surface::Cli,
+            Command::EngineOperation { id, selector, op, parent } => self.perform_attributed(
+                id, op.name(), Surface::Cli, parent,
                 || self.engine_operation(id, selector.as_deref(), op)
             ),
+            Command::FolderSuggestions{folder,path}=>Response::from_result(self.begin_suggestions(folder,path)),
+            Command::PollFolderSuggestions{reader,leave}=>Response::from_result(self.poll_suggestions(reader,leave)),
             Command::Ping=>Response::from_result(Ok(())),
             Command::Get{id}=>Response::from_result(self.engine.get(id)),
             Command::List{chat_id}=>Response::from_result(self.engine.list(chat_id.as_deref())),
             Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
             Command::Start{request,surface,expected,attachments}=>self.perform(request.id,"chat.send",surface,||self.start(request,expected.as_deref(),surface,None,&attachments)),
-            Command::Register{id,folder,surface}=>self.perform(id,"connected-folders.register",surface,||{
+            Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",surface,parent,||{
                 let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
                 let (folder,new_identity)=amplefile_core::Registry::connect_with_identity(&self.root,&folder)?;
                 if new_identity && matches!(surface, Surface::MainWindow) {folder_setup::offer(&self.root,&folder.id)?;}
@@ -758,6 +803,14 @@ fn publish_token(directory: &Path, name: &str) -> io::Result<String> {
     Ok(token)
 }
 pub fn serve(root: &Path) -> io::Result<()> {
+    serve_with_owner(root, None)
+}
+
+pub fn serve_desktop(root: &Path) -> io::Result<()> {
+    serve_with_owner(root, Some(desktop_lifetime::monitor_lock(root)?))
+}
+
+fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -815,6 +868,7 @@ pub fn serve(root: &Path) -> io::Result<()> {
     let server = Arc::new(Server {
         file_operations: Default::default(),
         file_undo: Default::default(),
+        suggestions: Default::default(),
         appearance_slots: Default::default(),
         automations,
         scheduler: management::Scheduler::default(),
@@ -825,6 +879,7 @@ pub fn serve(root: &Path) -> io::Result<()> {
         root: root.canonicalize()?,
         token,
         quitting: AtomicBool::new(false),
+        desktop_detached: AtomicBool::new(false),
         peers: AtomicUsize::new(0),
     });
     let owner = Arc::clone(&server);
@@ -835,6 +890,15 @@ pub fn serve(root: &Path) -> io::Result<()> {
     let retention = thread::Builder::new()
         .name("amplefile-retention".into())
         .spawn(move || owner.scheduler.run_retention(&owner))?;
+    if let Some(lease) = desktop_lease.clone() {
+        let owner = Arc::downgrade(&server);
+        let socket = endpoint.socket.clone();
+        thread::Builder::new().name("amplefile-desktop-lifetime".into()).spawn(move || {
+            if let Err(error) = desktop_lifetime::watch(owner, &lease, &socket) {
+                eprintln!("Could not observe the desktop session: {error}");
+            }
+        })?;
+    }
     // Blocking accept lets an idle Engine sleep without a polling timer.
     let accepted = loop {
         match listener.accept() {
@@ -874,5 +938,8 @@ pub fn serve(root: &Path) -> io::Result<()> {
     let _ = fs::remove_file(endpoint.state.join("session"));
     let _ = fs::remove_file(endpoint.state.join("cli-session"));
     let _ = fs::remove_file(endpoint.socket);
+    drop(server);
+    drop(lock);
+    drop(desktop_lease);
     accepted
 }

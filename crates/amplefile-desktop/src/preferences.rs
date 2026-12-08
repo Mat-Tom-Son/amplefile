@@ -65,7 +65,7 @@ pub fn view_file(root: &Path, path: &Path, folder: Option<&ConnectedFolder>) -> 
 }
 impl FileManager {
     pub fn save_view(&mut self, cx: &mut Context<Self>) {
-        if self.recents {
+        if self.special.is_some() {
             return;
         }
         let file = view_file(&self.state, &self.path, self.folder.as_ref());

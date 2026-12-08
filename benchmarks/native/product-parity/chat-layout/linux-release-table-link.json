@@ -1,0 +1,18 @@
+{
+  "package": "amplefile-desktop-0.4.1-1.x86_64",
+  "links": [
+    [
+      "budget.csv",
+      "reports/budget.csv"
+    ]
+  ],
+  "literals": [
+    {
+      "text": "minutes.txt",
+      "buttons": 0
+    }
+  ],
+  "selected": [
+    "budget.csvToday at 11:28 PM8 BCSV document"
+  ]
+}

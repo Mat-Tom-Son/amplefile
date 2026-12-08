@@ -1,0 +1,88 @@
+{
+  "reference": "linux-0.4.1",
+  "bundle": "linux-native-95ef79db23ed",
+  "engineSha256": "6445cf900ae83e72ca6aeab425b39592a5922c406ba61298460a8429ccc83562",
+  "cliVersions": {
+    "codex": "codex-cli 0.173.0-alpha.4.1",
+    "claude": "2.1.339 (Claude Code)"
+  },
+  "cliSha256": {
+    "codex": "d4ecbfd77bf580de8e10c5c6f1044939e85f239338cb47b865bfae282d664dcc",
+    "claude": "d75a18d2410ad9e4975803acf90135def745fa25a676baf84387265e82254bfe"
+  },
+  "model": "isolated loopback SSE fixture",
+  "observations": [
+    {
+      "ordinaryFileWrittenOutsideConnectedFolder": true,
+      "managedWriteDeniedByPerson": false,
+      "provider": "codex",
+      "resumed": false,
+      "reply": "Local policy check",
+      "permission": "granular, dangerFullAccess"
+    },
+    {
+      "ordinaryFileWrittenOutsideConnectedFolder": false,
+      "managedWriteDeniedByPerson": false,
+      "provider": "codex",
+      "resumed": true,
+      "reply": "Local policy check",
+      "permission": "granular, dangerFullAccess"
+    },
+    {
+      "ordinaryFileWrittenOutsideConnectedFolder": true,
+      "managedWriteDeniedByPerson": false,
+      "provider": "claude",
+      "resumed": false,
+      "reply": "Local policy check",
+      "permission": "bypassPermissions"
+    },
+    {
+      "ordinaryFileWrittenOutsideConnectedFolder": false,
+      "managedWriteDeniedByPerson": false,
+      "provider": "claude",
+      "resumed": true,
+      "reply": "Local policy check",
+      "permission": "bypassPermissions"
+    },
+    {
+      "ordinaryFileWrittenOutsideConnectedFolder": false,
+      "managedWriteDeniedByPerson": false,
+      "provider": "auto",
+      "resumed": false,
+      "reply": "Local policy check",
+      "permission": "auto"
+    },
+    {
+      "ordinaryFileWrittenOutsideConnectedFolder": false,
+      "managedWriteDeniedByPerson": false,
+      "provider": "default",
+      "resumed": false,
+      "reply": "Local policy check",
+      "permission": "default"
+    },
+    {
+      "ordinaryFileWrittenOutsideConnectedFolder": false,
+      "managedWriteDeniedByPerson": false,
+      "provider": "home-policy",
+      "resumed": false,
+      "reply": "Local policy check",
+      "permission": "auto"
+    },
+    {
+      "ordinaryFileWrittenOutsideConnectedFolder": false,
+      "managedWriteDeniedByPerson": false,
+      "provider": "remote-policy",
+      "resumed": false,
+      "reply": "Local policy check",
+      "permission": "default"
+    },
+    {
+      "ordinaryFileWrittenOutsideConnectedFolder": false,
+      "managedWriteDeniedByPerson": true,
+      "provider": "managed-policy",
+      "resumed": false,
+      "reply": "Local policy check",
+      "permission": "default"
+    }
+  ]
+}

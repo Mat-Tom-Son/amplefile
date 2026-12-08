@@ -2,6 +2,8 @@
 use super::*;
 use std::thread;
 
+const INFO_LABELS: &str = "290x230+975+86";
+
 fn matches(a: &[u8], b: &[u8]) -> bool {
     let mut common = 0u32;
     let mut union = 0u32;
@@ -95,7 +97,7 @@ fn snapshot(
     let height = if files == "cobalt" { 24 } else { 86 };
     let names = large::visible_filename_ink(&path, &format!("158x{height}+267+{}", row - 12))?
         .to_lowercase();
-    let info = large::visible_text_in(&path, "290x230+975+86")?.to_lowercase();
+    let info = large::visible_text_in(&path, INFO_LABELS)?.to_lowercase();
     if !names.contains(files) || !info.contains(selected) {
         return Err(format!("{tag} did not visibly show {files} and select {selected}: files={names:?} info={info:?}").into());
     }
@@ -103,6 +105,38 @@ fn snapshot(
         return Err("First tab view did not retain a different scroll position".into());
     }
     content(d, id, row)
+}
+
+/// Folder navigation and selection both load asynchronously. Confirm the
+/// painted label before clicking a row or moving the pointer off that row.
+fn await_painted_label(
+    id: u32,
+    region: &str,
+    needle: &str,
+    read: fn(&Path, &str) -> Result<String>,
+) -> Result<()> {
+    let scratch = TempDir::new()?;
+    let image = scratch.path().join("tab-readiness.png");
+    let mut last = String::new();
+    let outcome = wait(
+        || {
+            large::png(id, &image)?;
+            last = read(&image, region)?;
+            Ok(last.to_lowercase().contains(needle))
+        },
+        needle,
+    );
+    outcome.map_err(|err| format!("{err}; last painted text {last:?}").into())
+}
+
+/// Allow the client to paint mouse-down and register its release handler.
+/// These calibration clicks occur outside the timed scroll and tab switches.
+fn select_file(d: &Display, id: u32, row: i16, expected: &str) -> Result<()> {
+    d.point_at(id, 340, row)?;
+    d.press(true)?;
+    sleep(Duration::from_millis(60));
+    d.press(false)?;
+    await_painted_label(id, INFO_LABELS, expected, large::visible_text_in)
 }
 
 fn switch_tabs(d: &Display, id: u32, layout: &Layout, out: &Path, prefix: &str) -> Result<Value> {
@@ -134,8 +168,12 @@ fn switch_tabs(d: &Display, id: u32, layout: &Layout, out: &Path, prefix: &str) 
         "65",
         "1",
     ])?;
-    sleep(Duration::from_millis(400));
-    d.click(id, 340, row)?;
+    let first_row = format!("158x24+267+{}", row - 12);
+    await_painted_label(id, &first_row, "cobalt", large::visible_filename_ink)?;
+    select_file(d, id, row, "cobalt")?;
+    // Compare both restored tabs with the same pointer location. A selected
+    // row's real hover treatment changes its painted background and text edges.
+    d.point_at(id, 600, 490)?;
     sleep(Duration::from_millis(180));
     let second = snapshot(
         d,
@@ -151,13 +189,14 @@ fn switch_tabs(d: &Display, id: u32, layout: &Layout, out: &Path, prefix: &str) 
         || d.tab_offset(id, layout).map(|v| v == displacement),
         "first tab original files",
     )?;
-    d.click(id, 340, row)?;
-    sleep(Duration::from_millis(180));
+    select_file(d, id, row, "item-0001")?;
     for _ in 0..6 {
         d.wheel(id)?;
         sleep(Duration::from_millis(50));
     }
     sleep(Duration::from_millis(330));
+    d.point_at(id, 600, 490)?;
+    sleep(Duration::from_millis(180));
     let first = snapshot(
         d,
         id,
@@ -185,7 +224,16 @@ fn switch_tabs(d: &Display, id: u32, layout: &Layout, out: &Path, prefix: &str) 
                 break;
             }
             if start.elapsed() > Duration::from_secs(5) {
-                return Err(format!("Tab {index} did not restore its file rows").into());
+                let path = out.join(format!("{prefix}-failed-tab-{index}.png"));
+                large::png(id, &path)?;
+                let found = content(d, id, row)?;
+                return Err(format!(
+                    "Tab {index} failed painted restore (files {}, Info {}). See {}",
+                    matches(&found.files, &target.files),
+                    matches(&found.info, &target.info),
+                    path.display()
+                )
+                .into());
             }
             sleep(Duration::from_millis(2));
         }
@@ -233,7 +281,7 @@ pub(super) fn measure(release: &Path, rust: &Path, out: &Path, pairs: usize) -> 
             let load = fs::read_to_string("/proc/loadavg")?;
             let mut trial = json!({"app":app,"pair":pair+1,"loadavg":load.trim()});
             let result = (|| -> Result<()> {
-                t.run(true, false, &out.join(format!("{tag}-failure.png")))?;
+                t.warmup(&out.join(format!("{tag}-failure.png")))?;
                 let run = launch(binary, released, &scratch, &folder, "frames")?;
                 let mut mapped = None;
                 wait(

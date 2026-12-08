@@ -1,0 +1,17 @@
+{
+  "firstLaunch": true,
+  "escapePersists": true,
+  "restartWithoutTour": true,
+  "aboutReplay": true,
+  "madeAndConnectedRealFolder": true,
+  "existingSiblingUnchanged": true,
+  "inlineProviderActions": true,
+  "installDispatchedToPrivateTerminal": true,
+  "noModelSendRequired": true,
+  "existingFolderTour": true,
+  "keyboardFinishAndSkip": true,
+  "inlineProviderRefresh": true,
+  "inlineFilteredModelChoiceSaves": true,
+  "savedModelShown": true,
+  "narrowWindow": true
+}

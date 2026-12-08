@@ -1,0 +1,29 @@
+{
+  "checks": [
+    "Three folder filters used portable ids, hid unrelated Automations, and preserved the selected Automation when returning to All.",
+    "Edit opened the Agent composer with the selected id and Manual only trigger, appended to a person's draft, and submitted no turn.",
+    "Run Now copied real bytes; Settings tracked the Worker as step 2, remained scoped during filter switching, and showed both successful step receipts without a manual refresh.",
+    "Stop settled the selected Automation and its Worker step, preserved the first run, and restored the Run Now action.",
+    "Two idle refresh cycles left the authenticated act journal byte sizes unchanged.",
+    "Settings discovered a run started by the external CLI after the page was already open, then observed its settlement.",
+    "Shift+Enter inserted a paragraph without sending. Plain Enter sent the exact multiline Agent draft once after the person returned."
+  ],
+  "runOutcomes": [
+    "succeeded",
+    "stopped",
+    "succeeded"
+  ],
+  "copiedFileSha256": "e7f5782b0c832e20d11193f441099d7b3c64c3fe7ec457e407a48406403a25b1",
+  "binarySha256": {
+    "amplefile": "47458b90878352ba60b08bcce5db0130f42059979d00fca3fe634176a0abe086",
+    "amplefile-desktop": "07266a34f597f4e27644230a7dc27c594b2afcf8521a6d43ac97cd534f2db4b8",
+    "amplefile-engine": "e9b94e8b712899f85b5a6007b9d7621632de95a0969a92b38b7f32549bde695d"
+  },
+  "environment": "Fedora x86_64, private D-Bus/AT-SPI and Xvfb 1440×900, local lavapipe, disposable HOME/XDG/profile. Claude protocol fixture; no provider account.",
+  "screenshotsSha256": {
+    "folder-filter.png": "2bbde1ee5705ddc9809d47fbb3180637aa9d182a6859c72f7d36b431dc259546",
+    "running.png": "58c47bffb2944fed50cf73085f23475fae0e66b1cc232703301aaefa659a9176",
+    "settled.png": "096052bae5d8800bd90d02a9409da9e52578c482f41875caaabc79363d325199",
+    "unsent-draft.png": "f3235616e6dc6072df3f6a499085dee95ff298b88b4386d077a88f6a0b1131f0"
+  }
+}

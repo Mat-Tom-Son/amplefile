@@ -14,7 +14,7 @@ pub struct FolderStyle {
     pub icon: Option<&'static str>,
 }
 impl FolderStyle {
-    fn from_record(id: &str, value: &Value) -> Self {
+    pub(crate) fn from_record(id: &str, value: &Value) -> Self {
         let hex = value["primary"]["referenceHex"]
             .as_str()
             .or_else(|| value["color"].as_str());
@@ -50,17 +50,43 @@ pub struct FolderPanel {
     pub setup_offer: bool,
     pub prompt_busy: bool,
     pub chats: Vec<SidebarChat>,
+    pub branches: crate::child_chats::Branches,
     pub styles: std::collections::HashMap<String, FolderStyle>,
     roots: Vec<(String, PathBuf)>,
+    transcript_watches: std::collections::HashMap<PathBuf, gpui::Task<()>>,
     scan: u64,
     last: Option<Instant>,
     pub pending: Option<(String, String)>,
     pub templates: Vec<Value>,
+    pub(super) suggestion_read: Option<crate::folder_suggestions::Reading>,
     template_scope: Option<String>,
     pub changing: bool,
-    pub show_all_templates: bool,
+    pub templates_collapsed: bool,
 }
+const AUTOMATIONS_COLLAPSED: &str = "native-window/automations-collapsed.json";
+
+impl FolderPanel {
+    pub fn new(state: &Path) -> Self {
+        Self {
+            templates_collapsed: preferences::read(&state.join(AUTOMATIONS_COLLAPSED))
+                .ok().flatten().unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+}
+
 impl FileManager {
+    pub fn toggle_automation_list(&mut self, cx: &mut Context<Self>) {
+        self.extras.templates_collapsed = !self.extras.templates_collapsed;
+        if let Err(err) = preferences::write(
+            &self.state.join(AUTOMATIONS_COLLAPSED),
+            &self.extras.templates_collapsed,
+        ) {
+            self.error = Some(err.to_string());
+        }
+        cx.notify();
+    }
+
     pub fn read_sidebar_chats(&mut self, force: bool, cx: &mut Context<Self>) {
         let roots = self
             .folders
@@ -76,13 +102,22 @@ impl FileManager {
         {
             return;
         }
+        self.extras.transcript_watches.retain(|path,_| roots.iter().any(|(_,root)|root==path));
+        let watched = self.extras.transcript_watches.keys().cloned().collect::<std::collections::HashSet<_>>();
         self.extras.roots = roots;
         self.extras.last = Some(Instant::now());
         self.extras.scan += 1;
         let scan = self.extras.scan;
         let folders = self.folders.clone();
+        let current_folder=self.folder.as_ref().map(|f|f.id.clone());
         let state = self.state.clone();
+        let agent=self.agent;
+        let need_watch=self.extras.branches.watcher.is_none();
         let read = cx.background_executor().spawn(async move {
+            let scopes=if agent{vec![crate::agent::SCOPE.into()]}else{folders.iter().map(|f|f.id.clone()).collect()};
+            let host=(!scopes.is_empty()).then(||HostClient::launch(&state)).transpose();
+            let watch=need_watch.then(||crate::folder_watch::Subscription::open(state.join("requests"),false).ok()).flatten();
+            let branches=host.and_then(|h|h.map(|h|h.child_chats(scopes)).transpose()).map(Option::unwrap_or_default);
             let now = chrono::Utc::now();
             let mut chats = Vec::new();
             let customizations = amplefile_core::read_appearances(&state).unwrap_or_default();
@@ -96,10 +131,18 @@ impl FileManager {
                     (f.id.clone(), style)
                 })
                 .collect();
+            let mut added = Vec::new();
+            let mut current_chats=None;
             for folder in folders {
+                if !watched.contains(&folder.root) && let Ok(events) = crate::folder_watch::Subscription::chat_transcripts(&folder.root) {
+                    added.push((folder.root.clone(), events));
+                }
                 let Ok(rows) = list_chats(&folder.root) else {
                     continue;
                 };
+                if !agent && current_folder.as_ref()==Some(&folder.id) {
+                    current_chats=Some((folder.id.clone(),rows.clone()));
+                }
                 chats.extend(
                     rows.into_iter()
                         .filter(|c| {
@@ -116,14 +159,44 @@ impl FileManager {
                 );
             }
             chats.sort_by(|a, b| b.chat.updated_at.cmp(&a.chat.updated_at));
-            chats.truncate(6);
-            (chats, styles)
+            (chats, styles, branches, watch, added,current_chats)
         });
         cx.spawn(async move |this, cx| {
-            let (rows, styles) = read.await;
+            let (mut rows, styles, branches, watch, added,current_chats) = read.await;
             let _ = this.update(cx, |this, cx| {
                 if this.extras.scan == scan {
+                    if let Some((scope,chats))=current_chats && this.folder.as_ref().is_some_and(|f|f.id==scope) {
+                        this.chat.chats=chats;
+                    }
+                    for (folder, events) in added {
+                        let watch=cx.spawn(async move|view,cx|{
+                            while events.changed_children().await.is_ok(){
+                                cx.background_executor().timer(Duration::from_millis(80)).await;
+                                if view.update(cx,|v,cx|{
+                                    v.read_sidebar_chats(true,cx);
+                                }).is_err(){break}
+                            }
+                        });
+                        this.extras.transcript_watches.insert(folder,watch);
+                    }
+                    if let Ok(mut branches)=branches{
+                        for child in &mut branches{
+                            if let Some(r)=rows.iter().find(|r|r.folder.id==child.folder && r.chat.id==child.chat && r.chat.title!="New Chat"){child.title=r.chat.title.clone();}
+                        }
+                        this.extras.branches.rows=branches;
+                    }
+                    rows.retain(|r|this.extras.branches.find(&r.folder.id,&r.chat.id).is_none());
                     this.extras.chats = rows;
+                    if let Some(watch)=watch{
+                        this.extras.branches.watcher=Some(cx.spawn(async move|view,cx|{
+                            while let Ok(paths)=watch.changed_children().await{
+                                if paths.is_some_and(|p|!p.iter().any(|v|v.file_name().is_some_and(|n|n=="requests.jsonl"||n=="questions.jsonl"))){continue}
+                                // Batch journal writes from the same admission or settle.
+                                cx.background_executor().timer(Duration::from_millis(175)).await;
+                                if view.update(cx,|v,cx|v.read_sidebar_chats(true,cx)).is_err(){break}
+                            }
+                        }));
+                    }
                     this.extras.styles = styles;
                     cx.notify()
                 }
@@ -152,9 +225,6 @@ impl FileManager {
         }
         self.extras.template_scope = scope.clone();
         self.extras.templates.clear();
-        if !force {
-            self.extras.show_all_templates = false;
-        }
         self.extras.changing = false;
         let Some(scope) = scope else { return };
         let state = self.state.clone();
@@ -182,24 +252,27 @@ impl FileManager {
         })
         .detach()
     }
-    pub fn toggle_template(&mut self, template: String, enabled: bool, cx: &mut Context<Self>) {
+    pub fn toggle_template(&mut self, row: Value, enabled: bool, cx: &mut Context<Self>) {
         let Some(folder) = self.folder.as_ref().map(|f| f.id.clone()) else {
             return;
         };
         if self.extras.changing {
             return;
         }
+        let act = if row["existing"] == true {
+            let Some(id) = row["automationId"].as_str() else {return};
+            ManagementAct::SetAutomationEnabled {id:id.to_owned(),enabled}
+        } else {
+            let Some(id) = row["templateId"].as_str() else {return};
+            ManagementAct::SetTemplateEnabled {folder:folder.clone(),template:id.to_owned(),enabled}
+        };
         self.extras.changing = true;
         let state = self.state.clone();
         let scope = folder.clone();
         let act = cx.background_executor().spawn(async move {
             HostClient::launch(&state)?.management(
                 Uuid::new_v4(),
-                ManagementAct::SetTemplateEnabled {
-                    folder,
-                    template,
-                    enabled,
-                },
+                act,
                 Surface::MainWindow,
             )
         });
@@ -220,63 +293,9 @@ impl FileManager {
         .detach();
         cx.notify()
     }
-    pub fn suggestions(&self) -> Vec<String> {
-        if self.selected.len() > 1 {
-            return vec!["Summarize each".into(), "Put these in a folder".into()];
-        }
-        if let Some(f) = self
-            .cursor
-            .and_then(|i| self.entries.get(i))
-            .filter(|f| self.selected.contains(&f.path))
-        {
-            if f.kind == amplefile_core::EntryKind::Folder {
-                return vec![
-                    format!("Explain what’s in {}", f.name),
-                    "Organize this folder".into(),
-                ];
-            }
-            return vec![
-                format!("Summarize {}", f.name),
-                format!("Suggest a name for {}", f.name),
-            ];
-        }
-        let mut suggestions = vec![];
-        if let Some((base, _)) = self
-            .entries
-            .iter()
-            .find_map(|f| f.name.split_once(".before-"))
-        {
-            suggestions.push(format!("Put {base} backups in one folder"));
-            suggestions.push(format!("What changed across {base} backups?"));
-        }
-        if let Some(f) = self
-            .entries
-            .iter()
-            .find(|f| f.name.ends_with(".py") && f.name.len() < 35)
-        {
-            suggestions.push(format!("Explain what {} does", f.name));
-        }
-        if let Some(f) = self
-            .entries
-            .iter()
-            .find(|f| f.kind == amplefile_core::EntryKind::Folder && f.name.len() < 37)
-        {
-            suggestions.push(format!("Explain what’s in {}", f.name));
-        }
-        if suggestions.len() < 4 {
-            suggestions.push("What’s in here?".into());
-        }
-        if suggestions.len() < 4 {
-            suggestions.push("Organize this folder".into());
-        }
-        suggestions
-    }
     pub fn send_suggestion(&mut self, text: String, w: &mut Window, cx: &mut Context<Self>) {
         if self.folder.is_none() || self.chat.running().is_some() || self.chat.busy {
             return;
-        }
-        if !self.selected.is_empty() {
-            self.attach_selected(cx);
         }
         self.chat.input.update(cx, |s, cx| s.set_value(text, w, cx));
         self.send(w, cx)

@@ -4,7 +4,8 @@ use crate::views::caption;
 use amplefile_engine::{ChatToolImage, generated_image_path, read_generated_image};
 use amplefile_host::HostClient;
 use gpui::{AnyElement, Image, ObjectFit, SharedString, div};
-use gpui_component::{Disableable, Sizable, button::Button};
+use crate::controls::Button;
+use gpui_component::{Disableable, Sizable};
 use std::{
     collections::{HashSet, VecDeque},
     io,
@@ -207,7 +208,8 @@ impl FileManager {
                         .id(SharedString::from(format!("chat-picture-{row}-{key}")))
                         .w_full()
                         .h(px(154.))
-                        .cursor_pointer()
+                        .border_1().border_color(gpui::transparent_black())
+                        .cursor_default().hover(|s|s.border_color(crate::appearance::rgb(0x55adff)))
                         .child(
                             gpui::img(image.clone())
                                 .size_full()

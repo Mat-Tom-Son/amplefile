@@ -267,6 +267,10 @@ pub fn append_chat_message_pinned(
     chat_id: &str,
     message: &ChatMessage,
 ) -> io::Result<()> {
+    append_at(&pinned_metadata(root, connected_folder_id)?, chat_id, message, None).map(|_| ())
+}
+
+pub(crate) fn pinned_metadata(root: &Path, connected_folder_id: &str) -> io::Result<OwnedFd> {
     use crate::{
         portable::json_at,
         registry::{MANIFEST, identity_from},
@@ -278,7 +282,23 @@ pub fn append_chat_message_pinned(
             "Connected Folder identity changed before the message could be saved.",
         ));
     }
-    append_at(&metadata, chat_id, message)
+    Ok(metadata)
+}
+
+/// Title generation is single-attempt. A delayed result must still belong to the
+/// original transcript and must yield to a person's rename, including "New Chat".
+pub fn append_automatic_title(
+    root: &Path,
+    folder_id: &str,
+    chat_id: &str,
+    source_message: &str,
+    message: &ChatMessage,
+) -> io::Result<bool> {
+    if message.kind.as_deref() != Some("conversation_title") || message.role != "system"
+        || !matches!(message.details.get("titleSource").and_then(Value::as_str), Some("attempted" | "generated")) {
+        return Err(invalid("Expected an automatic Chat title event."));
+    }
+    append_at(&pinned_metadata(root, folder_id)?, chat_id, message, Some(source_message))
 }
 
 pub fn append_agent_chat_message(
@@ -289,10 +309,10 @@ pub fn append_agent_chat_message(
     use crate::portable::ensure_dir_at;
     let management = ensure_dir_at(&root_dir(state)?, "management")?;
     let metadata = ensure_dir_at(&management, ".amplefile")?;
-    append_at(&metadata, chat_id, message)
+    append_at(&metadata, chat_id, message, None).map(|_| ())
 }
 
-fn append_at(metadata: &OwnedFd, chat_id: &str, message: &ChatMessage) -> io::Result<()> {
+fn append_at(metadata: &OwnedFd, chat_id: &str, message: &ChatMessage, title_source: Option<&str>) -> io::Result<bool> {
     use crate::portable::ensure_dir_at;
     use rustix::fs::{self, FlockOperation, Mode, OFlags};
     use std::{
@@ -308,14 +328,14 @@ fn append_at(metadata: &OwnedFd, chat_id: &str, message: &ChatMessage) -> io::Re
     {
         return Err(invalid("Invalid Chat message."));
     }
-    let logs = ensure_dir_at(metadata, "conversations")?;
+    let logs = if title_source.is_some() { child_dir(metadata, "conversations")? } else { ensure_dir_at(metadata, "conversations")? };
     let name = format!("{chat_id}.jsonl");
     let fd = fs::openat(
         &logs,
         name.as_str(),
         OFlags::RDWR
             | OFlags::APPEND
-            | OFlags::CREATE
+            | if title_source.is_some() { OFlags::empty() } else { OFlags::CREATE }
             | OFlags::CLOEXEC
             | OFlags::NOFOLLOW
             | OFlags::NONBLOCK,
@@ -330,11 +350,26 @@ fn append_at(metadata: &OwnedFd, chat_id: &str, message: &ChatMessage) -> io::Re
         ));
     }
     let mut existing = None;
+    let mut summary = title_source.map(|_| SummaryBuilder::new(chat_id));
+    let mut has_source = false;
+    let mut attempted = false;
     parse_messages(log.try_clone()?, |prior| {
+        if let Some(fold) = &mut summary {
+            has_source |= prior.role == "user" && Some(prior.id.as_str()) == title_source;
+            attempted |= prior.kind.as_deref() == Some("conversation_title")
+                && prior.details.get("titleSource").and_then(Value::as_str) == Some("attempted");
+            fold.observe(prior.clone());
+        }
         if prior.id == message.id {
             existing = Some(prior)
         }
     })?;
+    if let Some(fold) = summary {
+        let generating = message.details["titleSource"] == "generated";
+        if !has_source || fold.manual.is_some() || fold.generated.is_some() || attempted != generating {
+            return Ok(false);
+        }
+    }
     if let Some(prior) = existing {
         if serde_json::to_value(&prior)? != serde_json::to_value(message)? {
             return Err(invalid("A different Chat message already uses this id."));
@@ -342,7 +377,7 @@ fn append_at(metadata: &OwnedFd, chat_id: &str, message: &ChatMessage) -> io::Re
         // A prior delivery may have returned after a failed sync.
         log.sync_all()?;
         fs::fsync(&logs)?;
-        return Ok(());
+        return Ok(false);
     }
     let mut record = Vec::new();
     if info.len() > 0 {
@@ -358,5 +393,5 @@ fn append_at(metadata: &OwnedFd, chat_id: &str, message: &ChatMessage) -> io::Re
     log.write_all(&record)?;
     log.sync_all()?;
     fs::fsync(&logs)?;
-    Ok(())
+    Ok(true)
 }

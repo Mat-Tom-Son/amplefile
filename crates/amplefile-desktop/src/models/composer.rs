@@ -1,0 +1,521 @@
+use crate::controls::ControlFeedback;
+use super::*;
+use amplefile_engine::HarnessReadiness;
+use gpui::KeyDownEvent;
+use gpui_component::input::Input;
+use std::collections::BTreeMap;
+
+#[derive(Clone)]
+enum Pick {
+    Model(Option<ModelChoice>),
+    Providers,
+    Settings,
+}
+struct Item {
+    title: String,
+    status: Option<&'static str>,
+    action: Pick,
+    selected: bool,
+}
+impl Item {
+    fn model(provider: &HarnessModels, model: &ModelInfo, selected: bool) -> Self {
+        Self {
+            title: model.name.clone(),
+            action: Pick::Model(Some(ModelChoice {
+                id: provider.status.harness,
+                model: model.id.clone(),
+                thinking: None,
+            })),
+            status: None,
+            selected,
+        }
+    }
+}
+impl ModelPicker {
+    fn groups(&self, query: &str, show_setup: bool) -> Vec<(String, Vec<Item>)> {
+        let mut groups = BTreeMap::<String, Vec<Item>>::new();
+        let mut current = None;
+        let mut all_groups = std::collections::BTreeSet::new();
+        for provider in self.catalog.iter().filter(|p| p.ready()) {
+            for model in &provider.models {
+                let label = provider.status.harness.label();
+                let group = model
+                    .group
+                    .as_deref()
+                    .map_or_else(|| label.to_owned(), |g| format!("{label} · {g}"));
+                all_groups.insert(group.clone());
+                if !matches(provider, model, query) {
+                    continue;
+                }
+                let selected = self.folder_choice.as_ref().is_some_and(|c| {
+                    c.id == provider.status.harness
+                        && (c.model == model.id || model.aliases.contains(&c.model))
+                });
+                let item = Item::model(provider, model, selected);
+                if selected {
+                    current = Some(item);
+                } else {
+                    groups.entry(group).or_default().push(item);
+                }
+            }
+        }
+        let mut rows = Vec::new();
+        if let Some(current) = current {
+            let label = if !self.overridden {
+                "Default"
+            } else if groups.is_empty() {
+                ""
+            } else {
+                "Current"
+            };
+            rows.push((label.into(), vec![current]));
+        }
+        if self.overridden && query.is_empty() {
+            rows.push((
+                String::new(),
+                vec![Item {
+                    title: "Use Default".into(),
+                    status: None,
+                    action: Pick::Model(None),
+                    selected: false,
+                }],
+            ));
+        }
+        rows.extend(groups.into_iter().map(|(name, items)| {
+            (
+                if all_groups.len() > 1 {
+                    name
+                } else {
+                    String::new()
+                },
+                items,
+            )
+        }));
+        if show_setup && query.is_empty() {
+            let waiting = self
+                .catalog
+                .iter()
+                .filter(|p| !p.ready())
+                .map(|p| Item {
+                    title: p.status.harness.label().into(),
+                    selected: false,
+                    action: Pick::Providers,
+                    status: Some(match p.status.readiness {
+                        HarnessReadiness::NotInstalled => "Not Installed",
+                        HarnessReadiness::SignInNeeded => "Sign In Needed",
+                        _ => "Not Ready",
+                    }),
+                })
+                .collect();
+            rows.push((String::new(), waiting));
+        }
+        rows
+    }
+}
+fn heading(label: impl Into<SharedString>) -> Div {
+    div()
+        .pt(px(4.))
+        .pb(px(2.))
+        .px(px(7.))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(0xaaaab2))
+        .child(label.into())
+}
+impl FileManager {
+    fn pick_composer_option(&mut self, action: Pick, cx: &mut Context<Self>) {
+        match action {
+            Pick::Model(choice) => self.choose_model(choice, cx),
+            action => {
+                self.chat.models.open = false;
+                let page = if matches!(action, Pick::Providers) {
+                    settings::Page::Providers
+                } else {
+                    settings::Page::Models
+                };
+                settings::open(self.state.clone(), self.folder.clone(), page, cx);
+                cx.notify();
+            }
+        }
+    }
+    pub(crate) fn model_picker(&self, cx: &Context<Self>) -> Div {
+        let picker = &self.chat.models;
+        let query = if picker.filterable() {
+            picker.filter.read(cx).value().trim().to_lowercase()
+        } else {
+            String::new()
+        };
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .gap(px(4.))
+            .track_focus(&picker.focus)
+            .child(heading("Model for Next Message"));
+        if picker.filterable() {
+            panel = panel.child(Input::new(&picker.filter).small());
+        }
+        let mut actions = Vec::new();
+        let mut scroll_rows = Vec::new();
+        let mut line = 0;
+        let mut list = div()
+            .id("composer-model-options")
+            .min_h_0()
+            .max_h(px(260.))
+            .overflow_y_scroll()
+            .track_scroll(&picker.scroll);
+        for (label, items) in picker.groups(&query, !self.agent) {
+            if !label.is_empty() {
+                list = list.child(heading(label));
+                line += 1;
+            }
+            for item in items {
+                let index = actions.len();
+                let action = item.action;
+                actions.push(action.clone());
+                scroll_rows.push(line);
+                line += 1;
+                list = list.child(
+                    div()
+                        .id(("composer-model", index))
+                        .w_full()
+                        .min_w_0()
+                        .h(px(27.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .px(px(7.))
+                        .rounded(px(5.))
+                        .map(|d| {
+                            if picker.cursor == Some(index) {
+                                d.filled_feedback(rgb(0x46464c))
+                            } else if item.selected {
+                                d.filled_feedback(rgb(0x3d546b))
+                            } else {
+                                d.control_feedback()
+                            }
+                        })
+                        .child(div().flex_1().min_w_0().truncate().child(item.title))
+                        .when_some(item.status, |d, status| {
+                            d.child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(rgb(0xaaaab2))
+                                    .child(status),
+                            )
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.pick_composer_option(action.clone(), cx)
+                        })),
+                );
+            }
+        }
+        if actions.is_empty() {
+            list = list.child(heading(if picker.loading {
+                "Loading Models…"
+            } else if query.is_empty() {
+                "No AI Agent App Ready"
+            } else {
+                "No Matching Models"
+            }));
+        }
+        panel = panel.child(list);
+        if let Some(choice) = &picker.selected
+            && let Some(reasoning) =
+                model_info(&picker.catalog, choice).and_then(|m| m.reasoning.as_ref())
+        {
+            let current = choice.thinking.as_ref().or(reasoning.initial.as_ref());
+            let mut levels = div().flex().flex_wrap().gap(px(3.)).px(px(4.));
+            for level in &reasoning.levels {
+                let index = actions.len();
+                let mut next = choice.clone();
+                next.thinking = Some(level.clone());
+                let action = Pick::Model(Some(next));
+                actions.push(action.clone());
+                levels = levels.child(
+                    Button::new(("composer-reasoning", index))
+                        .ghost()
+                        .compact()
+                        .small()
+                        .child(level_name(level))
+                        .when(current == Some(level), |b| b.bg(rgb(0x3d546b)))
+                        .when(picker.cursor == Some(index), |b| b.bg(rgb(0x46464c)))
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            v.pick_composer_option(action.clone(), cx)
+                        })),
+                );
+            }
+            panel = panel
+                .child(heading(if self.chat.tab == crate::chat::PanelTab::Chat {
+                    "Reasoning for This Chat"
+                } else {
+                    "Reasoning"
+                }))
+                .child(levels);
+        }
+        if let Some(error) = &picker.error {
+            panel = panel.child(heading(error.clone()));
+        }
+        let settings = actions.len();
+        actions.push(Pick::Settings);
+        panel
+            .child(
+                Button::new("model-settings")
+                    .ghost()
+                    .compact()
+                    .small()
+                    .w_full()
+                    .justify_start()
+                    .child("Model Settings")
+                    .when(picker.cursor == Some(settings), |b| b.bg(rgb(0x46464c)))
+                    .on_click(
+                        cx.listener(|v, _, _, cx| v.pick_composer_option(Pick::Settings, cx)),
+                    ),
+            )
+            .capture_key_down(cx.listener(move |v, event: &KeyDownEvent, w, cx| {
+                let p = &mut v.chat.models;
+                let key = event.keystroke.key.as_str();
+                let search = p.filterable() && p.filter.read(cx).focus_handle(cx).is_focused(w);
+                let last = actions.len() - 1;
+                let ix = match key {
+                    "escape" => {
+                        p.open = false;
+                        v.chat.input.read(cx).focus_handle(cx).focus(w);
+                        None
+                    }
+                    "enter" | "space" if !search || key == "enter" => {
+                        if let Some(ix) = p.cursor.or((search && !query.is_empty()).then_some(0)) {
+                            if !(search && ix >= scroll_rows.len()) {
+                                v.pick_composer_option(actions[ix].clone(), cx);
+                            }
+                        }
+                        None
+                    }
+                    "down" | "up" => Some(match (key, p.cursor) {
+                        ("up", None | Some(0)) => last,
+                        ("up", Some(i)) => i - 1,
+                        (_, None) => 0,
+                        (_, Some(i)) => (i + 1) % actions.len(),
+                    }),
+                    "left" | "right"
+                        if !search
+                            && p.cursor.is_some_and(|i| i >= scroll_rows.len() && i < last) =>
+                    {
+                        let i = p.cursor.unwrap();
+                        let start = scroll_rows.len();
+                        Some(if key == "right" {
+                            if i + 1 == last { start } else { i + 1 }
+                        } else if i == start {
+                            last - 1
+                        } else {
+                            i - 1
+                        })
+                    }
+                    "home" | "end" if !search => Some(if key == "home" { 0 } else { last }),
+                    _ => return,
+                };
+                if let Some(ix) = ix {
+                    v.chat.models.cursor = Some(ix);
+                    v.chat.models.focus.focus(w);
+                    if let Some(row) = scroll_rows.get(ix) {
+                        v.chat.models.scroll.scroll_to_item(*row);
+                    }
+                }
+                cx.stop_propagation();
+                w.prevent_default();
+                cx.notify();
+            }))
+    }
+}
+
+fn context_ring(percent: Option<f32>) -> Div {
+    let color = rgb(if percent.is_some_and(|p| p >= 85.) {
+        0xe7a43c
+    } else {
+        0xaaaab2
+    });
+    div()
+        .size(px(13.))
+        .rounded_full()
+        .border_1()
+        .border_color(color)
+        .child(
+            gpui::canvas(
+                |_, _, _| (),
+                move |bounds, (), window, _| {
+                    let Some(p) = percent.filter(|p| *p > 0.) else {
+                        return;
+                    };
+                    let radius = f32::from(bounds.size.width) / 2.;
+                    let center = bounds.center();
+                    let steps = ((p / 100.) * 24.).ceil() as usize;
+                    let mut path = gpui::PathBuilder::fill();
+                    path.move_to(center);
+                    for i in 0..=steps {
+                        let angle = std::f32::consts::TAU * (p / 100.) * (i as f32 / steps as f32)
+                            - std::f32::consts::FRAC_PI_2;
+                        path.line_to(
+                            center
+                                + gpui::point(px(angle.cos() * radius), px(angle.sin() * radius)),
+                        );
+                    }
+                    path.close();
+                    if let Ok(path) = path.build() {
+                        window.paint_path(path, color);
+                    }
+                },
+            )
+            .size_full(),
+        )
+}
+
+impl FileManager {
+    fn current_model_turn(&self) -> Option<&amplefile_engine::TurnRecord> {
+        let selected = self.chat.models.selected.as_ref()?;
+        self.chat
+            .turns
+            .iter()
+            .filter(|r| {
+                r.request.harness == selected.id
+                    && r.request.model.as_deref() == Some(&selected.model)
+            })
+            .max_by_key(|r| r.started_at_ms)
+    }
+    pub(crate) fn can_compact_chat(&self) -> bool {
+        !self.chat.busy
+            && self.chat.running().is_none()
+            && self.current_model_turn().is_some_and(|r| {
+                r.session_id.is_some()
+                    && matches!(
+                        r.request.harness,
+                        amplefile_engine::Harness::Codex
+                            | amplefile_engine::Harness::Pi
+                            | amplefile_engine::Harness::ClaudeCode
+                    )
+                    && self
+                        .chat
+                        .turns
+                        .iter()
+                        .max_by_key(|t| t.started_at_ms)
+                        .is_some_and(|t| t.request.id == r.request.id)
+            })
+    }
+    pub(crate) fn compact_current_chat(&mut self, cx: &mut Context<Self>) {
+        if !self.can_compact_chat() {
+            return;
+        }
+        self.chat.models.context_open = false;
+        self.chat.busy = true;
+        let generation = self.chat.generation;
+        let state = self.state.clone();
+        let chat = self.chat.id.clone();
+        let scope = self.folder.as_ref().map(|f| f.id.clone());
+        let task = cx
+            .background_executor()
+            .spawn(async move { HostClient::launch(&state)?.compact_chat(scope, chat) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |v, cx| {
+                if v.chat.generation != generation {
+                    return;
+                }
+                v.chat.busy = false;
+                match result {
+                    Ok(turn) => {
+                        let id = turn.request.id;
+                        v.chat.turns.retain(|t| t.request.id != id);
+                        v.chat.turns.push(turn);
+                        v.watch(id, cx);
+                    }
+                    Err(e) => v.chat.error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    pub(crate) fn context_details(&self) -> (String, Option<f32>) {
+        if let Some(r) = self.current_model_turn()
+            && let Some(usage) = r.context_usage
+        {
+            let capacity = usage.capacity.or_else(|| {
+                model_info(
+                    &self.chat.models.catalog,
+                    self.chat.models.selected.as_ref()?,
+                )?
+                .context_window
+            });
+            if let Some(capacity) = capacity.filter(|c| *c > 0) {
+                let percent = (100. * usage.used as f64 / capacity as f64).clamp(0., 100.) as f32;
+                return (
+                    format!("{percent:.0}% · {} of {} tokens", usage.used, capacity),
+                    Some(percent),
+                );
+            }
+        }
+        ("Updates after the next reply".into(), None)
+    }
+    pub(crate) fn context_control(&self, cx: &Context<Self>) -> impl IntoElement {
+        use gpui_component::{Disableable, popover::Popover};
+        let (label, percent) = self.context_details();
+        let compacting = self
+            .chat
+            .turns
+            .iter()
+            .any(|r| r.compaction && !r.status.is_terminal());
+        let button = Button::new("conversation-context")
+            .ghost()
+            .compact()
+            .small()
+            .gap(px(4.))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(0xaaaab2))
+                    .child(if compacting {
+                        "Compacting…"
+                    } else {
+                        "Context"
+                    }),
+            )
+            .child(context_ring(percent));
+        let details = div()
+            .w(px(216.))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(heading(label))
+            .when_some(percent, |d, p| {
+                d.child(
+                    div().h(px(4.)).bg(rgb(0x37373c)).rounded_full().child(
+                        div()
+                            .h_full()
+                            .w(gpui::relative(p / 100.))
+                            .rounded_full()
+                            .bg(rgb(0x55adff)),
+                    ),
+                )
+            })
+            .child(
+                Button::new("compact-chat")
+                    .compact()
+                    .small()
+                    .disabled(!self.can_compact_chat())
+                    .child("Compact Chat")
+                    .on_click(cx.listener(|v, _, _, cx| v.compact_current_chat(cx))),
+            );
+        Popover::new("conversation-context-menu")
+            .anchor(gpui::Corner::BottomRight)
+            .open(self.chat.models.context_open)
+            .trigger(button)
+            .on_open_change(cx.listener(|v, open, _, cx| {
+                v.chat.models.context_open = *open;
+                if *open {
+                    v.chat.models.open = false;
+                }
+                cx.notify();
+            }))
+            .child(details)
+    }
+}

@@ -1,0 +1,251 @@
+{
+  "before": {
+    "apps": [
+      {
+        "app": "released",
+        "sessions": [
+          {
+            "gpuGraphicsMs": 598.618707,
+            "loadavg": "1.59 1.05 1.49 1/2525 1560618",
+            "longestObserverPollMs": 11.710284,
+            "pair": 1,
+            "tabSwitches": 20,
+            "visibleChanges": 615,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 596.773893,
+            "loadavg": "1.69 1.20 1.52 1/2525 1565043",
+            "longestObserverPollMs": 8.994461000000001,
+            "pair": 2,
+            "tabSwitches": 20,
+            "visibleChanges": 621,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 570.441637,
+            "loadavg": "2.02 1.33 1.55 2/2515 1567144",
+            "longestObserverPollMs": 10.1345,
+            "pair": 3,
+            "tabSwitches": 20,
+            "visibleChanges": 620,
+            "wheelInputs": 600
+          }
+        ],
+        "tabSwitchMs": {
+          "median": 183.88068299999998,
+          "p95": 263.45165199999997
+        },
+        "visibleChanges": 1856,
+        "visibleIntervalMs": {
+          "fractionOver25Ms": 0.0059363194819212085,
+          "median": 16.314642999999705,
+          "p95": 19.56627599999956
+        }
+      },
+      {
+        "app": "rust",
+        "sessions": [
+          {
+            "gpuGraphicsMs": 853.11388,
+            "loadavg": "1.88 1.17 1.52 4/2530 1563050",
+            "longestObserverPollMs": 7.849149,
+            "pair": 1,
+            "tabSwitches": 20,
+            "visibleChanges": 596,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 864.542498,
+            "loadavg": "1.69 1.17 1.52 1/2561 1564053",
+            "longestObserverPollMs": 8.301423,
+            "pair": 2,
+            "tabSwitches": 20,
+            "visibleChanges": 593,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 857.656661,
+            "loadavg": "2.41 1.49 1.60 1/2524 1569197",
+            "longestObserverPollMs": 8.155391999999999,
+            "pair": 3,
+            "tabSwitches": 20,
+            "visibleChanges": 593,
+            "wheelInputs": 600
+          }
+        ],
+        "tabSwitchMs": {
+          "median": 18.4203245,
+          "p95": 21.593907
+        },
+        "visibleChanges": 1782,
+        "visibleIntervalMs": {
+          "fractionOver25Ms": 0.006183249016301293,
+          "median": 16.692235999999866,
+          "p95": 19.540868000000046
+        }
+      }
+    ],
+    "metric": "Time between observable changes in the filename crop and shortcut-to-restored filename and Info pixels"
+  },
+  "after": {
+    "apps": [
+      {
+        "app": "released",
+        "sessions": [
+          {
+            "gpuGraphicsMs": 575.981804,
+            "loadavg": "2.59 1.70 1.67 3/2546 1572523",
+            "longestObserverPollMs": 8.181453999999999,
+            "pair": 1,
+            "tabSwitches": 20,
+            "visibleChanges": 590,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 600.681582,
+            "loadavg": "2.29 1.79 1.70 7/2561 1575789",
+            "longestObserverPollMs": 8.39884,
+            "pair": 2,
+            "tabSwitches": 20,
+            "visibleChanges": 621,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 590.197626,
+            "loadavg": "2.42 1.88 1.74 3/2521 1577451",
+            "longestObserverPollMs": 7.969193,
+            "pair": 3,
+            "tabSwitches": 20,
+            "visibleChanges": 620,
+            "wheelInputs": 600
+          }
+        ],
+        "tabSwitchMs": {
+          "median": 186.87417649999998,
+          "p95": 279.204774
+        },
+        "visibleChanges": 1831,
+        "visibleIntervalMs": {
+          "fractionOver25Ms": 0.005470459518599562,
+          "median": 16.465523500000245,
+          "p95": 20.51496599999973
+        }
+      },
+      {
+        "app": "rust",
+        "sessions": [
+          {
+            "gpuGraphicsMs": 571.937395,
+            "loadavg": "2.41 1.75 1.69 1/2549 1574027",
+            "longestObserverPollMs": 8.604507000000002,
+            "pair": 1,
+            "tabSwitches": 20,
+            "visibleChanges": 597,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 578.517191,
+            "loadavg": "2.39 1.78 1.70 4/2549 1574884",
+            "longestObserverPollMs": 7.433383,
+            "pair": 2,
+            "tabSwitches": 20,
+            "visibleChanges": 597,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 574.105964,
+            "loadavg": "2.96 2.05 1.80 2/2522 1579298",
+            "longestObserverPollMs": 7.815354,
+            "pair": 3,
+            "tabSwitches": 20,
+            "visibleChanges": 594,
+            "wheelInputs": 600
+          }
+        ],
+        "tabSwitchMs": {
+          "median": 17.460679499999998,
+          "p95": 20.971351
+        },
+        "visibleChanges": 1788,
+        "visibleIntervalMs": {
+          "fractionOver25Ms": 0.0033613445378151263,
+          "median": 16.62845600000037,
+          "p95": 19.267297999999755
+        }
+      }
+    ],
+    "metric": "Time between observable changes in the filename crop and shortcut-to-restored filename and Info pixels"
+  },
+  "separatorsOnly": {
+    "apps": [
+      {
+        "app": "released",
+        "sessions": [
+          {
+            "gpuGraphicsMs": 547.643602,
+            "loadavg": "3.27 2.37 1.93 1/2624 1582905",
+            "longestObserverPollMs": 7.938291,
+            "pair": 1,
+            "tabSwitches": 20,
+            "visibleChanges": 610,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 627.801505,
+            "loadavg": "4.33 2.81 2.11 1/2351 1586450",
+            "longestObserverPollMs": 7.843543999999999,
+            "pair": 2,
+            "tabSwitches": 20,
+            "visibleChanges": 615,
+            "wheelInputs": 600
+          }
+        ],
+        "tabSwitchMs": {
+          "median": 197.6001315,
+          "p95": 264.920686
+        },
+        "visibleChanges": 1225,
+        "visibleIntervalMs": {
+          "fractionOver25Ms": 0.006541291905151268,
+          "median": 16.344210999999632,
+          "p95": 19.802686999999423
+        }
+      },
+      {
+        "app": "rust",
+        "sessions": [
+          {
+            "gpuGraphicsMs": 714.304075,
+            "loadavg": "3.87 2.56 2.00 7/2621 1584858",
+            "longestObserverPollMs": 11.40322,
+            "pair": 1,
+            "tabSwitches": 20,
+            "visibleChanges": 595,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 730.596616,
+            "loadavg": "3.25 2.50 2.00 1/2644 1585707",
+            "longestObserverPollMs": 7.305523,
+            "pair": 2,
+            "tabSwitches": 20,
+            "visibleChanges": 594,
+            "wheelInputs": 600
+          }
+        ],
+        "tabSwitchMs": {
+          "median": 17.872742000000002,
+          "p95": 20.956505
+        },
+        "visibleChanges": 1189,
+        "visibleIntervalMs": {
+          "fractionOver25Ms": 0.005897219882055603,
+          "median": 16.65378199999941,
+          "p95": 19.450025999998616
+        }
+      }
+    ],
+    "metric": "Time between observable changes in the filename crop and shortcut-to-restored filename and Info pixels"
+  }
+}

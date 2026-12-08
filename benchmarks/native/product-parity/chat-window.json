@@ -1,0 +1,58 @@
+{
+  "nativeBundle": "linux-native-98769f632461",
+  "desktopSha256": "0b5bbd60933bf4475b4cebf77bb1be3e571c520b4e82f44f6b2b122990ac2157",
+  "verifiedPackageFiles": 17,
+  "rpmReference": "amplefile-desktop-0.4.1-1.x86_64",
+  "driver": "Private Linux X11, AT-SPI, pointer and keyboard, isolated data and a scripted Codex provider",
+  "workspaceTests": {
+    "passed": 137,
+    "ignored": 9,
+    "protocolJourneys": 29
+  },
+  "generatedTitle": {
+    "openHeaderAndSidebar": [
+      [
+        "Cedar Delivery Timing",
+        "43"
+      ],
+      [
+        "Cedar Delivery Timing",
+        "29"
+      ]
+    ],
+    "replyVisibleBeforeNaming": true,
+    "syntheticNamingDelayMs": 1800
+  },
+  "manualRename": {
+    "openHeaderAndSidebar": [
+      [
+        "Orchid Manual Name",
+        "43"
+      ],
+      [
+        "Orchid Manual Name",
+        "29"
+      ]
+    ],
+    "titleHistory": [
+      {
+        "source": "attempted",
+        "title": "New Chat"
+      },
+      {
+        "source": "generated",
+        "title": "Cedar Delivery Timing"
+      },
+      {
+        "source": "manual",
+        "title": "Orchid Manual Name"
+      }
+    ]
+  },
+  "recentlyDeleted": {
+    "cancelPreservedBytes": true,
+    "deleteReturnedToOrigin": true,
+    "restoredSameTranscript": true,
+    "restoredTitleInSidebar": true
+  }
+}

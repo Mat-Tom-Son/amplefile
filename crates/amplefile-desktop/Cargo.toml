@@ -9,7 +9,11 @@ license.workspace = true
 accesskit = "0.25.2"
 raw-window-handle = "0.6"
 gpui = "=0.2.2"
+markdown = "1"
+base64 = "0.22"
+percent-encoding = "2"
 gpui-component = { version = "=0.5.1", default-features = false }
+gpui-component-assets = "=0.5.1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 uuid = { version = "1", features = ["v4"] }
 amplefile-core = { path = "../amplefile-core" }
@@ -33,6 +37,7 @@ resvg = { version = "0.45", default-features = false }
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+amplefile-clipboard = { path = "../amplefile-clipboard" }
 accesskit_unix = "0.24.1"
 x11rb = "0.13"
 wayland-client = "0.31"

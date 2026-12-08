@@ -1,0 +1,139 @@
+{
+  "package": "linux-native-eeb88ec24ca8",
+  "desktopSha256": "d69ef3c55552cf5431d6e1e91f9d956422f3e390c3866c99290bec68066cc323",
+  "environment": "Private X11 display, Openbox, Mesa lavapipe, 1280 × 800 window. The scripted pointer checks use fresh profiles in dark and light appearance. The 16-control comparison and folder-path gestures used a disposable three-file Connected Folder.",
+  "rowInteraction": [
+    {
+      "appearance": "dark",
+      "arrowOnFileRow": true,
+      "cancelRestoredRow": true,
+      "distinctTextAndResizeCursors": true,
+      "rowRgb": {
+        "hover": 3881791,
+        "press": 5066065,
+        "rest": 2565931
+      }
+    },
+    {
+      "appearance": "light",
+      "arrowOnFileRow": true,
+      "cancelRestoredRow": true,
+      "distinctTextAndResizeCursors": true,
+      "rowRgb": {
+        "hover": 14540513,
+        "press": 13290447,
+        "rest": 15922165
+      }
+    }
+  ],
+  "darkAppearanceControlSamples": {
+    "folder-row": {
+      "changedPixelsBefore": 0,
+      "changedPixelsInPackage": 17242,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "left_ptr"
+    },
+    "column": {
+      "changedPixelsBefore": 0,
+      "changedPixelsInPackage": 5573,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "left_ptr"
+    },
+    "history": {
+      "changedPixelsBefore": 0,
+      "changedPixelsInPackage": 2841,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "left_ptr"
+    },
+    "automation": {
+      "changedPixelsBefore": 0,
+      "changedPixelsInPackage": 7436,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "left_ptr"
+    },
+    "suggestion": {
+      "changedPixelsBefore": 8132,
+      "changedPixelsInPackage": 8210,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "left_ptr"
+    },
+    "calculate": {
+      "changedPixelsBefore": 0,
+      "changedPixelsInPackage": 1634,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "left_ptr"
+    },
+    "crumb": {
+      "changedPixelsBefore": 0,
+      "changedPixelsInPackage": 539,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "left_ptr"
+    },
+    "disclosure": {
+      "changedPixelsBefore": 0,
+      "changedPixelsInPackage": 6104,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "left_ptr"
+    },
+    "sidebar": {
+      "changedPixelsBefore": 5783,
+      "changedPixelsInPackage": 5759,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "left_ptr"
+    },
+    "back": {
+      "changedPixelsBefore": 632,
+      "changedPixelsInPackage": 0,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "left_ptr"
+    },
+    "send": {
+      "changedPixelsBefore": 732,
+      "changedPixelsInPackage": 0,
+      "cursorBefore": "849af2466ad1",
+      "cursorInPackage": "left_ptr"
+    },
+    "search": {
+      "changedPixelsBefore": 727,
+      "changedPixelsInPackage": 722,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "left_ptr"
+    },
+    "text": {
+      "changedPixelsBefore": 0,
+      "changedPixelsInPackage": 0,
+      "cursorBefore": "8c6de10eaac8",
+      "cursorInPackage": "8c6de10eaac8"
+    },
+    "divider": {
+      "changedPixelsBefore": 0,
+      "changedPixelsInPackage": 340,
+      "cursorBefore": "7c76bbfde7ee",
+      "cursorInPackage": "7c76bbfde7ee"
+    },
+    "settings": {
+      "changedPixelsBefore": 5794,
+      "changedPixelsInPackage": 5762,
+      "cursorBefore": "7c1a4511ed86",
+      "cursorInPackage": "849af2466ad1"
+    },
+    "model": {
+      "changedPixelsBefore": 0,
+      "changedPixelsInPackage": 3013,
+      "cursorBefore": "849af2466ad1",
+      "cursorInPackage": "849af2466ad1"
+    }
+  },
+  "method": "Move from an empty file-list area onto each control. After 110 ms compare the RGB capture inside its fixed bounds to the resting capture. Count a pixel when any channel differs by more than three. The cursor is the name supplied by XFixes or a fingerprint of its actual image. Disabled Back and Send stay visually at rest. The rowInteraction checks additionally hold the button down, drag off, and release.",
+  "pathJourney": {
+    "singleClickCopiedParent": true,
+    "singleClickRetainedFolder": true,
+    "tabCompletedFile": true,
+    "enterSelectedFile": true,
+    "absentPathExplained": true,
+    "escapeDismissedSheet": true,
+    "newTabOpenedParent": true,
+    "newWindowOpenedParent": true,
+    "doubleClickOpenedParent": true
+  }
+}

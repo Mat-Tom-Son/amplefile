@@ -10,6 +10,12 @@ mod clipboard;
 #[cfg(target_os = "linux")]
 #[path = "support/picture_fixture.rs"]
 mod picture_fixture;
+#[cfg(target_os="linux")]
+#[path="support/provider_settings.rs"]
+mod provider_settings;
+#[cfg(target_os = "linux")]
+#[path = "support/standard_folders.rs"]
+mod standard_folders;
 #[cfg(target_os = "linux")]
 use atspi::wait_for;
 #[cfg(target_os = "linux")]
@@ -31,6 +37,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
+            // The single-instance reply acknowledges the request before the
+            // window finishes stopping its private Engine.
+            let until = Instant::now() + Duration::from_secs(8);
+            while Instant::now() < until {
+                if self.0.try_wait().ok().flatten().is_some() {
+                    break;
+                }
+                sleep(Duration::from_millis(30));
+            }
+            if let Some(root) = env::var_os("AMPLEFILE_DESKTOP_STATE_DIR")
+                && let Ok(host) = amplefile_host::HostClient::connect(Path::new(&root))
+            {
+                let _ = host.shutdown();
+            }
             let _ = self.0.kill();
             let _ = self.0.wait();
         }
@@ -137,6 +157,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "DISPLAY",
             "XAUTHORITY",
             "VK_DRIVER_FILES",
+            "AMPLEFILE_A11Y_PROVIDER_TEST",
+            "AMPLEFILE_A11Y_STANDARD_FOLDERS",
             "LD_LIBRARY_PATH",
             "PATH",
             "LANG",
@@ -158,6 +180,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
             cmd.env(key, path);
         }
+        if env::var_os("AMPLEFILE_A11Y_PROVIDER_TEST").is_some() {
+            let fixture_bin = base.path().join("home/.local/bin");
+            let path = env::var_os("PATH").unwrap_or_default();
+            cmd.env("PATH", env::join_paths(std::iter::once(fixture_bin).chain(env::split_paths(&path)))?);
+        }
         let exit = cmd
             .env("GSETTINGS_BACKEND", "memory")
             .env("XDG_SESSION_TYPE", "x11")
@@ -176,10 +203,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let exe = PathBuf::from(args.next().ok_or("Missing desktop")?);
     let receipt = PathBuf::from(args.next().ok_or("Missing receipt")?);
     let base = PathBuf::from(args.next().ok_or("Missing private directory")?);
+    let standard_case = env::var("AMPLEFILE_A11Y_STANDARD_FOLDERS").ok();
+    if let Some(case) = &standard_case {
+        standard_folders::prepare(&base, case)?;
+    }
+    let provider_test=env::var_os("AMPLEFILE_A11Y_PROVIDER_TEST").is_some();
+    if provider_test {provider_settings::unlock(&base)?; provider_settings::install_agent_fixture(&base)?;}
     let folder = base.join("Accessibility folder");
     fs::create_dir(&folder)?;
     let selected_path = folder.join("Selected note.txt");
     let state = base.join("state");
+    fs::create_dir_all(state.join("native-window"))?;
+    fs::write(state.join("native-window/tour-done.json"), b"true")?;
     let registered = amplefile_core::Registry::connect(&state, &folder)?;
     fs::write(&selected_path, b"Original accessible note\n")?;
     amplefile_core::save_checkpoint(&state, &registered, Some("First saved version"))?;
@@ -229,6 +264,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sleep(Duration::from_millis(50));
     }
     let note = wait_for(&bus, "Selected note.txt")?;
+    if let Some(case) = standard_case {
+        return standard_folders::check(&bus, &exe, &receipt, &case, activate);
+    }
     let role: u32 = Proxy::new(
         &bus,
         note.bus.as_str(),
@@ -277,7 +315,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Search typing failed".into());
     }
     assert_input_value("Other note")?;
-    focus_input(&bus, "Message this Worker")?;
+    focus_input(&bus, "Work in Accessibility folder")?;
     if !Command::new("xdotool")
         .args(["type", "--clearmodifiers", "A draft from the screen reader"])
         .status()?
@@ -288,7 +326,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_input_value("A draft from the screen reader")?;
     focus_input(&bus, "Search files")?;
     assert_input_value("Other note")?;
-    focus_input(&bus, "Message this Worker")?;
+    focus_input(&bus, "Work in Accessibility folder")?;
     assert_input_value("A draft from the screen reader")?;
     wait_for(&bus, "Send")?;
     activate(&bus, "Search")?;
@@ -305,6 +343,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     activate(&bus, "Info")?;
     wait_for(&bus, &format!("{picture_name}, {} B", picture_bytes.len()))?;
     activate(&bus, "Settings")?;
+    wait_for(&bus, "Close Settings")?;
+    // Bare Xvfb has no window manager to focus a newly opened settings window.
+    if !Command::new("xdotool")
+        .args(["search", "--onlyvisible", "--name", "^Settings", "windowfocus", "--sync"])
+        .status()?.success() {
+        return Err("Could not give the Settings window keyboard focus".into());
+    }
     activate(&bus, "Text Size, Comfortable")?;
     let appearance_file = state.join("native-window/appearance.json");
     let check_preference = |key: &str, value: &str| -> Result<()> {
@@ -329,11 +374,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     check_preference("palette", "original")?;
     check_preference("textSize", "comfortable")?;
     activate(&bus, "AI Models")?;
-    wait_for(&bus, "Search Models")?;
+    wait_for(&bus, "Worker Model")?;
+    let ready=amplefile_host::HostClient::connect(&state)?.model_catalog(false)?.iter().any(|h|h.ready());
+    if ready {
+        activate(&bus, "Worker Model")?;
+        wait_for(&bus, "Search Models")?;
+    } else {
+        activate(&bus, "Open AI Providers")?;
+        wait_for(&bus, "AI Providers")?;
+    }
+    if provider_test {provider_settings::verify(&bus,&base,activate)?;}
     let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
     std::io::copy(&mut fs::File::open(&exe)?, &mut hasher)?;
     let digest = format!("{:x}", sha2::Digest::finalize(hasher));
-    let data = serde_json::json!({"scenario":"A11Y-01 Linux AT-SPI","desktopSha256":digest,"fileRole":"list item","atspiRole":role,"checks":["enumerated real file in screen reader tree","focused named file via AT-SPI Component","read selected file size in Info","restored one saved file version through its accessible History control","activated Undo Restore and verified exact original bytes","activated Search via AT-SPI Action","focused the named Search field via AT-SPI and typed a search","focused the Worker composer, typed a draft and observed its Send action","saved a verified generated picture in its Connected Folder through Add to Folder and compared the exact PNG bytes","activated Show in Files and verified its selected file size","changed and persisted text size through the Settings window","applied the Paper preset, undid the palette, and retained the selected text size","opened AI Models and read the model search control"]});
+    let mut data = serde_json::json!({"privateProviderAndLimitsTest":provider_test,"scenario":"A11Y-01 Linux AT-SPI","desktopSha256":digest,"fileRole":"list item","atspiRole":role,"checks":["enumerated real file in screen reader tree","focused named file via AT-SPI Component","read selected file size in Info","restored one saved file version through its accessible History control","activated Undo Restore and verified exact original bytes","activated Search via AT-SPI Action","focused the named Search field via AT-SPI and typed a search","focused the Worker composer, typed a draft and observed its Send action","saved a verified generated picture in its Connected Folder through Add to Folder and compared the exact PNG bytes","activated Show in Files and verified its selected file size","changed and persisted text size through the Settings window","applied the Paper preset, undid the palette, and retained the selected text size","opened AI Models and verified model search or the setup path for an empty catalog"]});
+    if provider_test {
+        data["providerChecks"] = serde_json::json!([
+            "showed each provider group and the disconnected OpenAI account",
+            "kept a partially entered key when changing pages, and toggled its visibility",
+            "saved the key in the private OS credential store and selected its image model",
+            "removed the key and kept its value out of provider status metadata",
+            "detected external Claude sign-in when focus returned to Settings"
+        ]);
+    }
     serde_json::to_writer_pretty(
         fs::OpenOptions::new()
             .write(true)

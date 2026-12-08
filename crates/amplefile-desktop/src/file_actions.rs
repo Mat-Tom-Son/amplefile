@@ -1,8 +1,8 @@
 use super::*;
 use amplefile_host::{HostClient, WindowAction};
-use gpui::{ClipboardItem, Global};
+
 use gpui_component::input::{InputEvent, InputState};
-use url::Url;
+
 
 actions!(
     file_actions,
@@ -48,11 +48,16 @@ pub fn bind(cx: &mut App) {
             TrashFiles,
             Some("Files"),
         ),
+        KeyBinding::new("delete", crate::trash::DeleteFromTrash, Some("Trash")),
+        KeyBinding::new(
+            &format!("{cmd}-backspace"),
+            crate::trash::DeleteFromTrash,
+            Some("Trash"),
+        ),
         KeyBinding::new("escape", CancelName, Some("EntryName")),
     ]);
 }
 pub enum NameAction {
-    GoTo,
     NewConnectedFolder,
     Create { parent: PathBuf, dir: bool },
     Rename(PathBuf),
@@ -63,7 +68,6 @@ impl NameAction {
             Self::Create { dir: true, .. } => "New Folder",
             Self::Create { dir: false, .. } => "New File",
             Self::Rename(_) => "Rename",
-            Self::GoTo => "Go to Folder",
             Self::NewConnectedFolder => "New Connected Folder",
         }
     }
@@ -91,16 +95,11 @@ impl NameEditor {
         }
     }
 }
-#[derive(Clone)]
-struct Transfer {
-    key: String,
-    paths: Vec<PathBuf>,
-    cut: bool,
-}
-impl Global for Transfer {}
 impl FileManager {
     pub fn name(&mut self, action: NameAction, w: &mut Window, cx: &mut Context<Self>) {
-        if self.edits.busy || (self.recents && matches!(action, NameAction::Create { .. })) {
+        if self.edits.busy
+            || (self.special.is_some() && matches!(action, NameAction::Create { .. }))
+        {
             return;
         }
         let text = match &action {
@@ -123,16 +122,8 @@ impl FileManager {
             return;
         }
         let name = self.edits.input.read(cx).value().to_string();
-        if matches!(
-            self.edits.action,
-            Some(NameAction::GoTo | NameAction::NewConnectedFolder)
-        ) {
-            self.resolve_entry(
-                name,
-                matches!(self.edits.action, Some(NameAction::NewConnectedFolder)),
-                w,
-                cx,
-            );
+        if matches!(self.edits.action, Some(NameAction::NewConnectedFolder)) {
+            self.create_named_folder(name, w, cx);
             return;
         }
         if name.is_empty()
@@ -154,7 +145,7 @@ impl FileManager {
                 path: path.clone(),
                 name,
             },
-            None | Some(NameAction::GoTo | NameAction::NewConnectedFolder) => return,
+            None | Some(NameAction::NewConnectedFolder) => return,
         };
         self.window_action(action, w, cx)
     }
@@ -188,9 +179,13 @@ impl FileManager {
         cx.notify()
     }
     pub fn window_action(&mut self, action: WindowAction, window: &Window, cx: &mut Context<Self>) {
+        self.window_action_for_selection(action, None, window, cx)
+    }
+    pub(super) fn window_action_for_selection(&mut self, action: WindowAction, moved_selection: Option<crate::file_clipboard::Selection>, window: &Window, cx: &mut Context<Self>) {
         if self.edits.busy {
             return;
         }
+        let changes_trash = matches!(action, WindowAction::Trash { .. });
         let jobs = self.edits.jobs.clone();
         if let Some(j) = &jobs
             && !j.update(cx, |j, _| j.undo.begin())
@@ -228,6 +223,10 @@ impl FileManager {
                     j.next_reversal(cx)
                 });
             }
+            if result.as_ref().is_ok_and(|v| v["partial"] != true && !v["failed"].is_object() && v["stopped"] != true)
+                && let Some(selection) = moved_selection {
+                let _ = w.update(|_, cx| crate::file_clipboard::consumed(&selection, cx));
+            }
             let _ = this.update_in(w, |this, window, cx| {
                 this.edits.busy = false;
                 match result {
@@ -257,8 +256,11 @@ impl FileManager {
                         if !notices.is_empty() {
                             this.operation_notice = Some(notices.join(" "));
                         }
+                        if changes_trash {
+                            trash::changed(cx);
+                        }
                         this.edits.action = None;
-                        if this.path == path {
+                        if this.path == path && this.special.is_none() {
                             if let Some(target) =
                                 selection.or_else(|| outcome["path"].as_str().map(PathBuf::from))
                             {
@@ -282,55 +284,35 @@ impl FileManager {
         if paths.is_empty() {
             return;
         }
-        let text = paths
-            .iter()
-            .filter_map(|p| Url::from_file_path(p).ok())
-            .map(String::from)
-            .collect::<Vec<_>>()
-            .join("\r\n");
-        if text.is_empty() {
-            return;
+        if let Err(e) = crate::file_clipboard::write(paths, cut, cx) {
+            self.error = Some(e.to_string());
         }
-        let key = Uuid::new_v4().to_string();
-        cx.set_global(Transfer {
-            key: key.clone(),
-            paths,
-            cut,
-        });
-        cx.write_to_clipboard(ClipboardItem::new_string_with_metadata(text, key));
         cx.notify()
     }
     pub fn paste(&mut self, w: &Window, cx: &mut Context<Self>) {
         self.paste_as(false, w, cx)
     }
     fn paste_as(&mut self, move_items: bool, w: &Window, cx: &mut Context<Self>) {
-        if self.recents {
+        if self.special.is_some() || self.edits.busy {
             return;
         }
-        let Some(clip) = cx.read_from_clipboard() else {
-            return;
-        };
-        let local = cx
-            .try_global::<Transfer>()
-            .filter(|saved| clip.metadata() == Some(&saved.key))
-            .cloned();
-        let (sources, cut) = if let Some(saved) = local {
-            (saved.paths, saved.cut)
-        } else {
-            let paths = clip
-                .text()
-                .unwrap_or_default()
-                .lines()
-                .filter_map(|s| Url::parse(s).ok()?.to_file_path().ok())
-                .collect();
-            (paths, false)
-        };
-        if sources.is_empty() {
-            self.error = Some("Copy files or folders before pasting.".into());
-            cx.notify();
-            return;
-        }
-        self.review_transfer(sources, self.path.clone(), cut || move_items, w, cx)
+        let destination = self.path.clone();
+        self.edits.busy = true;
+        let read = crate::file_clipboard::read(cx);
+        cx.spawn_in(w, async move |view, w| {
+            let result = read.await;
+            let _ = view.update_in(w, |v, w, cx| {
+                v.edits.busy = false;
+                if v.path == destination && v.special.is_none() {
+                    match result {
+                        Ok(files) if !files.paths.is_empty() => v.review_paste(files, move_items, w, cx),
+                        Ok(_) => v.error = Some("Copy files or folders before pasting.".into()),
+                        Err(e) => v.error = Some(e.to_string()),
+                    }
+                }
+                cx.notify()
+            });
+        }).detach();
     }
     pub fn save_checkpoint(&mut self, w: &Window, cx: &mut Context<Self>) {
         let Some(folder) = self.folder.as_ref() else {
@@ -372,6 +354,16 @@ impl FileManager {
         }
     }
     pub fn bind_file_actions(&self, div: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        if self.is_trash() {
+            return div
+                .on_action(cx.listener(|v, _: &crate::trash::DeleteFromTrash, w, cx| {
+                    v.confirm_trash_delete(w, cx)
+                }))
+                .on_action(cx.listener(|v, _: &ClearSelection, _, cx| {
+                    v.trash.clear_selection();
+                    cx.notify();
+                }));
+        }
         div.on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
             if event.keystroke.key == "f2"
                 && !this.chat.input.read(cx).focus_handle(cx).is_focused(w)
@@ -430,13 +422,8 @@ impl FileManager {
             this.selected.clear();
             this.anchor = None;
             this.cursor = None;
-            if let Some(t) = cx.try_global::<Transfer>().filter(|t| t.cut).cloned() {
-                if cx
-                    .read_from_clipboard()
-                    .is_some_and(|c| c.metadata() == Some(&t.key))
-                {
-                    this.transfer(t.paths, false, cx);
-                }
+            if let Err(e) = crate::file_clipboard::cancel(None, cx) {
+                this.error = Some(e.to_string());
             }
             this.refresh_item_info(cx);
             cx.notify();

@@ -170,6 +170,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "amplefile-clipboard"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.6",
+ "url",
+ "wayland-backend",
+ "wayland-client",
+ "x11rb",
+]
+
+[[package]]
 name = "amplefile-computer"
 version = "0.1.0"
 dependencies = [
@@ -238,19 +249,24 @@ dependencies = [
  "accesskit",
  "accesskit_macos",
  "accesskit_unix",
+ "amplefile-clipboard",
  "amplefile-core",
  "amplefile-engine",
  "amplefile-host",
  "amplefile-platform",
  "async-channel 2.5.0",
+ "base64 0.22.1",
  "chrono",
  "gpui",
  "gpui-component",
+ "gpui-component-assets",
  "icu_collator",
  "icu_locale_core",
  "image",
+ "markdown",
  "nix 0.29.0",
  "notify",
+ "percent-encoding",
  "raw-window-handle",
  "resvg",
  "rustix 1.1.6",
@@ -291,6 +307,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "serde_json_lenient",
  "sha2 0.10.9",
  "tar",
  "tempfile",
@@ -315,6 +332,8 @@ dependencies = [
  "image",
  "ksni",
  "libc",
+ "regex",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2962,6 +2981,17 @@ dependencies = [
  "unicode-segmentation",
  "uuid",
  "zed-sum-tree",
+]
+
+[[package]]
+name = "gpui-component-assets"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "afc6e4c6551a1a12d4e8b69c3e8eba3cef43331c8c87898a0d4d040c78c6865e"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "rust-embed",
 ]
 
 [[package]]
@@ -6246,6 +6276,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "rust-embed-utils",
+ "shellexpand",
  "syn 2.0.119",
  "walkdir",
 ]
@@ -6792,6 +6823,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "shellexpand"
+version = "3.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32824fab5e16e6c4d86dc1ba84489390419a39f97699852b66480bb87d297ed8"
+dependencies = [
+ "dirs 5.0.1",
 ]
 
 [[package]]

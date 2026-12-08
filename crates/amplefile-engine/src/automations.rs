@@ -109,7 +109,10 @@ struct State {
     watch: HashMap<String, Watch>,
     quitting: bool,
 }
+#[path = "automation_history.rs"]
+mod history;
 struct Inner {
+    history: Mutex<history::Cache>,
     root: PathBuf,
     engine: Engine,
     state: Mutex<State>,
@@ -149,6 +152,7 @@ impl Automations {
                 }),
                 drained: Condvar::new(),
                 runs: Mutex::default(),
+                history: Mutex::default(),
             }),
         };
         let mut unfinished = BTreeMap::new();
@@ -212,6 +216,7 @@ impl Automations {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => return Err(e),
             };
+            file.lock_shared()?;
             for line in BufReader::new(file).split(b'\n') {
                 let bytes = line?;
                 if bytes.iter().all(u8::is_ascii_whitespace) {
@@ -555,17 +560,15 @@ impl Automations {
         let service = self.clone();
         let run = run_id.clone();
         let ctx = accepted.clone();
-        if let Err(e) = std::thread::Builder::new()
-            .name("amplefile-automation".into())
-            .spawn(move || {
-                let success = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    service.execute(&ctx, &row, &cancel)
-                }))
-                .unwrap_or_else(|_| {
-                    Err(io::Error::other("Automation executor exited unexpectedly."))
-                });
-                service.finish(&run, ctx, success);
-            })
+        if let Err(e) = self.inner.engine.spawn_work("amplefile-automation".into(), move || {
+            let success = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                service.execute(&ctx, &row, &cancel)
+            }))
+            .unwrap_or_else(|_| {
+                Err(io::Error::other("Automation executor exited unexpectedly."))
+            });
+            service.finish(&run, ctx, success);
+        })
         {
             self.finish(&run_id, accepted.clone(), Err(e));
             return self.run_status(&run_id);

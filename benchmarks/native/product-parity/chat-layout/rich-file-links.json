@@ -1,0 +1,16 @@
+{
+  "tableReference": "reports/Plan Notes.md",
+  "tableInlineCode": "reports/budget.csv",
+  "quoteLink": "minutes.txt",
+  "fencedFilenameInert": true,
+  "missingAndAmbiguousInert": true,
+  "staleTargetRechecked": true,
+  "selection": "Forecast\tbudget.csv",
+  "multilineFencedSelection": "minutes.txt\n  retain  ",
+  "copiedCode": "minutes.txt\n  retain  \n",
+  "languageLabel": "Plain Text",
+  "narrowScrolledRightAlignedLink": "reports/appendix.md",
+  "copiedOriginalMarkdown": true,
+  "narrowPaneClick": true,
+  "chatStayedOpen": true
+}

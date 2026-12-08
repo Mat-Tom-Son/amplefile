@@ -1,14 +1,21 @@
+#[path = "inspector.rs"]
+mod inspector;
+#[path = "trash_contents.rs"]
+mod trash_contents;
+use crate::controls::{ControlFeedback, icon_button, text_button};
 use super::chat::PanelTab;
-use super::places::{bytes, date, folder_name, kind_label};
+use super::places::{bytes, date, kind_label};
 use super::*;
 use crate::appearance::rgb;
 use amplefile_core::EntryKind;
 use gpui::{
     ClickEvent, Div, ElementId, FontWeight, SharedString, Stateful, div, svg, uniform_list,
 };
-use gpui_component::button::Button;
+use gpui_component::{Disableable as _, Placement};
+use crate::controls::Button;
 use gpui_component::menu::{ContextMenuExt, DropdownMenu};
-use gpui_component::{input::Input, text::TextView, tooltip::Tooltip};
+use gpui_component::popover::Popover;
+use gpui_component::{input::Input, tooltip::Tooltip};
 
 const SIDE: u32 = 0x27272a;
 const MAIN: u32 = 0x202024;
@@ -26,6 +33,20 @@ fn row() -> Div {
 fn column() -> Div {
     div().flex().flex_col()
 }
+
+// A one-pixel separator only needs a one-pixel draw. GPUI's bordered div
+// submits pane-sized quads and clips them in the Linux fragment shader.
+pub(super) fn with_separator(pane: Div, edge: Placement) -> Div {
+    let pane = pane.relative();
+    let line = div().absolute().bg(rgb(LINE));
+    let (pane, line) = match edge {
+        Placement::Left => (pane.pl(px(1.)), line.left_0().top_0().bottom_0().w(px(1.))),
+        Placement::Right => (pane.pr(px(1.)), line.right_0().top_0().bottom_0().w(px(1.))),
+        Placement::Top => (pane.pt(px(1.)), line.top_0().left_0().right_0().h(px(1.))),
+        Placement::Bottom => (pane.pb(px(1.)), line.bottom_0().left_0().right_0().h(px(1.))),
+    };
+    pane.child(line)
+}
 fn icon(name: &'static str, pixels: f32, color: u32) -> impl IntoElement {
     svg()
         .path(name)
@@ -39,30 +60,7 @@ fn button(
     glyph: &'static str,
     active: bool,
 ) -> Stateful<Div> {
-    row()
-        .id(id)
-        .justify_center()
-        .size(px(30.))
-        .rounded_full()
-        .cursor_pointer()
-        .bg(rgb(if active { ACTIVE } else { CONTROL }))
-        .hover(|s| s.bg(rgb(ACTIVE)))
-        .child(icon(glyph, 16., TEXT))
-        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
-}
-fn text_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-    row()
-        .id(id)
-        .justify_center()
-        .bg(rgb(CONTROL))
-        .border_1()
-        .border_color(rgb(LINE))
-        .rounded(px(7.))
-        .px(px(12.))
-        .h(px(32.))
-        .cursor_pointer()
-        .hover(|s| s.bg(rgb(ACTIVE)))
-        .child(label.into())
+    icon_button(id, label, glyph, active, true)
 }
 fn tint(color: u32, target: u32, amount: u32) -> u32 {
     [16, 8, 0].into_iter().fold(0, |result, s| {
@@ -71,7 +69,7 @@ fn tint(color: u32, target: u32, amount: u32) -> u32 {
         result | (component << s)
     })
 }
-fn glyph(folder: bool, connected: bool, n: f32) -> Div {
+pub(super) fn glyph(folder: bool, connected: bool, n: f32) -> Div {
     styled_glyph(folder, connected, None, n)
 }
 fn styled_glyph(
@@ -165,17 +163,16 @@ pub(super) fn caption(text: impl Into<SharedString>) -> Div {
         .text_color(rgb(MUTED))
         .child(text.into())
 }
+fn worker_change_dot(index:usize,selected:bool) -> Stateful<Div> {
+    div().id(("worker-change",index)).size(px(7.)).flex_shrink_0().rounded_full()
+        .bg(if selected {gpui::rgb(crate::appearance::selection_text())} else {rgb(BLUE)})
+        .tooltip(|w,cx|Tooltip::new("Changed by the Worker").build(w,cx))
+}
 fn selection_marker(active: bool) -> u32 {
     if active { ACTIVE } else { SIDE }
 }
 
 impl FileManager {
-    fn side_width(&self, window: &Window) -> f32 {
-        (232. + (f32::from(window.viewport_size().width) - 1280.) * 0.25).clamp(173., 350.)
-    }
-    fn panel_width(&self, window: &Window) -> f32 {
-        (315. + (f32::from(window.viewport_size().width) - 1280.) * 0.25).clamp(251., 460.)
-    }
     pub fn columns(&self, window: &Window) -> usize {
         if self.mode == ViewMode::List {
             return 1;
@@ -198,20 +195,19 @@ impl FileManager {
         connected: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let active = !self.recents && self.path == path;
+        let active = self.special.is_none() && self.path == path;
         let target = path.clone();
         let drop_target = path.clone();
         let view = cx.weak_entity();
         let place = row()
             .id(("place", id))
+            .relative()
             .h(px(29.))
             .w_full()
             .gap(px(9.))
             .px(px(12.))
             .rounded(px(6.))
-            .cursor_pointer()
-            .bg(rgb(selection_marker(active)))
-            .hover(|s| s.bg(rgb(ACTIVE)))
+            .filled_feedback(rgb(selection_marker(active)))
             .when(connected, |d| {
                 d.child(styled_glyph(
                     true,
@@ -224,6 +220,12 @@ impl FileManager {
                 ))
             })
             .when(!connected, |d| d.child(icon(glyph_name, 17., BLUE)))
+            .when(!connected && glyph_name == "documents", |d| {
+                d.children(self.tour.mark(tour::Step::Make, cx))
+            })
+            .when(connected && active, |d| {
+                d.children(self.tour.mark(tour::Step::Storage, cx))
+            })
             .child(div().min_w_0().truncate().child(label))
             .on_click(cx.listener(move |this, _, w, cx| this.go(path.clone(), w, cx)));
         let context = self
@@ -232,14 +234,15 @@ impl FileManager {
             .find(|f| connected && f.root == target)
             .cloned();
         crate::transfers::destination(place, drop_target, cx).context_menu(move |menu, _, _| {
-            crate::folder_setup::menu(
+            crate::folder_actions::menu(
                 super::commands::place_menu(menu, view.clone(), target.clone(), true),
                 view.clone(),
                 context.clone(),
             )
         })
     }
-    fn sidebar(&self, window: &Window, cx: &Context<Self>) -> Div {
+    fn sidebar(&mut self, window: &Window, cx: &Context<Self>) -> Div {
+        let frame_time = self.extras.branches.motion.update(window);
         let mut body = column()
             .id("sidebar-places")
             .flex_1()
@@ -254,10 +257,8 @@ impl FileManager {
                     .w_full()
                     .gap(px(9.))
                     .px(px(12.))
-                    .cursor_pointer()
                     .rounded(px(6.))
-                    .when(self.recents, |d| d.bg(rgb(ACTIVE)))
-                    .hover(|d| d.bg(rgb(ACTIVE)))
+                    .filled_feedback(rgb(selection_marker(self.special == Some(SpecialPlace::Recents))))
                     .child(icon("history", 17., BLUE))
                     .child("Recents")
                     .on_click(cx.listener(|this, _, w, cx| this.go_recent(w, cx)))
@@ -270,7 +271,7 @@ impl FileManager {
                                         let view = view.clone();
                                         move |_, _, cx| {
                                             let _ = view.update(cx, |_, cx| {
-                                                cx.emit(crate::tabs::TabEvent::OpenRecent)
+                                                cx.emit(crate::tabs::TabEvent::OpenSpecial(SpecialPlace::Recents))
                                             });
                                         }
                                     }),
@@ -285,14 +286,14 @@ impl FileManager {
                     .w_full()
                     .gap(px(9.))
                     .px(px(12.))
-                    .cursor_pointer()
                     .rounded(px(6.))
-                    .hover(|d| d.bg(rgb(ACTIVE)))
+                    .filled_feedback(rgb(selection_marker(self.is_trash())))
                     .child(icon("trash", 17., BLUE))
                     .child("Trash")
-                    .on_click(
-                        cx.listener(|this, _, _, cx| super::trash::open(this.state.clone(), cx)),
-                    ),
+                    .on_click(cx.listener(|v, _, w, cx| v.go_special(SpecialPlace::Trash, w, cx)))
+                    .context_menu(|menu, _, _| {
+                        menu.menu("Open in New Tab", Box::new(crate::trash::OpenTrashTab))
+                    }),
             )
             .child(section("Standard Folders"));
         for (index, (path, label, icon)) in self.standard.iter().enumerate() {
@@ -301,13 +302,16 @@ impl FileManager {
             }
             body = body.child(self.place(index, path.clone(), label.clone(), icon, false, cx));
         }
-        body = body.child(section("Connected Folders"));
+        let mut folders = column()
+            .relative()
+            .flex_shrink_0()
+            .child(section("Connected Folders"));
         for (i, f) in self.folders.iter().enumerate() {
             let nested = self
                 .folders
                 .iter()
                 .any(|p| p.root != f.root && f.root.starts_with(&p.root));
-            body = body.child(div().w_full().flex().when(nested, |d| d.pl(px(12.))).child(
+            folders = folders.child(div().w_full().flex().when(nested, |d| d.pl(px(12.))).child(
                 self.place(
                     i + self.standard.len(),
                     f.root.clone(),
@@ -318,50 +322,41 @@ impl FileManager {
                 ),
             ));
         }
-        body = body.child(section("Drives"));
+        body = body
+            .child(folders.children(self.tour.mark(tour::Step::Folders, cx)))
+            .child(section("Drives"));
         for (i, drive) in self.drives.rows.iter().cloned().enumerate() {
+            let target = drive.clone();
+            let available = target.mount_point.is_some() || target.mountable;
             let mut entry = row()
                 .id(("drive-place", i))
-                .w_full()
-                .h(px(29.))
-                .gap(px(8.))
-                .px(px(12.))
-                .rounded(px(6.))
-                .hover(|d| d.bg(rgb(ACTIVE)))
-                .child(icon("drive", 17., BLUE));
-            let target = drive.clone();
-            entry = entry.child(
-                div()
-                    .id(("open-drive", i))
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .cursor_pointer()
-                    .child(drive.name.clone())
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        if let Some(p) = &target.mount_point {
-                            this.go(p.clone(), w, cx)
-                        } else if target.mountable {
-                            this.drive_action(target.clone(), false, w, cx)
-                        }
-                    })),
-            );
+                .w_full().h(px(29.)).gap(px(8.)).px(px(12.)).rounded(px(6.))
+                .when(available, |d| d.control_feedback().on_click(cx.listener(move |this, _, w, cx| {
+                    if let Some(p) = &target.mount_point {
+                        this.go(p.clone(), w, cx)
+                    } else {
+                        this.drive_action(target.clone(), false, w, cx)
+                    }
+                })))
+                .child(icon("drive", 17., BLUE))
+                .child(div().flex_1().min_w_0().truncate().child(drive.name.clone()));
             if drive.ejectable && drive.mount_point.is_some() {
                 entry = entry.child(
                     div()
                         .id(("eject-drive", i))
-                        .cursor_pointer()
+                        .rounded(px(4.)).px(px(3.)).control_feedback()
                         .child("⏏")
                         .tooltip(|w, cx| Tooltip::new("Eject").build(w, cx))
                         .on_click(cx.listener(move |this, _, w, cx| {
+                            cx.stop_propagation();
                             this.drive_action(drive.clone(), true, w, cx)
                         })),
                 );
             }
             body = body.child(entry);
         }
-        body =
-            body.child(
+        let mut chats =
+            column().relative().flex_shrink_0().child(
                 row()
                     .justify_between()
                     .mx(px(9.))
@@ -371,12 +366,13 @@ impl FileManager {
                     .when(self.folder.is_some(), |d| {
                         d.child(button("new-chat", "New Chat", "plus", false).on_click(
                             cx.listener(|this, _, w, cx| {
-                                this.open_chat(format!("conversation-{}", Uuid::new_v4()), w, cx)
+                                this.new_worker_message(w, cx)
                             }),
                         ))
                     }),
             );
-        for (i, record) in self.extras.chats.iter().enumerate() {
+        let branch_limit=if self.extras.branches.show_all {usize::MAX}else{6};
+        for (i, record) in self.extras.chats.iter().take(branch_limit).enumerate() {
             let id = record.chat.id.clone();
             let folder = record.folder.clone();
             let show_turn =
@@ -388,22 +384,23 @@ impl FileManager {
                     .turns
                     .iter()
                     .any(|r| r.interaction.is_some() && !r.status.is_terminal());
-            let status = if question {
+            let attention=self.extras.branches.attention(&folder.id,&id);
+            let status = if question || attention==Some("Question · ") {
                 "Question · "
-            } else if working {
+            } else if working || attention.is_some() {
                 "Working · "
             } else {
                 ""
             };
-            body = body.child(
+            chats = chats.child(
                 row()
                     .id(("global-chat", i))
                     .h(px(42.))
                     .gap(px(8.))
                     .px(px(12.))
                     .rounded(px(6.))
-                    .cursor_pointer()
-                    .hover(|d| d.bg(rgb(ACTIVE)))
+                    .control_feedback()
+                    .children(self.branch_toggle(&folder.id,&id,&record.chat.title,frame_time,cx))
                     .child(styled_glyph(
                         true,
                         true,
@@ -418,43 +415,54 @@ impl FileManager {
                     )
                     .on_click(cx.listener(move |this, _, w, cx| {
                         this.visit_chat(folder.clone(), id.clone(), w, cx)
-                    })),
+                    }))
+                    .context_menu({
+                        let owner=cx.weak_entity();
+                        let folder=record.folder.clone();let chat=record.chat.clone();
+                        move|menu,w,cx|crate::chat_lifecycle::menu(menu,owner.clone(),folder.clone(),chat.clone(),w,cx)
+                    }),
             );
+            for branch in self.extras.branches.sidebar_rows(&record.folder.id, &record.chat.id, Some(frame_time)) {
+                let child = branch.child;
+                let folder = record.folder.clone();
+                let id = child.chat.clone();
+                let content = row().id(SharedString::from(format!("child-row-{}-{}",folder.id,id)))
+                    .pl(px(12.+10.*branch.depth.min(3) as f32)).pr(px(5.)).gap(px(5.)).min_h(px(37.)).flex_shrink_0()
+                    .rounded(px(5.))
+                    .when(branch.interactive, |r| r.control_feedback())
+                    .children(self.branch_toggle(&folder.id,&id,&child.title,frame_time,cx).map(|button| button.disabled(!branch.interactive)))
+                    .child(icon("chat",14.,BLUE))
+                    .child(column().min_w_0().child(div().truncate().child(child.title.clone())).child(caption(self.child_meta(child)).truncate()))
+                    .when(branch.interactive, |r| r.on_click(cx.listener(move|v,_,w,cx|v.visit_chat(folder.clone(),id.clone(),w,cx))));
+                chats=chats.child(if branch.fraction < 1. {
+                    div().flex_shrink_0().overflow_hidden().h(px(37. * branch.fraction))
+                        .child(content.relative().top(px(-7. * (1. - branch.fraction))).opacity(branch.fraction)).into_any_element()
+                } else { content.into_any_element() });
+            }
+        }
+        if self.extras.chats.len()>6 {
+            chats=chats.child(Button::new("more-sidebar-chats").ghost().compact()
+                .label(if self.extras.branches.show_all {"Show Less"}else{"Show All"})
+                .on_click(cx.listener(|v,_,_,cx|{v.extras.branches.show_all=!v.extras.branches.show_all;cx.notify()})));
         }
         column()
             .flex_shrink_0()
             .w(px(self.side_width(window)))
             .h_full()
             .bg(crate::appearance::sidebar_color())
-            .border_r_1()
-            .border_color(rgb(LINE))
-            .child(body)
-            .child(
-                row()
-                    .id("open-agent")
-                    .mx(px(11.))
-                    .px(px(8.))
-                    .h(px(29.))
-                    .gap(px(8.))
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(ACTIVE)))
-                    .child(icon("chat", 17., BLUE))
-                    .child("AmpleFile Agent")
-                    .on_click(
-                        cx.listener(|this, _, _, cx| super::agent::open(this.state.clone(), cx)),
-                    ),
-            )
+            .map(|pane| with_separator(pane, Placement::Right))
+            .child(body.child(chats.children(self.tour.mark(tour::Step::Chats, cx))))
             .child(
                 row()
                     .id("settings-sidebar")
+                    .relative()
+                    .children(self.tour.mark(tour::Step::Settings, cx))
                     .m(px(11.))
                     .px(px(8.))
                     .h(px(29.))
                     .gap(px(8.))
                     .rounded_md()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(ACTIVE)))
+                    .control_feedback()
                     .child(icon("settings", 17., BLUE))
                     .child("Settings")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -468,33 +476,67 @@ impl FileManager {
             )
     }
     fn toolbar(&self, cx: &Context<Self>) -> Div {
-        if self.recents {
+        if self.special.is_some() {
             return row()
                 .w_full()
                 .h(px(55.))
                 .gap(px(8.))
                 .px(px(10.))
-                .border_b_1()
-                .border_color(rgb(LINE))
+                .map(|pane| with_separator(pane, Placement::Bottom))
                 .child(
-                    button("recent-back", "Back", "back", false)
-                        .on_click(cx.listener(|this, _, w, cx| this.history_back(w, cx))),
+                    row()
+                        .rounded_full()
+                        .bg(rgb(CONTROL))
+                        .child(
+                            icon_button(
+                                "recent-back",
+                                "Back",
+                                "back",
+                                false,
+                                !self.direction.is_empty(),
+                            )
+                            .when(!self.direction.is_empty(), |b| {
+                                b.on_click(cx.listener(|this, _, w, cx| this.history_back(w, cx)))
+                            }),
+                        )
+                        .child(
+                            icon_button(
+                                "recent-forward",
+                                "Forward",
+                                "forward",
+                                false,
+                                !self.forward.is_empty(),
+                            )
+                            .when(!self.forward.is_empty(), |b| {
+                                b.on_click(
+                                    cx.listener(|this, _, w, cx| this.history_forward(w, cx)),
+                                )
+                            }),
+                        ),
                 )
-                .child(
-                    button("recent-forward", "Forward", "forward", false)
-                        .on_click(cx.listener(|this, _, w, cx| this.history_forward(w, cx))),
-                )
-                .child(icon("history", 20., BLUE))
+                .child(icon(
+                    if self.is_trash() { "trash" } else { "history" },
+                    20.,
+                    BLUE,
+                ))
                 .child(
                     div()
                         .flex_1()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Recents"),
+                        .child(self.place_name()),
                 )
-                .child(
-                    button("recent-refresh", "Refresh", "refresh", false)
-                        .on_click(cx.listener(|this, _, w, cx| this.load(w, cx))),
-                )
+                .when(self.is_trash(), |d| {
+                    d.child(
+                        button("trash-search", "Search", "search", self.search.open)
+                            .on_click(cx.listener(|v, _, w, cx| v.toggle_search(w, cx))),
+                    )
+                })
+                .when(!self.is_trash(), |d| {
+                    d.child(
+                        button("recent-refresh", "Refresh", "refresh", false)
+                            .on_click(cx.listener(|this, _, w, cx| this.load(w, cx))),
+                    )
+                })
                 .child(
                     button("recent-panel", "Show or Hide Panel", "panel", self.panel).on_click(
                         cx.listener(|this, _, _, cx| {
@@ -514,21 +556,18 @@ impl FileManager {
             .flex_shrink_0()
             .gap(px(8.))
             .px(px(10.))
-            .border_b_1()
-            .border_color(rgb(LINE))
+            .map(|pane| with_separator(pane, Placement::Bottom))
             .child(
                 row()
                     .rounded_full()
                     .bg(rgb(CONTROL))
                     .child(
-                        button("back", "Back", "back", false)
-                            .when(self.direction.is_empty(), |d| d.opacity(0.40))
-                            .on_click(cx.listener(|this, _, w, cx| this.history_back(w, cx))),
+                        icon_button("back", "Back", "back", false, !self.direction.is_empty())
+                        .when(!self.direction.is_empty(), |b| b.on_click(cx.listener(|this, _, w, cx| this.history_back(w, cx)))),
                     )
                     .child(
-                        button("forward", "Forward", "forward", false)
-                            .when(self.forward.is_empty(), |d| d.opacity(0.40))
-                            .on_click(cx.listener(|this, _, w, cx| this.history_forward(w, cx))),
+                        icon_button("forward", "Forward", "forward", false, !self.forward.is_empty())
+                        .when(!self.forward.is_empty(), |b| b.on_click(cx.listener(|this, _, w, cx| this.history_forward(w, cx)))),
                     ),
             )
             .child(styled_glyph(
@@ -579,7 +618,7 @@ impl FileManager {
                     .label("⋯")
                     .tooltip("Actions")
                     .dropdown_menu(move |menu, _, _| {
-                        crate::folder_setup::menu(
+                        crate::folder_actions::menu(
                             super::commands::place_menu(
                                 menu.action_context(focus.clone()),
                                 view.clone(),
@@ -631,8 +670,7 @@ impl FileManager {
             .h(px(27.))
             .px(px(8.))
             .mx(px(8.))
-            .border_b_1()
-            .border_color(rgb(LINE));
+            .map(|pane| with_separator(pane, Placement::Bottom));
         let compact = self.compact(window);
         let [when, bytes, kind] = self.table_columns(window);
         for (i, (title, sort, width)) in [
@@ -655,7 +693,7 @@ impl FileManager {
             header = header.child(
                 div()
                     .id(("heading", i))
-                    .cursor_pointer()
+                    .control_feedback()
                     .when(width == 0., |d| d.flex_1().min_w_0())
                     .when(width > 0., |d| d.w(px(width)).flex_shrink_0())
                     .when(sort == Sort::Size, |d| d.pr(px(14.)).text_right())
@@ -675,12 +713,14 @@ impl FileManager {
     }
     fn entry(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let file = self.entries[i].clone();
+        let changed = self.worker_changed(&file.path);
         let selected = self.selected.contains(&file.path);
         let grid = self.mode == ViewMode::Icons;
         let [date_width, size_width, kind_width] = self.table_columns(window);
         let folder = file.kind == EntryKind::Folder;
         let mut out = div()
             .id(("entry", i))
+            .when(selected && self.tour.is_expected_folder(&file.path),|d|d.relative().children(self.tour.mark(tour::Step::Open,cx)))
             .when(selected, |d| {
                 d.text_color(gpui::rgb(crate::appearance::selection_text()))
             })
@@ -689,14 +729,15 @@ impl FileManager {
             .items_center()
             .rounded(px(5.))
             .overflow_hidden()
-            .bg(rgb(if selected {
-                0x365b82
-            } else if !grid && i % 2 == 1 {
-                0x27272b
-            } else {
-                MAIN
-            }))
-            .cursor_pointer()
+            .map(|d| {
+                if selected {
+                    d.filled_feedback(rgb(0x365b82))
+                } else if !grid && i % 2 == 1 {
+                    d.filled_feedback(rgb(0x27272b))
+                } else {
+                    d.control_feedback()
+                }
+            })
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
                 let mods = event.modifiers();
                 this.select(i, mods.shift, mods.control || mods.platform, w, cx);
@@ -730,7 +771,10 @@ impl FileManager {
                             .into_any_element()
                     },
                 ))
-                .child(div().max_w(px(96.)).truncate().child(file.name.clone()));
+                .child(if changed {
+                    row().w(px(96.)).min_w_0().justify_center().gap(px(3.))
+                        .child(worker_change_dot(i,selected)).child(div().min_w_0().truncate().child(file.name.clone()))
+                } else { div().max_w(px(96.)).truncate().child(file.name.clone()) });
         } else {
             out = out
                 .h(px(crate::appearance::row_height()))
@@ -743,8 +787,9 @@ impl FileManager {
                         .gap(px(7.))
                         .pr(px(8.))
                         .child(glyph(folder, false, 19.))
-                        .child(div().flex_1().min_w_0().truncate().child(file.name.clone()))
-                        .when(self.recents, |d| {
+                        .child(div().min_w_0().when(!changed, |d|d.flex_1()).truncate().child(file.name.clone()))
+                        .when(changed,|r|r.child(worker_change_dot(i,selected)))
+                        .when(self.special.is_some(), |d| {
                             d.child(
                                 caption(
                                     file.path
@@ -810,7 +855,6 @@ impl FileManager {
             .flex_1()
             .min_w_0()
             .h_full()
-            .bg(rgb(MAIN))
             .child(self.toolbar(cx));
         if let Some(action) = &self.edits.action {
             area =
@@ -826,8 +870,6 @@ impl FileManager {
                                 "confirm-name",
                                 if self.edits.busy {
                                     "Working…"
-                                } else if matches!(action, file_actions::NameAction::GoTo) {
-                                    "Go"
                                 } else {
                                     "Save"
                                 },
@@ -845,8 +887,11 @@ impl FileManager {
                         )),
                 );
         }
+        if self.is_trash() {
+            return self.trash_files(area, window, cx);
+        }
         if self.search.open {
-            return area.child(self.search_results(cx));
+            return area.child(self.search_results(cx)).child(self.path_bar(window,cx));
         }
         if self.mode == ViewMode::List {
             area = area.child(self.header(window, cx))
@@ -857,7 +902,7 @@ impl FileManager {
             .flex_1()
             .min_h_0()
             .px(px(8.));
-        if !self.recents {
+        if self.special.is_none() {
             list = crate::transfers::destination(list, self.path.clone(), cx);
         }
         if self.entries.is_empty() {
@@ -928,58 +973,7 @@ impl FileManager {
         if let Some(error) = self.error.as_ref().or(self.operation_notice.as_ref()) {
             area = area.child(caption(error.clone()).m(px(9.)).text_color(rgb(0xffa39f)))
         }
-        let mut pathbar = row()
-            .h(px(30.))
-            .flex_shrink_0()
-            .border_t_1()
-            .border_color(rgb(LINE))
-            .px(px(10.))
-            .gap(px(5.))
-            .overflow_hidden()
-            .child(icon("folder", 15., MUTED));
-        let total = self.entries.len();
-        let selected = self.selected.len();
-        let mut status = if selected > 0 {
-            format!("{selected} of {total} selected")
-        } else {
-            format!("{total} {}", if total == 1 { "item" } else { "items" })
-        };
-        if !self.recents
-            && let Some(space) = &self.drive_space
-        {
-            status.push_str(", ");
-            status.push_str(space);
-        }
-        let count = caption(status).ml_auto().flex_shrink_0().text_size(px(11.));
-        if self.recents {
-            let label = self
-                .cursor
-                .and_then(|i| self.entries.get(i))
-                .map_or_else(|| "Recents".into(), |f| f.path.display().to_string());
-            return area.child(
-                pathbar
-                    .child(div().min_w_0().truncate().child(label))
-                    .child(count),
-            );
-        }
-        let pieces: Vec<_> = self.path.ancestors().take(4).collect();
-        for (i, p) in pieces.into_iter().rev().enumerate() {
-            let path = p.to_owned();
-            if i > 0 {
-                pathbar = pathbar.child(icon("chevron", 10., MUTED));
-            }
-            pathbar = pathbar.child(
-                div()
-                    .id(("crumb", i))
-                    .text_size(px(11.))
-                    .text_color(rgb(MUTED))
-                    .cursor_pointer()
-                    .truncate()
-                    .child(folder_name(p))
-                    .on_click(cx.listener(move |this, _, w, cx| this.go(path.clone(), w, cx))),
-            );
-        }
-        area.child(pathbar.when(!self.loading && self.error.is_none(), |p| p.child(count)))
+        area.child(self.path_bar(window,cx))
     }
     fn search_results(&self, cx: &Context<Self>) -> Div {
         let mut controls = row().w_full().gap(px(5.)).px(px(8.)).py(px(5.)).child(
@@ -1058,7 +1052,7 @@ impl FileManager {
                                 .gap(px(9.))
                                 .px(px(12.))
                                 .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
-                                .cursor_pointer()
+                                .control_feedback()
                                 .when(!chat, |d| d.child(glyph(dir, false, 18.)))
                                 .when(chat, |d| d.child(icon("chat", 18., BLUE)))
                                 .child(
@@ -1116,105 +1110,50 @@ impl FileManager {
 }
 
 impl FileManager {
-    fn info(&self, cx: &Context<Self>) -> Div {
-        let selected = self
-            .cursor
-            .and_then(|i| self.entries.get(i))
-            .filter(|f| self.selected.contains(&f.path));
-        let multi = self.selected.len() > 1;
-        let is_folder = selected.is_none_or(|f| f.kind == EntryKind::Folder);
-        let connected =
-            selected.is_none() && self.folder.as_ref().is_some_and(|f| f.root == self.path);
-        let name = if multi {
-            format!("{} items selected", self.selected.len())
-        } else {
-            selected.map_or_else(|| self.place_name(), |f| f.name.clone())
-        };
-        let detail = if multi {
-            let size = self
-                .entries
-                .iter()
-                .filter(|e| self.selected.contains(&e.path))
-                .filter_map(|e| e.size_bytes)
-                .sum();
-            format!("{} in files", bytes(size))
-        } else {
-            selected.map_or_else(|| format!("{} items", self.entries.len()), kind_label)
-        };
-        let mut content = column()
-            .items_center()
-            .px(px(16.))
-            .pt(px(30.))
-            .gap(px(7.))
-            .child(styled_glyph(
-                is_folder,
-                connected,
-                self.folder
-                    .as_ref()
-                    .filter(|_| connected)
-                    .and_then(|f| self.extras.styles.get(&f.id)),
-                94.,
-            ))
-            .child(
-                div()
-                    .mt(px(18.))
-                    .text_size(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_center()
-                    .child(name),
-            );
-        let mut summary = row().gap(px(6.)).justify_center().child(caption(detail));
-        if is_folder && !multi && !self.recents {
-            let path = selected.map_or_else(|| self.path.clone(), |f| f.path.clone());
-            let label = self
-                .measured
-                .as_ref()
-                .filter(|(p, _)| p == &path)
-                .map_or("Calculate Size", |(_, s)| s.as_str())
-                .to_owned();
-            summary = summary.child(caption("·")).child(
-                div()
-                    .id("measure-folder")
-                    .cursor_pointer()
-                    .text_color(rgb(BLUE))
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| this.measure(path.clone(), cx))),
-            );
+    fn info(&mut self, width: f32, disclosure: f32, cx: &mut Context<Self>) -> Div {
+        if self.is_trash() {
+            return self.trash_info(width, cx);
         }
-        content = content.child(summary);
-        if connected && !multi {
+        if self.special.is_some() {
+            return self.recents_info();
+        }
+        if self.selected.len() > 1 {
+            return self.selection_info();
+        }
+        if let Some(path) = self.selected.first()
+            && let Some(entry) = self.entries.iter().find(|entry| entry.path == *path).cloned()
+        {
+            return self.entry_info(&entry, width, cx);
+        }
+        let connected = self.folder.as_ref().is_some_and(|folder| folder.root == self.path);
+        if self.folder.is_some() && !connected {
+            return self.entry_info(&FileEntry {
+                name: self.place_name(), path: self.path.clone(), kind: EntryKind::Folder,
+                size_bytes: None, modified: None,
+            }, width, cx);
+        }
+        let style = self.folder.as_ref().filter(|_| connected).and_then(|f| self.extras.styles.get(&f.id));
+        let mut content = column().w_full().items_center().px(px(16.)).pt(px(32.))
+            .child(styled_glyph(true, connected, style, 108.))
+            .child(row().w_full().justify_center().mt(px(22.)).text_size(px(16.)).font_weight(FontWeight::SEMIBOLD)
+                .child(self.place_name()))
+            .child(row().gap(px(6.)).mt(px(3.)).mb(px(16.)).justify_center()
+                .child(caption(places::item_count(self.entries.len()))).child(caption("·"))
+                .child(self.size_value(&self.path, cx)));
+        if connected {
             let mut controls = row().w_full().gap(px(6.)).justify_center();
-            if let Some(s) = &self.smart.status {
-                let enabled = s.enabled;
-                controls = controls.child(
-                    text_button(
-                        "smart-search",
-                        if self.smart.busy {
-                            "Updating…"
-                        } else if enabled {
-                            "Smart Search On"
-                        } else {
-                            "Smart Search Off"
-                        },
-                    )
+            if let Some(s) = self.smart.status.as_ref().filter(|s| s.master_enabled) {
+                let tip = if self.smart.busy {
+                    "Updating Smart Search"
+                } else if s.enabled {
+                    "Open Smart Search settings for this folder"
+                } else {
+                    "Turn on Smart Search for this folder"
+                };
+                controls = controls.child(text_button("smart-search", "Smart Search")
+                    .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
                     .flex_1()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.update_smart_search(Some(!enabled), cx)
-                    })),
-                );
-                if enabled {
-                    content = content.child(
-                        row()
-                            .gap(px(5.))
-                            .child(caption(format!("{} files indexed", s.files.unwrap_or(0))))
-                            .child(
-                                button("refresh-index", "Refresh Smart Search", "refresh", false)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.update_smart_search(None, cx)
-                                    })),
-                            ),
-                    );
-                }
+                    .on_click(cx.listener(|this, _, _, cx| this.open_smart_search(cx))));
             }
             if let Some(e) = &self.smart.error {
                 content = content.child(caption(e.clone()));
@@ -1229,47 +1168,33 @@ impl FileManager {
                     })),
             );
             content = content.child(controls);
-            if !self.extras.templates.is_empty() {
-                let mut automations = column().w_full().mt(px(10.)).gap(px(5.)).child(
+            let templates = self.suggested_automations();
+            if !templates.is_empty() {
+                let automations = column().w_full().mt(px(10.)).child(
                     row()
                         .id("automation-disclosure")
                         .justify_between()
-                        .cursor_pointer()
+                        .control_feedback()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child("Automations")
-                        .child(icon("chevron", 12., MUTED))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.extras.show_all_templates = !this.extras.show_all_templates;
-                            cx.notify()
-                        })),
+                        .child(crate::motion::disclosure_chevron(disclosure))
+                        .on_click(cx.listener(|v, _, _, cx| v.toggle_automation_list(cx))),
                 );
-                for (i, t) in self.extras.templates.iter().enumerate() {
-                    let Some(id) = t["templateId"].as_str().map(str::to_owned) else {
-                        continue;
-                    };
+                let total_height = templates.len() as f32 * 37.;
+                let mut body = column().w_full().gap(px(5.)).pt(px(5.));
+                for (i, t) in templates.into_iter().enumerate() {
+                    if disclosure == 0. { break; }
+                    let template = t.clone();
                     let enabled = t["enabled"].as_bool().unwrap_or(false);
-                    let relevant = id == "weekly-tidy"
-                        || (id == "organize-new-files"
-                            && ["downloads", "inbox"]
-                                .contains(&folder_name(&self.path).to_ascii_lowercase().as_str()))
-                        || (id == "screenshots"
-                            && self
-                                .entries
-                                .iter()
-                                .any(|f| f.name.to_ascii_lowercase().starts_with("screenshot")));
-                    if !enabled && !self.extras.show_all_templates && !relevant {
-                        continue;
-                    }
-                    let title = t["title"].as_str().unwrap_or(&id).to_string();
-                    automations = automations.child(
+                    let title = t["title"].as_str().unwrap_or("Automation").to_string();
+                    body = body.child(
                         row()
                             .id(("template", i))
                             .w_full()
                             .h(px(32.))
                             .px(px(10.))
                             .rounded(px(7.))
-                            .bg(rgb(CONTROL))
-                            .cursor_pointer()
+                            .filled_feedback(rgb(CONTROL))
                             .justify_between()
                             .child(title)
                             .child(
@@ -1282,221 +1207,18 @@ impl FileManager {
                                     .bg(rgb(if enabled { 0x3486d8 } else { ACTIVE }))
                                     .child(div().size(px(15.)).rounded_full().bg(rgb(TEXT))),
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_template(id.clone(), !enabled, cx)
-                            })),
+                            .when(!self.extras.templates_collapsed, |r| r.on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_template(template.clone(), !enabled, cx)
+                            }))),
                     );
                 }
-                content = content.child(automations);
+                content = content.child(automations.child(div().w_full().overflow_hidden()
+                    .h(px(total_height * disclosure)).child(body.opacity(disclosure))));
             }
-        }
-        if let Some(entry) = selected.filter(|_| !multi) {
-            let mut rows = column().w_full().mt(px(22.)).gap(px(9.));
-            for (label, value) in [
-                ("Size", entry.size_bytes.map(bytes)),
-                ("Modified", entry.modified.map(date)),
-            ] {
-                if let Some(value) = value {
-                    rows = rows.child(row().justify_between().child(caption(label)).child(value));
-                }
-            }
-            for (label, value) in &self.item_info.rows {
-                rows = rows.child(
-                    row()
-                        .justify_between()
-                        .gap(px(8.))
-                        .child(caption(*label))
-                        .child(div().min_w_0().truncate().child(value.clone())),
-                );
-            }
-            content = content.child(rows)
         }
         content
     }
-    fn measure(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        if self
-            .measured
-            .as_ref()
-            .is_some_and(|(p, s)| p == &path && s == "Calculating…")
-        {
-            return;
-        }
-        self.measured = Some((path.clone(), "Calculating…".into()));
-        let measured = path.clone();
-        let work = cx
-            .background_executor()
-            .spawn(async move { amplefile_core::measure_folder_size(&measured) });
-        cx.spawn(async move |this, cx| {
-            let result = work.await;
-            let _ = this.update(cx, |this, cx| {
-                if !this.measured.as_ref().is_some_and(|(p, _)| p == &path) {
-                    return;
-                }
-                match result {
-                    Ok(size) => {
-                        this.measured = Some((
-                            path,
-                            format!(
-                                "{}{}",
-                                if size.complete { "" } else { "At least " },
-                                bytes(size.bytes)
-                            ),
-                        ))
-                    }
-                    Err(e) => {
-                        this.measured = None;
-                        this.error = Some(e.to_string())
-                    }
-                }
-                cx.notify()
-            });
-        })
-        .detach();
-        cx.notify()
-    }
-    fn model_picker(&self, cx: &Context<Self>) -> Div {
-        let picker = &self.chat.models;
-        let mut view = column()
-            .bg(rgb(CONTROL))
-            .rounded(px(9.))
-            .p(px(7.))
-            .gap(px(5.))
-            .child(
-                row().justify_between().child("AI Models").child(
-                    button("reload-models", "Refresh Models", "refresh", false)
-                        .on_click(cx.listener(|this, _, w, cx| this.show_models(true, w, cx))),
-                ),
-            )
-            .child(Input::new(&picker.filter));
-        let mut scopes = row().gap(px(4.));
-        for (i, (label, worker)) in [
-            ("This Chat", false),
-            (
-                if self.agent {
-                    "AmpleFile Agent"
-                } else {
-                    "This Worker"
-                },
-                true,
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            scopes = scopes.child(
-                text_button(("model-scope", i), label)
-                    .flex_1()
-                    .when(picker.worker_scope == worker, |d| d.bg(rgb(ACTIVE)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.chat.models.worker_scope = worker;
-                        cx.notify()
-                    })),
-            );
-        }
-        view = view.child(scopes);
-        if picker.loading {
-            return view.child(caption("Loading Models…"));
-        }
-        let mut options = column()
-            .id("model-options")
-            .max_h(px(235.))
-            .overflow_y_scroll();
-        let query = picker.filter.read(cx).value().to_lowercase();
-        for (hi, app) in picker.catalog.iter().enumerate() {
-            let mut group = column();
-            let mut found = false;
-            for (i, m) in app.models.iter().enumerate() {
-                if !query.is_empty()
-                    && !format!("{} {} {}", app.status.harness.label(), m.name, m.id)
-                        .to_lowercase()
-                        .contains(&query)
-                {
-                    continue;
-                }
-                found = true;
-                let choice = amplefile_engine::ModelChoice {
-                    id: app.status.harness,
-                    model: m.id.clone(),
-                    thinking: None,
-                };
-                let selected = picker
-                    .selected
-                    .as_ref()
-                    .is_some_and(|c| c.id == choice.id && c.model == choice.model);
-                let action = choice.clone();
-                group =
-                    group.child(
-                        row()
-                            .id((SharedString::from(format!("model-{hi}")), i))
-                            .h(px(27.))
-                            .px(px(6.))
-                            .cursor_pointer()
-                            .hover(|d| d.bg(rgb(ACTIVE)))
-                            .child(div().flex_1().min_w_0().truncate().child(m.name.clone()))
-                            .when(selected, |d| d.child(icon("check", 14., BLUE)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.choose_model(action.clone(), cx)
-                            })),
-                    );
-                if selected && let Some(reasoning) = &m.reasoning {
-                    for (n, level) in reasoning.levels.iter().enumerate() {
-                        let mut action = choice.clone();
-                        action.thinking = Some(level.clone());
-                        group = group.child(
-                            row()
-                                .id((SharedString::from(format!("effort-{hi}-{i}")), n))
-                                .pl(px(14.))
-                                .h(px(24.))
-                                .gap(px(6.))
-                                .cursor_pointer()
-                                .child(caption(level.clone()))
-                                .when(
-                                    picker.selected.as_ref().and_then(|c| c.thinking.as_ref())
-                                        == Some(level),
-                                    |d| d.child(icon("check", 13., BLUE)),
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.choose_model(action.clone(), cx)
-                                })),
-                        );
-                    }
-                }
-            }
-            if found || (query.is_empty() && app.models.is_empty()) {
-                options = options
-                    .child(
-                        caption(app.status.harness.label())
-                            .mt(px(6.))
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(group);
-                if app.models.is_empty() {
-                    options = options.child(
-                        caption(app.status.detail.clone().unwrap_or_else(|| {
-                            match app.status.readiness {
-                                amplefile_engine::HarnessReadiness::NotInstalled => "Not Installed",
-                                amplefile_engine::HarnessReadiness::Unavailable => "Unavailable",
-                                amplefile_engine::HarnessReadiness::Connected
-                                | amplefile_engine::HarnessReadiness::ProtocolReady => {
-                                    "No Models Available"
-                                }
-                                amplefile_engine::HarnessReadiness::SignInNeeded => {
-                                    "Sign In Needed"
-                                }
-                            }
-                            .into()
-                        }))
-                        .pl(px(6.)),
-                    );
-                }
-            }
-        }
-        view = view.child(options);
-        if let Some(e) = &picker.error {
-            view = view.child(caption(e.clone()));
-        }
-        view
-    }
+
     fn transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         use crate::transcript::{FirstMessage, LastMessage, PageDownMessages, PageUpMessages};
         self.chat.transcript.update_appearance(&self.chat.turns);
@@ -1535,11 +1257,11 @@ impl FileManager {
             log = log
                 .track_scroll(&self.chat.transcript.compact_scroll)
                 .overflow_y_scroll()
-                .py(px(4.));
+                .py(px(9.));
             for i in 0..self.chat.transcript.len() {
                 log = log.child(self.transcript_line(i, window, cx));
             }
-            log
+            self.chat.transcript.compact_view(log)
         }
     }
     fn transcript_line(
@@ -1548,13 +1270,22 @@ impl FileManager {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        use crate::appearance as style;
         use crate::transcript::Line;
+        let viewport = if self.agent {
+            f32::from(window.viewport_size().width)
+        } else {
+            self.panel_width(window)
+        };
+        // The panel includes a one-pixel divider. Give Markdown its actual reading
+        // width during layout so wrapped lines count toward their message's height.
+        let column_width = (viewport - 1.).min(style::chat_width());
         let wrap = column()
-            .w_full()
-            .max_w(px(crate::appearance::chat_width()))
+            .w(px(column_width))
+            .flex_shrink_0()
             .mx_auto()
-            .px(px(12.))
-            .py(px(5.));
+            .px(px(20.))
+            .py(px(7.));
         let Some(line) = self.chat.transcript.line(index) else {
             return wrap.into_any_element();
         };
@@ -1566,15 +1297,33 @@ impl FileManager {
                     crate::chat_pictures::portable(m)
                         .filter_map(|item| serde_json::from_value(item.clone()).ok()),
                 );
-                (m.id.clone(), m.role == "user", m.content.clone())
+                (
+                    m.id.clone(),
+                    m.role == "user",
+                    m.content.clone(),
+                    chrono::DateTime::parse_from_rfc3339(&m.created_at)
+                        .ok()
+                        .map(|time| time.to_utc()),
+                )
             }
             Line::Prompt(i) => {
                 let t = &self.chat.turns[i];
-                (t.user_message_id(), true, t.request.prompt.clone())
+                (
+                    t.user_message_id(),
+                    true,
+                    t.request.prompt.clone(),
+                    chrono::DateTime::from_timestamp_millis(t.started_at_ms as i64),
+                )
             }
             Line::Reply(i) => {
                 let t = &self.chat.turns[i];
-                (t.assistant_message_id(), false, t.reply.clone())
+                (
+                    t.assistant_message_id(),
+                    false,
+                    t.reply.clone(),
+                    t.ended_at_ms
+                        .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms as i64)),
+                )
             }
             Line::Error(i) => {
                 let t = &self.chat.turns[i];
@@ -1582,6 +1331,7 @@ impl FileManager {
                     format!("{}-error", t.request.id),
                     false,
                     t.error.clone().unwrap_or_default(),
+                    None,
                 )
             }
             Line::Working(i) => {
@@ -1590,6 +1340,7 @@ impl FileManager {
                     format!("{}-working", t.request.id),
                     false,
                     format!("{} is working…", t.request.harness.label()),
+                    None,
                 )
             }
             Line::Tool(i, j) => {
@@ -1609,63 +1360,95 @@ impl FileManager {
                     .into_any_element();
             }
         };
-        use crate::appearance as style;
-        use gpui_component::{ActiveTheme, text::TextViewStyle};
-        let accent = self
-            .folder
-            .as_ref()
-            .and_then(|f| self.extras.styles.get(&f.id))
-            .map_or_else(style::accent_roles, |folder| {
-                style::folder_roles(folder.color)
-            });
-        let markdown_style = TextViewStyle {
-            paragraph_gap: gpui::rems(style::paragraph_gap() / f32::from(window.rem_size())),
-            heading_base_font_size: px(style::reading_size()),
-            highlight_theme: cx.theme().highlight_theme.clone(),
-            code_block: gpui::StyleRefinement::default().font_family(style::code_family()),
-            is_dark: !style::is_light(),
-            ..Default::default()
-        };
-        let (id, user, content) = text;
-        let focus = self.chat.transcript.focus.clone();
-        wrap.child(
-            column()
-                .p(px(9.))
-                .gap(px(5.))
-                .rounded(px(6.))
-                .when(user, |d| {
-                    if style::quiet_messages() {
-                        d.bg(rgb(CONTROL))
-                    } else {
-                        d.bg(gpui::rgb(accent.soft))
-                            .text_color(gpui::rgb(accent.text))
-                    }
-                })
-                .child(
-                    caption(if user {
-                        "You"
-                    } else if self.agent {
-                        "AmpleFile Agent"
-                    } else {
-                        "Worker"
+        let (id, user, content, timestamp) = text;
+        let content: SharedString = content.into();
+        let available = column_width - 40.;
+        let mut text_width = available - 4.;
+        if user {
+            // Short prompts hug their text. A long or multiline prompt uses the
+            // same 85% maximum as the release, regardless of the selected font.
+            let limit = (available * 0.85 - 24.).max(1.);
+            text_width = if content.len() > 512 {
+                limit
+            } else {
+                content
+                    .lines()
+                    .filter(|line| !line.is_empty())
+                    .map(|line| {
+                        let mut run = window.text_style().to_run(line.len());
+                        run.font.family = style::reading_family().into();
+                        let shaped = window.text_system().shape_line(
+                            line.to_owned().into(),
+                            px(style::reading_size()),
+                            &[run],
+                            None,
+                        );
+                        f32::from(shaped.width).ceil() + 1.
                     })
-                    .on_mouse_down(gpui::MouseButton::Left, move |_, w, _| focus.focus(w)),
+                    .fold(1., f32::max)
+                    .min(limit)
+            };
+        }
+        let saved_reply = match line {
+            Line::Portable(i) => self.chat.messages[i].role == "assistant",
+            Line::Reply(i) => self.chat.turns[i].status.is_terminal(),
+            _ => false,
+        };
+        let links = saved_reply.then(|| self.reply_file_links(cx)).flatten();
+        let body = crate::transcript::prose::message(&id, content.clone(), text_width, links, window, cx);
+        let surface = column()
+            .flex_shrink_0()
+            .when(user, |d| {
+                d.px(px(12.))
+                    .pt(px(7.))
+                    .pb(px(7. + style::paragraph_gap()))
+                    .rounded(px(16.))
+                    .bg(style::chat_bubble())
+            })
+            .when(!user, |d| d.px(px(2.)).py(px(6.)))
+            .child(body);
+        wrap.group("chat-message")
+            .when(user, |d| d.items_end())
+            .child(surface)
+            .when_some(timestamp, |d, time| {
+                let copy = Button::new(SharedString::from(format!("copy-{id}")))
+                    .ghost()
+                    .compact()
+                    .tooltip("Copy Message")
+                    .w(px(22.))
+                    .h(px(20.))
+                    .cursor_default()
+                    .child(icon("copy", 13., MUTED))
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(content.to_string()));
+                    });
+                d.child(
+                    row()
+                        .id(SharedString::from(format!("footer-{id}")))
+                        .focusable()
+                        .h(px(24.))
+                        .mt(px(2.))
+                        .gap(px(4.))
+                        .when(user, |d| d.mb(px(-8.)))
+                        .opacity(0.)
+                        .group_hover("chat-message", |d| d.opacity(1.))
+                        .in_focus(|d| d.opacity(1.))
+                        .child(copy)
+                        .child(
+                            div().text_size(px(11.)).text_color(rgb(MUTED)).child(
+                                time.with_timezone(&chrono::Local)
+                                    .format("%b %-d, %-I:%M %p")
+                                    .to_string(),
+                            ),
+                        ),
                 )
-                .child(
-                    TextView::markdown(gpui::SharedString::from(id.clone()), content, window, cx)
-                        .style(markdown_style)
-                        .font_family(style::reading_family())
-                        .text_size(px(style::reading_size()))
-                        .line_height(px(style::reading_leading()))
-                        .selectable(true),
-                ),
-        )
-        .children(
-            pictures
-                .into_iter()
-                .map(|image| self.chat_picture(&id, image, cx)),
-        )
-        .into_any_element()
+            })
+            .children(
+                pictures
+                    .into_iter()
+                    .map(|image| self.chat_picture(&id, image, cx)),
+            )
+            .into_any_element()
     }
     fn agent_overview(&self, cx: &Context<Self>) -> Stateful<Div> {
         let mut block = column()
@@ -1745,8 +1528,7 @@ impl FileManager {
         row()
             .w_full()
             .h(px(44.))
-            .border_b_1()
-            .border_color(rgb(LINE))
+            .map(|pane| with_separator(pane, Placement::Bottom))
             .px(px(10.))
             .gap(px(8.))
             .child(
@@ -1766,6 +1548,7 @@ impl FileManager {
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.show_overview(cx))),
             )
+            .child(self.attachment_menu(cx))
             .child(
                 Button::new("agent-conversations")
                     .compact()
@@ -1794,35 +1577,115 @@ impl FileManager {
                 )),
             )
     }
+    fn worker_chat_header(&self, cx: &Context<Self>) -> Div {
+        let title = self
+            .chat
+            .chats
+            .iter()
+            .find(|c| c.id == self.chat.id)
+            .map_or("New Chat", |c| c.title.as_str())
+            .to_owned();
+        let view = cx.weak_entity();
+        let back_label = self.back_label();
+        row()
+            .w_full()
+            .h(px(56.))
+            .flex_shrink_0()
+            .px(px(12.))
+            .gap(px(6.))
+            .child(
+                row()
+                    .id("back-from-chat")
+                    .w(px(28.)).h(px(26.)).flex_shrink_0().justify_center().rounded_full()
+                    .control_feedback().focusable()
+                    .tooltip(move |w,cx| Tooltip::new(back_label).build(w,cx))
+                    .child(icon("back", 16., MUTED))
+                    .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, w, cx| {
+                        if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                            v.show_folder_panel(v.chat.return_to_history, w, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .on_click(cx.listener(|v, _, w, cx| {
+                        v.show_folder_panel(v.chat.return_to_history, w, cx)
+                    })),
+            )
+            .child(
+                Button::new("worker-chat-title")
+                    .ghost()
+                    .compact()
+                    .min_w_0()
+                    .px(px(6.))
+                    .h(px(26.))
+                    .gap(px(4.))
+                    .cursor_default()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(crate::appearance::text_size()))
+                            .font_family(
+                                if crate::appearance::reading_family()
+                                    == crate::appearance::interface_family()
+                                {
+                                    crate::appearance::strong_reading_family()
+                                } else {
+                                    crate::appearance::interface_family()
+                                },
+                            )
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(icon("chevron", 10., MUTED))
+                    .dropdown_menu(move |mut menu, w, cx| {
+                        let new_view = view.clone();
+                        menu = menu.item(
+                            gpui_component::menu::PopupMenuItem::new("New Chat").on_click(
+                                move |_, w, cx| {
+                                    let _ =
+                                        new_view.update(cx, |v, cx| v.new_worker_message(w, cx));
+                                },
+                            ),
+                        );
+                        crate::child_chats::chat_menu(menu, view.clone(), w, cx)
+                    }),
+            )
+    }
     fn inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let hint=self.composer_hint();
+        if self.chat.refs.placeholder!=hint {
+            self.chat.refs.placeholder=hint.clone();
+            self.chat.input.update(cx,|input,cx|input.set_placeholder(hint,window,cx));
+        }
+        let frame = self.panel_motion.sample(Some(self.chat.tab), !self.extras.templates_collapsed, window);
         let tab = self.chat.tab;
         let connected = self.folder.is_some() || self.agent;
-        let mut tabs = row()
-            .w(px(self.panel_width(window) - 28.))
+        let tab_width = (self.panel_width(window) - 28.).clamp(4., 240.);
+        let segment = (tab_width - 4.) * 0.5;
+        let mut tabs = row().relative()
+            .w(px(tab_width))
             .h(px(29.))
             .bg(rgb(CONTROL))
             .rounded(px(7.))
-            .p(px(2.));
+            .p(px(2.))
+            .child(div().absolute().left(px(2. + segment * frame.thumb)).top(px(2.)).bottom(px(2.))
+                .w(px(segment)).rounded(px(5.)).bg(rgb(ACTIVE)));
         for (i, (label, kind)) in [
             ("Info", PanelTab::Info),
             ("History", PanelTab::History),
-            ("Chat", PanelTab::Chat),
         ]
         .into_iter()
         .enumerate()
         {
-            if kind == PanelTab::Chat && (!connected || tab != PanelTab::Chat) {
-                continue;
-            }
             tabs = tabs.child(
                 row()
                     .id(("tab", i))
+                    .when(kind==PanelTab::History,|d|d.relative().children(self.tour.mark(tour::Step::History,cx)))
                     .flex_1()
                     .h_full()
                     .justify_center()
                     .rounded(px(5.))
-                    .cursor_pointer()
-                    .when(tab == kind, |d| d.bg(rgb(ACTIVE)))
+                    .when(tab != kind, |button| button.control_feedback())
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if kind == PanelTab::History {
@@ -1834,144 +1697,74 @@ impl FileManager {
                     })),
             );
         }
-        let mut view = column()
+        let mut view = frame.arrival.apply(column())
+            .overflow_x_hidden()
             .w(px(self.panel_width(window)))
             .flex_shrink_0()
             .h_full()
             .bg(rgb(INSPECT))
-            .border_l_1()
-            .border_color(rgb(LINE))
-            .when(!self.agent, |d| {
-                d.child(div().w_full().p(px(14.)).child(tabs))
+            .map(|pane| with_separator(pane, Placement::Left))
+            .when(!self.agent && self.folder.is_some() && tab != PanelTab::Chat, |d| {
+                d.child(div().w_full().flex().justify_center().p(px(14.)).child(tabs))
             })
-            .when(self.agent, |d| d.w_full().child(self.agent_header(cx)));
+            .when(!self.agent && tab == PanelTab::Chat && self.chat.child.is_none(), |d| d.child(self.worker_chat_header(cx)))
+            .when(self.agent, |d| d.w_full().when(self.chat.child.is_none(),|d|d.child(self.agent_header(cx))));
+        if let Some(child)=self.selected_child().cloned().filter(|_|tab==PanelTab::Chat){
+            let parent=self.parent_chat_title(&child);
+            let depth=self.extras.branches.find(&child.folder,&child.parent).is_some();
+            view=view.child(row().h(px(38.)).px(px(8.)).gap(px(4.))
+                .child(Button::new("back-from-child").ghost().compact().child(icon("back",14.,MUTED)).label(parent)
+                .on_click(cx.listener(|v,_,w,cx|v.chat_back(w,cx)))))
+                .child(column().px(px(12.)).gap(px(3.)).child(div().font_weight(FontWeight::SEMIBOLD).child(child.title.clone())).child(caption(self.child_meta(&child))))
+                .children(self.child_links(cx));
+            if let Some((task,key))=&child.native {
+                let current=self.chat.turns.iter().find(|t|t.request.id==*task).and_then(|t|t.native_children.iter().find(|n|n.id==*key));
+                let mut steps=column().id("native-child-steps").flex_1().min_h_0().overflow_y_scroll().p(px(12.)).gap(px(9.));
+                if let Some(current)=current{
+                    if !current.prompt.is_empty(){steps=steps.child(caption("Assignment")).child(current.prompt.clone());}
+                    for step in &current.steps{steps=steps.child(caption(step.title.clone())).child(step.text.clone());}
+                    if current.steps.is_empty(){steps=steps.child(caption("No steps recorded yet."));}
+                }else{steps=steps.child(caption(if self.chat.opening{"Loading Chat…"}else{"No steps recorded yet."}));}
+                view=view.child(steps).children(self.interaction_form(window,cx));
+            }else{
+                view=view.child(self.transcript(window,cx)).children(self.question_cards(cx));
+            }
+            return view.child(div().px(px(12.)).py(px(8.)).child(caption(if depth{"Follow up in the original Chat."}else{"Follow up in the parent Chat."})));
+        }
         if self.agent && self.overview.open {
             return view.child(self.agent_overview(cx));
         }
         match tab {
             PanelTab::Info => {
+                let mut info = column().id("folder-info").flex_1().min_h_0().overflow_y_scroll();
                 if self.extras.setup_offer && self.folder.is_some() && !self.agent {
-                    view=view.child(column().mx(px(12.)).mt(px(12.)).p(px(12.)).gap(px(8.)).rounded(px(8.)).bg(rgb(CONTROL))
+                    info=info.child(column().mx(px(12.)).mt(px(12.)).p(px(12.)).gap(px(8.)).rounded(px(8.)).bg(rgb(CONTROL))
                         .child("Set Up This Folder")
                         .child(caption("Your Worker can look this folder over, organize it, and give it a look that fits."))
                         .child(row().gap(px(8.)).child(text_button("setup-worker","Set Up for Me").on_click(cx.listener(|v,_,w,cx|v.answer_setup(true,w,cx))))
                         .child(text_button("dismiss-worker-setup","No Thanks").on_click(cx.listener(|v,_,w,cx|v.answer_setup(false,w,cx))))));
                 }
-                view = view.child(self.info(cx)).child(div().flex_1());
+                view = view.child(frame.page.apply(info.child(self.info(self.panel_width(window), frame.disclosure, cx))));
             }
             PanelTab::Chat => {
-                view = view.child(self.transcript(window, cx));
+                view = view.children(self.child_links(cx)).child(frame.page.apply(self.transcript(window, cx)));
                 if let Some(cards) = self.question_cards(cx) {
                     view = view.child(cards);
                 }
             }
             PanelTab::History => {
-                let mut list = column()
-                    .id("history")
-                    .overflow_y_scroll()
-                    .flex_1()
-                    .p(px(12.))
-                    .gap(px(8.));
-                let changes = &self.chat.worker_changes;
-                if changes["beforeCheckpointId"].is_string() {
-                    let count = |key: &str| changes[key].as_array().map_or(0, Vec::len);
-                    let total =
-                        count("added") + count("changed") + count("removed") + count("moved");
-                    if total > 0 {
-                        list = list
-                            .child(caption("Last Worker Turn"))
-                            .child(format!(
-                                "{} added · {} changed · {} removed · {} moved",
-                                count("added"),
-                                count("changed"),
-                                count("removed"),
-                                count("moved")
-                            ))
-                            .child(
-                                text_button("undo-worker-turn", "Undo Worker Changes").on_click(
-                                    cx.listener(|this, _, w, cx| this.undo_worker_interval(w, cx)),
-                                ),
-                            );
-                    }
-                }
-                if self.chat.history.is_empty() {
-                    list = list.child(caption(if connected {
-                        "No checkpoints"
-                    } else {
-                        "Connect this folder to use History."
-                    }));
-                }
-                if let Some(restore) = self.chat.history_undo.clone() {
-                    list = list.child(
-                        text_button("undo-history-restore", "Undo Restore").on_click(cx.listener(
-                            move |this, _, w, cx| this.restore_history(restore.clone(), w, cx),
-                        )),
-                    );
-                }
-                for (i, item) in self
-                    .chat
-                    .history
-                    .iter()
-                    .take(self.chat.history_limit)
-                    .enumerate()
-                {
-                    let mut row = div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .rounded_md()
-                        .bg(rgb(CONTROL))
-                        .p(px(9.))
-                        .child(
-                            column()
-                                .flex_1()
-                                .min_w_0()
-                                .child(item.title.clone())
-                                .child(caption(item.detail.clone())),
-                        );
-                    if let Some(restore) = item.restore.clone() {
-                        row = row.child(text_button(("restore-history", i), item.label).on_click(
-                            cx.listener(move |this, _, w, cx| {
-                                this.restore_history(restore.clone(), w, cx)
-                            }),
-                        ));
-                    } else {
-                        row = row.child(caption(item.label));
-                    }
-                    list = list.child(row);
-                }
-                if self.chat.history.len() > self.chat.history_limit {
-                    list = list.child(text_button("more-history", "Show More").on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.chat.history_limit += 20;
-                            cx.notify();
-                        }),
-                    ));
-                }
-                view = view.child(list);
-                if connected {
-                    view =
-                        view.child(div().px(px(12.)).child(
-                            text_button("save-checkpoint", "Save Checkpoint").on_click(
-                                cx.listener(|this, _, w, cx| this.save_checkpoint(w, cx)),
-                            ),
-                        ));
-                }
+                view = view.child(frame.page.apply(self.history_contents(cx)));
             }
         }
         if let Some(err) = &self.chat.error {
             view = view.child(caption(err.clone()).mx(px(12.)).text_color(rgb(0xffa39f)))
         }
         if connected {
-            let mut footer = column().w_full().p(px(10.)).gap(px(6.));
-            if !self.agent
-                && self.chat.tab == PanelTab::Info
-                && !self.chat.models.open
-                && self.chat.running().is_none()
-            {
-                for (i, label) in self.suggestions().into_iter().enumerate() {
+            let mut footer = column().relative().w_full().p(px(10.)).gap(px(6.));
+            if !self.agent && self.chat.tab == PanelTab::Info && !self.chat.has_message {
+                for (i, label) in self.suggested_requests().into_iter().enumerate() {
                     let prompt = label.clone();
-                    footer = footer.child(
+                    footer = footer.child(crate::motion::suggestion(
                         row()
                             .id(("suggestion", i))
                             .w_full()
@@ -1979,27 +1772,37 @@ impl FileManager {
                             .gap(px(7.))
                             .px(px(10.))
                             .rounded(px(6.))
-                            .bg(rgb(ACTIVE))
-                            .cursor_pointer()
-                            .hover(|d| d.bg(rgb(0x515158)))
+                            .filled_feedback(rgb(ACTIVE))
                             .child(icon("chat", 13., BLUE))
                             .child(div().truncate().child(label))
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.send_suggestion(prompt.clone(), w, cx)
-                            })),
-                    );
+                            })), i,
+                    ));
                 }
-            }
-            if self.chat.models.open {
-                footer = footer.child(self.model_picker(cx));
             }
             {
                 let running = self.chat.running().is_some();
+                let can_send = self.chat.has_message && self.chat.refs.checking == 0
+                    && (!self.chat.busy || self.chat.opening) && self.chat.deferred_send.is_none();
+                let panel_width = if self.agent {
+                    f32::from(window.viewport_size().width)
+                } else {
+                    self.panel_width(window)
+                };
+                // GPUI's text input needs a measured width for its text and caret layout.
+                let input_width = px((panel_width - 68.).max(1.));
                 footer = footer
                     .children(self.reference_chips(cx))
                     .child(
                         row()
+                            .id("composer-drop").relative().children(self.tour.mark(tour::Step::Message,cx))
                             .w_full()
+                            .when(!self.agent,|row|row
+                                .drag_over::<crate::transfers::Dragged>(|s,_,_,_|s.border_color(rgb(0x55adff)))
+                                .drag_over::<gpui::ExternalPaths>(|s,_,_,_|s.border_color(rgb(0x55adff)))
+                                .on_drop(cx.listener(|s,files:&crate::transfers::Dragged,_,cx|{cx.stop_propagation();s.drop_worker_files(files.paths(),cx)}))
+                                .on_drop(cx.listener(|s,files:&gpui::ExternalPaths,_,cx|{cx.stop_propagation();s.drop_worker_files(files.paths().to_vec(),cx)})))
                             .on_mouse_down(
                                 gpui::MouseButton::Left,
                                 cx.listener(|this, _, w, cx| {
@@ -2011,77 +1814,81 @@ impl FileManager {
                             .border_1()
                             .border_color(rgb(ACTIVE))
                             .p(px(3.))
-                            .child(self.attachment_menu(cx))
+                            .pl(px(10.))
                             .child(
                                 div()
                                     .relative()
-                                    .w(px((if self.agent {
-                                        f32::from(window.viewport_size().width)
-                                    } else {
-                                        self.panel_width(window)
-                                    } - 115.)
-                                        .max(80.)))
-                                    .child(Input::new(&self.chat.input).w_full().appearance(false))
+                                    .w(input_width)
+                                    .when(!self.agent, |d|d.h(px(32.)))
+                                    .when(self.agent, |d|d.min_h(px(32.)).key_context("AgentComposer").capture_action(cx.listener(|s,a:&gpui_component::input::Enter,w,cx|{
+                                        if !a.secondary {cx.stop_propagation();s.send(w,cx);}
+                                    })))
+                                    .child(
+                                        Input::new(&self.chat.input)
+                                            .w(input_width)
+                                            .when(!self.agent, |d|d.h(px(32.)))
+                                            .appearance(false),
+                                    )
                                     .children(self.accessibility.composer_bounds(cx)),
                             )
                             .child(
-                                button(
-                                    "send-stop",
-                                    if running { "Stop" } else { "Send Message" },
-                                    if running { "stop" } else { "forward" },
-                                    false,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, w, cx| {
-                                        if running {
-                                            this.stop(cx)
-                                        } else {
-                                            this.send(w, cx)
-                                        }
-                                    },
-                                )),
+                                icon_button("send-stop", if running { "Stop" } else { "Send Message" },
+                                    if running { "stop" } else { "send" }, running || can_send, running || can_send)
+                                    .flex_shrink_0()
+                                    .when(running || can_send, |b| b.on_click(cx.listener(move |this, _, w, cx| {
+                                        if running { this.stop(cx) } else { this.send(w, cx) }
+                                    }))),
                             ),
                     )
-                    .child(
-                        row()
-                            .id("harness-picker")
-                            .px(px(8.))
-                            .gap(px(6.))
-                            .cursor_pointer()
-                            .child(
-                                caption(
-                                    self.chat
-                                        .models
-                                        .selected
-                                        .as_ref()
-                                        .map(|c| format!("{} · {}", c.id.label(), c.model))
-                                        .unwrap_or_else(|| "AI Model".into()),
-                                )
-                                .truncate(),
-                            )
-                            .child(caption("⌄"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.show_models(false, window, cx)
-                            })),
-                    );
+                    .child(self.model_control(cx));
             }
             view = view.child(footer)
-        } else if !self.loading && !self.recents {
+        } else if !self.loading && self.special.is_none() {
             view = view.child(
                 column().p(px(14.)).child(
-                    text_button("connect", "Connect This Folder")
+                    text_button("connect", "Connect This Folder").relative().children(self.tour.mark(tour::Step::Connect,cx))
                         .on_click(cx.listener(|this, _, w, cx| this.connect(w, cx))),
                 ),
             );
         }
         view
     }
+
+    fn model_control(&self, cx: &Context<Self>) -> Div {
+        let picker = &self.chat.models;
+        let control = Button::new("harness-picker")
+            .relative()
+            .children(self.tour.mark(tour::Step::Model, cx))
+            .compact()
+            .ghost()
+            .disabled(self.chat.running().is_some() || self.chat.busy)
+            .child(caption(picker.label()).truncate());
+        if picker.needs_setup() {
+            return row().child(control.on_click(cx.listener(|v, _, w, cx| v.show_models(false, w, cx))));
+        }
+        row().child(
+            Popover::new("chat-models")
+                .anchor(gpui::Corner::BottomLeft)
+                .open(picker.open)
+                .track_focus(&picker.focus)
+                .trigger(control.child(icon("chevron",12.,MUTED)))
+                .on_open_change(cx.listener(|v, open, w, cx| {
+                    if *open != v.chat.models.open {
+                        v.show_models(false, w, cx);
+                    }
+                }))
+                .when(picker.open, |p| p.child(self.model_picker(cx).w(px(280.)))),
+        ).when(self.chat.tab==PanelTab::Chat && picker.selected.is_some(),|row|row.justify_between().child(self.context_control(cx)))
+    }
 }
 impl Render for FileManager {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.focus_model_menu(window,cx);
+        self.sync_folder_suggestions(cx);
         if self.chat.tab == PanelTab::Chat {
             self.prepare_question_inputs(window, cx);
         }
+        self.sync_tour(window,cx);
         self.accessibility.update(self, window, cx);
         if self.agent {
             return column()
@@ -2094,9 +1901,14 @@ impl Render for FileManager {
                 .text_size(px(crate::appearance::text_size() + 1.))
                 .child(self.inspector(window, cx));
         }
+        let tour=self.tour_overlay(window,cx);
+        if !self.panel {
+            self.panel_motion.sample(None, !self.extras.templates_collapsed, window);
+        }
         let panel = self.panel.then(|| self.inspector(window, cx));
         let preview = self.preview_overlay(cx);
         self.bind_file_actions(self.bind_places(row(), cx), cx)
+            .capture_key_down(cx.listener(|s,e:&gpui::KeyDownEvent,w,cx|s.tour_key(e,w,cx)))
             .relative()
             .on_action(cx.listener(|this, _: &crate::preview::PreviewFile, w, cx| {
                 this.show_preview(0, w, cx)
@@ -2117,6 +1929,8 @@ impl Render for FileManager {
                     this.toggle_search(w, cx)
                 }
             }))
+            .on_action(cx.listener(|v, _: &crate::file_actions::OpenTrash, w, cx| v.go_special(SpecialPlace::Trash, w, cx)))
+            .on_action(cx.listener(|_, _: &crate::trash::OpenTrashTab, _, cx| cx.emit(tabs::TabEvent::OpenSpecial(SpecialPlace::Trash))))
             .on_action(cx.listener(|this, _: &Refresh, w, cx| {
                 this.read_sidebar_chats(true, cx);
                 this.load(w, cx)
@@ -2124,7 +1938,7 @@ impl Render for FileManager {
             .on_action(cx.listener(|this, _: &Back, w, cx| this.history_back(w, cx)))
             .on_action(cx.listener(|this, _: &Forward, w, cx| this.history_forward(w, cx)))
             .on_action(cx.listener(|this, _: &Up, w, cx| {
-                if this.recents {
+                if this.special.is_some() {
                     if let Some(path) = this
                         .cursor
                         .and_then(|i| this.entries.get(i))
@@ -2146,7 +1960,12 @@ impl Render for FileManager {
             .on_action(cx.listener(|this, _: &ExtendUp, w, cx| this.step(-1, true, w, cx)))
             .on_action(cx.listener(|this, _: &FirstRow, w, cx| this.select(0, false, false, w, cx)))
             .on_action(cx.listener(|this, _: &LastRow, w, cx| {
-                this.select(this.entries.len().saturating_sub(1), false, false, w, cx)
+                let len = if this.is_trash() {
+                    this.trash.visible.len()
+                } else {
+                    this.entries.len()
+                };
+                this.select(len.saturating_sub(1), false, false, w, cx)
             }))
             .on_action(cx.listener(|this, _: &OpenSelection, w, cx| {
                 if let Some(i) = this.cursor {
@@ -2154,7 +1973,14 @@ impl Render for FileManager {
                 }
             }))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
+                if this.is_trash() {
+                    this.trash.select_all();
+                    cx.notify();
+                    return;
+                }
                 this.selected = this.entries.iter().map(|e| e.path.clone()).collect();
+                this.refresh_item_info(cx);
+                if this.chat.tab==PanelTab::History {this.show_history(cx);}
                 cx.notify()
             }))
             .on_action(cx.listener(|this, _: &ShowHidden, w, cx| {
@@ -2167,34 +1993,35 @@ impl Render for FileManager {
             }))
             .on_action(
                 cx.listener(|v, _: &GoToFolder, w, cx| {
-                    v.name(file_actions::NameAction::GoTo, w, cx)
+                    v.open_path_sheet(w,cx)
                 }),
             )
             .on_action(cx.listener(|v, _: &NewConnectedFolder, w, cx| {
                 v.name(file_actions::NameAction::NewConnectedFolder, w, cx)
             }))
-            .on_action(cx.listener(|v, _: &NewWorkerChat, w, cx| {
-                if v.folder.is_some() {
-                    v.open_chat(format!("conversation-{}", Uuid::new_v4()), w, cx);
-                    v.chat.input.update(cx, |input, cx| input.focus(w, cx));
-                }
-            }))
+            .on_action(cx.listener(|v, _: &NewWorkerChat, w, cx| v.new_worker_message(w, cx)))
             .on_action(cx.listener(|v, _: &StopWorker, _, cx| v.stop(cx)))
-            .on_action(cx.listener(|v, _: &GetInfo, _, cx| {
+            .on_action(cx.listener(|v, _: &GetInfo, w, cx| {
                 v.panel = true;
-                v.chat.tab = PanelTab::Info;
+                v.show_folder_panel(false, w, cx);
                 v.refresh_item_info(cx);
                 cx.notify()
             }))
             .on_action(cx.listener(|this, _: &ConnectFolder, w, cx| this.connect(w, cx)))
             .on_action(cx.listener(|this, _: &FocusChat, w, cx| {
                 if this.folder.is_some() {
-                    this.open_chat(this.chat.id.clone(), w, cx)
+                    this.panel = true;
+                    this.chat.input.update(cx, |input, cx| input.focus(w, cx));
+                    cx.notify();
                 }
             }))
             .child(self.sidebar(window, cx))
             .child(self.files(window, cx))
             .children(panel)
+            .child(self.divider(panes::Pane::Sidebar, window, cx))
+            .when(self.panel, |d| d.child(self.divider(panes::Pane::Inspector, window, cx)))
+            .children(self.drag_surface(cx))
             .children(preview)
+            .children(tour)
     }
 }

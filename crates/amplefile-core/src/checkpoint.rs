@@ -134,6 +134,10 @@ fn relative(path: &Path) -> io::Result<&str> {
     Ok(text)
 }
 
+#[path = "chat_file_links.rs"]
+mod chat_file_links;
+pub use chat_file_links::resolve_chat_file_links;
+
 #[path = "search.rs"]
 mod search;
 pub use search::{
@@ -152,7 +156,7 @@ pub use restore::{
 mod recovery;
 pub use recovery::{
     DeletedEntry, MoveParents, RecentlyDeletedListing, RecoveryMove, RestoredEntry, RetentionPurge,
-    delete_entry, list_recently_deleted, move_recovery_payload, purge_expired_recently_deleted,
+    delete_chat, delete_entry, list_recently_deleted, move_recovery_payload, purge_expired_recently_deleted, review_deleted_item,
     recreate_move_parents, restore_deleted_file_checkpoint, restore_recently_deleted,
     set_recently_deleted_retention, with_put_back_checkpoint,
 };
@@ -1147,8 +1151,8 @@ fn checkpoint_file_delta(
 mod smart_search;
 pub use smart_search::{
     AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
-    SmartSearchStatus, refresh_smart_search, set_smart_search_enabled, smart_search,
-    smart_search_everywhere, smart_search_scoped, smart_search_status,
+    SmartSearchStatus, folder_suggestion_context, refresh_smart_search, set_smart_search_enabled, smart_search,
+    related_files, smart_search_everywhere, smart_search_scoped, smart_search_status,
 };
 
 #[path = "recents.rs"]

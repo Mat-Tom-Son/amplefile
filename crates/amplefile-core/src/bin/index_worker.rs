@@ -37,6 +37,8 @@ struct Request {
     text: String,
     #[serde(default)]
     query: bool,
+    #[serde(default)]
+    vector: Option<Vec<f32>>,
 }
 #[derive(Serialize)]
 struct Response {
@@ -165,7 +167,14 @@ fn run(model_path: &Path) -> Result<()> {
             return Err("oversized input".into());
         }
         let r: Request = serde_json::from_str(&line)?;
-        let v = vector(&model, &mut ctx, &r.text)?;
+        let v = if let Some(source) = r.vector {
+            if !r.query || source.len() != 384 || !source.iter().all(|v| v.is_finite()) {
+                return Err("invalid calibration vector".into());
+            }
+            source
+        } else {
+            vector(&model, &mut ctx, &r.text)?
+        };
         let calibration = if r.query {
             if refs.is_empty() {
                 for t in &calibration.texts {

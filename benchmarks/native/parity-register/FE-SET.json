@@ -1,0 +1,3931 @@
+{
+  "slice": "FE-SET",
+  "auditedAt": "2026-12-08T05:12:36Z",
+  "rebuildHead": "ffc0c1a0 dirty",
+  "scope": "Settings (shell and every pane), modal dialogs and sheets (conflicts, Go to Folder, rename, new folder, delete and disconnect confirmations, Version History, Connect Your AI), the AmpleFile file chooser, visual design and theming, user-visible copy and terminology, and accessibility across all surfaces, comparing linux-0.4.1 with the rebuild working tree.",
+  "notCovered": [
+    "The built-in Browser pane and its dialogs (Leave This Page?, Clear Browsing History?) — declared scope cut, recorded by the owning slice.",
+    "Customize Connected Folder and Settings → Appearance preset/preview content beyond theming tokens — the Customize dialog belongs to FE-PANEL.",
+    "Nothing was run: no rendering, screen-reader or Orca session; accessibility findings come from reading the AccessKit tree builders and the reference ARIA, not from live AT output.",
+    "macOS-only Settings content (Mac Computer Control permissions, close-to-tray which 0.4.1 supports only on Windows) — excluded by the brief.",
+    "Skills & Extensions dialog — described in AGENTS.md but absent from the linux-0.4.1 web UI, so there is nothing to compare."
+  ],
+  "closedOnArrival": [
+    "AI Models uses a table rather than the two scope buttons described in the docs (0.4.1 also uses the two-column table; not a rebuild gap)",
+    "Settings → Command Line hides Add to Terminal on packaged installs (0.4.1 offers no Add to Terminal on Linux either; only wording differs, see FE-SET finding on the packaged note)",
+    "Accessibility coverage missing for the Trash window (Trash rows are exposed as multiselectable options with Put Back / Empty Trash… / Delete Immediately… buttons; crates/amplefile-desktop/src/accessibility.rs:560). The Empty Trash and Delete Immediately confirmation dialogs are still a finding."
+  ],
+  "findings": [
+    {
+      "id": "FE-SET-001",
+      "title": "Settings opens as a separate floating window instead of a modal over the file window",
+      "area": "Settings",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Settings is a modal dialog (ModalShell) over the window it was opened from, with a backdrop; the file window is inert until it closes.",
+        "evidence": [
+          "web-local/src/components/modals/DesktopSettingsModal.tsx:183"
+        ]
+      },
+      "rust": {
+        "state": "Settings::open creates a new GPUI WindowKind::Floating top-level window titled 'Settings — AmpleFile', not attached to or blocking the file window.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings.rs:451",
+          "crates/amplefile-desktop/src/settings.rs:453",
+          "crates/amplefile-desktop/src/settings.rs:463"
+        ]
+      },
+      "closeWhen": "Opening Settings shows it over the window it came from and that window does not take input until Settings closes.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-002",
+      "title": "Each Settings request opens another Settings window",
+      "area": "Settings",
+      "severity": "P2",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Settings is one modal per window; asking for it again navigates the open one to the requested page (navigate on destination change).",
+        "evidence": [
+          "web-local/src/components/modals/DesktopSettingsModal.tsx:105"
+        ]
+      },
+      "rust": {
+        "state": "settings::open always calls cx.open_window with no check for an existing Settings window, so Ctrl+, twice, or a Model Settings link while Settings is open, opens a second Settings window.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings.rs:451",
+          "crates/amplefile-desktop/src/main.rs:849",
+          "crates/amplefile-desktop/src/models.rs:335"
+        ]
+      },
+      "closeWhen": "Pressing Ctrl+, while Settings is open focuses the existing Settings window and shows the requested page; only one Settings window exists.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-003",
+      "title": "Settings cannot open at a specific AI Models row",
+      "area": "Settings — AI Models",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "SettingsDestination carries an optional modelRow; Model Settings links open AI Models with that row's model control focused and scrolled into view.",
+        "evidence": [
+          "web-local/src/components/modals/DesktopSettingsModal.tsx:50",
+          "web-local/src/components/panes/ModelDefaultsPane.tsx:91"
+        ]
+      },
+      "rust": {
+        "state": "settings::open takes only a Page; nothing sets model_row from a caller, so links land at the top of the page.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings.rs:451",
+          "crates/amplefile-desktop/src/settings_models.rs:142"
+        ]
+      },
+      "closeWhen": "Choosing Model Settings from a Worker Chat opens AI Models with that Connected Folder's row focused.",
+      "confidence": "likely",
+      "related": [
+        "FE-PANEL"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-004",
+      "title": "Settings failures show a raw error without the pane's own wording",
+      "area": "Settings",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Each pane words its read failure (e.g. 'Couldn’t read Search settings. …', 'Couldn’t read update status. …') inside a SettingsError with a Retry button next to the affected section.",
+        "evidence": [
+          "web-local/src/components/modals/SearchSettingsPane.tsx:37",
+          "web-local/src/components/modals/DesktopSettingsModal.tsx:281"
+        ]
+      },
+      "rust": {
+        "state": "A read failure empties the page and shows the host error string at the bottom with one 'Try Again' button.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_shell.rs:183",
+          "crates/amplefile-desktop/src/settings.rs:281"
+        ]
+      },
+      "closeWhen": "A failed read on any page names what could not be read and keeps the rest of the page.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-005",
+      "title": "Settings actions give no success confirmation",
+      "area": "Settings",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Settings actions confirm with a toast or 'Saved' status: Command Line ('Skill copied', '{name} can use AmpleFile now.'), File Manager ('Show Files from Other Apps: on'), Automations ('Automation turned on'), Recently Deleted ('Saved').",
+        "evidence": [
+          "web-local/src/components/modals/CommandLinePane.tsx:57",
+          "web-local/src/components/modals/CommandLinePane.tsx:66",
+          "web-local/src/components/modals/FileManagerPane.tsx:81",
+          "web-local/src/components/modals/AutomationsPane.tsx:277"
+        ]
+      },
+      "rust": {
+        "state": "Settings::change reloads the page on success with no toast or status text; Copy Skill writes the clipboard silently.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings.rs:291",
+          "crates/amplefile-desktop/src/settings_command_line.rs:120"
+        ]
+      },
+      "closeWhen": "Each Settings action that succeeds shows the same confirmation wording 0.4.1 shows.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-006",
+      "title": "About shows version 0.1.0 instead of the release version",
+      "area": "Settings — About",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "About shows 'Version {app.version}' from the packaged app (0.4.1 on this machine).",
+        "evidence": [
+          "web-local/src/components/modals/DesktopSettingsModal.tsx:274"
+        ]
+      },
+      "rust": {
+        "state": "About shows env!(\"CARGO_PKG_VERSION\"), which the workspace sets to 0.1.0, lower than the prerelease it replaces.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_shell.rs:314",
+          "Cargo.toml:1"
+        ]
+      },
+      "closeWhen": "About shows a version that orders above 0.4.1 and matches the installed package.",
+      "confidence": "verified",
+      "related": [
+        "BE-PLAT"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-007",
+      "title": "About has no update status or update action",
+      "area": "Settings — About",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "About → Updates shows the live updater status (e.g. 'AmpleFile updates arrive with your system's software updates.', 'Checking for updates...'), a download progress bar, errors, and a button labelled 'Check for Updates', 'Update and Restart', 'Restart to Update', 'Retry' or 'Check Again'. The RPM build offers Restart to Update once dnf replaced the files.",
+        "evidence": [
+          "web-local/src/components/modals/DesktopSettingsModal.tsx:280",
+          "web-local/src/lib/update-status.ts:62",
+          "desktop/src/system-package-updates.ts:14"
+        ]
+      },
+      "rust": {
+        "state": "About → Updates is static text: 'Install a newer local package with your system package manager.' or 'Replace this local build with a newer version to update.' No check, status, restart offer or progress.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_shell.rs:317",
+          "crates/amplefile-desktop/src/settings_shell.rs:324"
+        ]
+      },
+      "closeWhen": "After a dnf upgrade with the app open, About says an update is installed and offers Restart to Update.",
+      "confidence": "verified",
+      "related": [
+        "BE-PLAT"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-008",
+      "title": "Icon Credits names different artwork",
+      "area": "Settings — About",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Icon Credits lists vscode-icons (MIT, with links), Chat header marks from T3 Code, Lobe Icons, GitHub Octicons and Pi, a brand-ownership note and a license note.",
+        "evidence": [
+          "web-local/src/components/modals/IconCredits.tsx:4"
+        ]
+      },
+      "rust": {
+        "state": "Icon Credits says only 'Fluent UI System Icons by Microsoft Corporation, licensed under MIT.'",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_shell.rs:358"
+        ]
+      },
+      "closeWhen": "Icon Credits names every third-party artwork the rebuild ships, with its license.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-009",
+      "title": "Shortcut Keys rows are command names instead of what the key does",
+      "area": "Settings — Shortcut Keys",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Each row says what the key does in a sentence ('Select the item above.', 'Go to a folder by its path.', 'Close the tab in front. Closing the last one closes the window.').",
+        "evidence": [
+          "web-local/src/components/modals/KeyboardShortcutsPane.tsx:22"
+        ]
+      },
+      "rust": {
+        "state": "Rows are short command names from the keymap catalog ('Select Next Item', 'Go to Folder', 'Close Tab').",
+        "evidence": [
+          "crates/amplefile-desktop/src/shortcuts.rs:3"
+        ]
+      },
+      "closeWhen": "Each Shortcut Keys row describes its effect as 0.4.1 does.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-010",
+      "title": "Shortcut Keys lists no search-result keys",
+      "area": "Settings — Shortcut Keys",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Search lists Arrow down 'Choose the next result.', Enter 'Open the chosen result.' and Esc 'Clear the search.'",
+        "evidence": [
+          "web-local/src/components/modals/KeyboardShortcutsPane.tsx:52"
+        ]
+      },
+      "rust": {
+        "state": "Search group lists only 'Find Files and Chats' and 'Close Search'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/shortcuts.rs:35"
+        ]
+      },
+      "closeWhen": "Shortcut Keys lists the keys that move through and open search results.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-011",
+      "title": "Shortcut Keys lists keys 0.4.1 does not",
+      "area": "Settings — Shortcut Keys",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "No rows for First Item, Last Item, Extend Selection Up, Focus Message Box or Quit.",
+        "evidence": [
+          "web-local/src/components/modals/KeyboardShortcutsPane.tsx:18"
+        ]
+      },
+      "rust": {
+        "state": "Catalog adds 'First Item', 'Last Item', 'Extend Selection Up', 'Focus Message Box' and 'Quit'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/shortcuts.rs:8",
+          "crates/amplefile-desktop/src/shortcuts.rs:39",
+          "crates/amplefile-desktop/src/shortcuts.rs:55"
+        ]
+      },
+      "closeWhen": "The rows match 0.4.1, or the additions are documented as intended.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-012",
+      "title": "Help menu says Keyboard Shortcuts instead of Shortcut Keys",
+      "area": "Copy and terminology",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The menu item and the Settings page are both 'Shortcut Keys'.",
+        "evidence": [
+          "desktop/src/main.ts:1577"
+        ]
+      },
+      "rust": {
+        "state": "The menu item is 'Keyboard Shortcuts' while the Settings page is 'Shortcut Keys'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:842",
+          "crates/amplefile-desktop/src/settings.rs:80"
+        ]
+      },
+      "closeWhen": "Every surface says 'Shortcut Keys'.",
+      "confidence": "verified",
+      "related": [
+        "FE-WIN"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-013",
+      "title": "AI Agent Apps has no Copy command / Show Command flow for Terminal setup",
+      "area": "Settings — AI Providers",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Apps set up in Terminal (Claude Code, Pi) show a Copy button ('Copy {app} Command', 'Copied'), a 'Show Command' disclosure, 'Continue in Terminal.' and a manual-copy fallback.",
+        "evidence": [
+          "web-local/src/components/file-manager/product-tour-copy.ts:52",
+          "web-local/src/components/panes/HarnessSection.tsx:48"
+        ]
+      },
+      "rust": {
+        "state": "harness_setup offers Install / Sign In / Update / Try Again buttons only; no command copy or disclosure.",
+        "evidence": [
+          "crates/amplefile-desktop/src/harness_setup.rs:68"
+        ]
+      },
+      "closeWhen": "A Terminal-set-up app row lets the person copy and view its setup command.",
+      "confidence": "likely",
+      "related": [
+        "BE-ENG"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-014",
+      "title": "Agent app updates cannot be hidden",
+      "area": "Settings — AI Providers",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "An available app update offers 'Hide {name} Update' and states 'Waiting to Update {name}…' while active work holds it.",
+        "evidence": [
+          "web-local/src/components/file-manager/product-tour-copy.ts"
+        ]
+      },
+      "rust": {
+        "state": "Update rows offer Update / Try Again; no Hide; waiting reads 'Waiting for active work'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/harness_setup.rs:339",
+          "crates/amplefile-desktop/src/harness_setup.rs:430"
+        ]
+      },
+      "closeWhen": "An offered app update can be hidden, and the waiting state names the app.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-015",
+      "title": "Antigravity sign-in code field label drops the app name",
+      "area": "Settings — AI Providers",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Label: 'Code or full URL from the Antigravity sign-in page'.",
+        "evidence": [
+          "web-local/src/components/file-manager/product-tour-copy.ts"
+        ]
+      },
+      "rust": {
+        "state": "Label: 'Code or full URL from the sign-in page'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/harness_setup.rs:377"
+        ]
+      },
+      "closeWhen": "The code field names the app whose sign-in page gives the code.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-016",
+      "title": "Image key conflict message wording differs",
+      "area": "Settings — AI Providers",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'Image keys changed in another window.' with a Reload button.",
+        "evidence": [
+          "web-local/src/components/panes/AiProvidersPane.tsx:148"
+        ]
+      },
+      "rust": {
+        "state": "'This key changed in another window.'",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_images.rs:211"
+        ]
+      },
+      "closeWhen": "The wording and Reload action match.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-017",
+      "title": "Computer Control on Linux lacks the screen-sharing guidance text",
+      "area": "Settings — Computer Control",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Wayland sharing section explains state: 'Share your screen with a Chat.' / 'Shared with all Chats and the AmpleFile Agent.', 'Choose Allow interaction to enable clicks and typing.', 'Full control is off. Share again with Allow interaction.', '{Worker|AmpleFile Agent} is using your screen.', 'Choose a screen in the Linux dialog.', 'Stopping sharing…', and on niri the explanation that locking the screen ends access.",
+        "evidence": [
+          "web-local/src/components/panes/LinuxComputerControlSetup.tsx:54"
+        ]
+      },
+      "rust": {
+        "state": "Shows a readiness title, 'Check Linux accessibility in this desktop session.' or the host detail, and Share Screen… / Stop Sharing buttons; none of the per-state guidance.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_computer.rs:22",
+          "crates/amplefile-desktop/src/settings_computer.rs:74"
+        ]
+      },
+      "closeWhen": "Each sharing state shows the same guidance sentence as 0.4.1.",
+      "confidence": "verified",
+      "related": [
+        "BE-ENG"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-018",
+      "title": "Computer Control sharing button labels differ",
+      "area": "Settings — Computer Control",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'Share desktop' (or 'Share and Allow Control' on niri) and 'Stop sharing'.",
+        "evidence": [
+          "web-local/src/components/panes/LinuxComputerControlSetup.tsx:61"
+        ]
+      },
+      "rust": {
+        "state": "'Share Screen…' and 'Stop Sharing'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_computer.rs:32",
+          "crates/amplefile-desktop/src/settings_computer.rs:34"
+        ]
+      },
+      "closeWhen": "Labels match, including the niri variant.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-019",
+      "title": "Computer Control adds Take Over buttons per running turn",
+      "area": "Settings — Computer Control",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "No take-over control in Settings.",
+        "evidence": [
+          "web-local/src/components/panes/LinuxComputerControlSetup.tsx"
+        ]
+      },
+      "rust": {
+        "state": "Adds a 'Take Over · {name}' button for each active turn using the computer.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_computer.rs:42"
+        ]
+      },
+      "closeWhen": "The addition is documented as intended or removed.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-020",
+      "title": "Settings → Search shows no indexing progress or time estimate",
+      "area": "Settings — Search",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "While indexing, each folder shows a progress bar, 'N of M' files, and 'About N Minutes Left' / 'Less Than a Minute Left'.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderIndex.tsx:392"
+        ]
+      },
+      "rust": {
+        "state": "Each folder shows a one-line summary and optional detail text; no progress bar, counts or estimate.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_search.rs:103"
+        ]
+      },
+      "closeWhen": "An indexing folder in Settings → Search shows progress and a time estimate.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-021",
+      "title": "Settings → Search collapses index phases to five summaries",
+      "area": "Settings — Search",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Phase text includes 'Paused to Save Battery', 'Waiting for This Folder to Finish Another Task', 'Waiting for Another Folder to Finish', 'Checking for Changes', 'Reading Chats', 'Waiting to Start', 'Search Couldn’t Open', 'Reopen AmpleFile to Read the Remaining Files', 'Some Files Are Waiting', 'Folder Changes Couldn’t Be Watched', 'Search Is Up to Date'.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderIndex.tsx:338"
+        ]
+      },
+      "rust": {
+        "state": "summary() returns only 'Paused', 'Getting Ready for Smart Search', 'Reading Files', 'Some Files Need Attention' or 'Up to Date'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_search.rs:103"
+        ]
+      },
+      "closeWhen": "Each 0.4.1 phase shows its own wording in Settings → Search.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-022",
+      "title": "Settings → Search cannot list the files that need attention",
+      "area": "Settings — Search",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Details say 'N files need attention' with reasons and a 'Show Files' list (paged 50 at a time with Previous/More Files), each file clickable to show it, plus 'Technical Details'.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderIndex.tsx:399"
+        ]
+      },
+      "rust": {
+        "state": "Details give a count line ('N files are pending or unreadable.'); no file list, reasons or paging.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_search.rs:128"
+        ]
+      },
+      "closeWhen": "Details list the unreadable files with reasons and let the person show one.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-023",
+      "title": "Settings → Search offers Turn Off where 0.4.1 says Stop",
+      "area": "Settings — Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The off action reads 'Stop' while indexing, paused or queued, and 'Turn Off' otherwise; Try Again appears for unreadable index or watch failure.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderIndex.tsx:404"
+        ]
+      },
+      "rust": {
+        "state": "Always 'Turn Off'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_search.rs:262"
+        ]
+      },
+      "closeWhen": "The label follows the 0.4.1 rule.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-024",
+      "title": "Settings → Search adds Refresh and Update Index actions",
+      "area": "Settings — Search",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Page actions are only Pause All / Resume All.",
+        "evidence": [
+          "web-local/src/components/modals/SearchSettingsPane.tsx:93"
+        ]
+      },
+      "rust": {
+        "state": "Adds a page 'Refresh' button and a per-folder 'Update Index'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_search.rs:213",
+          "crates/amplefile-desktop/src/settings_search.rs:260"
+        ]
+      },
+      "closeWhen": "The additions are documented as intended or removed.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-025",
+      "title": "Automation details omit the watched folder and its watch state",
+      "area": "Settings — Automations",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "For folder-change Automations the details show 'Watched Folder' (path or 'Top level of the Connected Folder', subfolders, extensions), the watch state ('Watching for changes', 'Starting to watch', 'Paused while an Automation runs', 'Can't watch this folder', 'Not watching'), pending follow-up and the follow-up rule sentence.",
+        "evidence": [
+          "web-local/src/components/modals/AutomationDetails.tsx:33",
+          "web-local/src/components/modals/AutomationDetails.tsx:217"
+        ]
+      },
+      "rust": {
+        "state": "The detail card shows the title, '{state} · {trigger}' and numbered step captions; no watched folder or watch state.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_automations.rs:104",
+          "crates/amplefile-desktop/src/settings_automations.rs:121"
+        ]
+      },
+      "closeWhen": "A folder-change Automation's details say what folder it watches and whether watching works now.",
+      "confidence": "verified",
+      "related": [
+        "BE-DOM"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-026",
+      "title": "Automation details omit catch-up state",
+      "area": "Settings — Automations",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "When ifMissed is run, details explain catch-up, show pending catch-up, 'Last catch-up: … / none yet' and any catch-up notice.",
+        "evidence": [
+          "web-local/src/components/modals/AutomationDetails.tsx:42"
+        ]
+      },
+      "rust": {
+        "state": "No catch-up text.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_automations.rs:104"
+        ]
+      },
+      "closeWhen": "An Automation with ifMissed run shows its last catch-up.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-027",
+      "title": "Automation details omit Next and Last Run",
+      "area": "Settings — Automations",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Details show 'Next {date}' for scheduled runs and 'Last Run' ('Succeeded · date', 'Partly Done · date', 'Not Run Yet', 'Completed').",
+        "evidence": [
+          "web-local/src/components/modals/AutomationDetails.tsx:59",
+          "web-local/src/components/modals/AutomationDetails.tsx:188"
+        ]
+      },
+      "rust": {
+        "state": "No next-run or last-run facts; only Recent Runs.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_automations.rs:104"
+        ]
+      },
+      "closeWhen": "A scheduled Automation's details show when it runs next and how its last run ended.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-028",
+      "title": "Suspended Automations do not say why",
+      "area": "Settings — Automations",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A suspended Automation shows its suspension reason, or names the missing Connected Folders: '{names} is/are no longer available. Review the automation before turning it on again.'",
+        "evidence": [
+          "web-local/src/components/modals/AutomationDetails.tsx:27",
+          "web-local/src/components/modals/AutomationDetails.tsx:193"
+        ]
+      },
+      "rust": {
+        "state": "Status reads 'Suspended · {trigger}' with no reason.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_automations.rs:113"
+        ]
+      },
+      "closeWhen": "A suspended Automation names what made it stop.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-029",
+      "title": "Automation steps lack their detail and residual notes",
+      "area": "Settings — Automations",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Under 'Steps' each step shows its kind, Connected Folder, model ('Choose a Model'), message ('Starts a new chat' for agent steps), and file source ('Files created by {step} · up to N files / size'); 'While This Automation Is On' states standing hand-offs and Worker authority.",
+        "evidence": [
+          "web-local/src/components/modals/AutomationDetails.tsx:63",
+          "web-local/src/components/modals/AutomationDetails.tsx:100",
+          "web-local/src/components/modals/AutomationDetails.tsx:177"
+        ]
+      },
+      "rust": {
+        "state": "Steps are one-line captions '{n}. Message Worker · {folder}'; no heading, model, message, source or residuals.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_automations.rs:123"
+        ]
+      },
+      "closeWhen": "Each step shows its source, destination and model, and residuals appear while the Automation is on.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-030",
+      "title": "Automation list is a row of buttons instead of a keyboard listbox",
+      "area": "Settings — Automations",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Automations are a listbox (arrow keys, Home/End) with each row's status beside its title, next to an inspector.",
+        "evidence": [
+          "web-local/src/components/modals/AutomationsPane.tsx:315"
+        ]
+      },
+      "rust": {
+        "state": "Automations are a wrapping row of selectable title buttons.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_automations.rs:86"
+        ]
+      },
+      "closeWhen": "Automations can be moved through with arrow keys and show their state in the list.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-031",
+      "title": "Automation proposal heading and fallback wording differ",
+      "area": "Settings — Automations",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Proposals are headed 'Ready to Turn On' (or 'Automation Files' when none is valid); an invalid file without a problem says 'Can’t Be Turned On'.",
+        "evidence": [
+          "web-local/src/components/modals/AutomationsPane.tsx:261",
+          "web-local/src/components/modals/AutomationsPane.tsx:287"
+        ]
+      },
+      "rust": {
+        "state": "Heading 'Pending Proposals'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_automations.rs:16"
+        ]
+      },
+      "closeWhen": "Headings and fallback wording match.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-032",
+      "title": "Automation delete confirmation wording differs",
+      "area": "Settings — Automations",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Body: 'This cannot be undone. Its run history will remain.'",
+        "evidence": [
+          "web-local/src/components/modals/AutomationsPane.tsx:470"
+        ]
+      },
+      "rust": {
+        "state": "Body: 'The Automation will be removed. Its run history will remain.'",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_automations.rs:418"
+        ]
+      },
+      "closeWhen": "The confirmation body matches.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-033",
+      "title": "Automation buttons have no in-progress labels for turning on, off or deleting",
+      "area": "Settings — Automations",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Buttons read 'Turning On…', 'Turning Off…', 'Deleting…' while the act runs.",
+        "evidence": [
+          "web-local/src/components/modals/AutomationsPane.tsx:461"
+        ]
+      },
+      "rust": {
+        "state": "Only Run/Stop show 'Starting…' / 'Stopping…'; Turn On/Off and Delete show no progress.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_automations.rs:184"
+        ]
+      },
+      "closeWhen": "Each Automation action shows its in-progress label.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-034",
+      "title": "Command Line note for packaged Linux installs is worded differently",
+      "area": "Settings — Command Line",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "On Linux the Terminal row explains: 'Linux packages add amplefile to Terminal automatically. AppImage users can use the bundled command; Worker shells already have it on PATH.'",
+        "evidence": [
+          "desktop/src/command-line-install.ts:68"
+        ]
+      },
+      "rust": {
+        "state": "'This Linux package installs {path} for Terminal.'",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_command_line.rs:44"
+        ]
+      },
+      "closeWhen": "Wording matches, including the AppImage and Worker-shell sentences.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-035",
+      "title": "Add to Terminal is offered on unpackaged Linux builds",
+      "area": "Settings — Command Line",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Linux never offers Add to Terminal (path.supported is false on Linux).",
+        "evidence": [
+          "desktop/src/command-line-install.ts:68"
+        ]
+      },
+      "rust": {
+        "state": "When no packaged command exists the row offers 'Add to Terminal', and later 'Add the command’s directory to your PATH…'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_command_line.rs:30",
+          "crates/amplefile-desktop/src/settings_command_line.rs:51"
+        ]
+      },
+      "closeWhen": "Documented as intended for development builds, or removed.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-036",
+      "title": "Skill rows offer Add Skill for agents that are not installed",
+      "area": "Settings — Command Line",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A Claude Code or Codex row whose app is not installed shows 'Not Installed' and no Add button; an outdated skill offers Update Skill and Remove.",
+        "evidence": [
+          "web-local/src/components/modals/CommandLinePane.tsx:98"
+        ]
+      },
+      "rust": {
+        "state": "Rows offer 'Add Skill' whenever the skill is not current, Remove only when current, and a rust-only 'The Skill location is occupied.' state.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_command_line.rs:63",
+          "crates/amplefile-desktop/src/settings_command_line.rs:77"
+        ]
+      },
+      "closeWhen": "An agent that is not installed shows Not Installed; an outdated skill can be removed.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-037",
+      "title": "File Manager rows omit the waiting, elsewhere and give-back states",
+      "area": "Settings — File Manager",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Show Files states: 'AmpleFile is answering. Turning this off gives them back to {other}.', 'Another file manager is answering for now. AmpleFile takes over when it closes.', 'Set up for another copy of AmpleFile. Turn this on to use this copy.' (warning), 'Off: {other} shows them.'; Open Folders unavailable disables the button with 'This desktop doesn't let AmpleFile change how folders open.'",
+        "evidence": [
+          "src/shared/linux-file-manager-settings.ts:73"
+        ]
+      },
+      "rust": {
+        "state": "Show Files detail passes through the host's state string; Open Folders never disables; no warning tone.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_integration.rs:66",
+          "crates/amplefile-desktop/src/linux_integration.rs:154"
+        ]
+      },
+      "closeWhen": "Each Show Files / Open Folders state shows the 0.4.1 sentence and unavailable disables the button.",
+      "confidence": "verified",
+      "related": [
+        "BE-PLAT"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-038",
+      "title": "Show Files from Other Apps description is shorter",
+      "area": "Settings — File Manager",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'When an app, such as your browser's downloads list, asks to show a file in its folder, AmpleFile opens the folder with the file selected, starting if it isn't running.'",
+        "evidence": [
+          "src/shared/linux-file-manager-settings.ts:63"
+        ]
+      },
+      "rust": {
+        "state": "'When another app asks to show a file, open its folder in AmpleFile with the file selected.'",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_integration.rs:49"
+        ]
+      },
+      "closeWhen": "The description matches.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-039",
+      "title": "File chooser setting always says changes wait for sign-in",
+      "area": "Settings — File Manager",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'Your choice takes effect at your next sign-in.' appears only after the person changes the setting; before that the row shows Checking/On/Off.",
+        "evidence": [
+          "web-local/src/components/modals/FileManagerPane.tsx:33"
+        ]
+      },
+      "rust": {
+        "state": "'Changes take effect at your next sign-in.' is always shown.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_integration.rs:100"
+        ]
+      },
+      "closeWhen": "The note appears after a change, as in 0.4.1.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-040",
+      "title": "File Manager errors are not shown on the row they belong to",
+      "area": "Settings — File Manager",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A failed change shows its error inline on that row (role=alert) and re-reads status.",
+        "evidence": [
+          "web-local/src/components/modals/FileManagerPane.tsx:107"
+        ]
+      },
+      "rust": {
+        "state": "Errors go to the shared page error below the content.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_shell.rs:183"
+        ]
+      },
+      "closeWhen": "A failed File Manager change shows its error on that row.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-041",
+      "title": "Recently Deleted delete-now confirmation wording differs",
+      "area": "Settings — Recently Deleted",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Title 'Delete “{name}” for Good?', body 'This permanently removes the item from Recently Deleted. This cannot be undone.'",
+        "evidence": [
+          "web-local/src/components/modals/RecentlyDeletedPane.tsx:115"
+        ]
+      },
+      "rust": {
+        "state": "Title 'Delete “{name}” now?', body 'This permanently deletes the item …'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_deleted.rs:199",
+          "crates/amplefile-desktop/src/settings_deleted.rs:200"
+        ]
+      },
+      "closeWhen": "The title and body match.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-042",
+      "title": "Recently Deleted retention validation wording differs",
+      "area": "Settings — Recently Deleted",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'Choose between 1 and 365 days.'",
+        "evidence": [
+          "web-local/src/ui-contract.ts:17"
+        ]
+      },
+      "rust": {
+        "state": "'Enter a whole number from 1 to 365.'",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_deleted.rs:172"
+        ]
+      },
+      "closeWhen": "The message matches.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-043",
+      "title": "Recently Deleted sizes use GiB instead of GB",
+      "area": "Settings — Recently Deleted",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Sizes of a gigabyte or more read '{n} GB'.",
+        "evidence": [
+          "web-local/src/components/modals/RecentlyDeletedPane.tsx:36"
+        ]
+      },
+      "rust": {
+        "state": "Sizes read 'GiB' / 'MiB' / 'KiB'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_deleted.rs:32"
+        ]
+      },
+      "closeWhen": "Units match the rest of the app.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-044",
+      "title": "Held Recently Deleted items use different wording",
+      "area": "Settings — Recently Deleted",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'Held: AmpleFile could not read all of it. Cannot be deleted here.'",
+        "evidence": [
+          "web-local/src/ui-contract.ts:19"
+        ]
+      },
+      "rust": {
+        "state": "'Held for recovery. This item cannot be deleted now.'",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_deleted.rs:72"
+        ]
+      },
+      "closeWhen": "Wording matches.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-045",
+      "title": "Deleting folders in a Connected Folder asks nothing",
+      "area": "Dialogs — delete confirmation",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Deleting a selection that includes a folder in a Connected Folder asks first: 'Delete {name}?' / 'Delete {label}?' with 'Everything in it goes to History, or to Recently Deleted if History cannot keep a copy. You can bring it back for 30 days.' and 'Delete Folder' / 'Delete {label}'.",
+        "evidence": [
+          "web-local/src/ui-contract.ts:31",
+          "web-local/src/components/file-manager/useFileChanges.ts:343"
+        ]
+      },
+      "rust": {
+        "state": "TrashFiles sends WindowAction::Trash for the selection immediately with no confirmation.",
+        "evidence": [
+          "crates/amplefile-desktop/src/file_actions.rs:432",
+          "crates/amplefile-desktop/src/file_actions.rs:188"
+        ]
+      },
+      "closeWhen": "Deleting a folder in a Connected Folder shows the confirmation with the History / Recently Deleted sentence.",
+      "confidence": "verified",
+      "related": [
+        "FE-WIN",
+        "BE-DOM"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-046",
+      "title": "No Disconnect or Delete Connected Folder confirmation",
+      "area": "Dialogs — delete confirmation",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "'Disconnect {name}?' ('AmpleFile stops using this folder as a Connected Folder. The folder and its files stay where they are.', Disconnect) or for a managed one 'Delete {name}?' ('Its folder moves to Recently Deleted, where you can restore it.', Delete).",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:923"
+        ]
+      },
+      "rust": {
+        "state": "No disconnect or delete action and no dialog exist in the window or its menus.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:785"
+        ]
+      },
+      "closeWhen": "Disconnect… on a linked Connected Folder shows the 0.4.1 confirmation and keeps the folder.",
+      "confidence": "verified",
+      "related": [
+        "FE-WIN",
+        "BE-DOM"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-047",
+      "title": "Conflict dialog lists every clash at once instead of asking one at a time",
+      "area": "Dialogs — conflicts",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "One clash at a time, titled '“{name}” already exists in {where}', with Keep Both, Skip, Replace (and Merge for two folders) as the answer buttons and 'Apply to all {n} items with the same name' while more wait.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConflictDialog.tsx:84",
+          "web-local/src/components/file-manager/ConflictDialog.tsx:106"
+        ]
+      },
+      "rust": {
+        "state": "A window titled 'Resolve File Conflicts — AmpleFile' lists every clash with per-item toggle choices and one Continue; no Apply to all.",
+        "evidence": [
+          "crates/amplefile-desktop/src/transfers.rs:229",
+          "crates/amplefile-desktop/src/transfers.rs:341",
+          "crates/amplefile-desktop/src/transfers.rs:363"
+        ]
+      },
+      "closeWhen": "A three-clash paste asks about the first clash, offers Apply to all, and answers with one click.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-048",
+      "title": "Conflict dialog is a separate window, not modal to the file window",
+      "area": "Dialogs — conflicts",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "The name-clash question is an aria-modal dialog over the window doing the copy; Escape answers Stop.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConflictDialog.tsx:80"
+        ]
+      },
+      "rust": {
+        "state": "Opened with cx.open_window and default WindowOptions, so it is an independent top-level window and the file window stays usable.",
+        "evidence": [
+          "crates/amplefile-desktop/src/transfers.rs:354"
+        ]
+      },
+      "closeWhen": "The conflict question stays above its file window and blocks it until answered.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-049",
+      "title": "Conflict dialog does not warn that replacing a folder removes its contents",
+      "area": "Dialogs — conflicts",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The body says 'Replace removes the existing folder and everything in it.' for a folder, or 'Keep Both gives the incoming item a new name.'; each button has a hint ('Replace the folder that is already there, and everything in it.').",
+        "evidence": [
+          "web-local/src/components/file-manager/ConflictDialog.tsx:89",
+          "web-local/src/components/file-manager/ConflictDialog.tsx:125"
+        ]
+      },
+      "rust": {
+        "state": "No explanatory body or button hints.",
+        "evidence": [
+          "crates/amplefile-desktop/src/transfers.rs:229"
+        ]
+      },
+      "closeWhen": "Choosing Replace for a folder clash is preceded by text saying the folder and its contents are replaced.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-050",
+      "title": "Conflict dialog shows raw ISO dates and kind words",
+      "area": "Dialogs — conflicts",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Item lines read like the file list: kind, size and a friendly date ('Today at 9:41 AM'), labelled 'Existing Item' and 'Copying'/'Moving'/'From Archive'.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConflictDialog.tsx:93"
+        ]
+      },
+      "rust": {
+        "state": "Lines read '{Incoming|Existing} · {kind} {size} · {modifiedAt}' with modifiedAt as the raw string.",
+        "evidence": [
+          "crates/amplefile-desktop/src/transfers.rs:240",
+          "crates/amplefile-desktop/src/transfers.rs:246"
+        ]
+      },
+      "closeWhen": "Clash item dates read like the file list's dates and labels match.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-051",
+      "title": "Conflict dialog says Cancel where 0.4.1 says Stop",
+      "area": "Dialogs — conflicts",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The decline button is 'Stop' and Keep Both is the primary, focused button.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConflictDialog.tsx:110"
+        ]
+      },
+      "rust": {
+        "state": "'Cancel' and 'Continue'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/transfers.rs:336",
+          "crates/amplefile-desktop/src/transfers.rs:341"
+        ]
+      },
+      "closeWhen": "Labels and default button match.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-052",
+      "title": "Merge's inside-items question hides when the count is unknown",
+      "area": "Dialogs — conflicts",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "When merging, same-named items inside are asked about whenever the engine counted some or could not count them ('Items inside with the same names, if merged:'), with a count when known.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConflictDialog.tsx:96"
+        ]
+      },
+      "rust": {
+        "state": "The 'Matching items inside' choice appears only when Merge is selected and insideClashes is a positive number; an uncounted (null) archive or folder gets no question.",
+        "evidence": [
+          "crates/amplefile-desktop/src/transfers.rs:286"
+        ]
+      },
+      "closeWhen": "Merging into a folder whose inside clashes were not counted still asks what to do with same-named items.",
+      "confidence": "likely",
+      "related": [
+        "BE-DOM"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-053",
+      "title": "Rename is an inline bar instead of a Rename dialog",
+      "area": "Dialogs — rename",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Rename opens a modal titled 'Rename' with a 'Name' field (the whole name selected), Cancel and 'Rename', showing errors inside the dialog.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:2056",
+          "web-local/src/components/modals/TextInputModal.tsx:32"
+        ]
+      },
+      "rust": {
+        "state": "A bar under the toolbar shows 'Rename', the field, 'Save' (or 'Working…') and Cancel.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:859",
+          "crates/amplefile-desktop/src/views.rs:874"
+        ]
+      },
+      "closeWhen": "Rename asks in a dialog with a Rename button.",
+      "confidence": "verified",
+      "related": [
+        "FE-WIN"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-054",
+      "title": "Rename field does not select the existing name",
+      "area": "Dialogs — rename",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The rename field opens with the existing name selected, so typing replaces it.",
+        "evidence": [
+          "web-local/src/components/modals/TextInputModal.tsx:32"
+        ]
+      },
+      "rust": {
+        "state": "set_value then focus; the name is not selected.",
+        "evidence": [
+          "crates/amplefile-desktop/src/file_actions.rs:115"
+        ]
+      },
+      "closeWhen": "Typing right after Rename replaces the old name.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-055",
+      "title": "New Folder in a Standard Folder starts empty instead of 'untitled folder'",
+      "area": "Dialogs — new folder",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Standard Folders ask in a 'New Folder' dialog prefilled 'untitled folder' with 'Create'; Connected Folders make 'untitled folder' at once and start renaming it.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:2058",
+          "web-local/src/components/file-manager/useFileChanges.ts:329"
+        ]
+      },
+      "rust": {
+        "state": "The name bar opens empty, labelled 'New Folder', and creates only after Save.",
+        "evidence": [
+          "crates/amplefile-desktop/src/file_actions.rs:99"
+        ]
+      },
+      "closeWhen": "New Folder produces the same default name and flow as 0.4.1.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-056",
+      "title": "New File is offered where 0.4.1 has none",
+      "area": "Dialogs — new folder",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "No New File command.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx"
+        ]
+      },
+      "rust": {
+        "state": "File menu 'New File…' opens the name bar labelled 'New File'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/file_actions.rs:69"
+        ]
+      },
+      "closeWhen": "Documented as intended or removed.",
+      "confidence": "likely",
+      "related": [
+        "FE-WIN"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-057",
+      "title": "Go to Folder lacks the 'Press Return to open' hint",
+      "area": "Dialogs — Go to Folder",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "When the typed path resolves and no completions show, the sheet says 'Press Return to open'.",
+        "evidence": [
+          "web-local/src/components/file-manager/GoToFolderSheet.tsx:174"
+        ]
+      },
+      "rust": {
+        "state": "Only 'Tab completes a name · Return opens it' while completions show.",
+        "evidence": [
+          "crates/amplefile-desktop/src/path_sheet.rs:286"
+        ]
+      },
+      "closeWhen": "A resolved path with no completions shows the hint.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-058",
+      "title": "Version History dialog with Compare is missing",
+      "area": "Dialogs — version history",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Version History lists a file's versions with 'Compare' ('Compared with the current file', 'Back to Versions') and a Restore confirmation ('Restore \"{file}\" to the version from {date}? AmpleFile saves a restore point first, so you can undo this.').",
+        "evidence": [
+          "web-local/src/components/modals/FileVersionHistoryModal.tsx:70"
+        ]
+      },
+      "rust": {
+        "state": "File versions appear in the History panel with 'Restore' acting immediately; no compare view and no confirmation.",
+        "evidence": [
+          "crates/amplefile-desktop/src/history_panel.rs:83",
+          "crates/amplefile-desktop/src/history_panel.rs:119"
+        ]
+      },
+      "closeWhen": "A file's version can be compared with the current file before restoring, and restoring confirms first.",
+      "confidence": "verified",
+      "related": [
+        "FE-PANEL"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-059",
+      "title": "Connect Your AI dialog is missing",
+      "area": "Dialogs — Connect Your AI",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "'Connect Your AI' dialog (requestConnectAi from Set Up AI, the Chat panel and the window) sets up an app and model in place and ends with 'Worker Model set to {model} via {app}.' and Done.",
+        "evidence": [
+          "web-local/src/components/modals/ConnectAiDialog.tsx:9",
+          "web-local/src/App.tsx:332"
+        ]
+      },
+      "rust": {
+        "state": "'Set Up AI' opens Settings → AI Providers instead.",
+        "evidence": [
+          "crates/amplefile-desktop/src/models.rs:230",
+          "crates/amplefile-desktop/src/models.rs:335"
+        ]
+      },
+      "closeWhen": "Set Up AI opens an in-place dialog that ends with the Worker Model set.",
+      "confidence": "verified",
+      "related": [
+        "FE-PANEL"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-060",
+      "title": "Rebuild AGENTS.md says Connect Your AI can set the Worker Model",
+      "area": "Copy and terminology",
+      "severity": "P3",
+      "kind": "doc",
+      "reference": {
+        "behavior": "n/a (0.4.1 has the dialog).",
+        "evidence": [
+          "web-local/src/components/modals/ConnectAiDialog.tsx:9"
+        ]
+      },
+      "rust": {
+        "state": "AGENTS.md says 'the tour and Connect Your AI can also set the Worker Model', but the rebuild has no Connect Your AI dialog.",
+        "evidence": [
+          "AGENTS.md:61"
+        ]
+      },
+      "closeWhen": "The doc and the code agree.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-061",
+      "title": "New Connected Folder is an inline name bar without the 80-character limit",
+      "area": "Dialogs — new folder",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'New Connected Folder' is a dialog with a 'Name' field limited to 80 characters and a 'Create Folder' button.",
+        "evidence": [
+          "web-local/src/components/modals/CreateConnectedFolderModal.tsx:4"
+        ]
+      },
+      "rust": {
+        "state": "The toolbar name bar labelled 'New Connected Folder' with Save; no length limit in the field.",
+        "evidence": [
+          "crates/amplefile-desktop/src/file_actions.rs:72",
+          "crates/amplefile-desktop/src/file_actions.rs:125"
+        ]
+      },
+      "closeWhen": "New Connected Folder asks in a dialog with Create Folder and refuses names over 80 characters.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-062",
+      "title": "The file chooser has no Places / Connected Folders sidebar",
+      "area": "File chooser",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The chooser has a left sidebar with a Places section (Home, Desktop, Documents, Downloads, Pictures, Music, Videos when they exist, and Computer at /) and a Connected Folders section listing every registered Connected Folder that still exists and is not pending removal, newest first. Clicking a row navigates there; the current folder's row is highlighted and each row's tooltip is its path.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:141-148",
+          "desktop/linux/file-picker/model.py:23-42",
+          "web-local/src/file-picker/picker.css:3-9"
+        ]
+      },
+      "rust": {
+        "state": "none. The dialog is one column: an Up/path/hidden-files row, the list, then the footer. There is no Places list and no Connected Folder shortcut; the only way to reach another place is typing its path or walking up.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:319-352"
+        ]
+      },
+      "closeWhen": "Opening any app's Open dialog with AmpleFile's chooser shows Places and Connected Folders rows, and clicking a Connected Folder lists its contents.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-063",
+      "title": "The file chooser does not show the AmpleFile lockup",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The top of the chooser's sidebar carries the AmpleFile lockup so a person can tell the dialog belongs to AmpleFile.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:3",
+          "web-local/src/file-picker/Picker.tsx:141",
+          "web-local/src/file-picker/picker.css:4-5"
+        ]
+      },
+      "rust": {
+        "state": "No brand mark anywhere in the chooser window.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:319-410"
+        ]
+      },
+      "closeWhen": "The chooser shows the AmpleFile lockup in its sidebar in light and dark themes.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-064",
+      "title": "Chooser rows show only a name, without Date Modified, Size, Kind or file-type icons",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "The chooser draws the file manager's list view (FileEntries) with Name, Date Modified, Size and Kind columns and each entry's file-type or folder icon; the backend returns sizeBytes and updatedAt for every entry. At narrow widths Date Modified and Kind collapse.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:25",
+          "web-local/src/file-picker/Picker.tsx:155-161",
+          "desktop/linux/file-picker/model.py:79-81",
+          "web-local/src/file-picker/picker.css:17",
+          "web-local/src/file-picker/picker.css:26-30"
+        ]
+      },
+      "rust": {
+        "state": "Each entry is a (name, is_dir) pair; a row is a '▸' marker for folders (blank for files) and the name. No size, date, kind, column header or icon.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:163-167",
+          "crates/amplefile-desktop/src/linux_picker.rs:228-240"
+        ]
+      },
+      "closeWhen": "The chooser list shows Name, Date Modified, Size and Kind columns with the same file-type icons as the file window.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-065",
+      "title": "Chooser sort is fixed folders-first byte order instead of sortable columns with natural name order",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Entries sort by name with the shared natural collator, folders and files interleaved, by default; clicking a column header sorts by that column and clicking again reverses it (aria-sort shows the state).",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:41",
+          "web-local/src/file-picker/Picker.tsx:50",
+          "web-local/src/file-picker/Picker.tsx:155-157",
+          "web-local/src/components/file-manager/file-manager-model.ts:17",
+          "web-local/src/components/file-manager/file-manager-model.ts:45-46"
+        ]
+      },
+      "rust": {
+        "state": "Folders always come first, then entries in raw byte order (so 'Zeta' sorts before 'alpha' and 'file10' before 'file2'); there is no way to sort by date, size or kind.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:169"
+        ]
+      },
+      "closeWhen": "The chooser lists names in natural, case-insensitive order by default and its column headers change the sort.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-066",
+      "title": "Chooser file-type filter is a cycling button instead of a dropdown",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "When the app supplies filters, the footer shows a 'File type' select listing every filter label; choosing one re-lists the folder.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:168-169"
+        ]
+      },
+      "rust": {
+        "state": "A button labelled with the current filter; each click advances to the next filter. A person cannot see the available filters or jump to one.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:356-364"
+        ]
+      },
+      "closeWhen": "The chooser footer offers a dropdown of every filter label and selecting one applies it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-067",
+      "title": "Chooser choices render as cycling buttons instead of selects and checkboxes",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Each portal 'choices' entry renders as a labelled select of its options, or a checkbox when it has no options (boolean choice).",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:170-172"
+        ]
+      },
+      "rust": {
+        "state": "Each choice is a button reading 'Label  Value' that cycles to the next option (or toggles true/false) on click; options are not visible at once and a boolean has no checkbox.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:365-388"
+        ]
+      },
+      "closeWhen": "A request with an option choice shows a select listing its options, and a boolean choice shows a checkbox.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-068",
+      "title": "Save overwrite confirmation is an inline message and relabelled button instead of a modal Replace dialog",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Saving over an existing file opens a modal dialog 'Replace “name”?' with 'Saving will replace the existing file.', buttons Cancel and Replace, and Cancel as the default response.",
+        "evidence": [
+          "desktop/linux/file-picker/portal.py:183-196"
+        ]
+      },
+      "rust": {
+        "state": "The footer shows '“name” already exists. Replace it?' and the accept button relabels to 'Replace'; a second accept (including Enter in the name field) overwrites. Editing the name clears it. There is no separate dialog and no Cancel-default.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:188-196",
+          "crates/amplefile-desktop/src/linux_picker.rs:401-407"
+        ]
+      },
+      "closeWhen": "Saving to an existing name shows a modal 'Replace “name”?' confirmation whose default is Cancel.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-069",
+      "title": "Chooser window title lacks the ' — AmpleFile' suffix and is blank when the app sends no title",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The window title is '<request title> — AmpleFile', or 'AmpleFile' when the request has no title.",
+        "evidence": [
+          "desktop/linux/file-picker/portal.py:89"
+        ]
+      },
+      "rust": {
+        "state": "The window title is the request title as given (truncated to 180 characters); an empty title leaves the window unnamed.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:443",
+          "crates/amplefile-platform/src/linux_file_manager/picker.rs:267"
+        ]
+      },
+      "closeWhen": "A request titled 'Open File' opens a window titled 'Open File — AmpleFile', and an untitled one opens 'AmpleFile'.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-070",
+      "title": "Chooser window opens at 760×520 instead of 850×550",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The chooser window's default size is 850×550.",
+        "evidence": [
+          "desktop/linux/file-picker/portal.py:91"
+        ]
+      },
+      "rust": {
+        "state": "Opens centered at 760×520.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:434-437"
+        ]
+      },
+      "closeWhen": "The chooser opens at 850×550.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-071",
+      "title": "The portal 'modal' option is ignored",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The chooser window is modal unless the request passes modal=false (default true).",
+        "evidence": [
+          "desktop/linux/file-picker/portal.py:92"
+        ]
+      },
+      "rust": {
+        "state": "The option is never read; the window is an ordinary top-level window whatever the request asks.",
+        "evidence": [
+          "crates/amplefile-platform/src/linux_file_manager/picker.rs:226-264",
+          "crates/amplefile-desktop/src/linux_picker.rs:433-440"
+        ]
+      },
+      "closeWhen": "A request with modal=true produces a modal chooser over its parent, and modal=false a non-modal one.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-072",
+      "title": "Chooser window carries a development app id instead of the AmpleFile icon",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The chooser sets the window icon name 'amplefile-desktop' and the program name 'amplefile-desktop', so the dialog shows AmpleFile's icon in the window switcher.",
+        "evidence": [
+          "desktop/linux/file-picker/portal.py:90",
+          "desktop/linux/file-picker/portal.py:280-281"
+        ]
+      },
+      "rust": {
+        "state": "No app id on Wayland; on X11 the window is given 'com.amplefile.desktop.rust-development' after parenting, which matches no installed desktop entry.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:433-440",
+          "crates/amplefile-desktop/src/picker_parent.rs:150"
+        ]
+      },
+      "closeWhen": "The chooser window shows the AmpleFile icon in the dock/window switcher on GNOME Wayland and X11.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-073",
+      "title": "Chooser is always dark instead of following the desktop's light or dark preference",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "The chooser page follows prefers-color-scheme live (light or dark) with the Original palette and the file manager's tokens, including the solid accent for selection and the Save/Open button.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:177-182",
+          "web-local/src/file-picker/picker.css:14-22"
+        ]
+      },
+      "rust": {
+        "state": "Hard-coded dark colors (background 0x222326, text 0xe9e9ed, selected row 0x354b69) through raw gpui::rgb, ignoring both the desktop scheme and Appearance.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:10-11",
+          "crates/amplefile-desktop/src/linux_picker.rs:238",
+          "crates/amplefile-desktop/src/linux_picker.rs:324-325"
+        ]
+      },
+      "closeWhen": "With the desktop in light mode the chooser draws light, and switching the desktop to dark repaints it dark.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-074",
+      "title": "Folder-selection chooser labels its button 'Open' instead of 'Select Folder'",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Without an accept_label the button reads 'Save' for SaveFile/SaveFiles, 'Select Folder' for OpenFile with directory=true, and 'Open' otherwise.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:49"
+        ]
+      },
+      "rust": {
+        "state": "'Open' for every OpenFile request (including directory selection), 'Save' otherwise.",
+        "evidence": [
+          "crates/amplefile-platform/src/linux_file_manager/picker.rs:256-264"
+        ]
+      },
+      "closeWhen": "A directory OpenFile request without accept_label shows 'Select Folder'.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-075",
+      "title": "Chooser accept button stays enabled when nothing acceptable is selected",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The accept button is disabled until the request can be satisfied: a non-empty name for Save, any state for folder selection, or a selection made only of files for Open; it is also disabled while loading or busy.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:139",
+          "web-local/src/file-picker/Picker.tsx:173"
+        ]
+      },
+      "rust": {
+        "state": "The button is always enabled; pressing it with nothing or a folder selected shows an error such as 'Choose an item.' or 'The selection changed. Choose an existing item.'",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:400-408",
+          "crates/amplefile-platform/src/linux_file_manager/picker.rs:113-127"
+        ]
+      },
+      "closeWhen": "In an Open request with no file selected the accept button is visibly disabled.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-076",
+      "title": "Hidden files toggle is a 'Show/Hide Hidden Files' button instead of a 'Hidden files' checkbox",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The header has a checkbox labelled 'Hidden files'.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:151"
+        ]
+      },
+      "rust": {
+        "state": "A button whose label switches between 'Show Hidden Files' and 'Hide Hidden Files'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:339-349"
+        ]
+      },
+      "closeWhen": "The chooser header shows a 'Hidden files' checkbox reflecting the current state.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-077",
+      "title": "Chooser has no Ctrl+H (hidden files) or Ctrl+L (path field) shortcuts",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Anywhere in the chooser, Ctrl+H toggles hidden files and Ctrl+L focuses and selects the folder path field, matching GTK choosers.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:70-78"
+        ]
+      },
+      "rust": {
+        "state": "The key handler knows only Escape, Enter, Up, Down and Backspace.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:274-318"
+        ]
+      },
+      "closeWhen": "Ctrl+H toggles hidden files and Ctrl+L selects the path field in the chooser.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-078",
+      "title": "Chooser list lacks Home/End, Space, Ctrl+A and type-to-select keys",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The list supports Up/Down, Home/End, Space to toggle in multiple mode, Ctrl+A to select all eligible items in multiple mode, Shift to extend with arrows, and typing a prefix (700 ms window) to jump to a matching name; the focused row scrolls into view.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:104-137"
+        ]
+      },
+      "rust": {
+        "state": "Only Up/Down (single selection, no Shift extension, no scroll-into-view), Enter and Backspace.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:283-316"
+        ]
+      },
+      "closeWhen": "In the chooser, End selects the last row, typing 're' jumps to 'report.pdf', and Ctrl+A selects all files in a multiple request.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-079",
+      "title": "Chooser has no Shift-click range selection",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "In a multiple request Shift-click selects the range from the anchor, and Ctrl/Cmd-click toggles.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:90-97",
+          "web-local/src/file-picker/Picker.tsx:160"
+        ]
+      },
+      "rust": {
+        "state": "Ctrl/platform-click toggles; Shift-click is treated as a plain click.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:250-257"
+        ]
+      },
+      "closeWhen": "Shift-clicking two rows in a multiple Open request selects every row between them.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-080",
+      "title": "Enter in a folder-selection chooser accepts instead of opening the highlighted folder",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Enter on a highlighted folder opens it in every mode; in folder-selection mode Ctrl+Enter accepts the highlighted folder, and Enter with no folder highlighted accepts.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:114-118"
+        ]
+      },
+      "rust": {
+        "state": "In directory mode Enter always accepts (returning the highlighted folder); folders can only be entered by double-click.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:284-294"
+        ]
+      },
+      "closeWhen": "In a Select Folder request, Enter on a highlighted folder navigates into it and Ctrl+Enter selects it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-081",
+      "title": "Double-clicking a file in a Save chooser saves immediately",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Double-click finishes only for an Open-file request; in Save (and folder-selection) mode double-clicking a file just selects it and copies its name into the File name field.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:98-103"
+        ]
+      },
+      "rust": {
+        "state": "Double-clicking any file calls accept, so in Save mode it proceeds to the inline replace prompt for that file.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:246-261"
+        ]
+      },
+      "closeWhen": "Double-clicking an existing file in a Save chooser fills the name field without starting a save.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-082",
+      "title": "Chooser path field refuses a file path and does not expand ~",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Entering a path expands ~, and a path to a file (outside folder selection) lists its parent with that file selected and focused (and copies its name into the Save field); a relative path reports 'Enter an absolute folder path.'",
+        "evidence": [
+          "desktop/linux/file-picker/model.py:58-65",
+          "web-local/src/file-picker/Picker.tsx:58-64"
+        ]
+      },
+      "rust": {
+        "state": "The entered text is canonicalized as-is; anything that is not an existing directory (including a file path or '~/Documents') shows 'Choose an existing folder.'; relative paths resolve against the process directory.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:119-125"
+        ]
+      },
+      "closeWhen": "Typing '~/Documents/report.pdf' and Enter shows Documents with report.pdf selected.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-083",
+      "title": "Save chooser's name field is not focused and labelled 'File name'",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "In Save mode the footer has a 'File name' labelled field that takes focus on open and selects its contents, so typing replaces the proposed name.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:165-166"
+        ]
+      },
+      "rust": {
+        "state": "An unlabelled input with placeholder 'Filename'; focus starts on the list, so typing goes nowhere until the field is clicked.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:46-50",
+          "crates/amplefile-desktop/src/linux_picker.rs:90-91",
+          "crates/amplefile-desktop/src/linux_picker.rs:353-355"
+        ]
+      },
+      "closeWhen": "A Save chooser opens with the File name field focused and its text selected.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-084",
+      "title": "Chooser shows no 'Loading…' or 'No matching items' state",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "An empty list shows 'Loading…' while listing and 'No matching items' when the folder has nothing that passes the filter.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:162"
+        ]
+      },
+      "rust": {
+        "state": "The list is simply blank in both cases.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:222-271"
+        ]
+      },
+      "closeWhen": "Opening an empty folder in the chooser says 'No matching items'.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-085",
+      "title": "SaveFiles chooser does not show the names being saved",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "For SaveFiles the footer lists the proposed file names (comma-separated, scrolling past 4em) so the person sees what will be written.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:167",
+          "web-local/src/file-picker/picker.css:25"
+        ]
+      },
+      "rust": {
+        "state": "The files list is private to the request and never rendered.",
+        "evidence": [
+          "crates/amplefile-platform/src/linux_file_manager/picker.rs:43",
+          "crates/amplefile-desktop/src/linux_picker.rs:353-410"
+        ]
+      },
+      "closeWhen": "A SaveFiles request for a.txt and b.txt shows 'a.txt, b.txt' in the chooser.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-086",
+      "title": "A current_filter missing from filters is dropped",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "If the request's current_filter is not one of its filters, it is appended to the list and selected, so the app's chosen filter applies.",
+        "evidence": [
+          "desktop/linux/file-picker/model.py:99-103"
+        ]
+      },
+      "rust": {
+        "state": "The chooser looks for current_filter in filters and falls back to index 0 when absent; the requested filter is neither shown nor applied.",
+        "evidence": [
+          "crates/amplefile-platform/src/linux_file_manager/picker.rs:240-244"
+        ]
+      },
+      "closeWhen": "A request whose current_filter is not in filters opens with that filter selected and listed.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-087",
+      "title": "MIME-type filters match only exact types or 'type/*'",
+      "area": "File chooser",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A MIME rule matches through GIO content types: a subtype (content_type_is_a, e.g. text/x-python under text/plain) or any glob pattern on the MIME string.",
+        "evidence": [
+          "desktop/linux/file-picker/model.py:45-55"
+        ]
+      },
+      "rust": {
+        "state": "mime_guess's first guess must equal the pattern exactly or match 'major/*'; subclass relations and other globs never match, so e.g. a 'text/plain' filter hides source files.",
+        "evidence": [
+          "crates/amplefile-platform/src/linux_file_manager/picker.rs:81-94"
+        ]
+      },
+      "closeWhen": "A 'text/plain' filter lists .py and .md files, as the GTK chooser does.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-088",
+      "title": "Accepting an Open selection re-checks the active filter",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Accept checks only that each selected name is an existing file (or folder in directory mode); the filter shapes the listing, not the result.",
+        "evidence": [
+          "desktop/linux/file-picker/model.py:116-122"
+        ]
+      },
+      "rust": {
+        "state": "Accept also rejects any selected file that does not match the current filter with 'The selection changed. Choose an existing item.'",
+        "evidence": [
+          "crates/amplefile-platform/src/linux_file_manager/picker.rs:111-119"
+        ]
+      },
+      "closeWhen": "Behavior matches the reference, or the stricter check is a deliberate, documented choice with its own message.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-089",
+      "title": "SaveFile honors a 'directory' option and hides files",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Folders-only listing applies to SaveFiles and to OpenFile with directory=true; a SaveFile request always lists files.",
+        "evidence": [
+          "desktop/linux/file-picker/model.py:91"
+        ]
+      },
+      "rust": {
+        "state": "directory is set for SaveFiles or whenever the option is true, including SaveFile, so a Save dialog with that option lists no files.",
+        "evidence": [
+          "crates/amplefile-platform/src/linux_file_manager/picker.rs:253-254",
+          "crates/amplefile-desktop/src/linux_picker.rs:163-165"
+        ]
+      },
+      "closeWhen": "A SaveFile request with directory=true still lists the folder's files.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-090",
+      "title": "Chooser parent button reads 'Up' and stays enabled at the root",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A '↑' button with the tooltip 'Parent folder', disabled at / or while loading.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:149"
+        ]
+      },
+      "rust": {
+        "state": "A text button 'Up' that is always enabled and does nothing at /.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:331-337"
+        ]
+      },
+      "closeWhen": "The parent button shows the 'Parent folder' tooltip and is disabled at /.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-091",
+      "title": "AppImage chooser registration points at the temporary mount",
+      "area": "File chooser",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "When enabled from an AppImage, the chooser files are copied into ~/.local/share/amplefile/file-picker/<sha256> and the D-Bus service Exec points there, because the AppImage mount disappears when its window closes.",
+        "evidence": [
+          "desktop/linux/file-picker/configure.py:74-92",
+          "desktop/linux/file-picker/configure.py:103-108"
+        ]
+      },
+      "rust": {
+        "state": "The service file's Exec is the canonicalized current_exe with --file-picker-portal. Under an AppImage that is the /tmp/.mount_* path, so after the app quits every other app's Open/Save dialog fails to activate the backend while the portal preference still routes to AmpleFile.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_integration.rs:9",
+          "crates/amplefile-platform/src/linux_file_manager/mod.rs:71",
+          "crates/amplefile-platform/src/linux_file_manager/config.rs:360-366",
+          "crates/amplefile-platform/src/appimage.rs:9-16"
+        ]
+      },
+      "closeWhen": "After enabling Choose Files in Other Apps from the AppImage and quitting it, another app's Open dialog still shows AmpleFile's chooser.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-092",
+      "title": "Chooser backend never exits after its last dialog",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The D-Bus activated backend quits 30 seconds after its last request closes; D-Bus starts a fresh one for the next request.",
+        "evidence": [
+          "desktop/linux/file-picker/portal.py:219-228"
+        ]
+      },
+      "rust": {
+        "state": "The --file-picker-portal process runs a GPUI application whose event loop waits on the bus forever; once activated it stays resident for the session.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:413-463"
+        ]
+      },
+      "closeWhen": "The chooser process exits shortly after its last dialog closes and is re-activated on the next request.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-093",
+      "title": "Chooser failures answer 'cancelled' instead of response 2",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "If the chooser cannot be presented, its page fails to load, or its renderer dies, the request returns response 2 (other error); only Cancel, Escape, closing the window or the portal's Close return 1.",
+        "evidence": [
+          "desktop/linux/file-picker/portal.py:100",
+          "desktop/linux/file-picker/portal.py:112-115",
+          "desktop/linux/file-picker/portal.py:269-276"
+        ]
+      },
+      "rust": {
+        "state": "A window that fails to open, or a full event queue, cancels the request, which returns 1; malformed requests return D-Bus errors rather than response 2.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:451",
+          "crates/amplefile-platform/src/linux_file_manager/picker.rs:282-295",
+          "crates/amplefile-platform/src/linux_file_manager/picker.rs:209-225"
+        ]
+      },
+      "closeWhen": "A chooser that cannot open its window returns response 2 to the portal.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-094",
+      "title": "Enabling the chooser ignores a failed D-Bus ReloadConfig",
+      "area": "File chooser",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Enable runs gdbus ReloadConfig with check=True, so a failed reload fails the setting change and Settings shows the error.",
+        "evidence": [
+          "desktop/linux/file-picker/configure.py:122-124",
+          "desktop/src/linux-file-manager-host.ts:102-106"
+        ]
+      },
+      "rust": {
+        "state": "bus::reload() errors are discarded on both enable and disable; the toggle reports success even if the session bus never learned the new service.",
+        "evidence": [
+          "crates/amplefile-platform/src/linux_file_manager/config.rs:397",
+          "crates/amplefile-platform/src/linux_file_manager/config.rs:426"
+        ]
+      },
+      "closeWhen": "A failing ReloadConfig makes Choose Files in Other Apps report an error instead of turning on.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-095",
+      "title": "Files show one generic glyph instead of file-type icons",
+      "area": "Visual design",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Files, attachments and file details draw a per-type icon from vendored vscode-icons glyphs (hundreds of extensions and filenames, with light-theme variants), falling back to the closest general icon.",
+        "evidence": [
+          "web-local/src/file-tree-icons.ts:1-20",
+          "web-local/src/file-icons-data.ts",
+          "docs/visual-design.md:27"
+        ]
+      },
+      "rust": {
+        "state": "Every file in the list, Trash, inspector and attachments is the same drawn page shape; only folders differ.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:72-96",
+          "crates/amplefile-desktop/src/inspector.rs:146",
+          "crates/amplefile-desktop/src/trash_contents.rs:193",
+          "crates/amplefile-desktop/src/attachments.rs:242"
+        ]
+      },
+      "closeWhen": "A PDF, a .py file and a .docx each show their distinct type icon in the file list.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-096",
+      "title": "Connected Folder icons cover about 11 of 223 symbols and some map to the wrong glyph",
+      "area": "Theming",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "A Connected Folder's iconName is one of 223 Fluent icons (leaf, cat, rocket, document-pdf, …), stamped on its tinted folder in the sidebar, list and Settings → AI Models.",
+        "evidence": [
+          "web-local/src/connected-folder-icons.ts:514",
+          "web-local/src/connected-folder-icons.ts:520",
+          "web-local/src/connected-folder-icons.ts:614",
+          "docs/visual-design.md:28"
+        ]
+      },
+      "rust": {
+        "state": "Only a handful of names map to 9 bundled glyphs; 'archive' is drawn as Downloads and 'camera' as Pictures, and every other saved icon (e.g. 'rocket', 'leaf', 'briefcase') shows a plain tinted folder.",
+        "evidence": [
+          "crates/amplefile-desktop/src/folder_panel.rs:33-45",
+          "crates/amplefile-desktop/src/assets.rs:20-48"
+        ]
+      },
+      "closeWhen": "A Connected Folder saved with iconName 'rocket' in 0.4.1 shows the rocket symbol on its folder in the rebuild's sidebar.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-097",
+      "title": "Selected rows use a muted blue whether or not the list has focus",
+      "area": "Visual design",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A selected row in a focused list fills with the solid accent (#0a64d6 by default) with white text, as Finder does; when the list loses focus the selection turns neutral grey (--fm-cap2).",
+        "evidence": [
+          "web-local/src/components/file-manager/file-manager.css:839-846",
+          "web-local/src/components/file-manager/file-manager-tokens.css:29-32",
+          "web-local/src/components/file-manager/file-manager-tokens.css:57-59"
+        ]
+      },
+      "rust": {
+        "state": "Selected rows always fill with 0x365b82 in dark (0xafd2f4 in light) with normal text unless a custom or device accent is set; focus does not change the selection color.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:724-736",
+          "crates/amplefile-desktop/src/appearance.rs:201-205",
+          "crates/amplefile-desktop/src/appearance.rs:238"
+        ]
+      },
+      "closeWhen": "With default Appearance a selected row is solid #0a64d6 with white text while the list is focused and grey after clicking elsewhere.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-098",
+      "title": "Original palette colors drift from the released Finder tokens",
+      "area": "Theming",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Original keeps the design's values: dark window #1e1e21, sidebar #28282c, panel #19191c, text #f1f1f4, secondary #adadb4; light window #ffffff, sidebar #f1f1f4, panel #f5f5f7, text #1d1d1f, secondary #5d5d62.",
+        "evidence": [
+          "web-local/src/components/file-manager/file-manager-tokens.css:16-87"
+        ]
+      },
+      "rust": {
+        "state": "Dark base 0x202024, sidebar 0x27272a, panel 0x19191d, text 0xf1f1f3, muted 0xaaaab4; light text 0x20232b, muted 0x565b65, sidebar 0xeceef1, panel 0xf9fafc.",
+        "evidence": [
+          "crates/amplefile-desktop/src/appearance.rs:138-144",
+          "crates/amplefile-desktop/src/appearance.rs:176-190",
+          "crates/amplefile-desktop/src/appearance.rs:231-240"
+        ]
+      },
+      "closeWhen": "Original palette surfaces sample to the released token values in both modes.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-099",
+      "title": "The desktop's accent color recolors file-window selection and buttons",
+      "area": "Theming",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "With Accent: System, the file manager keeps the design blue (#0a64d6) for selection and buttons; the desktop accent from the settings portal feeds only the --ui-accent roles (links, focus, soft fills). The chosen color fills selection only when the person picks an accent (data-appearance-accent=custom).",
+        "evidence": [
+          "web-local/src/hooks/useApplicationAppearance.ts:68",
+          "web-local/src/components/file-manager/file-manager-tokens.css:143-147",
+          "src/shared/application-appearance.ts:89"
+        ]
+      },
+      "rust": {
+        "state": "Whenever the portal reports an accent, it replaces the selection, primary and link colors exactly as a chosen accent would.",
+        "evidence": [
+          "crates/amplefile-desktop/src/appearance.rs:200-205",
+          "crates/amplefile-desktop/src/appearance.rs:245-252",
+          "crates/amplefile-desktop/src/appearance.rs:376-382"
+        ]
+      },
+      "closeWhen": "With GNOME's accent set to green and Accent: System, file-window selection stays #0a64d6.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-100",
+      "title": "App Font: Default picks Noto Sans/Cantarell instead of the desktop's UI font, and Inter is not bundled",
+      "area": "Theming",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "With App Font: Default the file manager, its dialogs and the popover use '-apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif', which on Linux resolves to the desktop's system-ui font; Inter Variable ships with the app for the remaining surfaces.",
+        "evidence": [
+          "web-local/src/components/file-manager/file-manager-tokens.css:40",
+          "web-local/src/components/file-manager/file-manager-tokens.css:149-152",
+          "src/shared/application-appearance.ts:92",
+          "web-local/src/main.tsx:4-5"
+        ]
+      },
+      "rust": {
+        "state": "Default picks the first installed of Noto Sans, Cantarell, Inter, else 'sans-serif'; no font ships with the app, so the face differs from the desktop's UI font (e.g. Adwaita Sans on current GNOME).",
+        "evidence": [
+          "crates/amplefile-desktop/src/appearance.rs:270-277",
+          "crates/amplefile-desktop/src/assets.rs:8-53"
+        ]
+      },
+      "closeWhen": "On a GNOME desktop with Adwaita Sans as the UI font, Default draws the window in Adwaita Sans.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-101",
+      "title": "Scrolling areas never show a scrollbar",
+      "area": "Visual design",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "On Linux every scrollable area has a thin 10px scrollbar with a 42px minimum thumb that appears when the pointer is near, the area has focus, or scrolling is active, and can be dragged.",
+        "evidence": [
+          "web-local/src/styles.css:24-26",
+          "web-local/src/styles.css:66-90"
+        ]
+      },
+      "rust": {
+        "state": "Scrollable regions use overflow_y_scroll with no scrollbar element anywhere in the desktop crate, so a person cannot see position or drag to scroll.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:270-271",
+          "crates/amplefile-desktop/src/settings_shell.rs:94"
+        ]
+      },
+      "closeWhen": "Hovering a long folder listing shows a draggable scrollbar.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-102",
+      "title": "Title-bar window buttons ignore the desktop's button layout",
+      "area": "Visual design",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The Linux title bar draws minimize/maximize/close in the order and on the side the desktop publishes (GNOME button-layout through the settings portal, KDE kwinrc), live, with only close when GNOME's default 'appmenu:close' is set.",
+        "evidence": [
+          "src/shared/linux-desktop-appearance.ts:1-35",
+          "desktop/src/linux-desktop-settings.ts:125-136",
+          "desktop/src/main.ts:2759"
+        ]
+      },
+      "rust": {
+        "state": "The toolkit TitleBar draws its fixed control set on the right; no button-layout setting is read.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:466-470",
+          "crates/amplefile-desktop/src/window_book.rs:129"
+        ]
+      },
+      "closeWhen": "With GNOME button-layout 'close:minimize', the window shows close then minimize on the left.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-103",
+      "title": "Windows use a development app id instead of amplefile-desktop",
+      "area": "Visual design",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Windows identify as amplefile-desktop (desktopName amplefile-desktop.desktop, StartupWMClass amplefile-desktop), so docks and window switchers show the installed AmpleFile icon and group the windows with its launcher.",
+        "evidence": [
+          "package.json:7",
+          "linux-0.4.1:electron-builder.desktop.cjs:171"
+        ]
+      },
+      "rust": {
+        "state": "File windows open with app_id 'com.amplefile.desktop.rust-development', which matches no installed desktop entry, so the shell shows a generic icon and does not group them with the launcher.",
+        "evidence": [
+          "crates/amplefile-desktop/src/window_book.rs:135"
+        ]
+      },
+      "closeWhen": "An installed rebuild's windows show the AmpleFile icon and group under its dock launcher on GNOME Wayland.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-104",
+      "title": "Dialog entrance uses the toolkit curve without the rise, scale and backdrop fade",
+      "area": "Visual design",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A dialog's backdrop fades in over 180ms while the window rises 8px and scales up from 97% over 260ms on the smooth curve; on close it settles back as it fades in 150ms.",
+        "evidence": [
+          "web-local/src/motion.css:37-42",
+          "docs/visual-design.md:64-65"
+        ]
+      },
+      "rust": {
+        "state": "Dialogs sample a single 250ms cubic-bezier(0.32, 0.72, 0, 1) entrance; there is no exit animation.",
+        "evidence": [
+          "crates/amplefile-desktop/src/motion.rs:204-240"
+        ]
+      },
+      "closeWhen": "Opening Settings fades the backdrop and rises the dialog 8px over 260ms, and closing it fades out over about 150ms.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-105",
+      "title": "Menus and popovers appear without the grow-in and fade-out",
+      "area": "Visual design",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Context menus, the file manager's menus, the composer menus and the model popover grow from the side of their button (scale 96%, 4px rise) in 150ms and fade out in 110ms.",
+        "evidence": [
+          "web-local/src/motion.css:18",
+          "web-local/src/motion.css:46-50",
+          "docs/visual-design.md:65"
+        ]
+      },
+      "rust": {
+        "state": "Menus appear and vanish instantly; the only animations in the desktop crate are the motion module's panel/rise helpers and the Settings page fade.",
+        "evidence": [
+          "crates/amplefile-desktop/src/motion.rs:320-332",
+          "crates/amplefile-desktop/src/settings.rs:418"
+        ]
+      },
+      "closeWhen": "Opening a file's context menu visibly grows it from the pointer side within 150ms.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-106",
+      "title": "Controls change state instantly and buttons do not settle to 96% when pressed",
+      "area": "Visual design",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Hover and press fills transition in 110ms; a button scales to 96% while held (70ms) and springs back.",
+        "evidence": [
+          "web-local/src/motion.css:119-131",
+          "docs/visual-design.md:48"
+        ]
+      },
+      "rust": {
+        "state": "Hover and active fills are applied without a transition and there is no press scale.",
+        "evidence": [
+          "crates/amplefile-desktop/src/controls.rs:19-29"
+        ]
+      },
+      "closeWhen": "Holding the mouse on a text button visibly shrinks it slightly, and hover fills ease in.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-107",
+      "title": "Settings pages only fade instead of rising in",
+      "area": "Visual design",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Each Settings page fades up 4px over 180ms on the smooth curve as it opens.",
+        "evidence": [
+          "web-local/src/motion.css:87-89",
+          "docs/application-appearance.md:12-14"
+        ]
+      },
+      "rust": {
+        "state": "A linear 150ms opacity fade with no movement.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings.rs:413-422"
+        ]
+      },
+      "closeWhen": "Switching Settings pages rises the page 4px over 180ms.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-108",
+      "title": "Copied-check pop, activity dot pop-in and reply-landed ring are missing",
+      "area": "Visual design",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A Worker's running dot pops in over 220ms on the overshoot curve, the reply-landed moment pops once and sends out one ring, and a Copied check pops once over 280ms.",
+        "evidence": [
+          "web-local/src/motion.css:94",
+          "web-local/src/motion.css:114",
+          "docs/visual-design.md:67"
+        ]
+      },
+      "rust": {
+        "state": "No pop, ring or overshoot easing exists in the motion module or elsewhere; the only easing is the smooth curve.",
+        "evidence": [
+          "crates/amplefile-desktop/src/motion.rs:11-28",
+          "crates/amplefile-desktop/src/motion.rs:296-332"
+        ]
+      },
+      "closeWhen": "Copying a message shows the check popping once, and a Worker's dot pops in when its turn starts.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-109",
+      "title": "Going into or out of a folder does not slide the contents",
+      "area": "Visual design",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A folder you go to slides in from the right going deeper or forward and from the left going up or back, once its items load; both reduce-motion switches remove it.",
+        "evidence": [
+          "docs/visual-design.md:68"
+        ]
+      },
+      "rust": {
+        "state": "The motion module covers the panel tabs, disclosures, receipts, suggestions and dialogs only; folder navigation swaps contents instantly.",
+        "evidence": [
+          "crates/amplefile-desktop/src/motion.rs:1-2",
+          "crates/amplefile-desktop/src/motion.rs:93-123"
+        ]
+      },
+      "closeWhen": "Opening a subfolder slides its listing in from the right.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-110",
+      "title": "Desktop contrast, accent and reduced-motion changes apply only when a window is reactivated",
+      "area": "Theming",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Media-query listeners and the host's portal subscription update dark mode, contrast, reduced motion, transparency and accent live while the window is open.",
+        "evidence": [
+          "web-local/src/hooks/useApplicationAppearance.ts:35-55",
+          "desktop/src/linux-desktop-settings.ts:136-143"
+        ]
+      },
+      "rust": {
+        "state": "Device preferences are re-read (at most every 3s) only when a window becomes active or GPUI reports a light/dark change; a contrast, accent or animation change while AmpleFile is focused does not apply until the next activation.",
+        "evidence": [
+          "crates/amplefile-desktop/src/window_book.rs:163-175",
+          "crates/amplefile-desktop/src/appearance.rs:386-405"
+        ]
+      },
+      "closeWhen": "Turning on GNOME's High Contrast while AmpleFile is focused raises its contrast without refocusing.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-111",
+      "title": "Icon-only toolbar buttons are filled chips at rest",
+      "area": "Visual design",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Icon-only toolbar buttons, list rows, tabs, chips and menu items stay flat until hovered; only text buttons carry a fill and hairline edge at rest.",
+        "evidence": [
+          "docs/visual-design.md:42"
+        ]
+      },
+      "rust": {
+        "state": "icon_button draws a 30px round chip filled with 0x2e2e33 (0x46464c when selected) at rest.",
+        "evidence": [
+          "crates/amplefile-desktop/src/controls.rs:39-47"
+        ]
+      },
+      "closeWhen": "Toolbar icon buttons show no fill until hovered.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-112",
+      "title": "Appearance reader accepts v1 and unversioned records and v1 preset collections that 0.4.1 rejects",
+      "area": "Theming",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "A preferences record must be version 2 and a preset collection must be version 2; anything else is reported as unreadable (or newer-build) and defaults apply.",
+        "evidence": [
+          "src/shared/application-appearance.ts:40",
+          "web-local/src/lib/application-appearance-store.ts:70"
+        ]
+      },
+      "rust": {
+        "state": "Migrates an unversioned {mode, density, text} record and a version 1 record by filling defaults, and accepts preset collections of version 1 or 2.",
+        "evidence": [
+          "crates/amplefile-desktop/src/appearance/store.rs:50-83",
+          "crates/amplefile-desktop/src/appearance/store.rs:90-100"
+        ]
+      },
+      "closeWhen": "The extra migrations are documented as intentional, or removed.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-113",
+      "title": "visual-design.md describes the Electron stylesheet, bundled Inter and menu and dialog motion the rebuild doesn't have",
+      "area": "Visual design",
+      "severity": "P3",
+      "kind": "doc",
+      "reference": {
+        "behavior": "These statements describe 0.4.1's renderer.",
+        "evidence": [
+          "docs/visual-design.md:11",
+          "docs/visual-design.md:33",
+          "docs/visual-design.md:65"
+        ]
+      },
+      "rust": {
+        "state": "The rebuild's copy still says tokens live in web-local/src/brand.css and styles.css, that Inter Variable ships with the app, and that dialogs rise 8px/scale from 97% and menus grow in 150ms. None of that exists in the GPUI app.",
+        "evidence": [
+          "docs/visual-design.md:11",
+          "docs/visual-design.md:33",
+          "docs/visual-design.md:65"
+        ]
+      },
+      "closeWhen": "The rebuild's visual-design.md names its Rust token and motion sources and states only behavior the GPUI app has.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-114",
+      "title": "application-appearance.md contradicts itself about where preferences are saved",
+      "area": "Theming",
+      "severity": "P3",
+      "kind": "doc",
+      "reference": {
+        "behavior": "0.4.1 saves preferences in renderer localStorage under amplefile.application-appearance.v1.",
+        "evidence": [
+          "docs/application-appearance.md:30-31",
+          "docs/application-appearance.md:45-46"
+        ]
+      },
+      "rust": {
+        "state": "The rebuild doc keeps the renderer-storage and 'first explicit change saves amplefile.application-appearance.v1' text, and a later paragraph says the Rust desktop saves native-window/appearance.json; the code does the latter only.",
+        "evidence": [
+          "docs/application-appearance.md:30",
+          "docs/application-appearance.md:45",
+          "docs/application-appearance.md:69",
+          "crates/amplefile-desktop/src/appearance/store.rs:9-16"
+        ]
+      },
+      "closeWhen": "The rebuild doc describes only the native-window files and the read-only migration from the released store.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-115",
+      "title": "Folder tab strip is absent from the accessibility tree and its tabs are not keyboard-focusable",
+      "area": "Accessibility — Folder tabs",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The folder tab strip is a tablist labelled for the window; each tab is role=tab with aria-selected and an accessible name, each has a labelled Close button, and a labelled New Tab button follows.",
+        "evidence": [
+          "web-local/src/components/file-manager/TabStrip.tsx:47",
+          "web-local/src/components/file-manager/TabStrip.tsx:58",
+          "web-local/src/components/file-manager/TabStrip.tsx:65",
+          "web-local/src/components/file-manager/TabStrip.tsx:70",
+          "web-local/src/components/file-manager/FileManagerView.tsx:628"
+        ]
+      },
+      "rust": {
+        "state": "Tabs are plain clickable divs with no focus handle or tab stop, and the per-tab close control is an unlabelled div. The window tree has no Target for tabs, so screen readers cannot tell which tabs exist, which one is in front, or close one. Only the Ctrl+Tab/Ctrl+W shortcuts remain.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:475",
+          "crates/amplefile-desktop/src/tabs.rs:518",
+          "crates/amplefile-desktop/src/accessibility.rs:23"
+        ]
+      },
+      "closeWhen": "With two folder tabs open, Orca/Accerciser shows a tab list with two tabs, the front one selected, each with a Close Tab button, and activating a tab through AT-SPI switches tabs.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-116",
+      "title": "Drives section and its Eject and Mount controls are not exposed to assistive technology",
+      "area": "Accessibility — Sidebar",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The Drives list is labelled by its heading; each drive is a button with aria-current when shown, and Eject and Mount are buttons named 'Eject <drive>' and 'Mount <volume>'.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerSidebarPlaces.tsx:73",
+          "web-local/src/components/file-manager/FileManagerSidebarPlaces.tsx:77",
+          "web-local/src/components/file-manager/FileManagerSidebarPlaces.tsx:81",
+          "web-local/src/components/file-manager/FileManagerSidebarPlaces.tsx:85"
+        ]
+      },
+      "rust": {
+        "state": "Drive rows and the '⏏' eject glyph (tooltip 'Eject') are rendered as clickable divs but the sidebar Navigation node only gets Recents, Trash, Standard Folders, Connected Folders, Chats and Settings. No drive, Eject or Mount node exists.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:327",
+          "crates/amplefile-desktop/src/views.rs:346",
+          "crates/amplefile-desktop/src/accessibility.rs:491"
+        ]
+      },
+      "closeWhen": "With a removable drive attached, the Sidebar navigation in the AT-SPI tree lists the drive and an 'Eject <name>' (or 'Mount <name>') button, and invoking it ejects or mounts.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-117",
+      "title": "Icons/List view switch is missing from the accessibility tree",
+      "area": "Accessibility — Toolbar",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A group labelled 'View' holds 'Icons' and 'List' toggle buttons with aria-pressed reflecting the current view.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1641",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1642",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1643"
+        ]
+      },
+      "rust": {
+        "state": "The toolbar renders 'Icon View'/'List View' buttons, but the tree has no Target for them, so the view cannot be read or changed by a screen reader.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:596",
+          "crates/amplefile-desktop/src/accessibility.rs:23"
+        ]
+      },
+      "closeWhen": "The AT-SPI tree shows a 'View' group with Icons and List toggle buttons whose pressed state matches the shown view, and pressing one switches the view.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-118",
+      "title": "Toolbar Action (⋯) menu button is not exposed",
+      "area": "Accessibility — Toolbar",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The toolbar's Action button has aria-label 'Action' and aria-haspopup='menu'; it is the route to Customize, Organize, Skills & Extensions…, Disconnect… and Settings….",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1646"
+        ]
+      },
+      "rust": {
+        "state": "The '⋯' Actions dropdown button exists visually but has no Target or node in the window tree, so its commands (Open, Terminal, Organize, New Folder…, New File…, Paste, Refresh, Show Hidden Files) are unreachable for a screen-reader user.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:616",
+          "crates/amplefile-desktop/src/accessibility.rs:23"
+        ]
+      },
+      "closeWhen": "The AT-SPI tree has an 'Action' button with a has-popup menu, and activating it exposes the menu's items.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-119",
+      "title": "Context and dropdown menus are never exposed as menus or menu items",
+      "area": "Accessibility — Menus",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Every file, folder, sidebar, path-bar and Chat context menu renders as role=menu with menuitem/menuitemradio children (aria-checked for checked items), separators, focus moved to the first item, arrow/Home/End navigation, and Escape or Tab dismissing and returning focus to the trigger or grid.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerMenus.tsx:23",
+          "web-local/src/components/file-manager/FileManagerMenus.tsx:33",
+          "web-local/src/components/file-manager/FileManagerMenus.tsx:55",
+          "web-local/src/components/file-manager/FileManagerMenus.tsx:56",
+          "web-local/src/components/file-manager/FileManagerMenus.tsx:75"
+        ]
+      },
+      "rust": {
+        "state": "All menus are gpui-component PopupMenus (entry, place, path-bar crumb, Chat lifecycle, attachments, Organize). GPUI publishes no accessibility of its own and the app's hand-built tree has no menu Target, so an open menu is invisible to Orca and its items cannot be invoked via AT-SPI.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:101",
+          "crates/amplefile-desktop/src/commands.rs:140",
+          "crates/amplefile-desktop/src/path_bar.rs:233",
+          "crates/amplefile-desktop/src/chat_lifecycle.rs:11",
+          "crates/amplefile-desktop/src/accessibility.rs:23"
+        ]
+      },
+      "closeWhen": "Opening any context menu publishes a menu node with menu-item children (checked state where applicable) and focus on the first item, and Escape restores focus to the trigger.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-120",
+      "title": "No keyboard way to open a context menu (Menu key or Shift+F10)",
+      "area": "Accessibility — Menus",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Rows, sidebar items and crumbs handle onContextMenu, which Chromium also fires for the Menu key and Shift+F10 on the focused element, so every context menu is reachable from the keyboard.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1709",
+          "web-local/src/components/file-manager/WorkerChats.tsx:196"
+        ]
+      },
+      "rust": {
+        "state": "Context menus are attached with gpui-component's ContextMenuExt, which opens on right mouse button only; no binding for 'menu' or 'shift-f10' exists anywhere in the desktop crate.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:16",
+          "crates/amplefile-desktop/src/path_bar.rs:233",
+          "crates/amplefile-desktop/src/main.rs:740"
+        ]
+      },
+      "closeWhen": "With a file selected in the list, pressing the Menu key or Shift+F10 opens that file's context menu with focus in it.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-121",
+      "title": "Application menu bar and window controls in the title bar are not exposed",
+      "area": "Accessibility — Window chrome",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "On Linux the title bar is labelled 'Application title bar', holds an 'Application menu' nav of has-popup menu buttons, and a 'Window' group of labelled minimize, maximize/restore and close buttons.",
+        "evidence": [
+          "web-local/src/components/chrome/DesktopTitleBar.tsx:21",
+          "web-local/src/components/chrome/DesktopTitleBar.tsx:79",
+          "web-local/src/components/chrome/DesktopTitleBar.tsx:87",
+          "web-local/src/components/chrome/DesktopTitleBar.tsx:93"
+        ]
+      },
+      "rust": {
+        "state": "Windows use client-side decorations with gpui-component's TitleBar and AppMenuBar. Neither appears in the published tree, so File/Edit/View/Go menus and the window controls cannot be found or used by a screen reader.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:245",
+          "crates/amplefile-desktop/src/tabs.rs:466",
+          "crates/amplefile-desktop/src/window_book.rs:129",
+          "crates/amplefile-desktop/src/accessibility.rs:23"
+        ]
+      },
+      "closeWhen": "The AT-SPI tree of a file window has a menu bar with File, Edit, View and Go menus whose items can be invoked, and labelled Minimize, Maximize and Close buttons.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-122",
+      "title": "Resolve File Conflicts window publishes no accessibility tree",
+      "area": "Accessibility — Conflict dialog",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The conflict question is a modal role=dialog labelled by its title ('“name” already exists in …') and described by its body, with the existing/incoming item details, the inside-items select, the 'Apply to all' checkbox, and Stop/Keep Both/Skip/Merge/Replace buttons, each with a hint.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConflictDialog.tsx:84",
+          "web-local/src/components/file-manager/ConflictDialog.tsx:87",
+          "web-local/src/components/file-manager/ConflictDialog.tsx:95",
+          "web-local/src/components/file-manager/ConflictDialog.tsx:102"
+        ]
+      },
+      "rust": {
+        "state": "Conflicts open in a separate GPUI window with no AccessKit adapter. Only the FileManager, Settings and Customize windows create one, so the conflict window is empty to Orca and a copy or move that hits a conflict cannot be finished with a screen reader.",
+        "evidence": [
+          "crates/amplefile-desktop/src/transfers.rs:362",
+          "crates/amplefile-desktop/src/transfers.rs:363",
+          "crates/amplefile-desktop/src/accessibility.rs:149"
+        ]
+      },
+      "closeWhen": "When a paste hits a name conflict, Accerciser shows the conflict window with a dialog node naming the item, its choices as buttons, and the apply-to-all checkbox, and choosing Keep Both through AT-SPI completes the transfer.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-123",
+      "title": "Conflict window ignores Escape and does not focus Keep Both",
+      "area": "Accessibility — Conflict dialog",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "useModalDialog gives the conflict dialog Escape-to-Stop, a Tab focus trap and focus restoration, and focus starts (and returns after each choice) on Keep Both.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConflictDialog.tsx:66",
+          "web-local/src/components/file-manager/ConflictDialog.tsx:77",
+          "web-local/src/hooks/useModalDialog.ts:85"
+        ]
+      },
+      "rust": {
+        "state": "The window root tracks a single focus handle and only handles CloseTab (Ctrl+W). There is no Escape binding and no initial focus on a choice button.",
+        "evidence": [
+          "crates/amplefile-desktop/src/transfers.rs:213",
+          "crates/amplefile-desktop/src/transfers.rs:214"
+        ]
+      },
+      "closeWhen": "In the conflict window, focus starts on Keep Both, Return chooses it, and Escape stops the transfer and closes the window.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-124",
+      "title": "AmpleFile file chooser (portal picker) window publishes no accessibility tree",
+      "area": "Accessibility — File chooser",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The Linux picker has a labelled 'Parent folder' button, a 'Folder path' field, a role=grid 'Folder contents' with aria-multiselectable, aria-activedescendant and sortable column headers with aria-sort, a 'File type' select, a status for empty or loading, and an alert for errors.",
+        "evidence": [
+          "web-local/src/file-picker/Picker.tsx:149",
+          "web-local/src/file-picker/Picker.tsx:150",
+          "web-local/src/file-picker/Picker.tsx:153",
+          "web-local/src/file-picker/Picker.tsx:156",
+          "web-local/src/file-picker/Picker.tsx:162",
+          "web-local/src/file-picker/Picker.tsx:168"
+        ]
+      },
+      "rust": {
+        "state": "The native picker opens a plain GPUI window with keyboard handling (Escape, Return) but no AccessKit adapter, so other apps' Open/Save dialogs served by AmpleFile are unusable with a screen reader.",
+        "evidence": [
+          "crates/amplefile-desktop/src/linux_picker.rs:442",
+          "crates/amplefile-desktop/src/linux_picker.rs:273"
+        ]
+      },
+      "closeWhen": "Opening a file chooser from another app through the portal shows, in Accerciser, the path field, a list of folder items with selection state, the file-type choice and Open/Cancel buttons.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-125",
+      "title": "Search results are removed from the accessibility tree while search is open",
+      "area": "Accessibility — Search",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Search results render in the same role=grid named 'Search results', with rows (aria-selected, aria-rowindex), Name/Match/Where gridcells, and aria-activedescendant following the chosen row. Best Matches and Recents use the same pattern.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1697",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1698",
+          "web-local/src/components/file-manager/FileResultList.tsx:57",
+          "web-local/src/components/file-manager/FileResultList.tsx:66"
+        ]
+      },
+      "rust": {
+        "state": "The file ListBox is only built when search is closed (or in Trash). With search open, neither the name/text hits nor the ranked hits are published, so a screen-reader user hears nothing after typing a query.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:580",
+          "crates/amplefile-desktop/src/search.rs:24",
+          "crates/amplefile-desktop/src/views.rs:1013"
+        ]
+      },
+      "closeWhen": "With a query that matches files, the AT-SPI tree shows a 'Search results' list whose items name each hit with its match and location, and activating one opens it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-126",
+      "title": "Search Stop, Keep Searching, Close Search and the match count are not exposed or announced",
+      "area": "Accessibility — Search",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "While search runs or after it stops short, a role=status note states progress with a Stop or Keep Searching button; errors use role=alert with Try Again; the field has a labelled 'Clear search' button.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1744",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1737",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1661"
+        ]
+      },
+      "rust": {
+        "state": "Stop, Keep Searching and Close Search buttons and the 'N matches' line are rendered but have no Target or status node in the tree; progress is never announced.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:988",
+          "crates/amplefile-desktop/src/views.rs:996",
+          "crates/amplefile-desktop/src/views.rs:1001",
+          "crates/amplefile-desktop/src/views.rs:1010"
+        ]
+      },
+      "closeWhen": "During a long search Orca announces the search status, the Stop button is reachable through AT-SPI, and after stopping a Keep Searching button appears in the tree.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-127",
+      "title": "List-view column headers and their sort order are not exposed for folders",
+      "area": "Accessibility — File list",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "In list view the header row has columnheader buttons with aria-sort ascending/descending/none that sort when activated.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1760",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1764",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1766"
+        ]
+      },
+      "rust": {
+        "state": "Name/Date Modified/Size/Kind headers are drawn for list view, but the tree publishes no header nodes or sort state for folders (only Trash gets sort buttons).",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:668",
+          "crates/amplefile-desktop/src/accessibility.rs:560"
+        ]
+      },
+      "closeWhen": "In list view the AT-SPI tree shows column headers with a sort direction on the sorted one, and activating 'Size' re-sorts.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-128",
+      "title": "Trash sort buttons carry no sort direction",
+      "area": "Accessibility — Trash",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Trash column headers are role=columnheader with aria-sort reflecting the active key and direction.",
+        "evidence": [
+          "web-local/src/components/file-manager/TrashView.tsx:278",
+          "web-local/src/components/file-manager/TrashView.tsx:280"
+        ]
+      },
+      "rust": {
+        "state": "Each Trash column is a plain Button node with its label; no column-header role and no indication of which one sorts or in which direction.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:561",
+          "crates/amplefile-desktop/src/accessibility.rs:562"
+        ]
+      },
+      "closeWhen": "In Trash, the sorted column's node reports its sort direction and the others report none.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-129",
+      "title": "File rows describe kind with a Rust debug name and omit Date Modified",
+      "area": "Accessibility — File list",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Each row is a grid row with gridcells for Name, Date Modified, Size and Kind using the shown text; a Worker change is a labelled 'Changed by the Worker' image.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileEntries.tsx:253",
+          "web-local/src/components/file-manager/FileEntries.tsx:265",
+          "web-local/src/components/file-manager/FileEntries.tsx:239"
+        ]
+      },
+      "rust": {
+        "state": "Rows are ListBoxOptions whose description is format!(\"{:?}\") of EntryKind (e.g. 'Folder', 'File', 'Symlink' as enum names) plus size and the Worker marker. Modification date and the shown Kind text are absent.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:641"
+        ]
+      },
+      "closeWhen": "A file row's accessible description reads the same Kind text and Date Modified that the list view shows.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-130",
+      "title": "Icon view is published as a flat list with no grid rows or columns",
+      "area": "Accessibility — File list",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Icon view is a role=grid with row groups, rows (aria-rowindex) and gridcells with aria-colindex, so arrow-key movement in two dimensions is reflected to assistive technology.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileEntries.tsx:113",
+          "web-local/src/components/file-manager/FileEntries.tsx:140",
+          "web-local/src/components/file-manager/FileEntries.tsx:282",
+          "web-local/src/components/file-manager/FileEntries.tsx:283"
+        ]
+      },
+      "rust": {
+        "state": "Both views publish the same multiselectable ListBox of options; column count is used only to estimate the visible window, so up/down moves by a row of tiles without any row/column position exposed.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:586",
+          "crates/amplefile-desktop/src/accessibility.rs:589"
+        ]
+      },
+      "closeWhen": "In icon view, a tile's node reports its row and column position (grid or equivalent).",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-131",
+      "title": "Sidebar items do not report which place is current",
+      "area": "Accessibility — Sidebar",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Recents, Standard Folders, Connected Folders, Drives and Chats set aria-current='page' on the item shown.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:118",
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:131",
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:156",
+          "web-local/src/components/file-manager/FileManagerSidebarPlaces.tsx:25"
+        ]
+      },
+      "rust": {
+        "state": "Sidebar entries are plain Button nodes with no selected or current state.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:492",
+          "crates/amplefile-desktop/src/accessibility.rs:345"
+        ]
+      },
+      "closeWhen": "The sidebar node for the folder shown reports itself as current or selected, and no other sidebar node does.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-132",
+      "title": "Sidebar is one flat list with no section groups or headings",
+      "area": "Accessibility — Sidebar",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "The sidebar has a 'Places' group, Standard Folders, Connected Folders and Drives lists labelled by their headings, the Chats section labelled 'Chats', and labelled Add buttons beside the headings; nested Connected Folders have disclosure buttons with aria-expanded.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:117",
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:126",
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:144",
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:153",
+          "web-local/src/components/file-manager/WorkerChats.tsx:161"
+        ]
+      },
+      "rust": {
+        "state": "All sidebar destinations, Chats and Settings are siblings under one 'Sidebar' Navigation node; the visible 'Standard Folders', 'Connected Folders', 'Drives' and 'Chats' headings are not published.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:490",
+          "crates/amplefile-desktop/src/views.rs:298",
+          "crates/amplefile-desktop/src/views.rs:308"
+        ]
+      },
+      "closeWhen": "The sidebar tree groups its items under named Standard Folders, Connected Folders, Drives and Chats sections.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-133",
+      "title": "Sidebar rows cannot be reached with the Tab key",
+      "area": "Accessibility — Keyboard",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Every sidebar destination, drive, Chat row and Add/Eject control is a native button and is in the Tab order.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:118",
+          "web-local/src/components/file-manager/FileManagerSidebarPlaces.tsx:77",
+          "web-local/src/components/file-manager/WorkerChats.tsx:195"
+        ]
+      },
+      "rust": {
+        "state": "Sidebar rows (Recents, Trash, folders, drives, Eject) are divs with ids and on_click only; none tracks a focus handle or sets tab_index, so keyboard users cannot move through the sidebar.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:254",
+          "crates/amplefile-desktop/src/views.rs:333",
+          "crates/amplefile-desktop/src/views.rs:346"
+        ]
+      },
+      "closeWhen": "From the file list, Tab/Shift+Tab reaches each sidebar item with a visible focus ring, and Return or Space opens it.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-134",
+      "title": "Info and History panel tabs are buttons with no selected state and are not keyboard-focusable",
+      "area": "Accessibility — Right panel",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Info and History form a tablist labelled 'Panel'; each is role=tab with aria-selected and aria-controls, and the panel content is a tabpanel labelled by the selected tab.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:177",
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:179",
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:180",
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:183"
+        ]
+      },
+      "rust": {
+        "state": "The tree adds plain 'Info' and 'History' Buttons with no tab role or selection; the drawn tabs are clickable divs without a focus handle, so they are not in the Tab order.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:673",
+          "crates/amplefile-desktop/src/accessibility.rs:674",
+          "crates/amplefile-desktop/src/views.rs:1682"
+        ]
+      },
+      "closeWhen": "The panel exposes a tab list with Info and History tabs, one selected, reachable with the keyboard.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-135",
+      "title": "Panel toggle has no pressed state and uses different lower-case labels",
+      "area": "Accessibility — Toolbar",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The panel button is a toggle with aria-pressed and aria-label 'Show or hide the panel' (tooltip 'Hide Panel'/'Show Panel').",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1665"
+        ]
+      },
+      "rust": {
+        "state": "A plain Button named 'Hide panel' or 'Show panel' (lower-case p, against the Title Case rule), with no toggled state.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:543"
+        ]
+      },
+      "closeWhen": "The panel control is a toggle whose pressed state matches the panel, with a Title Case name.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-136",
+      "title": "Back and Forward vanish from the tree instead of being reported as unavailable",
+      "area": "Accessibility — Toolbar",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Back and Forward are always present, labelled, and disabled when there is nowhere to go.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1633",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1634"
+        ]
+      },
+      "rust": {
+        "state": "Back and Forward nodes are only added when history exists, so the toolbar's structure changes under the user and no disabled state is ever reported.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:530",
+          "crates/amplefile-desktop/src/accessibility.rs:533"
+        ]
+      },
+      "closeWhen": "In a fresh window, the tree contains Back and Forward buttons marked disabled.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-137",
+      "title": "Search field and file list have different accessible names",
+      "area": "Accessibility — Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The search field is named 'Search <folder>' or 'Search Trash'; the list is named '<folder> contents', 'Recent files', 'Search results' or 'Trash contents'.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1653",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1698",
+          "web-local/src/components/file-manager/TrashView.tsx:272"
+        ]
+      },
+      "rust": {
+        "state": "The field is always 'Search files' and the list is '<N items> in <place>'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:549",
+          "crates/amplefile-desktop/src/accessibility.rs:590"
+        ]
+      },
+      "closeWhen": "Accessible names match the reference wording for each place.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-138",
+      "title": "Path bar crumbs are named 'Copy <full path>' and lack a Path landmark and Open action",
+      "area": "Accessibility — Path bar",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Crumbs sit in a nav labelled 'Path', are named by the folder name, copy on click and open on double-click; 'Go to Folder' is a labelled button beside them.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1815",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1816",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1824"
+        ]
+      },
+      "rust": {
+        "state": "Each crumb is a top-level Button named 'Copy /full/path' whose only action copies; there is no Path grouping and no AT action to open a crumb's folder.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:537",
+          "crates/amplefile-desktop/src/accessibility.rs:538"
+        ]
+      },
+      "closeWhen": "Crumbs are grouped under a 'Path' navigation node, named by folder, and an AT-SPI action can open one.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-139",
+      "title": "Inline rename and New Folder/New File name field is not exposed",
+      "area": "Accessibility — File actions",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Rename, New Folder and Rename Chat use TextInputModal: a modal role=dialog labelled by its title, with a labelled 'Name' field, Cancel and confirm buttons, Escape and focus trapping.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:2056",
+          "web-local/src/components/file-manager/FileManagerView.tsx:2058",
+          "web-local/src/components/modals/TextInputModal.tsx:62",
+          "web-local/src/ui/ModalShell.tsx:18"
+        ]
+      },
+      "rust": {
+        "state": "Naming happens in an inline InputState inside the row (key context 'EntryName'), which has no Target, so focus moves into a field Orca cannot see and the user is not told they are renaming.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:863",
+          "crates/amplefile-desktop/src/file_actions.rs:83",
+          "crates/amplefile-desktop/src/accessibility.rs:381"
+        ]
+      },
+      "closeWhen": "Starting Rename or New Folder publishes a focused, labelled text input (with the current name as its value) and Orca reads it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-140",
+      "title": "Empty Trash and Delete Immediately confirmation dialogs are not exposed",
+      "area": "Accessibility — Trash",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The permanent-deletion questions are ModalShell confirmations: role=dialog with aria-modal, labelled by title, described by the body that names what is lost and says it cannot be undone, with Cancel and a danger button.",
+        "evidence": [
+          "web-local/src/ui/feedback.tsx:115",
+          "web-local/src/components/file-manager/file-manager-trash.ts:106",
+          "web-local/src/components/file-manager/file-manager-trash.ts:127"
+        ]
+      },
+      "rust": {
+        "state": "Both open a FileDialog. The tree only special-cases the Go to Folder sheet and the tour, so while the confirmation is open Orca still sees the Trash list and buttons and never hears the warning or the Delete button.",
+        "evidence": [
+          "crates/amplefile-desktop/src/trash.rs:497",
+          "crates/amplefile-desktop/src/dialog.rs:72",
+          "crates/amplefile-desktop/src/accessibility.rs:424"
+        ]
+      },
+      "closeWhen": "Choosing Empty Trash… publishes a dialog node with the title, the cannot-be-undone body and Cancel/Empty Trash buttons, and focus is inside it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-141",
+      "title": "Rename Chat and Delete Chat dialogs are not exposed",
+      "area": "Accessibility — Chats",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Rename Chat is a TextInputModal dialog with a 'Chat Title' field; Delete is a ModalShell confirmation dialog.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:2053",
+          "web-local/src/ui/feedback.tsx:115"
+        ]
+      },
+      "rust": {
+        "state": "Both use FileDialog, which never appears in the accessibility tree; the title input and confirm buttons are invisible to assistive technology.",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat_lifecycle.rs:34",
+          "crates/amplefile-desktop/src/chat_lifecycle.rs:72",
+          "crates/amplefile-desktop/src/accessibility.rs:424"
+        ]
+      },
+      "closeWhen": "Opening Rename… on a Chat publishes a dialog with a labelled 'Chat Title' input holding the current title and a Rename button.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-142",
+      "title": "File jobs tray progress and Stop are not exposed or announced",
+      "area": "Accessibility — File jobs",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The tray is a region labelled 'File operations'; each job is a progressbar with aria-valuetext, min and max, and a 'Stop: <job>' button.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileOperationsTray.tsx:15",
+          "web-local/src/components/file-manager/FileOperationsTray.tsx:26",
+          "web-local/src/components/file-manager/FileOperationsTray.tsx:28",
+          "web-local/src/components/file-manager/FileOperationsTray.tsx:36"
+        ]
+      },
+      "rust": {
+        "state": "FileJobs renders a text line per job ('Copying · 3 of 10 items · …') and a Stop button, but nothing about running jobs is published to the window tree.",
+        "evidence": [
+          "crates/amplefile-desktop/src/file_jobs.rs:156",
+          "crates/amplefile-desktop/src/file_jobs.rs:194",
+          "crates/amplefile-desktop/src/accessibility.rs:23"
+        ]
+      },
+      "closeWhen": "During a long copy, the tree shows a progress node with its value text and a 'Stop' button naming the job, and Stop works through AT-SPI.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-143",
+      "title": "Trash busy progress (Putting Back, Emptying) is not announced",
+      "area": "Accessibility — Trash",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "While a Trash action runs, a role=status aria-live='polite' line states what is happening; loading and load errors use status and alert.",
+        "evidence": [
+          "web-local/src/components/file-manager/TrashView.tsx:268",
+          "web-local/src/components/file-manager/TrashView.tsx:252",
+          "web-local/src/components/file-manager/TrashView.tsx:257"
+        ]
+      },
+      "rust": {
+        "state": "When trash.busy is set the action buttons are silently omitted from the tree; no status text is published.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:564"
+        ]
+      },
+      "closeWhen": "Emptying the Trash publishes a polite live status that Orca reads, and it clears when done.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-144",
+      "title": "Quick Look preview is not exposed as a dialog",
+      "area": "Accessibility — Preview",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The preview is role=dialog named 'Preview of <name>' with a 'Close Preview' button and a polite live region for its loading state.",
+        "evidence": [
+          "web-local/src/components/file-manager/FilePreview.tsx:36",
+          "web-local/src/components/file-manager/FilePreview.tsx:37",
+          "web-local/src/components/file-manager/FilePreview.tsx:46",
+          "web-local/src/components/file-manager/FilePreview.tsx:103"
+        ]
+      },
+      "rust": {
+        "state": "The preview overlay closes on Space/Escape but publishes no node, so a screen-reader user gets no feedback that a preview opened.",
+        "evidence": [
+          "crates/amplefile-desktop/src/preview.rs:21",
+          "crates/amplefile-desktop/src/preview.rs:22",
+          "crates/amplefile-desktop/src/accessibility.rs:23"
+        ]
+      },
+      "closeWhen": "Pressing Space on a file publishes a dialog named 'Preview of <name>' with a Close Preview button.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-145",
+      "title": "New Chat buttons are missing from the tree",
+      "area": "Accessibility — Chats",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The Chats section has a labelled 'New Chat' button, and the AmpleFile Agent header has a labelled 'New Chat' button.",
+        "evidence": [
+          "web-local/src/components/file-manager/WorkerChats.tsx:176",
+          "web-local/src/popover/PopoverApp.tsx:789"
+        ]
+      },
+      "rust": {
+        "state": "Both New Chat buttons are drawn (sidebar Chats heading and Agent header) but have no Target; only the keyboard shortcut remains.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:367",
+          "crates/amplefile-desktop/src/views.rs:1573",
+          "crates/amplefile-desktop/src/accessibility.rs:23"
+        ]
+      },
+      "closeWhen": "The tree has a 'New Chat' button in the Chats section and in the Agent window, and activating it starts a new Chat.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-146",
+      "title": "Chat rows omit Connected Folder, activity status and current state",
+      "area": "Accessibility — Chats",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "A Chat row is named '<title> — <Connected Folder> · <Working|Question|New Reply>', sets aria-current on the open Chat, has an 'Actions for <title> in <folder>' menu button, and the folded section reports '<n> needing attention'; Show All/Show Less has aria-expanded.",
+        "evidence": [
+          "web-local/src/components/file-manager/WorkerChats.tsx:27",
+          "web-local/src/components/file-manager/WorkerChats.tsx:188",
+          "web-local/src/components/file-manager/WorkerChats.tsx:195",
+          "web-local/src/components/file-manager/WorkerChats.tsx:207",
+          "web-local/src/components/file-manager/WorkerChats.tsx:174"
+        ]
+      },
+      "rust": {
+        "state": "Top-level Chat buttons are named by title only, with no folder, no running/question/new-reply state, no current marker and no Actions button; Show All/Show Less has no expanded state. Child Chats do include their status.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:504",
+          "crates/amplefile-desktop/src/accessibility.rs:506",
+          "crates/amplefile-desktop/src/accessibility.rs:524"
+        ]
+      },
+      "closeWhen": "A running Chat's row reads its title, Connected Folder and 'Working', the open Chat is marked current, and each row exposes an Actions menu button.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-147",
+      "title": "Composer attachments (Attach menu and attached chips) are not exposed",
+      "area": "Accessibility — Chat composer",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Attached items are a list labelled 'Attached files' (Agent: 'Attachments') with removable chips; sent messages list 'Attached files'; the drop overlay is a polite live status.",
+        "evidence": [
+          "web-local/src/components/chat/ChatPanel.tsx:1385",
+          "web-local/src/components/chat/messages.tsx:207",
+          "web-local/src/popover/PopoverApp.tsx:854",
+          "web-local/src/popover/PopoverApp.tsx:880"
+        ]
+      },
+      "rust": {
+        "state": "The attachment menu (Attach Files or Folders…, Attach Selection, Attach Link…) and the attached references in the composer are not in the tree; only the Info-tab 'Remove <name>' for the first reference is published.",
+        "evidence": [
+          "crates/amplefile-desktop/src/attachments.rs:126",
+          "crates/amplefile-desktop/src/accessibility.rs:888"
+        ]
+      },
+      "closeWhen": "In a Chat, the tree exposes the Attach button, its menu items and a list of attached items each with a Remove action.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-148",
+      "title": "Turn steps, working state and tool activity are skipped in the transcript tree",
+      "area": "Accessibility — Chat transcript",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Each turn has a 'Turn Steps' section with an aria-expanded summary and expandable step lines; work progress is a section with aria-busy and a labelled checklist; captured edits are labelled; continuation notes use role=note.",
+        "evidence": [
+          "web-local/src/components/chat/activity.tsx:75",
+          "web-local/src/components/chat/activity.tsx:77",
+          "web-local/src/components/chat/WorkRequest.tsx:40",
+          "web-local/src/components/chat/WorkRequest.tsx:49",
+          "web-local/src/components/chat/messages.tsx:79"
+        ]
+      },
+      "rust": {
+        "state": "Only Prompt, Reply, Error and Portable lines become nodes; Working and Tool lines hit '_ => continue', so a screen-reader user cannot tell a turn is running or what the Worker did.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:855",
+          "crates/amplefile-desktop/src/transcript.rs:16",
+          "crates/amplefile-desktop/src/transcript.rs:17"
+        ]
+      },
+      "closeWhen": "During a turn the tree shows a working or busy indicator and each tool step as a readable line that can be expanded.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-149",
+      "title": "Files a reply names are not exposed as openable items",
+      "area": "Accessibility — Chat transcript",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A reply's files are a list labelled 'Files from this reply' with one button per file to open it, and work results list 'Result Files'.",
+        "evidence": [
+          "web-local/src/components/chat/messages.tsx:175",
+          "web-local/src/components/chat/WorkRequest.tsx:68"
+        ]
+      },
+      "rust": {
+        "state": "Replies are published as one text Label 'assistant: <text>'; the file links drawn by chat_file_links have no button nodes. Only generated pictures get Open/Add to Folder buttons.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:845",
+          "crates/amplefile-desktop/src/accessibility.rs:356"
+        ]
+      },
+      "closeWhen": "A reply that names a file exposes a button for that file that opens or reveals it through AT-SPI.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-150",
+      "title": "Transcript messages are prefixed with raw role names",
+      "area": "Accessibility — Chat transcript",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Messages are read as their visible content with no 'user:' or 'assistant:' prefix.",
+        "evidence": [
+          "web-local/src/components/chat/messages.tsx:79"
+        ]
+      },
+      "rust": {
+        "state": "Every message label is '<role>: <text>' with role 'user' or 'assistant' (or the portable record's role string), which is lower-case internal wording.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:845",
+          "crates/amplefile-desktop/src/accessibility.rs:860"
+        ]
+      },
+      "closeWhen": "Transcript nodes use product wording (or no prefix) instead of internal role strings.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-151",
+      "title": "Model picker options have no selection, grouping or listbox semantics",
+      "area": "Accessibility — Chat composer",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "The model button has aria-expanded/aria-controls and a name including the reasoning level; options are role=option with aria-selected inside a listbox grouped by provider (and a 'Default' group); a 'Search models' field filters; reasoning levels are radios.",
+        "evidence": [
+          "web-local/src/components/chat/ComposerControls.tsx:402",
+          "web-local/src/components/chat/ComposerControls.tsx:404",
+          "web-local/src/components/chat/ComposerControls.tsx:428",
+          "web-local/src/components/chat/ComposerControls.tsx:450",
+          "web-local/src/components/chat/ComposerControls.tsx:466",
+          "web-local/src/components/chat/ComposerControls.tsx:305"
+        ]
+      },
+      "rust": {
+        "state": "Models and reasoning levels are flat Buttons ('<Provider>, <Model>', 'Reasoning, <level>') with no selected/checked state; the Model button has no expanded state.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:936",
+          "crates/amplefile-desktop/src/accessibility.rs:953",
+          "crates/amplefile-desktop/src/accessibility.rs:908"
+        ]
+      },
+      "closeWhen": "With the picker open, the current model and reasoning level report as selected/checked and the Model button reports expanded.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-152",
+      "title": "Context control lacks expanded state and its usage details",
+      "area": "Accessibility — Chat composer",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "The Context button has aria-expanded/aria-controls and is named 'Context. <label>'; it opens a role=dialog 'Context' with the usage detail and Compact Chat.",
+        "evidence": [
+          "web-local/src/components/chat/ComposerControls.tsx:56",
+          "web-local/src/components/chat/ComposerControls.tsx:58",
+          "web-local/src/components/chat/ComposerControls.tsx:69"
+        ]
+      },
+      "rust": {
+        "state": "A Button 'Context, <summary>' with no expanded state; when open only 'Compact Chat' is added, with no dialog node or detail text.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:911",
+          "crates/amplefile-desktop/src/accessibility.rs:912"
+        ]
+      },
+      "closeWhen": "Opening Context reports expanded and publishes the context detail text alongside Compact Chat.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-153",
+      "title": "Send button is named 'Send' instead of 'Send Message'",
+      "area": "Accessibility — Chat composer",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The send control is aria-label 'Send Message' and is present but disabled when there is no text.",
+        "evidence": [
+          "web-local/src/components/chat/ChatComposer.tsx:129"
+        ]
+      },
+      "rust": {
+        "state": "A 'Send' Button that only appears once there is text (otherwise absent rather than disabled).",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:961",
+          "crates/amplefile-desktop/src/accessibility.rs:962"
+        ]
+      },
+      "closeWhen": "The node is named 'Send Message' and is reported disabled when the message box is empty.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-154",
+      "title": "AmpleFile Agent saved Chats list cannot be reached by a screen reader",
+      "area": "Accessibility — AmpleFile Agent",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The Agent's Chats button (aria-expanded, aria-controls) opens 'Saved AmpleFile Agent Chats' with a 'Search chats' field, recency groups, rows with aria-current, per-Chat options, a 'Chat Title' rename field and alerts for errors; a 'Back to Chat' button returns.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:778",
+          "web-local/src/popover/PopoverApp.tsx:782",
+          "web-local/src/popover/AgentChatHistory.tsx:76",
+          "web-local/src/popover/AgentChatHistory.tsx:82",
+          "web-local/src/popover/AgentChatHistory.tsx:103",
+          "web-local/src/popover/AgentChatHistory.tsx:116"
+        ]
+      },
+      "rust": {
+        "state": "The Agent window's Chats control is a dropdown PopupMenu of titles; with no Target for it (and no Sidebar in agent mode), a screen-reader user can only use the current Chat.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1555",
+          "crates/amplefile-desktop/src/views.rs:1560",
+          "crates/amplefile-desktop/src/accessibility.rs:474"
+        ]
+      },
+      "closeWhen": "In the Agent window, the tree exposes a Chats button that opens a list of saved Agent Chats, and choosing one through AT-SPI opens it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-155",
+      "title": "Customize window does not close on Escape",
+      "area": "Accessibility — Customize",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Customize Connected Folder is a ModalShell dialog: Escape closes it, Tab is contained, and focus returns to the control that opened it.",
+        "evidence": [
+          "web-local/src/components/modals/ConnectedFolderAppearanceModal.tsx:57",
+          "web-local/src/hooks/useModalDialog.ts:85",
+          "web-local/src/hooks/useModalDialog.ts:120"
+        ]
+      },
+      "rust": {
+        "state": "Customize is a separate window whose only close binding is CloseTab (Ctrl+W); Escape does nothing.",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:386"
+        ]
+      },
+      "closeWhen": "Pressing Escape in Customize (outside an editing field) closes it and focus returns to the file window.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-156",
+      "title": "Customize color presets do not report which color is chosen",
+      "area": "Accessibility — Customize",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Color presets are a group labelled 'Connected Folder color presets' of 'Use <color>' buttons with aria-pressed on the current one.",
+        "evidence": [
+          "web-local/src/components/panes/connectedFolderChrome.tsx:224",
+          "web-local/src/components/panes/connectedFolderChrome.tsx:232",
+          "web-local/src/components/panes/connectedFolderChrome.tsx:233"
+        ]
+      },
+      "rust": {
+        "state": "Each color is a Button named only by the color label, with no pressed or selected state and no group.",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize_accessibility.rs:167",
+          "crates/amplefile-desktop/src/customize_accessibility.rs:171"
+        ]
+      },
+      "closeWhen": "The current color's node reports pressed/selected and the presets sit in a named group.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-157",
+      "title": "Settings page tabs are not inside a tab list",
+      "area": "Accessibility — Settings",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "The Settings sidebar is a role=tablist (vertical) of role=tab items with aria-selected, and each pane is a tabpanel.",
+        "evidence": [
+          "web-local/src/components/modals/DesktopSettingsModal.tsx:194",
+          "web-local/src/components/modals/DesktopSettingsModal.tsx:200"
+        ]
+      },
+      "rust": {
+        "state": "Page nodes use Role::Tab with selection, but are direct children of the Window with no TabList parent or tab panel, so Orca cannot report 'tab N of M'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_accessibility.rs:401",
+          "crates/amplefile-desktop/src/settings_accessibility.rs:403"
+        ]
+      },
+      "closeWhen": "Settings tabs are children of a TabList node and the page content of a tab panel.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-158",
+      "title": "Automations Limits disclosure reports 'selected' and hides the limit values",
+      "area": "Accessibility — Settings",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Limits is a Disclosure (aria-expanded) whose groups are role=group labelled by their heading with label/value rows, plus a 'Continuations' switch and a role=status save notice.",
+        "evidence": [
+          "web-local/src/components/modals/AmpleFileLimitsPane.tsx:85",
+          "web-local/src/components/modals/AmpleFileLimitsPane.tsx:93",
+          "web-local/src/components/modals/AmpleFileLimitsPane.tsx:119",
+          "web-local/src/components/modals/AmpleFileLimitsPane.tsx:138"
+        ]
+      },
+      "rust": {
+        "state": "The 'Limits' Button gets set_selected(open) rather than an expanded state, and when open only the 'Follow-up turns' switch is published; the Requests and Background Jobs limit rows are not.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_accessibility.rs:804",
+          "crates/amplefile-desktop/src/settings_accessibility.rs:810",
+          "crates/amplefile-desktop/src/settings_limits.rs:39"
+        ]
+      },
+      "closeWhen": "Limits reports expanded/collapsed and, when open, each limit's label and value is readable.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-159",
+      "title": "No interface zoom; text size tops out at 1.2×",
+      "area": "Accessibility — Text scale",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "View has Actual Size, Zoom In and Zoom Out (Ctrl+0, Ctrl+=, Ctrl+-) that scale the whole interface well beyond 2×, on top of the Appearance text size.",
+        "evidence": [
+          "desktop/src/main.ts:1568",
+          "desktop/src/main.ts:1569",
+          "desktop/src/main.ts:1570"
+        ]
+      },
+      "rust": {
+        "state": "Only the Appearance text size (Compact 0.92, Standard 1.0, Comfortable 1.08, Large 1.2) scales text; there is no zoom command or binding.",
+        "evidence": [
+          "crates/amplefile-desktop/src/appearance.rs:81",
+          "crates/amplefile-desktop/src/appearance.rs:86"
+        ]
+      },
+      "closeWhen": "Ctrl+= enlarges the whole window's interface in steps, Ctrl+0 resets it, and the View menu lists the three commands.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-160",
+      "title": "Errors are announced politely instead of as alerts",
+      "area": "Accessibility — Live announcements",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Failures (Recents, Trash, search, Automations, Chat history) use role=alert, which interrupts; progress and notices use role=status; toasts sit in a polite live stack with a labelled Dismiss button.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1722",
+          "web-local/src/components/file-manager/TrashView.tsx:252",
+          "web-local/src/ui/feedback.tsx:182",
+          "web-local/src/ui/feedback.tsx:250"
+        ]
+      },
+      "rust": {
+        "state": "One Status node with Live::Polite carries either the error or the operation notice, so errors and notices are announced identically and one can replace the other.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:967",
+          "crates/amplefile-desktop/src/accessibility.rs:968"
+        ]
+      },
+      "closeWhen": "An error is published with assertive liveness (or an alert role), separately from polite notices.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-SET-161",
+      "title": "Go to Folder suggestions are loose buttons rather than a combobox list",
+      "area": "Accessibility — Go to Folder",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "The path field is role=combobox with aria-autocomplete='list', aria-expanded, aria-controls and aria-activedescendant pointing at the highlighted suggestion in a listbox.",
+        "evidence": [
+          "web-local/src/components/file-manager/GoToFolderSheet.tsx:143",
+          "web-local/src/components/file-manager/GoToFolderSheet.tsx:144",
+          "web-local/src/components/file-manager/GoToFolderSheet.tsx:147",
+          "web-local/src/components/file-manager/GoToFolderSheet.tsx:149"
+        ]
+      },
+      "rust": {
+        "state": "The sheet is a Dialog with a TextInput and one 'Open <path>' Button per suggestion; the highlighted suggestion (what Tab completes) is not indicated.",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:428",
+          "crates/amplefile-desktop/src/accessibility.rs:430"
+        ]
+      },
+      "closeWhen": "The path field reports expanded with an active suggestion while completions are shown.",
+      "confidence": "verified",
+      "status": "open"
+    }
+  ]
+}

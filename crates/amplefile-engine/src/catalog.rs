@@ -27,6 +27,8 @@ pub struct ModelInfo {
     pub aliases: Vec<String>,
     pub group: Option<String>,
     pub sees_images: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
     pub reasoning: Option<Reasoning>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,6 +53,7 @@ fn model(id: &str, name: Option<&str>) -> ModelInfo {
         aliases: vec![],
         group: None,
         sees_images: None,
+        context_window: None,
         reasoning: None,
     }
 }
@@ -70,6 +73,24 @@ fn reasoning(id: &str, levels: Vec<String>, initial: Option<&str>) -> Option<Rea
         initial: initial.map(str::to_owned),
     })
 }
+fn pi_reasoning(model: &Value, active: &Value) -> Option<Reasoning> {
+    let mut levels = strings(&model["thinkingLevels"]);
+    if levels.is_empty() && model["reasoning"] == true {
+        let mapping = &model["thinkingLevelMap"];
+        for level in ["off", "minimal", "low", "medium", "high", "xhigh", "max"] {
+            match mapping.get(level) {
+                Some(Value::Null) => continue,
+                None if matches!(level, "xhigh" | "max") => continue,
+                _ => levels.push(level.to_owned()),
+            }
+        }
+    }
+    let active_level = (active["model"]["id"] == model["id"] && active["model"]["provider"] == model["provider"])
+        .then(|| active["thinkingLevel"].as_str()).flatten();
+    let initial = active_level.or_else(||model["defaultThinkingLevel"].as_str()).filter(|s| levels.iter().any(|l| l == s))
+        .or_else(|| levels.first().map(String::as_str)).map(str::to_owned);
+    reasoning("thinking", levels, initial.as_deref())
+}
 fn texts<'a>(list: &'a Value, key: &str) -> Vec<&'a str> {
     list.as_array()
         .into_iter()
@@ -81,7 +102,12 @@ fn texts<'a>(list: &'a Value, key: &str) -> Vec<&'a str> {
 impl Engine {
     pub fn model_catalog(&self, refresh: bool) -> Vec<HarnessModels> {
         let mut cache = lock(&self.inner.catalog);
+        let stale = self
+            .inner
+            .catalog_stale
+            .swap(false, std::sync::atomic::Ordering::AcqRel);
         if !refresh
+            && !stale
             && let Some((saved, list)) = &*cache
             && saved.elapsed() < Duration::from_secs(60)
         {
@@ -98,15 +124,42 @@ impl Engine {
         list
     }
     fn harness_models(&self, h: Harness) -> HarnessModels {
-        let mut status = self.probe(h);
+        let program = self.executable(h);
+        // Codex returns account status and the model list through one app-server
+        // connection. A successful initialize alone does not establish a login.
+        let mut status = if h == Harness::Codex && program.is_some() {
+            HarnessStatus {
+                harness: h,
+                readiness: HarnessReadiness::ProtocolReady,
+                detail: None,
+            }
+        } else {
+            self.probe(h)
+        };
         let mut models = vec![];
         if matches!(
             status.readiness,
             HarnessReadiness::Connected | HarnessReadiness::ProtocolReady
-        ) && let Some(program) = self.executable(h)
+        ) && let Some(program) = program
         {
-            match discover(self, h, &program, &self.inner.store.root) {
-                Ok(list) => models = list,
+            match discover(self, &mut status, &program, &self.inner.store.root) {
+                Ok(list) => {
+                    // Antigravity supplied these options only after an authenticated ACP session/new.
+                    if h == Harness::Antigravity && !list.is_empty() {
+                        status.readiness = HarnessReadiness::Connected;
+                    }
+                    if h == Harness::ClaudeCode {
+                        // initialize lists local model options even if the vendor
+                        // simultaneously discovered its stored login cannot refresh.
+                        status = self.probe(h);
+                    }
+                    if matches!(
+                        status.readiness,
+                        HarnessReadiness::Connected | HarnessReadiness::ProtocolReady
+                    ) {
+                        models = list;
+                    }
+                }
                 Err(e) => {
                     status.readiness = if e.kind() == io::ErrorKind::PermissionDenied {
                         HarnessReadiness::SignInNeeded
@@ -120,7 +173,13 @@ impl Engine {
         HarnessModels { status, models }
     }
 }
-fn discover(engine: &Engine, h: Harness, program: &Path, cwd: &Path) -> io::Result<Vec<ModelInfo>> {
+fn discover(
+    engine: &Engine,
+    status: &mut HarnessStatus,
+    program: &Path,
+    cwd: &Path,
+) -> io::Result<Vec<ModelInfo>> {
+    let h = status.harness;
     let args: &[&str] = match h {
         Harness::Codex => &["app-server", "--listen", "stdio://"],
         Harness::ClaudeCode => &[
@@ -147,7 +206,7 @@ fn discover(engine: &Engine, h: Harness, program: &Path, cwd: &Path) -> io::Resu
         Harness::Copilot => &["--acp", "--stdio"],
     };
     let args = if h == Harness::Antigravity {
-        crate::setup::auth::antigravity_args(&engine.inner.store.base, program)
+        crate::setup::auth::antigravity_args(&engine.antigravity_base(program), program)
     } else {
         args.iter().map(OsString::from).collect::<Vec<_>>()
     };
@@ -157,11 +216,17 @@ fn discover(engine: &Engine, h: Harness, program: &Path, cwd: &Path) -> io::Resu
         cwd,
         Arc::new(AtomicBool::new(false)),
     )?;
-    let timeout = Some(Instant::now() + Duration::from_secs(30));
+    // A signed-in Claude CLI may spend over 30 seconds refreshing account
+    // capabilities before it answers initialize. No inference occurs here.
+    let limit = if h == Harness::ClaudeCode { 75 } else { 30 };
+    let timeout = Some(Instant::now() + Duration::from_secs(limit));
     let mut models = vec![];
     match h {
         Harness::Codex => {
-            protocol::codex_init(&mut wire)?;
+            status.readiness = crate::probe::codex_account(&mut wire)?;
+            if status.readiness == HarnessReadiness::SignInNeeded {
+                return Ok(models);
+            }
             let mut cursor = Value::Null;
             for _ in 0..16 {
                 let page = wire.call(
@@ -247,9 +312,15 @@ fn discover(engine: &Engine, h: Harness, program: &Path, cwd: &Path) -> io::Resu
             }
         }
         Harness::Pi => {
+            wire.send(json!({"id":"probe","type":"get_state"}))?;
             wire.send(json!({"id":"models","type":"get_available_models"}))?;
+            let mut active = Value::Null;
             loop {
                 let v = wire.next(timeout)?;
+                if v["id"] == "probe" && v["type"] == "response" && v["success"] == true {
+                    active = v["data"].clone();
+                    continue;
+                }
                 if v["id"] != "models" || v["type"] != "response" {
                     continue;
                 }
@@ -266,9 +337,8 @@ fn discover(engine: &Engine, h: Harness, program: &Path, cwd: &Path) -> io::Resu
                     entry.sees_images = m["input"]
                         .as_array()
                         .map(|list| list.iter().any(|v| v == "image"));
-                    // Older Pi versions only declare whether a model can reason.
-                    // Only present exact levels when the agent supplied them.
-                    entry.reasoning = reasoning("thinking", strings(&m["thinkingLevels"]), None);
+                    entry.reasoning = pi_reasoning(m, &active);
+                    entry.context_window = m["contextWindow"].as_u64().filter(|n|*n>0);
                     models.push(entry);
                 }
                 break;

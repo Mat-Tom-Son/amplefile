@@ -58,20 +58,27 @@ impl FileSearch {
         self.ranked.clear();
         self.cursor = None;
         self.error = None;
-        self.input.update(cx, |s, cx| s.set_value("", w, cx));
+        if self.input.read(cx).text().len() > 0 {
+            self.input.update(cx, |s, cx| s.set_value("", w, cx));
+        }
     }
 }
 impl FileManager {
     pub fn toggle_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.recents {
+        if self.special == Some(SpecialPlace::Recents) {
             return;
         }
         if self.search.open {
             self.search.close(w, cx);
+            if self.is_trash() {
+                self.trash.filter("");
+            }
             self.focus.focus(w)
         } else {
             self.search.open = true;
-            let hint = if self.folder.is_some() {
+            let hint = if self.is_trash() {
+                "Search Trash"
+            } else if self.folder.is_some() {
                 "Search Files and Chats"
             } else {
                 "Search Names and File Text"
@@ -84,6 +91,12 @@ impl FileManager {
         cx.notify()
     }
     pub fn search_files(&mut self, resume: bool, cx: &mut Context<Self>) {
+        if self.is_trash() {
+            self.trash
+                .filter(self.search.input.read(cx).value().as_ref());
+            cx.notify();
+            return;
+        }
         let query = self.search.input.read(cx).value().trim().to_owned();
         if !resume {
             self.search.generation += 1;

@@ -1,3 +1,5 @@
+#[path = "chat_prose.rs"]
+pub(super) mod prose;
 use super::*;
 use amplefile_core::ChatMessage;
 use amplefile_engine::TurnRecord;
@@ -103,7 +105,7 @@ impl Transcript {
                     self.tail.push(Line::Tool(i, j));
                 }
             }
-            question |= active && t.interaction.is_some();
+            question |= active && t.interaction.is_some() && t.native_question.is_none();
         }
         if question {
             self.tail.push(Line::Question);
@@ -128,6 +130,20 @@ impl Transcript {
         } else {
             self.list.scroll_to(top);
         }
+    }
+
+    /// Rich text can finish measuring after the last engine event. Check the
+    /// previous viewport before GPUI lays out the scroll offset for this frame.
+    /// A wheel or keyboard scroll away from the bottom immediately opts out.
+    pub fn compact_view(&self, log: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+        let scroll = self.compact_scroll.clone();
+        let anchor = gpui::canvas(move |_, _, _| {
+            if scroll.max_offset().height + scroll.offset().y <= px(1.) {
+                scroll.scroll_to_bottom();
+            }
+        }, |_, _, _, _| {}).h(px(0.)).flex_shrink_0();
+        gpui::div().id("compact-transcript").flex().flex_col().flex_1().min_h_0()
+            .child(anchor).child(log)
     }
 
     pub fn first(&self) {
@@ -176,21 +192,14 @@ impl Transcript {
             self.tail.get(index - self.portable.len()).copied()
         }
     }
-    pub fn portable_window(&self) -> impl Iterator<Item = usize> + '_ {
+    pub fn visible_lines(&self) -> impl Iterator<Item = Line> + '_ {
         let top = if self.virtualized() {
             self.list.logical_scroll_top().item_ix.saturating_sub(48)
         } else {
             0
         };
-        self.portable
-            .iter()
-            .skip(top)
-            .take(if self.virtualized() {
-                96
-            } else {
-                self.portable.len()
-            })
-            .copied()
+        let end = if self.virtualized() { top.saturating_add(96).min(self.len()) } else { self.len() };
+        (top..end).filter_map(|index| self.line(index))
     }
 }
 actions!(
@@ -198,6 +207,7 @@ actions!(
     [FirstMessage, LastMessage, PageUpMessages, PageDownMessages]
 );
 pub fn bind(cx: &mut App) {
+    prose::bind(cx);
     cx.bind_keys([
         KeyBinding::new("home", FirstMessage, Some("ChatTranscript")),
         KeyBinding::new("end", LastMessage, Some("ChatTranscript")),

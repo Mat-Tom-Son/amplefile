@@ -10,6 +10,7 @@ use uuid::Uuid;
 pub enum ChatEdit {
     Create,
     Rename { chat: String, title: String },
+    Delete(String),
     Archive(String),
     Resume(String),
     Snooze { chat: String, until: String },
@@ -17,6 +18,7 @@ pub enum ChatEdit {
 impl ChatEdit {
     pub fn name(&self) -> &'static str {
         match self {
+            Self::Delete(_) => "chats.delete",
             Self::Create => "chat.create",
             Self::Rename { .. } => "chat.rename",
             Self::Archive(_) => "chat.archive",
@@ -40,6 +42,7 @@ impl Server {
             ChatEdit::Create => Uuid::new_v4().to_string(),
             ChatEdit::Rename { chat, .. }
             | ChatEdit::Snooze { chat, .. }
+            | ChatEdit::Delete(chat)
             | ChatEdit::Archive(chat)
             | ChatEdit::Resume(chat) => chat.clone(),
         };
@@ -66,6 +69,9 @@ impl Server {
                     io::ErrorKind::WouldBlock,
                     "Wait for the current turn to finish.",
                 ));
+            }
+            if matches!(edit, ChatEdit::Delete(_)) {
+                return self.engine.while_chat_settled(&folder.id, &chat, || amplefile_core::delete_chat(&self.root,folder,&chat,&id.to_string()));
             }
             match edit {
                 ChatEdit::Rename { title, .. } => {

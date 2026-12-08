@@ -1,0 +1,23 @@
+{
+  "id": "provider-nested",
+  "parent": "provider-worker",
+  "title": "Native reviewer",
+  "prompt": "Review tax",
+  "model": "smoke-model",
+  "provider_turn": null,
+  "status": "Done",
+  "started": 1796698721674,
+  "ended": 1796698722820,
+  "steps": [
+    {
+      "id": "reply-step/0",
+      "title": "Reply",
+      "text": "The estimate includes tax."
+    },
+    {
+      "id": "result",
+      "title": "Result",
+      "text": "Tax checked."
+    }
+  ]
+}

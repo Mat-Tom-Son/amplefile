@@ -1,0 +1,29 @@
+{
+  "binaries": {
+    "amplefile": "e14f9bb74b5043df66249cd10ea154fcecd1d30aa4d2db559bb45a7d6e1fe75a",
+    "amplefile-desktop": "61da20207f6dc1be3cca9617405f011de661cdd686a7c21ebf128358fad81c39",
+    "amplefile-engine": "25c8ceff098191b2edb190c7262f80916d9b0bdb7627911b236a9c2c80222c9b"
+  },
+  "checks": [
+    "17-day retention saved through Settings",
+    "Out-of-range retention refused with the previous value intact",
+    "Terminal command and Codex Skill installed, displayed, copied and independently removed in disposable HOME",
+    "Smart Search persisted Off and On",
+    "AmpleFile Agent proposal appeared in Settings, enabled with its pinned digest, and turned off",
+    "Limits disclosure and follow-up switch acted through native Settings",
+    "Computer Control checked the private desktop accessibility bus",
+    "File Manager set and restored the private XDG folder handler",
+    "Light mode and Large text persisted to native appearance preferences"
+  ],
+  "frames": {
+    "appearance.png": "6472397c4e5922148bd3c31dbcb5504e15307526a42ad6a6ccbf2b8b29592908",
+    "automations.png": "c9e9afcd5ef6517488cd59e6a34c33cc81219ed0f7721978643443081de05b2a",
+    "command-line.png": "75b05fa6a14f4d2d385a01bb3b1fbead2eb896ef7ed80fb17f2dfb4a7acae38a",
+    "computer-control.png": "dce774f5138967182bdb0cf2a00492ddaa6021538a27c93380995bd9151c7562",
+    "file-manager.png": "233f62f08dbab3b948b719f8cdf2fafb8d51717639726c0e4404f23553cc338f",
+    "recently-deleted.png": "e84c84ae7d2407b09c6469b12fd10f88ac000ecd24d872a6bb5ec71a9330d1a1",
+    "search-off.png": "ae8b044a00d8ad5c2f2f22dfc5c111ebe48ba34849bca0a16a703ff8d1e9a2d8"
+  },
+  "qualification": "Linux X11 in disposable Xvfb, private D-Bus, HOME, XDG config/data and AmpleFile profile",
+  "releasedReference": "installed RPM 0.4.1-1, source reference Linux 0.4.0 at 8f22b3b86e1f9ed6483d2d4a41f09c4e72ba8eeb"
+}

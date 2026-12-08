@@ -73,12 +73,16 @@ pub enum Chat {
     },
     Create(Scope),
     Compact {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
         conversation: String,
     },
     Rename {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -87,6 +91,8 @@ pub enum Chat {
         title: String,
     },
     Snooze {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -95,12 +101,16 @@ pub enum Chat {
         until: String,
     },
     Archive {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
         conversation: String,
     },
     Resume {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -108,6 +118,8 @@ pub enum Chat {
     },
     List(Scope),
     Steer {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -167,6 +179,8 @@ pub enum Chat {
     },
     Ask {
         #[arg(long)]
+        parent_task: Option<Uuid>,
+        #[arg(long)]
         asynchronous: bool,
         #[command(flatten)]
         scope: Scope,
@@ -180,6 +194,8 @@ pub enum Chat {
         to: String,
     },
     Answer {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -188,6 +204,8 @@ pub enum Chat {
         answer: String,
     },
     Report {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -202,6 +220,8 @@ pub enum Chat {
         files: Vec<String>,
     },
     Handoff {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[arg(long = "file")]
         files: Vec<String>,
         #[command(flatten)]
@@ -278,6 +298,8 @@ pub enum Agent {
     },
     Ask {
         #[arg(long)]
+        parent_task: Option<Uuid>,
+        #[arg(long)]
         asynchronous: bool,
         #[command(flatten)]
         receipt: ReceiptId,
@@ -291,6 +313,8 @@ pub enum Agent {
         to: String,
     },
     Answer {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[command(flatten)]
         receipt: ReceiptId,
         #[arg(long)]
@@ -369,6 +393,7 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
             conversation,
         },
         Agent::Ask {
+            parent_task,
             asynchronous,
             receipt,
             task,
@@ -376,6 +401,7 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
             options,
             to,
         } => Chat::Ask {
+            parent_task,
             asynchronous,
             scope: scope(receipt),
             task,
@@ -384,10 +410,12 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
             to,
         },
         Agent::Answer {
+            parent_task,
             receipt,
             question,
             answer,
         } => Chat::Answer {
+            parent_task,
             scope: scope(receipt),
             question,
             answer,
@@ -405,6 +433,22 @@ fn check_scope(agent: bool, id: Option<&str>) -> io::Result<()> {
     Ok(())
 }
 pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
+    let parent = match &chat {
+        Chat::Compact { parent_task, .. }
+        | Chat::Rename { parent_task, .. }
+        | Chat::Snooze { parent_task, .. }
+        | Chat::Archive { parent_task, .. }
+        | Chat::Resume { parent_task, .. }
+        | Chat::Steer { parent_task, .. }
+        | Chat::Ask { parent_task, .. }
+        | Chat::Answer { parent_task, .. }
+        | Chat::Report { parent_task, .. }
+        | Chat::Handoff { parent_task, .. }
+        | Chat::Send { parent_task, .. }
+        | Chat::Copy { parent_task, .. }
+        => *parent_task,
+        _ => None,
+    };
     let edit = |scope: Scope, edit: amplefile_host::ChatEdit| {
         if agent {
             return Err(invalid(
@@ -412,7 +456,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             ));
         }
         let scope = super::Scoped {
-            parent_task: None,
+            parent_task: parent,
             connected_folder: scope
                 .connected_folder
                 .ok_or_else(|| invalid("Provide --connected-folder."))?,
@@ -450,6 +494,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             )
         }
         Chat::Compact {
+            parent_task: _,
             scope,
             conversation,
         } => {
@@ -462,11 +507,12 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
                 conversation,
                 instructions: None,
             };
-            let data = client(root)?.engine_operation(id, scope.connected_folder.as_deref(), op)?;
+            let data = client(root)?.with_parent(parent).engine_operation(id, scope.connected_folder.as_deref(), op)?;
             return Ok(Output::act("chat.compact", id, data));
         }
         Chat::Create(scope) => return edit(scope, amplefile_host::ChatEdit::Create),
         Chat::Rename {
+            parent_task: _,
             scope,
             conversation,
             title,
@@ -480,6 +526,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             );
         }
         Chat::Snooze {
+            parent_task: _,
             scope,
             conversation,
             until,
@@ -493,10 +540,12 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             );
         }
         Chat::Archive {
+            parent_task: _,
             scope,
             conversation,
         } => return edit(scope, amplefile_host::ChatEdit::Archive(conversation)),
         Chat::Resume {
+            parent_task: _,
             scope,
             conversation,
         } => return edit(scope, amplefile_host::ChatEdit::Resume(conversation)),
@@ -517,6 +566,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             );
         }
         Chat::Steer {
+            parent_task: _,
             scope,
             target_task,
             task,
@@ -567,6 +617,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             conversation,
         } => (scope, ConversationAct::Abort { chat: conversation }),
         Chat::Ask {
+            parent_task: _,
             asynchronous,
             scope,
             task,
@@ -584,11 +635,13 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             },
         ),
         Chat::Answer {
+            parent_task: _,
             scope,
             question,
             answer,
         } => (scope, ConversationAct::Answer { question, answer }),
         Chat::Report {
+            parent_task: _,
             scope,
             task,
             summary,
@@ -604,6 +657,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             (scope, ConversationAct::Report { task, envelope })
         }
         Chat::Handoff {
+            parent_task: _,
             files,
             scope,
             task,
@@ -625,7 +679,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
     check_scope(agent, scope.connected_folder.as_deref())?;
     let id = scope.receipt.get();
     let name = act.name(agent);
-    let result = client(root)?.conversation_for(
+    let result = client(root)?.with_parent(parent).conversation_for(
         id,
         scope.connected_folder.as_deref(),
         act,

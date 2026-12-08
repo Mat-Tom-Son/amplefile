@@ -28,6 +28,7 @@ pub(crate) struct Wire {
     cancelled: Arc<AtomicBool>,
     cancel: Option<Value>,
     next_id: u64,
+    pub(crate) deadline: Option<Instant>,
     pub(crate) turn: Option<(Engine, Uuid)>,
     pending: Option<crate::interactions::Pending>,
     session: Option<String>,
@@ -76,6 +77,7 @@ impl Wire {
             cancelled,
             cancel: None,
             next_id: 0,
+            deadline: None,
             turn: None,
             pending: None,
             session: None,
@@ -129,6 +131,9 @@ impl Wire {
     pub fn send(&mut self, value: Value) -> io::Result<()> {
         let mut bytes = serde_json::to_vec(&value)?;
         bytes.push(b'\n');
+        self.send_bytes(bytes)
+    }
+    pub(crate) fn send_bytes(&mut self, bytes: Vec<u8>) -> io::Result<()> {
         self.input
             .as_ref()
             .ok_or_else(|| io::Error::other("The harness input is closed."))?
@@ -211,7 +216,7 @@ impl Wire {
                 let response = self.pending.take().unwrap().answer(answer);
                 self.send(response)?;
             }
-            if deadline.is_some_and(|d| Instant::now() >= d) {
+            if deadline.into_iter().chain(self.deadline).any(|d| Instant::now() >= d) {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "The harness did not finish connecting in time.",
@@ -265,9 +270,6 @@ impl Wire {
         self.session = Some(id.into());
     }
     pub fn interaction(&mut self, value: &Value) -> io::Result<bool> {
-        let Some((engine, turn)) = &self.turn else {
-            return Ok(false);
-        };
         if let Some(own) = &self.session
             && ["threadId", "sessionId"]
                 .iter()
@@ -282,6 +284,10 @@ impl Wire {
         {
             return Ok(false);
         }
+        self.scoped_interaction(value,None)
+    }
+    pub fn scoped_interaction(&mut self,value:&Value,child:Option<&str>)->io::Result<bool>{
+        let Some((engine,turn))=&self.turn else{return Ok(false)};
         let Some(p) = crate::interactions::Pending::parse(value) else {
             return Ok(false);
         };
@@ -290,7 +296,7 @@ impl Wire {
                 "The harness requested two simultaneous interactions.",
             ));
         }
-        engine.update(*turn, false, |r| r.interaction = Some(p.view.clone()))?;
+        engine.update(*turn, true, |r| { r.interaction = Some(p.view.clone()); r.native_question=child.map(str::to_owned); })?;
         self.pending = Some(p);
         Ok(true)
     }
@@ -302,7 +308,9 @@ impl Wire {
             && let Some(id) = value.get("id")
         {
             // Never consent to a provider- or site-initiated prompt on a person's behalf.
-            if value["method"] == "session/request_permission" {
+            if value["method"] == "mcpServer/elicitation/request" {
+                self.send(json!({"jsonrpc":"2.0","id":id,"result":{"action":"cancel"}}))?;
+            } else if value["method"] == "session/request_permission" {
                 self.send(
                     json!({"jsonrpc":"2.0","id":id,"result":{"outcome":{"outcome":"cancelled"}}}),
                 )?;
@@ -381,6 +389,11 @@ pub(crate) struct Sink<'a> {
     reply_len: usize,
 }
 impl Sink<'_> {
+    pub fn save_native_children(&mut self, nodes: &[crate::NativeChild], first: bool)->io::Result<()> {
+        self.engine.update(self.id,true,|turn|turn.native_children=nodes.to_vec())?;
+        if first {crate::lock(&self.engine.inner.graph).mark_native_children(self.id)?;}
+        Ok(())
+    }
     pub fn session(&self, id: &str) -> io::Result<()> {
         if id.is_empty() || id.len() > 4096 {
             return Err(io::Error::other(
@@ -463,6 +476,13 @@ impl Sink<'_> {
             u.amount_usd = u.amount_usd.zip(prev.amount_usd).map(|(a, b)| a + b);
         }
         self.usage(Some(u))
+    }
+    pub fn context_usage(&self, used: Option<u64>, capacity: Option<u64>) -> io::Result<()> {
+        if let Some(used) = used {
+            let context = crate::ChatContextUsage { used, capacity:capacity.filter(|n| *n > 0) };
+            self.engine.update(self.id, false, |r| r.context_usage = Some(context))?;
+        }
+        Ok(())
     }
     pub fn usage(&self, usage: Option<crate::TurnUsage>) -> io::Result<()> {
         if usage.is_some() {
@@ -580,7 +600,7 @@ pub(crate) fn run(
             args
         }
         Harness::Antigravity => {
-            crate::setup::auth::antigravity_args(&engine.inner.store.base, program)
+            crate::setup::auth::antigravity_args(&engine.antigravity_base(program), program)
         }
         Harness::Copilot => vec!["--acp".into(), "--stdio".into()],
         Harness::Pi => {
@@ -611,6 +631,10 @@ pub(crate) fn run(
             args
         }
     };
+    let claude_policy = (request.harness == Harness::ClaudeCode).then(crate::claude_permissions::Restrictions::local);
+    if let Some(policy) = &claude_policy {
+        policy.launch_args(&mut args);
+    }
     let mut instruction_file = None;
     if !standing.is_empty() && matches!(request.harness, Harness::ClaudeCode | Harness::Pi) {
         // A released instructions entry may exceed the OS limit for one argv string.
@@ -661,11 +685,25 @@ pub(crate) fn run(
         command.env("AMPLEFILE_TOOL_CONTEXT", tools.context()?);
         command.env("AMPLEFILE_TOOL_SERVER", &tools.host);
     }
+    let claude_login = (request.harness == Harness::ClaudeCode)
+        .then(|| engine.claude_turn_login())
+        .flatten();
     let mut wire = Wire::launch_command(command, &args, &request.cwd, cancel.clone())?;
     wire.turn = Some((engine.clone(), request.id));
+    if let Some(policy) = claude_policy {
+        policy.select(&mut wire)?;
+    }
     let result = match request.harness {
         Harness::Codex => protocol::codex(&mut wire, &mut sink, record, &standing, &pictures),
-        Harness::ClaudeCode => protocol::claude(&mut wire, &mut sink, record, &pictures),
+        Harness::ClaudeCode => {
+            let outcome = protocol::claude(&mut wire, &mut sink, record, &pictures);
+            if !cancel.load(Ordering::Acquire) {
+                if let Err(e) = engine.observe_claude_result(claude_login.as_deref(), &outcome) {
+                    eprintln!("Could not save Claude Code sign-in status: {e}");
+                }
+            }
+            outcome
+        }
         Harness::Pi => protocol::pi(&mut wire, &mut sink, record, &pictures),
         Harness::Antigravity | Harness::Copilot => protocol::acp(
             &mut wire,

@@ -156,6 +156,40 @@ impl Display {
         }
         Ok(None)
     }
+    pub fn idle_frames(&self, id: Window, duration: Duration) -> Result<usize> {
+        use x11rb::protocol::{Event, damage::{ConnectionExt as _, ReportLevel}};
+        self.c.damage_query_version(1, 1)?.reply()?;
+        let damage = self.c.generate_id()?;
+        self.c.damage_create(damage, id, ReportLevel::NON_EMPTY)?.check()?;
+        // Creating a damage object reports the whole window once. A synchronous
+        // subtraction and drain keep that initial report outside the sample.
+        self.c.damage_subtract(damage, x11rb::NONE, x11rb::NONE)?.check()?;
+        while self.c.poll_for_event()?.is_some() {}
+        let start = Instant::now();
+        let mut frames = 0;
+        while start.elapsed() < duration {
+            while let Some(event) = self.c.poll_for_event()? {
+                if matches!(event, Event::DamageNotify(e) if e.damage == damage) {
+                    frames += 1;
+                    self.c.damage_subtract(damage, x11rb::NONE, x11rb::NONE)?.check()?;
+                }
+            }
+            sleep(Duration::from_millis(5));
+        }
+        self.c.damage_destroy(damage)?.check()?;
+        Ok(frames)
+    }
+    pub fn color_x(
+        &self, id: Window, x: i16, y: i16, width: u16, bgr: [u8; 3],
+    ) -> Result<Option<usize>> {
+        let image = self.c
+            .get_image(ImageFormat::Z_PIXMAP, id, x, y, width, 1, u32::MAX)?
+            .reply()?;
+        Ok(image.data.chunks_exact(4).position(|p| p[..3] == bgr))
+    }
+    pub fn dialog_strip(&self, id: Window) -> Result<Vec<u8>> {
+        Ok(self.c.get_image(ImageFormat::Z_PIXMAP, id, 755, 68, 2, 78, u32::MAX)?.reply()?.data)
+    }
     pub fn pixel(&self, id: Window, x: i16, y: i16) -> Result<u32> {
         let img = self
             .c
@@ -208,14 +242,26 @@ impl Display {
             .check()?;
         Ok(())
     }
+    pub fn point_at(&self, id: Window, x: i16, y: i16) -> Result<()> {
+        let root = self.c.translate_coordinates(id,self.root,x,y)?.reply()?;
+        self.c.xtest_fake_input(MOTION_NOTIFY_EVENT,0,0,self.root,root.dst_x,root.dst_y,0)?.check()?;
+        wait(|| {
+            let at = self.c.query_pointer(id)?.reply()?;
+            Ok((at.win_x,at.win_y)==(x,y))
+        }, &format!("pointer to ({x},{y})"))?;
+        Ok(())
+    }
+    pub fn press(&self, down:bool) -> Result<()> {
+        self.c.xtest_fake_input(if down {BUTTON_PRESS_EVENT}else{BUTTON_RELEASE_EVENT},1,0,self.root,0,0,0)?.check()?;
+        Ok(())
+    }
+    pub fn cursor_image(&self)->Result<Vec<u32>> {
+        use x11rb::protocol::xfixes::ConnectionExt;
+        self.c.xfixes_query_version(4,0)?.reply()?;
+        Ok(self.c.xfixes_get_cursor_image()?.reply()?.cursor_image)
+    }
     pub fn click(&self, id: Window, x: i16, y: i16) -> Result<()> {
-        self.c
-            .warp_pointer(x11rb::NONE, id, 0, 0, 0, 0, x, y)?
-            .check()?;
-        let pointer = self.c.query_pointer(id)?.reply()?;
-        if (pointer.win_x, pointer.win_y) != (x, y) {
-            return Err("Pointer did not reach the file row".into());
-        }
+        self.point_at(id,x,y)?;
         for event in [BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT] {
             self.c.xtest_fake_input(event, 1, 0, self.root, 0, 0, 0)?;
         }

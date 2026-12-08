@@ -1,0 +1,296 @@
+use super::*;
+use crate::trash::{self, Column};
+use gpui_component::Sizable;
+
+fn cell(width: f32, column: usize) -> Div {
+    div()
+        .flex_shrink_0()
+        .w(px(width))
+        .min_w_0()
+        .px(px(5.))
+        .overflow_hidden()
+        .when(column == 3, |d| d.text_right().pr(px(9.)))
+}
+
+impl FileManager {
+    pub(super) fn trash_files(&self, mut area: Div, w: &Window, cx: &Context<Self>) -> Div {
+        if self.search.open {
+            area = area.child(
+                row()
+                    .key_context("SearchFiles")
+                    .gap(px(5.))
+                    .px(px(8.))
+                    .py(px(5.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .relative()
+                            .child(Input::new(&self.search.input).w_full())
+                            .children(self.accessibility.search_input_bounds(cx)),
+                    )
+                    .child(
+                        button("trash-close-search", "Close Search", "close", false)
+                            .on_click(cx.listener(|v, _, w, cx| v.toggle_search(w, cx))),
+                    ),
+            );
+        }
+        let mut list = column()
+            .id("trash-contents")
+            .key_context("Files Trash")
+            .track_focus(&self.focus)
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .px(px(8.));
+        let Some(contents) = &self.trash.list else {
+            let mut empty = column()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .gap(px(8.));
+            if let Some(e) = &self.error {
+                empty = empty.child(format!("Couldn’t load the Trash. {e}")).child(
+                    text_button("trash-retry", "Try Again")
+                        .on_click(cx.listener(|v, _, w, cx| v.read_trash(w, cx))),
+                );
+            } else {
+                empty = empty.child(caption("Loading Trash…"));
+            }
+            return area.child(list.child(empty)).child(self.path_bar(w, cx));
+        };
+        let busy = self.trash.busy.is_some();
+        let selected = !self.trash.saved.selected.is_empty();
+        let available = self.trash.can_restore();
+        let about = if selected && !available && contents.put_back_available {
+            "The original location is unknown for this selection."
+        } else {
+            "Find deleted Chats and Connected Folders in Settings → Recently Deleted."
+        };
+        let pane_width = f32::from(w.viewport_size().width)
+            - self.side_width(w)
+            - if self.panel { self.panel_width(w) } else { 0. };
+        let widths = [0.36, 0.33, 0.21, 0.10].map(|fraction| (pane_width - 17.).max(0.) * fraction);
+        let actions = row()
+            .flex_shrink_0()
+            .gap(px(5.))
+            .when(selected && contents.put_back_available, |d| {
+                d.child(
+                    Button::new("put-back")
+                        .compact()
+                        .small()
+                        .label("Put Back")
+                        .disabled(busy || !available)
+                        .on_click(cx.listener(|v, _, w, cx| v.put_back(w, cx))),
+                )
+            })
+            .when(selected, |d| {
+                d.child(
+                    Button::new("delete-immediately")
+                        .compact()
+                        .small()
+                        .label("Delete Immediately…")
+                        .disabled(busy)
+                        .on_click(cx.listener(|v, _, w, cx| v.confirm_trash_delete(w, cx))),
+                )
+            })
+            .child(
+                Button::new("empty-trash")
+                    .compact()
+                    .small()
+                    .text_color(rgb(0xffa39f))
+                    .label("Empty Trash…")
+                    .disabled(busy || (contents.total_items == 0 && contents.stray_records == 0))
+                    .on_click(cx.listener(|v, _, w, cx| v.confirm_empty_trash(w, cx))),
+            );
+        let bar = if pane_width < 540. {
+            column().items_start()
+        } else {
+            row()
+        };
+        list = list.child(
+            bar.w_full()
+                .gap(px(6.))
+                .px(px(4.))
+                .py(px(8.))
+                .child(
+                    caption(about)
+                        .min_w_0()
+                        .when(pane_width >= 540., |d| d.flex_1()),
+                )
+                .child(actions),
+        );
+        if let Some(progress) = self.trash.busy {
+            list = list.child(caption(progress).px(px(4.)).pb(px(6.)));
+        }
+        if let Some(notice) = &self.operation_notice {
+            list = list.child(
+                row()
+                    .gap(px(6.))
+                    .px(px(4.))
+                    .pb(px(6.))
+                    .child(caption(notice.clone()))
+                    .when(self.trash.restored.is_some(), |r| {
+                        r.child(
+                            text_button("show-put-back", "Show")
+                                .on_click(cx.listener(|v, _, w, cx| v.show_put_back(w, cx))),
+                        )
+                    }),
+            );
+        }
+        let mut head = with_separator(row().h(px(28.)).w_full().flex_shrink_0(), Placement::Bottom);
+        for (i, key) in Column::ALL.into_iter().enumerate() {
+            let arrow = if self.trash.saved.sort == key {
+                if self.trash.saved.ascending {
+                    " ⌃"
+                } else {
+                    " ⌄"
+                }
+            } else {
+                ""
+            };
+            head = head.child(
+                cell(widths[i], i)
+                    .id(("trash-column", i))
+                    .truncate()
+                    .control_feedback()
+                    .text_color(rgb(MUTED))
+                    .child(div().w_full().truncate().child(format!(
+                        "{}{arrow}",
+                        match key {
+                            Column::Deleted if pane_width < 500. => "Deleted",
+                            Column::Location if pane_width < 500. => "Location",
+                            _ => key.label(),
+                        }
+                    )))
+                    .on_click(cx.listener(move |v, _, _, cx| v.sort_trash(key, cx))),
+            );
+        }
+        list = list.child(head);
+        if self.trash.visible.is_empty() {
+            let message = if contents.items.is_empty() {
+                "The Trash is empty.".into()
+            } else {
+                format!(
+                    "No items in the Trash match “{}”",
+                    self.search.input.read(cx).value().trim()
+                )
+            };
+            list = list.child(caption(message).m_auto());
+        } else {
+            let rows = uniform_list(
+                "trash-list",
+                self.trash.visible.len(),
+                cx.processor(move |v, range: std::ops::Range<usize>, _, cx| {
+                    range
+                        .filter_map(|i| {
+                            v.trash.item(i).map(|item| {
+                                let selected = v.trash.saved.selected.contains(&item.id);
+                                let name = cell(widths[0], 0)
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(glyph(item.directory, false, 20.))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .truncate()
+                                            .child(item.name.clone()),
+                                    );
+                                let foreground = if selected {
+                                    gpui::rgb(crate::appearance::selection_text())
+                                } else {
+                                    rgb(MUTED)
+                                };
+                                let mut r = row()
+                                    .id(("trash-row", i))
+                                    .overflow_hidden()
+                                    .when(selected, |r| r.text_color(foreground))
+                                    .w_full()
+                                    .h(px(27.))
+                                    .rounded(px(5.))
+                                    .map(|r| {
+                                        if selected {
+                                            r.filled_feedback(rgb(0x365b82))
+                                        } else if i % 2 == 1 {
+                                            r.filled_feedback(rgb(0x27272b))
+                                        } else {
+                                            r.control_feedback()
+                                        }
+                                    })
+                                    .child(name);
+                                for (col, txt) in [
+                                    trash::location_text(item),
+                                    trash::deleted_text(item),
+                                    trash::size_text(item),
+                                ]
+                                .into_iter()
+                                .enumerate()
+                                {
+                                    r = r.child(
+                                        cell(widths[col + 1], col + 1)
+                                            .text_color(foreground)
+                                            .child(div().w_full().min_w_0().truncate().child(txt)),
+                                    );
+                                }
+                                r = r
+                                    .relative()
+                                    .children(v.accessibility.trash_row_bounds(&item.id, cx));
+                                let id = item.id.clone();
+                                r.on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
+                                    cx.stop_propagation();
+                                    let row = v.trash.visible.iter().position(|&i| {
+                                        v.trash.list.as_ref().is_some_and(|l| l.items[i].id == id)
+                                    });
+                                    if let Some(row) = row {
+                                        let m = e.modifiers();
+                                        v.select_trash(
+                                            row,
+                                            m.shift,
+                                            m.control || m.platform,
+                                            w,
+                                            cx,
+                                        );
+                                        let previous = v.trash.last_click.replace(id.clone());
+                                        if previous.as_ref() == Some(&id)
+                                            && e.click_count() == 2
+                                            && !m.shift
+                                            && !m.control
+                                            && !m.platform
+                                        {
+                                            v.put_back(w, cx);
+                                        }
+                                    }
+                                }))
+                            })
+                        })
+                        .collect()
+                }),
+            )
+            .track_scroll(self.scroll.clone())
+            .size_full();
+            list = list.child(
+                div()
+                    .id("trash-list-background")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .on_click(cx.listener(|v, _, w, cx| {
+                        v.trash.clear_selection();
+                        v.focus.focus(w);
+                        cx.notify();
+                    }))
+                    .child(rows),
+            );
+        }
+        if contents.truncated {
+            list = list.child(caption(format!(
+                "Showing {} of {} Trash items.",
+                contents.items.len(),
+                contents.total_items
+            )));
+        }
+        area.child(list).child(self.path_bar(w, cx))
+    }
+}

@@ -1,0 +1,177 @@
+{
+  "regions": {
+    "sidebar": [
+      0,
+      35,
+      232,
+      800
+    ],
+    "titleBar": [
+      0,
+      0,
+      1280,
+      34
+    ],
+    "toolbarSeparator": [
+      232,
+      88,
+      965,
+      89
+    ],
+    "columnsSeparator": [
+      240,
+      115,
+      957,
+      116
+    ],
+    "pathBarSeparator": [
+      232,
+      770,
+      965,
+      771
+    ],
+    "infoSeparator": [
+      965,
+      34,
+      966,
+      800
+    ],
+    "fileNamesAndIcons": [
+      240,
+      116,
+      510,
+      770
+    ],
+    "fileSizesAndKinds": [
+      666,
+      116,
+      965,
+      770
+    ]
+  },
+  "pairs": [
+    {
+      "pair": 1,
+      "view": "scrolled",
+      "changedPixels": {
+        "sidebar": 0,
+        "titleBar": 0,
+        "toolbarSeparator": 0,
+        "columnsSeparator": 0,
+        "pathBarSeparator": 0,
+        "infoSeparator": 0,
+        "fileNamesAndIcons": 0,
+        "fileSizesAndKinds": 0
+      }
+    },
+    {
+      "pair": 1,
+      "view": "tab-b",
+      "changedPixels": {
+        "sidebar": 0,
+        "titleBar": 0,
+        "toolbarSeparator": 0,
+        "columnsSeparator": 0,
+        "pathBarSeparator": 0,
+        "infoSeparator": 0,
+        "fileNamesAndIcons": 0,
+        "fileSizesAndKinds": 0
+      }
+    },
+    {
+      "pair": 2,
+      "view": "scrolled",
+      "changedPixels": {
+        "sidebar": 0,
+        "titleBar": 0,
+        "toolbarSeparator": 0,
+        "columnsSeparator": 0,
+        "pathBarSeparator": 0,
+        "infoSeparator": 0,
+        "fileNamesAndIcons": 113917,
+        "fileSizesAndKinds": 119172
+      }
+    },
+    {
+      "pair": 2,
+      "view": "tab-b",
+      "changedPixels": {
+        "sidebar": 0,
+        "titleBar": 0,
+        "toolbarSeparator": 0,
+        "columnsSeparator": 0,
+        "pathBarSeparator": 0,
+        "infoSeparator": 0,
+        "fileNamesAndIcons": 0,
+        "fileSizesAndKinds": 0
+      }
+    },
+    {
+      "pair": 3,
+      "view": "scrolled",
+      "changedPixels": {
+        "sidebar": 0,
+        "titleBar": 0,
+        "toolbarSeparator": 0,
+        "columnsSeparator": 0,
+        "pathBarSeparator": 0,
+        "infoSeparator": 0,
+        "fileNamesAndIcons": 0,
+        "fileSizesAndKinds": 0
+      }
+    },
+    {
+      "pair": 3,
+      "view": "tab-b",
+      "changedPixels": {
+        "sidebar": 0,
+        "titleBar": 0,
+        "toolbarSeparator": 0,
+        "columnsSeparator": 0,
+        "pathBarSeparator": 0,
+        "infoSeparator": 0,
+        "fileNamesAndIcons": 0,
+        "fileSizesAndKinds": 0
+      }
+    }
+  ],
+  "iconView": {
+    "display": "private Xvfb",
+    "window": [
+      1280,
+      800
+    ],
+    "regions": {
+      "fileArea": {
+        "bounds": [
+          232,
+          90,
+          965,
+          770
+        ],
+        "changedPixels": 0,
+        "rgbSha256": "318a9158905b994361a506eb170235190a390e129faf1604e9c1e3b05d8f124e"
+      },
+      "sidebar": {
+        "bounds": [
+          0,
+          34,
+          232,
+          800
+        ],
+        "changedPixels": 0,
+        "rgbSha256": "d1424d5dd18b1704d6963e50e32c2870d1631b7280f1d231956138406f284ddf"
+      },
+      "selectedInfo": {
+        "bounds": [
+          966,
+          34,
+          1280,
+          770
+        ],
+        "changedPixels": 0,
+        "rgbSha256": "57f2d7ed19635617d7337e7e9172c99ac082bb5ac2ccc853ab3deee5a224b88c"
+      }
+    }
+  }
+}

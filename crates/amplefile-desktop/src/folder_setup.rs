@@ -1,7 +1,6 @@
 use super::*;
 use amplefile_host::folder_setup::{Choice, Outcome};
-use gpui::{Global, WeakEntity};
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui::Global;
 
 #[derive(Default)]
 struct Answered(Option<(PathBuf, String)>);
@@ -18,21 +17,6 @@ pub fn observe(cx: &mut Context<FileManager>) {
         }
     })
     .detach();
-}
-pub fn menu(
-    menu: PopupMenu,
-    view: WeakEntity<FileManager>,
-    folder: Option<ConnectedFolder>,
-) -> PopupMenu {
-    let Some(folder) = folder else {
-        return menu;
-    };
-    menu.separator()
-        .item(PopupMenuItem::new("Organize").on_click(move |_, w, cx| {
-            let _ = view.update(cx, |v, cx| {
-                v.folder_prompt(folder.clone(), Choice::Organize, w, cx)
-            });
-        }))
 }
 impl FileManager {
     pub(super) fn answer_setup(&mut self, send: bool, w: &Window, cx: &mut Context<Self>) {

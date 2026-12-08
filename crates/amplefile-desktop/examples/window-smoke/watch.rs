@@ -18,6 +18,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let home = evidence.join("home");
     fs::create_dir(&home)?;
     let profile = evidence.join("profile");
+    previously_onboarded(&profile)?;
     let launch = || {
         let mut cmd = Command::new(&bin);
         cmd.env("HOME", &home)

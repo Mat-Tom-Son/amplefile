@@ -391,17 +391,15 @@ impl Jobs {
         drop(actor);
         let engine = e.clone();
         let accepted = r.clone();
-        let result = std::thread::Builder::new()
-            .name("amplefile-job".into())
-            .spawn(move || {
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    process::run(&engine, &accepted)
-                }))
-                .unwrap_or_else(|_| {
-                    Err(io::Error::other("The job supervisor exited unexpectedly."))
-                });
-                engine.inner.jobs.finish(&engine, &accepted, outcome);
+        let result = e.spawn_work("amplefile-job".into(), move || {
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                process::run(&engine, &accepted)
+            }))
+            .unwrap_or_else(|_| {
+                Err(io::Error::other("The job supervisor exited unexpectedly."))
             });
+            engine.inner.jobs.finish(&engine, &accepted, outcome);
+        });
         if let Err(e2) = result {
             self.finish(e, &r, Err(e2));
         }

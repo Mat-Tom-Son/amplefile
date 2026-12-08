@@ -1,0 +1,405 @@
+{
+  "platform": "Fedora x86_64",
+  "releasePackage": "amplefile-desktop-0.4.1-1.x86_64",
+  "dateUtc": "2026-12-07",
+  "stateIsolation": "The resident host, vendor programs, Connected Folder and temporary copies of the requested account credentials ran in private Linux mount and PID namespaces with a RAM-only home. A separate vendor status query compared the normal Claude account identity, source and grant expiry to the isolated copy without revealing their values.",
+  "releaseEngine": {
+    "server-CjQAoskY.mjs": "8dc067704a8d3eacbf182171d203bbc4285cf449dc736852d6b88c7af4d09fbf",
+    "runtimeLayer-BPiWi-I7.mjs": "7b393a099eb24be9ef5f2b358249c21601004fa284afaf5507b58eca674a61bf"
+  },
+  "proof": {
+    "nativeDefaultAntigravityTurn": {
+      "harness": "antigravity",
+      "mode": "reply",
+      "models": [
+        {
+          "id": "gemini-4-neon",
+          "name": "Gemini 4 Neon"
+        },
+        {
+          "id": "gemini-4-carbon",
+          "name": "Gemini 4 Carbon"
+        },
+        {
+          "id": "gemini-4-hydrogen",
+          "name": "Gemini 4 Hydrogen"
+        },
+        {
+          "id": "gemini-pro-orchestrator-neon",
+          "name": "Orchestrator (Neon)"
+        },
+        {
+          "id": "gemini-pro-orchestrator",
+          "name": "Orchestrator (Carbon)"
+        },
+        {
+          "id": "gemini-pro-orchestrator-argon",
+          "name": "Orchestrator (Argon)"
+        },
+        {
+          "id": "claude-opus-5-5",
+          "name": "Claude Opus 5.5"
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "name": "Claude Sonnet 5.5"
+        }
+      ],
+      "readiness": "connected",
+      "turn": {
+        "durationMs": 5011,
+        "exactReply": true,
+        "externalSession": true,
+        "persistedHarness": "antigravity",
+        "portableReply": true,
+        "reportedUsage": {
+          "inputTokens": 10095,
+          "modelId": "gemini-4-neon",
+          "outputTokens": 72,
+          "provider": "antigravity"
+        },
+        "savedChatModel": {
+          "id": "antigravity",
+          "model": "gemini-4-neon"
+        },
+        "selectedModel": "gemini-4-neon",
+        "status": "succeeded"
+      }
+    },
+    "residentHostAntigravityModels": {
+      "harness": "antigravity",
+      "mode": "catalog",
+      "models": [
+        {
+          "id": "gemini-4-neon",
+          "name": "Gemini 4 Neon"
+        },
+        {
+          "id": "gemini-4-carbon",
+          "name": "Gemini 4 Carbon"
+        },
+        {
+          "id": "gemini-4-hydrogen",
+          "name": "Gemini 4 Hydrogen"
+        },
+        {
+          "id": "gemini-pro-orchestrator-neon",
+          "name": "Orchestrator (Neon)"
+        },
+        {
+          "id": "gemini-pro-orchestrator",
+          "name": "Orchestrator (Carbon)"
+        },
+        {
+          "id": "gemini-pro-orchestrator-argon",
+          "name": "Orchestrator (Argon)"
+        },
+        {
+          "id": "claude-opus-5-5",
+          "name": "Claude Opus 5.5"
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "name": "Claude Sonnet 5.5"
+        }
+      ],
+      "readiness": "connected"
+    },
+    "codexWorker": {
+      "harness": "codex",
+      "mode": "reply",
+      "models": [
+        {
+          "id": "gpt-6.2-sol",
+          "name": "GPT-6.2-Sol"
+        },
+        {
+          "id": "gpt-6.2-astra",
+          "name": "GPT-6.2-Astra"
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra"
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "name": "GPT-6.1-Sol"
+        },
+        {
+          "id": "gpt-6-astra",
+          "name": "GPT-6-Astra"
+        },
+        {
+          "id": "gpt-6-sol",
+          "name": "GPT-6-Sol"
+        },
+        {
+          "id": "gpt-6-luna",
+          "name": "GPT-6-Luna"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "name": "GPT-5.6-Luna"
+        }
+      ],
+      "readiness": "connected",
+      "turn": {
+        "durationMs": 2923,
+        "exactReply": true,
+        "externalSession": true,
+        "persistedHarness": "codex",
+        "portableReply": true,
+        "reportedUsage": {
+          "inputTokens": 16761,
+          "modelId": "gpt-6.2-sol",
+          "outputTokens": 9,
+          "provider": "codex"
+        },
+        "savedChatModel": {
+          "id": "codex",
+          "model": "gpt-6.2-sol"
+        },
+        "selectedModel": "gpt-6.2-sol",
+        "status": "succeeded"
+      },
+      "executableSource": "ChatGPT-bundled codex-cli 0.173.0-alpha.4.1, supplied on PATH by the development harness. See linux-niri-codex.json for the independent native desktop discovery of the released installer\u2019s standalone 0.174.0 CLI."
+    },
+    "copilot": {
+      "detail": "No available model.",
+      "harness": "copilot",
+      "mode": "catalog",
+      "models": [],
+      "readiness": "notInstalled"
+    },
+    "pi": {
+      "detail": "No available model.",
+      "harness": "pi",
+      "mode": "catalog",
+      "models": [],
+      "readiness": "notInstalled"
+    },
+    "explicitStateOverride": {
+      "inherited": false,
+      "mode": "isolated"
+    },
+    "untrustedReleasedExecutable": {
+      "inherited": false,
+      "mode": "untrusted"
+    },
+    "residentHostAntigravityTurn": {
+      "harness": "antigravity",
+      "mode": "reply",
+      "models": [
+        {
+          "id": "gemini-4-neon",
+          "name": "Gemini 4 Neon"
+        },
+        {
+          "id": "gemini-4-carbon",
+          "name": "Gemini 4 Carbon"
+        },
+        {
+          "id": "gemini-4-hydrogen",
+          "name": "Gemini 4 Hydrogen"
+        },
+        {
+          "id": "gemini-pro-orchestrator-neon",
+          "name": "Orchestrator (Neon)"
+        },
+        {
+          "id": "gemini-pro-orchestrator",
+          "name": "Orchestrator (Carbon)"
+        },
+        {
+          "id": "gemini-pro-orchestrator-argon",
+          "name": "Orchestrator (Argon)"
+        },
+        {
+          "id": "claude-opus-5-5",
+          "name": "Claude Opus 5.5"
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "name": "Claude Sonnet 5.5"
+        }
+      ],
+      "readiness": "connected",
+      "turn": {
+        "durationMs": 4034,
+        "exactReply": true,
+        "externalSession": true,
+        "persistedHarness": "antigravity",
+        "portableReply": true,
+        "reportedUsage": {
+          "inputTokens": 17315,
+          "modelId": "gemini-4-neon",
+          "outputTokens": 67,
+          "provider": "antigravity"
+        },
+        "savedChatModel": {
+          "id": "antigravity",
+          "model": "gemini-4-neon"
+        },
+        "selectedModel": "gemini-4-neon",
+        "status": "succeeded"
+      }
+    },
+    "claudePreviousDeadline": {
+      "detail": "The harness did not finish connecting in time.",
+      "harness": "claudeAgent",
+      "mode": "reply",
+      "models": [],
+      "readiness": "unavailable"
+    },
+    "claudeRealRejectedWorker": {
+      "harness": "claudeAgent",
+      "mode": "reply",
+      "models": [
+        {
+          "id": "claude-opus-5-5",
+          "name": "Opus"
+        },
+        {
+          "id": "claude-fable-5-2",
+          "name": "Fable"
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "name": "Sonnet"
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "name": "Haiku"
+        }
+      ],
+      "readiness": "connected",
+      "turn": {
+        "durationMs": 28826,
+        "error": "Failed to authenticate: OAuth session expired and could not be refreshed",
+        "exactReply": false,
+        "externalSession": true,
+        "persistedHarness": "claudeAgent",
+        "portableReply": false,
+        "reportedUsage": null,
+        "savedChatModel": {
+          "id": "claudeAgent",
+          "model": "claude-haiku-5-5"
+        },
+        "selectedModel": "claude-haiku-5-5",
+        "status": "failed"
+      }
+    },
+    "claudeFreshProfileFinal": {
+      "detail": "No available model.",
+      "harness": "claudeAgent",
+      "mode": "catalog",
+      "models": [],
+      "readiness": "signInNeeded"
+    },
+    "claudeUnresponsivePeer": {
+      "detail": "The harness did not finish connecting in time.",
+      "harness": "claudeAgent",
+      "mode": "timeout",
+      "models": [],
+      "readiness": "unavailable",
+      "wallSeconds": 75.209,
+      "fixture": "Standalone fixture stays silent for 120 seconds after auth status succeeds. The 75-second model discovery timeout terminates it."
+    },
+    "nativeSettingsClaudeRow": {
+      "platform": "Fedora x86_64, Xvfb, private D-Bus, software Vulkan",
+      "environment": "Only the Claude executable and isolated copy of its effective stored login were mounted in this particular desktop process.",
+      "source": "GPUI Settings via real X11 window and AT-SPI",
+      "tab": "AI Providers",
+      "accessibleName": "Claude Code, Sign In Needed",
+      "visibleButton": "Sign In",
+      "screenshot": "linux-claude-sign-in-needed.png",
+      "imageSha256": "52aa399b40e0aa27d5aa642c4c859f6dffef28cfd3f54229c12b8b0957ff07d3",
+      "modelPrompts": 0
+    }
+  },
+  "claudeReadOnlyDiagnostics": {
+    "version": "2.1.337",
+    "initialStatusCommandMs": 130,
+    "controlInitializeMs": 32540,
+    "initialAdvertisedModelOptions": 5,
+    "distinctResolvedModels": 4,
+    "usageControl": {
+      "command": "get_usage",
+      "skipBehaviors": true,
+      "isError": false,
+      "rateLimitsAvailable": false,
+      "authenticationErrorDiscriminatorPresent": false,
+      "inferencePromptsSent": 0
+    },
+    "effectiveAccountMatch": {
+      "authMethod": "claude.ai",
+      "apiProvider": "firstParty",
+      "sameAccountOrganizationAndLoginExpiry": true,
+      "firstStatusLoggedIn": true,
+      "loginExpiryInFuture": true
+    },
+    "afterStatusNaturalExit": {
+      "vendorClearedStaleAccessAndRefreshInDisposableCopy": true,
+      "secondStatusLoggedIn": false,
+      "freshProfileHasRejectionMarker": false,
+      "inferencePromptsSent": 0
+    },
+    "otherSources": {
+      "providerAuthEnvironmentSelected": false,
+      "configuredApiKeyHelper": false,
+      "approvedAlternateApiKey": false,
+      "anthropicCliProfilePresent": false,
+      "otherMcpCredentialsExcludedFromDisposableHome": true
+    },
+    "protocolRegressionTests": [
+      "Failed terminal vendor OAuth rejection changes cached readiness and survives a fresh Engine process lifetime",
+      "A changed login expiry or different auth method is independently eligible",
+      "A network failure preserves a signed-in grant",
+      "Discovery allows a one-shot vendor auth command to finish updating its private store",
+      "Discovery refuses the old model list after the vendor reports a sign-out"
+    ],
+    "documentation": "https://code.claude.com/docs/en/authentication#credential-management"
+  },
+  "qaBinariesForFinalResidentAntigravityAndClaudeCatalog": {
+    "amplefile": "2ccb435dcf6e2e758a9a8f4d032ae1f311cf29693f1eda528fd4e6ff20189409",
+    "amplefile-engine": "e50f03fafc3063a0f555afd284a08fd58d2d07edfb845055c21fe603747e5bc2",
+    "examples/signed_in_worker": "22af28f32e0fdbc9159a11b082f70eb43d7323321a7e4b4add3ef8449a86cf70"
+  },
+  "engineSourcesAtFinalQualification": {
+    "installed.rs": "bf7fb525e1098b7f7b1e4ad4e3f127b603c0686e0010b46cc764677e9fc4bbf3",
+    "setup/auth.rs": "85558976d5de5352bd47e937cdec206afb935c7f666a0745dafd95e719207cda",
+    "catalog.rs": "f705a6efccd6ea572f3fa536423f2e86fc428c22978a18f53e063dad5996d53b",
+    "probe.rs": "acafdf1fe3d071d14893da4bf8295d9261119d024563b1a8ca5b1e373513b9bc",
+    "process.rs": "c91ce8891029dcc4b9ec22fa3d37c4ae9d2c456e8e58696051ac6ccb28207ff0",
+    "lib.rs": "095402d66eaf11a147c07c0e9d0ba3e47d11965af3006cae304c4a068b9adeb6",
+    "claude_login.rs": "114c6f9bd2f1fb2a380661d2dddc6e8debb0f3343c0c8aa01cde15153483b3bf",
+    "protocol.rs": "f418b473d266f5e92820fd7eda196ed5bdd405291cfd177104dfd3d377fd76a3"
+  },
+  "readOnlyRecheck": {
+    "dateUtc": "2026-12-07",
+    "mode": "catalog",
+    "inferencePromptsSent": 0,
+    "results": {
+      "claudeAgent": {
+        "readiness": "signInNeeded",
+        "modelCount": 0
+      },
+      "codex": {
+        "readiness": "connected",
+        "modelCount": 8
+      },
+      "antigravity": {
+        "readiness": "connected",
+        "modelCount": 8
+      },
+      "pi": {
+        "readiness": "notInstalled",
+        "modelCount": 0
+      },
+      "copilot": {
+        "readiness": "notInstalled",
+        "modelCount": 0
+      }
+    }
+  }
+}

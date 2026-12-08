@@ -1,0 +1,215 @@
+//! Observe the dialog edge and overlay in the rendered window, including the first frame.
+use super::*;
+
+fn watch(d: &Display, id: u32, send: impl FnOnce() -> Result<()>) -> Result<Vec<(u128, Vec<u8>)>> {
+    // At the right of the title, this strip spans the top edge's whole 30 px trip.
+    // It contains a patch of the overlay and no live input or cursor pixels.
+    let read = || d.dialog_strip(id);
+    let mut frames = vec![(0, read()?)];
+    let start = Instant::now();
+    send()?;
+    // Input may reach GPUI after a busy software renderer finishes the prior
+    // frame. Keep observing through settling, independently of that latency.
+    let mut next = start;
+    while start.elapsed() < Duration::from_secs(4) {
+        next = (next + Duration::from_millis(5)).max(Instant::now());
+        sleep(next.saturating_duration_since(Instant::now()));
+        let current = read()?;
+        let elapsed = start.elapsed().as_millis();
+        if frames.last().unwrap().1 != current {
+            frames.push((elapsed, current));
+        } else if frames.len() > 1 && elapsed - frames.last().unwrap().0 >= 550 {
+            break;
+        }
+    }
+    Ok(frames)
+}
+
+fn summary(frames: &[(u128, Vec<u8>)]) -> Value {
+    json!(
+        frames
+            .iter()
+            .map(|(time, pixels)| json!([
+                time,
+                format!("{:x}", Sha256::digest(pixels))[..12].to_string()
+            ]))
+            .collect::<Vec<_>>()
+    )
+}
+
+fn expect_entrance(frames: &[(u128, Vec<u8>)], mode: &str, reduced: bool) -> Result<()> {
+    if (reduced && frames.len() != 2) || (!reduced && frames.len() < 3) {
+        return Err(format!(
+            "Unexpected dialog entrance in {mode}, reduced={reduced}: {}",
+            summary(frames)
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> Result<Value> {
+    let menu = || -> Result<()> {
+        d.point_at(id, 130, 390)?;
+        xd(&["click", "3"])?;
+        sleep(Duration::from_millis(180));
+        Ok(())
+    };
+    menu()?;
+    let rename = watch(d, id, || d.click(id, 168, 407))?;
+    expect_entrance(&rename, mode, reduced)?;
+    xd(&["key", "BackSpace", "Return"])?;
+    sleep(Duration::from_millis(100));
+    if d.dialog_strip(id)? != rename.last().unwrap().1 {
+        return Err("empty rename dismissed the dialog".into());
+    }
+    xd(&["type", "New title"])?;
+    xd(&["key", "Return"])?;
+    wait(
+        || {
+            let contents = fs::read_to_string(log)?;
+            let last: Value = serde_json::from_str(contents.lines().last().unwrap())?;
+            Ok(last["kind"] == "conversation_title" && last["content"] == "New title")
+        },
+        "saved exact replacement chat title",
+    )?;
+    wait(
+        || Ok(d.dialog_strip(id)? == rename[0].1),
+        "dismissed rename",
+    )?;
+    menu()?;
+    let delete = watch(d, id, || d.click(id, 168, 437))?;
+    expect_entrance(&delete, mode, reduced)?;
+    d.click(id, 330, 300)?;
+    sleep(Duration::from_millis(150));
+    if d.dialog_strip(id)? != delete.last().unwrap().1 {
+        return Err("outside click dismissed destructive confirmation".into());
+    }
+    // Trap forward and backward traversal. From the frame with two buttons,
+    // three Tabs wrap to Cancel. Enter must activate that focused button.
+    if reduced {
+        xd(&[
+            "key",
+            "--delay",
+            "100",
+            "Tab",
+            "Tab",
+            "Tab",
+            "shift+Tab",
+            "Tab",
+        ])?;
+    }
+    let cancel = watch(d, id, || {
+        if reduced {
+            xd(&["key", "Return"])
+        } else {
+            d.click(id, 720, 260)
+        }
+    })?;
+    if cancel.len() != 2 || cancel.last().unwrap().1 != delete[0].1 || !log.is_file() {
+        return Err(format!(
+            "Cancel failed to return to the unchanged chat: {}",
+            summary(&cancel)
+        )
+        .into());
+    }
+    Ok(
+        json!({"renameOpeningMsAndPixels": summary(&rename), "emptyRenameStayedOpen":true,
+        "savedExactReplacementTitle":true, "deleteOpeningMsAndPixels":summary(&delete),
+        "outsideClickKeptConfirmation":true,"cancelKeptChat":true,"cancelMethod":if reduced {"Tab traversal and Enter"} else {"pointer"},"cancelMsAndPixels":summary(&cancel)}),
+    )
+}
+
+fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
+    let scratch = TempDir::new()?;
+    let folder = fixture(scratch.path())?;
+    profile(scratch.path(), &folder)?;
+    let logs = folder.join(".amplefile/conversations");
+    fs::create_dir_all(&logs)?;
+    let chat = logs.join("conversation-12345678-1234-4234-8234-123456789abc.jsonl");
+    fs::write(
+        &chat,
+        format!(
+            "{}\n{}\n",
+            json!({"id":"seed-title","role":"system","content":"Original title","kind":"conversation_title","titleSource":"manual","createdAt":"2026-01-01T12:00:00Z"}),
+            json!({"id":"seed-user","role":"user","content":"Hello","createdAt":"2026-01-01T12:00:02Z"})
+        ),
+    )?;
+    fs::write(
+        scratch.path().join("state/native-window/appearance.json"),
+        json!({"version":1,"mode":mode,"motion":if reduced {"reduce"} else {"system"}}).to_string(),
+    )?;
+    let run = launch(app, false, scratch.path(), &folder, "dialog-motion")?;
+    let mut id = None;
+    wait(
+        || {
+            id = d.window(Some(run.child.id()))?;
+            Ok(id.is_some())
+        },
+        "file window",
+    )?;
+    let id = id.unwrap();
+    wait(|| d.painted(id), "file window paint")?;
+    d.prepare(id)?;
+    sleep(Duration::from_millis(450));
+    let open = d.keys(&[0xffe3, 0xffe1, b'g' as u32])?;
+    let escape = d.keys(&[0xff1b])?;
+    let mut samples = Vec::new();
+    for keyboard in [true, false] {
+        let opening = watch(d, id, || d.chord(&open))?;
+        expect_entrance(&opening, mode, reduced)?;
+        let closing = watch(d, id, || {
+            if keyboard {
+                d.chord(&escape)
+            } else {
+                d.click(id, 330, 300)
+            }
+        })?;
+        if closing.len() != 2 || closing.last().unwrap().1 != opening[0].1 {
+            return Err(format!(
+                "Dialog did not close directly to the file list: {}",
+                summary(&closing)
+            )
+            .into());
+        }
+        samples.push(
+            json!({"dismissal": if keyboard {"Escape"} else {"backdrop click"},
+            "openingMsAndPixels":summary(&opening), "closingMsAndPixels":summary(&closing)}),
+        );
+    }
+    let confirmations = chat_dialogs(d, id, &chat, mode, reduced)?;
+    // Reopening the window-local dialog must focus its field and select the original path.
+    let dest = folder.join("Oak");
+    fs::create_dir(&dest)?;
+    d.chord(&open)?;
+    sleep(Duration::from_millis(320));
+    xd(&["type", dest.to_str().ok_or("non-UTF8 fixture")?])?;
+    xd(&["key", "Return"])?;
+    wait(
+        || {
+            let title = Command::new("xdotool")
+                .args(["getwindowname", &id.to_string()])
+                .output()?;
+            Ok(String::from_utf8_lossy(&title.stdout).starts_with("Oak"))
+        },
+        "completed path after reopening the dialog",
+    )?;
+    Ok(
+        json!({"appearance":mode, "reduceMotion":reduced,"presentations":samples,"confirmations":confirmations,"reopenSelectedInputAndNavigated":true}),
+    )
+}
+
+pub fn verify(app: &Path) -> Result<()> {
+    let d = Display::open()?;
+    let mut runs = vec![];
+    for mode in ["dark", "light"] {
+        for reduced in [true, false] {
+            runs.push(trial(&d, app, mode, reduced)?);
+        }
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({"desktopSha256":sha(app)?,"runs":runs}))?
+    );
+    Ok(())
+}

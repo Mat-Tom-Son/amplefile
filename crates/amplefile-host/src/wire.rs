@@ -18,6 +18,8 @@ pub struct Request {
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Command {
     Ping,
+    FolderSuggestions { folder: String, path: PathBuf },
+    PollFolderSuggestions { reader: Uuid, leave: bool },
     PersonQuestions {
         folder: Option<String>,
         chat: String,
@@ -29,6 +31,7 @@ pub enum Command {
         arguments: serde_json::Value,
     },
     ContinuationSettings,
+    AutomationSettings {selected: Option<String>, folder: Option<String>, proposals: bool},
     ImageSettings,
     SetImageModel {
         model: Option<amplefile_engine::ImageModelChoice>,
@@ -59,16 +62,22 @@ pub enum Command {
         request: amplefile_engine::SetupRequest,
     },
     EngineOperation {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<Uuid>,
         id: Uuid,
         selector: Option<String>,
         op: amplefile_engine::EngineOperation,
     },
     Management {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<Uuid>,
         id: Uuid,
         surface: Surface,
         act: crate::ManagementAct,
     },
     Conversation {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<Uuid>,
         id: Uuid,
         selector: Option<String>,
         act: crate::ConversationAct,
@@ -94,6 +103,7 @@ pub enum Command {
         request: TurnRequest,
         surface: Surface,
     },
+    ChildChats { folders: Vec<String> },
     ListAgent,
     AnswerInteraction {
         turn: Uuid,
@@ -103,6 +113,7 @@ pub enum Command {
     Catalog {
         refresh: bool,
     },
+    ModelPreferences,
     SavedModel {
         scope: Option<String>,
         chat: Option<String>,
@@ -117,6 +128,18 @@ pub enum Command {
         scope: Option<String>,
         chat: Option<String>,
         choice: Option<amplefile_engine::ModelChoice>,
+    },
+    CompactChat {
+        id: Uuid,
+        scope: Option<String>,
+        chat: String,
+    },
+    SetModelReasoning {
+        id: Uuid,
+        scope: String,
+        chat: Option<String>,
+        expected: amplefile_engine::ModelChoice,
+        level: String,
     },
     ActiveTasks {
         folder_id: String,
@@ -140,6 +163,8 @@ pub enum Command {
         surface: Surface,
     },
     Register {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<Uuid>,
         id: Uuid,
         folder: PathBuf,
         surface: Surface,

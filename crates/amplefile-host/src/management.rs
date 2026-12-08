@@ -1,10 +1,9 @@
 use crate::{Server, Surface};
-use amplefile_engine::Automations;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{self, Read},
+    io,
     os::unix::fs::OpenOptionsExt,
     path::PathBuf,
     sync::{Condvar, Mutex, atomic::Ordering},
@@ -15,6 +14,9 @@ use uuid::Uuid;
 #[derive(Serialize, Deserialize)]
 pub enum ManagementAct {
     CommandLineStatus,
+    ReviewDeletedItem { id: String },
+    DeleteReviewedItem { id: String, review: String },
+    RemoveCommandLine {target:Option<String>},
     SetContinuations {
         enabled: bool,
     },
@@ -58,6 +60,8 @@ pub enum ManagementAct {
         deleted_by: Uuid,
     },
     ListAutomations,
+    SettingsAutomations { selected:Option<String> },
+    EnableListedAutomation { file:String, digest:String },
     AutomationModels,
     ShowAutomation {
         id: String,
@@ -90,7 +94,7 @@ impl ManagementAct {
     pub(crate) fn window_only(&self) -> bool {
         matches!(
             self,
-            Self::InstallCommandLine { .. }
+            Self::EnableListedAutomation{..} | Self::SettingsAutomations{..} | Self::ReviewDeletedItem{..} | Self::DeleteReviewedItem{..} | Self::RemoveCommandLine{..} | Self::InstallCommandLine { .. }
                 | Self::CommandLineStatus
                 | Self::SetContinuations { .. }
                 | Self::SetRetention { .. }
@@ -108,6 +112,9 @@ impl ManagementAct {
             Self::MarkOverviewSeen { .. } => "agent.overview.seen",
             Self::StopAgent { .. } => "agent.stop",
             Self::CommandLineStatus => "command-line.status",
+            Self::RemoveCommandLine{..} => "command-line.remove",
+            Self::ReviewDeletedItem{..} => "recently-deleted.review",
+            Self::DeleteReviewedItem{..} => "recently-deleted.delete-now",
             Self::InstallCommandLine { .. } => "command-line.install",
             Self::FolderAutomationSuggestions { .. } => "automations.templates",
             Self::SetTemplateEnabled { enabled, .. }
@@ -123,9 +130,10 @@ impl ManagementAct {
             Self::DeleteAutomation { .. } => "automations.delete",
             Self::RestoreAutomation { .. } => "automations.restore",
             Self::ListAutomations => "automations.list",
+            Self::SettingsAutomations{..} => "settings.automations",
             Self::AutomationModels => "automations.models",
             Self::ShowAutomation { .. } => "automations.show",
-            Self::EnableAutomation { .. } => "automations.enable",
+            Self::EnableAutomation { .. } | Self::EnableListedAutomation{..} => "automations.enable",
             Self::DisableAutomation { .. } => "automations.disable",
             Self::RunAutomation { .. } => "automations.run",
             Self::StopAutomation { .. } => "automations.stop",
@@ -184,6 +192,8 @@ impl Scheduler {
                     .unwrap_or_else(|p| p.into_inner());
                 drop(guard);
                 if !host.quitting.load(Ordering::Acquire)
+                    && !host.desktop_detached.load(Ordering::Acquire)
+                    && let Ok(_work) = host.engine.begin_work()
                     && let Err(e) = host.automations.tick()
                 {
                     eprintln!("AmpleFile Automation scheduler: {e}");
@@ -219,6 +229,12 @@ impl Server {
             }
             ManagementAct::StopAgent { task } => self.engine.stop_agent(&task),
             ManagementAct::CommandLineStatus => crate::command_line::status(),
+            ManagementAct::RemoveCommandLine{target} => crate::command_line::remove(target.as_deref()),
+            ManagementAct::ReviewDeletedItem{id} => amplefile_core::review_deleted_item(&self.root,&id,None),
+            ManagementAct::DeleteReviewedItem{id,review} => {
+                let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
+                amplefile_core::review_deleted_item(&self.root,&id,Some(&review))
+            }
             ManagementAct::InstallCommandLine { targets } => crate::command_line::install(&targets),
             ManagementAct::FolderAutomationSuggestions { folder } => self.folder_templates(&folder),
             ManagementAct::SetTemplateEnabled {
@@ -281,7 +297,7 @@ impl Server {
             ManagementAct::ListRecentlyDeleted => {
                 let items = amplefile_core::list_recently_deleted(&self.root)?;
                 Ok(
-                    json!({"entries":items.entries,"retentionDays":items.retention_days,"damagedCount":items.damaged.len()}),
+                    json!({"entries":items.entries,"retentionDays":items.retention_days,"damagedCount":items.damaged.len(),"damaged":items.damaged}),
                 )
             }
             ManagementAct::RestoreRecentlyDeleted { id } => {
@@ -332,6 +348,7 @@ impl Server {
             ManagementAct::RestoreAutomation { deleted_by } => {
                 service.restore_deleted(receipt, s, deleted_by)
             }
+            ManagementAct::SettingsAutomations{selected}=>self.automation_settings(selected.as_deref(),None,true),
             ManagementAct::ListAutomations => Ok(json!({"automations":service.summaries()?})),
             ManagementAct::AutomationModels => {
                 let rows = self.engine.model_catalog(false);
@@ -339,26 +356,13 @@ impl Server {
                 Ok(json!({"models":models}))
             }
             ManagementAct::ShowAutomation { id } => Ok(json!({"automation":service.details(&id)?})),
-            ManagementAct::EnableAutomation { proposal } => {
-                let file = fs::OpenOptions::new()
-                    .read(true)
-                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                    .open(proposal)?;
-                if !file.metadata()?.is_file() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "Choose a regular Automation proposal file.",
-                    ));
-                }
-                let mut bytes = Vec::new();
-                file.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
-                if bytes.len() > 1024 * 1024 {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "The Automation proposal is too large.",
-                    ));
-                }
-                let document = Automations::declaration(serde_json::from_slice(&bytes)?)?;
+            request @ (ManagementAct::EnableAutomation{..}|ManagementAct::EnableListedAutomation{..}) => {
+                let document=match request{
+                    ManagementAct::EnableAutomation{proposal}=>crate::automation_proposals::document(fs::OpenOptions::new().read(true)
+                        .custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(proposal)?)?,
+                    ManagementAct::EnableListedAutomation{file,digest}=>crate::automation_proposals::reviewed(&self.root,&file,&digest)?,
+                    _=>unreachable!()
+                };
                 let digest = document["digest"].as_str().ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidData, "Invalid declaration digest.")
                 })?;

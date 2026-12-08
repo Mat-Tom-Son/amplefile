@@ -1,0 +1,198 @@
+{
+  "dateUtc": "2026-12-07",
+  "platform": "Fedora x86_64",
+  "productModelPromptsSent": 0,
+  "normalLaunch": {
+    "session": "Niri Wayland",
+    "desktopAndEnginePath": "~/.local/bin:~/bin:/usr/local/bin:/usr/bin",
+    "source": "/proc of the running user desktop and Engine, path variables only",
+    "chatgptResourcesOnPath": false,
+    "standaloneCodexOnNormalPath": false,
+    "liveNativeHostProbeBefore": {
+      "command": "amplefile --json harness probe --harness codex",
+      "readiness": "notInstalled"
+    },
+    "releaseManagedInstall": "~/.config/AmpleFile/engine/tools/codex/0.174.0/bin/codex",
+    "releaseCachedInstalled": true,
+    "releaseCachedStatus": "ready",
+    "releaseCachedModels": 8,
+    "nativeCredentialSource": "Current user Codex CLI login presented through the private native Codex home",
+    "releaseManagedOAuth": "Released server-owned OAuth is a separate identity mechanism. No released server token was read or transferred."
+  },
+  "vendorProtocolOracle": {
+    "method": "Unmodified executables were queried over their own app-server stdio with initialize, account/read (refreshToken=false), and model/list, using a temporary copy of the current vendor login. No account identifiers or credentials are included.",
+    "results": [
+      {
+        "source": "managed",
+        "version": "codex-cli 0.174.0",
+        "accountType": "chatgpt",
+        "requiresOpenaiAuth": true,
+        "models": [
+          "gpt-6.2-sol",
+          "gpt-6.2-astra",
+          "gpt-6.1-terra",
+          "gpt-6.1-sol",
+          "gpt-6-astra",
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-5.6-luna"
+        ]
+      },
+      {
+        "source": "chatgpt",
+        "version": "codex-cli 0.173.0-alpha.4.1",
+        "accountType": "chatgpt",
+        "requiresOpenaiAuth": true,
+        "models": [
+          "gpt-6.2-sol",
+          "gpt-6.2-astra",
+          "gpt-6.1-terra",
+          "gpt-6.1-sol",
+          "gpt-6-astra",
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-5.6-luna"
+        ]
+      }
+    ]
+  },
+  "nativeResidentHost": {
+    "before": {
+      "detail": "No available model.",
+      "harness": "codex",
+      "mode": "catalog",
+      "models": [],
+      "readiness": "notInstalled"
+    },
+    "after": {
+      "harness": "codex",
+      "mode": "catalog",
+      "models": [
+        {
+          "id": "gpt-6.2-sol",
+          "name": "GPT-6.2-Sol"
+        },
+        {
+          "id": "gpt-6.2-astra",
+          "name": "GPT-6.2-Astra"
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra"
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "name": "GPT-6.1-Sol"
+        },
+        {
+          "id": "gpt-6-astra",
+          "name": "GPT-6-Astra"
+        },
+        {
+          "id": "gpt-6-sol",
+          "name": "GPT-6-Sol"
+        },
+        {
+          "id": "gpt-6-luna",
+          "name": "GPT-6-Luna"
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "name": "GPT-5.6-Luna"
+        }
+      ],
+      "readiness": "connected"
+    },
+    "sameManagedExecutableWithEmptyAccount": {
+      "detail": "No available model.",
+      "discoveryMs": 415,
+      "harness": "codex",
+      "mode": "catalog",
+      "models": [],
+      "readiness": "signInNeeded"
+    },
+    "explicitStateOverride": {
+      "inherited": false,
+      "mode": "isolated"
+    },
+    "customReleasedExecutable": {
+      "inherited": false,
+      "mode": "untrusted"
+    }
+  },
+  "nativeSettings": {
+    "isolation": "Fresh private HOME, X11/Xvfb and private D-Bus. The visible windows used the captured Niri search path, the release-managed runtime and the current vendor login in the isolated home. Only Codex was populated.",
+    "before": {
+      "accessibleName": "Codex, Not Installed",
+      "screenshot": "linux-niri-codex-before.png",
+      "sha256": "394611dbc30fa62f50d999541bfde47d83334928e291fd3fbe8984ab040e1914",
+      "ui": "Settings \u2192 AI Providers"
+    },
+    "after": {
+      "accessibleName": "Codex, Ready",
+      "screenshot": "linux-niri-codex-after.png",
+      "sha256": "77263c4f0627b124bd1e25029f336f2866f49651038893afab3963f0fc54adba",
+      "ui": "Settings \u2192 AI Providers"
+    }
+  },
+  "nativeTour": {
+    "accessibleName": "Codex, Ready",
+    "screenshot": "linux-niri-codex-tour.png",
+    "sha256": "a3d4c3f875060283bb50c6eb0966d3cda36efbc0e6a75e6ddbd4ead241293241",
+    "ui": "Fresh onboarding \u2192 AI Agent Apps",
+    "steps": [
+      "Start Tour",
+      "Connect Any Folder",
+      "Make the Folder",
+      "Open Folder",
+      "Connect This Folder",
+      "Connected Folder",
+      "AI Agent Apps"
+    ],
+    "registeredPortableFolder": true,
+    "modelPickerRow": "Codex, GPT-6.2-Sol",
+    "modelPrompts": 0
+  },
+  "discoveryDuration": {
+    "clock": "monotonic ms around the resident HostClient::model_catalog(true) call; fresh per-sample native host and user login copy; no inference.",
+    "commonInput": "Expected standalone CLI 0.174.0 was additionally on the private PATH in both variants, so both performed the same successful account and model discovery. All six results contained eight models.",
+    "builds": "Previous optimized desktop package host versus patched debug host. These are functional smoke timings, not a like-for-like performance qualification.",
+    "order": [
+      "before",
+      "after",
+      "after",
+      "before",
+      "before",
+      "after"
+    ],
+    "observationsMs": {
+      "before": [
+        901,
+        933,
+        810
+      ],
+      "after": [
+        977,
+        933,
+        774
+      ]
+    },
+    "medianMs": {
+      "before": 901,
+      "after": 933
+    },
+    "processesPerDiscovery": {
+      "before": 2,
+      "after": 1
+    },
+    "verdict": "One protocol launch was removed. This sample does not establish faster end-to-end discovery."
+  },
+  "qualifier": "benchmarks/native/engine/qualify-signed-in-worker.sh",
+  "engineRegression": "16 unit tests and 26 protocol cases passed. Two opt-in tests were skipped.",
+  "binaries": {
+    "originalNativeHost": "b161f5d09e4db8160316e6cb591a33b0ebc6ce2689192f4ee63da6244751db88",
+    "settingsWindow": "42357d9f434fcf2cd2f8397201e5643fc9a4c28b0053807d3403f7b648773ee0",
+    "finalDebugNativeHost": "0c2084eb85bfb35000eb27e6a80a361fc7fe968761b02ab0ddd4a171d6039c41",
+    "finalDebugDiscoveryProbe": "6c5d528e162c1d0e39a6951d20790f54dfe78d85e607d4fedc65fb7b8e7e9292"
+  }
+}

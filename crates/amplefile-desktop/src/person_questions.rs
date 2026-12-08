@@ -1,11 +1,11 @@
 //! Person questions live in the request graph and survive a window or harness restart.
+use crate::controls::Button;
 use super::*;
 use crate::appearance::rgb;
 use amplefile_host::{ConversationAct, HostClient, PersonQuestion, Surface};
 use gpui::{Div, div};
 use gpui_component::{
     Disableable,
-    button::Button,
     input::{Input, InputEvent, InputState},
 };
 

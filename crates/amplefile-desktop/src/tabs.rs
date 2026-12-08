@@ -1,5 +1,6 @@
 use super::*;
 use crate::appearance::rgb;
+use crate::controls::ControlFeedback;
 use gpui::{EventEmitter, Subscription, div, svg};
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -42,7 +43,7 @@ pub fn bind(cx: &mut App) {
 pub enum TabEvent {
     Navigated,
     Open(PathBuf),
-    OpenRecent,
+    OpenSpecial(SpecialPlace),
 }
 impl EventEmitter<TabEvent> for FileManager {}
 
@@ -60,6 +61,8 @@ struct SavedTab {
     forward: Vec<SavedPlace>,
     #[serde(default)]
     recents: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trash: Option<trash::SavedTrash>,
     #[serde(default)]
     view: SavedView,
 }
@@ -77,12 +80,14 @@ pub struct SavedView {
 enum SavedPlace {
     Folder(Vec<u8>),
     Recents { recents: bool },
+    Trash { trash: bool },
 }
 impl SavedPlace {
     fn from_place(loc: &Location) -> Self {
         match loc {
             Location::Folder(p) => Self::Folder(p.as_os_str().as_bytes().to_vec()),
-            Location::Recents => Self::Recents { recents: true },
+            Location::Special(SpecialPlace::Recents) => Self::Recents { recents: true },
+            Location::Special(SpecialPlace::Trash) => Self::Trash { trash: true },
         }
     }
     fn read(&self) -> Option<Location> {
@@ -91,11 +96,21 @@ impl SavedPlace {
                 let p = PathBuf::from(std::ffi::OsString::from_vec(bytes.clone()));
                 p.is_absolute().then_some(Location::Folder(p))
             }
-            Self::Recents { recents } => recents.then_some(Location::Recents),
+            Self::Recents { recents } => {
+                recents.then_some(Location::Special(SpecialPlace::Recents))
+            }
+            Self::Trash { trash } => trash.then_some(Location::Special(SpecialPlace::Trash)),
         }
     }
 }
 impl SavedTab {
+    fn special(&self) -> Option<SpecialPlace> {
+        if self.trash.is_some() {
+            Some(SpecialPlace::Trash)
+        } else {
+            self.recents.then_some(SpecialPlace::Recents)
+        }
+    }
     fn at(path: &std::path::Path) -> Self {
         Self {
             location: path.as_os_str().as_bytes().to_vec(),
@@ -126,17 +141,27 @@ impl SavedTab {
                 .folder
                 .as_ref()
                 .filter(|_| view.chat.tab == chat::PanelTab::Chat && !view.chat.id.is_empty())
-                .map(|f| (f.id.clone(), view.chat.id.clone())),
+                .map(|f| {
+                    (
+                        f.id.clone(),
+                        view.chat_for_folder
+                            .get(&f.id)
+                            .cloned()
+                            .unwrap_or_else(|| view.chat.id.clone()),
+                    )
+                }),
             query: view
                 .search
                 .open
                 .then(|| view.search.input.read(cx).value().to_string()),
-            history: view.chat.tab == chat::PanelTab::History,
+            history: view.chat.tab == chat::PanelTab::History
+                || (view.chat.tab == chat::PanelTab::Chat && view.chat.return_to_history),
         });
         Self {
             view: saved_view,
             location: view.path.as_os_str().as_bytes().to_vec(),
-            recents: view.recents,
+            recents: view.special == Some(SpecialPlace::Recents),
+            trash: view.is_trash().then(|| view.trash.saved.clone()),
             back: history(&view.direction),
             forward: history(&view.forward),
         }
@@ -162,6 +187,7 @@ impl Tab {
     }
 }
 pub struct FileTabs {
+    pub(super) dialogs: Entity<crate::dialog::DialogLayer>,
     jobs: Entity<crate::file_jobs::FileJobs>,
     tabs: Vec<Tab>,
     active: usize,
@@ -204,10 +230,12 @@ impl FileTabs {
             tabs.push(Tab::from(SavedTab::at(&path)))
         }
         let active = saved.active.min(tabs.len() - 1);
-        if explicit && (tabs[active].saved.recents || tabs[active].saved.path() != path) {
+        if explicit && (tabs[active].saved.special().is_some() || tabs[active].saved.path() != path)
+        {
             tabs[active] = Tab::from(SavedTab::at(&path));
         }
         let mut view = Self {
+            dialogs: cx.new(|_| crate::dialog::DialogLayer::default()),
             jobs: cx.new(|_| crate::file_jobs::FileJobs::new(state.clone())),
             tabs,
             active,
@@ -254,7 +282,13 @@ impl FileTabs {
                 manager.update(cx, |m, cx| {
                     if m.front_tab != (i == index) {
                         m.front_tab = i == index;
+                        if !m.front_tab {
+                            m.extras.suggestion_read = None;
+                        }
                         m.watch_folder(true, window, cx);
+                        if m.front_tab && m.is_trash() {
+                            m.read_trash(window, cx);
+                        }
                     }
                 });
             }
@@ -271,8 +305,11 @@ impl FileTabs {
                     manager.ready_marker =
                         env::var_os("AMPLEFILE_BENCHMARK_READY_FILE").map(PathBuf::from);
                 }
-                if saved.recents {
-                    manager.show_location(Location::Recents, window, cx);
+                if let Some(place) = saved.special() {
+                    manager.show_location(Location::Special(place), window, cx);
+                    if let Some(trash) = &saved.trash {
+                        manager.trash.saved = trash.clone();
+                    }
                 }
                 manager.restoring = Some(saved.view.clone());
                 manager.direction = paths(&saved.back);
@@ -286,7 +323,7 @@ impl FileTabs {
                         cx.notify()
                     }
                     TabEvent::Open(path) => this.open(path.clone(), window, cx),
-                    TabEvent::OpenRecent => this.open_recent(window, cx),
+                    TabEvent::OpenSpecial(place) => this.open_special(*place, window, cx),
                 }),
             );
             tab.view = Some(view);
@@ -297,6 +334,57 @@ impl FileTabs {
         self.save(cx);
         cx.notify();
     }
+    pub fn folder_removed(
+        &mut self,
+        removed: &ConnectedFolder,
+        remaining: &[ConnectedFolder],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let fallback = remaining.first().map(|f| f.root.clone())
+            .or_else(|| env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| "/".into());
+        // A surviving nested registration owns its own tabs and history.
+        let belongs = |path: &Path| path.starts_with(&removed.root)
+            && !remaining.iter().any(|f| f.root.starts_with(&removed.root) && path.starts_with(&f.root));
+        let keep = |place: &Location| !matches!(place, Location::Folder(p) if belongs(p));
+        for (i, tab) in self.tabs.iter_mut().enumerate() {
+            if i != self.active && tab.view.as_ref().is_some_and(|v| {
+                let v = v.read(cx);
+                v.special.is_none() && belongs(&v.path)
+            }) {
+                let saved = SavedTab::from_view(tab.view.as_ref().unwrap().read(cx), cx);
+                *tab = Tab::from(saved);
+            }
+            if let Some(manager) = &tab.view {
+                manager.update(cx, |m, cx| {
+                    m.direction.retain(&keep);
+                    m.forward.retain(&keep);
+                    m.folders = remaining.to_vec();
+                    m.chat_for_folder.remove(&removed.id);
+                    m.drafts.retain(|(id, _), _| id != &removed.id);
+                    m.read_sidebar_chats(true, cx);
+                    if m.special.is_none() && belongs(&m.path) {
+                        m.restoring = None;
+                        m.show_location(Location::Folder(fallback.clone()), window, cx);
+                    } else if m.loading {
+                        m.load(window, cx);
+                    }
+                    cx.notify();
+                });
+            } else {
+                let saved = &mut tab.saved;
+                saved.back.retain(|p| p.read().is_some_and(|p| keep(&p)));
+                saved.forward.retain(|p| p.read().is_some_and(|p| keep(&p)));
+                if saved.special().is_none() && belongs(&saved.path()) {
+                    saved.location = fallback.as_os_str().as_bytes().to_vec();
+                    saved.view = SavedView { panel: saved.view.panel, ..Default::default() };
+                }
+            }
+        }
+        self.save(cx);
+        cx.notify();
+    }
+
     pub fn refresh_panel(&mut self, cx: &mut Context<Self>) {
         if let Some(manager) = &self.tabs[self.active].view {
             manager.update(cx, |manager, cx| {
@@ -304,6 +392,17 @@ impl FileTabs {
                 manager.read_saved_model(true, cx);
             });
         }
+    }
+    pub fn replay_tour(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(v) = self.tabs[self.active].view.as_ref() {
+            v.update(cx, |v, cx| v.begin_tour(w, cx));
+        }
+    }
+    pub(super) fn front_focus(&self, cx: &App) -> Option<FocusHandle> {
+        self.tabs[self.active]
+            .view
+            .as_ref()
+            .map(|view| view.focus_handle(cx))
     }
     pub fn front_folder(&self, cx: &App) -> Option<ConnectedFolder> {
         self.tabs[self.active]
@@ -322,7 +421,7 @@ impl FileTabs {
         if let Some(view) = &self.tabs[self.active].view {
             view.update(cx, |v, cx| {
                 v.reveal_on_load = selected;
-                if v.path == folder && !v.recents {
+                if v.path == folder && v.special.is_none() {
                     v.load(w, cx)
                 } else {
                     v.go(folder, w, cx)
@@ -335,12 +434,15 @@ impl FileTabs {
             view.update(cx, |v, cx| v.go(path, w, cx));
         }
     }
-    fn open_recent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_special(&mut self, place: SpecialPlace, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() >= 64 {
             return;
         }
         let mut saved = SavedTab::at(&self.tabs[self.active].path(cx));
-        saved.recents = true;
+        match place {
+            SpecialPlace::Recents => saved.recents = true,
+            SpecialPlace::Trash => saved.trash = Some(Default::default()),
+        }
         self.tabs.push(Tab::from(saved));
         self.activate(self.tabs.len() - 1, window, cx)
     }
@@ -373,12 +475,12 @@ impl Render for FileTabs {
             .flex()
             .flex_col()
             .on_action(cx.listener(|this, _: &NewTab, w, cx| {
-                if this.tabs[this.active]
+                if let Some(place) = this.tabs[this.active]
                     .view
                     .as_ref()
-                    .is_some_and(|v| v.read(cx).recents)
+                    .and_then(|v| v.read(cx).special)
                 {
-                    this.open_recent(w, cx)
+                    this.open_special(place, w, cx)
                 } else {
                     this.open(this.tabs[this.active].path(cx), w, cx)
                 }
@@ -435,6 +537,7 @@ impl Render for FileTabs {
             for (i, tab) in self.tabs.iter().enumerate() {
                 strip = strip.child(
                     div()
+                        .id(("activate-tab", i))
                         .flex()
                         .items_center()
                         .min_w(px(85.))
@@ -442,23 +545,25 @@ impl Render for FileTabs {
                         .flex_1()
                         .h(px(26.))
                         .rounded_md()
-                        .when(i == self.active, |d| d.bg(rgb(0x45454b)))
-                        .child(
-                            div()
-                                .id(("activate-tab", i))
-                                .flex_1()
-                                .min_w_0()
-                                .pl(px(9.))
-                                .truncate()
-                                .cursor_pointer()
-                                .child(tab.view.as_ref().map_or_else(
-                                    || places::folder_name(&tab.path(cx)),
-                                    |v| v.read(cx).place_name(),
-                                ))
-                                .on_click(
-                                    cx.listener(move |this, _, w, cx| this.activate(i, w, cx)),
-                                ),
-                        )
+                        .map(|d| {
+                            if i == self.active {
+                                d.filled_feedback(rgb(0x45454b))
+                            } else {
+                                d.control_feedback()
+                            }
+                        })
+                        .on_click(cx.listener(move |this, _, w, cx| this.activate(i, w, cx)))
+                        .child(div().flex_1().min_w_0().pl(px(9.)).truncate().child(
+                            tab.view.as_ref().map_or_else(
+                                || {
+                                    tab.saved.special().map_or_else(
+                                        || places::folder_name(&tab.path(cx)),
+                                        |p| p.name().into(),
+                                    )
+                                },
+                                |v| v.read(cx).place_name(),
+                            ),
+                        ))
                         .child(
                             div()
                                 .id(("close-tab", i))
@@ -467,10 +572,12 @@ impl Render for FileTabs {
                                 .items_center()
                                 .size(px(22.))
                                 .rounded_full()
-                                .cursor_pointer()
-                                .hover(|d| d.bg(rgb(0x55555c)))
+                                .control_feedback()
                                 .child(svg().path("close").size(px(12.)))
-                                .on_click(cx.listener(move |this, _, w, cx| this.close(i, w, cx))),
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    cx.stop_propagation();
+                                    this.close(i, w, cx)
+                                })),
                         ),
                 );
             }
@@ -478,16 +585,20 @@ impl Render for FileTabs {
                 strip.child(
                     div()
                         .id("add-tab")
-                        .cursor_pointer()
-                        .px(px(6.))
+                        .size(px(26.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .control_feedback()
                         .child(svg().path("plus").size(px(15.)))
                         .on_click(cx.listener(|this, _, w, cx| {
-                            if this.tabs[this.active]
+                            if let Some(place) = this.tabs[this.active]
                                 .view
                                 .as_ref()
-                                .is_some_and(|v| v.read(cx).recents)
+                                .and_then(|v| v.read(cx).special)
                             {
-                                this.open_recent(w, cx)
+                                this.open_special(place, w, cx)
                             } else {
                                 this.open(this.tabs[this.active].path(cx), w, cx)
                             }
@@ -495,16 +606,22 @@ impl Render for FileTabs {
                 ),
             );
         }
-        body.child(
-            div().flex_1().min_h_0().child(
-                self.tabs[self.active]
-                    .view
-                    .as_ref()
-                    .expect("active tab")
-                    .clone(),
-            ),
-        )
-        .child(self.jobs.clone())
+        let body = body
+            .child(
+                div().flex_1().min_h_0().child(
+                    self.tabs[self.active]
+                        .view
+                        .as_ref()
+                        .expect("active tab")
+                        .clone(),
+                ),
+            )
+            .child(self.jobs.clone());
+        div()
+            .relative()
+            .size_full()
+            .child(body)
+            .child(self.dialogs.clone())
     }
 }
 
@@ -543,12 +660,15 @@ impl FileManager {
         if let Some((id, chat)) = saved.chat
             && self.folder.as_ref().is_some_and(|f| f.id == id)
         {
+            if saved.history {
+                self.chat.tab = chat::PanelTab::History;
+            }
             self.open_chat(chat, w, cx);
         } else if saved.history && self.folder.is_some() {
             self.show_history(cx);
         }
         if let Some(q) = saved.query
-            && !self.recents
+            && self.special != Some(SpecialPlace::Recents)
         {
             self.search.open = true;
             self.search.input.update(cx, |s, cx| s.set_value(q, w, cx));

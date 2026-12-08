@@ -1,160 +1,424 @@
+mod composer;
+use crate::controls::Button;
 use super::*;
-use amplefile_engine::{HarnessModels, ModelChoice};
+use crate::appearance::rgb;
+use amplefile_engine::{HarnessModels, ModelChoice, ModelInfo};
 use amplefile_host::HostClient;
-use gpui_component::input::{InputEvent, InputState};
+use gpui::{Div, FontWeight, SharedString, div};
+use gpui_component::{
+    Sizable,
+    input::{InputEvent, InputState},
+};
+
+pub fn model_info<'a>(catalog: &'a [HarnessModels], choice: &ModelChoice) -> Option<&'a ModelInfo> {
+    catalog
+        .iter()
+        .find(|p| p.status.harness == choice.id)?
+        .models
+        .iter()
+        .find(|m| m.id == choice.model || m.aliases.contains(&choice.model))
+}
+
+pub fn display_name(catalog: &[HarnessModels], choice: &ModelChoice) -> String {
+    model_info(catalog, choice).map_or_else(|| choice.model.clone(), |m| m.name.clone())
+}
+
+fn level_name(value: &str) -> String {
+    if value == "xhigh" {
+        return "Extra High".into();
+    }
+    let mut chars = value.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().collect::<String>() + chars.as_str()
+    })
+}
+
+pub fn matches(provider: &HarnessModels, model: &ModelInfo, query: &str) -> bool {
+    provider.ready()
+        && format!(
+            "{} {} {}",
+            provider.status.harness.label(),
+            model.name,
+            model.id
+        )
+        .to_lowercase()
+        .contains(query)
+}
+
+pub fn visible_reasoning<'a>(
+    catalog: &'a [HarnessModels],
+    choice: &ModelChoice,
+    query: &str,
+) -> Option<&'a amplefile_engine::Reasoning> {
+    let provider = catalog.iter().find(|p| p.status.harness == choice.id)?;
+    let model = model_info(catalog, choice)?;
+    matches(provider, model, query).then_some(())?;
+    model.reasoning.as_ref()
+}
+
+pub fn options<V: 'static>(
+    catalog: &[HarnessModels],
+    selected: Option<&ModelChoice>,
+    query: &str,
+    choose: impl Fn(&mut V, ModelChoice, &mut Context<V>) + Copy + 'static,
+    cx: &Context<V>,
+) -> Div {
+    let mut list = div()
+        .id("model-options")
+        .max_h(px(220.))
+        .min_h_0()
+        .overflow_y_scroll();
+    let mut any = false;
+    for (h, provider) in catalog.iter().enumerate() {
+        let mut items = provider
+            .models
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| matches(provider, m, query))
+            .peekable();
+        if items.peek().is_none() {
+            continue;
+        }
+        any = true;
+        list = list.child(
+            div()
+                .py_1()
+                .px_2()
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(0xaaaab2))
+                .child(provider.status.harness.label()),
+        );
+        for (i, model) in items {
+            let choice = ModelChoice {
+                id: provider.status.harness,
+                model: model.id.clone(),
+                thinking: None,
+            };
+            let current = selected.is_some_and(|c| {
+                c.id == choice.id && (c.model == model.id || model.aliases.contains(&c.model))
+            });
+            list = list.child(
+                Button::new((SharedString::from(format!("model-{h}")), i))
+                    .ghost()
+                    .compact()
+                    .w_full()
+                    .justify_start()
+                    .small()
+                    .h(px(28.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .text_size(px(crate::appearance::text_size()))
+                            .child(model.name.clone()),
+                    )
+                    .when(current, |b| b.child("✓"))
+                    .on_click(cx.listener(move |v, _, _, cx| choose(v, choice.clone(), cx))),
+            );
+        }
+    }
+    if !any {
+        list = list.child(div().p_2().child(if query.is_empty() {
+            "No connected models"
+        } else {
+            "No matching models"
+        }));
+    }
+    let mut panel = div().flex().flex_col().min_h_0().child(list);
+    if let Some(choice) = selected
+        && let Some(levels) = visible_reasoning(catalog, choice, query)
+    {
+        let current = choice.thinking.as_ref().or(levels.initial.as_ref());
+        let mut buttons = div().flex().flex_wrap().gap_1();
+        for (i, level) in levels.levels.iter().enumerate() {
+            let mut next = choice.clone();
+            next.thinking = Some(level.clone());
+            buttons = buttons.child(
+                Button::new(("effort", i))
+                    .compact()
+                    .small()
+                    .child(
+                        div()
+                            .text_size(px(crate::appearance::text_size()))
+                            .child(level_name(level)),
+                    )
+                    .when(current == Some(level), |b| b.bg(rgb(0x3d546b)))
+                    .on_click(cx.listener(move |v, _, _, cx| choose(v, next.clone(), cx))),
+            );
+        }
+        panel = panel.child(
+            div()
+                .border_t_1()
+                .border_color(rgb(0x37373c))
+                .mt_1()
+                .pt_1()
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgb(0xaaaab2))
+                        .child("Reasoning"),
+                )
+                .child(buttons),
+        );
+    }
+    panel
+}
 
 pub struct ModelPicker {
     pub open: bool,
+    pub context_open: bool,
     pub loading: bool,
-    pub worker_scope: bool,
     pub catalog: Vec<HarnessModels>,
     pub selected: Option<ModelChoice>,
-    pub saved_key: Option<(String, String)>,
+    pub overridden: bool,
+    folder_choice: Option<ModelChoice>,
+    pub(super) focus: gpui::FocusHandle,
+    cursor: Option<usize>,
+    focus_when_ready: bool,
+    scroll: gpui::ScrollHandle,
+    saved_key: Option<(String, String)>,
+    revision: u64,
     pub filter: Entity<InputState>,
     pub error: Option<String>,
 }
 impl ModelPicker {
     pub fn new(window: &mut Window, cx: &mut Context<FileManager>) -> Self {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search Models"));
-        cx.subscribe_in(&filter, window, |_, _, event, _, cx| {
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search models"));
+        cx.default_global::<ModelSettingsChanged>();
+        cx.observe_global::<ModelSettingsChanged>(|this, cx| this.read_saved_model(true, cx))
+            .detach();
+        cx.subscribe(&filter, |v, _, event, cx| {
             if matches!(event, InputEvent::Change) {
+                v.chat.models.cursor = None;
                 cx.notify()
             }
         })
         .detach();
         Self {
             open: false,
+            context_open: false,
             loading: false,
-            worker_scope: false,
             catalog: vec![],
             selected: None,
+            overridden: false,
+            folder_choice: None,
+            focus: cx.focus_handle(),
+            cursor: None,
+            focus_when_ready: false,
+            scroll: gpui::ScrollHandle::new(),
             saved_key: None,
+            revision: 0,
             filter,
             error: None,
         }
     }
     pub fn reset(&mut self) {
+        self.revision += 1;
         self.open = false;
+        self.context_open = false;
         self.loading = false;
         self.selected = None;
+        self.folder_choice = None;
+        self.cursor = None;
         self.saved_key = None;
         self.error = None;
-        self.worker_scope = false;
+        self.overridden = false;
     }
+    pub fn label(&self) -> String {
+        if self.needs_setup() {
+            return "Set Up AI".into();
+        }
+        let Some(c) = &self.selected else {
+            return if self.loading {
+                "Loading Models…"
+            } else {
+                "Choose Model"
+            }
+            .into();
+        };
+        let mut name = display_name(&self.catalog, c);
+        let initial = model_info(&self.catalog, c)
+            .and_then(|m| m.reasoning.as_ref())
+            .and_then(|r| r.initial.as_ref());
+        if let Some(level) = c.thinking.as_ref().or(initial) {
+            name.push(' ');
+            name.push_str(&level_name(level));
+        }
+        name
+    }
+    pub fn filterable(&self) -> bool {
+        self.catalog
+            .iter()
+            .filter(|p| p.ready())
+            .map(|p| p.models.len())
+            .sum::<usize>()
+            > 8
+    }
+    pub fn needs_setup(&self) -> bool {
+        !self.open
+            && !self.loading
+            && !self.catalog.is_empty()
+            && !self.catalog.iter().any(HarnessModels::ready)
+    }
+}
+#[derive(Default)]
+struct ModelSettingsChanged;
+impl gpui::Global for ModelSettingsChanged {}
+pub fn changed(cx: &mut App) {
+    cx.set_global(ModelSettingsChanged);
 }
 impl FileManager {
     pub fn read_saved_model(&mut self, force: bool, cx: &mut Context<Self>) {
+        self.load_models(force, false, cx);
+    }
+    fn load_models(&mut self, force: bool, refresh: bool, cx: &mut Context<Self>) {
         let Some((_, scope)) = self.chat_context() else {
             return;
         };
-        let key = (scope, self.chat.id.clone());
+        let chat = (self.chat.tab == crate::chat::PanelTab::Chat).then(|| self.chat.id.clone());
+        let key = (scope, chat.clone().unwrap_or_default());
         if !force && self.chat.models.saved_key.as_ref() == Some(&key) {
             return;
         }
-        self.chat.models.saved_key = Some(key.clone());
+        let picker = &mut self.chat.models;
+        picker.saved_key = Some(key.clone());
+        picker.revision += 1;
+        let revision = picker.revision;
+        picker.loading = true;
         let state = self.state.clone();
-        let (scope, chat) = key.clone();
         let read = cx.background_executor().spawn(async move {
-            HostClient::launch(&state)?.saved_model(Some(&scope), Some(&chat))
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(choice) = read.await {
-                let _ = this.update(cx, |this, cx| {
-                    if this.chat.models.saved_key.as_ref() == Some(&key) {
-                        this.chat.models.selected = choice;
-                        cx.notify()
-                    }
-                });
-            }
-        })
-        .detach();
-    }
-
-    pub fn show_models(&mut self, refresh: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((_, scope)) = self.chat_context() else {
-            return;
-        };
-        if self.chat.models.open && !refresh {
-            self.chat.models.open = false;
-            cx.notify();
-            return;
-        }
-        self.chat.models.open = true;
-        self.chat.models.loading = true;
-        self.chat.models.error = None;
-        self.chat.models.filter.update(cx, |s, cx| {
-            s.set_value("", window, cx);
-            s.focus(window, cx)
-        });
-        let chat = self.chat.id.clone();
-        let state = self.state.clone();
-        let generation = self.chat.generation;
-        let work = cx.background_executor().spawn(async move {
             let client = HostClient::launch(&state)?;
+            let catalog = client.model_catalog(refresh)?;
+            let prefs = client.model_preferences()?;
+            let folder_choice = prefs.resolve(Some(&key.0), None, &catalog).ok();
+            let choice = client.resolve_model(Some(&key.0), chat.as_deref());
             Ok::<_, std::io::Error>((
-                client.model_catalog(refresh)?,
-                client.resolve_model(Some(&scope), Some(&chat)),
+                catalog,
+                choice,
+                folder_choice,
+                prefs.overrides(&key.0, None),
             ))
         });
         cx.spawn(async move |this, cx| {
-            let result = work.await;
+            let result = read.await;
             let _ = this.update(cx, |this, cx| {
-                if this.chat.generation != generation {
+                let p = &mut this.chat.models;
+                if p.revision != revision {
                     return;
                 }
-                let picker = &mut this.chat.models;
-                picker.loading = false;
+                p.loading = false;
+                p.error = None;
                 match result {
-                    Ok((catalog, selected)) => {
-                        picker.catalog = catalog;
-                        match selected {
-                            Ok(c) => picker.selected = Some(c),
-                            Err(e) => picker.error = Some(e.to_string()),
+                    Ok((catalog, choice, folder_choice, overridden)) => {
+                        p.folder_choice = folder_choice;
+                        let filtered = p.filterable();
+                        p.catalog = catalog;
+                        if p.open && filtered != p.filterable() {
+                            p.focus_when_ready = true;
                         }
+                        p.selected = choice.map_err(|e| p.error = Some(e.to_string())).ok();
+                        p.overridden = overridden;
                     }
-                    Err(e) => picker.error = Some(e.to_string()),
+                    Err(e) => p.error = Some(e.to_string()),
                 }
                 cx.notify()
             });
         })
         .detach();
+    }
+    pub fn show_models(&mut self, refresh: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.chat.running().is_some() || self.chat.busy {
+            return;
+        }
+        if !refresh && self.chat.models.needs_setup() {
+            settings::open(
+                self.state.clone(),
+                self.folder.clone(),
+                settings::Page::Providers,
+                cx,
+            );
+            return;
+        }
+        if self.chat.models.open && !refresh {
+            self.chat.models.open = false;
+        } else {
+            self.chat.models.open = true;
+            self.chat.models.context_open = false;
+            self.chat.models.filter.update(cx, |s, cx| {
+                s.set_value("", w, cx);
+            });
+            self.chat.models.cursor = None;
+            self.chat.models.focus_when_ready = true;
+            self.load_models(true, refresh, cx);
+        }
         cx.notify()
     }
-    pub fn choose_model(&mut self, choice: ModelChoice, cx: &mut Context<Self>) {
+    pub fn focus_model_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let picker = &mut self.chat.models;
+        if !picker.open || !picker.focus_when_ready || (picker.loading && picker.catalog.is_empty())
+        {
+            return;
+        }
+        picker.focus_when_ready = false;
+        let owner = cx.weak_entity();
+        w.on_next_frame(move |w, cx| {
+            if let Some(view) = owner.upgrade() {
+                view.update(cx, |v, cx| {
+                    let picker = &v.chat.models;
+                    if !picker.open {
+                        return;
+                    }
+                    if picker.filterable() {
+                        picker.filter.update(cx, |f, cx| f.focus(w, cx));
+                    } else {
+                        picker.focus.focus(w);
+                    }
+                });
+            }
+        });
+    }
+    pub fn choose_model(&mut self, choice: Option<ModelChoice>, cx: &mut Context<Self>) {
         let Some((_, scope)) = self.chat_context() else {
             return;
         };
-        if self.chat.models.loading {
+        if self.chat.models.loading || self.chat.running().is_some() || self.chat.busy {
             return;
         }
-        let generation = self.chat.generation;
+        let chat = (self.chat.tab == crate::chat::PanelTab::Chat).then(|| self.chat.id.clone());
         let state = self.state.clone();
-        let current = self.chat.id.clone();
-        let chat = (!self.chat.models.worker_scope).then(|| current.clone());
+        self.chat.models.revision += 1;
+        let revision = self.chat.models.revision;
         self.chat.models.loading = true;
         let work = cx.background_executor().spawn(async move {
-            let client = HostClient::launch(&state)?;
-            client.choose_model(Some(&scope), chat.as_deref(), Some(choice.clone()))?;
-            client.resolve_model(Some(&scope), Some(&current))
+            let host = HostClient::launch(&state)?;
+            if let Some(expected) = &choice
+                && let Some(level) = &expected.thinking
+            {
+                host.set_model_reasoning(scope, chat, expected.clone(), level.clone())
+            } else {
+                host.choose_model(Some(&scope), None, choice)
+            }
         });
         cx.spawn(async move |this, cx| {
             let result = work.await;
+            let succeeded = result.is_ok();
             let _ = this.update(cx, |this, cx| {
-                if this.chat.generation != generation {
+                if this.chat.models.revision != revision {
                     return;
                 }
-                let picker = &mut this.chat.models;
-                picker.loading = false;
+                this.chat.models.loading = false;
                 match result {
-                    Ok(choice) => {
-                        picker.selected = Some(choice);
-                        picker.open = false;
-                        picker.error = None
+                    Ok(()) => {
+                        this.chat.models.open = false;
                     }
-                    Err(e) => picker.error = Some(e.to_string()),
-                };
+                    Err(e) => this.chat.models.error = Some(e.to_string()),
+                }
                 cx.notify()
             });
+            if succeeded {
+                let _ = cx.update(changed);
+            }
         })
         .detach();
         cx.notify()

@@ -23,23 +23,28 @@ pub fn report(raw: &Value) -> Result<Value> {
             .collect::<std::result::Result<_, _>>()?;
         medians[i] = median(values.clone());
         values.sort_by(f64::total_cmp);
-        let memory = rows
+        let sessions: Vec<_> = rows
             .iter()
             .filter_map(|r| r["memory"].as_array())
-            .find(|m| !m.is_empty())
-            .ok_or("Missing memory observations")?;
+            .filter(|m| !m.is_empty())
+            .collect();
+        let first = sessions.first().ok_or("Missing memory observations")?;
         let mem = |k: &str| -> Result<f64> {
-            let mb: Vec<f64> = memory
-                .iter()
-                .map(|m| {
-                    m[k].as_f64()
-                        .map(|kb| kb / 1024.)
-                        .ok_or("Missing memory field")
-                })
-                .collect::<std::result::Result<_, _>>()?;
-            Ok(median(mb))
+            let mut medians = Vec::new();
+            for session in &sessions {
+                let mb: Vec<f64> = session
+                    .iter()
+                    .map(|m| {
+                        m[k].as_f64()
+                            .map(|kb| kb / 1024.)
+                            .ok_or("Missing memory field")
+                    })
+                    .collect::<std::result::Result<_, _>>()?;
+                medians.push(median(mb));
+            }
+            Ok(median(medians))
         };
-        summary[label] = json!({"samples":rows.len(),"medianSelectableMs":medians[i],"minSelectableMs":values.first(),"maxSelectableMs":values.last(),"p95SelectableMsNearestRank":values[(values.len()*95).div_ceil(100)-1],"medianSampledPssMiB":mem("pssKiB")?,"medianSampledRssMiB":mem("rssKiB")?,"sampledProcesses":memory[0]["processes"].as_array().map(Vec::len),"memorySamples":memory.len()});
+        summary[label] = json!({"samples":rows.len(),"medianSelectableMs":medians[i],"minSelectableMs":values.first(),"maxSelectableMs":values.last(),"p95SelectableMsNearestRank":values[(values.len()*95).div_ceil(100)-1],"medianSampledPssMiB":mem("pssKiB")?,"medianSampledRssMiB":mem("rssKiB")?,"sampledProcesses":first[0]["processes"].as_array().map(Vec::len),"memorySamples":sessions.iter().map(|s| s.len()).sum::<usize>(),"memorySessions":sessions.len()});
     }
     summary["ratioOfMedianSelectTimes"] = json!(medians[0] / medians[1]);
     summary["reductionInMedianSelectTimePercent"] = json!((1. - medians[1] / medians[0]) * 100.);

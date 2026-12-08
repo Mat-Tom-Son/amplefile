@@ -1,0 +1,35 @@
+{
+  "binarySha256": {
+    "amplefile": "3acd4444898516905622c14952fd959b364d000853bf9cf6255b13c0e7037f5d",
+    "amplefile-desktop": "af875ec9453d19d41fb0a314831431b2fc18bbce9fa40cfbf915c7dab1f11b33",
+    "amplefile-engine": "d8513076c942d274b02d8e33b14726fa7286db1e97f3e4614c79ab072677a824",
+    "examples/window-smoke": "c92b289372ff45a79cbd171b1a7126984089ff40d384ff9c05a9b4536e429a05"
+  },
+  "display": "Xvfb, 1280×800 native clients, lavapipe, private test profiles",
+  "journeys": [
+    {
+      "assertions": {
+        "markerPixelCounts": [
+          42750,
+          44043,
+          0
+        ],
+        "portableChatRendersVerifiedPicture": true,
+        "showInFilesSelectsPlacedUri": true,
+        "tamperedPictureAbsent": true,
+        "userClickAddsExactBytes": true
+      },
+      "exampleArgs": [
+        "--pictures"
+      ],
+      "name": "Verified generated pictures",
+      "screenshot": {
+        "file": "generated-pictures.png",
+        "sha256": "6c0a3e40fc2705c9e144af87b60afbd03604ac13475fb828a3c41a7681bcbc83"
+      }
+    }
+  ],
+  "kernel": "7.3.6-200.fc44.x86_64",
+  "observedAtUnix": 1796636995,
+  "schemaVersion": 1
+}

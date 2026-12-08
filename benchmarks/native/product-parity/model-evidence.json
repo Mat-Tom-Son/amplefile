@@ -1,0 +1,64 @@
+{
+  "release": "0.4.1-1.x86_64",
+  "externalPi": "1.8.0",
+  "controlledModel": "linux-installed-fixture/fixture-model",
+  "observedInSuggestionsRequest": [
+    "minutes.txt",
+    "The cedar samples are due Thursday.",
+    "Cedar delivery",
+    "When do the samples arrive?"
+  ],
+  "suggestionReply": {
+    "suggestions": [
+      "List cedar delivery dates"
+    ],
+    "templateIds": [
+      "weekly-tidy"
+    ]
+  },
+  "releaseTitleRequests": 4,
+  "releaseChats": [
+    {
+      "prompt": "List cedar delivery dates",
+      "reply": "Audit Worker reply",
+      "titleEvents": [
+        {
+          "source": "placeholder",
+          "title": "New Chat"
+        },
+        {
+          "source": "attempted",
+          "title": "New Chat"
+        }
+      ]
+    },
+    {
+      "prompt": "List cedar delivery dates",
+      "reply": "Audit Worker reply",
+      "titleEvents": [
+        {
+          "source": "placeholder",
+          "title": "New Chat"
+        },
+        {
+          "source": "attempted",
+          "title": "New Chat"
+        },
+        {
+          "source": "generated",
+          "title": "Cedar Delivery Timing"
+        }
+      ]
+    }
+  ],
+  "nativeInfoModelChoice": {
+    "folderOverrides": {},
+    "chatOverrides": [
+      {
+        "id": "pi",
+        "model": "linux-installed-fixture/second-model"
+      }
+    ],
+    "selectedModelInOtherChat": "linux-installed-fixture/fixture-model"
+  }
+}

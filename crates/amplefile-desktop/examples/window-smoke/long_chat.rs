@@ -1,12 +1,12 @@
 use super::*;
 pub(crate) use crate::clipboard::Clipboard;
 use std::io::Write;
-fn drag_first_word(w: &str, y: i32) -> Result<()> {
+fn drag_first_word(w: &str, x: i32, y: i32) -> Result<()> {
     xd(&[
         "mousemove",
         "--window",
         w,
-        "23",
+        &x.to_string(),
         &y.to_string(),
         "mousedown",
         "1",
@@ -15,7 +15,7 @@ fn drag_first_word(w: &str, y: i32) -> Result<()> {
         "mousemove",
         "--window",
         w,
-        "205",
+        &(x + 182).to_string(),
         &y.to_string(),
         "sleep",
         "0.04",
@@ -26,11 +26,17 @@ fn drag_first_word(w: &str, y: i32) -> Result<()> {
     ])?;
     Ok(())
 }
-fn find_text(w: &str, token: &str, ys: impl Iterator<Item = i32>, clip: &Clipboard) -> Result<()> {
+fn find_text(
+    w: &str,
+    token: &str,
+    x: i32,
+    ys: impl Iterator<Item = i32>,
+    clip: &Clipboard,
+) -> Result<i32> {
     for y in ys {
-        drag_first_word(w, y)?;
+        drag_first_word(w, x, y)?;
         if clip.text()?.contains(token) {
-            return Ok(());
+            return Ok(y);
         }
     }
     Err(format!("Could not select {token} from the native transcript").into())
@@ -42,6 +48,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         .ok_or("Missing desktop")?
         .join("amplefile-desktop");
     let state = evidence.join("profile");
+    previously_onboarded(&state)?;
     let home = evidence.join("home");
     fs::create_dir(&home)?;
     let conversations = state.join("management/.amplefile/conversations");
@@ -54,7 +61,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         let text = if i == 0 {
             "FirstMessageAlpha"
         } else if i == 1999 {
-            "LastMessageOmega"
+            "LastMessageOmega\n\n- **Blueprint** describes the desktop, the settings and the supporting project documentation.\n- **Artwork** contains the original icons and screenshots of the finished folder.\n  - **Typography** lists the selected typefaces and their fallback rules.\n\nConclusion"
         } else {
             "Intermediate"
         };
@@ -93,28 +100,63 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     thread::sleep(Duration::from_millis(350));
     capture(&w, evidence, "long-chat-latest.png")?;
     let clipboard = Clipboard::open()?;
-    find_text(
+    let mut previous = find_text(
         &w,
         "LastMessageOmega",
-        (410..634).rev().step_by(5),
+        23,
+        (100..625).step_by(5),
         &clipboard,
-    )?;
+    )? + 16;
     let first_select_ms = started.elapsed().as_secs_f64() * 1000.;
+    for (word, x) in [
+        ("Blueprint", 40),
+        ("Artwork", 40),
+        ("Typography", 57),
+        ("Conclusion", 23),
+    ] {
+        previous = find_text(&w, word, x, (previous..625).step_by(5), &clipboard)? + 16;
+    }
     xd(&["key", "Home"])?;
     thread::sleep(Duration::from_millis(170));
     capture(&w, evidence, "long-chat-first.png")?;
-    find_text(&w, "FirstMessageAlpha", (50..254).step_by(5), &clipboard)?;
+    // The first prompt hugs its text on the right. Locate its tinted surface
+    // in the captured window before selecting the first word inside its padding.
+    let shot = image::open(evidence.join("long-chat-first.png"))?.to_rgb8();
+    let (x, y) = (50..120)
+        .find_map(|y| {
+            let color = shot.get_pixel(shot.width() - 40, y);
+            // Appearance can give the bubble a neutral or tinted fill. Its
+            // surface ends before the right margin and starts after the left.
+            if color == shot.get_pixel(22, y)
+                || color == shot.get_pixel(shot.width() - 3, y)
+                || color != shot.get_pixel(shot.width() - 36, y)
+            {
+                return None;
+            }
+            (0..shot.width())
+                .find(|&x| shot.get_pixel(x, y) == color)
+                .map(|x| (x as i32 + 13, y as i32))
+        })
+        .ok_or("The first prompt has no visible right-aligned bubble")?;
+    find_text(
+        &w,
+        "FirstMessageAlpha",
+        x,
+        (y..y + 42).step_by(4),
+        &clipboard,
+    )?;
     xd(&["key", "End"])?;
     thread::sleep(Duration::from_millis(160));
     find_text(
         &w,
         "LastMessageOmega",
-        (410..634).rev().step_by(5),
+        23,
+        (100..620).rev().step_by(5),
         &clipboard,
     )?;
     println!(
         "{}",
-        json!({"evidence":evidence,"messages":2000,"nativeCopyOfLast":true,"nativeCopyOfFirst":true,"repeatEnd":true,"launchToFirstObservedCopyMs":first_select_ms})
+        json!({"evidence":evidence,"messages":2000,"nativeCopyOfLast":true,"nativeCopyOfFirst":true,"wrappedNestedListRows":true,"repeatEnd":true,"launchToFirstObservedCopyMs":first_select_ms})
     );
     Ok(())
 }

@@ -3,6 +3,19 @@ use amplefile_core::{SmartSearchStatus, smart_search_status};
 use amplefile_host::{FolderAct, HostClient, Surface};
 
 #[derive(Default)]
+pub(super) struct SearchPreferencesChanged;
+impl gpui::Global for SearchPreferencesChanged {}
+
+pub fn changed(cx: &mut App) {
+    cx.set_global(SearchPreferencesChanged);
+}
+
+pub fn observe(cx: &mut Context<FileManager>) {
+    cx.observe_global::<SearchPreferencesChanged>(|v, cx| v.read_smart_search(cx))
+        .detach();
+}
+
+#[derive(Default)]
 pub struct SmartSearch {
     pub status: Option<SmartSearchStatus>,
     pub busy: bool,
@@ -36,7 +49,7 @@ impl FileManager {
             let _ = this.update(cx, |this, cx| {
                 if this.smart.version == version {
                     match result {
-                        Ok(s) => this.smart.status = Some(s),
+                        Ok(s) => {this.smart.status = Some(s);this.read_related(cx);},
                         Err(e) => this.smart.error = Some(e.to_string()),
                     }
                     cx.notify()
@@ -45,41 +58,43 @@ impl FileManager {
         })
         .detach()
     }
-    pub fn update_smart_search(&mut self, enabled: Option<bool>, cx: &mut Context<Self>) {
+    pub fn open_smart_search(&mut self, cx: &mut Context<Self>) {
+        let Some(status) = self.smart.status.as_ref().filter(|s| s.master_enabled) else {
+            return;
+        };
         if self.smart.busy {
             return;
         }
-        let Some(folder) = self.folder.clone() else {
+        let Some(folder) = self.folder.clone().filter(|f| f.root == self.path) else {
             return;
         };
-        self.smart.version += 1;
+        if status.enabled {
+            crate::customize::open_search(folder, self.state.clone(), cx);
+            return;
+        }
         self.smart.busy = true;
         self.smart.error = None;
+        self.smart.version += 1;
         let version = self.smart.version;
         let state = self.state.clone();
         let update = cx.background_executor().spawn(async move {
-            let host = HostClient::launch(&state)?;
-            let act = |a| host.act(Uuid::new_v4(), &folder.id, a, Surface::MainWindow);
-            if let Some(value) = enabled {
-                act(FolderAct::SmartSearchSet(value))?;
-            }
-            if enabled != Some(false) {
-                act(FolderAct::SmartSearchRefresh)?;
-            }
-            smart_search_status(&state, &folder)
+            HostClient::launch(&state)?.act(
+                Uuid::new_v4(),
+                &folder.id,
+                FolderAct::SmartSearchSet(true),
+                Surface::MainWindow,
+            )
         });
         cx.spawn(async move |this, cx| {
             let result = update.await;
             let _ = this.update(cx, |this, cx| {
                 if this.smart.version == version {
                     this.smart.busy = false;
-                    match result {
-                        Ok(s) => this.smart.status = Some(s),
-                        Err(e) => {
-                            this.smart.error = Some(e.to_string());
-                        }
-                    }
-                    cx.notify()
+                    this.smart.error = result.as_ref().err().map(ToString::to_string);
+                    cx.notify();
+                }
+                if result.is_ok() {
+                    changed(cx);
                 }
             });
         })

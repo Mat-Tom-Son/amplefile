@@ -226,11 +226,16 @@ fn bins() -> io::Result<Vec<Bin>> {
     let mut seen = HashSet::new();
     let mut bins = vec![];
     for path in paths {
-        if let Ok(bin) = Bin::open(&path, &home) {
-            let stat = unix::fstat(&bin.files)?;
-            if seen.insert((stat.st_dev, stat.st_ino)) {
-                bins.push(bin);
+        let bin = match Bin::open(&path, &home) {
+            Ok(bin) => bin,
+            Err(error) if path == home && error.kind() != io::ErrorKind::NotFound => {
+                return Err(error);
             }
+            Err(_) => continue,
+        };
+        let stat = unix::fstat(&bin.files)?;
+        if seen.insert((stat.st_dev, stat.st_ino)) {
+            bins.push(bin);
         }
     }
     Ok(bins)
@@ -372,6 +377,28 @@ pub(super) fn strays() -> io::Result<Vec<(PathBuf, String)>> {
         }
     }
     Ok(out)
+}
+pub(super) fn clear_empty_size_cache(path: &Path, id: &str) -> io::Result<()> {
+    let Some(root_path) = path.parent() else {
+        return Err(conflict());
+    };
+    let root = crate::directory(root_path)?;
+    let files = subdir(&root, "files")?;
+    for entry in unix::Dir::read_from(&files)? {
+        if crate::checked_name(OsStr::from_bytes(entry?.file_name().to_bytes())).is_ok() {
+            return Ok(());
+        }
+    }
+    let name = OsStr::new("directorysizes");
+    match metadata(&root, name) {
+        Ok(meta) if meta.is_file() && identifier(path, &meta) == id => {
+            unix::unlinkat(&root, name, AtFlags::empty())?;
+            unix::fsync(&root)?;
+        }
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    Ok(())
 }
 pub(super) fn remove_stray(path: &Path, id: &str) -> io::Result<()> {
     let root = path.parent().and_then(Path::parent).ok_or_else(conflict)?;

@@ -474,9 +474,14 @@ impl Server {
                     Ok(json!({"trashed":trashed,"recoveries":recovery,"partial":false}))
                 })
             }
-            WindowAction::EmptyTrash { token } => Ok(json!(system_trash::empty_reviewed(&token)?)),
+            WindowAction::EmptyTrash { token } => self.purge_trash(
+                receipt,
+                system_trash::PurgeSelection::Empty {
+                    reviewed_token: &token,
+                },
+            ),
             WindowAction::DeleteTrashItems { ids } => {
-                Ok(json!(system_trash::delete_selected(&ids)?))
+                self.purge_trash(receipt, system_trash::PurgeSelection::Items(&ids))
             }
             WindowAction::PutBack { id } => self.put_back_from_trash(&reg, &id),
         }?;
@@ -553,14 +558,38 @@ impl Server {
         let path = system_trash::put_back(id, |_| Ok(()))?;
         Ok(json!({"path":path,"restored":true}))
     }
-    fn archive_operation(&self, id: uuid::Uuid, action: WindowAction) -> io::Result<Value> {
+    fn purge_trash(
+        &self,
+        id: uuid::Uuid,
+        selection: system_trash::PurgeSelection<'_>,
+    ) -> io::Result<Value> {
+        self.with_file_operation(id, |control| {
+            let result = system_trash::purge(selection, |done, total, name| {
+                control.begin_removing_item(done, total, name)
+            })?;
+            Ok(serde_json::to_value(result)?)
+        })
+    }
+    fn with_file_operation(
+        &self,
+        id: uuid::Uuid,
+        run: impl FnOnce(amplefile_core::FileOperation) -> io::Result<Value>,
+    ) -> io::Result<Value> {
         let control = amplefile_core::FileOperation::default();
         self.file_operations
             .lock()
             .map_err(|_| io::Error::other("File operations unavailable"))?
             .insert(id, control.clone());
+        let result = run(control);
+        self.file_operations
+            .lock()
+            .map_err(|_| io::Error::other("File operations unavailable"))?
+            .remove(&id);
+        result
+    }
+    fn archive_operation(&self, id: uuid::Uuid, action: WindowAction) -> io::Result<Value> {
         let original = action.clone();
-        let result = (|| {
+        let result = self.with_file_operation(id, |control| {
             let prepared = match action {
                 WindowAction::Compress { paths } => {
                     amplefile_core::prepare_compress(&self.root, &paths, control)?
@@ -603,11 +632,7 @@ impl Server {
                 self.record_window_change(&reg, &original, &mut result);
                 Ok(result)
             })
-        })();
-        self.file_operations
-            .lock()
-            .map_err(|_| io::Error::other("File operations unavailable"))?
-            .remove(&id);
+        });
         match result {
             Err(err) if err.kind() == io::ErrorKind::Interrupted => {
                 Ok(json!({"cancelled":true,"path":null,"written":[]}))

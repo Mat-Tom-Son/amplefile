@@ -37,6 +37,7 @@ pub fn scenario(dir: &Path, output: &Path) -> Result<()> {
     use std::time::SystemTime;
     let home = dir.join("home/mat");
     let profile = dir.join("state");
+    previously_onboarded(&profile)?;
     let folder = home.join("Documents/ThinkPad-Desktop");
     for f in [
         "Desktop",

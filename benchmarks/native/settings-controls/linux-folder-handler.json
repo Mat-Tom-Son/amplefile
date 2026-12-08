@@ -1,0 +1,34 @@
+{
+  "platform": "Fedora x86_64, X11/Xvfb, private D-Bus, software Vulkan",
+  "dateUtc": "2026-12-07",
+  "suite": "Settings \u2192 File Manager in benchmarks/native/settings-controls/private.py",
+  "isolatedHome": true,
+  "initialDesktopEntryId": "org.example.Viewer.desktop",
+  "initialDesktopEntryName": "Studio Files",
+  "unrelatedDesktopActionName": "New Window",
+  "widget": "Open Folders with AmpleFile",
+  "observations": {
+    "before": {
+      "accessibleDescription": "Folders open with Studio Files now.",
+      "window": "frames/folder-handler-before.png",
+      "sha256": "0cce0ee64c8b60e2ef6d1e0cf213b5a8cdb48d2d73ddfd419fc01eae11747b6b"
+    },
+    "enabled": {
+      "accessibleDescription": "Turning this off gives folders back to Studio Files.",
+      "window": "frames/folder-handler-enabled.png",
+      "sha256": "43bdcabe612473972183e217cefb8b7bd501de4778c470ff0481da80c66d4ee1"
+    },
+    "restored": {
+      "accessibleDescription": "Folders open with Studio Files now.",
+      "window": "frames/folder-handler-before.png",
+      "sha256": "0cce0ee64c8b60e2ef6d1e0cf213b5a8cdb48d2d73ddfd419fc01eae11747b6b"
+    }
+  },
+  "restoredMimeappsByteForByte": true,
+  "otherAssociationPreserved": "text/plain=notes.desktop;",
+  "binaries": {
+    "amplefile": "934ff0b25fcda567019d788daa17cde96cd426ed6d040632e00987cf7d2a91a7",
+    "amplefile-engine": "0b0dfa06ce48d33f584773dac34b764da5fa4693e621b1357aef596860ef1414",
+    "amplefile-desktop": "f8ab6fd3bb61d54ef7d9d15b94a25847183af9314a76338db4cc3da3b4384be2"
+  }
+}

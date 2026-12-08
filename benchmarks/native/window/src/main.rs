@@ -1,9 +1,12 @@
 mod appearance;
 mod display;
+mod dialog_motion;
 mod file_undo;
 mod frames;
 mod large;
 mod memory;
+mod panel_motion;
+mod pointer;
 mod qualification;
 mod summary;
 mod wheel;
@@ -62,6 +65,10 @@ fn profile(scratch: &Path, folder: &Path) -> Result<()> {
         fs::create_dir_all(scratch.join(part))?;
     }
     fs::set_permissions(scratch.join("run"), fs::Permissions::from_mode(0o700))?;
+    // The file-operation workloads start with onboarding already complete.
+    let window = scratch.join("state/native-window");
+    fs::create_dir_all(&window)?;
+    fs::write(window.join("tour-done.json"), b"true")?;
     let mut folder_record: Value =
         serde_json::from_slice(&fs::read(folder.join(".amplefile/connected-folder.json"))?)?;
     folder_record["connectedFolderRoot"] = json!(folder);
@@ -186,13 +193,13 @@ struct Trial<'a> {
     layout: &'a Layout,
 }
 impl Trial<'_> {
-    fn run(&self, warmup: bool, with_memory: bool, evidence: &Path) -> Result<Value> {
-        self.run_checked(warmup, with_memory, evidence, false)
+    fn warmup(&self, evidence: &Path) -> Result<Value> {
+        self.run_checked(true, &[], evidence, false)
     }
     fn run_checked(
         &self,
         warmup: bool,
-        with_memory: bool,
+        memory_seconds: &[u64],
         evidence: &Path,
         qualify: bool,
     ) -> Result<Value> {
@@ -258,17 +265,13 @@ impl Trial<'_> {
         .inspect_err(|_| diagnostic(id, process.child.id(), evidence))?;
         let select_ms = start.elapsed().as_secs_f64() * 1000.;
         let mut samples = Vec::new();
-        if with_memory {
-            sleep(Duration::from_secs(5));
-            for n in 0..6 {
-                if n > 0 {
-                    sleep(Duration::from_secs(1));
-                }
-                let mut v = memory::sample(process.child.id(), &process.tag)?;
-                v["secondsAfterSelection"] =
-                    json!(start.elapsed().as_secs_f64() - select_ms / 1000.);
-                samples.push(v);
-            }
+        let selection = Instant::now();
+        for &seconds in memory_seconds {
+            let deadline = selection + Duration::from_secs(seconds);
+            sleep(deadline.saturating_duration_since(Instant::now()));
+            let mut v = memory::sample(process.child.id(), &process.tag)?;
+            v["secondsAfterSelection"] = json!(selection.elapsed().as_secs_f64());
+            samples.push(v);
         }
         if !warmup && !evidence.exists() {
             let status = Command::new("import")
@@ -384,6 +387,18 @@ fn require_virtual_display() -> Result<()> {
 }
 fn main() -> Result<()> {
     let mut a: Vec<_> = env::args_os().skip(1).collect();
+    if a.len() == 2 && a[0] == "--pointer-feedback" {
+        require_virtual_display()?;
+        return pointer::verify(Path::new(&a[1]));
+    }
+    if a.len() == 2 && a[0] == "--dialog-motion" {
+        require_virtual_display()?;
+        return dialog_motion::verify(Path::new(&a[1]));
+    }
+    if a.len() == 2 && a[0] == "--panel-motion" {
+        require_virtual_display()?;
+        return panel_motion::verify(Path::new(&a[1]));
+    }
     if a.len() == 1 && a[0] == "--private-gpu-info" {
         require_virtual_display()?;
         println!("{}", Display::open()?.hardware_surface()?);
@@ -457,7 +472,8 @@ fn main() -> Result<()> {
     let undo = burst_undo || a.first().is_some_and(|v| v == "--file-undo");
     let stages = a.first().is_some_and(|v| v == "--wheel-events");
     let qualify = a.first().is_some_and(|v| v == "--qualify-launch");
-    if frames || large || appearance || stages || undo || qualify {
+    let settled_idle = a.first().is_some_and(|v| v == "--settled-idle");
+    if frames || large || appearance || stages || undo || qualify || settled_idle {
         a.remove(0);
     }
     if a.len() == 2 && a[0] == "--read-large-frames" {
@@ -518,7 +534,7 @@ fn main() -> Result<()> {
         None => include_bytes!("../oracles/masks.json").to_vec(),
     };
     let oracle: Value = serde_json::from_slice(&masks)?;
-    let mut report = json!({"schemaVersion":1,"releaseBinarySha256":sha(&release)?,"releaseAsarSha256":sha(&release.parent().unwrap().join("resources/app.asar"))?,"candidateBinarySha256":sha(&rust)?,"candidateEngineSha256":sha(&rust.with_file_name("amplefile-engine"))?,"display":"Xvfb 1440x900x24, both app windows 1280x800","fixture":{"entries":1000,"target":"Item-0001.txt","sizeBytes":4321},"kernel":fs::read_to_string("/proc/sys/kernel/osrelease")?.trim(),"cpu":fs::read_to_string("/proc/cpuinfo")?.lines().find(|l|l.starts_with("model name")).unwrap_or("unknown"),"trials":[]});
+    let mut report = json!({"schemaVersion":1,"releaseBinarySha256":sha(&release)?,"releaseAsarSha256":sha(&release.parent().unwrap().join("resources/app.asar"))?,"candidateBinarySha256":sha(&rust)?,"candidateEngineSha256":sha(&rust.with_file_name("amplefile-engine"))?,"display":"Private 1440x900x24 display, both app windows 1280x800","fixture":{"entries":1000,"target":"Item-0001.txt","sizeBytes":4321},"kernel":fs::read_to_string("/proc/sys/kernel/osrelease")?.trim(),"cpu":fs::read_to_string("/proc/cpuinfo")?.lines().find(|l|l.starts_with("model name")).unwrap_or("unknown"),"trials":[]});
     report["windowManager"] = json!(d.manager()?);
     report["oracleSha256"] = format!("{:x}", Sha256::digest(&masks)).into();
     if env::var_os("AMPLEFILE_PILOT_XWAYLAND_PID").is_some() {
@@ -530,6 +546,10 @@ fn main() -> Result<()> {
         (0..pairs).map(|i| i % 2 == 0).collect()
     };
     report["qualifiedLaunchProtocol"] = json!(qualify);
+    const IDLE_SECONDS: &[u64] = &[60, 65, 70, 75, 80, 85, 90];
+    if settled_idle {
+        report["idleSecondsAfterSelection"] = json!(IDLE_SECONDS);
+    }
     report["releaseFirstOrder"] = json!(order);
     for (pair, &first) in order.iter().enumerate() {
         for released in [first, !first] {
@@ -553,8 +573,15 @@ fn main() -> Result<()> {
             let evidence = out.join(format!("{label}-selected.png"));
             let load = fs::read_to_string("/proc/loadavg")?.trim().to_owned();
             let result = (|| -> Result<Value> {
-                trial.run(true, false, &evidence)?;
-                trial.run_checked(false, pair == 0 && !qualify, &evidence, qualify)
+                trial.warmup(&evidence)?;
+                let memory_seconds: &[u64] = if settled_idle {
+                    IDLE_SECONDS
+                } else if pair == 0 && !qualify {
+                    &[5, 6, 7, 8, 9, 10]
+                } else {
+                    &[]
+                };
+                trial.run_checked(false, memory_seconds, &evidence, qualify)
             })();
             let mut sample = match result {
                 Ok(v) => v,
@@ -570,6 +597,8 @@ fn main() -> Result<()> {
                             fs::copy(scratch.join(name), out.join(name))?;
                         }
                     }
+                    report["failure"] = json!({"pair":pair+1,"app":label,"error":e.to_string()});
+                    fs::write(out.join("raw.json"), serde_json::to_vec_pretty(&report)?)?;
                     return Err(e);
                 }
             };

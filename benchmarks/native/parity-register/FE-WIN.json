@@ -1,0 +1,2805 @@
+{
+  "slice": "FE-WIN",
+  "auditedAt": "2026-12-08T05:13:29Z",
+  "rebuildHead": "ffc0c1a0 dirty",
+  "scope": "The file window as a person uses it: sidebar (places, Connected Folders, drives, Chats list, foot), toolbar, folder tabs, windows, list and icon views, menu bar and context menus, keyboard shortcuts, search UI, Trash and Recents views, drag and drop, clipboard, file-job progress, Preview and thumbnails, compared with linux-0.4.1.",
+  "notCovered": [
+    "Conflict (taken names) dialog, Go to Folder sheet, rename and delete confirmations: FE-SET per the brief; noted only that conflicts open in a separate 'Resolve File Conflicts' window (crates/amplefile-desktop/src/transfers.rs:347).",
+    "Accessibility (AT-SPI row counts, labels): FE-SET.",
+    "Info, History, Customize, Worker Chat and the Connect This Folder card: FE-PANEL.",
+    "Move/copy/undo semantics behind the window's verbs (cross-disk rules, History restore points, Recently Deleted): BE-DOM; only the window-visible side is recorded here.",
+    "Open Terminal Here's terminal selection ($TERMINAL with arguments) and FileManager1/handed-folder plumbing: BE-PLAT.",
+    "Runtime behavior was not observed: per the brief neither app was launched; every finding is from source.",
+    "macOS-only items (Quick Look, packages, Finder reveal) are excluded."
+  ],
+  "closedOnArrival": [
+    "The file clipboard only puts file:// text on the clipboard, and paste only accepts it; the amplefile-clipboard crate is unused (now used for X11 and Wayland with x-special/gnome-copied-files, text/uri-list and the KDE cut marker: crates/amplefile-desktop/src/file_clipboard.rs:19, crates/amplefile-clipboard/src/lib.rs:12).",
+    "Item and Action menus lack Customize, and there is no Disconnect / Delete Connected Folder (both added while this audit ran: crates/amplefile-desktop/src/folder_actions.rs:10, used by the sidebar Connected Folder menu at views.rs:237 and the Action menu at views.rs:621).",
+    "Trash opens in its own window instead of inside the tab (now a SpecialPlace in the tab: crates/amplefile-desktop/src/recents.rs:32).",
+    "Icon view has no sort control (not a mismatch: 0.4.1 also offers sort headings only in List view, web-local/src/components/file-manager/FileManagerView.tsx:1760).",
+    "Action menu lacks Settings… (not a mismatch for 0.4.1: its Action menu has no Settings item, desktop/src/connected-folder-context-menu.ts:47; Customize and Disconnect remain open as FE-WIN findings)."
+  ],
+  "findings": [
+    {
+      "id": "FE-WIN-001",
+      "title": "Standard Folders ignore XDG user-dirs.dirs",
+      "area": "Sidebar",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "Standard Folders read $XDG_CONFIG_HOME/user-dirs.dirs (falling back to ~/.config/user-dirs.dirs, then conventional names), follow relocated Desktop/Documents/Downloads/Pictures, and omit a directory pointed at the home folder.",
+        "evidence": [
+          "docs/linux-build.md:130",
+          "src/local/standard-folder-locations.ts:29"
+        ]
+      },
+      "rust": {
+        "state": "standard_folders() joins the literal names Desktop, Documents, Pictures and Downloads onto $HOME and lists those that exist; user-dirs.dirs is never read.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:604"
+        ]
+      },
+      "closeWhen": "With XDG_DOCUMENTS_DIR=\"$HOME/Docs\" the Documents row opens ~/Docs; with XDG_DESKTOP_DIR=\"$HOME\" no Desktop row appears.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-002",
+      "title": "Standard Folders are listed in a different order",
+      "area": "Sidebar",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Desktop, Documents, Downloads, Pictures, then the home folder.",
+        "evidence": [
+          "src/local/standard-folders.ts:42"
+        ]
+      },
+      "rust": {
+        "state": "Desktop, Documents, Pictures, Downloads, then home.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:615"
+        ]
+      },
+      "closeWhen": "The sidebar lists Downloads before Pictures.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-003",
+      "title": "No + beside Standard Folders to add a folder to the sidebar",
+      "area": "Sidebar",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The Standard Folders heading has a + that adds any folder through the folder picker, kept on this computer only.",
+        "evidence": [
+          "docs/product-model.md:86",
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:124"
+        ]
+      },
+      "rust": {
+        "state": "Section headings are plain text with no control.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:150",
+          "crates/amplefile-desktop/src/views.rs:298"
+        ]
+      },
+      "closeWhen": "A + on the Standard Folders heading adds a chosen folder as a sidebar row that survives relaunch.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-004",
+      "title": "No Remove from Sidebar for an added Standard Folder",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Right-clicking a folder added with + offers Remove from Sidebar.",
+        "evidence": [
+          "desktop/src/connected-folder-context-menu.ts:61",
+          "web-local/src/components/file-manager/useFileManagerMenus.ts:132"
+        ]
+      },
+      "rust": {
+        "state": "No added folders exist, and the place menu has no such item.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:101"
+        ]
+      },
+      "closeWhen": "An added sidebar folder's menu offers Remove from Sidebar and the row leaves.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-005",
+      "title": "No + beside Connected Folders for New Connected Folder… and Connect Folder…",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The Connected Folders heading has a + whose menu offers New Connected Folder… and Connect Folder….",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:143",
+          "web-local/src/components/file-manager/useFileManagerMenus.ts:148",
+          "desktop/src/connected-folder-context-menu.ts:52"
+        ]
+      },
+      "rust": {
+        "state": "The heading is plain text; both commands exist only in the File menu and shortcuts.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:305",
+          "crates/amplefile-desktop/src/views.rs:150"
+        ]
+      },
+      "closeWhen": "The Connected Folders heading has a + offering both commands.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-006",
+      "title": "Standard Folder sidebar menu lacks Connect This Folder",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Right-clicking a Standard Folder offers Open in New Tab, Open in New Window, Open Terminal Here, Connect This Folder and (for added ones) Remove from Sidebar.",
+        "evidence": [
+          "web-local/src/components/file-manager/useFileManagerMenus.ts:132",
+          "docs/product-model.md:87"
+        ]
+      },
+      "rust": {
+        "state": "The menu is place_menu: Open, Open in New Tab, Open in New Window, Show in System File Manager, Open Terminal Here, Copy Path.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:101",
+          "crates/amplefile-desktop/src/views.rs:236"
+        ]
+      },
+      "closeWhen": "Right-clicking Documents offers Connect This Folder, which registers it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-007",
+      "title": "Sidebar and item menus add Open, Copy Path and Show in System File Manager that 0.4.1 omits on Linux",
+      "area": "Sidebar",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "On Linux the sidebar menus have no Open, no Copy Path and no reveal item (reveal is skipped when platform is linux).",
+        "evidence": [
+          "desktop/src/connected-folder-context-menu.ts:58",
+          "src/shared/file-menu.ts:135"
+        ]
+      },
+      "rust": {
+        "state": "place_menu always adds Open, Show in System File Manager and Copy Path, including on sidebar rows and search results.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:101",
+          "crates/amplefile-desktop/src/commands.rs:115"
+        ]
+      },
+      "closeWhen": "The Linux sidebar menus match 0.4.1's items, or the extra items are accepted as intended.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-008",
+      "title": "Nested Connected Folders get the same indent at any depth",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A nested Connected Folder sits under its parent, indented per depth (--fm-depth).",
+        "evidence": [
+          "docs/product-model.md:149",
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:152"
+        ]
+      },
+      "rust": {
+        "state": "Any folder under another registered root gets a flat 12 px indent; rows are not grouped under their parent.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:310"
+        ]
+      },
+      "closeWhen": "A grandchild Connected Folder is indented one step more than its parent and sits beneath it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-009",
+      "title": "Nested Connected Folders have no caret to show or hide them",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A caret in the left gutter (or the arrow keys) shows and hides the Connected Folders inside; the sidebar remembers which are open and opening a nested folder opens its parents.",
+        "evidence": [
+          "docs/product-model.md:149",
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:153"
+        ]
+      },
+      "rust": {
+        "state": "Every Connected Folder row is always shown; no caret, collapse state or remembered disclosure.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:309"
+        ]
+      },
+      "closeWhen": "A parent row has a caret that hides its nested rows, survives relaunch, and reopens when a nested folder is visited.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-010",
+      "title": "Connected Folder rows have no activity dot",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A Connected Folder's dot pulses while its Worker runs and turns green when a Chat has an unread reply; a closed parent shows its nested folders' activity.",
+        "evidence": [
+          "docs/product-model.md:91",
+          "web-local/src/components/file-manager/FileManagerSidebar.tsx:149"
+        ]
+      },
+      "rust": {
+        "state": "place() draws the folder glyph and name only.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:189"
+        ]
+      },
+      "closeWhen": "A running Worker makes its folder's sidebar row pulse; an unread reply shows a green dot.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-011",
+      "title": "Drive rows show no free and total space on hover",
+      "area": "Sidebar",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Hovering a drive shows its free and total space.",
+        "evidence": [
+          "docs/product-model.md:198"
+        ]
+      },
+      "rust": {
+        "state": "Drive rows have no tooltip except the Eject button's.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:332"
+        ]
+      },
+      "closeWhen": "Hovering a drive row shows its free and total space.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-012",
+      "title": "Drive rows have no Open in New Tab menu",
+      "area": "Sidebar",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The Recents, Trash and drive sidebar menus offer Open in New Tab.",
+        "evidence": [
+          "docs/product-model.md:91",
+          "web-local/src/components/file-manager/useFileManagerMenus.ts:124"
+        ]
+      },
+      "rust": {
+        "state": "Drive rows have no context menu (Recents and Trash do).",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:331"
+        ]
+      },
+      "closeWhen": "Right-clicking a mounted drive offers Open in New Tab.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-013",
+      "title": "Eject unmounts one filesystem instead of ejecting the disk",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Eject uses gio mount -e (or udisksctl) and takes the whole disk, so everything else mounted from it leaves too; with neither tool the window says so.",
+        "evidence": [
+          "docs/linux-build.md:183",
+          "docs/product-model.md:201"
+        ]
+      },
+      "rust": {
+        "state": "eject_drive runs udisksctl unmount on the selected block device only.",
+        "evidence": [
+          "crates/amplefile-platform/src/drives.rs:143",
+          "crates/amplefile-platform/src/drives.rs:155"
+        ]
+      },
+      "closeWhen": "Ejecting one partition of a two-partition USB stick removes both rows and the device can be unplugged safely.",
+      "confidence": "verified",
+      "status": "open",
+      "related": [
+        "BE-PLAT"
+      ]
+    },
+    {
+      "id": "FE-WIN-014",
+      "title": "Eject does not refuse while a Connected Folder on the drive has unfinished work",
+      "area": "Sidebar",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "While a Connected Folder on any part of the disk has unfinished work, the host refuses before anything changes, naming the drive, the Connected Folder and its drive.",
+        "evidence": [
+          "docs/product-model.md:201"
+        ]
+      },
+      "rust": {
+        "state": "The window calls amplefile_platform::eject_drive directly from a background task; no host or work check is made.",
+        "evidence": [
+          "crates/amplefile-desktop/src/drives.rs:42",
+          "crates/amplefile-platform/src/drives.rs:143"
+        ]
+      },
+      "closeWhen": "With a Worker turn running in a Connected Folder on a USB drive, Eject is refused with a reason naming both.",
+      "confidence": "verified",
+      "status": "open",
+      "related": [
+        "BE-DOM"
+      ]
+    },
+    {
+      "id": "FE-WIN-015",
+      "title": "Drive list is polled on demand instead of following device events",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "The host refreshes its lsblk inventory on udevadm monitor block events and findmnt --poll mount changes, with directory watches and a slow check as fallback, so a drive coming or going updates the list on its own.",
+        "evidence": [
+          "docs/linux-build.md:180",
+          "docs/product-model.md:213"
+        ]
+      },
+      "rust": {
+        "state": "refresh_drives re-runs lsblk only when called and at most every 15 s; no udev or mount monitor.",
+        "evidence": [
+          "crates/amplefile-desktop/src/drives.rs:13",
+          "crates/amplefile-desktop/src/drives.rs:20"
+        ]
+      },
+      "closeWhen": "Plugging in a USB stick adds its row within a second without any window interaction.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-016",
+      "title": "Ejecting the drive shown goes to home instead of where the window opened",
+      "area": "Sidebar",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Ejecting the drive shown goes back to where the window opened.",
+        "evidence": [
+          "docs/product-model.md:214"
+        ]
+      },
+      "rust": {
+        "state": "After eject the view goes to $HOME.",
+        "evidence": [
+          "crates/amplefile-desktop/src/drives.rs:68"
+        ]
+      },
+      "closeWhen": "Ejecting the drive shown returns the tab to the window's starting folder.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-017",
+      "title": "Sidebar Chats lack the New Reply status and icon badges",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Chat rows show Question, New Reply or Working in color with a badge at the icon's lower right, ordered by status group.",
+        "evidence": [
+          "docs/product-model.md:93",
+          "web-local/src/components/file-manager/WorkerChats.tsx:27"
+        ]
+      },
+      "rust": {
+        "state": "Rows prefix the caption with \"Question · \" or \"Working · \"; no New Reply state and no badge.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:387"
+        ]
+      },
+      "closeWhen": "A Chat with an unread reply shows New Reply and a badge, and rows group Question, New Reply, Working.",
+      "confidence": "verified",
+      "status": "open",
+      "related": [
+        "FE-PANEL"
+      ]
+    },
+    {
+      "id": "FE-WIN-018",
+      "title": "Sidebar Chats section cannot be folded",
+      "area": "Sidebar",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Folding the Chats section shows the number with questions or unread replies; the disclosure is remembered.",
+        "evidence": [
+          "docs/product-model.md:104",
+          "web-local/src/components/file-manager/WorkerChats.tsx:171"
+        ]
+      },
+      "rust": {
+        "state": "The Chats heading has only a New Chat button; no disclosure.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:358"
+        ]
+      },
+      "closeWhen": "The Chats heading folds, shows an attention count, and stays folded after relaunch.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-019",
+      "title": "Sidebar Chats heading shows before any Chat exists",
+      "area": "Sidebar",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The Chats section appears with the first Chat.",
+        "evidence": [
+          "docs/product-model.md:106"
+        ]
+      },
+      "rust": {
+        "state": "The Chats heading is always drawn.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:358"
+        ]
+      },
+      "closeWhen": "A fresh profile shows no Chats heading until a Chat exists.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-020",
+      "title": "No AI agent app update rows in the sidebar foot",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "One row per installed AI agent app with an available update (Update Claude Code) runs the update in place, shows progress and Try Again, and can be hidden per version; checked shortly after launch and every 30 minutes.",
+        "evidence": [
+          "docs/product-model.md:116"
+        ]
+      },
+      "rust": {
+        "state": "The sidebar foot holds only the Settings row.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:455"
+        ]
+      },
+      "closeWhen": "With an outdated agent app installed, an Update row appears above Settings and runs the update.",
+      "confidence": "verified",
+      "status": "open",
+      "related": [
+        "BE-ENG"
+      ]
+    },
+    {
+      "id": "FE-WIN-021",
+      "title": "No AmpleFile update or Restart to Update indicator in the sidebar",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Above Settings, AmpleFile's own row shows Restart to Update when dnf has replaced the installed files, and asks first through Restart AmpleFile to Update?.",
+        "evidence": [
+          "docs/product-model.md:135",
+          "docs/linux-build.md:273"
+        ]
+      },
+      "rust": {
+        "state": "No update indicator is drawn in the sidebar.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:455"
+        ]
+      },
+      "closeWhen": "After the package is upgraded under a running app, a Restart to Update row appears above Settings.",
+      "confidence": "likely",
+      "status": "open",
+      "related": [
+        "BE-PLAT"
+      ]
+    },
+    {
+      "id": "FE-WIN-022",
+      "title": "Ctrl-click and middle-click on a sidebar place do not open a new tab",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Ctrl-click on a sidebar place opens it in a new tab in front; a middle click opens it in a new tab behind.",
+        "evidence": [
+          "docs/product-model.md:275"
+        ]
+      },
+      "rust": {
+        "state": "Sidebar rows navigate the current tab on any click.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:230"
+        ]
+      },
+      "closeWhen": "Ctrl-clicking Documents opens a new front tab; middle-clicking opens one behind.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-023",
+      "title": "Action menu shows for every folder, not only Connected Folders",
+      "area": "Toolbar",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The toolbar's Action button shows for a Connected Folder.",
+        "evidence": [
+          "docs/product-model.md:64"
+        ]
+      },
+      "rust": {
+        "state": "The ⋯ button is drawn in every folder view.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:616"
+        ]
+      },
+      "closeWhen": "In a Standard Folder the toolbar has no Action button, or the difference is accepted.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-024",
+      "title": "Action menu carries file commands 0.4.1 keeps elsewhere",
+      "area": "Toolbar",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "The Action menu holds only the Connected Folder's own commands.",
+        "evidence": [
+          "web-local/src/components/file-manager/useFileManagerMenus.ts:160"
+        ]
+      },
+      "rust": {
+        "state": "It adds Open, Open in New Tab/Window, Show in System File Manager, Open Terminal Here, Copy Path, New Folder…, New File…, Paste, Refresh and Show Hidden Files.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:620"
+        ]
+      },
+      "closeWhen": "Action menu content matches 0.4.1, or the extra items are accepted.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-025",
+      "title": "Toolbar has a Refresh button 0.4.1 does not",
+      "area": "Toolbar",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "The toolbar is Back/Forward, title, Icons/List, Action, Browser, Search and the panel button; refreshing lives in menus.",
+        "evidence": [
+          "docs/product-model.md:51",
+          "src/shared/file-menu.ts:156"
+        ]
+      },
+      "rust": {
+        "state": "A Refresh button sits between Action and Search.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:641"
+        ]
+      },
+      "closeWhen": "Toolbar controls match 0.4.1, or the extra button is accepted.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-026",
+      "title": "Built-in Browser pane and toolbar Browser button are not in the rebuild",
+      "area": "Toolbar",
+      "severity": "P2",
+      "kind": "scope-cut",
+      "reference": {
+        "behavior": "The toolbar's Browser button opens a Browser pane of web tabs under the folder (Hide Folder, Split View, Hide Browser), with Worker-opened tabs and site questions.",
+        "evidence": [
+          "docs/product-model.md:705",
+          "docs/built-in-browser.md"
+        ]
+      },
+      "rust": {
+        "state": "Declared scope cut: no Browser button or pane.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:553",
+          "benchmarks/native/product-parity/README.md:3"
+        ]
+      },
+      "closeWhen": "The owner decides the cut stands or a browser surface is added.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-027",
+      "title": "Icon names truncate to one line and never expand when selected",
+      "area": "File list",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Icon view wraps names to two lines and expands a selected name in full.",
+        "evidence": [
+          "docs/product-model.md:252"
+        ]
+      },
+      "rust": {
+        "state": "Each tile shows one truncated line, selected or not.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:777"
+        ]
+      },
+      "closeWhen": "A long name wraps to two lines and shows in full when its tile is selected.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-028",
+      "title": "Left and Right arrows do nothing in icon view",
+      "area": "File list",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "In icon view Left and Right move the selection one tile; Up and Down move one row.",
+        "evidence": [
+          "web-local/src/components/file-manager/useFileSelection.ts:106"
+        ]
+      },
+      "rust": {
+        "state": "Only up/down (by a row of columns), Home and End are bound in the Files context.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:752",
+          "crates/amplefile-desktop/src/main.rs:552"
+        ]
+      },
+      "closeWhen": "Right arrow in icon view selects the next tile.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-029",
+      "title": "No type-to-select",
+      "area": "File list",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Typing letters jumps to a matching name; repeating a letter cycles through matches.",
+        "evidence": [
+          "docs/product-model.md:250",
+          "docs/product-model.md:255",
+          "web-local/src/components/file-manager/useFileSelection.ts:108"
+        ]
+      },
+      "rust": {
+        "state": "No key handler selects by typed prefix.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1884"
+        ]
+      },
+      "closeWhen": "Typing \"re\" in a folder selects the first item starting with re.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-030",
+      "title": "No selection rectangle",
+      "area": "File list",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Dragging from empty space (or outside a list row's icon and name) draws a rectangle that selects what it touches, with Shift/Ctrl adding and edge autoscroll.",
+        "evidence": [
+          "docs/product-model.md:259"
+        ]
+      },
+      "rust": {
+        "state": "No marquee selection exists; dragging a row starts an item drag.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:838"
+        ]
+      },
+      "closeWhen": "Dragging across empty space in icon view selects the tiles it crosses.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-031",
+      "title": "No menu on the empty folder background",
+      "area": "Menus",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Right-clicking empty space shows the folder-shown menu: Open Terminal Here, Copy Folder Path, Get Info, New Folder Here…, Paste Here, Add Files Here…, Refresh, Connect This Folder; Trash and Recents backgrounds offer nothing.",
+        "evidence": [
+          "web-local/src/components/file-manager/useFileManagerMenus.ts:189",
+          "docs/product-model.md:313",
+          "docs/product-model.md:51"
+        ]
+      },
+      "rust": {
+        "state": "The list container has no context menu; only rows do.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:899"
+        ]
+      },
+      "closeWhen": "Right-clicking empty space in a folder opens a menu with New Folder Here… and Paste Here.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-032",
+      "title": "Item menu lacks Get Info",
+      "area": "Menus",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Every item menu (and the background menu) has Get Info, which opens the panel at Info for that item.",
+        "evidence": [
+          "src/shared/file-menu.ts:106",
+          "docs/product-model.md:313"
+        ]
+      },
+      "rust": {
+        "state": "entry_menu has no Get Info; Ctrl+I works only while the list has focus.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:140",
+          "crates/amplefile-desktop/src/main.rs:767"
+        ]
+      },
+      "closeWhen": "A file's menu offers Get Info and the panel opens on its Info.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-033",
+      "title": "No Open With chooser",
+      "area": "Menus",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A file's menu has Open With: the desktop's associated apps (default first, with theme icons) plus Other Application…, launched through gio launch.",
+        "evidence": [
+          "src/shared/file-menu.ts:133",
+          "docs/linux-build.md:217",
+          "desktop/src/open-with-linux.ts"
+        ]
+      },
+      "rust": {
+        "state": "No Open With item or chooser; files open only with the system default.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:140",
+          "crates/amplefile-desktop/src/main.rs:568"
+        ]
+      },
+      "closeWhen": "A PDF's menu lists the installed PDF viewers and opens the file in the chosen one.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-034",
+      "title": "Item menu lacks Duplicate",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Single and multi-item menus offer Duplicate.",
+        "evidence": [
+          "src/shared/file-menu.ts:174"
+        ]
+      },
+      "rust": {
+        "state": "Ctrl+D duplicates, but no menu item does.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:146",
+          "crates/amplefile-desktop/src/file_actions.rs:36"
+        ]
+      },
+      "closeWhen": "A file's menu offers Duplicate.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-035",
+      "title": "No New Folder with Selection",
+      "area": "Menus",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A multi-item menu offers New Folder with Selection (N Items), moving the items into a new folder.",
+        "evidence": [
+          "src/shared/file-menu.ts:176",
+          "src/shared/file-menu.ts:46"
+        ]
+      },
+      "rust": {
+        "state": "No action or menu item exists.",
+        "evidence": [
+          "crates/amplefile-desktop/src/file_actions.rs:7"
+        ]
+      },
+      "closeWhen": "Selecting three files and choosing New Folder with Selection puts them in a new folder.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-036",
+      "title": "Item menu lacks Version History",
+      "area": "Menus",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A file in a Connected Folder offers Version History, which opens History for that file.",
+        "evidence": [
+          "src/shared/file-menu.ts:146"
+        ]
+      },
+      "rust": {
+        "state": "No such item.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:140"
+        ]
+      },
+      "closeWhen": "A Connected Folder file's menu offers Version History and the panel shows its versions.",
+      "confidence": "verified",
+      "status": "open",
+      "related": [
+        "FE-PANEL"
+      ]
+    },
+    {
+      "id": "FE-WIN-037",
+      "title": "Item menu lacks Attach to Chat",
+      "area": "Menus",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A file (or several files) in a Connected Folder offers Attach to Chat.",
+        "evidence": [
+          "src/shared/file-menu.ts:143",
+          "src/shared/file-menu.ts:183"
+        ]
+      },
+      "rust": {
+        "state": "No such item.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:140"
+        ]
+      },
+      "closeWhen": "A file's menu offers Attach to Chat and the file appears as a chip in the message box.",
+      "confidence": "verified",
+      "status": "open",
+      "related": [
+        "FE-PANEL"
+      ]
+    },
+    {
+      "id": "FE-WIN-038",
+      "title": "Folder item menu lacks New Folder Here…",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A folder's menu offers New Folder Here….",
+        "evidence": [
+          "src/shared/file-menu.ts:152"
+        ]
+      },
+      "rust": {
+        "state": "Not offered; New Folder… creates only in the folder shown.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:140"
+        ]
+      },
+      "closeWhen": "A folder row's menu offers New Folder Here… and creates inside that folder.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-039",
+      "title": "Folder item menu lacks Paste Here",
+      "area": "Menus",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A folder's menu offers Paste Here when the clipboard holds files.",
+        "evidence": [
+          "src/shared/file-menu.ts:154"
+        ]
+      },
+      "rust": {
+        "state": "Paste targets only the folder shown.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:140",
+          "crates/amplefile-desktop/src/file_actions.rs:295"
+        ]
+      },
+      "closeWhen": "Right-clicking a subfolder with files copied offers Paste Here and pastes into it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-040",
+      "title": "No Add Files Here…",
+      "area": "Menus",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A folder's menu offers Add Files Here…, which copies chosen files in through the file chooser.",
+        "evidence": [
+          "src/shared/file-menu.ts:155"
+        ]
+      },
+      "rust": {
+        "state": "No add-files command exists in the desktop crate.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:140"
+        ]
+      },
+      "closeWhen": "A folder's menu offers Add Files Here… and the chosen files are copied in.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-041",
+      "title": "Folder item menu lacks Refresh",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Folder menus include Refresh.",
+        "evidence": [
+          "src/shared/file-menu.ts:157"
+        ]
+      },
+      "rust": {
+        "state": "Refresh is in View, the toolbar and Ctrl+R only.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:140"
+        ]
+      },
+      "closeWhen": "A folder's menu offers Refresh.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-042",
+      "title": "Folder item menu lacks Connect This Folder for a nested folder",
+      "area": "Menus",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A plain folder inside a Connected Folder offers Connect This Folder, making it a nested Connected Folder.",
+        "evidence": [
+          "src/shared/file-menu.ts:158"
+        ]
+      },
+      "rust": {
+        "state": "No such item on rows; File → Connect This Folder acts on the folder shown.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:140",
+          "crates/amplefile-desktop/src/main.rs:819"
+        ]
+      },
+      "closeWhen": "A subfolder's menu offers Connect This Folder and it appears nested in the sidebar.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-043",
+      "title": "No Show Original for links",
+      "area": "Menus",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A link's menu adds Open (for a working link), Show Original (goes to the target's folder with it selected) and Copy Link Path.",
+        "evidence": [
+          "src/shared/file-menu.ts:111",
+          "docs/linux-build.md:145",
+          "docs/product-model.md:367"
+        ]
+      },
+      "rust": {
+        "state": "Link rows get the ordinary menu; nothing reveals the target.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:140"
+        ]
+      },
+      "closeWhen": "A link's menu offers Show Original and the window opens the target's folder with it selected.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-044",
+      "title": "Copy path items are labeled Copy Path for every kind",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The item is Copy File Path, Copy Folder Path, Copy Link Path, or Copy Paths for several.",
+        "evidence": [
+          "src/shared/file-menu.ts:113",
+          "src/shared/file-menu.ts:136",
+          "src/shared/file-menu.ts:184"
+        ]
+      },
+      "rust": {
+        "state": "Always \"Copy Path\".",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:123"
+        ]
+      },
+      "closeWhen": "Labels match the item kind.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-045",
+      "title": "Copy Path copies only the right-clicked item when several are selected",
+      "area": "Menus",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "With several rows selected the menu offers Copy Paths and copies every selected path.",
+        "evidence": [
+          "src/shared/file-menu.ts:184",
+          "web-local/src/components/file-manager/useFileManagerMenus.ts:231"
+        ]
+      },
+      "rust": {
+        "state": "entry_menu's place items use the clicked path; Copy Path writes one path.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:57",
+          "crates/amplefile-desktop/src/commands.rs:146"
+        ]
+      },
+      "closeWhen": "Copy Paths on a three-item selection puts three lines on the clipboard.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-046",
+      "title": "Delete is labeled Move to Trash in a Connected Folder",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "In a Connected Folder the item is Delete File/Folder/Link or Delete N Items (History brings it back); Move to Trash is used only in plain folders.",
+        "evidence": [
+          "src/shared/file-menu.ts:103",
+          "src/shared/file-menu.ts:190"
+        ]
+      },
+      "rust": {
+        "state": "Always \"Move to Trash\".",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:150"
+        ]
+      },
+      "closeWhen": "A Connected Folder file's menu reads Delete File.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-047",
+      "title": "Open item is never Open Folder or Open in Word/Excel/PowerPoint",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Open reads Open Folder for folders and Open in Word/Excel/PowerPoint for Office files.",
+        "evidence": [
+          "src/shared/file-menu.ts:126",
+          "src/shared/file-menu.ts:195"
+        ]
+      },
+      "rust": {
+        "state": "Always \"Open\".",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:107"
+        ]
+      },
+      "closeWhen": "A .docx row's menu reads Open in Word.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-048",
+      "title": "Copy, Cut and Compress items do not name what they act on",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Items read Copy “name”, Cut “name”, Compress “name”, or Copy 3 Items.",
+        "evidence": [
+          "src/shared/file-menu.ts:170"
+        ]
+      },
+      "rust": {
+        "state": "Items read Copy, Cut, Compress.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:147"
+        ]
+      },
+      "closeWhen": "Labels name the item or the count.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-049",
+      "title": "Right-clicking an unselected row does not select it",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Right-clicking a row outside the selection selects just that row before the menu opens.",
+        "evidence": [
+          "web-local/src/components/file-manager/useFileManagerMenus.ts:195"
+        ]
+      },
+      "rust": {
+        "state": "The menu acts on the clicked path but the selection and Info stay on the previous items.",
+        "evidence": [
+          "crates/amplefile-desktop/src/commands.rs:155"
+        ]
+      },
+      "closeWhen": "Right-clicking an unselected file selects it and Info follows.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-050",
+      "title": "Ctrl-double-click and middle-click on a folder row do not open a tab",
+      "area": "File list",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Ctrl-double-click a folder opens it in a new front tab; a middle click opens a tab behind.",
+        "evidence": [
+          "docs/product-model.md:275"
+        ]
+      },
+      "rust": {
+        "state": "Row clicks only select and double-click navigates in place.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:741"
+        ]
+      },
+      "closeWhen": "Ctrl-double-clicking a folder opens it in a new tab.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-051",
+      "title": "Opening a link to a folder hands it to the system opener",
+      "area": "File list",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Opening a link to a folder goes where that folder really is; a link to a file opens the file; a broken link says so and opens nothing.",
+        "evidence": [
+          "docs/product-model.md:364"
+        ]
+      },
+      "rust": {
+        "state": "open_entry navigates only for EntryKind::Folder; a Symlink row goes to cx.open_with_system, which launches the desktop's folder handler.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:568",
+          "crates/amplefile-core/src/folder.rs:11"
+        ]
+      },
+      "closeWhen": "Double-clicking a link to a folder opens the target folder inside AmpleFile; a broken link shows a message.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-052",
+      "title": "Link rows have no arrow badge and Kind just says Link",
+      "area": "File list",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A link has a small arrow on its icon and its Kind is Link to Folder, Link to PDF document or Broken Link.",
+        "evidence": [
+          "docs/product-model.md:361"
+        ]
+      },
+      "rust": {
+        "state": "The glyph is a plain file or folder and kind_label returns \"Link\".",
+        "evidence": [
+          "crates/amplefile-desktop/src/places.rs:178",
+          "crates/amplefile-desktop/src/views.rs:789"
+        ]
+      },
+      "closeWhen": "A link row shows an arrow badge and Kind \"Link to Folder\".",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-053",
+      "title": "Show Hidden Files is not remembered",
+      "area": "File list",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Show Hidden Files is one setting for the window, kept on this computer like the view; new windows start with the last choice.",
+        "evidence": [
+          "docs/product-model.md:353",
+          "docs/product-model.md:864"
+        ]
+      },
+      "rust": {
+        "state": "Each FileManager starts with hidden: false; the choice is lost on a new tab, window or relaunch.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:222"
+        ]
+      },
+      "closeWhen": "Turning on Show Hidden Files survives a new tab and a relaunch.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-054",
+      "title": "Hidden items are not dimmed",
+      "area": "File list",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Hidden items appear dimmed while Show Hidden Files is on.",
+        "evidence": [
+          "docs/product-model.md:357"
+        ]
+      },
+      "rust": {
+        "state": "Rows draw hidden items like any other.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:714"
+        ]
+      },
+      "closeWhen": "A dotfile row is drawn at reduced opacity.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-055",
+      "title": "Show Hidden Files menu item has no check mark",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "View → Show Hidden Files shows a check mark that follows the setting.",
+        "evidence": [
+          "desktop/src/main.ts:1540",
+          "docs/linux-build.md:141"
+        ]
+      },
+      "rust": {
+        "state": "A plain MenuItem::action with no checked state.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:840"
+        ]
+      },
+      "closeWhen": "The View menu shows a check beside Show Hidden Files when on.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-056",
+      "title": "Folders list without the 200,000-item cap and note",
+      "area": "File list",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A folder lists up to 200,000 items; more shows 200,000 with \"Some items are not shown…\".",
+        "evidence": [
+          "docs/product-model.md:335",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1808"
+        ]
+      },
+      "rust": {
+        "state": "list_folder reads every entry with no limit or note.",
+        "evidence": [
+          "crates/amplefile-core/src/folder.rs:201"
+        ]
+      },
+      "closeWhen": "A 250,000-item folder shows 200,000 rows and the note, or the unbounded listing is accepted.",
+      "confidence": "likely",
+      "status": "open",
+      "related": [
+        "BE-DOM"
+      ]
+    },
+    {
+      "id": "FE-WIN-057",
+      "title": "Empty folder offers no New Folder… button",
+      "area": "File list",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "An empty folder says \"This folder is empty.\" with a New Folder… button.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1784"
+        ]
+      },
+      "rust": {
+        "state": "Caption \"This folder is empty\" only.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:915"
+        ]
+      },
+      "closeWhen": "An empty folder shows a New Folder… button.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-058",
+      "title": "Unreadable folder offers no Try Again or Go to Enclosing Folder",
+      "area": "File list",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A folder that fails to load shows the error with Try Again and Go to Enclosing Folder.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1779"
+        ]
+      },
+      "rust": {
+        "state": "Shows \"Folder unavailable\" and the error as a red caption; no actions.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:913",
+          "crates/amplefile-desktop/src/views.rs:973"
+        ]
+      },
+      "closeWhen": "A permission-denied folder shows Try Again and Go to Enclosing Folder.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-059",
+      "title": "Empty Recents says This folder is empty",
+      "area": "Recents",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Empty Recents says \"Nothing has changed in the last 30 days.\".",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1725"
+        ]
+      },
+      "rust": {
+        "state": "The generic empty-folder caption is shown.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:915"
+        ]
+      },
+      "closeWhen": "Empty Recents shows the 30-day wording.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-060",
+      "title": "Enter in Recents starts a rename instead of opening",
+      "area": "Recents",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "In Recents Return opens the selected file and Ctrl+Up shows it in its folder.",
+        "evidence": [
+          "docs/product-model.md:78"
+        ]
+      },
+      "rust": {
+        "state": "Enter is bound to RenameFile in the Files context, Recents included.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:759",
+          "crates/amplefile-desktop/src/file_actions.rs:347"
+        ]
+      },
+      "closeWhen": "Pressing Enter on a Recents row opens the file.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-061",
+      "title": "Window messages are a caption line, not notice cards",
+      "area": "File list",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "One notice card for everything: an icon for its kind, the words, one action, and Close, stacked over the list; errors stay longer with a red edge.",
+        "evidence": [
+          "docs/product-model.md:806"
+        ]
+      },
+      "rust": {
+        "state": "Errors and operation notices render as one red caption under the list with no Close or action (Trash's Show aside).",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:973"
+        ]
+      },
+      "closeWhen": "A failed paste shows a dismissible card with an icon and Close.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-062",
+      "title": "Measured folder sizes are not shown in the list's Size column",
+      "area": "File list",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A folder measured this session shows its size in Size, and sorting by Size uses it (≥ for partial).",
+        "evidence": [
+          "docs/product-model.md:330"
+        ]
+      },
+      "rust": {
+        "state": "Folders always show \"–\" in Size.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:816"
+        ]
+      },
+      "closeWhen": "After Calculate Size, the folder's row shows that size.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-063",
+      "title": "Unset folders do not inherit the last view choice",
+      "area": "File list",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A folder never set shows the last view and sort chosen anywhere.",
+        "evidence": [
+          "docs/product-model.md:266"
+        ]
+      },
+      "rust": {
+        "state": "A folder with no saved view falls back to FolderView::default().",
+        "evidence": [
+          "crates/amplefile-desktop/src/places.rs:46",
+          "crates/amplefile-desktop/src/preferences.rs:46"
+        ]
+      },
+      "closeWhen": "After switching one folder to Icons, a never-visited folder opens in Icons.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-064",
+      "title": "Per-folder view memory is unbounded",
+      "area": "File list",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The window keeps a few hundred folders' views and forgets the least recently set first.",
+        "evidence": [
+          "docs/product-model.md:267"
+        ]
+      },
+      "rust": {
+        "state": "One file per folder under native-window/views with no pruning.",
+        "evidence": [
+          "crates/amplefile-desktop/src/preferences.rs:52"
+        ]
+      },
+      "closeWhen": "Old view files are pruned past a fixed count.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-065",
+      "title": "New Tab is appended at the end instead of after the front tab",
+      "area": "Folder tabs",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "New Tab opens right after the tab in front.",
+        "evidence": [
+          "docs/product-model.md:274"
+        ]
+      },
+      "rust": {
+        "state": "tabs.push adds it last.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:398"
+        ]
+      },
+      "closeWhen": "With three tabs and the first in front, Ctrl+T inserts the new tab second.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-066",
+      "title": "No tab menu with Close Other Tabs and Close Tabs to the Right",
+      "area": "Folder tabs",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Right-click a tab for Close Tab, Close Other Tabs or Close Tabs to the Right.",
+        "evidence": [
+          "desktop/src/tab-context-menu.ts:82",
+          "docs/product-model.md:288"
+        ]
+      },
+      "rust": {
+        "state": "Tab buttons have click and close only.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:489"
+        ]
+      },
+      "closeWhen": "Right-clicking a tab offers the three close commands.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-067",
+      "title": "Tabs cannot be reordered by dragging",
+      "area": "Folder tabs",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Tabs reorder by dragging within their window.",
+        "evidence": [
+          "docs/product-model.md:288",
+          "web-local/src/components/file-manager/FolderTabStrip.tsx:115"
+        ]
+      },
+      "rust": {
+        "state": "No drag handling on the strip.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:486"
+        ]
+      },
+      "closeWhen": "Dragging a tab past its neighbour swaps them.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-068",
+      "title": "Items cannot be dropped on a tab",
+      "area": "Folder tabs",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Items dropped on a tab move or copy into its folder; items held over a tab bring it to the front.",
+        "evidence": [
+          "docs/product-model.md:290"
+        ]
+      },
+      "rust": {
+        "state": "Tabs are not drop targets.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:486",
+          "crates/amplefile-desktop/src/transfers.rs:429"
+        ]
+      },
+      "closeWhen": "Dropping a file on a background tab moves it into that tab's folder.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-069",
+      "title": "Same-named tabs are not told apart and have no path tooltip",
+      "area": "Folder tabs",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Two tabs on different folders of the same name add folders above (Notes — Lab); the full path is the tooltip.",
+        "evidence": [
+          "docs/product-model.md:285",
+          "web-local/src/components/file-manager/file-manager-tabs.ts:268"
+        ]
+      },
+      "rust": {
+        "state": "Titles are the bare place name with no tooltip.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:505"
+        ]
+      },
+      "closeWhen": "Tabs for ~/Lab/Notes and ~/Work/Notes read Notes — Lab and Notes — Work.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-070",
+      "title": "Tab strip has no keyboard navigation",
+      "area": "Folder tabs",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "With the strip focused, Left and Right select adjacent tabs and Home and End the first and last.",
+        "evidence": [
+          "docs/product-model.md:289"
+        ]
+      },
+      "rust": {
+        "state": "Tabs are not focusable and take no keys.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:487"
+        ]
+      },
+      "closeWhen": "Tab focus reaches the strip and arrow keys switch tabs.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-071",
+      "title": "Middle-click does not close a tab",
+      "area": "Folder tabs",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A middle click on a tab closes it.",
+        "evidence": [
+          "web-local/src/components/file-manager/TabStrip.tsx:57"
+        ]
+      },
+      "rust": {
+        "state": "Only the × button and Ctrl+W close.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:504"
+        ]
+      },
+      "closeWhen": "Middle-clicking a tab closes it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-072",
+      "title": "New Tab silently does nothing past 64 tabs",
+      "area": "Folder tabs",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "No tab limit.",
+        "evidence": [
+          "web-local/src/components/file-manager/file-manager-tabs.ts:68"
+        ]
+      },
+      "rust": {
+        "state": "open and open_special return without effect or message at 64 tabs.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:387",
+          "crates/amplefile-desktop/src/tabs.rs:399"
+        ]
+      },
+      "closeWhen": "The limit is removed or the window says why no tab opened.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-073",
+      "title": "New Window opens at home instead of the front window's folder",
+      "area": "Windows",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "File → New Window (Ctrl+N) opens at the folder the front window shows, or at home.",
+        "evidence": [
+          "docs/product-model.md:838",
+          "desktop/src/main.ts:1464"
+        ]
+      },
+      "rust": {
+        "state": "The NewWindow action always calls window_book::new(home).",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:884"
+        ]
+      },
+      "closeWhen": "Ctrl+N from a window showing ~/Projects opens a window at ~/Projects.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-074",
+      "title": "New windows are not offset from the front window",
+      "area": "Windows",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A new window opens a step down and to the right of the front one, never exactly on top.",
+        "evidence": [
+          "docs/product-model.md:840"
+        ]
+      },
+      "rust": {
+        "state": "A new SavedWindow has no bounds and gets the default placement.",
+        "evidence": [
+          "crates/amplefile-desktop/src/window_book.rs:117"
+        ]
+      },
+      "closeWhen": "Two Ctrl+N windows open visibly offset.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-075",
+      "title": "Window title names every place instead of only Connected Folders",
+      "area": "Windows",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The window is titled by the Connected Folder it shows; for a plain folder, the computer, Trash or Recents it is titled AmpleFile.",
+        "evidence": [
+          "docs/product-model.md:850"
+        ]
+      },
+      "rust": {
+        "state": "Title is \"<place name> — AmpleFile\" for every place.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:332"
+        ]
+      },
+      "closeWhen": "A window on ~/Downloads is titled AmpleFile.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-076",
+      "title": "Handed folders are not capped at eight windows",
+      "area": "Windows",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A request naming several folders opens the first in the front window and each further one in a new window, at most eight.",
+        "evidence": [
+          "docs/product-model.md:875"
+        ]
+      },
+      "rust": {
+        "state": "Every further path opens a new window with no cap.",
+        "evidence": [
+          "crates/amplefile-desktop/src/window_book.rs:236"
+        ]
+      },
+      "closeWhen": "Handing 12 folders opens at most eight windows.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-077",
+      "title": "Closing the last window quits the desktop process on Linux",
+      "area": "Windows",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "Closing the last Linux window keeps the host and accepted work alive; reopening AmpleFile brings the window back, and a one-time notification says it is still running. File → Quit ends it.",
+        "evidence": [
+          "docs/product-model.md:884",
+          "docs/linux-build.md:258"
+        ]
+      },
+      "rust": {
+        "state": "window_book::closed calls cx.quit() when no windows remain and keep is false on every non-macOS platform.",
+        "evidence": [
+          "crates/amplefile-desktop/src/window_book.rs:203",
+          "crates/amplefile-desktop/src/window_book.rs:233"
+        ]
+      },
+      "closeWhen": "After closing the last window on Linux the interactive app stays running (CLI acts still work) until Quit.",
+      "confidence": "likely",
+      "status": "open",
+      "related": [
+        "BE-PLAT"
+      ]
+    },
+    {
+      "id": "FE-WIN-078",
+      "title": "No Open Recent in the File menu",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "File → Open Recent lists recent Connected Folders with Clear Menu.",
+        "evidence": [
+          "desktop/src/main.ts:1471",
+          "desktop/src/main.ts:2222"
+        ]
+      },
+      "rust": {
+        "state": "Not present.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:796"
+        ]
+      },
+      "closeWhen": "File → Open Recent lists recently shown Connected Folders.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-079",
+      "title": "File menu lacks Get Info and Ctrl+I works only with the list focused",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "File → Get Info (Ctrl+I) works from the menu bar.",
+        "evidence": [
+          "desktop/src/main.ts:1482",
+          "docs/product-model.md:313"
+        ]
+      },
+      "rust": {
+        "state": "GetInfo is bound only in the Files key context and has no menu item.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:767",
+          "crates/amplefile-desktop/src/main.rs:796"
+        ]
+      },
+      "closeWhen": "File → Get Info opens Info with focus anywhere in the window.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-080",
+      "title": "No Close Window command",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "File → Close Window (Shift+Ctrl+W) on Linux.",
+        "evidence": [
+          "desktop/src/main.ts:1506"
+        ]
+      },
+      "rust": {
+        "state": "Not present.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:796"
+        ]
+      },
+      "closeWhen": "Shift+Ctrl+W closes the window with all its tabs.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-081",
+      "title": "View menu lacks Show Previous Tab and Show Next Tab",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "View → Show Previous Tab (Ctrl+PageUp) and Show Next Tab (Ctrl+PageDown).",
+        "evidence": [
+          "desktop/src/main.ts:1559"
+        ]
+      },
+      "rust": {
+        "state": "The keys work; the menu has no items.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:837",
+          "crates/amplefile-desktop/src/tabs.rs:23"
+        ]
+      },
+      "closeWhen": "Both items appear in View.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-082",
+      "title": "Ctrl+J and View → Toggle AmpleFile Agent are missing on Linux",
+      "area": "Menus",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "On Linux View → Toggle AmpleFile Agent (Ctrl+J) shows or hides the agent, including on desktops without tray icons.",
+        "evidence": [
+          "desktop/src/main.ts:1534",
+          "docs/linux-build.md:245"
+        ]
+      },
+      "rust": {
+        "state": "Linux binds Ctrl+Shift+A to OpenAgent; Ctrl+J is bound only on macOS; the AmpleFile menu has AmpleFile Agent (open, not toggle).",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:742",
+          "crates/amplefile-desktop/src/main.rs:784",
+          "crates/amplefile-desktop/src/main.rs:791"
+        ]
+      },
+      "closeWhen": "Ctrl+J toggles the AmpleFile Agent on Linux and View lists it.",
+      "confidence": "verified",
+      "status": "open",
+      "related": [
+        "FE-PANEL"
+      ]
+    },
+    {
+      "id": "FE-WIN-083",
+      "title": "No zoom or full-screen commands",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "View offers Actual Size, Zoom In, Zoom Out and Toggle Full Screen.",
+        "evidence": [
+          "desktop/src/main.ts:1568"
+        ]
+      },
+      "rust": {
+        "state": "Not present.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:837"
+        ]
+      },
+      "closeWhen": "View offers zoom and full screen.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-084",
+      "title": "Edit menu lacks Select All",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Edit has Undo, Redo, Cut, Copy, Paste, Paste and Match Style, Delete, Select All.",
+        "evidence": [
+          "desktop/src/main.ts:1516"
+        ]
+      },
+      "rust": {
+        "state": "Edit has Undo/Redo File Change, Copy/Cut/Paste Files, Rename…, Move to Trash.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:824"
+        ]
+      },
+      "closeWhen": "Edit → Select All selects every item.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-085",
+      "title": "Help menu wording and contents differ",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Help holds Shortcut Keys (Ctrl+/).",
+        "evidence": [
+          "desktop/src/main.ts:1577"
+        ]
+      },
+      "rust": {
+        "state": "Help holds Keyboard Shortcuts and About AmpleFile.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:849"
+        ]
+      },
+      "closeWhen": "Help → Shortcut Keys, or the wording change is accepted.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-086",
+      "title": "File menu adds Open Folder…",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "No Open Folder… command; other folders open from Go to Folder, the path bar and Ctrl+Up.",
+        "evidence": [
+          "docs/product-model.md:171"
+        ]
+      },
+      "rust": {
+        "state": "File → Open Folder… picks a folder to browse.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:801"
+        ]
+      },
+      "closeWhen": "Accepted as intended or removed.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-087",
+      "title": "File menu adds New File…",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "No New File command.",
+        "evidence": [
+          "src/shared/file-menu.ts:23"
+        ]
+      },
+      "rust": {
+        "state": "File → New File… and the Action menu create an empty file.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:807",
+          "crates/amplefile-desktop/src/views.rs:633"
+        ]
+      },
+      "closeWhen": "Accepted as intended or removed.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-088",
+      "title": "File menu adds Save Checkpoint",
+      "area": "Menus",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "No manual checkpoint command in the window menus.",
+        "evidence": [
+          "desktop/src/main.ts:1462"
+        ]
+      },
+      "rust": {
+        "state": "File → Save Checkpoint.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:820"
+        ]
+      },
+      "closeWhen": "Accepted as intended or removed.",
+      "confidence": "verified",
+      "status": "open",
+      "related": [
+        "BE-DOM"
+      ]
+    },
+    {
+      "id": "FE-WIN-089",
+      "title": "Delete key moves items to the Trash on Linux",
+      "area": "Keyboard",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Ctrl+Backspace deletes; Delete is used only in the Trash view.",
+        "evidence": [
+          "web-local/src/components/modals/KeyboardShortcutsPane.tsx:47",
+          "web-local/src/components/file-manager/TrashView.tsx:235"
+        ]
+      },
+      "rust": {
+        "state": "Delete is bound to TrashFiles in the Files context on Linux.",
+        "evidence": [
+          "crates/amplefile-desktop/src/file_actions.rs:42"
+        ]
+      },
+      "closeWhen": "Accepted as intended or unbound.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-090",
+      "title": "Esc cancels the Cut even with a selection",
+      "area": "Keyboard",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Esc clears the selection; with nothing selected, in a folder showing a cut item, it cancels the Cut.",
+        "evidence": [
+          "docs/product-model.md:420",
+          "web-local/src/components/modals/KeyboardShortcutsPane.tsx:48"
+        ]
+      },
+      "rust": {
+        "state": "ClearSelection clears the selection and cancels the Cut in one press.",
+        "evidence": [
+          "crates/amplefile-desktop/src/file_actions.rs:421"
+        ]
+      },
+      "closeWhen": "With items selected, Esc only deselects; a second Esc cancels the Cut.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-091",
+      "title": "Ctrl+L focuses the message box",
+      "area": "Keyboard",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Ctrl+L is used only inside the Browser pane (address field).",
+        "evidence": [
+          "web-local/src/components/modals/KeyboardShortcutsPane.tsx:88"
+        ]
+      },
+      "rust": {
+        "state": "Ctrl+L focuses the Worker message box.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:780"
+        ]
+      },
+      "closeWhen": "Accepted as intended or unbound.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-092",
+      "title": "Alt+arrows and F2 are extra navigation and rename keys",
+      "area": "Keyboard",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Back/Forward are Ctrl+[ and Ctrl+]; Enter renames.",
+        "evidence": [
+          "web-local/src/components/modals/KeyboardShortcutsPane.tsx:31"
+        ]
+      },
+      "rust": {
+        "state": "Alt+Left/Right/Up and F2 are also bound.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:749",
+          "crates/amplefile-desktop/src/file_actions.rs:35"
+        ]
+      },
+      "closeWhen": "Accepted as intended (and listed in Shortcut Keys) or unbound.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-093",
+      "title": "Search count is not pluralized",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Counts read \"1 item\" / \"240 found\".",
+        "evidence": [
+          "docs/product-model.md:677"
+        ]
+      },
+      "rust": {
+        "state": "Path bar shows \"{n} results\" and the search header \"{n} matches\", so one hit reads \"1 results\" / \"1 matches\".",
+        "evidence": [
+          "crates/amplefile-desktop/src/path_bar.rs:263",
+          "crates/amplefile-desktop/src/path_bar.rs:258",
+          "crates/amplefile-desktop/src/views.rs:1012"
+        ]
+      },
+      "closeWhen": "One hit reads \"1 result\".",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-094",
+      "title": "Path bar does not count search progress",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "While searching the path bar reads \"Searching… 240 found\"; stopped or paused it reads \"240+ items\".",
+        "evidence": [
+          "docs/product-model.md:676"
+        ]
+      },
+      "rust": {
+        "state": "The trail shows \"Searching “place”\" and the status \"{n} results\" with no running or plus form.",
+        "evidence": [
+          "crates/amplefile-desktop/src/path_bar.rs:178",
+          "crates/amplefile-desktop/src/path_bar.rs:263"
+        ]
+      },
+      "closeWhen": "The path bar shows \"Searching… N found\" while running and \"N+ items\" when stopped.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-095",
+      "title": "No search scope bar",
+      "area": "Search",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A scope bar offers All Connected Folders (while any exist) or the folder shown.",
+        "evidence": [
+          "docs/product-model.md:665"
+        ]
+      },
+      "rust": {
+        "state": "Search always covers the folder shown (its Connected Folder's subtree or the plain folder).",
+        "evidence": [
+          "crates/amplefile-desktop/src/search.rs:93"
+        ]
+      },
+      "closeWhen": "Search shows All Connected Folders and this folder as scopes and the first returns hits from every Connected Folder.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-096",
+      "title": "Best Matches are row prefixes, not a section",
+      "area": "Search",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "In a Connected Folder, Best Matches sit above the results with name and folder, where in it (Page 3, Lines 12–18, heading or sheet), an excerpt, a changed-since-indexed mark, and one quiet line for index catching up or Ranking….",
+        "evidence": [
+          "docs/product-model.md:687"
+        ]
+      },
+      "rust": {
+        "state": "Ranked hits are prepended to the list with \"Best Match · \" or \"Related · \" in the detail line; no location, changed mark, catching-up or Ranking line.",
+        "evidence": [
+          "crates/amplefile-desktop/src/search.rs:262",
+          "crates/amplefile-desktop/src/views.rs:1027"
+        ]
+      },
+      "closeWhen": "A Smart Search query shows a Best Matches heading with page/line locations above the ordinary results.",
+      "confidence": "verified",
+      "status": "open",
+      "related": [
+        "BE-DOM"
+      ]
+    },
+    {
+      "id": "FE-WIN-097",
+      "title": "Best Matches are dropped when Stop is pressed",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Best Matches belong to the query and stay after Stop and through Keep Searching.",
+        "evidence": [
+          "docs/product-model.md:696"
+        ]
+      },
+      "rust": {
+        "state": "rank_search discards its result if the search was stopped before it arrived.",
+        "evidence": [
+          "crates/amplefile-desktop/src/search.rs:279"
+        ]
+      },
+      "closeWhen": "Pressing Stop during a search still shows Best Matches when they arrive.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-098",
+      "title": "Search results have no columns",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Results show Name, Match and Connected Folder columns; plain-folder search has a Where column.",
+        "evidence": [
+          "docs/product-model.md:667"
+        ]
+      },
+      "rust": {
+        "state": "Each result is a two-line row (title and detail).",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1049"
+        ]
+      },
+      "closeWhen": "Search results show the named columns.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-099",
+      "title": "Name and text matches interleave page by page",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Name matches come first, then text matches; a file whose text matched first moves into the name matches when its name is found.",
+        "evidence": [
+          "docs/product-model.md:675",
+          "docs/product-model.md:684"
+        ]
+      },
+      "rust": {
+        "state": "Each page appends its names, then its file text, then Chats, so later name matches land below earlier text matches; no de-duplication.",
+        "evidence": [
+          "crates/amplefile-desktop/src/search.rs:197"
+        ]
+      },
+      "closeWhen": "All name matches list above all text matches across pages.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-100",
+      "title": "Search never pauses at 10,000 matches",
+      "area": "Search",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A search pauses after 10,000 matches with Keep Searching, so a runaway search never fills memory.",
+        "evidence": [
+          "docs/product-model.md:678"
+        ]
+      },
+      "rust": {
+        "state": "The page loop runs until the cursor ends or Stop is pressed.",
+        "evidence": [
+          "crates/amplefile-desktop/src/search.rs:131"
+        ]
+      },
+      "closeWhen": "A search for \"e\" in a large tree pauses at 10,000 with Keep Searching.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-101",
+      "title": "Search results have no keyboard navigation",
+      "area": "Search",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Down Arrow moves from the field to the results, arrows keep the chosen result in view, and Return opens it.",
+        "evidence": [
+          "docs/product-model.md:682",
+          "web-local/src/components/modals/KeyboardShortcutsPane.tsx:56"
+        ]
+      },
+      "rust": {
+        "state": "The SearchFiles context binds only Escape; results respond to clicks only.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:747",
+          "crates/amplefile-desktop/src/views.rs:1027"
+        ]
+      },
+      "closeWhen": "Down then Return from the search field opens the first result.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-102",
+      "title": "Clicking a search result opens it at once; results cannot be selected",
+      "area": "Search",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A result is chosen first and Info follows it (a folder selected in Search shows its size); Return or double-click opens.",
+        "evidence": [
+          "docs/product-model.md:318",
+          "docs/product-model.md:683"
+        ]
+      },
+      "rust": {
+        "state": "A single click navigates into a folder, opens a file in its default app, or opens a Chat.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1064"
+        ]
+      },
+      "closeWhen": "Clicking a result selects it and Info shows it; opening needs Return or double-click.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-103",
+      "title": "No ask-the-Worker row at the end of results",
+      "area": "Search",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Where a Worker exists, the last row asks the Worker to find it by what the person remembers; Return with nothing chosen does the same.",
+        "evidence": [
+          "docs/product-model.md:701"
+        ]
+      },
+      "rust": {
+        "state": "No such row.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1027"
+        ]
+      },
+      "closeWhen": "A Connected Folder search ends with a row that sends the query to the Worker.",
+      "confidence": "verified",
+      "status": "open",
+      "related": [
+        "FE-PANEL"
+      ]
+    },
+    {
+      "id": "FE-WIN-104",
+      "title": "No note sending nested Connected Folders to their own search",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "In a plain folder, Connected Folders inside are left to their own search and the results say so with Search All Connected Folders.",
+        "evidence": [
+          "docs/product-model.md:698"
+        ]
+      },
+      "rust": {
+        "state": "No such note.",
+        "evidence": [
+          "crates/amplefile-desktop/src/search.rs:93"
+        ]
+      },
+      "closeWhen": "Searching ~/ with a Connected Folder inside shows the note and button.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-105",
+      "title": "Recents cannot be searched",
+      "area": "Search",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Recents and Trash have search; their results use a fixed list view.",
+        "evidence": [
+          "docs/product-model.md:725"
+        ]
+      },
+      "rust": {
+        "state": "toggle_search returns immediately in Recents and the Recents toolbar has no Search button.",
+        "evidence": [
+          "crates/amplefile-desktop/src/search.rs:68",
+          "crates/amplefile-desktop/src/views.rs:534"
+        ]
+      },
+      "closeWhen": "Ctrl+F in Recents filters the recent files by name.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-106",
+      "title": "No-match search shows 0 matches instead of a sentence",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A finished search with nothing found says No names or text match “query”.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1740"
+        ]
+      },
+      "rust": {
+        "state": "Shows \"0 matches\".",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1010"
+        ]
+      },
+      "closeWhen": "An empty result shows the sentence.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-107",
+      "title": "Plain Connected Folder search lists Chats",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Ordinary results list name and text matches; Chats appear only among Best Matches.",
+        "evidence": [
+          "docs/product-model.md:665",
+          "docs/product-model.md:689"
+        ]
+      },
+      "rust": {
+        "state": "Each page's chat matches are appended as \"Chat · …\" rows and the placeholder reads Search Files and Chats.",
+        "evidence": [
+          "crates/amplefile-desktop/src/search.rs:214",
+          "crates/amplefile-desktop/src/search.rs:82"
+        ]
+      },
+      "closeWhen": "Accepted as intended or limited to Best Matches.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-108",
+      "title": "Ctrl+F closes search when it is open",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Ctrl+F goes to the search field.",
+        "evidence": [
+          "web-local/src/components/modals/KeyboardShortcutsPane.tsx:55"
+        ]
+      },
+      "rust": {
+        "state": "FindFiles toggles: a second press closes the search and clears it.",
+        "evidence": [
+          "crates/amplefile-desktop/src/search.rs:71",
+          "crates/amplefile-desktop/src/views.rs:1925"
+        ]
+      },
+      "closeWhen": "Ctrl+F with search open focuses the field.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-109",
+      "title": "Trash does not say which drives' Trash could not be checked",
+      "area": "Trash",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The list (and an empty result) names drives whose Trash could not be checked, with Try Again.",
+        "evidence": [
+          "web-local/src/components/file-manager/TrashView.tsx:288",
+          "web-local/src/components/file-manager/TrashView.tsx:315"
+        ]
+      },
+      "rust": {
+        "state": "No unavailable-drive note in the Trash view.",
+        "evidence": [
+          "crates/amplefile-desktop/src/trash_contents.rs:16"
+        ]
+      },
+      "closeWhen": "With an unreadable drive Trash, the view names it and offers Try Again.",
+      "confidence": "likely",
+      "status": "open",
+      "related": [
+        "BE-DOM"
+      ]
+    },
+    {
+      "id": "FE-WIN-110",
+      "title": "Files cannot be dragged out to other apps",
+      "area": "Drag and drop",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Dragging items out hands the desktop every selected file, folder and link at once (startDrag).",
+        "evidence": [
+          "docs/product-model.md:342",
+          "docs/linux-build.md:147"
+        ]
+      },
+      "rust": {
+        "state": "Row drags are GPUI in-app drags (Dragged) accepted only by AmpleFile drop targets.",
+        "evidence": [
+          "crates/amplefile-desktop/src/transfers.rs:384",
+          "crates/amplefile-desktop/src/views.rs:840"
+        ]
+      },
+      "closeWhen": "Dragging a file from AmpleFile into GNOME Files or a browser upload field delivers it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-111",
+      "title": "Cut items are not drawn dimmed",
+      "area": "Clipboard",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Cut items stay where they are, drawn dimmed in every window, until pasted or cancelled.",
+        "evidence": [
+          "docs/product-model.md:405"
+        ]
+      },
+      "rust": {
+        "state": "Rows draw normally after Ctrl+X.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:714"
+        ]
+      },
+      "closeWhen": "After Ctrl+X the cut rows are dimmed in every window showing them.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-112",
+      "title": "Operations strip flashes for quick operations",
+      "area": "File jobs",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A copy, move, paste, drop, Duplicate, Compress or Extract shows in the operations area only when it takes more than a moment.",
+        "evidence": [
+          "docs/product-model.md:441"
+        ]
+      },
+      "rust": {
+        "state": "A strip row is inserted as soon as the job starts.",
+        "evidence": [
+          "crates/amplefile-desktop/src/file_jobs.rs:81"
+        ]
+      },
+      "closeWhen": "A one-file copy shows no strip.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-113",
+      "title": "Operations strip sits at the window foot and omits the item in hand",
+      "area": "File jobs",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The operations area is at the foot of the folder above the path bar and shows what it is doing, items and bytes, the item in hand, and Stop.",
+        "evidence": [
+          "docs/product-model.md:438"
+        ]
+      },
+      "rust": {
+        "state": "Rows are drawn below the whole tab (under the panel too) as one text line of counts and bytes with Stop; no current item or bar.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:568",
+          "crates/amplefile-desktop/src/file_jobs.rs:156"
+        ]
+      },
+      "closeWhen": "A long copy shows its current file name above the path bar.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-114",
+      "title": "PDF Preview depends on Poppler and pages through images",
+      "area": "Preview",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "PDFs up to 200 MB open in the built-in PDF viewer inside the window, with no extra program.",
+        "evidence": [
+          "docs/linux-build.md:201"
+        ]
+      },
+      "rust": {
+        "state": "Each page is rendered by spawning pdftoppm (poppler-utils is only Recommends); without it Preview says it needs Poppler; Previous/Next Page buttons.",
+        "evidence": [
+          "crates/amplefile-desktop/src/preview.rs:94",
+          "packaging/native/amplefile-native-local.spec:15"
+        ]
+      },
+      "closeWhen": "Space on a PDF previews it on a system without poppler-utils, scrollable across pages.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-115",
+      "title": "Unsupported files say No preview available instead of icon, kind and size",
+      "area": "Preview",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Folders, Office files, archives, media and other binaries show their icon, kind and size with Open.",
+        "evidence": [
+          "docs/linux-build.md:202"
+        ]
+      },
+      "rust": {
+        "state": "Shows \"No preview available\".",
+        "evidence": [
+          "crates/amplefile-desktop/src/preview.rs:216"
+        ]
+      },
+      "closeWhen": "Space on a .docx shows its icon, kind and size with Open.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-116",
+      "title": "SVG files get thumbnails in icon view",
+      "area": "Thumbnails",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "SVG, HEIC, TIFF, RAW and video keep their icons in tiles; only PNG, JPEG, GIF, WebP, BMP, AVIF and PDF get thumbnails.",
+        "evidence": [
+          "docs/product-model.md:305"
+        ]
+      },
+      "rust": {
+        "state": "image_kind includes svg, so SVG tiles are rasterized with resvg.",
+        "evidence": [
+          "crates/amplefile-desktop/src/preview.rs:71",
+          "crates/amplefile-desktop/src/preview.rs:285"
+        ]
+      },
+      "closeWhen": "Accepted as intended or SVG tiles keep their icon.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-117",
+      "title": "Thumbnails are cached per view in memory only",
+      "area": "Thumbnails",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The host draws thumbnails and caches them by size and date; Info and a tile share one when they ask the same size.",
+        "evidence": [
+          "docs/product-model.md:307"
+        ]
+      },
+      "rust": {
+        "state": "Each FileManager keeps up to 128 thumbnails in memory, rendered in-process; nothing persists across tabs or launches.",
+        "evidence": [
+          "crates/amplefile-desktop/src/preview.rs:296"
+        ]
+      },
+      "closeWhen": "Reopening a folder of pictures after relaunch shows cached thumbnails immediately.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-118",
+      "title": "Linux title bar ignores the desktop's button layout",
+      "area": "Window chrome",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The Linux title bar draws the window buttons the desktop's button layout asks for, on its side.",
+        "evidence": [
+          "docs/product-model.md:43"
+        ]
+      },
+      "rust": {
+        "state": "A fixed gpui_component TitleBar; no button-layout lookup anywhere in the crates.",
+        "evidence": [
+          "crates/amplefile-desktop/src/tabs.rs:466"
+        ]
+      },
+      "closeWhen": "With GNOME's button layout set to close,minimize:, the close button is drawn on the left.",
+      "confidence": "likely",
+      "status": "open",
+      "related": [
+        "FE-SET"
+      ]
+    },
+    {
+      "id": "FE-WIN-119",
+      "title": "Rebuild doc says closing the last window keeps the app alive",
+      "area": "Windows",
+      "severity": "P3",
+      "kind": "doc",
+      "reference": {
+        "behavior": "n/a (rebuild doc check).",
+        "evidence": [
+          "docs/product-model.md:884"
+        ]
+      },
+      "rust": {
+        "state": "docs/native-rust.md says closing the last window keeps the interactive app alive, while window_book::closed quits when no windows remain on Linux.",
+        "evidence": [
+          "docs/native-rust.md:27",
+          "crates/amplefile-desktop/src/window_book.rs:233"
+        ]
+      },
+      "closeWhen": "Doc and behavior agree.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-WIN-120",
+      "title": "Product-parity README still says the pane dividers are not draggable",
+      "area": "Window chrome",
+      "severity": "P3",
+      "kind": "doc",
+      "reference": {
+        "behavior": "n/a (rebuild doc check).",
+        "evidence": [
+          "web-local/src/components/file-manager/PaneResizer.tsx"
+        ]
+      },
+      "rust": {
+        "state": "The README's resizing row says the native edges do nothing and widths are computed per draw; panes.rs now has draggable, keyboard-operable, persisted dividers.",
+        "evidence": [
+          "benchmarks/native/product-parity/README.md:25",
+          "crates/amplefile-desktop/src/panes.rs:182"
+        ]
+      },
+      "closeWhen": "The README row reflects the current dividers.",
+      "confidence": "verified",
+      "status": "open"
+    }
+  ]
+}

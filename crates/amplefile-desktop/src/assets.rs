@@ -10,10 +10,23 @@ impl AssetSource for Assets {
             "icons/window-minimize.svg" => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 11h10v1H3z"/></svg>"#,
             "icons/window-maximize.svg" => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3 3h10v10H3zm1 1v8h8V4z"/></svg>"#,
             "icons/window-restore.svg" => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M5 2h9v9h-2v3H2V5h3zm1 1v2h6v5h1V3zM3 6v7h8V6z"/></svg>"#,
+            "tour-dark.png"=>include_bytes!("../assets/tour-dark.png"),
+            "tour-light.png"=>include_bytes!("../assets/tour-light.png"),
+            "appearance" => include_bytes!("../assets/appearance.svg"),
+            "providers" => include_bytes!("../assets/providers.svg"),
+            "models" => include_bytes!("../assets/models.svg"),
+            "automations" => include_bytes!("../assets/automations.svg"),
+            "terminal" => include_bytes!("../assets/terminal.svg"),
+            "folder-open" => include_bytes!("../assets/folder-open.svg"),
+            "keyboard" => include_bytes!("../assets/keyboard.svg"),
+            "info" => include_bytes!("../assets/info.svg"),
+            "model-arrows" => include_bytes!("../assets/model-arrows.svg"),
+            "about-app.png" => include_bytes!("../../../desktop/assets/brand/AmpleFile.iconset/icon_128x128@2x.png"),
             "back" => include_bytes!("../assets/back.svg"),
             "chat" => include_bytes!("../assets/chat.svg"),
             "check" => include_bytes!("../assets/check.svg"),
             "chevron" => include_bytes!("../assets/chevron.svg"),
+            "copy" => include_bytes!("../assets/copy.svg"),
             "close" => include_bytes!("../assets/close.svg"),
             "connect" => include_bytes!("../assets/connect.svg"),
             "desktop" => include_bytes!("../assets/desktop.svg"),
@@ -33,13 +46,28 @@ impl AssetSource for Assets {
             "search" => include_bytes!("../assets/search.svg"),
             "settings" => include_bytes!("../assets/settings.svg"),
             "trash" => include_bytes!("../assets/trash.svg"),
+            "send" => include_bytes!("../assets/send.svg"),
             "stop" => include_bytes!("../assets/stop.svg"),
+            path if path.starts_with("icons/") => return gpui_component_assets::Assets.load(path),
             _ => return Ok(None),
         };
         Ok(Some(Cow::Borrowed(bytes)))
     }
 
-    fn list(&self, _: &str) -> gpui::Result<Vec<SharedString>> {
-        Ok(vec![])
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+        gpui_component_assets::Assets.list(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dialog_controls_and_app_icons_share_an_asset_source() {
+        for name in ["icons/close.svg", "icons/circle-x.svg", "icons/chevron-down.svg", "folder-open"] {
+            assert!(Assets.load(name).unwrap().is_some_and(|bytes| !bytes.is_empty()), "{name}");
+        }
+        assert!(Assets.load("unknown-app-asset").unwrap().is_none());
     }
 }

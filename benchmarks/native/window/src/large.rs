@@ -197,7 +197,7 @@ pub(super) fn measure(release: &Path, rust: &Path, out: &Path, pairs: usize) -> 
                 };
                 let load = fs::read_to_string("/proc/loadavg")?;
                 let result = (|| -> Result<Value> {
-                    trial.run(true, false, &out.join(format!("{label}-failure.png")))?;
+                    trial.warmup(&out.join(format!("{label}-failure.png")))?;
                     trial.large_rows(out, &label)
                 })();
                 let mut v = match result {

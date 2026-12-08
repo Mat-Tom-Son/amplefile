@@ -1,144 +1,546 @@
+//! The system Trash is a location in a file tab. Its selection holds opaque
+//! Trash IDs, so a file command can never act on a discarded item's old path.
 use super::*;
-use crate::appearance::rgb;
 use amplefile_host::{HostClient, WindowAction};
-use amplefile_platform::system_trash::TrashItem;
-use gpui::{div, uniform_list};
-use serde::Deserialize;
-#[derive(Deserialize, Default)]
+use amplefile_platform::system_trash::{Listing, PurgeResult, TrashItem};
+use gpui::{Global, Task};
+use serde::{Deserialize, Serialize};
+use std::{cmp::Ordering, io};
+
+actions!(system_trash, [OpenTrashTab, DeleteFromTrash]);
+#[derive(Default)]
+struct TrashChanged;
+impl Global for TrashChanged {}
+
+pub fn observe(window: &Window, cx: &mut Context<FileManager>) {
+    cx.default_global::<TrashChanged>();
+    cx.observe_global_in::<TrashChanged>(window, |v, w, cx| {
+        if v.is_trash() && v.front_tab {
+            v.read_trash(w, cx);
+        }
+    })
+    .detach();
+}
+pub fn changed(cx: &mut App) {
+    cx.set_global(TrashChanged);
+}
+
+#[derive(Copy, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Contents {
-    items: Vec<TrashItem>,
-    put_back_available: bool,
-    empty_token: String,
-    total_items: u64,
-    stray_records: u64,
-    truncated: bool,
+pub enum Column {
+    Name,
+    Location,
+    #[default]
+    Deleted,
+    Size,
 }
-struct TrashView {
-    state: PathBuf,
-    contents: Contents,
-    busy: bool,
-    error: Option<String>,
-    focus: FocusHandle,
+impl Column {
+    pub const ALL: [Self; 4] = [Self::Name, Self::Location, Self::Deleted, Self::Size];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Name => "Name",
+            Self::Location => "Original Location",
+            Self::Deleted => "Date Deleted",
+            Self::Size => "Size",
+        }
+    }
+    fn compare(
+        self,
+        a: &TrashItem,
+        b: &TrashItem,
+        ascending: bool,
+        collator: &icu_collator::CollatorBorrowed<'_>,
+    ) -> Ordering {
+        fn cmp<T: Ord>(a: Option<T>, b: Option<T>, ascending: bool) -> Ordering {
+            match (a, b) {
+                (Some(a), Some(b)) => {
+                    if ascending {
+                        a.cmp(&b)
+                    } else {
+                        b.cmp(&a)
+                    }
+                }
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            }
+        }
+        let order = match self {
+            Self::Name => {
+                let order = collator.compare(&a.name, &b.name);
+                if ascending { order } else { order.reverse() }
+            }
+            Self::Location => {
+                let order = collator.compare(&location_text(a), &location_text(b));
+                if ascending { order } else { order.reverse() }
+            }
+            Self::Deleted => cmp(a.deleted_at, b.deleted_at, ascending),
+            Self::Size => cmp(a.size_bytes, b.size_bytes, ascending),
+        };
+        order
+            .then_with(|| collator.compare(&a.name, &b.name))
+            .then_with(|| a.id.cmp(&b.id))
+    }
 }
-impl TrashView {
-    fn confirm_delete(
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SavedTrash {
+    pub selected: BTreeSet<String>,
+    cursor: Option<String>,
+    anchor: Option<String>,
+    pub sort: Column,
+    pub ascending: bool,
+}
+#[derive(Default)]
+pub struct TrashState {
+    pub list: Option<Listing>,
+    pub saved: SavedTrash,
+    pub visible: Vec<usize>,
+    pub busy: Option<&'static str>,
+    pub restored: Option<PathBuf>,
+    pub last_click: Option<String>,
+    completed: Option<(PurgeResult, bool)>,
+}
+impl TrashState {
+    pub fn leave(&mut self) {
+        self.list = None;
+        self.visible.clear();
+        self.saved = Default::default();
+        self.restored = None;
+        self.last_click = None;
+        self.completed = None;
+    }
+    pub fn filter(&mut self, query: &str) {
+        let query = query.trim().to_lowercase();
+        self.visible.clear();
+        let Some(list) = &self.list else {
+            return;
+        };
+        self.visible
+            .extend(list.items.iter().enumerate().filter_map(|(i, item)| {
+                (query.is_empty() || item.name.to_lowercase().contains(&query)).then_some(i)
+            }));
+        let collator = places::collator();
+        self.visible.sort_by(|&a, &b| {
+            self.saved.sort.compare(
+                &list.items[a],
+                &list.items[b],
+                self.saved.ascending,
+                &collator,
+            )
+        });
+        let ids: std::collections::HashSet<_> = self
+            .visible
+            .iter()
+            .map(|&i| list.items[i].id.as_str())
+            .collect();
+        self.saved.selected.retain(|id| ids.contains(id.as_str()));
+        self.saved.anchor = self
+            .saved
+            .anchor
+            .take()
+            .filter(|id| ids.contains(id.as_str()));
+        self.saved.cursor = self
+            .saved
+            .cursor
+            .take()
+            .filter(|id| ids.contains(id.as_str()));
+    }
+    pub fn item(&self, row: usize) -> Option<&TrashItem> {
+        self.list.as_ref()?.items.get(*self.visible.get(row)?)
+    }
+    pub fn chosen(&self) -> impl Iterator<Item = &TrashItem> {
+        self.visible
+            .iter()
+            .filter_map(|&idx| self.list.as_ref()?.items.get(idx))
+            .filter(|item| self.saved.selected.contains(&item.id))
+    }
+    pub fn can_restore(&self) -> bool {
+        self.list.as_ref().is_some_and(|l| l.put_back_available)
+            && !self.saved.selected.is_empty()
+            && self.chosen().all(|i| i.original_path.is_some())
+    }
+    pub fn select_all(&mut self) {
+        let Some(list) = &self.list else { return };
+        self.saved.selected = self
+            .visible
+            .iter()
+            .map(|&i| list.items[i].id.clone())
+            .collect();
+        self.saved.anchor = self.visible.first().map(|&i| list.items[i].id.clone());
+        self.saved.cursor = self.visible.last().map(|&i| list.items[i].id.clone());
+    }
+    pub fn clear_selection(&mut self) {
+        self.saved.selected.clear();
+        self.saved.anchor = None;
+        self.saved.cursor = None;
+    }
+    fn position(&self, id: Option<&String>) -> Option<usize> {
+        let id = id?;
+        let list = self.list.as_ref()?;
+        self.visible.iter().position(|&i| &list.items[i].id == id)
+    }
+    pub fn cursor(&self) -> Option<usize> {
+        self.position(self.saved.cursor.as_ref())
+    }
+    pub fn next(&self, delta: isize) -> usize {
+        let last = self.visible.len().saturating_sub(1);
+        self.cursor().map_or(if delta < 0 { last } else { 0 }, |i| {
+            i.saturating_add_signed(delta).min(last)
+        })
+    }
+    fn select(&mut self, index: usize, extend: bool, toggle: bool) {
+        let Some(id) = self.item(index).map(|i| i.id.clone()) else {
+            return;
+        };
+        if extend {
+            let anchor = self.position(self.saved.anchor.as_ref()).unwrap_or(index);
+            if !toggle {
+                self.saved.selected.clear();
+            }
+            let list = self.list.as_ref().unwrap();
+            for i in &self.visible[index.min(anchor)..=index.max(anchor)] {
+                self.saved.selected.insert(list.items[*i].id.clone());
+            }
+            self.saved.anchor.get_or_insert_with(|| id.clone());
+        } else {
+            if !toggle {
+                self.saved.selected.clear();
+            }
+            if !toggle || !self.saved.selected.remove(&id) {
+                self.saved.selected.insert(id.clone());
+            }
+            self.saved.anchor = Some(id.clone());
+        }
+        self.saved.cursor = Some(id);
+    }
+}
+pub fn location_text(item: &TrashItem) -> String {
+    item.original_path
+        .as_deref()
+        .and_then(Path::parent)
+        .map_or_else(|| "Unknown".into(), |p| p.display().to_string())
+}
+pub fn deleted_text(item: &TrashItem) -> String {
+    item.deleted_at
+        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+        .map_or_else(|| "--".into(), |d| places::date(d.into()))
+}
+pub fn size_text(item: &TrashItem) -> String {
+    item.size_bytes.map_or_else(|| "--".into(), places::bytes)
+}
+
+fn purge_notice(result: &PurgeResult, empty: bool, remaining: usize) -> String {
+    let gone = result.removed.len();
+    if empty
+        && remaining == 0
+        && !result.cancelled
+        && result.failed.is_empty()
+        && result.not_found.is_empty()
+    {
+        return "The Trash is empty.".into();
+    }
+    let mut message = if gone == 0 {
+        "Nothing was deleted.".into()
+    } else {
+        format!("Deleted {} for good.", places::item_count(gone))
+    };
+    if result.cancelled {
+        message = format!("Stopped. {message}");
+    }
+    if let Some((_, reason)) = result.failed.first() {
+        message.push_str(&format!(
+            " Couldn’t delete {}. {reason}",
+            places::item_count(result.failed.len())
+        ));
+    }
+    if !result.not_found.is_empty() {
+        message.push_str(&format!(
+            " Already gone: {}.",
+            places::item_count(result.not_found.len())
+        ));
+    }
+    if result.cancelled || empty || !result.failed.is_empty() {
+        message.push_str(&format!(
+            " {} still in the Trash.",
+            places::item_count(remaining)
+        ));
+    }
+    message
+}
+
+impl FileManager {
+    pub fn read_trash(&mut self, w: &Window, cx: &mut Context<Self>) {
+        self.revision += 1;
+        let revision = self.revision;
+        let state = self.state.clone();
+        self.loading = true;
+        self.error = None;
+        let read = cx.background_executor().spawn(async move {
+            let data = HostClient::launch(&state)?.window_action(WindowAction::ListTrash)?;
+            let folders = amplefile_core::Registry::load(&state)?.folders().to_vec();
+            Ok::<_, io::Error>((serde_json::from_value::<Listing>(data)?, folders))
+        });
+        cx.spawn_in(w, async move |view, w| {
+            let result = read.await;
+            let _ = view.update_in(w, |v, w, cx| {
+                if !v.is_trash() || v.revision != revision {
+                    return;
+                }
+                v.loading = false;
+                match result {
+                    Ok((listing, folders)) => {
+                        if let Some((result, empty)) = v.trash.completed.take() {
+                            v.operation_notice =
+                                Some(purge_notice(&result, empty, listing.total_items));
+                        }
+                        v.trash.list = Some(listing);
+                        v.folders = folders;
+                    }
+                    Err(e) => {
+                        v.trash.list = None;
+                        v.error = Some(e.to_string());
+                    }
+                }
+                let query = v.search.input.read(cx).value();
+                v.trash.filter(&query);
+                v.restore_tab(w, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify()
+    }
+    pub fn select_trash(
         &mut self,
-        ids: Vec<String>,
-        names: Vec<String>,
+        index: usize,
+        extend: bool,
+        toggle: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if ids.is_empty() || self.busy {
+        if self.trash.item(index).is_none() {
             return;
         }
-        let title = if names.len() == 1 {
-            format!("Delete “{}” immediately?", names[0])
-        } else {
-            format!("Delete {} items from Trash?", names.len())
-        };
-        let list = names
-            .iter()
-            .take(8)
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join(", ");
-        let more = if names.len() > 8 {
-            format!(" and {} more", names.len() - 8)
-        } else {
-            String::new()
-        };
-        let detail = format!("{list}{more} will be deleted permanently. This cannot be undone.");
-        self.confirm(
-            &title,
-            &detail,
-            "Delete Immediately",
-            WindowAction::DeleteTrashItems { ids },
-            w,
-            cx,
+        let upward = self.trash.cursor().is_some_and(|old| index < old);
+        self.trash.select(index, extend, toggle);
+        self.focus.focus(w);
+        self.scroll.scroll_to_item(
+            index,
+            if upward {
+                ScrollStrategy::Top
+            } else {
+                ScrollStrategy::Bottom
+            },
         );
+        cx.notify()
     }
-
-    fn confirm_empty(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let c = &self.contents;
-        if self.busy || (c.total_items == 0 && c.stray_records == 0) || c.empty_token.is_empty() {
+    pub fn sort_trash(&mut self, column: Column, cx: &mut Context<Self>) {
+        self.trash.saved.ascending = if column == self.trash.saved.sort {
+            !self.trash.saved.ascending
+        } else {
+            matches!(column, Column::Name | Column::Location)
+        };
+        self.trash.saved.sort = column;
+        self.trash.filter(&self.search.input.read(cx).value());
+        cx.notify()
+    }
+    pub fn put_back(&mut self, w: &Window, cx: &mut Context<Self>) {
+        if self.trash.busy.is_some() || !self.trash.can_restore() {
             return;
         }
-        let items = if c.total_items == 1 {
-            "1 item".to_owned()
+        let ids: Vec<_> = self.trash.chosen().map(|i| i.id.clone()).collect();
+        let state = self.state.clone();
+        self.trash.busy = Some("Putting back…");
+        self.trash.restored = None;
+        self.operation_notice = None;
+        let work = cx.background_executor().spawn(async move {
+            let mut paths = Vec::new();
+            let result = (|| -> io::Result<()> {
+                let host = HostClient::launch(&state)?;
+                for id in ids {
+                    let item = host.window_action(WindowAction::PutBack { id })?;
+                    let path = item["path"]
+                        .as_str()
+                        .ok_or_else(|| io::Error::other("Put Back returned no destination."))?;
+                    paths.push(PathBuf::from(path));
+                    if item["sourceRetained"] == true || item["partlyRemoved"] == true {
+                        return Err(io::Error::other(
+                            item["note"]
+                                .as_str()
+                                .unwrap_or("Some of the item remains in Trash."),
+                        ));
+                    }
+                }
+                Ok(())
+            })();
+            (paths, result)
+        });
+        cx.spawn_in(w, async move |view, w| {
+            let (mut paths, result) = work.await;
+            let _ = view.update_in(w, |v, _, cx| {
+                v.trash.busy = None;
+                if v.is_trash() {
+                    v.operation_notice = Some(match result {
+                        Err(e) => e.to_string(),
+                        Ok(()) if paths.len() == 1 => {
+                            format!("Put back “{}”.", places::folder_name(&paths[0]))
+                        }
+                        Ok(()) => format!("Put back {}.", places::item_count(paths.len())),
+                    });
+                    v.trash.restored = paths.pop();
+                }
+                changed(cx);
+                cx.notify()
+            });
+        })
+        .detach();
+        cx.notify()
+    }
+    pub fn show_put_back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(path) = self.trash.restored.clone()
+            && let Some(parent) = path.parent()
+        {
+            self.reveal_on_load = Some(path.clone());
+            self.go(parent.to_path_buf(), w, cx);
+        }
+    }
+    pub fn confirm_trash_delete(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.trash.busy.is_some() {
+            return;
+        }
+        let chosen: Vec<_> = self.trash.chosen().collect();
+        if chosen.is_empty() {
+            return;
+        }
+        let subject = if chosen.len() == 1 {
+            format!("“{}”", chosen[0].name)
         } else {
-            format!("{} items", c.total_items)
+            places::item_count(chosen.len())
         };
-        let mut detail = format!("Emptying Trash permanently deletes {items}.");
-        if c.truncated {
-            detail.push_str(" This includes items beyond the ones shown here.");
-        }
-        if c.stray_records > 0 {
-            detail.push_str(&format!(
-                " It also removes {} orphaned Trash records.",
-                c.stray_records
-            ));
-        }
-        detail.push_str(" This cannot be undone.");
-        self.confirm(
-            "Empty Trash?",
-            &detail,
-            "Empty Trash",
-            WindowAction::EmptyTrash {
-                token: c.empty_token.clone(),
+        let body = if chosen.len() == 1 {
+            format!("{subject} will be deleted from the Trash for good. You can’t undo this.")
+        } else {
+            let mut examples = chosen
+                .iter()
+                .take(3)
+                .map(|i| format!("“{}”", i.name))
+                .collect::<Vec<_>>();
+            if chosen.len() > 3 {
+                examples.push("and more".into());
+            }
+            format!(
+                "These {subject} ({}) will be deleted from the Trash for good. You can’t undo this.",
+                examples.join(", ")
+            )
+        };
+        self.confirm_trash(
+            format!("Delete {subject} Immediately?"),
+            body,
+            "Delete Immediately",
+            WindowAction::DeleteTrashItems {
+                ids: chosen.iter().map(|i| i.id.clone()).collect(),
             },
             w,
             cx,
-        );
+        )
     }
-
-    fn confirm(
-        &mut self,
-        title: &str,
-        detail: &str,
-        confirm: &str,
+    pub fn confirm_empty_trash(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(l) = &self.trash.list else { return };
+        if self.trash.busy.is_some() || (l.total_items == 0 && l.stray_records == 0) {
+            return;
+        }
+        let known: u64 = l
+            .items
+            .iter()
+            .filter_map(|i| i.size_bytes)
+            .fold(0, u64::saturating_add);
+        let unknown = l.truncated || l.items.iter().any(|i| i.size_bytes.is_none());
+        let size = if unknown {
+            format!("at least {}", places::bytes(known))
+        } else {
+            places::bytes(known)
+        };
+        let mut body = format!(
+            "Everything in the Trash ({}{}, {}) will be deleted for good, including items on connected drives.",
+            places::item_count(l.total_items),
+            if l.stray_records > 0 {
+                format!(" and {} orphaned Trash records", l.stray_records)
+            } else {
+                String::new()
+            },
+            size
+        );
+        body.push_str(" You can’t undo this.");
+        self.confirm_trash(
+            "Empty the Trash?".into(),
+            body,
+            "Empty Trash",
+            WindowAction::EmptyTrash {
+                token: l.empty_token.clone(),
+            },
+            w,
+            cx,
+        )
+    }
+    fn confirm_trash(
+        &self,
+        title: String,
+        body: String,
+        accept: &'static str,
         action: WindowAction,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let choice = w.prompt(
-            gpui::PromptLevel::Critical,
-            title,
-            Some(detail),
-            &["Cancel", confirm],
-            cx,
-        );
-        cx.spawn(async move |this, cx| {
-            if choice.await == Ok(1) {
-                let _ = this.update(cx, |this, cx| this.update(Some(action), cx));
-            }
-        })
-        .detach()
+        let v = cx.weak_entity();
+        crate::dialog::FileDialog::new(title, move || body.clone())
+            .confirm(
+                accept,
+                gpui_component::button::ButtonVariant::Danger,
+                move |w, cx| {
+                    let _ = v.update(cx, |v, cx| {
+                        if v.is_trash() && v.trash.busy.is_none() {
+                            v.purge_trash(action.clone(), w, cx);
+                        }
+                    });
+                    true
+                },
+            )
+            .show(w, cx);
     }
-
-    fn update(&mut self, operation: Option<WindowAction>, cx: &mut Context<Self>) {
-        if self.busy {
+    fn purge_trash(&mut self, action: WindowAction, w: &Window, cx: &mut Context<Self>) {
+        let empty = matches!(action, WindowAction::EmptyTrash { .. });
+        let title = if empty {
+            "Emptying the Trash"
+        } else {
+            "Deleting"
+        };
+        let Some(jobs) = self.edits.jobs.clone() else {
             return;
-        }
-        self.busy = true;
-        self.error = None;
-        let state = self.state.clone();
-        let work = cx.background_executor().spawn(async move {
-            let host = HostClient::launch(&state)?;
-            if let Some(operation) = operation {
-                host.window_action(operation)?;
-            }
-            let result = host.window_action(WindowAction::ListTrash)?;
-            Ok::<Contents, std::io::Error>(serde_json::from_value(result)?)
+        };
+        self.trash.busy = Some(if empty {
+            "Emptying the Trash…"
+        } else {
+            "Deleting…"
         });
-        cx.spawn(async move |this, cx| {
-            let result = work.await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
-                match result {
-                    Ok(contents) => this.contents = contents,
-                    Err(e) => this.error = Some(e.to_string()),
+        self.trash.restored = None;
+        self.operation_notice = None;
+        let work: Task<io::Result<serde_json::Value>> =
+            jobs.update(cx, |jobs, cx| jobs.run(title, action, cx));
+        cx.spawn_in(w, async move |view, w| {
+            let result = work
+                .await
+                .and_then(|v| Ok(serde_json::from_value::<PurgeResult>(v)?));
+            let _ = view.update_in(w, |v, _, cx| {
+                v.trash.busy = None;
+                if v.is_trash() {
+                    match result {
+                        Ok(r) => v.trash.completed = Some((r, empty)),
+                        Err(e) => v.operation_notice = Some(e.to_string()),
+                    }
                 }
+                changed(cx);
                 cx.notify()
             });
         })
@@ -146,173 +548,78 @@ impl TrashView {
         cx.notify()
     }
 }
-impl Render for TrashView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut content = div()
-            .size_full()
-            .track_focus(&self.focus)
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .p(px(12.))
-            .bg(rgb(0x202024))
-            .text_color(rgb(0xf1f1f3))
-            .text_size(px(13.))
-            .on_action(|_: &crate::tabs::CloseTab, w, _| w.remove_window())
-            .on_action(cx.listener(|this, _: &Refresh, _, cx| this.update(None, cx)))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child("Trash")
-                    .when(
-                        self.contents.total_items > 0 || self.contents.stray_records > 0,
-                        |d| {
-                            d.child(
-                                gpui_component::button::Button::new("empty-trash")
-                                    .compact()
-                                    .label("Empty Trash…")
-                                    .on_click(
-                                        cx.listener(|this, _, w, cx| this.confirm_empty(w, cx)),
-                                    ),
-                            )
-                        },
-                    )
-                    .child(
-                        gpui_component::button::Button::new("refresh-trash")
-                            .compact()
-                            .label("Refresh")
-                            .on_click(cx.listener(|this, _, _, cx| this.update(None, cx))),
-                    ),
-            );
-        if let Some(err) = &self.error {
-            content = content.child(err.clone())
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(id: &str, name: &str, size: Option<u64>) -> TrashItem {
+        TrashItem {
+            id: id.into(),
+            name: name.into(),
+            original_path: Some(PathBuf::from("/test").join(name)),
+            deleted_at: None,
+            size_bytes: size,
+            directory: size.is_none(),
         }
-        if self.contents.truncated {
-            content = content.child(format!(
-                "Showing {} of {} Trash items",
-                self.contents.items.len(),
-                self.contents.total_items
-            ));
-        }
-        if self.contents.items.is_empty() {
-            return content.child(div().m_auto().child(if self.busy {
-                "Loading…"
-            } else if self.contents.stray_records > 0 {
-                "Only orphaned Trash records remain"
-            } else {
-                "Trash is empty"
-            }));
-        }
-        content.child(
-            uniform_list(
-                "trash-items",
-                self.contents.items.len(),
-                cx.processor(|this, range: std::ops::Range<usize>, w, cx| {
-                    let content_width = (w.viewport_size().width - px(24.)).max(px(1.));
-                    range
-                        .map(|i| {
-                            let item = &this.contents.items[i];
-                            let id = item.id.clone();
-                            let erase = id.clone();
-                            let name = item.name.clone();
-                            div()
-                                .w(content_width)
-                                .h(px(49.))
-                                .px(px(8.))
-                                .flex()
-                                .items_center()
-                                .gap(px(7.))
-                                .when(i % 2 == 1, |d| d.bg(rgb(0x28282d)))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .overflow_hidden()
-                                        .min_w_0()
-                                        .flex()
-                                        .flex_col()
-                                        .child(div().truncate().child(item.name.clone()))
-                                        .when_some(item.original_path.as_ref(), |d, p| {
-                                            d.child(
-                                                div()
-                                                    .truncate()
-                                                    .text_size(px(11.))
-                                                    .text_color(rgb(0xaaaab4))
-                                                    .child(p.display().to_string()),
-                                            )
-                                        }),
-                                )
-                                .child(
-                                    gpui_component::button::Button::new(("delete-immediately", i))
-                                        .compact()
-                                        .label("Delete Immediately…")
-                                        .on_click(cx.listener(move |this, _, w, cx| {
-                                            this.confirm_delete(
-                                                vec![erase.clone()],
-                                                vec![name.clone()],
-                                                w,
-                                                cx,
-                                            )
-                                        })),
-                                )
-                                .when(
-                                    this.contents.put_back_available
-                                        && item.original_path.is_some(),
-                                    |d| {
-                                        d.child(
-                                            gpui_component::button::Button::new(("put-back", i))
-                                                .compact()
-                                                .label("Put Back")
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.update(
-                                                        Some(WindowAction::PutBack {
-                                                            id: id.clone(),
-                                                        }),
-                                                        cx,
-                                                    )
-                                                })),
-                                        )
-                                    },
-                                )
-                        })
-                        .collect()
-                }),
-            )
-            .flex_1(),
-        )
     }
-}
-pub fn open(state: PathBuf, cx: &mut App) {
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(610.), px(520.)),
-            cx,
-        ))),
-        titlebar: Some(TitlebarOptions {
-            title: Some("Trash — AmpleFile".into()),
+
+    #[test]
+    fn sorting_and_filtering_address_ids_even_when_a_name_is_reused() {
+        let mut t = TrashState::default();
+        t.list = Some(Listing {
+            items: vec![
+                fixture("a", "Notes", Some(5)),
+                fixture("b", "Notes", None),
+                fixture("c", "Keys", Some(9)),
+            ],
+            put_back_available: true,
             ..Default::default()
-        }),
-        ..Default::default()
-    };
-    if let Err(e) = cx.open_window(options, move |w, cx| {
-        w.set_window_title("Trash — AmpleFile");
-        let view = cx.new(|cx| {
-            let focus = cx.focus_handle();
-            focus.focus(w);
-            let mut view = TrashView {
-                state,
-                contents: Default::default(),
-                busy: false,
-                error: None,
-                focus,
-            };
-            view.update(None, cx);
-            view
         });
-        cx.new(|cx| Root::new(view, w, cx))
-    }) {
-        eprintln!("Could not open Trash: {e}")
+        t.saved.sort = Column::Size;
+        t.filter("");
+        assert_eq!(t.item(0).unwrap().id, "c");
+        assert_eq!(t.item(2).unwrap().id, "b");
+        t.select(1, false, false);
+        t.select(2, true, false);
+        assert_eq!(
+            t.chosen().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        t.list.as_mut().unwrap().items[0] = fixture("replacement", "Notes", Some(5));
+        t.filter("NOTES");
+        assert_eq!(
+            t.chosen().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            ["b"]
+        );
+        t.filter("keys");
+        assert!(t.saved.selected.is_empty());
+        t.select_all();
+        assert_eq!(t.chosen().next().unwrap().id, "c");
+    }
+
+    #[test]
+    fn empty_stop_and_errors_report_the_new_listing() {
+        let mut result = PurgeResult {
+            removed: vec!["a".into()],
+            ..Default::default()
+        };
+        assert_eq!(purge_notice(&result, true, 0), "The Trash is empty.");
+        assert!(purge_notice(&result, true, 1).contains("1 item still in the Trash"));
+        result.cancelled = true;
+        assert!(purge_notice(&result, true, 2).starts_with("Stopped. Deleted 1 item"));
+        result.cancelled = false;
+        result
+            .failed
+            .push(("b".into(), "Drive disconnected.".into()));
+        let message = purge_notice(&result, false, 3);
+        for fact in [
+            "Deleted 1 item",
+            "Couldn’t delete 1 item",
+            "Drive disconnected",
+            "3 items still in the Trash",
+        ] {
+            assert!(message.contains(fact));
+        }
     }
 }

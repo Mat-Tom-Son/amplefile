@@ -1,4 +1,4 @@
-//! Read the two renderer settings from a private in-memory snapshot of the
+//! Read the released renderer settings from a private in-memory snapshot of the
 //! selected profile. Chromium's LevelDB is never opened for writing or locked.
 use super::store::{PREFERENCES, PRESETS_FILE};
 use serde_json::Value;
@@ -10,12 +10,13 @@ use std::{
 };
 const MAX_STORE: u64 = 64 * 1024 * 1024;
 const LIMIT: usize = 524_288;
-const KEYS: [(&str, &str); 2] = [
+const KEYS: [(&str, &str); 3] = [
+    ("tour-done", "amplefile.file-manager.tour-done.v1"),
     (PREFERENCES, "amplefile.application-appearance.v1"),
     (PRESETS_FILE, "amplefile.appearance-presets.v1"),
 ];
 #[derive(Clone, Default)]
-struct Saved([Option<Value>; 2]);
+struct Saved([Option<Value>; KEYS.len()]);
 thread_local! {static CACHE:RefCell<Option<(PathBuf,Saved)>>=const{RefCell::new(None)};}
 fn checked_error(e: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e.to_string())

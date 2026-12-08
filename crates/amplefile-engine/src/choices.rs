@@ -90,7 +90,14 @@ impl ModelChoices {
                 )
             })
     }
-    fn resolve(
+    pub fn overrides(&self, scope: &str, chat: Option<&str>) -> bool {
+        match chat {
+            Some(chat) => self.chats.contains_key(&chat_key(scope, chat)),
+            None => self.scopes.contains_key(scope),
+        }
+    }
+
+    pub fn resolve(
         &self,
         scope: Option<&str>,
         chat: Option<&str>,
@@ -140,6 +147,8 @@ impl ModelChoices {
         .clone()
     }
 }
+pub(super) type ChatReasoningKey = (String, String, Harness, String);
+
 impl Engine {
     fn choices_path(&self) -> PathBuf {
         self.inner.store.base.join("engine/harness-choices.json")
@@ -214,8 +223,28 @@ impl Engine {
         scope: Option<&str>,
         chat_id: Option<&str>,
     ) -> io::Result<ModelChoice> {
-        self.saved_models()?
-            .resolve(scope, chat_id, &self.model_catalog(false))
+        let catalog = self.model_catalog(false);
+        let mut choice = self.saved_models()?.resolve(scope, chat_id, &catalog)?;
+        if let Some(level) = chat_id
+            .and_then(|chat| self.session_reasoning(scope, chat, choice.id, Some(&choice.model)))
+            && find_model(&catalog, &choice)
+                .and_then(|m| m.reasoning.as_ref())
+                .is_some_and(|r| r.levels.contains(&level))
+        {
+            choice.thinking = Some(level);
+        }
+        Ok(choice)
+    }
+    pub(super) fn session_reasoning(
+        &self,
+        scope: Option<&str>,
+        chat: &str,
+        harness: Harness,
+        model: Option<&str>,
+    ) -> Option<String> {
+        lock(&self.inner.chat_reasoning)
+            .get(&(scope?.into(), chat.into(), harness, model?.into()))
+            .cloned()
     }
     pub fn choose_model(
         &self,
@@ -287,13 +316,29 @@ impl Engine {
         self.write_models(&file)
     }
     pub fn set_thinking(&self, scope: &str, level: &str) -> io::Result<ModelChoice> {
-        if scope.is_empty() {
+        self.set_reasoning(scope, None, None, level)
+    }
+    /// A folder preference survives restart. A Chat override belongs to this Engine
+    /// session and to the exact model used in that Chat.
+    pub fn set_reasoning(
+        &self,
+        scope: &str,
+        chat: Option<&str>,
+        expected: Option<&ModelChoice>,
+        level: &str,
+    ) -> io::Result<ModelChoice> {
+        if scope.is_empty() || chat.is_some_and(|id| !amplefile_core::valid_chat_id(id)) {
             return Err(invalid("Choose where this reasoning level applies."));
         }
         let catalog = self.model_catalog(false);
         let _write = lock(&self.inner.choice_writer);
         let mut file = self.saved_models()?;
-        let mut choice = file.resolve(Some(scope), None, &catalog)?;
+        let mut choice = file.resolve(Some(scope), chat, &catalog)?;
+        if expected.is_some_and(|c| c.id != choice.id || c.model != choice.model) {
+            return Err(invalid(
+                "The model changed. Choose the reasoning level again.",
+            ));
+        }
         if !find_model(&catalog, &choice)
             .and_then(|m| m.reasoning.as_ref())
             .is_some_and(|r| r.levels.iter().any(|s| s == level))
@@ -303,6 +348,13 @@ impl Engine {
             ));
         }
         choice.thinking = Some(level.into());
+        if let Some(id) = chat {
+            lock(&self.inner.chat_reasoning).insert(
+                (scope.into(), id.into(), choice.id, choice.model.clone()),
+                level.into(),
+            );
+            return Ok(choice);
+        }
         file.reasoning.insert(
             scope.into(),
             serde_json::from_value(serde_json::to_value(&choice)?)?,

@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
-const SKILL: &str = include_str!("../../amplefile-cli/src/outside-agent.md");
+pub const SKILL: &str = include_str!("../../amplefile-cli/src/outside-agent.md");
 fn home() -> io::Result<PathBuf> {
     env::var_os("HOME")
         .map(PathBuf::from)
@@ -52,6 +52,11 @@ fn read_skill(p: &Path) -> io::Result<Option<String>> {
         Err(e) => Err(e),
     }
 }
+fn owned_skill(text: &str) -> bool {
+    text.strip_prefix("---\n")
+        .and_then(|s| s.split_once("\n---"))
+        .is_some_and(|(front, _)| front.lines().any(|s| s.trim() == "name: amplefile"))
+}
 fn status_at(home: &Path, cli: &Path) -> io::Result<Value> {
     let path = home.join(".local/bin/amplefile");
     let installed = fs::canonicalize(&path).ok().as_deref() == Some(cli);
@@ -63,13 +68,17 @@ fn status_at(home: &Path, cli: &Path) -> io::Result<Value> {
         let status = match read_skill(&p) {
             Ok(None) => "none",
             Ok(Some(s)) if s == SKILL => "current",
-            Ok(Some(_)) => "outdated",
+            Ok(Some(s)) if owned_skill(&s) => "outdated",
+            Ok(Some(_)) => "occupied",
             Err(_) => "occupied",
         };
         skills[t] = json!({"path":p,"installed":status});
     }
+    let packaged = ["/usr/bin/amplefile-native", "/usr/bin/amplefile"]
+        .into_iter()
+        .find(|candidate| fs::canonicalize(candidate).ok().as_deref() == Some(cli));
     Ok(
-        json!({"command":"amplefile","commandPath":path,"binary":cli,"installed":installed,"onPath":on_path,"skills":skills}),
+        json!({"packagedCommand":packaged,"command":"amplefile","commandPath":path,"binary":cli,"installed":installed,"onPath":on_path,"skills":skills}),
     )
 }
 pub(crate) fn status() -> io::Result<Value> {
@@ -86,11 +95,7 @@ pub(crate) fn install(targets: &[String]) -> io::Result<Value> {
             if text == SKILL {
                 continue;
             }
-            if !text
-                .strip_prefix("---\n")
-                .and_then(|s| s.split_once("\n---"))
-                .is_some_and(|(meta, _)| meta.lines().any(|s| s.trim() == "name: amplefile"))
-            {
+            if !owned_skill(&text) {
                 return Err(io::Error::new(
                     io::ErrorKind::AlreadyExists,
                     format!("A different Skill occupies {}.", dest.display()),
@@ -99,7 +104,7 @@ pub(crate) fn install(targets: &[String]) -> io::Result<Value> {
         }
         plans.push(dest);
     }
-    if fs::canonicalize(&path).ok().as_deref() != Some(&cli) {
+    if targets.is_empty() && fs::canonicalize(&path).ok().as_deref() != Some(&cli) {
         fs::create_dir_all(path.parent().unwrap())?;
         symlink(&cli, &path).map_err(|e| {
             if e.kind() == io::ErrorKind::AlreadyExists {
@@ -133,4 +138,82 @@ pub(crate) fn install(targets: &[String]) -> io::Result<Value> {
         result?;
     }
     status_at(&home, &cli)
+}
+
+pub(crate) fn remove(target: Option<&str>) -> io::Result<Value> {
+    let home = home()?;
+    let cli = cli()?;
+    remove_at(&home, &cli, target)?;
+    status_at(&home, &cli)
+}
+fn remove_at(home: &Path, cli: &Path, target: Option<&str>) -> io::Result<()> {
+    let path = match target {
+        Some(t) => skill(home, t)?,
+        None => home.join(".local/bin/amplefile"),
+    };
+    let owned = |p: &Path| -> io::Result<bool> {
+        if target.is_some() {
+            return Ok(read_skill(p)?.as_deref() == Some(SKILL));
+        }
+        Ok(fs::symlink_metadata(p)?.file_type().is_symlink() && fs::canonicalize(p)? == cli)
+    };
+    if !path.try_exists()? && fs::symlink_metadata(&path).is_err() {
+        return Ok(());
+    }
+    let entry = amplefile_platform::Entry::open(&path)?;
+    if !owned(&path)? {
+        return Err(io::Error::other(
+            "This file belongs to another installation or was edited. It was left in place.",
+        ));
+    }
+    let parent = entry
+        .path
+        .parent()
+        .ok_or_else(|| io::Error::other("Invalid installation path."))?;
+    let staging = tempfile::Builder::new()
+        .prefix(".amplefile-remove-")
+        .tempdir_in(parent)?;
+    let held = entry.move_into(staging.path(), entry.name())?;
+    // Leave an unexpected occupant intact even if a competing installer won the rename.
+    let staged = amplefile_platform::Entry::open(&held)?;
+    if staged.identity() != entry.identity() || !matches!(owned(&held), Ok(true)) {
+        let dir = staging.keep();
+        let moved = staged.move_into(parent, entry.name());
+        if moved.is_ok() {
+            let _ = fs::remove_dir(dir);
+        }
+        return Err(io::Error::other(
+            "The installation changed while removing it.",
+        ));
+    }
+    fs::remove_file(held)?;
+    fs::File::open(parent)?.sync_all()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn remove_only_matching_user_local_installation() -> io::Result<()> {
+        let t = tempfile::tempdir()?;
+        let home = t.path();
+        let cli = home.join("native-command");
+        fs::write(&cli, b"cli")?;
+        fs::create_dir_all(home.join(".local/bin"))?;
+        let link = home.join(".local/bin/amplefile");
+        symlink(&cli, &link)?;
+        remove_at(home, &cli, None)?;
+        assert!(!link.exists());
+        fs::write(&link, b"mine")?;
+        assert!(remove_at(home, &cli, None).is_err());
+        assert_eq!(fs::read(&link)?, b"mine");
+        let file = skill(home, "codex")?;
+        fs::create_dir_all(file.parent().unwrap())?;
+        fs::write(&file, SKILL)?;
+        remove_at(home, &cli, Some("codex"))?;
+        assert!(!file.exists());
+        fs::write(&file, "locally changed")?;
+        assert!(remove_at(home, &cli, Some("codex")).is_err());
+        assert_eq!(fs::read_to_string(file)?, "locally changed");
+        Ok(())
+    }
 }

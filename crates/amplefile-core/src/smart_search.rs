@@ -12,7 +12,7 @@ mod reader;
 mod semantic;
 pub use rank::{
     AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, smart_search,
-    smart_search_everywhere, smart_search_scoped,
+    related_files, smart_search_everywhere, smart_search_scoped,
 };
 #[path = "search_settings.rs"]
 mod settings;
@@ -32,6 +32,9 @@ pub struct SmartSearchStatus {
     pub chat_messages: Option<usize>,
     pub pending: Option<usize>,
     pub last_sync_at: Option<String>,
+    // The desktop reads the live refresh lease. Public status records keep their existing shape.
+    #[serde(skip)]
+    pub indexing_now: bool,
 }
 
 fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
@@ -213,6 +216,29 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
 fn count(db: &Connection, q: &str) -> rusqlite::Result<usize> {
     db.query_row(q, [], |r| Ok(r.get::<_, u32>(0)? as usize))
 }
+fn refresh_in_progress(scope: &Scope) -> io::Result<bool> {
+    let Some(directory) = &scope.folder_state else {
+        return Ok(false);
+    };
+    let Some(lock) = optional(
+        fs::openat(
+            directory,
+            "index-refresh.lock",
+            fs::OFlags::RDONLY | fs::OFlags::CLOEXEC | fs::OFlags::NOFOLLOW | fs::OFlags::NONBLOCK,
+            fs::Mode::empty(),
+        )
+        .map_err(Into::into),
+    )?
+    else {
+        return Ok(false);
+    };
+    match fs::flock(&lock, FlockOperation::NonBlockingLockShared) {
+        Ok(()) => Ok(false),
+        Err(rustix::io::Errno::WOULDBLOCK) => Ok(true),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
     let mode = mode(scope)?;
     let mut result = SmartSearchStatus {
@@ -220,6 +246,7 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
         pictures: preferences(scope._state_lease.as_ref().unwrap())?
             .get(&scope.id)
             .is_none_or(|v| v["pictures"] != false),
+        indexing_now: mode == "on" && refresh_in_progress(scope)?,
         enabled: mode != "off",
         mode,
         ranking: "lexical".into(),
@@ -342,6 +369,10 @@ impl<'a> Policy<'a> {
         Err(invalid("Excluded from Smart Search."))
     }
 }
+#[path = "suggestion_context.rs"]
+mod suggestion_context;
+pub use suggestion_context::folder_suggestion_context;
+
 #[path = "index_sync.rs"]
 mod sync;
 pub use sync::refresh_smart_search;

@@ -1,0 +1,160 @@
+{
+  "referencePackage": "amplefile-desktop-0.4.1-1.x86_64",
+  "localPackage": "linux-native-eeb88ec24ca8",
+  "releaseBinarySha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+  "releaseAsarSha256": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+  "nativeBinarySha256": "d69ef3c55552cf5431d6e1e91f9d956422f3e390c3866c99290bec68066cc323",
+  "nativeReaderSha256": "e59a3a752b52a9d51176780c1c0450ac4817eb9c07b52902870a96f44fe95f8e",
+  "source": "benchmarks/native/window/src/frames.rs",
+  "windowPilotSha256": "575402b64d9d97cdff0cf6859914d4b83550f6eb9288d9a77a112c54d06ab0eb",
+  "workload": {
+    "entries": 10000,
+    "seconds": 10,
+    "wheelHz": 60,
+    "pairs": 3,
+    "order": [
+      "release/native",
+      "native/release",
+      "release/native"
+    ],
+    "window": "1280x800",
+    "display": "1440x900 at 60 Hz, private Sway, rootful Xwayland and Openbox",
+    "renderer": "AMD Radeon 740M, Mesa 26.2.8",
+    "externalPixelPollMs": 2
+  },
+  "result": {
+    "released": {
+      "meanGpuMs": 558.41,
+      "gpuMsByPair": [
+        601.01,
+        543.52,
+        530.69
+      ],
+      "gpuMsPerObservedChange": 0.9751,
+      "visibleChangesByPair": [
+        621,
+        548,
+        549
+      ],
+      "observedChangesPerSecond": 57.27,
+      "longestObserverPollMs": 6.47,
+      "visibleIntervalMedianMs": 16.76,
+      "visibleIntervalP95Ms": 21.63,
+      "visibleIntervalsOver25MsPercent": 0.41,
+      "restoredTabs": 60,
+      "shortcutToRestoredMedianMs": 188.72,
+      "shortcutToRestoredP95Ms": 248.52,
+      "firstVisibleFilenameAfterScroll": [
+        "Item-2770.txt",
+        "Item-2770.txt",
+        "Item-2775.txt"
+      ]
+    },
+    "rust": {
+      "meanGpuMs": 654.01,
+      "gpuMsByPair": [
+        651.78,
+        656.73,
+        653.51
+      ],
+      "gpuMsPerObservedChange": 1.101,
+      "visibleChangesByPair": [
+        597,
+        598,
+        587
+      ],
+      "observedChangesPerSecond": 59.4,
+      "longestObserverPollMs": 6.14,
+      "visibleIntervalMedianMs": 16.6,
+      "visibleIntervalP95Ms": 18.86,
+      "visibleIntervalsOver25MsPercent": 0.67,
+      "restoredTabs": 60,
+      "shortcutToRestoredMedianMs": 18.54,
+      "shortcutToRestoredP95Ms": 22.14,
+      "firstVisibleFilenameAfterScroll": [
+        "Item-2770.txt",
+        "Item-2775.txt",
+        "Item-2770.txt"
+      ]
+    }
+  },
+  "nativeChangeInMeanGpuPercent": 17.12,
+  "measured": "Application graphics-engine time comes from the change in unique DRM-client gfx counters across the scroll routine. The observer measures file-name pixel updates in the private X window. Those timings exclude physical input delivery and scanout.",
+  "setup": "Before moving the pointer, the driver waits for the other folder's actual filename and the selected Info heading. Each untimed setup left-button click now holds for 60 ms. Both calibrated tabs use the same pointer position. All 20 timed switches still require 97% glyph intersection over union for both the distinct scrolled file region and the selected Info region.",
+  "masks": {
+    "file": "scroll-masks.json",
+    "sha256": "c14ad3a0184a109d0bca9b7e8fe52e31c13c0ab33a55f9b939184c564bdb1540",
+    "source": "benchmarks/native/window/frames/hardware/masks.json",
+    "changes": "The release and previous Rust masks retain all original coordinates and glyph bits. Native selected and third row crops align with the current filename column. Native Info crops follow the current title and size fields.",
+    "geometry": {
+      "third": {
+        "before": [
+          272,
+          172,
+          94,
+          18
+        ],
+        "current": [
+          268,
+          172,
+          94,
+          18
+        ]
+      },
+      "selected": {
+        "before": [
+          272,
+          119,
+          94,
+          18
+        ],
+        "current": [
+          268,
+          119,
+          94,
+          18
+        ]
+      },
+      "name": {
+        "before": [
+          1060,
+          223,
+          127,
+          26
+        ],
+        "current": [
+          1026,
+          110,
+          112,
+          24
+        ]
+      },
+      "size": {
+        "before": [
+          1200,
+          303,
+          64,
+          23
+        ],
+        "current": [
+          1207,
+          285,
+          54,
+          24
+        ]
+      }
+    }
+  },
+  "evidence": {
+    "raw": "scroll-feedback-raw.json.gz",
+    "rawJsonSha256": "fcbc82de355b18b8acdeaf245293f9591100415fb401136872161ee0f13c04ef",
+    "compressedSha256": "ad03a69a93ba8878d1fd03a46a84638b088e48f7443bbff92349f8be320adb1a"
+  },
+  "reproduce": [
+    "From the repository root, build the GPU pilot and prepare its private display dependencies as described in benchmarks/native/window/frames/README.md.",
+    "Set AMPLEFILE_WINDOW_ORACLE_FILE to the absolute path of benchmarks/native/product-parity/scroll-masks.json and AMPLEFILE_BENCH_DOCUMENT_READER to the tested bundle's amplefile-document-reader.",
+    "TMPDIR=/dev/shm benchmarks/native/window/run-with-private-gpu.sh --frames /opt/AmpleFile/amplefile-desktop /path/to/frozen/amplefile-desktop /path/to/new-output 3",
+    "benchmarks/native/window/target/release/amplefile-window-pilot --summarize-frames /path/to/new-output/raw.json",
+    "To recalculate from this run, decompress scroll-feedback-raw.json.gz and use that raw.json with --summarize-frames."
+  ]
+}

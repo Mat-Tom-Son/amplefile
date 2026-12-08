@@ -14,6 +14,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         .ok_or("Missing desktop")?
         .join("amplefile-desktop");
     let state = evidence.join("profile");
+    previously_onboarded(&state)?;
     let home = evidence.join("home");
     fs::create_dir(&home)?;
     use crate::picture_fixture::{CHAT, GREEN, PINK, UNVERIFIED};
@@ -59,6 +60,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     capture(&w, evidence, "generated-pictures.png")?;
     drop(app);
     let worker_state = evidence.join("worker-profile");
+    previously_onboarded(&worker_state)?;
     let folder = evidence.join("Picture Workshop");
     fs::create_dir(&folder)?;
     amplefile_core::Registry::connect(&worker_state, &folder)?;

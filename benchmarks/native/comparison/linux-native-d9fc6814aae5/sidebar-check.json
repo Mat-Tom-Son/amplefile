@@ -1,0 +1,29 @@
+{
+  "test-layout.png": {
+    "footer": "(=) AmpleFile Agent\n\u00a33 Settings",
+    "fileText": {
+      "selected": "Item-0001.txt",
+      "third": "Item-0003.txt",
+      "name": "Item-0001.txt",
+      "size": "4.2 KB"
+    }
+  },
+  "release-calibration.png": {
+    "footer": "@ Settings",
+    "fileText": {
+      "selected": "Item-0001.txt",
+      "third": "Item-0003.txt",
+      "name": "Item-0001.txt",
+      "size": "4.2 KB"
+    }
+  },
+  "native-calibration.png": {
+    "footer": "\u00a33 Settings",
+    "fileText": {
+      "selected": "Item-0001.txt",
+      "third": "Item-0003.txt",
+      "name": "Item-0001.txt",
+      "size": "4.2 KB"
+    }
+  }
+}

@@ -75,11 +75,12 @@ impl Worker {
             output,
         })
     }
-    fn get(&mut self, text: &str, query: bool) -> io::Result<Embedding> {
-        serde_json::to_writer(
-            &mut self.input,
-            &json!({"text":text.chars().take(8000).collect::<String>(),"query":query}),
-        )?;
+    fn get(&mut self, text: &str, query: bool, source: Option<&[f32]>) -> io::Result<Embedding> {
+        let mut request = json!({"text":text.chars().take(8000).collect::<String>(),"query":query});
+        if let Some(vector) = source {
+            request["vector"] = json!(vector);
+        }
+        serde_json::to_writer(&mut self.input, &request)?;
         self.input.write_all(b"\n")?;
         self.input.flush()?;
         let value = self
@@ -152,8 +153,12 @@ pub(super) fn ready() -> bool {
     READY.load(std::sync::atomic::Ordering::Relaxed)
 }
 pub(super) fn embed(text: &str, query: bool) -> Option<Embedding> {
+    request_embedding(text, query, None)
+}
+fn request_embedding(text: &str, query: bool, source: Option<&[f32]>) -> Option<Embedding> {
     let cache = LAST_QUERY.get_or_init(Default::default);
     if query
+        && source.is_none()
         && let Some((key, v)) = &*cache.lock().ok()?
         && key == text
     {
@@ -189,7 +194,7 @@ pub(super) fn embed(text: &str, query: bool) -> Option<Embedding> {
         service.worker = Worker::start().ok()
     }
     if let Some(w) = &mut service.worker
-        && let Ok(v) = w.get(text, query)
+        && let Ok(v) = w.get(text, query, source)
     {
         let was_idle = service.release_at.is_none();
         service.release_at = Some(Instant::now() + IDLE_PERIOD);
@@ -197,8 +202,13 @@ pub(super) fn embed(text: &str, query: bool) -> Option<Embedding> {
             pool.changed.notify_one();
         }
         READY.store(true, std::sync::atomic::Ordering::Relaxed);
-        if query {
+        if query && source.is_none() {
             *cache.lock().ok()? = Some((text.to_owned(), v.clone()))
+        }
+        // Workers predating source-vector calibration ignore the optional key.
+        // Their embedding of the empty text cannot rank file neighbours.
+        if source.is_some_and(|vector| vector != v.vector.as_slice()) {
+            return None;
         }
         return Some(v);
     }
@@ -220,6 +230,34 @@ pub(super) fn encode(values: &[f32]) -> Vec<u8> {
     }));
     bytes
 }
+/// The normalized mean of the source file’s already indexed passage vectors.
+fn source_vector(db: &Connection, key: &str) -> io::Result<Option<Vec<f32>>> {
+    let mut stmt=db.prepare("SELECT v.encoded FROM chunks c JOIN vectors v ON c.id=v.chunk_id WHERE c.sha256=? AND v.embedder=? AND length(v.encoded)=390 ORDER BY c.ordinal LIMIT 400").map_err(sql)?;
+    let mut rows = stmt.query(params![key, ID]).map_err(sql)?;
+    let mut sum = vec![0f32; 384];
+    while let Some(row) = rows.next().map_err(sql)? {
+        let bytes = row
+            .get_ref(0)
+            .map_err(sql)?
+            .as_blob()
+            .map_err(io::Error::other)?;
+        let scale = f32::from_le_bytes(bytes[..4].try_into().unwrap());
+        if u16::from_le_bytes([bytes[4], bytes[5]]) != 384 || !scale.is_finite() || scale <= 0. {
+            continue;
+        }
+        for (s, byte) in sum.iter_mut().zip(&bytes[6..]) {
+            *s += scale * f32::from(*byte as i8);
+        }
+    }
+    let norm = sum.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if !norm.is_finite() || norm <= 0. {
+        return Ok(None);
+    }
+    for v in &mut sum {
+        *v /= norm;
+    }
+    Ok(Some(sum))
+}
 pub(super) struct Candidate {
     pub id: i64,
     pub score: f32,
@@ -229,6 +267,7 @@ pub(super) struct Candidate {
 pub(super) fn candidates(
     db: &Connection,
     query: &str,
+    source: Option<&str>,
     scope: &str,
     arguments: &[rusqlite::types::Value],
 ) -> io::Result<Option<Vec<Candidate>>> {
@@ -242,7 +281,12 @@ pub(super) fn candidates(
     if !known {
         return Ok(None);
     }
-    let Some(input) = embed(query, true) else {
+    let query_embedding = if let Some(key) = source {
+        source_vector(db, key)?.and_then(|v| request_embedding("", true, Some(&v)))
+    } else {
+        embed(query, true)
+    };
+    let Some(input) = query_embedding else {
         return Ok(None);
     };
     let [order, strong] = input.baseline.unwrap();

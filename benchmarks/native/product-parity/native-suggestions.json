@@ -1,0 +1,81 @@
+{
+  "driver": "private Xvfb/Openbox, D-Bus and AT-SPI; deterministic external Codex peer",
+  "desktopSha256": "ce28d8ea1a4f0d885debeed4098bd5552784c8b32238cc57182446f01068c51b",
+  "engineSha256": "f2feb9af376b54a1943b00b168b08c9bcb9b69fd944c3b23ae91aecd9cd9da1b",
+  "suggestionModel": "cedar-model",
+  "capturedContexts": [
+    {
+      "folder": "Audit Workshop",
+      "items": [
+        {
+          "name": "minutes.txt",
+          "kind": "file",
+          "excerpt": "The cedar samples are due Thursday."
+        }
+      ],
+      "recentChats": [
+        {
+          "title": "Cedar delivery",
+          "request": "When do the samples arrive?"
+        }
+      ],
+      "role": null,
+      "workerInstructions": ""
+    },
+    {
+      "folder": "Audit Workshop",
+      "items": [
+        {
+          "name": "fresh-brief.md",
+          "kind": "file",
+          "excerpt": "The new delivery is on Friday."
+        },
+        {
+          "name": "minutes.txt",
+          "kind": "file",
+          "excerpt": "The cedar samples are due Thursday."
+        }
+      ],
+      "recentChats": [
+        {
+          "title": "Cedar Delivery Timing",
+          "request": "List cedar delivery dates"
+        },
+        {
+          "title": "Cedar delivery",
+          "request": "When do the samples arrive?"
+        }
+      ],
+      "role": null,
+      "workerInstructions": ""
+    }
+  ],
+  "initialInfo": {
+    "modelRequestsAfterHistoryRoundTrip": 1,
+    "visibleSuggestions": [
+      "List cedar delivery dates"
+    ],
+    "visibleAutomations": [
+      "Weekly Tidy-Up"
+    ]
+  },
+  "enabled": [
+    {
+      "health": "enabled",
+      "id": "automation-ready-weekly-tidy-space-1234567890abcdef",
+      "title": "Weekly Tidy-Up"
+    }
+  ],
+  "clickedRequest": "List cedar delivery dates",
+  "savedReply": "The cedar delivery is Thursday.",
+  "refreshedInfo": {
+    "totalModelRequests": 2,
+    "visibleSuggestions": [
+      "Compare the fresh brief"
+    ],
+    "modelTemplateIds": [],
+    "visibleAutomations": [
+      "Weekly Tidy-Up"
+    ]
+  }
+}

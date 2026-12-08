@@ -1,0 +1,68 @@
+{
+  "tour": {
+    "firstLaunch": true,
+    "escapePersists": true,
+    "restartWithoutTour": true,
+    "aboutReplay": true,
+    "madeAndConnectedRealFolder": true,
+    "existingSiblingUnchanged": true,
+    "inlineProviderActions": true,
+    "installDispatchedToPrivateTerminal": true,
+    "noModelSendRequired": true,
+    "existingFolderTour": true,
+    "keyboardFinishAndSkip": true,
+    "inlineProviderRefresh": true,
+    "inlineFilteredModelChoiceSaves": true,
+    "savedModelShown": true,
+    "narrowWindow": true
+  },
+  "chatFocus": {
+    "typedDraftVisibleBeforeEnter": true,
+    "enginePausedDuringChatSwitchAndEnter": true,
+    "consecutiveEnterCount": 2,
+    "acceptedTurns": 1,
+    "correctChat": true,
+    "otherChatUnchanged": true,
+    "frontChatImmediateShortcut": true
+  },
+  "migration": {
+    "case": "released_completion_uses_the_product_origin",
+    "result": "passed"
+  },
+  "tourBuild": {
+    "target/debug/amplefile-desktop": "ef5b0303e6d719ba1bc768ae3d3d097e18f3f82e582a63c406735b645dc923d9",
+    "target/debug/amplefile-engine": "31258a171ca5134de3162f798d9fd03defdc0c84e85d6b8b9df3749c79f25c3d",
+    "target/debug/examples/window-smoke": "3bc57bcf609d3edfe8b9189f747178df309383eb081708f3a357eb4857282baa"
+  },
+  "screenshots": {
+    "about.png": "2f0aacec58ceec21de26d6dfb3d5c0bc000bb8a037fa4a769b50133a75ae9787",
+    "released/ai-agent-apps.png": "f9eb16a2b19c916969529c8b548a49a4dcd18b03a03525ea45af836dfbeabba2",
+    "released/model-chooser.png": "dcdedba2188248cd359747884ee33c1514c7405271065a878193492d7ff118cf",
+    "released/narrow.png": "d6ef65b1a417211b51b4e79bf12c4646669f8fb3f913a16c95b3ddd680fb3fcd",
+    "released/opening.png": "ac3033c1f35e4569246ed5bb560bdce5bb52340336f598c7060d090c3732e90a",
+    "tour-connected.png": "663d06b17031f532a28ed404f0d98f11c19b469904f36a460c35feb8f8672ee3",
+    "tour-inline-model-chooser.png": "68e44f313614e721e59aa83d2cb31bf74d58a899c34cc1497ddd72b1f2d985e8",
+    "tour-opening.png": "75b86fd102a2f3e1784019be61be7442ac6c3a3b41d67bc95d9130d901aa24b7",
+    "tour-provider-control.png": "ec803945c75fff47a3923acc98c096cc2c95fe90ad3874fbb7b4eeea07cbbf01",
+    "tour-ready-narrow.png": "7498247cd04329ac1f0e6d32ddfb16df197f0566e4b406305067f68ff9f8337b"
+  },
+  "installedReference": {
+    "rpm": "Fedora 0.4.1",
+    "binarySha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+    "package": "amplefile-desktop-0.4.1-1.x86_64"
+  },
+  "narrowCaptureDimensions": {
+    "requested": [
+      744,
+      460
+    ],
+    "fedoraReleasedRender": [
+      1100,
+      760
+    ],
+    "nativeRender": [
+      744,
+      460
+    ]
+  }
+}

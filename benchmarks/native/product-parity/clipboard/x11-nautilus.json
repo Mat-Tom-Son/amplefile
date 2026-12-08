@@ -1,0 +1,36 @@
+{
+  "package": "linux-native-95ef79db23ed",
+  "desktopSha256": "b18ceec5079bf5f5a58825d2a1ee355fba5bea6403aa32486377bc47aba2bd0f",
+  "peer": "GNOME Files (Nautilus) 50.4",
+  "session": "X11, Xvfb, Openbox, private D-Bus session, disposable HOME and AmpleFile state",
+  "driver": "benchmarks/native/window/clipboard/nautilus-x11.py",
+  "baseline": {
+    "package": "linux-native-236d5b0204f1",
+    "targetsAfterCopy": [
+      "TARGETS",
+      "SAVE_TARGETS",
+      "UTF8_STRING",
+      "text/plain;charset=utf-8",
+      "text/plain;charset=UTF-8"
+    ],
+    "observed": "The old build did not offer either file-list target after Ctrl+C."
+  },
+  "validationChecks": {
+    "nativeOfferedFormats": [
+      "x-special/gnome-copied-files",
+      "text/uri-list",
+      "application/x-kde-cutselection"
+    ],
+    "nativeToNautilusCopy": true,
+    "nautilusToNativeCopy": true,
+    "nautilusToNativeCut": true,
+    "repeatedExternalCutPreservedNewFile": true,
+    "freshExternalCutMovedReplacement": true,
+    "changedClipboardRefusedConflictPaste": true,
+    "recutSamePathRefusedEarlierConflictReview": true,
+    "unchangedCutConfirmedWithKeepBoth": true,
+    "nativeToNautilusCut": true,
+    "staleOwnCutPreservedNewFile": true,
+    "plainUriRemainedTextAfterCancelAndPaste": true
+  }
+}

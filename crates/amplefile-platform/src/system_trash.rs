@@ -280,7 +280,7 @@ struct Record {
     row: TrashItem,
 }
 const MAX_LISTED: usize = 10_000;
-#[derive(Serialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Listing {
     pub items: Vec<TrashItem>,
@@ -300,10 +300,43 @@ fn leftovers() -> io::Result<Vec<(PathBuf, String)>> {
         Ok(vec![])
     }
 }
-fn digest<'a>(items: impl Iterator<Item = &'a str>, strays: &[(PathBuf, String)]) -> String {
+fn size_caches(rows: &[Record]) -> io::Result<Vec<(PathBuf, String)>> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut caches = Vec::new();
+        let roots = rows
+            .iter()
+            .filter_map(|r| r.path.parent()?.parent())
+            .collect::<std::collections::BTreeSet<_>>();
+        for root in roots {
+            let path = root.join("directorysizes");
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.is_file() => {
+                    let id = identifier(&path, &meta);
+                    caches.push((path, id));
+                }
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(caches)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = rows;
+        Ok(vec![])
+    }
+}
+
+fn digest<'a>(
+    items: impl Iterator<Item = &'a str>,
+    strays: &[(PathBuf, String)],
+    caches: &[(PathBuf, String)],
+) -> String {
     let mut keys = items
         .map(|id| ("item", id))
         .chain(strays.iter().map(|(_, id)| ("record", id.as_str())))
+        .chain(caches.iter().map(|(_, id)| ("sizes", id.as_str())))
         .collect::<Vec<_>>();
     keys.sort_unstable();
     let mut hash = Sha256::new();
@@ -318,7 +351,11 @@ fn digest<'a>(items: impl Iterator<Item = &'a str>, strays: &[(PathBuf, String)]
 pub fn listing() -> io::Result<Listing> {
     let mut items = records()?;
     let stray = leftovers()?;
-    let token = digest(items.iter().map(|r| r.row.id.as_str()), &stray);
+    let token = digest(
+        items.iter().map(|r| r.row.id.as_str()),
+        &stray,
+        &size_caches(&items)?,
+    );
     items.sort_by(|first, second| {
         let (a, b) = (&first.row, &second.row);
         b.deleted_at
@@ -342,54 +379,79 @@ pub fn listing() -> io::Result<Listing> {
 pub fn list() -> io::Result<Vec<TrashItem>> {
     Ok(listing()?.items)
 }
-#[derive(Serialize)]
+#[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PurgeResult {
     pub removed: Vec<String>,
     pub failed: Vec<(String, String)>,
     pub not_found: Vec<String>,
     pub stray_records_removed: usize,
+    #[serde(default)]
+    pub cancelled: bool,
+    #[serde(default)]
+    pub not_done: Vec<String>,
+}
+
+pub enum PurgeSelection<'a> {
+    Items(&'a [String]),
+    Empty { reviewed_token: &'a str },
 }
 
 pub fn delete_selected(ids: &[String]) -> io::Result<PurgeResult> {
-    delete_records(records()?, ids)
+    purge(PurgeSelection::Items(ids), |_, _, _| true)
 }
+
 pub fn empty_reviewed(token: &str) -> io::Result<PurgeResult> {
-    let rows = records()?;
-    let strays = leftovers()?;
-    if digest(rows.iter().map(|r| r.row.id.as_str()), &strays) != token {
-        return Err(conflict());
-    }
-    let ids = rows.iter().map(|r| r.row.id.clone()).collect::<Vec<_>>();
-    let result = delete_records(rows, &ids)?;
-    #[cfg(target_os = "linux")]
-    let mut result = result;
-    #[cfg(target_os = "linux")]
-    for (path, id) in strays {
-        match linux_records::remove_stray(&path, &id) {
-            Ok(()) => result.stray_records_removed += 1,
-            Err(e) => result.failed.push((id, e.to_string())),
-        }
-    }
-    Ok(result)
+    purge(
+        PurgeSelection::Empty {
+            reviewed_token: token,
+        },
+        |_, _, _| true,
+    )
 }
-fn delete_records(rows: Vec<Record>, ids: &[String]) -> io::Result<PurgeResult> {
-    use std::collections::HashMap;
-    let mut slots = rows
-        .into_iter()
-        .map(|s| (s.row.id.clone(), s))
-        .collect::<HashMap<_, _>>();
-    let mut result = PurgeResult {
-        removed: vec![],
-        failed: vec![],
-        not_found: vec![],
-        stray_records_removed: 0,
+
+/// The callback runs at each item boundary, before touching its payload or
+/// recovery record. Stopping retains the rest of the person's reviewed set.
+pub fn purge(
+    selection: PurgeSelection<'_>,
+    mut begin_item: impl FnMut(usize, usize, &str) -> bool,
+) -> io::Result<PurgeResult> {
+    let rows = records()?;
+    let mut result = PurgeResult::default();
+    let (chosen, strays, caches) = match selection {
+        PurgeSelection::Items(ids) => {
+            let mut slots = rows
+                .into_iter()
+                .map(|s| (s.row.id.clone(), s))
+                .collect::<std::collections::HashMap<_, _>>();
+            let mut seen = std::collections::HashSet::new();
+            let mut chosen = Vec::new();
+            for id in ids.iter().filter(|id| seen.insert(*id)) {
+                if let Some(slot) = slots.remove(id) {
+                    chosen.push(slot);
+                } else {
+                    result.not_found.push(id.clone());
+                }
+            }
+            (chosen, Vec::new(), Vec::new())
+        }
+        PurgeSelection::Empty { reviewed_token } => {
+            let strays = leftovers()?;
+            let caches = size_caches(&rows)?;
+            if digest(rows.iter().map(|r| r.row.id.as_str()), &strays, &caches) != reviewed_token {
+                return Err(conflict());
+            }
+            (rows, strays, caches)
+        }
     };
-    for id in ids {
-        let Some(slot) = slots.remove(id) else {
-            result.not_found.push(id.clone());
-            continue;
-        };
+    let total = chosen.len() + strays.len();
+    for (index, slot) in chosen.iter().enumerate() {
+        if !begin_item(index, total, &slot.row.name) {
+            result.cancelled = true;
+            result.not_done = chosen[index..].iter().map(|s| s.row.id.clone()).collect();
+            return Ok(result);
+        }
+        let id = &slot.row.id;
         let effect = (|| -> io::Result<()> {
             let entry = Entry::open(&slot.path)?;
             let current = identifier(&slot.path, &fs::symlink_metadata(&slot.path)?);
@@ -420,6 +482,29 @@ fn delete_records(rows: Vec<Record>, ids: &[String]) -> io::Result<PurgeResult> 
             Err(e) => result.failed.push((id.clone(), e.to_string())),
         }
     }
+    #[cfg(target_os = "linux")]
+    for (index, (path, id)) in strays.into_iter().enumerate() {
+        if !begin_item(chosen.len() + index, total, "Trash record") {
+            result.cancelled = true;
+            break;
+        }
+        match linux_records::remove_stray(&path, &id) {
+            Ok(()) => result.stray_records_removed += 1,
+            Err(e) => result.failed.push((id, e.to_string())),
+        }
+    }
+    // Newly arrived files or a rebuilt size cache belong to the next listing.
+    // Only remove a reviewed cache when its payload directory is truly empty.
+    #[cfg(target_os = "linux")]
+    if !result.cancelled {
+        for (path, id) in caches {
+            if let Err(error) = linux_records::clear_empty_size_cache(&path, &id) {
+                result.failed.push((id, error.to_string()));
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    let _ = caches;
     Ok(result)
 }
 

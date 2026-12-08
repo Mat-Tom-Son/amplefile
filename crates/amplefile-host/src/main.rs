@@ -24,10 +24,15 @@ fn main() -> ExitCode {
         eprintln!("Usage: amplefile-engine --state-root PATH");
         return ExitCode::FAILURE;
     };
-    if flag != "--state-root" {
+    let root = PathBuf::from(root);
+    let result = if flag == "--desktop-state-root" {
+        amplefile_host::serve_desktop(&root)
+    } else if flag == "--state-root" {
+        amplefile_host::serve(&root)
+    } else {
         return ExitCode::FAILURE;
-    }
-    match amplefile_host::serve(&PathBuf::from(root)) {
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("AmpleFile Engine: {e}");

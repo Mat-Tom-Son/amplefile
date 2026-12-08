@@ -89,6 +89,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         .join("amplefile-desktop");
     let home = evidence.join("home");
     let profile = evidence.join("profile");
+    previously_onboarded(&profile)?;
     let owner = evidence.join("Questions Folder");
     let bin = evidence.join("bin");
     for dir in [&home, &owner, &bin] {

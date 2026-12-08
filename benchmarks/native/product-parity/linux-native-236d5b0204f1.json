@@ -1,0 +1,135 @@
+{
+  "package": "linux-native-236d5b0204f1",
+  "desktopSha256": "99b913a2436ce81e7eddfbc49566fe64c695d7597c56549db05af96c28d1a73a",
+  "verifiedFiles": 17,
+  "productionSourceDigest": "7491dd72057dbe202df8cd58aab22ac9aea02a24caf5d44890fab9f9d7b39dce",
+  "linuxRelease": "amplefile-desktop-0.4.1-1.x86_64",
+  "workerReplyLinks": {
+    "tableReference": "reports/Plan Notes.md",
+    "tableInlineCode": "reports/budget.csv",
+    "quoteLink": "minutes.txt",
+    "fencedFilenameInert": true,
+    "missingAndAmbiguousInert": true,
+    "staleTargetRechecked": true,
+    "selection": "Forecast\tbudget.csv",
+    "multilineFencedSelection": "minutes.txt\n  retain  ",
+    "copiedCode": "minutes.txt\n  retain  \n",
+    "languageLabel": "Plain Text",
+    "narrowScrolledRightAlignedLink": "reports/appendix.md",
+    "copiedOriginalMarkdown": true,
+    "narrowPaneClick": true,
+    "chatStayedOpen": true
+  },
+  "dialogMotion": [
+    {
+      "appearance": "dark",
+      "reduceMotion": true,
+      "intermediatePaints": {
+        "deleteOpeningMsAndPixels": 0,
+        "renameOpeningMsAndPixels": 0
+      }
+    },
+    {
+      "appearance": "dark",
+      "reduceMotion": false,
+      "intermediatePaints": {
+        "deleteOpeningMsAndPixels": 7,
+        "renameOpeningMsAndPixels": 5
+      }
+    },
+    {
+      "appearance": "light",
+      "reduceMotion": true,
+      "intermediatePaints": {
+        "deleteOpeningMsAndPixels": 0,
+        "renameOpeningMsAndPixels": 0
+      }
+    },
+    {
+      "appearance": "light",
+      "reduceMotion": false,
+      "intermediatePaints": {
+        "deleteOpeningMsAndPixels": 14,
+        "renameOpeningMsAndPixels": 7
+      }
+    }
+  ],
+  "trashTab": {
+    "sameMainWindow": true,
+    "inspectorSelection": true,
+    "keyboardMultiselection": true,
+    "search": true,
+    "duplicateTrashTab": true,
+    "restoredSelectionAndQuery": true,
+    "backAndForward": true,
+    "deleteCancelledThenConfirmed": true,
+    "putBackPreservedConflictAndShow": true,
+    "emptyCancelledThenConfirmed": true,
+    "privateListingCheckedBeforeDestruction": true,
+    "readErrorAndRetry": true,
+    "openInNewTabMenu": true,
+    "secondWindowIndependent": true,
+    "fileShortcutsIsolated": true
+  },
+  "trashStop": "A real host request was stopped with one selected item still pending. The test checked the receipt and the retained file bytes.",
+  "rustWorkspace": {
+    "passed": 153,
+    "ignored": 9,
+    "protocolJourneys": 29
+  },
+  "fileWindow": {
+    "result": "passed",
+    "firstRow": {
+      "folder": "/home/mat/Documents/Dev/amplefile-rust-rebuild/out/native/three-window-fixes.tBYWmMre/window.ccAma1/ThinkPad-Desktop",
+      "count": 11,
+      "first": "appearance"
+    },
+    "workerAndAgent": true,
+    "liveQuestion": true,
+    "closeLastWindowDuringTurn": true,
+    "recents": true,
+    "settings": true,
+    "settingsKeyboardAndSearch": true,
+    "goToRelativeFolderAndAbsoluteFile": true,
+    "managedConnectedFolderFromKeyboard": true,
+    "restoredTwoWindows": true,
+    "imageAndPdfPixels": true,
+    "createAndRename": true,
+    "tabs": true,
+    "copyCutPasteTrashPutBack": true
+  },
+  "longTranscript": {
+    "messages": 2000,
+    "nativeCopyOfLast": true,
+    "nativeCopyOfFirst": true,
+    "wrappedNestedListRows": true,
+    "repeatEnd": true,
+    "launchToFirstObservedCopyMs": 10258.750575
+  },
+  "childChatAndProviderStatus": [
+    "Done",
+    "Done"
+  ],
+  "linuxReferenceTests": {
+    "pass": 2175,
+    "fail": 5,
+    "skipped": 53
+  },
+  "knownReferenceFailures": [
+    "tilted-sign OCR",
+    "missing-folder watch",
+    "three system Trash checks"
+  ],
+  "developmentWindow": {
+    "session": "wayland",
+    "focused": true,
+    "bothExecutablesFromPackage": true
+  },
+  "trashStopWindow": {
+    "selected": 48,
+    "remaining": 46,
+    "deleted": 2,
+    "windowStopClicked": true,
+    "conditions": "The private fixture Engine was periodically paused to simulate slow deletion. The file count on disk matched the notice in the running window."
+  }
+}

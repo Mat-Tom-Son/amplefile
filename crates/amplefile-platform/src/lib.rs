@@ -9,6 +9,10 @@ use std::{
 };
 #[cfg(target_os = "linux")]
 pub mod appimage;
+#[cfg(target_os = "linux")]
+mod user_directories;
+#[cfg(target_os = "linux")]
+pub use user_directories::linux_user_directories;
 pub mod system_trash;
 
 pub fn checked_name(name: &OsStr) -> io::Result<()> {

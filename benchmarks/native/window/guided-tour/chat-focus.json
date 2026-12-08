@@ -1,0 +1,9 @@
+{
+  "typedDraftVisibleBeforeEnter": true,
+  "enginePausedDuringChatSwitchAndEnter": true,
+  "consecutiveEnterCount": 2,
+  "acceptedTurns": 1,
+  "correctChat": true,
+  "otherChatUnchanged": true,
+  "frontChatImmediateShortcut": true
+}

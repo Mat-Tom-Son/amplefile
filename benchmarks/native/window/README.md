@@ -22,6 +22,30 @@ cargo run --locked --release --manifest-path benchmarks/native/window/Cargo.toml
   --bin record_journeys -- target/debug /tmp/amplefile-new-journey-evidence
 ```
 
+## File transfers with GNOME Files
+
+The Linux clipboard checks launch the native package and Nautilus on an isolated display. Use a new evidence directory for each command. The Wayland driver starts a private niri compositor inside Xvfb. It requires niri, wtype, wl-paste, xdotool, Nautilus, jq, Xvfb, ImageMagick and a session D-Bus. It exchanges a directory and a filename containing spaces, Unicode, a percent sign and a hash. It checks the sources and destinations against untouched copies, then confirms Keep Both with a cut from Nautilus. The X11 driver uses Xvfb, Openbox, GTK 3, PyGObject, ImageMagick, xdotool, Nautilus and a session D-Bus.
+
+```sh
+benchmarks/native/window/qualify-wayland-clipboard.sh "$bundle" "$evidence/wayland"
+python3 benchmarks/native/window/clipboard/nautilus-x11.py "$bundle/amplefile-desktop" "$evidence/x11"
+```
+
+## File-window dialog motion
+
+The dialog pilot opens Go to Folder, Rename Chat and Delete Chat with real keyboard and pointer input. It samples the panel edge and backdrop every 5 ms in light and dark mode. With Reduce Motion enabled, the first changed sample must match the settled dialog. With system motion enabled on the private display, at least one intermediate paint must appear. Escape, clicking outside a sheet, cancelling a destructive confirmation and returning to folder navigation are checked against the original pixels and the disposable Chat transcript.
+
+The packaged Linux build showed no intermediate paint in eight reduced-motion dialog openings. All eight normal openings showed intermediate paints. A separate test-only window opened a confirmation over Go to Folder and verified that Escape restored the underlying input. [Paint samples, executable hashes and prior-build comparison](dialog-motion.json)
+
+Build the pilot and run it against a local bundle containing the desktop and engine executables. The JSON records the desktop hash, sample times, pixel hashes and interaction results.
+
+```sh
+cargo build --locked --release --manifest-path benchmarks/native/window/Cargo.toml --bin amplefile-window-pilot
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
+  benchmarks/native/window/run-with-window-manager.sh --dialog-motion "$bundle/amplefile-desktop" \
+  > /tmp/amplefile-dialog-motion.json
+```
+
 ## Durable questions across windows
 
 Two restored windows showed the same Worker Chat while a real local harness protocol fixture held its turn open. Both displayed a durable person question. Clicking **Choose Amber** in the second window recorded that exact answer and removed the other window's answer controls. Reads for the Agent and a different Chat stayed empty. The answer remained queued until the Worker settled and exactly one continuation followed. The probe checked both painted controls and persisted request records. [Assertions and verified hashes](person-questions/receipt.json) · [Before answering](person-questions/durable-question-2.png) · [Other window after answering](person-questions/after-answer-other-window.png)
@@ -58,7 +82,7 @@ A separate diagnostic build logged actual GPUI input, visible row layout, Vulkan
 
 ## Continuous scrolling and tab switching
 
-The native and released windows both sustained median visible change intervals near 16.6 ms in one matched GPU session. Rust restored the correct scrolled folder and file selection across each tab switch in a median 16.86 ms. On software rendering under simultaneous compilation, Rust showed substantially fewer filename changes and longer intervals than the release. Each report records its display, sample size and actual observed behavior. [Sustained scrolling evidence and reproduction](frames/README.md)
+Across two balanced GPU pairs, median visible file-list intervals were 16.64 ms released and 16.65 ms native. All 80 tab switches restored the scrolled folder and selected item. The median latency was 238.98 ms released and 18.24 ms native. On software rendering under simultaneous compilation, Rust showed substantially fewer filename changes and longer intervals than the release. Each report records its display, sample size and actual observed behavior. [Sustained scrolling evidence and reproduction](frames/README.md)
 
 ## Earlier native window
 
@@ -97,8 +121,17 @@ A monotonic clock starts immediately before spawning the application. The driver
 
 The memory subset uses the first measured run of each variant. After 5 seconds it reads `/proc/<pid>/smaps_rollup` six times about one second apart. The process group, descendants and inherited per-run marker identify the application family, including a detached private Engine. Raw evidence lists each PID and its RSS and PSS contribution at each sample. RSS sums shared resident pages across processes. PSS apportions these pages among sharing processes.
 
+Pass `--settled-idle` before the two executable paths to sample the same file window at 60, 65, 70, 75, 80, 85 and 90 seconds after selection on every measured launch. The summary gives the median of the per-launch median PSS and RSS values, along with the number of independent sessions and total observations. Two pairs exercise both launch orders. The folder has 1,000 files, with no active index or Worker Chat.
+
 ## Interpretation
 
 This is a process-cold, cache-warm virtual-display pilot. A physical display, Wayland, macOS, a machine reboot, indexed-idle parity and the scorecard's full duration remain separate qualifications. The short memory sample covers an open, unindexed Connected Folder with no harness running. Both binaries receive the same registered folder. The production release has features and background services that the native candidate has yet to implement, which affects memory and startup. The probe exercises the first three visible rows and a selection round trip. It does not verify reachability of every remaining row. Each raw observation records the machine load average before its unmeasured warmup.
 
 The private Radeon detent pilot matched one session from each app at each size. The median interval from one wheel pulse to changed filename pixels was 17.32 ms released and 19.22 ms native at 10,000 entries. At 100,000 entries, it was 17.37 ms and 17.34 ms. Each session exercised twelve wheel inputs and reached the final name with End. Both applications used the same privately rendered 60 Hz output. The raw trials include each process family's DRM activity. [Discrete wheel samples](wheel/hardware/raw.json) · [Per-session summary](wheel/hardware/summary.json) · [Earlier onboarding failure](wheel/hardware/onboarding-attempt.json) · [Sustained rendering and tab switches](frames/README.md)
+
+
+## Generated Chat pictures
+
+A portable Chat displayed the verified local image, whose two known color regions produced more than 40,000 pixels each. Altered bytes for a second reference produced zero of its distinctive blue pixels. A separate Worker Chat's Add to Folder button wrote the exact original PNG. Show in Files selected its URI on the system clipboard. An independent screen-reader probe activated both actions and verified the selected filename and size. [Native display and pointer evidence](generated-pictures/receipt.json) · [Actual rendered Chat](generated-pictures/generated-pictures.png) · [AT-SPI file round trip](../accessibility/picture-roundtrip.json)
+
+[Guided tour, About replay, model refresh and Worker shortcut evidence](guided-tour/receipt.json) · [Test setup](guided-tour/README.md)

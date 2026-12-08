@@ -67,6 +67,7 @@ impl Book {
     }
 }
 pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, show_files: bool, cx: &mut App) {
+    crate::tour::initialize(&state,cx);
     let mut saved = preferences::read::<Saved>(&state.join("native-window/windows.json"))
         .ok()
         .flatten()
@@ -137,6 +138,7 @@ fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mu
     let id = s.id.clone();
     let options_id = id.clone();
     let result = cx.open_window(options, move |w, cx| {
+        crate::file_clipboard::install(w, cx);
         let session_file = state.join("native-window").join(if id == "primary" {
             "tabs.json".into()
         } else {
@@ -188,6 +190,16 @@ fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mu
         Err(e) => eprintln!("Could not restore AmpleFile window {options_id}: {e}"),
     }
 }
+pub fn folder_removed(removed: &ConnectedFolder, remaining: &[ConnectedFolder], cx: &mut App) {
+    let windows: Vec<_> = cx.global::<Book>().active.values()
+        .map(|window| (window.handle, window.tabs.clone())).collect();
+    for (handle, tabs) in windows {
+        let _ = handle.update(cx, |_, w, cx| {
+            let _ = tabs.update(cx, |tabs, cx| tabs.folder_removed(removed, remaining, w, cx));
+        });
+    }
+}
+
 pub fn closed(cx: &mut App) {
     let live = cx.windows();
     let Some(book) = cx.try_global::<Book>() else {
@@ -297,4 +309,13 @@ pub fn front_folder(cx: &App) -> Option<ConnectedFolder> {
         .upgrade()?
         .read(cx)
         .front_folder(cx)
+}
+
+
+pub(super) fn replay_tour(cx:&mut App) {
+    if cx.try_global::<Book>().is_none(){return;}
+    if cx.global::<Book>().active.is_empty(){new(env::var_os("HOME").map(PathBuf::from).unwrap_or_else(||PathBuf::from("/")),cx);}
+    let b=cx.global::<Book>();
+    let Some((window,tabs))=b.active.get(&b.saved.front).map(|a|(a.handle,a.tabs.clone())) else{return};
+    let _=window.update(cx,|_,w,cx|{w.activate_window();let _=tabs.update(cx,|t,cx|t.replay_tour(w,cx));});
 }

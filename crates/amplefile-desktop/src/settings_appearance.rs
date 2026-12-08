@@ -1,5 +1,6 @@
 use super::*;
 use crate::appearance::{self as app, Appearance, Palette, Preset};
+use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use std::{collections::VecDeque, io};
 pub(super) struct Controls {
     pub name: Entity<InputState>,
@@ -158,128 +159,246 @@ impl Settings {
     pub(super) fn appearance(&self, cx: &Context<Self>) -> Div {
         let p = app::settings();
 
-        let mut body = col()
-            .gap_3()
+        let preview_heading = row()
+            .child(div().flex_1().child(settings_heading("Preview")))
+            .child(
+                Button::new("appearance-undo")
+                    .small()
+                    .label("Undo")
+                    .disabled(!self.can_undo_appearance())
+                    .on_click(cx.listener(|s, _, _, cx| s.undo_appearance(cx))),
+            )
+            .child(
+                Button::new("appearance-reset")
+                    .small()
+                    .label("Reset")
+                    .disabled(p == Appearance::default())
+                    .on_click(
+                        cx.listener(|s, _, _, cx| s.save_appearance(Appearance::default(), cx)),
+                    ),
+            );
+        let mut presets = row().gap_2().w_full();
+        for (i, (v, label)) in app::PRESETS.into_iter().enumerate() {
+            let ground = v.ground(app::is_light());
+            let selected = p.preset(v) == p;
+            let accent = match p.preset(v).accent {
+                app::Accent::Hex(color) => color,
+                app::Accent::System => 0x1976da,
+            };
+            let sample = div()
+                .w_full()
+                .h(px(53.))
+                .p_2()
+                .flex()
+                .flex_col()
+                .gap(px(5.))
+                .bg(gpui::rgb(ground.surface))
+                .rounded(px(4.))
+                .child(
+                    div()
+                        .w(px(30.))
+                        .h(px(4.))
+                        .bg(gpui::rgb(accent))
+                        .rounded_md(),
+                )
+                .child(
+                    div()
+                        .w(px(44.))
+                        .max_w_full()
+                        .h(px(4.))
+                        .bg(gpui::rgb(ground.muted))
+                        .rounded_md(),
+                )
+                .child(
+                    div()
+                        .w(px(36.))
+                        .max_w_full()
+                        .h(px(4.))
+                        .bg(gpui::rgb(ground.muted))
+                        .rounded_md(),
+                );
+            let button = Button::new(("appearance-preset", i))
+                .w_full()
+                .h(px(70.))
+                .p_2()
+                .bg(gpui::rgb(ground.canvas))
+                .child(sample)
+                .when(selected, |b| b.border_2().border_color(rgb(0x55adff)))
+                .on_click(cx.listener(move |s, _, _, cx| s.apply_builtin(v, cx)));
+            presets = presets.child(
+                col()
+                    .min_w_0()
+                    .flex_1()
+                    .items_center()
+                    .gap_1()
+                    .child(button)
+                    .child(label),
+            );
+        }
+        let mut body = col().gap_3().child(
+            settings_card()
+                .p_3()
+                .gap_2()
+                .child(preview_heading)
+                .child(preview())
+                .child(settings_heading("Presets"))
+                .child(presets),
+        );
+        let mut last = "";
+        let mut section = settings_card();
+        for (index, choice) in app::CHOICES.iter().enumerate() {
+            if last != choice.section {
+                if !last.is_empty() {
+                    body = body.child(section);
+                }
+                body = body.child(settings_heading(choice.section));
+                section = settings_card();
+                last = choice.section;
+            }
+            let current = p.choice(choice.key);
+            let label = choice
+                .options
+                .iter()
+                .find(|(value, _)| *value == current)
+                .map(|(_, name)| *name)
+                .unwrap_or("Default");
+            let view = cx.weak_entity();
+            let control = Button::new(("appearance-choice", index))
+                .small()
+                .w(px(190.))
+                .max_w_full()
+                .justify_between()
+                .label(format!("{}  ▾", choice_text(choice.key, &current, label)))
+                .dropdown_menu(move |mut menu, _, _| {
+                    for &(value, label) in choice.options {
+                        if cfg!(target_os = "macos") && choice.key == "font" && value == "stable" {
+                            continue;
+                        }
+                        let owned = view.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(choice_text(choice.key, value, label))
+                                .checked(value == current)
+                                .on_click(move |_, _, cx| {
+                                    let _ = owned.update(cx, |s, cx| {
+                                        s.choose_appearance(choice.key, value, cx)
+                                    });
+                                }),
+                        );
+                    }
+                    menu
+                });
+            section = section.child(
+                row()
+                    .px_3()
+                    .py_2()
+                    .justify_between()
+                    .child(choice.label)
+                    .child(control),
+            );
+            if choice.key == "palette" {
+                let view = cx.weak_entity();
+                let custom = matches!(p.accent, app::Accent::Hex(_));
+                let source = Button::new("accent-source")
+                    .small()
+                    .w(px(190.))
+                    .justify_between()
+                    .label(if custom {
+                        "Custom Color  ▾"
+                    } else {
+                        "Device Accent  ▾"
+                    })
+                    .dropdown_menu(move |menu, _, _| {
+                        let system = view.clone();
+                        let custom_view = view.clone();
+                        let value = match p.preset(p.palette).accent {
+                            app::Accent::Hex(v) => v,
+                            app::Accent::System => 0x1976da,
+                        };
+                        menu.item(
+                            PopupMenuItem::new("Device Accent")
+                                .checked(!custom)
+                                .on_click(move |_, _, cx| {
+                                    let _ = system.update(cx, |s, cx| {
+                                        s.choose_appearance("accent", "system", cx)
+                                    });
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new("Custom Color").checked(custom).on_click(
+                                move |_, w, cx| {
+                                    let _ = custom_view.update(cx, |s, cx| {
+                                        let hex = format!("#{value:06x}");
+                                        s.style
+                                            .accent
+                                            .update(cx, |i, cx| i.set_value(hex.clone(), w, cx));
+                                        s.choose_appearance("accent", &hex, cx);
+                                    });
+                                },
+                            ),
+                        )
+                    });
+                section = section.child(
+                    row()
+                        .px_3()
+                        .py_2()
+                        .justify_between()
+                        .child("Accent")
+                        .child(source),
+                );
+                if let app::Accent::Hex(value) = p.accent {
+                    section = section.child(
+                        row()
+                            .px_3()
+                            .py_1()
+                            .justify_end()
+                            .flex_wrap()
+                            .child(div().size(px(18.)).rounded_sm().bg(gpui::rgb(value)))
+                            .child(
+                                div()
+                                    .relative()
+                                    .w(px(102.))
+                                    .child(Input::new(&self.style.accent))
+                                    .child(self.access.input_bounds(&self.style.accent, cx)),
+                            )
+                            .child(
+                                Button::new("apply-accent")
+                                    .small()
+                                    .label("Apply Color")
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        let color = s.style.accent.read(cx).value().to_string();
+                                        s.choose_appearance("accent", &color, cx)
+                                    })),
+                            ),
+                    );
+                }
+            }
+        }
+        body = body
+            .child(section)
+            .child(settings_heading("Saved Presets"))
             .child(
                 row()
                     .flex_wrap()
-                    .child("Preview")
                     .child(
-                        Button::new("appearance-undo")
-                            .compact()
-                            .label("Undo")
-                            .disabled(!self.can_undo_appearance())
-                            .on_click(cx.listener(|s, _, _, cx| s.undo_appearance(cx))),
+                        div()
+                            .relative()
+                            .w(px(160.))
+                            .child(Input::new(&self.style.name))
+                            .child(self.access.input_bounds(&self.style.name, cx)),
                     )
                     .child(
-                        Button::new("appearance-reset")
+                        Button::new("save-preset")
                             .compact()
-                            .label("Reset")
-                            .disabled(p == Appearance::default())
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                s.save_appearance(Appearance::default(), cx)
-                            })),
+                            .label("Save Preset")
+                            .on_click(cx.listener(|s, _, w, cx| s.save_named_preset(w, cx))),
+                    )
+                    .child(
+                        Button::new("import-preset")
+                            .compact()
+                            .label("Import…")
+                            .on_click(cx.listener(|s, _, w, cx| s.import_preset(w, cx))),
                     ),
-            )
-            .child(preview())
-            .child("Presets");
-        let mut presets = row().flex_wrap();
-        for (i, (v, label)) in app::PRESETS.into_iter().enumerate() {
-            presets = presets.child(
-                Button::new(("appearance-preset", i))
-                    .compact()
-                    .label(label)
-                    .when(p.preset(v) == p, |b| {
-                        b.bg(rgb(0x3d546b))
-                            .text_color(gpui::rgb(app::selection_text()))
-                    })
-                    .on_click(cx.listener(move |s, _, _, cx| s.apply_builtin(v, cx))),
             );
-        }
-        body = body.child(presets);
-        let mut last = "";
-        for (index, choice) in app::CHOICES.iter().enumerate() {
-            if last != choice.section {
-                body = body.child(
-                    div()
-                        .mt_2()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(choice.section),
-                );
-                last = choice.section;
-            }
-            let mut controls = row().flex_wrap().gap_1();
-            let current = p.choice(choice.key);
-            for (i, &(value, label)) in choice.options.iter().enumerate() {
-                if cfg!(target_os = "macos") && choice.key == "font" && value == "stable" {
-                    continue;
-                }
-                let active = current == value;
-                controls = controls.child(
-                    Button::new(("appearance-choice", index * 32 + i))
-                        .compact()
-                        .label(label)
-                        .when(active, |b| {
-                            b.bg(rgb(0x3d546b))
-                                .text_color(gpui::rgb(app::selection_text()))
-                        })
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            s.choose_appearance(choice.key, value, cx)
-                        })),
-                );
-            }
-            body = body.child(col().gap_1().child(note(choice.label)).child(controls));
-            if choice.key == "palette" {
-                let accent = match p.accent {
-                    app::Accent::System => "Device Setting".to_owned(),
-                    app::Accent::Hex(v) => format!("#{v:06x}"),
-                };
-                body = body.child(
-                    col()
-                        .gap_1()
-                        .child(note(format!("Accent · {accent}")))
-                        .child(
-                            row()
-                                .flex_wrap()
-                                .child(
-                                    Button::new("system-accent")
-                                        .compact()
-                                        .label("Device Setting")
-                                        .on_click(cx.listener(|s, _, _, cx| {
-                                            s.choose_appearance("accent", "system", cx)
-                                        })),
-                                )
-                                .child(div().w(px(125.)).child(Input::new(&self.style.accent)))
-                                .child(
-                                    Button::new("use-accent")
-                                        .compact()
-                                        .label("Apply Color")
-                                        .on_click(cx.listener(|s, _, _, cx| {
-                                            let color = s.style.accent.read(cx).value().to_string();
-                                            s.choose_appearance("accent", &color, cx)
-                                        })),
-                                ),
-                        ),
-                );
-            }
-        }
-        body = body.child("Saved Presets").child(
-            row()
-                .flex_wrap()
-                .child(div().w(px(160.)).child(Input::new(&self.style.name)))
-                .child(
-                    Button::new("save-preset")
-                        .compact()
-                        .label("Save Preset")
-                        .on_click(cx.listener(|s, _, w, cx| s.save_named_preset(w, cx))),
-                )
-                .child(
-                    Button::new("import-preset")
-                        .compact()
-                        .label("Import…")
-                        .on_click(cx.listener(|s, _, w, cx| s.import_preset(w, cx))),
-                ),
-        );
         for (i, preset) in self.style.presets.iter().enumerate() {
             let p = preset.clone();
             let f = p.clone();
@@ -324,53 +443,136 @@ impl Settings {
         body.when_some(self.style.notice.clone(), |d, n| d.child(note(n)))
     }
 }
+fn choice_text(key: &str, value: &str, label: &str) -> String {
+    if key == "textSize"
+        && let Some(size) = match value {
+            "compact" => Some(14),
+            "standard" => Some(15),
+            "comfortable" => Some(16),
+            "large" => Some(18),
+            _ => None,
+        }
+    {
+        return format!("{label} · {size} px");
+    }
+    label.to_owned()
+}
 fn preview() -> Div {
-    let fg = rgb(0xf1f1f3);
-    let tile = |label: &str| {
-        div()
-            .h(px(app::row_height()))
-            .flex()
-            .items_center()
-            .child(label.to_owned())
+    let size = (app::text_size() - 3.).clamp(10., 15.);
+    let file_line = |name: &'static str, date: &'static str, icon: &'static str, selected: bool| {
+        row()
+            .gap_1()
+            .px_1()
+            .h(px(size + 10.))
+            .rounded_sm()
+            .when(selected, |r| {
+                r.bg(rgb(0x365b82))
+                    .text_color(gpui::rgb(app::selection_text()))
+            })
+            .child(
+                gpui::svg()
+                    .path(icon)
+                    .size(px(size + 2.))
+                    .text_color(rgb(if icon == "folder" { 0x55adff } else { 0xf1f1f3 })),
+            )
+            .child(div().min_w_0().flex_1().truncate().child(name))
+            .child(div().w(px(85.)).truncate().child(date))
     };
-    row()
+    let sidebar = col()
+        .gap_1()
+        .w(px(108.))
+        .p_2()
+        .flex_shrink_0()
+        .rounded_md()
+        .bg(rgb(0x27272a))
+        .child(note("Connected Folders"))
+        .child(
+            row()
+                .gap_1()
+                .child(
+                    gpui::svg()
+                        .path("folder")
+                        .size(px(13.))
+                        .text_color(gpui::rgb(0xb897d7)),
+                )
+                .child("Workshop"),
+        )
+        .child(
+            row()
+                .gap_1()
+                .child(
+                    gpui::svg()
+                        .path("folder")
+                        .size(px(13.))
+                        .text_color(gpui::rgb(0x76b39a)),
+                )
+                .child("Garden"),
+        );
+    let table = col()
+        .min_w_0()
+        .flex_1()
+        .gap_1()
+        .p_1()
+        .child(
+            row()
+                .child(div().flex_1().child(note("Name")))
+                .child(div().w(px(85.)).child(note("Date Modified"))),
+        )
+        .child(file_line(
+            "Notes.md",
+            "Today at 9:41 AM",
+            "documents",
+            false,
+        ))
+        .child(file_line("Next steps.pdf", "Yesterday", "documents", true))
+        .child(file_line("Quotes", "Monday", "folder", false));
+    let chat =
+        col()
+            .min_w_0()
+            .flex_1()
+            .max_w(px(150.))
+            .gap_1()
+            .p_2()
+            .bg(rgb(0x19191d))
+            .font_family(app::reading_family())
+            .text_size(px((app::reading_size() - 3.).clamp(10., 16.)))
+            .child(
+                div()
+                    .w_full()
+                    .p_1()
+                    .rounded_md()
+                    .bg(rgb(0x365b82))
+                    .child("Plan a workshop for 12 people."),
+            )
+            .child(
+                div().min_w_0().w_full().flex_1().overflow_hidden().child(
+                    "Your plan is ready. The workshop starts at 10 AM, with a break at noon.",
+                ),
+            )
+            .child(
+                div()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgb(0x37373c))
+                    .px_2()
+                    .child(note("Reply")),
+            );
+    div()
+        .flex()
         .w_full()
-        .gap_0()
-        .border_1()
-        .border_color(rgb(0x37373c))
+        .h(px(166.))
+        .min_w_0()
+        .gap_1()
+        .p_1()
         .rounded_md()
         .overflow_hidden()
+        .border_1()
+        .border_color(rgb(0x37373c))
+        .bg(rgb(0x202024))
         .font_family(app::interface_family())
-        .text_size(px(app::text_size()))
-        .text_color(fg)
-        .child(
-            col()
-                .p_2()
-                .bg(rgb(0x27272a))
-                .child("Workshop")
-                .child("Garden"),
-        )
-        .child(
-            col()
-                .flex_1()
-                .p_2()
-                .bg(rgb(0x202024))
-                .child(tile("Notes.md"))
-                .child(
-                    tile("Next steps.pdf")
-                        .bg(rgb(0x365b82))
-                        .text_color(gpui::rgb(app::selection_text())),
-                )
-                .child(tile("Quotes")),
-        )
-        .child(
-            col()
-                .flex_1()
-                .p_2()
-                .bg(rgb(0x19191d))
-                .font_family(app::reading_family())
-                .text_size(px(app::reading_size()))
-                .child("Plan a workshop for 12 people.")
-                .child("Your workshop starts at 10 AM."),
-        )
+        .text_size(px(size))
+        .text_color(rgb(0xf1f1f3))
+        .child(sidebar)
+        .child(table)
+        .child(chat)
 }

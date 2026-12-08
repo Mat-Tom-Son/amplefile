@@ -3,7 +3,7 @@ use amplefile_host::HostClient;
 use gpui::Global;
 pub const SCOPE: &str = "amplefile-agent";
 actions!(management, [OpenAgent]);
-struct AgentHandle(gpui::AnyWindowHandle);
+struct AgentHandle(gpui::AnyWindowHandle, gpui::WeakEntity<FileManager>);
 impl Global for AgentHandle {}
 pub fn open(state: PathBuf, cx: &mut App) {
     open_at(state, None, cx)
@@ -42,22 +42,67 @@ pub fn open_at(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
         app_id: Some("com.amplefile.desktop.rust-development".into()),
         ..Default::default()
     };
-    match cx.open_window(options, move |w, cx| {
+    if let Err(e) = cx.open_window(options, move |w, cx| {
         let view = cx.new(|cx| FileManager::surface(state.join("management"), state, true, w, cx));
+        cx.set_global(AgentHandle(w.window_handle(), view.downgrade()));
         cx.new(|cx| Root::new(view, w, cx))
     }) {
-        Ok(handle) => cx.set_global(AgentHandle(handle.into())),
-        Err(e) => eprintln!("Could not open AmpleFile Agent: {e}"),
+        eprintln!("Could not open AmpleFile Agent: {e}");
     }
+}
+pub fn open_draft(state: PathBuf, text: String, cx: &mut App) -> std::io::Result<()> {
+    if text.trim().is_empty() || text.encode_utf16().count() > 4096 {
+        return Err(std::io::Error::other(
+            "The AmpleFile Agent draft is too long or empty.",
+        ));
+    }
+    open(state, cx);
+    let handle = cx
+        .try_global::<AgentHandle>()
+        .ok_or_else(|| std::io::Error::other("Could not open the AmpleFile Agent."))?;
+    let (window, view) = (handle.0, handle.1.clone());
+    window
+        .update(cx, move |_, w, cx| {
+            view.update(cx, |s, cx| {
+                s.overview.pending_drafts.push(text);
+                if !s.overview.loading_chat {
+                    s.stage_agent_drafts(w, cx);
+                }
+            })
+        })
+        .and_then(|result| result)
+        .map_err(std::io::Error::other)
 }
 #[derive(Default)]
 pub struct Overview {
+    loading_chat: bool,
+    pending_drafts: Vec<String>,
     pub open: bool,
     pub data: Option<serde_json::Value>,
     pub error: Option<String>,
     pub busy: bool,
 }
 impl FileManager {
+    fn stage_agent_drafts(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.overview.pending_drafts.is_empty() {
+            return;
+        }
+        self.overview.open = false;
+        self.chat.tab = chat::PanelTab::Chat;
+        let staged = std::mem::take(&mut self.overview.pending_drafts);
+        self.chat.input.update(cx, |input, cx| {
+            let mut text = input.value().to_string();
+            for draft in staged {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&draft);
+            }
+            input.set_value(text, w, cx);
+            input.focus(w, cx);
+        });
+        cx.notify();
+    }
     pub fn show_overview(&mut self, cx: &mut Context<Self>) {
         if self.overview.open {
             self.overview.open = false;
@@ -131,6 +176,8 @@ impl FileManager {
         }
     }
     pub fn load_agent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.read_sidebar_chats(true,cx);
+        self.overview.loading_chat = true;
         self.chat.tab = chat::PanelTab::Chat;
         self.chat.busy = true;
         self.chat.input.update(cx, |s, cx| {
@@ -158,6 +205,7 @@ impl FileManager {
             let result = work.await;
             let _ = this.update_in(w, |this, w, cx| {
                 this.chat.busy = false;
+                this.overview.loading_chat = false;
                 match result {
                     Ok((id, chats)) => {
                         this.chat.chats = chats;
@@ -165,6 +213,7 @@ impl FileManager {
                     }
                     Err(e) => this.chat.error = Some(e.to_string()),
                 }
+                this.stage_agent_drafts(w, cx);
                 cx.notify()
             });
         })

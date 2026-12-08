@@ -284,7 +284,7 @@ pub(super) fn antigravity(engine: &Engine, op: &Operation) -> io::Result<()> {
     }
     res?;
     let mut wire = Wire::launch_command(
-        engine.external_command(Harness::Antigravity, &program)?,
+        antigravity_command(&program,&engine.inner.store.base)?,
         &[
             "acp".into(),
             "--gemini-dir".into(),

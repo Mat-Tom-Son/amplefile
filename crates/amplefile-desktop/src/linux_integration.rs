@@ -1,7 +1,6 @@
 use super::*;
 use amplefile_platform::linux_file_manager::{LinuxFileManager, OpenTarget, Setting};
 use gpui::Global;
-use gpui_component::button::Button;
 pub struct Service(pub Result<LinuxFileManager, String>);
 impl Global for Service {}
 pub fn start(state: PathBuf, cx: &mut App) {
@@ -35,57 +34,180 @@ pub fn service(cx: &App) -> std::io::Result<LinuxFileManager> {
         .clone()
         .map_err(std::io::Error::other)
 }
+pub(super) struct Row {
+    pub setting: Setting,
+    pub label: &'static str,
+    pub key: &'static str,
+    description: &'static str,
+}
+
+pub(super) const ROWS: [Row; 3] = [
+    Row {
+        setting: Setting::ShowFiles,
+        label: "Show Files from Other Apps",
+        key: "showFiles",
+        description: "When another app asks to show a file, open its folder in AmpleFile with the file selected.",
+    },
+    Row {
+        setting: Setting::OpenFolders,
+        label: "Open Folders with AmpleFile",
+        key: "openFolders",
+        description: "Folders you open from the desktop and other apps open in AmpleFile.",
+    },
+    Row {
+        setting: Setting::FilePicker,
+        label: "Choose Files in Other Apps",
+        key: "filePicker",
+        description: "Use AmpleFile for Open File, Select Folder, and Save As in apps that use the desktop picker.",
+    },
+];
+
+impl Row {
+    pub fn detail(&self, data: &serde_json::Value) -> Option<String> {
+        match self.setting {
+            Setting::ShowFiles => {
+                data["showFilesState"]
+                    .as_str()
+                    .filter(|s| *s != "Off")
+                    .map(|s| {
+                        if s == "Ready" {
+                            "AmpleFile is answering.".into()
+                        } else {
+                            s.into()
+                        }
+                    })
+            }
+            Setting::OpenFolders if data[self.key] == true => {
+                let previous = data["previousFolderHandlerName"]
+                    .as_str()
+                    .unwrap_or("your desktop’s default");
+                Some(format!(
+                    "Turning this off gives folders back to {previous}."
+                ))
+            }
+            Setting::OpenFolders => Some(
+                data["folderHandlerName"]
+                    .as_str()
+                    .map(|name| format!("Folders open with {name} now."))
+                    .unwrap_or_else(|| {
+                        if data["folderHandler"].is_string() {
+                            "The desktop’s folder handler could not be identified.".into()
+                        } else {
+                            "No app is set to open folders now.".into()
+                        }
+                    }),
+            ),
+            Setting::FilePicker => Some("Changes take effect at your next sign-in.".into()),
+        }
+    }
+}
 pub fn render(
     settings: &crate::settings::Settings,
     cx: &Context<crate::settings::Settings>,
 ) -> gpui::Div {
-    use gpui::{div, rgb};
-    let mut block = div().flex().flex_col().gap(px(12.));
-    for (index, (label, setting, key)) in [
-        (
-            "Show Files from Other Apps",
-            Setting::ShowFiles,
-            "showFiles",
-        ),
-        (
-            "Open Folders with AmpleFile",
-            Setting::OpenFolders,
-            "openFolders",
-        ),
-        (
-            "Use AmpleFile as the File Picker",
-            Setting::FilePicker,
-            "filePicker",
-        ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let enabled = settings.data[key].as_bool().unwrap_or(false);
-        block = block.child(
+    use gpui::div;
+    use gpui_component::Disableable;
+    if !settings.data.is_object() {
+        return div().child(if settings.busy {
+            "Checking File Manager settings…"
+        } else {
+            "File Manager settings are unavailable."
+        });
+    }
+    let mut block=div().flex().flex_col().gap_2()
+        .child("Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.")
+        .child(crate::settings::settings_heading("Other Apps"));
+    let mut card = crate::settings::settings_card();
+    for (index, row) in ROWS.iter().enumerate() {
+        let label = row.label;
+        let setting = row.setting;
+        let description = row.description;
+        let enabled = settings.data[row.key] == true;
+        let detail = row.detail(&settings.data);
+        let mut text = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .min_w_0()
+            .w_0()
+            .flex_1()
+            .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(label))
+            .child(crate::settings::note(description));
+        if let Some(d) = detail {
+            text = text.child(crate::settings::note(d));
+        }
+        card = card.child(
             div()
+                .p_3()
                 .flex()
+                .gap_3()
                 .items_center()
-                .justify_between()
-                .child(label)
+                .child(text)
+                .child(if enabled { "On" } else { "Off" })
                 .child(
-                    Button::new(("desktop-setting", index))
-                        .label(if enabled { "On" } else { "Off" })
-                        .when(enabled, |b| b.bg(rgb(0x365b82)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let manager = service(cx);
-                            this.change(move |_| manager?.set(setting, !enabled).map(|_| ()), cx)
-                        })),
+                    crate::settings::settings_action(
+                        ("desktop-setting", index),
+                        if enabled { "Turn Off" } else { "Turn On" },
+                    )
+                    .w(px(120.))
+                    .flex_shrink_0()
+                    .disabled(settings.busy)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let manager = service(cx);
+                        this.change(move |_| manager?.set(setting, !enabled).map(|_| ()), cx)
+                    })),
                 ),
         );
     }
-    if let Some(handler) = settings.data["folderHandler"].as_str() {
-        block = block.child(format!("Folder handler · {handler}"));
-    }
-    if let Some(state) = settings.data["showFilesState"].as_str() {
-        block = block.child(format!("Show Files · {state}"));
-    }
+    block = block.child(card);
     block
+}
+pub(super) fn observe(
+    settings: &crate::settings::Settings,
+    version: u64,
+    cx: &mut Context<crate::settings::Settings>,
+) {
+    if settings.data.is_object() {
+        return;
+    }
+    let Ok(manager) = service(cx) else { return };
+    cx.spawn(async move |this, cx| {
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(10))
+                .await;
+            if !this
+                .read_with(cx, |s, _| {
+                    s.version == version && s.page == crate::settings::Page::FileManager
+                })
+                .unwrap_or(false)
+            {
+                break;
+            }
+            let worker = manager.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    worker
+                        .status()
+                        .and_then(|s| serde_json::to_value(s).map_err(std::io::Error::other))
+                })
+                .await;
+            if let Ok(fresh) = result {
+                let _ = this.update(cx, |s, cx| {
+                    if s.version == version && !s.busy && (s.read_failed || s.data != fresh) {
+                        if s.read_failed {
+                            s.error = None;
+                            s.read_failed = false;
+                        }
+                        s.data = fresh;
+                        cx.notify()
+                    }
+                });
+            }
+        }
+    })
+    .detach();
 }
 pub(super) fn reveal(
     target: OpenTarget,

@@ -2,6 +2,7 @@
 //! window changes, and owns cancellation until its child and stage have drained.
 pub(crate) mod auth;
 mod codex_install;
+pub(crate) use codex_install::registered_program as registered_codex;
 mod install;
 mod terminal;
 pub(crate) mod updates;
@@ -189,9 +190,7 @@ impl Engine {
         let first = lock(&op.state).clone();
         let engine = self.clone();
         let running = op.clone();
-        if let Err(err) = std::thread::Builder::new()
-            .name(format!("{} setup", h.id()))
-            .spawn(move || engine.run_setup(h, running))
+        if let Err(err) = self.spawn_work(format!("{} setup", h.id()), move || engine.run_setup(h, running))
         {
             state.setups.remove(&h);
             return Err(err);

@@ -62,8 +62,17 @@ pub(crate) fn opened(path: &Path) -> io::Result<File> {
     }
     Ok(fd.into())
 }
+/// Read-only validation for a Worker's draft. Turn admission repeats this check.
+pub fn worker_file_references(
+    state: &Path,
+    root: &Path,
+    folder_id: &str,
+    paths: &[String],
+) -> io::Result<Vec<Attachment>> {
+    classify(state, root, Some(folder_id), false, paths)
+}
 pub(crate) fn classify(
-    e: &Engine,
+    state: &Path,
     cwd: &Path,
     owner: Option<&str>,
     is_agent: bool,
@@ -75,7 +84,7 @@ pub(crate) fn classify(
     if inputs.is_empty() {
         return Ok(vec![]);
     }
-    let registry = amplefile_core::Registry::load(&e.inner.store.base)?;
+    let registry = amplefile_core::Registry::load(state)?;
     let mut seen = HashSet::new();
     let mut out = vec![];
     for input in inputs {

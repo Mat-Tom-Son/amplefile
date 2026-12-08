@@ -2,18 +2,29 @@ use super::*;
 use crate::appearance::rgb;
 use amplefile_host::{HostClient, WindowAction};
 use gpui::{WeakEntity, div};
-use gpui_component::button::Button;
+use crate::controls::Button;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use crate::file_clipboard::Selection;
 enum Placement {
     Transfer {
         sources: Vec<PathBuf>,
         destination: PathBuf,
         cut: bool,
+        clipboard: Option<Selection>,
     },
     Extract(PathBuf),
 }
 impl Placement {
+    fn clipboard(&self) -> Option<&Selection> {
+        match self {
+            Self::Transfer { clipboard, .. } => clipboard.as_ref(),
+            Self::Extract(_) => None,
+        }
+    }
+    fn moved_selection(&self) -> Option<Selection> {
+        self.clipboard().filter(|files| files.cut).cloned()
+    }
     fn destination(&self) -> &Path {
         match self {
             Self::Transfer { destination, .. } => destination,
@@ -25,7 +36,7 @@ impl Placement {
             Self::Transfer {
                 sources,
                 destination,
-                cut,
+                cut, ..
             } => WindowAction::ReviewTransfer {
                 sources: sources.clone(),
                 destination: destination.clone(),
@@ -40,7 +51,7 @@ impl Placement {
                 Self::Transfer {
                     sources,
                     destination,
-                    cut,
+                    cut, ..
                 },
                 None,
             ) => WindowAction::Paste {
@@ -52,7 +63,7 @@ impl Placement {
                 Self::Transfer {
                     sources,
                     destination,
-                    cut,
+                    cut, ..
                 },
                 Some(policy),
             ) => WindowAction::ResolveTransfer {
@@ -85,11 +96,17 @@ impl FileManager {
                     sources,
                     destination,
                     cut,
+                    clipboard: None,
                 },
                 w,
                 cx,
             );
         }
+    }
+    pub fn review_paste(&mut self, files: Selection, move_items: bool, w: &Window, cx: &mut Context<Self>) {
+        self.review_placement(Placement::Transfer {
+            sources: files.paths.clone(), destination: self.path.clone(), cut: files.cut || move_items, clipboard: Some(files),
+        }, w, cx)
     }
     pub fn extract(&mut self, path: PathBuf, w: &Window, cx: &mut Context<Self>) {
         self.review_placement(Placement::Extract(path), w, cx)
@@ -112,7 +129,8 @@ impl FileManager {
                     Err(e) => manager.error = Some(e.to_string()),
                     Ok(review) if review["conflicts"].as_array().is_some_and(Vec::is_empty) => {
                         if let Some(token) = review["token"].as_str() {
-                            manager.window_action(placement.place(token, None), w, cx)
+                            let moved = placement.moved_selection();
+                            manager.window_action_for_selection(placement.place(token, None), moved, w, cx)
                         } else {
                             manager.error =
                                 Some("The folder changed. Try the operation again.".into());
@@ -147,10 +165,27 @@ impl Conflicts {
         let Some(token) = self.review["token"].as_str() else {
             return;
         };
+        let selection = t.clipboard().cloned();
+        let moved = t.moved_selection();
         let action = t.place(token, Some(json!({"apply":"keep-both","items":self.choices,"inside":"keep-both","insideItems":self.inside})));
         let manager = self.manager.clone();
         let _ = self.parent.update(cx, |_, parent, cx| {
-            let _ = manager.update(cx, |m, cx| m.window_action(action, parent, cx));
+            if let Some(expected) = selection {
+                let read = crate::file_clipboard::read(cx);
+                parent.spawn(cx, async move |parent| {
+                    let selected = read.await;
+                    let _ = parent.update(|parent, cx| manager.update(cx, |m,cx| {
+                        match selected {
+                            Ok(current) if current.still_matches(&expected) => m.window_action_for_selection(action, moved, parent, cx),
+                            Ok(_) => m.error = Some("The clipboard changed. Paste again.".into()),
+                            Err(e) => m.error = Some(e.to_string()),
+                        }
+                        cx.notify()
+                    }));
+                }).detach();
+            } else {
+                let _ = manager.update(cx, |m, cx| m.window_action(action, parent, cx));
+            }
             parent.activate_window();
         });
         w.remove_window()
@@ -375,7 +410,7 @@ impl Dragged {
         self.files.replace(paths);
         cx.new(|_| DragLabel(label))
     }
-    fn paths(&self) -> Vec<PathBuf> {
+    pub(super) fn paths(&self) -> Vec<PathBuf> {
         self.files.borrow().clone()
     }
 }

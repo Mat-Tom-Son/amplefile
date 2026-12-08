@@ -3,18 +3,28 @@ use super::*;
 use crate::accessibility::{self as platform, Event};
 use crate::appearance::{self, Palette};
 use accesskit::{Action, ActionData, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
-use amplefile_engine::{Harness, HarnessReadiness, SetupAction, SetupPhase, SetupRequest};
+use amplefile_engine::{Harness, SetupAction, SetupPhase, SetupRequest};
 use std::{cell::RefCell, collections::HashMap};
 
 #[derive(Clone, Hash)]
 enum Control {
     Page(Page),
+    Close,
+    IconCredits,
+    TakeTour,
     Computer(ComputerControlAction),
+    ComputerStatus,
     Status(Harness),
     StartProvider(Harness),
     CancelProvider(Harness, Uuid),
     UpdateProvider(Harness, String),
     Code(Harness),
+    OtherProviderApps,
+    ImageKeyVisibility,
+    ImageProviderStatus(String),
+    AgentAppsHeading,
+    ImageProvidersHeading,
+
     EditImageKey(Option<String>),
     ImageKey(String),
     SaveImageKey(String, bool),
@@ -32,19 +42,47 @@ enum Control {
     RemovePreset(String),
     Accent,
     PresetName,
+    CustomAccent,
     ApplyAccent,
     Limits,
     Continuations(bool),
-    Scope(bool),
+    Scope(usize),
+    DefaultModel(usize),
+    ImageMenu,
+    Reasoning(String),
     Filter,
     Refresh,
+    OpenProviders,
     Updates,
     Model(Harness, String),
+    RetryRead,
     SearchMaster(bool),
+    SearchFolder(Option<String>, super::search_page::Action),
+    Proposal(String, String),
+    AutomationSelect(String),
+    AutomationFilter(Option<String>),
+    AutomationEdit,
+    AutomationHistory(String),
+    AutomationHistoryText(String, usize),
+    AutomationToggle(String, bool),
+    AutomationRun(String, bool),
+    AutomationDelete(String, String),
+    Retention,
+    SaveRetention,
+    RestoreItem(String),
+    DeleteItem(String),
+    InstallCommand(Option<String>),
+    RemoveCommand(Option<String>),
+    ShowSkill,
+    CopySkill,
+    #[cfg(target_os = "linux")]
+    FileManagerSetting(usize, bool),
+    CopyNotice(String),
 }
 impl Control {
     fn input<'a>(&self, s: &'a Settings) -> Option<&'a Entity<InputState>> {
         match self {
+            Self::Retention => Some(&s.retention_field),
             Self::Filter => Some(&s.filter),
             Self::Code(h) => s.setup.codes.get(h),
             Self::ImageKey(_) => Some(&s.images.key),
@@ -73,7 +111,14 @@ impl Control {
             return;
         }
         match self {
-            Self::Page(p) => s.load(p, false, cx),
+            Self::Retention | Self::CopyNotice(_) => (),
+            Self::Close => w.remove_window(),
+            Self::Page(p) => s.select_page(p, w, cx),
+            Self::TakeTour => s.take_tour(w,cx),
+            Self::IconCredits => {
+                s.icon_credits = !s.icon_credits;
+                cx.notify();
+            }
             Self::Computer(a) => s.computer_action(a, cx),
             Self::Choice(key, value) => s.choose_appearance(key, value, cx),
             Self::Builtin(p) => s.apply_builtin(p, cx),
@@ -92,6 +137,18 @@ impl Control {
                 }
             }
             Self::RemovePreset(name) => s.remove_preset(&name, cx),
+            Self::CustomAccent => {
+                let p = appearance::settings();
+                let col = match p.preset(p.palette).accent {
+                    appearance::Accent::Hex(v) => v,
+                    _ => 0x1976da,
+                };
+                let hex = format!("#{col:06x}");
+                s.style
+                    .accent
+                    .update(cx, |input, cx| input.set_value(hex.clone(), w, cx));
+                s.choose_appearance("accent", &hex, cx);
+            }
             Self::ApplyAccent => {
                 let value = s.style.accent.read(cx).value().to_string();
                 s.choose_appearance("accent", &value, cx)
@@ -106,11 +163,23 @@ impl Control {
                 cx.notify();
             }
             Self::Continuations(enabled) => s.act(ManagementAct::SetContinuations { enabled }, cx),
-            Self::Scope(agent) => {
-                s.agent = agent;
-                s.load(Page::Models, false, cx);
+            Self::Scope(index) => s.open_model_row(index, s.model_row != Some(index), w, cx),
+            Self::DefaultModel(index) => s.save_model_row(index, None, cx),
+            Self::ImageMenu => s.open_model_row(
+                s.model_rows.len(),
+                s.model_row != Some(s.model_rows.len()),
+                w,
+                cx,
+            ),
+            Self::Reasoning(level) => {
+                if let Some(i) = s.model_row
+                    && let Some(mut choice) = s.model_rows.get(i).and_then(|m| m.choice.clone())
+                {
+                    choice.thinking = Some(level);
+                    s.save_model_row(i, Some(choice), cx);
+                }
             }
-            Self::Status(_) | Self::Code(_) | Self::ImageKey(_) => (),
+            Self::Status(_) | Self::ComputerStatus | Self::Code(_) | Self::ImageKey(_) => (),
             Self::EditImageKey(id) => s.edit_image_key(id, w, cx),
             Self::SaveImageKey(id, remove) => s.save_image_key(id, remove, w, cx),
             Self::ImageModel(model) => s.choose_image_model(model, cx),
@@ -133,27 +202,68 @@ impl Control {
             Self::UpdateProvider(h, version) => {
                 s.request_setup(h, SetupRequest::Update { version }, cx)
             }
-            Self::SubmitCode(h, id) => {
-                if let Some(input) = s.setup.codes.get(&h) {
-                    let code = input.read(cx).value().to_string();
-                    input.update(cx, |i, cx| i.set_value("", w, cx));
-                    s.request_setup(h, SetupRequest::SubmitCode { id, code }, cx);
+            Self::SubmitCode(h, id) => s.submit_provider_code(h, id, w, cx),
+            Self::OpenProviders => s.select_page(Page::Providers, w, cx),
+            Self::Refresh => s.load(Page::Models, true, cx),
+            Self::Updates => s.check_providers(cx),
+            Self::OtherProviderApps => s.toggle_other_apps(cx),
+            Self::ImageKeyVisibility => s.reveal_image_key(w, cx),
+            Self::AgentAppsHeading | Self::ImageProvidersHeading | Self::ImageProviderStatus(_) => {
+                ()
+            }
+            Self::Model(id, model) => {
+                if let Some(i) = s.model_row {
+                    s.save_model_row(
+                        i,
+                        Some(ModelChoice {
+                            id,
+                            model,
+                            thinking: None,
+                        }),
+                        cx,
+                    );
                 }
             }
-            Self::Refresh => s.load(Page::Models, true, cx),
-            Self::Updates => s.read_updates(true, cx),
-            Self::Model(id, model) => {
-                let scope = s.scope();
-                let choice = ModelChoice {
-                    id,
-                    model,
-                    thinking: None,
-                };
-                s.change(
-                    move |h| h.choose_model(Some(&scope), None, Some(choice)),
-                    cx,
-                )
+            Self::Proposal(file, digest) => {
+                s.act(ManagementAct::EnableListedAutomation { file, digest }, cx)
             }
+            Self::AutomationFilter(id)=>s.filter_automations(id,cx),
+            Self::AutomationEdit=>s.edit_automation(cx),
+            Self::AutomationHistory(id)=>s.expand_automation_run(&id,cx),
+            Self::AutomationHistoryText(..)=>(),
+            Self::AutomationSelect(id) => s.select_automation(id, cx),
+            Self::AutomationToggle(id, enabled) => {
+                s.act(ManagementAct::SetAutomationEnabled { id, enabled }, cx)
+            }
+            Self::AutomationRun(id, stop) => s.run_or_stop(id,stop,cx),
+            Self::AutomationDelete(id, name) => s.confirm_delete_automation(id, name, w, cx),
+            Self::SaveRetention => s.save_retention(cx),
+            Self::RestoreItem(id) => s.act(ManagementAct::RestoreRecentlyDeleted { id }, cx),
+            Self::DeleteItem(id) => s.review_delete(id, w, cx),
+            Self::InstallCommand(target) => s.act(
+                ManagementAct::InstallCommandLine {
+                    targets: target.into_iter().collect(),
+                },
+                cx,
+            ),
+            Self::RemoveCommand(target) => s.act(ManagementAct::RemoveCommandLine { target }, cx),
+            Self::ShowSkill => {
+                s.show_outside_skill = !s.show_outside_skill;
+                cx.notify()
+            }
+            Self::CopySkill => cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                amplefile_host::OUTSIDE_AGENT_SKILL.into(),
+            )),
+            #[cfg(target_os = "linux")]
+            Self::FileManagerSetting(i, enabled) => {
+                if let Some(row) = crate::linux_integration::ROWS.get(i) {
+                    let setting = row.setting;
+                    let manager = crate::linux_integration::service(cx);
+                    s.change(move |_| manager?.set(setting, enabled).map(|_| ()), cx)
+                }
+            }
+            Self::RetryRead => s.load(s.page, true, cx),
+            Self::SearchFolder(_, action) => action.apply(s, cx),
             Self::SearchMaster(enabled) => s.change(
                 move |h| {
                     h.window_action(amplefile_host::WindowAction::SetSmartSearchMaster { enabled })
@@ -168,6 +278,7 @@ impl Control {
 pub(super) struct SettingsTree {
     adapter: RefCell<Option<platform::Adapter>>,
     actions: RefCell<HashMap<NodeId, Control>>,
+    input_bounds: std::rc::Rc<RefCell<HashMap<gpui::EntityId, accesskit::Rect>>>,
 }
 impl SettingsTree {
     pub(super) fn new(w: &Window, cx: &mut Context<Settings>) -> Self {
@@ -195,7 +306,37 @@ impl SettingsTree {
         Self {
             adapter: RefCell::new(adapter),
             actions: Default::default(),
+            input_bounds: Default::default(),
         }
+    }
+    pub(super) fn input_bounds(
+        &self,
+        input: &Entity<InputState>,
+        cx: &Context<Settings>,
+    ) -> gpui::AnyElement {
+        let geometry = self.input_bounds.clone();
+        let id = input.entity_id();
+        let view = cx.entity_id();
+        gpui::canvas(
+            move |bounds, w, _| {
+                let scale = w.scale_factor() as f64;
+                let x = f32::from(bounds.origin.x) as f64 * scale;
+                let y = f32::from(bounds.origin.y) as f64 * scale;
+                let r = accesskit::Rect::new(
+                    x,
+                    y,
+                    x + f32::from(bounds.size.width) as f64 * scale,
+                    y + f32::from(bounds.size.height) as f64 * scale,
+                );
+                if geometry.borrow_mut().insert(id, r) != Some(r) {
+                    w.on_next_frame(move |_, cx| cx.notify(view));
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+        .into_any_element()
     }
     pub(super) fn update(&self, s: &Settings, w: &Window, cx: &App) {
         let mut adapter = self.adapter.borrow_mut();
@@ -211,11 +352,30 @@ impl SettingsTree {
                 let mut add = |label: String, role: Role, act: Control, selected: Option<bool>| {
                     let key = platform::id(&act);
                     let mut node = Node::new(role);
+                    if role == Role::Label {
+                        node.set_value(label.clone());
+                    }
                     node.set_label(label);
+                    #[cfg(target_os = "linux")]
+                    if let Control::FileManagerSetting(i, _) = &act
+                        && let Some(detail) = crate::linux_integration::ROWS.get(*i).and_then(|row| row.detail(&s.data)) {
+                        node.set_description(detail);
+                    }
                     if let Some(v) = selected {
-                        node.set_selected(v);
+                        if matches!(role, Role::Switch | Role::RadioButton | Role::CheckBox) {
+                            node.set_toggled(if v {
+                                accesskit::Toggled::True
+                            } else {
+                                accesskit::Toggled::False
+                            });
+                        } else {
+                            node.set_selected(v);
+                        }
                     }
                     if let Some(input) = act.input(s) {
+                        if let Some(bounds) = self.input_bounds.borrow().get(&input.entity_id()) {
+                            node.set_bounds(*bounds);
+                        }
                         node.add_action(Action::Focus);
                         node.add_action(Action::SetValue);
                         if !matches!(act, Control::Code(_) | Control::ImageKey(_)) {
@@ -224,6 +384,11 @@ impl SettingsTree {
                         if input.read(cx).focus_handle(cx).is_focused(w) {
                             focus = key;
                         }
+                    } else if (matches!(act, Control::Scope(_))
+                        && !s.catalog.iter().any(HarnessModels::ready))
+                        || (matches!(act, Control::ImageMenu) && s.image_choices().len() <= 1)
+                    {
+                        node.set_disabled();
                     } else if role != Role::Label {
                         node.add_action(Action::Click);
                     }
@@ -231,6 +396,7 @@ impl SettingsTree {
                     actions.insert(key, act);
                     nodes.push((key, node));
                 };
+                add("Close Settings".into(), Role::Button, Control::Close, None);
                 for &p in Page::ALL {
                     add(
                         p.label().into(),
@@ -239,7 +405,20 @@ impl SettingsTree {
                         Some(p == s.page),
                     );
                 }
+                if s.read_failed {
+                    add("Try Again".into(), Role::Button, Control::RetryRead, None);
+                }
                 match s.page {
+                    _ if s.read_failed && s.data.is_null() => (),
+                    Page::About => {
+                        add("Take the Tour".into(),Role::Button,Control::TakeTour,None);
+                        add(
+                            "Icon Credits".into(),
+                            Role::Button,
+                            Control::IconCredits,
+                            Some(s.icon_credits),
+                        );
+                    }
                     Page::Appearance => {
                         let prefs = appearance::settings();
                         let values = serde_json::to_value(prefs).expect("serializable appearance");
@@ -288,17 +467,25 @@ impl SettingsTree {
                             Some(values["accent"] == "system"),
                         );
                         add(
-                            "Custom Accent".into(),
-                            Role::TextInput,
-                            Control::Accent,
-                            None,
+                            "Custom Color".into(),
+                            Role::RadioButton,
+                            Control::CustomAccent,
+                            Some(values["accent"] != "system"),
                         );
-                        add(
-                            "Apply Color".into(),
-                            Role::Button,
-                            Control::ApplyAccent,
-                            None,
-                        );
+                        if values["accent"] != "system" {
+                            add(
+                                "Custom Accent".into(),
+                                Role::TextInput,
+                                Control::Accent,
+                                None,
+                            );
+                            add(
+                                "Apply Color".into(),
+                                Role::Button,
+                                Control::ApplyAccent,
+                                None,
+                            );
+                        }
                         add(
                             "Preset Name".into(),
                             Role::TextInput,
@@ -344,7 +531,7 @@ impl SettingsTree {
                         add(
                             s.computer_title().into(),
                             Role::Label,
-                            Control::Page(Page::ComputerControl),
+                            Control::ComputerStatus,
                             None,
                         );
                         for (label, action) in s.computer_actions() {
@@ -353,28 +540,43 @@ impl SettingsTree {
                     }
                     Page::Providers => {
                         add(
-                            "Check for Updates".into(),
-                            Role::Button,
-                            Control::Updates,
+                            "AI Agent Apps".into(),
+                            Role::Label,
+                            Control::AgentAppsHeading,
                             None,
                         );
+                        if !s.busy && !s.images.saving {
+                            add("Check Again".into(), Role::Button, Control::Updates, None);
+                        }
                         for model in &s.catalog {
                             let h = model.status.harness;
-                            add(
-                                format!(
-                                    "{}, {}",
-                                    h.label(),
-                                    harness_status(model.status.readiness)
-                                ),
-                                Role::Label,
-                                Control::Status(h),
-                                None,
-                            );
+                            if harness_setup::other(model) {
+                                add(
+                                    "Other AI Agent Apps".into(),
+                                    Role::Button,
+                                    Control::OtherProviderApps,
+                                    Some(s.setup.other_open),
+                                );
+                                if !s.setup.other_open {
+                                    continue;
+                                }
+                            }
+                            let mut summary =
+                                format!("{}, {}", h.label(), s.provider_status(model));
+                            if let Some(version) = s
+                                .setup
+                                .updates
+                                .get(&h)
+                                .and_then(|u| u.installed_version.as_deref())
+                            {
+                                summary.push_str(&format!(", version {version}"));
+                            }
+                            add(summary, Role::Label, Control::Status(h), None);
                             if let Some(state) = s
                                 .setup
                                 .states
                                 .get(&h)
-                                .filter(|state| state.phase != SetupPhase::Failed)
+                                .filter(|op| op.phase != SetupPhase::Failed)
                             {
                                 if state.phase == SetupPhase::Code {
                                     add(
@@ -383,34 +585,48 @@ impl SettingsTree {
                                         Control::Code(h),
                                         None,
                                     );
+                                    if s.setup
+                                        .codes
+                                        .get(&h)
+                                        .is_some_and(|v| !v.read(cx).value().trim().is_empty())
+                                    {
+                                        add(
+                                            format!("Submit code for {}", h.label()),
+                                            Role::Button,
+                                            Control::SubmitCode(h, state.id),
+                                            None,
+                                        );
+                                    }
+                                }
+                                if !s.setup.submitting.contains(&h) {
                                     add(
-                                        format!("Submit code for {}", h.label()),
+                                        format!("Cancel setup for {}", h.label()),
                                         Role::Button,
-                                        Control::SubmitCode(h, state.id),
+                                        Control::CancelProvider(h, state.id),
                                         None,
                                     );
                                 }
-                                add(
-                                    format!("Cancel setup for {}", h.label()),
-                                    Role::Button,
-                                    Control::CancelProvider(h, state.id),
-                                    None,
-                                );
                             } else if !s.setup.submitting.contains(&h) {
-                                if let Some((verb, _)) = harness_setup::primary_action(model) {
+                                if let Some((label, what)) = harness_setup::primary_action(model) {
+                                    let retry = s.setup.states.get(&h).is_some_and(|op| {
+                                        op.phase == SetupPhase::Failed && op.action == what
+                                    });
                                     add(
-                                        format!("{verb} {}", h.label()),
+                                        format!(
+                                            "{} {}",
+                                            if retry { "Try Again," } else { label },
+                                            h.label()
+                                        ),
                                         Role::Button,
                                         Control::StartProvider(h),
                                         None,
                                     );
                                 }
-                                if model.status.readiness != HarnessReadiness::NotInstalled
-                                    && let Some(version) = s
-                                        .setup
-                                        .updates
-                                        .get(&h)
-                                        .and_then(|v| v.available_version.clone())
+                                if let Some(version) = s
+                                    .setup
+                                    .updates
+                                    .get(&h)
+                                    .and_then(|u| u.available_version.clone())
                                 {
                                     add(
                                         format!("Update {} to {version}", h.label()),
@@ -421,6 +637,12 @@ impl SettingsTree {
                                 }
                             }
                         }
+                        add(
+                            "Image Providers".into(),
+                            Role::Label,
+                            Control::ImageProvidersHeading,
+                            None,
+                        );
                         for provider in s.data["providers"].as_array().into_iter().flatten() {
                             let (Some(id), Some(name)) =
                                 (provider["id"].as_str(), provider["name"].as_str())
@@ -428,26 +650,57 @@ impl SettingsTree {
                                 continue;
                             };
                             let saved = provider["configured"] == true;
-                            let verb = if saved { "Manage" } else { "Set Up" };
+                            let status = if provider["requiresReentry"] == true {
+                                "Enter API Key Again"
+                            } else if saved {
+                                "API Key Saved"
+                            } else {
+                                "Not Connected"
+                            };
                             add(
-                                format!("{verb} {name} Image Provider"),
-                                Role::Button,
-                                Control::EditImageKey(Some(id.to_owned())),
+                                format!("{name}, {status}"),
+                                Role::Label,
+                                Control::ImageProviderStatus(id.into()),
                                 None,
                             );
-                            if s.images.editing.as_deref() == Some(id) {
+                            if s.images.editing.as_deref() != Some(id) {
+                                if !s.busy && !s.images.saving {
+                                    add(
+                                        format!(
+                                            "{} {name} API Key",
+                                            if saved { "Change" } else { "Add" }
+                                        ),
+                                        Role::Button,
+                                        Control::EditImageKey(Some(id.into())),
+                                        None,
+                                    );
+                                }
+                                continue;
+                            }
+                            add(
+                                format!("{name} API Key"),
+                                Role::PasswordInput,
+                                Control::ImageKey(id.into()),
+                                None,
+                            );
+                            if !s.busy && !s.images.saving {
                                 add(
-                                    format!("{name} API Key"),
-                                    Role::PasswordInput,
-                                    Control::ImageKey(id.to_owned()),
-                                    None,
-                                );
-                                add(
-                                    format!("Save {name} API Key"),
+                                    format!(
+                                        "{} {name} API Key",
+                                        if s.images.revealed { "Hide" } else { "Show" }
+                                    ),
                                     Role::Button,
-                                    Control::SaveImageKey(id.to_owned(), false),
+                                    Control::ImageKeyVisibility,
                                     None,
                                 );
+                                if !s.images.key.read(cx).value().trim().is_empty() {
+                                    add(
+                                        format!("Save {name} API Key"),
+                                        Role::Button,
+                                        Control::SaveImageKey(id.into(), false),
+                                        None,
+                                    );
+                                }
                                 add(
                                     "Cancel".into(),
                                     Role::Button,
@@ -458,7 +711,7 @@ impl SettingsTree {
                                     add(
                                         format!("Remove {name} API Key"),
                                         Role::Button,
-                                        Control::SaveImageKey(id.to_owned(), true),
+                                        Control::SaveImageKey(id.into(), true),
                                         None,
                                     );
                                 }
@@ -466,6 +719,88 @@ impl SettingsTree {
                         }
                     }
                     Page::Automations => {
+                        for p in s.data["proposals"]["items"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                        {
+                            if let (Some(file), Some(digest), Some(title)) = (
+                                p["fileName"].as_str(),
+                                p["digest"].as_str(),
+                                p["title"].as_str(),
+                            ) {
+                                add(
+                                    format!("Turn On Proposal, {title}"),
+                                    Role::Button,
+                                    Control::Proposal(file.into(), digest.into()),
+                                    None,
+                                );
+                            }
+                        }
+                        for (id,name) in s.automation_filters(){let selected=s.automation_folder==id;add(format!("Filter by Connected Folder, {name}"),Role::RadioButton,Control::AutomationFilter(id),Some(selected));}
+                        for row in s.visible_automations() {
+                            if let (Some(id), Some(title)) =
+                                (row["automationId"].as_str(), row["title"].as_str())
+                            {
+                                let selected = s.data["details"]["automationId"] == id;
+                                let enabled = row["health"] == "enabled";
+                                add(
+                                    title.into(),
+                                    Role::RadioButton,
+                                    Control::AutomationSelect(id.into()),
+                                    Some(selected),
+                                );
+                                if selected {
+                                    add("Edit with AmpleFile Agent".into(),Role::Button,Control::AutomationEdit,None);
+                                    if let Some(activity)=s.run_activity(){add(activity,Role::Label,Control::AutomationHistoryText("active".into(),0),None);}
+                                    let runs=s.data["history"]["runs"].as_array().into_iter().flatten();
+                                    for run in runs{if let Some(key)=run["runId"].as_str(){
+                                        let open=s.automation_expanded.contains(key);
+                                        add(automations_page::progress::title(run),Role::Button,Control::AutomationHistory(key.into()),Some(open));
+                                        if open {for (n,line) in automations_page::progress::lines(run,&s.data["connectedFolders"]).into_iter().enumerate(){add(line,Role::Label,Control::AutomationHistoryText(key.into(),n),None);}}
+                                    }}
+                                    if matches!(
+                                        row["health"].as_str(),
+                                        Some("enabled" | "disabled" | "suspended")
+                                    ) {
+                                        add(
+                                            format!(
+                                                "{} {title}",
+                                                if enabled { "Turn Off" } else { "Turn On" }
+                                            ),
+                                            Role::Button,
+                                            Control::AutomationToggle(id.into(), !enabled),
+                                            None,
+                                        );
+                                    }
+                                    if row["activeRunId"].is_string() {
+                                        add(
+                                            format!("Stop {title}"),
+                                            Role::Button,
+                                            Control::AutomationRun(id.into(), true),
+                                            None,
+                                        );
+                                    } else if enabled {
+                                        add(
+                                            format!("Run {title}"),
+                                            Role::Button,
+                                            Control::AutomationRun(id.into(), false),
+                                            None,
+                                        );
+                                    } else if matches!(
+                                        row["health"].as_str(),
+                                        Some("completed" | "disabled" | "suspended")
+                                    ) {
+                                        add(
+                                            format!("Delete {title}"),
+                                            Role::Button,
+                                            Control::AutomationDelete(id.into(), title.into()),
+                                            None,
+                                        );
+                                    }
+                                }
+                            }
+                        }
                         add(
                             "Limits".into(),
                             Role::Button,
@@ -483,61 +818,213 @@ impl SettingsTree {
                         }
                     }
                     Page::Models => {
-                        for (name, choice, selected) in s.image_choices() {
+                        for (i, row) in s.model_rows.iter().enumerate() {
                             add(
-                                format!("Image Model, {name}"),
-                                Role::RadioButton,
-                                Control::ImageModel(choice),
-                                Some(selected),
+                                row.label.clone(),
+                                Role::ComboBox,
+                                Control::Scope(i),
+                                Some(s.model_row == Some(i)),
                             );
-                        }
-                        if let Some(f) = &s.folder {
-                            add(
-                                format!("This Worker · {}", f.name),
-                                Role::Button,
-                                Control::Scope(false),
-                                Some(!s.agent),
-                            );
-                        }
-                        add(
-                            "AmpleFile Agent".into(),
-                            Role::Button,
-                            Control::Scope(true),
-                            Some(s.agent),
-                        );
-                        add(
-                            "Search Models".into(),
-                            Role::TextInput,
-                            Control::Filter,
-                            None,
-                        );
-                        add(
-                            "Refresh Models".into(),
-                            Role::Button,
-                            Control::Refresh,
-                            None,
-                        );
-
-                        let query = s.filter.read(cx).value().to_lowercase();
-                        for provider in &s.catalog {
-                            for model in &provider.models {
-                                let harness = provider.status.harness;
-                                if !format!("{} {} {}", harness.label(), model.name, model.id)
-                                    .to_lowercase()
-                                    .contains(&query)
-                                {
-                                    continue;
-                                }
-                                let selected = s
-                                    .choice
-                                    .as_ref()
-                                    .is_some_and(|v| v.id == harness && v.model == model.id);
+                            if row.overridden {
                                 add(
-                                    format!("{}, {}", harness.label(), model.name),
-                                    Role::RadioButton,
-                                    Control::Model(harness, model.id.clone()),
-                                    Some(selected),
+                                    format!("Use Default for {}", row.label),
+                                    Role::Button,
+                                    Control::DefaultModel(i),
+                                    None,
                                 );
+                            }
+                        }
+                        add(
+                            "Image Model".into(),
+                            Role::ComboBox,
+                            Control::ImageMenu,
+                            Some(s.model_row == Some(s.model_rows.len())),
+                        );
+                        if !s.catalog.iter().any(HarnessModels::ready)
+                            || s.image_choices().len() <= 1
+                            || s.data["selectedAvailable"] == false
+                        {
+                            add(
+                                "Open AI Providers".into(),
+                                Role::Button,
+                                Control::OpenProviders,
+                                None,
+                            );
+                        }
+                        if s.error.is_some() {
+                            add("Try Again".into(), Role::Button, Control::Refresh, None);
+                        }
+                        if let Some(i) = s.model_row {
+                            add(
+                                "Search Models".into(),
+                                Role::TextInput,
+                                Control::Filter,
+                                None,
+                            );
+                            let query = s.filter.read(cx).value().to_lowercase();
+                            if let Some(row) = s.model_rows.get(i) {
+                                for provider in &s.catalog {
+                                    for model in provider
+                                        .models
+                                        .iter()
+                                        .filter(|m| models::matches(provider, m, &query))
+                                    {
+                                        let h = provider.status.harness;
+                                        add(
+                                            format!("{}, {}", h.label(), model.name),
+                                            Role::RadioButton,
+                                            Control::Model(h, model.id.clone()),
+                                            Some(
+                                                row.choice.as_ref().is_some_and(|c| {
+                                                    c.id == h && c.model == model.id
+                                                }),
+                                            ),
+                                        );
+                                    }
+                                }
+                                if let Some(c) = &row.choice
+                                    && let Some(r) =
+                                        models::visible_reasoning(&s.catalog, c, &query)
+                                {
+                                    for level in &r.levels {
+                                        add(
+                                            format!("Reasoning, {level}"),
+                                            Role::RadioButton,
+                                            Control::Reasoning(level.clone()),
+                                            Some(
+                                                c.thinking.as_ref().or(r.initial.as_ref())
+                                                    == Some(level),
+                                            ),
+                                        );
+                                    }
+                                }
+                            } else {
+                                for (name, choice, selected) in s.image_choices() {
+                                    if name.to_lowercase().contains(&query) {
+                                        add(
+                                            format!("Image Model, {name}"),
+                                            Role::RadioButton,
+                                            Control::ImageModel(choice),
+                                            Some(selected),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Page::CommandLine if s.data.is_object() => {
+                        if s.data["installed"] == true {
+                            add(
+                                "Remove Terminal Command".into(),
+                                Role::Button,
+                                Control::RemoveCommand(None),
+                                None,
+                            );
+                        } else if !s.data["packagedCommand"].is_string() {
+                            add(
+                                "Add to Terminal".into(),
+                                Role::Button,
+                                Control::InstallCommand(None),
+                                None,
+                            );
+                        }
+                        for (id, name) in [("claude", "Claude Code"), ("codex", "Codex")] {
+                            let installed = s.data["skills"][id]["installed"].as_str();
+                            if installed == Some("current") {
+                                add(
+                                    format!("Remove {name} Skill"),
+                                    Role::Button,
+                                    Control::RemoveCommand(Some(id.into())),
+                                    None,
+                                );
+                            } else if installed != Some("occupied") {
+                                add(
+                                    format!(
+                                        "{} {name} Skill",
+                                        if installed == Some("outdated") {
+                                            "Update"
+                                        } else {
+                                            "Add"
+                                        }
+                                    ),
+                                    Role::Button,
+                                    Control::InstallCommand(Some(id.into())),
+                                    None,
+                                );
+                            }
+                        }
+                        add(
+                            if s.show_outside_skill {
+                                "Hide Skill"
+                            } else {
+                                "Show Skill"
+                            }
+                            .into(),
+                            Role::Button,
+                            Control::ShowSkill,
+                            None,
+                        );
+                        add("Copy Skill".into(), Role::Button, Control::CopySkill, None);
+                        if s.show_outside_skill {
+                            add(
+                                amplefile_host::OUTSIDE_AGENT_SKILL.into(),
+                                Role::Label,
+                                Control::CopyNotice("outside".into()),
+                                None,
+                            );
+                        }
+                    }
+                    #[cfg(target_os = "linux")]
+                    Page::FileManager if s.data.is_object() => {
+                        for (i, row) in crate::linux_integration::ROWS.iter().enumerate() {
+                            let enabled = s.data[row.key] == true;
+                            add(
+                                row.label.into(),
+                                Role::Switch,
+                                Control::FileManagerSetting(i, !enabled),
+                                Some(enabled),
+                            );
+                        }
+                    }
+                    Page::RecentlyDeleted if s.data.is_object() => {
+                        add(
+                            "Keep Deleted Items".into(),
+                            Role::TextInput,
+                            Control::Retention,
+                            None,
+                        );
+                        add(
+                            "Save Retention".into(),
+                            Role::Button,
+                            Control::SaveRetention,
+                            None,
+                        );
+                        for item in s.data["entries"].as_array().into_iter().flatten() {
+                            if let (Some(id), Some(name)) =
+                                (item["id"].as_str(), item["name"].as_str())
+                            {
+                                add(
+                                    name.to_string(),
+                                    Role::Label,
+                                    Control::CopyNotice(id.into()),
+                                    None,
+                                );
+                                if item["restorable"] == "in-place" {
+                                    add(
+                                        format!("Restore {name}"),
+                                        Role::Button,
+                                        Control::RestoreItem(id.into()),
+                                        None,
+                                    );
+                                }
+                                if item["held"].is_null() {
+                                    add(
+                                        format!("Delete {name} Now"),
+                                        Role::Button,
+                                        Control::DeleteItem(id.into()),
+                                        None,
+                                    );
+                                }
                             }
                         }
                     }
@@ -550,10 +1037,24 @@ impl SettingsTree {
                                     "Turn On Smart Search"
                                 }
                                 .into(),
-                                Role::Button,
+                                Role::Switch,
                                 Control::SearchMaster(!enabled),
-                                None,
+                                Some(enabled),
                             );
+                            if enabled {
+                                for (label, action) in super::search_page::page_actions(s) {
+                                    add(label.into(), Role::Button, Control::SearchFolder(None, action), None);
+                                }
+                                for folder in super::search_page::folder_rows(s) {
+                                    let name = &folder.name;
+                                    let description = folder.details.as_deref().unwrap_or(&folder.status);
+                                    let label = format!("{name}, {description}");
+                                    add(label.clone(), Role::Label, Control::CopyNotice(label), None);
+                                    for (label, action) in folder.actions {
+                                        add(format!("{label}, {name}"), Role::Button, Control::SearchFolder(Some(folder.id.clone()), action), None);
+                                    }
+                                }
+                            }
                         }
                     }
                     _ => (),

@@ -75,7 +75,7 @@ fn probe(
         ],
     };
     let arguments = if harness == Harness::Antigravity {
-        crate::setup::auth::antigravity_args(&engine.inner.store.base, program)
+        crate::setup::auth::antigravity_args(&engine.antigravity_base(program), program)
     } else {
         args.iter().map(OsString::from).collect::<Vec<_>>()
     };
@@ -87,17 +87,7 @@ fn probe(
     )?;
     let deadline = Some(Instant::now() + Duration::from_secs(20));
     match harness {
-        Harness::Codex => {
-            protocol::codex_init(&mut wire)?;
-            let account = wire.call("account/read", json!({"refreshToken":false}))?;
-            if account.get("account").is_some_and(|a| !a.is_null()) {
-                Ok(HarnessReadiness::Connected)
-            } else if account["requiresOpenaiAuth"] == true {
-                Ok(HarnessReadiness::SignInNeeded)
-            } else {
-                Ok(HarnessReadiness::ProtocolReady)
-            }
-        }
+        Harness::Codex => codex_account(&mut wire),
         Harness::Copilot | Harness::Antigravity => {
             protocol::acp_init(&mut wire)?;
             Ok(HarnessReadiness::ProtocolReady)
@@ -107,9 +97,21 @@ fn probe(
             // decoder accepts any single JSON value including a multiline object.
             wire.close_input();
             let status = wire.next(deadline)?;
+            // auth status is a one-shot command that can retire a rejected
+            // credential after printing its initial JSON. Let it finish.
+            loop {
+                match wire.next(deadline) {
+                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
+                    Err(e) => return Err(e),
+                    Ok(_) => continue,
+                }
+            }
             match status["loggedIn"].as_bool() {
-                Some(true) => Ok(HarnessReadiness::Connected),
-                Some(false) => Ok(HarnessReadiness::SignInNeeded),
+                Some(true) => engine.claude_login_status(program, &status),
+                Some(false) => {
+                    *crate::lock(&engine.inner.claude_login) = None;
+                    Ok(HarnessReadiness::SignInNeeded)
+                }
                 None => Err(io::Error::other(
                     "Claude Code did not report a sign-in state.",
                 )),
@@ -129,4 +131,16 @@ fn probe(
             }
         }
     }
+}
+
+pub(super) fn codex_account(wire: &mut Wire) -> io::Result<HarnessReadiness> {
+    protocol::codex_init(wire)?;
+    let account = wire.call("account/read", json!({"refreshToken":false}))?;
+    Ok(if account.get("account").is_some_and(|a| !a.is_null()) {
+        HarnessReadiness::Connected
+    } else if account["requiresOpenaiAuth"] == true {
+        HarnessReadiness::SignInNeeded
+    } else {
+        HarnessReadiness::ProtocolReady
+    })
 }

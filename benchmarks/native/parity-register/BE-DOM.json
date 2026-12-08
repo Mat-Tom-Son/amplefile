@@ -1,0 +1,3546 @@
+{
+  "slice": "BE-DOM",
+  "auditedAt": "2026-12-08T05:18:20Z",
+  "rebuildHead": "ffc0c1a0 dirty",
+  "scope": "Domain services of linux-0.4.1 against the rebuild: Connected Folder identity, registry, nesting, Role, ignore rules and state root; file operations, cross-disk moves, conflicts, system Trash, Recently Deleted and the act ledger; History capture, restore and retention; folder, Standard Folder and Chat search, Smart Search indexing, extraction, OCR and recall; requests, questions, answers and waiting; Automations (declarations, schedules, folder triggers, follow-up rules, limits, store); jobs.",
+  "notCovered": [
+    "Line schema inside portable .amplefile/conversations/*.jsonl logs: only the folder path and file names were compared (engine and panel slices own the line format).",
+    "Whether the AmpleFile Agent's child-file reports apply connected-folder-file-visibility.ts as 0.4.1 does: this runs through agent routes (BE-ENG).",
+    "Archive Extract and the zip writer were not compared line by line; formats, path-traversal refusal, password refusal and Pi-instruction naming looked closely ported. Only Compress's item limit is recorded.",
+    "0.4.1 PDF reader internals (page recovery, OCR trigger heuristics), Office XML bounds, embedder calibration and self-test, and the vector cache: only their headline limits were compared, and those match.",
+    "Byte-for-byte equality of the Automation declaration digest on a real 0.4.1 store needs a run; the audit is read-only (code difference recorded as a finding).",
+    "Managed worktrees were not given their own findings beyond what the jobs and requests pass covered.",
+    "Full file-operation matrix (status.json FILES-01) was not run end to end; it was compared from code, and each gap found is its own finding."
+  ],
+  "closedOnArrival": [
+    "Request lineage: Connected Folder create/register and other act paths take no --parent-task (now carried and recorded through perform_attributed in crates/amplefile-host/src/lineage.rs)",
+    "Request action trail is never recorded (record_action now appends landed acts)"
+  ],
+  "findings": [
+    {
+      "id": "BE-DOM-001",
+      "title": "Default state root is 'AmpleFile Rust Development', so 0.4.1's registry, appearance, per-folder state, Recently Deleted and receipts are not found",
+      "area": "State root",
+      "severity": "P0",
+      "kind": "different",
+      "reference": {
+        "behavior": "The state root is $XDG_CONFIG_HOME/AmpleFile (or ~/.config/AmpleFile), unless AMPLEFILE_STATE_DIR is set. connected-folder-registry.json, appearance.json, spaces/ (managed Connected Folders) and state/connected-folders/<key>/ all live under it. Recently Deleted lives at <root>/recently-deleted (settings.json, entries/<id>/manifest.json|payload|state, incoming/) and receipts at <root>/cli/receipts/act.jsonl.",
+        "evidence": [
+          "src/local/state-paths.ts:12",
+          "src/local/state-paths.ts:16",
+          "src/local/state-paths.ts:25",
+          "src/local/state-paths.ts:95",
+          "src/local/state-paths.ts:34",
+          "src/local/cli/broker.ts:345"
+        ]
+      },
+      "rust": {
+        "state": "state_root() joins 'AmpleFile Rust Development' to the config base. A person switching from 0.4.1 starts with no registered Connected Folders, no appearance, no ignore rules or History state, and managed folders under the old spaces/ go unseen. Recently Deleted entries written by 0.4.1 also go unseen while their retention keeps counting down, and prior receipts cannot be looked up. The layout under the root otherwise matches.",
+        "evidence": [
+          "crates/amplefile-core/src/registry.rs:37"
+        ]
+      },
+      "closeWhen": "With no override set, the rebuild reads ~/.config/AmpleFile written by 0.4.1 and lists the same Connected Folders, Recently Deleted entries and receipts.",
+      "confidence": "verified",
+      "related": [
+        "BE-PLAT"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-002",
+      "title": "A folder with an unreadable or invalid .amplefile/connected-folder.json cannot be connected",
+      "area": "Connected Folder identity",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "readExistingConnectedFolderManifest returns null for a manifest that is not JSON, lacks a space-<16 hex> id, a string name, or parseable timestamps. Registration then mints the path-derived id, and writePortableManifest replaces the invalid fields with the canonical manifest. 'An invalid or partially written AmpleFile manifest must not make its folder unusable.'",
+        "evidence": [
+          "src/local/connected-folder.ts:1828",
+          "src/local/connected-folder.ts:1842",
+          "src/local/connected-folder.ts:1771"
+        ]
+      },
+      "rust": {
+        "state": "connect_with_identity parses the manifest with json_at plus identity_from and propagates the error with '?'. Torn JSON, a bad id or an empty name makes Connect fail ('Invalid Connected Folder identity.' or a serde parse error), and nothing repairs it.",
+        "evidence": [
+          "crates/amplefile-core/src/connect.rs:186",
+          "crates/amplefile-core/src/registry.rs:58"
+        ]
+      },
+      "closeWhen": "Connecting a folder whose connected-folder.json holds '{' succeeds, and the file is rewritten as a valid manifest.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-003",
+      "title": "A registered Connected Folder whose manifest goes missing or invalid is never repaired and becomes unusable",
+      "area": "Connected Folder identity",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "listConnectedFolders and getConnectedFolder (every request) call refreshPortableManifest, which rewrites .amplefile/connected-folder.json from the registry record, keeping any extra fields. Deleting .amplefile/ or corrupting the manifest heals on the next access. Mutations commit the registry and manifest together.",
+        "evidence": [
+          "src/local/connected-folder.ts:214",
+          "src/local/connected-folder.ts:231",
+          "src/local/connected-folder.ts:326",
+          "src/local/connected-folder.ts:1794"
+        ]
+      },
+      "rust": {
+        "state": "Reads never write identity. Scope::new (file acts, History, search), pinned() (rename, unregister), change_role and delete_managed_folder all require an existing valid manifest whose id matches. A missing .amplefile/ or a damaged manifest makes every act on that Connected Folder fail ('The portable Connected Folder identity changed.' or NotFound). The only rewrite is publish_identity, which runs only when the folder is connected again and the manifest is absent.",
+        "evidence": [
+          "crates/amplefile-core/src/checkpoint.rs:221",
+          "crates/amplefile-core/src/registrations.rs:76",
+          "crates/amplefile-core/src/role.rs:122",
+          "crates/amplefile-core/src/connect.rs:195"
+        ]
+      },
+      "closeWhen": "After deleting .amplefile/connected-folder.json from a registered folder, opening it or running any act restores the manifest, and the act succeeds.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-004",
+      "title": "A 0.4.1 managed-deletion intent left pending is never finished, stranding the folder in a hidden claim directory",
+      "area": "Managed Connected Folder deletion",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A managed delete records a pendingRemovals intent with managedBase and managedRootIdentity (realPath, managedBaseRealPath, device, inode), then renames the folder to <base>/.space-removal-<uuid>. On startup, recoverPendingConnectedFolderRemovals rolls the intent forward and moves the claimed folder into Recently Deleted.",
+        "evidence": [
+          "src/local/connected-folder.ts:354",
+          "src/local/connected-folder.ts:1435",
+          "src/local/api/connected-folder-routes.ts:372"
+        ]
+      },
+      "rust": {
+        "state": "recover_unregistrations finishes only preserve-shaped intents, with a null managedBase and managedRootIdentity. A non-preserve managed intent from 0.4.1 stays in the registry forever. The Connected Folder stays hidden (Registry::load), its folder stays under .space-removal-*, and re-registering or restoring hits 'A previous release has a pending removal for this folder.' or 'A Connected Folder removal is in progress.' Searched crates for managedRootIdentity and space-removal- and found only the preserve path.",
+        "evidence": [
+          "crates/amplefile-core/src/registrations.rs:315",
+          "crates/amplefile-core/src/registrations.rs:359",
+          "crates/amplefile-core/src/managed_recovery.rs:130",
+          "crates/amplefile-core/src/connect.rs:176"
+        ]
+      },
+      "closeWhen": "Starting the rebuild on a 0.4.1 profile with a pending managed deletion moves the claimed folder into Recently Deleted and clears the intent.",
+      "confidence": "verified",
+      "related": [
+        "BE-PLAT"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-005",
+      "title": "Disconnecting a linked Connected Folder fails when its manifest is missing or names another id",
+      "area": "Connected Folder registry",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "beginConnectedFolderRemoval and finalizeConnectedFolderRemoval work only from the registry and the folder's existence. The portable manifest is not read, so a person can always disconnect a linked Connected Folder.",
+        "evidence": [
+          "src/local/connected-folder.ts:354",
+          "src/local/connected-folder.ts:417"
+        ]
+      },
+      "rust": {
+        "state": "unregister_folder calls pinned(folder) first, which opens .amplefile/connected-folder.json and refuses when it is missing, invalid or carries another id. Such a registration cannot be disconnected.",
+        "evidence": [
+          "crates/amplefile-core/src/registrations.rs:245",
+          "crates/amplefile-core/src/registrations.rs:76"
+        ]
+      },
+      "closeWhen": "Disconnect succeeds for a linked Connected Folder whose .amplefile/ was deleted.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-006",
+      "title": "Connecting a registered path whose manifest names another id is refused, where 0.4.1 restores the registry identity",
+      "area": "Connected Folder identity",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "When the path is already registered, registerConnectedFolderIdentity calls writePortableManifest(existing), overwriting the manifest with the registered id and returning that Connected Folder (newIdentity false).",
+        "evidence": [
+          "src/local/connected-folder.ts:1181",
+          "src/local/connected-folder.ts:1187"
+        ]
+      },
+      "rust": {
+        "state": "connect_with_identity returns 'The portable and registered identities differ.' when the path is registered and the manifest id differs, for example after another folder's .amplefile/ was copied in.",
+        "evidence": [
+          "crates/amplefile-core/src/connect.rs:189",
+          "crates/amplefile-core/src/connect.rs:192"
+        ]
+      },
+      "closeWhen": "Connecting a registered path whose manifest carries a different valid id returns the registered Connected Folder and rewrites the manifest.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-007",
+      "title": "Manifests 0.4.1 accepts (any version, loosely formatted dates) are rejected, so the identity is not carried",
+      "area": "Connected Folder identity",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "readExistingConnectedFolderManifest ignores 'version'. It accepts any timestamp Date.parse can read, for example '2024-05-01', and normalizes the name to at most 80 characters. A moved or copied folder carrying such a manifest keeps its id.",
+        "evidence": [
+          "src/local/connected-folder.ts:1828",
+          "src/local/connected-folder.ts:2204"
+        ]
+      },
+      "rust": {
+        "state": "identity_from requires version == 1 and RFC 3339 createdAt and updatedAt. Any other manifest is 'Invalid Connected Folder identity.', and Connect fails instead of reusing the id.",
+        "evidence": [
+          "crates/amplefile-core/src/registry.rs:58",
+          "crates/amplefile-core/src/registry.rs:60"
+        ]
+      },
+      "closeWhen": "A manifest with version 2 or createdAt '2024-05-01' is adopted on Connect, with its id preserved.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-008",
+      "title": "Renaming a Connected Folder drops unknown fields from connected-folder.json",
+      "area": "Connected Folder identity",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "writePortableManifest spreads the existing manifest's fields, then sets version, id, name, createdAt and updatedAt. Fields a newer or other build added survive every rewrite.",
+        "evidence": [
+          "src/local/connected-folder.ts:1771",
+          "src/local/connected-folder.ts:1784"
+        ]
+      },
+      "rust": {
+        "state": "recover_rename writes the FolderIdentity struct (version, id, name, createdAt, updatedAt only) with replace=true, discarding any other manifest keys.",
+        "evidence": [
+          "crates/amplefile-core/src/registrations.rs:102",
+          "crates/amplefile-core/src/registrations.rs:116",
+          "crates/amplefile-core/src/registry.rs:42"
+        ]
+      },
+      "closeWhen": "Renaming a Connected Folder whose manifest has an extra key 'x' leaves 'x' in the file.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-009",
+      "title": "Content changes do not update the Connected Folder's updatedAt in the registry or the manifest",
+      "area": "Connected Folder registry",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "touchConnectedFolder (batched per act by withConnectedFolderTouchBatch) sets updatedAt in the registry and the portable manifest after content mutations such as delete, create, rename and upload. Registry listings sort by updatedAt descending.",
+        "evidence": [
+          "src/local/connected-folder.ts:289",
+          "src/local/connected-folder.ts:1240",
+          "src/local/connected-folder.ts:1278",
+          "src/local/connected-folder.ts:228"
+        ]
+      },
+      "rust": {
+        "state": "Only rename writes updatedAt. No file act touches the registry or manifest, so the most-recently-used order and the manifest's updatedAt stay at the creation or rename time. Searched crates/amplefile-core/src for updatedAt or updated_at writes and found only registrations.rs.",
+        "evidence": [
+          "crates/amplefile-core/src/registrations.rs:113",
+          "crates/amplefile-core/src/registry.rs:221"
+        ]
+      },
+      "closeWhen": "Creating a file in a Connected Folder advances its registry and manifest updatedAt, and it sorts first in Registry::load.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-010",
+      "title": "Managed deletion requires a direct child of the canonical managed base and refuses other 0.4.1 managed registrations",
+      "area": "Managed Connected Folder deletion",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A managed Connected Folder can be deleted when its lexical root is strictly inside the managed base (pathContains). Containment is rechecked against realpaths in the root identity. Roots are stored as resolve(base)/leaf, so a symlinked ~/.config or AMPLEFILE_CONTENT_DIR still works.",
+        "evidence": [
+          "src/local/connected-folder.ts:389",
+          "src/local/connected-folder.ts:1365"
+        ]
+      },
+      "rust": {
+        "state": "delete_managed_folder requires f.root.parent() == canonicalize(managed_base). A 0.4.1 registration stored through a symlinked config or content directory, or one nested deeper inside the base, is refused with 'Choose a managed Connected Folder with no nested registrations or pending removals.'",
+        "evidence": [
+          "crates/amplefile-core/src/managed_recovery.rs:233",
+          "crates/amplefile-core/src/managed_recovery.rs:247"
+        ]
+      },
+      "closeWhen": "With ~/.config a symlink, deleting a managed Connected Folder registered by 0.4.1 moves it into Recently Deleted.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-011",
+      "title": "Managed deletion is refused when the managed base is on a different volume from Recently Deleted",
+      "area": "Managed Connected Folder deletion",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "moveTreeToRecentlyDeleted falls back to a cross-device copy through incoming/ staging when rename fails with EXDEV, so AMPLEFILE_CONTENT_DIR may sit on another disk.",
+        "evidence": [
+          "src/local/recently-deleted-store.ts:16",
+          "src/local/recently-deleted-store.ts:697"
+        ]
+      },
+      "rust": {
+        "state": "delete_managed_folder returns 'This managed folder is on a different volume from Recently Deleted.' (Unsupported) when the folder and Recently Deleted are on different mounts.",
+        "evidence": [
+          "crates/amplefile-core/src/managed_recovery.rs:262"
+        ]
+      },
+      "closeWhen": "With AMPLEFILE_CONTENT_DIR on another filesystem, deleting a managed Connected Folder lands it in Recently Deleted.",
+      "confidence": "verified",
+      "related": [
+        "BE-DOM Recently Deleted"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-012",
+      "title": "Linked roots are stored as realpaths instead of the path as written, so ids, state keys and names differ through symlinked ancestors",
+      "area": "Connected Folder registry",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "ensureSafeConnectedFolderRoot uses resolve(), the lexical absolute path, and refuses only a root that is itself a link. The stored root, the path-derived space-<hash> id, the state/connected-folders/<basename>-<hash> key and the default name (basename) all come from the path as chosen.",
+        "evidence": [
+          "src/local/connected-folder.ts:1142",
+          "src/local/connected-folder.ts:2192",
+          "src/local/state-paths.ts:75"
+        ]
+      },
+      "rust": {
+        "state": "connect_with_identity registers fs::canonicalize(folder). For /home/u/link/Project with link pointing to /data, the root, the minted id, the state key and the name come from /data/Project. A 0.4.1 registration at the written path is not matched; its id is found through the manifest with the old root still present, and Connect fails with 'This Connected Folder identity is already registered to another folder.' Registry::context also compares an uncanonicalized cwd against canonical roots.",
+        "evidence": [
+          "crates/amplefile-core/src/connect.rs:140",
+          "crates/amplefile-core/src/connect.rs:207",
+          "crates/amplefile-core/src/registry.rs:230"
+        ]
+      },
+      "closeWhen": "Reconnecting a 0.4.1 Connected Folder chosen through a symlinked ancestor returns its existing registration.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-013",
+      "title": "New Connected Folders do not start in the accent color the fewest others use",
+      "area": "Connected Folder appearance store",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "After create, and after register when newIdentity is true, giveStartingColor saves a primary accent: the starting color the fewest other Connected Folders use, saved only when it differs from the id's own pick. Failure never fails the creation.",
+        "evidence": [
+          "src/local/api/connected-folder-routes.ts:189",
+          "src/local/api/connected-folder-routes.ts:206",
+          "src/local/api/connected-folder-routes.ts:221"
+        ]
+      },
+      "rust": {
+        "state": "create_managed_folder and Register write no appearance. Each folder shows only the id-hash pick, so two Connected Folders often share a color. Searched crates for fewest, starting color and update_appearance callers; only the appearance act uses update_appearance.",
+        "evidence": [
+          "crates/amplefile-host/src/management.rs:271",
+          "crates/amplefile-host/src/lib.rs:632",
+          "crates/amplefile-desktop/src/folder_panel.rs:27"
+        ]
+      },
+      "closeWhen": "Creating twelve Connected Folders in a fresh profile gives twelve distinct accents in appearance.json or the id picks.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-014",
+      "title": "Role save has no per-field conflict check against the value when editing began",
+      "area": "Role",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "writeConnectedFolderRole accepts options.original. For each edited field it requires the original and refuses the whole save with code 'conflict' when the current value differs: '<Field> changed since you began editing. Copy any edits you want to keep, then cancel and reopen the Role to see the current value.' Fields not edited are preserved.",
+        "evidence": [
+          "src/shared/connected-folder-role.ts:108",
+          "src/shared/connected-folder-role.ts:117",
+          "src/local/connected-folder-role.ts:103"
+        ]
+      },
+      "rust": {
+        "state": "change_role(folder, Some(fields)) applies the fields with no original values. A Worker's or another window's concurrent change to an edited field is silently overwritten. Searched for 'changed since' and 'original' around Role and found nothing.",
+        "evidence": [
+          "crates/amplefile-core/src/role.rs:119",
+          "crates/amplefile-host/src/folder_act.rs:172"
+        ]
+      },
+      "closeWhen": "Saving a Role field whose stored value changed after the editor opened is refused with a conflict that names the field.",
+      "confidence": "verified",
+      "related": [
+        "FE-PANEL"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-015",
+      "title": "Clearing one Role field in Customize does not clear it",
+      "area": "Role",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A given field replaces the old one, an empty one clears it, and an omitted one stays. The window sends each edited field, so emptying 'Produces' removes it.",
+        "evidence": [
+          "src/shared/connected-folder-role.ts:104",
+          "src/shared/connected-folder-role.ts:122"
+        ]
+      },
+      "rust": {
+        "state": "The Customize save maps an empty purpose or list to None, and RoleFields::apply treats None as leave unchanged. Emptying one field while others remain saves with that field still set; only emptying every field clears the Role.",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:334",
+          "crates/amplefile-desktop/src/customize.rs:337",
+          "crates/amplefile-core/src/role.rs:70"
+        ]
+      },
+      "closeWhen": "Emptying 'Produces' and saving leaves role.json without 'produces' while the purpose stays.",
+      "confidence": "verified",
+      "related": [
+        "FE-PANEL"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-016",
+      "title": "No way to set or unset per-Connected Folder ignore rules",
+      "area": "Ignore rules",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "setConnectedFolderIgnoreState (GET/POST /api/connected-folders/:id/ignore-paths) normalizes up to 100 existing paths. It refuses the root ('The Connected Folder root cannot be ignored.') and missing items ('Connected Folder item not found: <path>'), and adds 'dir/' for folders. Unignoring adds a '!' negation when another rule still matches. Patterns are sorted and written atomically to state/connected-folders/<key>/ignore.json as {version:1, patterns}, one queued writer per folder. Watchers and the index are told.",
+        "evidence": [
+          "src/local/connected-folder-ignore.ts:61",
+          "src/local/api/file-routes.ts:617"
+        ]
+      },
+      "rust": {
+        "state": "ignore.json is only read (History, search, recents, index). No core function, act or CLI verb writes it. Searched crates for ignore.json writers and ignore-paths.",
+        "evidence": [
+          "crates/amplefile-core/src/checkpoint.rs:590",
+          "crates/amplefile-core/src/search.rs:705"
+        ]
+      },
+      "closeWhen": "An act marks a Connected Folder item ignored and writes {version:1, patterns:[...]} to the folder's ignore.json.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-017",
+      "title": "Pending removal intents in the legacy 'app-state-removed' phase never finish",
+      "area": "Connected Folder registry",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A removal intent may carry phase 'requested' or the read-only legacy 'app-state-removed'. Either phase finalizes.",
+        "evidence": [
+          "src/local/connected-folder.ts:168",
+          "src/local/connected-folder.ts:2291"
+        ]
+      },
+      "rust": {
+        "state": "preserve_intent requires phase == 'requested'. An 'app-state-removed' linked or preserve intent is skipped, so the Connected Folder stays hidden and blocks re-registration of that path.",
+        "evidence": [
+          "crates/amplefile-core/src/registrations.rs:321"
+        ]
+      },
+      "closeWhen": "A registry with a linked intent in phase 'app-state-removed' is finalized on first lock.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-018",
+      "title": "Disconnecting or deleting a Connected Folder leaves its appearance entry in appearance.json",
+      "area": "Connected Folder appearance store",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "removeConnectedFolderRegistrationInternal calls appearance.removeConnectedFolder(id) once removal finishes without pending cleanup. A restored or reconnected folder then starts fresh.",
+        "evidence": [
+          "src/local/api/connected-folder-routes.ts:364"
+        ]
+      },
+      "rust": {
+        "state": "Neither unregister_folder nor delete_managed_folder touches appearance.json. The customization outlives the registration and comes back with the id.",
+        "evidence": [
+          "crates/amplefile-host/src/folder_act.rs:141",
+          "crates/amplefile-host/src/folder_act.rs:151"
+        ]
+      },
+      "closeWhen": "After Disconnect, appearance.json has no customization for that id.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-019",
+      "title": "Appearance bannerName is not trimmed or lower-cased on read",
+      "area": "Connected Folder appearance store",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "normalizeConnectedFolderAppearanceCustomization trims and lower-cases bannerName, checks ^[a-z0-9-]{1,32}$ and the allowed banner list. ' Aurora ' becomes 'aurora'.",
+        "evidence": [
+          "src/shared/connected-folder-appearance.ts:189"
+        ]
+      },
+      "rust": {
+        "state": "normalize_appearance keeps bannerName only on an exact match in the list, so a hand-edited ' Aurora ' is dropped.",
+        "evidence": [
+          "crates/amplefile-core/src/appearance.rs:102"
+        ]
+      },
+      "closeWhen": "bannerName ' Aurora ' reads back as 'aurora'.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-020",
+      "title": "Role validation messages differ",
+      "area": "Role",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Field-specific messages: 'The purpose must be 280 characters or fewer.', 'Each ask for entry must be 140 characters or fewer.', 'Ask for can hold at most 8 entries.', 'The purpose must be text.', '<Field> must be a list of text entries.'",
+        "evidence": [
+          "src/shared/connected-folder-role.ts:69",
+          "src/shared/connected-folder-role.ts:80"
+        ]
+      },
+      "rust": {
+        "state": "Generic messages: 'Use at most {max} characters for this Role field.' and 'Each Role list can have at most eight entries.' A type error surfaces as a serde message.",
+        "evidence": [
+          "crates/amplefile-core/src/role.rs:40",
+          "crates/amplefile-core/src/role.rs:63"
+        ]
+      },
+      "closeWhen": "The Rust messages name the field and match 0.4.1.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-021",
+      "title": "Role refusals for malformed, unreadable or newer-version files use different messages and categories",
+      "area": "Role",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Malformed: 'This folder's Role file (.amplefile/role.json) is malformed. Repair it or move it aside in Finder before setting a Role.' Not a plain file, a link or over 32 KiB: '...cannot be replaced safely...'. Version above 1: '...written by a newer version of AmpleFile...' (code newer-version). A version below 1 or not an integer is malformed.",
+        "evidence": [
+          "src/local/connected-folder-role.ts:143",
+          "src/shared/connected-folder-role.ts:168"
+        ]
+      },
+      "rust": {
+        "state": "Every version other than 1 gives 'This Role has an unsupported version.', malformed JSON gives a raw serde error, and an oversized file gives 'AmpleFile metadata exceeds its size limit.'",
+        "evidence": [
+          "crates/amplefile-core/src/role.rs:90",
+          "crates/amplefile-core/src/portable.rs:64"
+        ]
+      },
+      "closeWhen": "Each refusal returns the 0.4.1 text, with newer-version kept apart from malformed.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-022",
+      "title": "Ignore patterns are matched with gitignore semantics instead of 0.4.1's glob rules",
+      "area": "Ignore rules",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Patterns are trimmed and normalized: backslashes become '/', leading './' and '/' are stripped, and patterns containing '..' are dropped. At most 500 are kept. '*' means [^/]*, '**' means .*, and '?' means [^/]. A pattern without '/' matches any segment, and a trailing '/' matches the path and everything under it. Character classes are literal, a leading '/' does not anchor, and the last matching rule wins.",
+        "evidence": [
+          "src/local/connected-folder-ignore.ts:51",
+          "src/local/connected-folder-ignore.ts:154",
+          "src/local/connected-folder-ignore.ts:181"
+        ]
+      },
+      "rust": {
+        "state": "configured_rules feeds every pattern string to ignore::GitignoreBuilder: a leading '/' anchors, '[abc]' is a class, a trailing '/' matches directories only, and there is no 500 cap or '..' filtering. The same ignore.json can include or exclude different files.",
+        "evidence": [
+          "crates/amplefile-core/src/checkpoint.rs:590",
+          "crates/amplefile-core/src/checkpoint.rs:597"
+        ]
+      },
+      "closeWhen": "The Rust matcher gives the 0.4.1 answer for '/build', 'a[1].txt' and a 501st pattern.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-023",
+      "title": "The index's watch budget is a fixed 8192 per profile, not a share of the kernel's inotify allowance per Connected Folder",
+      "area": "Connected Folder watch",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "On Linux each watched Connected Folder gets a directories-only tree watch budgeted at max_user_watches/8, clamped to 256..16384 (8192 when unreadable). It skips always-hidden, History-skipped and ignored folders and keeps up to 8 extra on-screen folders watched one level deep. One subscription per root is shared by the window and the index.",
+        "evidence": [
+          "src/local/connected-folder-tree-watch.ts:56",
+          "src/local/connected-folder-tree-watch.ts:62",
+          "src/local/connected-folder-watch.ts:33"
+        ]
+      },
+      "rust": {
+        "state": "The index service caps watches at MAX_WATCHES = 8192 across all opted-in folders, with no reading of max_user_watches. The window watches only displayed directories, non-recursively.",
+        "evidence": [
+          "crates/amplefile-core/src/index_service.rs:15",
+          "crates/amplefile-desktop/src/folder_watch.rs:70"
+        ]
+      },
+      "closeWhen": "The watch budget follows /proc/sys/fs/inotify/max_user_watches as in 0.4.1.",
+      "confidence": "verified",
+      "related": [
+        "BE-DOM search"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-024",
+      "title": "Refusal messages for parent operations on nested Connected Folders differ",
+      "area": "Nesting",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "assertOutsideNestedFolders: '<path> holds the <nested> Connected Folder, which has its own Worker. Remove that Connected Folder from AmpleFile first, or change it in your file manager.' and '<path> belongs to the <nested> Connected Folder. Open that Connected Folder to change it.' (409).",
+        "evidence": [
+          "src/local/connected-folder.ts:1665"
+        ]
+      },
+      "rust": {
+        "state": "'That path belongs to a nested Connected Folder.' and 'This selection contains another Connected Folder.' name neither the path nor the nested folder.",
+        "evidence": [
+          "crates/amplefile-core/src/checkpoint.rs:244",
+          "crates/amplefile-core/src/entries.rs:738"
+        ]
+      },
+      "closeWhen": "Refusals name the item and the nested Connected Folder as 0.4.1 does.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-025",
+      "title": "Managed-delete refusal for nested registrations uses a different message",
+      "area": "Nesting",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'Remove the nested Connected Folder registrations before deleting this Connected Folder.' (409).",
+        "evidence": [
+          "src/local/connected-folder.ts:1642"
+        ]
+      },
+      "rust": {
+        "state": "One combined message for any precondition: 'Choose a managed Connected Folder with no nested registrations or pending removals.'",
+        "evidence": [
+          "crates/amplefile-core/src/managed_recovery.rs:247"
+        ]
+      },
+      "closeWhen": "A managed delete with a nested registration returns the 0.4.1 message.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-026",
+      "title": "Connect refusal messages differ (filesystem root, link, duplicate identity, pending removal, app data)",
+      "area": "Connected Folder registry",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'A filesystem root cannot be used as a Connected Folder.' / 'A Connected Folder cannot be a symbolic link or junction.' / 'The folder selected for this Connected Folder does not exist.' / 'This Connected Folder identity is already linked to another folder.' / 'This folder belongs to a Connected Folder that is still being removed. Wait for its cleanup before registering it.' (409) / 'Linked folders cannot contain, or be contained by, AmpleFile application data. Choose a different folder.'",
+        "evidence": [
+          "src/local/connected-folder.ts:1145",
+          "src/local/connected-folder.ts:1179",
+          "src/local/connected-folder.ts:1199",
+          "src/local/connected-folder.ts:2214"
+        ]
+      },
+      "rust": {
+        "state": "'Choose a folder, not a link.', 'Choose a content folder outside AmpleFile application data.' (also used for /), 'This Connected Folder identity is already registered to another folder.', 'A Connected Folder removal is in progress.', 'Choose a folder outside AmpleFile application data.', and a raw NotFound for a missing folder.",
+        "evidence": [
+          "crates/amplefile-core/src/connect.rs:138",
+          "crates/amplefile-core/src/connect.rs:149",
+          "crates/amplefile-core/src/connect.rs:182",
+          "crates/amplefile-core/src/connect.rs:217"
+        ]
+      },
+      "closeWhen": "Each Connect refusal returns the 0.4.1 text.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-027",
+      "title": "'Connect This Folder' for a nested folder lacks 0.4.1's nested-route refusals",
+      "area": "Nesting",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "POST /api/connected-folders/:id/nested-folders uses resolveNestableFolderPath. It refuses hidden AmpleFile or Pi data ('That folder is hidden AmpleFile or Pi data.'), a folder that is already a Connected Folder ('<path> already has its own Worker.', 409), and a folder inside a nested one ('<path> belongs to the <nested> Connected Folder. Open that Connected Folder to do this.').",
+        "evidence": [
+          "src/local/connected-folder.ts:1684",
+          "src/local/api/connected-folder-routes.ts:123"
+        ]
+      },
+      "rust": {
+        "state": "Register calls connect_with_identity for any path. An already registered path returns the existing folder rather than refusing, and no route checks containment in a nested Connected Folder.",
+        "evidence": [
+          "crates/amplefile-host/src/lib.rs:630",
+          "crates/amplefile-core/src/connect.rs:189"
+        ]
+      },
+      "closeWhen": "Connecting an already-registered nested folder from its parent reports 'already has its own Worker'.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-028",
+      "title": "Portable metadata is created owner-only (.amplefile 0700, manifest and role 0600, managed folders 0700)",
+      "area": "Connected Folder identity",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "mkdir and open('wx') use default modes under the umask, typically 0755 directories and 0644 files, so other local users and group-shared folders can read .amplefile/connected-folder.json and role.json.",
+        "evidence": [
+          "src/local/connected-folder.ts:1773",
+          "src/local/connected-folder.ts:1859",
+          "src/local/connected-folder-role.ts:163"
+        ]
+      },
+      "rust": {
+        "state": "ensure_dir_at uses mode 0700, atomic_file uses 0600, and create_managed_folder uses 0700. In a shared or group folder, other members cannot read the Connected Folder identity or Role.",
+        "evidence": [
+          "crates/amplefile-core/src/portable.rs:92",
+          "crates/amplefile-core/src/portable.rs:134",
+          "crates/amplefile-core/src/registrations.rs:201"
+        ]
+      },
+      "closeWhen": "Portable files and new managed folders get the umask-default modes, or the difference is documented as intended.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-029",
+      "title": "Connect refuses paths with a reserved segment or non-UTF-8 bytes that 0.4.1 accepts",
+      "area": "Path policy",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "The picker route (registerLinkedConnectedFolderIdentity) checks only the filesystem root, a link root and state separation. A folder under '.pi' or with non-UTF-8 bytes in its name can be connected. Only the nested route refuses hidden data.",
+        "evidence": [
+          "src/local/connected-folder.ts:305",
+          "src/local/connected-folder.ts:1142"
+        ]
+      },
+      "rust": {
+        "state": "connect_with_identity refuses root.to_str() == None and path_reserved(.amplefile/.pi/.work-fold anywhere in the path) with 'Choose a content folder outside AmpleFile application data.'",
+        "evidence": [
+          "crates/amplefile-core/src/connect.rs:143",
+          "crates/amplefile-core/src/connect.rs:144"
+        ]
+      },
+      "closeWhen": "The behavior matches 0.4.1, or the stricter policy is recorded as an intended change.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-030",
+      "title": "Names starting with .amplefile-copy-<uuid> are always hidden in every listing",
+      "area": "File visibility",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Always-hidden entries are .amplefile, .work-fold, .pi (folded), .DS_Store, Thumbs.db, ~$* and .~lock.*#.",
+        "evidence": [
+          "src/local/connected-folder-ignore.ts:21",
+          "src/local/connected-folder-path-policy.ts:20"
+        ]
+      },
+      "rust": {
+        "state": "always_hidden also hides any '.amplefile-copy-<uuid>' entry (the rebuild's copy staging), even when hidden files are shown and in plain folders.",
+        "evidence": [
+          "crates/amplefile-core/src/folder.rs:56"
+        ]
+      },
+      "closeWhen": "The extra hidden name is documented, or matches the 0.4.1 set.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-031",
+      "title": "Rebuild docs claim Role edits are checked per field against the original value",
+      "area": "Role",
+      "severity": "P3",
+      "kind": "doc",
+      "reference": {
+        "behavior": "0.4.1 implements the documented original-value check.",
+        "evidence": [
+          "src/shared/connected-folder-role.ts:108"
+        ]
+      },
+      "rust": {
+        "state": "docs/product-model.md says Save sends each edited field with its value when editing began and the writer refuses the whole save on a change, and cites GET/PUT/DELETE /api/connected-folders/:id/role. change_role takes no original values and there is no such route.",
+        "evidence": [
+          "docs/product-model.md:1511",
+          "crates/amplefile-core/src/role.rs:119"
+        ]
+      },
+      "closeWhen": "The doc matches the code, or the code implements the check.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-032",
+      "title": "Rebuild docs claim new Connected Folders start in the color the fewest others use",
+      "area": "Connected Folder appearance store",
+      "severity": "P3",
+      "kind": "doc",
+      "reference": {
+        "behavior": "0.4.1 implements giveStartingColor.",
+        "evidence": [
+          "src/local/api/connected-folder-routes.ts:221"
+        ]
+      },
+      "rust": {
+        "state": "docs/connected-folder-customization.md:99-103 describes the fewest-used starting color saved on create or register. No Rust code saves one.",
+        "evidence": [
+          "docs/connected-folder-customization.md:100",
+          "crates/amplefile-host/src/management.rs:271"
+        ]
+      },
+      "closeWhen": "The doc matches the code, or the code implements the starting color.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-033",
+      "title": "Receipt journal cannot open a 0.4.1 journal that holds desktop-minted request ids",
+      "area": "Act ledger and receipts",
+      "severity": "P0",
+      "kind": "different",
+      "reference": {
+        "behavior": "Journal lines carry requestId as a free string. Every desktop act journals under a minted id `settings:<uuid>` (runDesktopSettingsAct): window deletes in a Connected Folder (files.delete), Chat deletes (chats.delete), Recently Deleted restore, Delete Now and retention, moves between places (files.delete/files.move per item), Automation enable/stop/disable/delete and requests.continuations. Any 0.4.1 profile whose person ever deleted a file from the window therefore has such lines in <state>/cli/receipts/act.jsonl.",
+        "evidence": [
+          "src/local/cli/act-receipts.ts:29",
+          "src/local/api/prepared-act-adapters.ts:67",
+          "src/local/api/file-routes.ts:575",
+          "src/local/api/chat-routes.ts:118",
+          "src/local/api/recently-deleted-routes.ts:88",
+          "src/local/api/place-routes.ts:1383"
+        ]
+      },
+      "rust": {
+        "state": "The journal Entry types requestId as a Uuid, and Journal::open parses every complete line with `?`, so a `settings:` line fails deserialization; Ledger::open then fails and the host start (`Ledger::open(&receipts)?` on <root>/cli/receipts, the same path 0.4.1 uses) aborts. import_prior skips non-UUID ids, but only for the separate native-host directory.",
+        "evidence": [
+          "crates/amplefile-host/src/ledger.rs:29",
+          "crates/amplefile-host/src/receipt_journal.rs:59",
+          "crates/amplefile-host/src/lib.rs:864"
+        ]
+      },
+      "closeWhen": "Starting the rebuild host on a profile whose cli/receipts/act.jsonl contains a `settings:<uuid>` accepted/ok pair succeeds, and `receipts show` for that id reports its outcome.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-034",
+      "title": "Renaming in a Connected Folder is refused while its work is unsettled",
+      "area": "File operations",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "Rename (window route and `files rename`) takes a restore point and renames; it does not check for running turns, requests or Automation runs. Only deletions, moves out, replaces and restores carry the settled-work refusal.",
+        "evidence": [
+          "src/local/api/file-changes.ts:118",
+          "src/local/api/act-lane.ts:1092"
+        ]
+      },
+      "rust": {
+        "state": "Both the CLI FolderAct::Rename and the window's Rename in a Connected Folder run under with_settled/assert_settled, so a rename is refused ('This Connected Folder has unfinished work.') whenever any Worker turn, request, job or Automation is active there, including a Worker or AmpleFile Agent calling `files rename` from its own running turn.",
+        "evidence": [
+          "crates/amplefile-host/src/folder_act.rs:250",
+          "crates/amplefile-host/src/window.rs:385",
+          "crates/amplefile-host/src/history.rs:228"
+        ]
+      },
+      "closeWhen": "With a Worker turn running in a Connected Folder, renaming a file there from the window and with `amplefile files rename` succeeds with a restore point.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-035",
+      "title": "Moving items within one Connected Folder is refused while its work is unsettled",
+      "area": "File operations",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "A move that stays inside one Connected Folder is History's own move (`moveConnectedFolderEntriesWithHistory`) with no settled-work check, from the window and from `files move`.",
+        "evidence": [
+          "src/local/api/place-routes.ts:602",
+          "src/local/api/act-lane.ts:1071"
+        ]
+      },
+      "rust": {
+        "state": "FolderAct::Move runs under with_settled, and transfer_settled_folders adds the source Connected Folder for every cut, so window moves inside one Connected Folder are refused while any work is active there.",
+        "evidence": [
+          "crates/amplefile-host/src/folder_act.rs:130",
+          "crates/amplefile-core/src/conflicts.rs:840",
+          "crates/amplefile-host/src/window.rs:212"
+        ]
+      },
+      "closeWhen": "With a Worker turn running, dragging a file into a subfolder of the same Connected Folder and `amplefile files move` both succeed.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-036",
+      "title": "AmpleFile Agent Chats in Recently Deleted cannot be restored, and none can be deleted there",
+      "area": "Recently Deleted",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Deleting an AmpleFile Agent Chat moves its transcript into Recently Deleted with reason agent.chat.delete (connectedFolderId amplefile-agent); restore puts it back under the management root by its exact transcript name and reindexes it.",
+        "evidence": [
+          "src/local/api/amplefile-agent-routes.ts:351",
+          "src/local/api/recently-deleted-routes.ts:245",
+          "src/local/api/recently-deleted-routes.ts:292"
+        ]
+      },
+      "rust": {
+        "state": "Only Worker Chats can be deleted. restore_recently_deleted accepts only files.delete and chats.delete and answers 'This recovery record needs its original scope.' for agent.chat.delete entries (including ones carried over from 0.4.1); the list view marks them blocked.",
+        "evidence": [
+          "crates/amplefile-core/src/recovery.rs:720",
+          "crates/amplefile-core/src/recovery.rs:128",
+          "crates/amplefile-desktop/src/settings_deleted.rs:14"
+        ]
+      },
+      "closeWhen": "An agent.chat.delete entry made by 0.4.1 restores into the AmpleFile Agent's Chats, and deleting an AmpleFile Agent Chat creates such an entry.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-037",
+      "title": "A damaged complete journal line stops the host from opening the receipt journal",
+      "area": "Act ledger and receipts",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "scanLines skips an unparseable line and keeps the journal 'unverifiable' (acts refused with 'AmpleFile could not verify the act receipt journal.') only until the replay horizon (request max age 5 min + 1 min skew) after the next readable line or the file's mtime; then acts run again.",
+        "evidence": [
+          "src/local/cli/act-receipts.ts:444",
+          "src/local/cli/act-receipts.ts:256",
+          "src/local/cli/broker.ts:37"
+        ]
+      },
+      "rust": {
+        "state": "Journal::open errors on any unparseable complete line, so Ledger::open and host startup fail permanently until the file is repaired by hand (its own test asserts Ledger::open is_err after appending 'broken').",
+        "evidence": [
+          "crates/amplefile-host/src/receipt_journal.rs:59",
+          "crates/amplefile-host/src/ledger.rs:444"
+        ]
+      },
+      "closeWhen": "A journal with one garbled complete line older than the replay horizon opens, acts run, and the damaged line is ignored.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-038",
+      "title": "A failed terminal receipt write reports an applied act as failed and blocks every later act",
+      "area": "Act ledger and receipts",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Only the accepted line is required before the effect. The ok/error line is best-effort (`.catch(() => false)`); an applied mutation is never failed retroactively, a torn append is truncated back, and later appends continue.",
+        "evidence": [
+          "src/local/cli/act-receipts.ts:22",
+          "src/local/api/prepared-act-adapters.ts:49"
+        ]
+      },
+      "rust": {
+        "state": "perform_for propagates `journal()?.end(...)?`, turning a successful effect into an error response; Ledger::append sets writable=false before writing, so after any failed append every later act is refused with 'The receipt journal needs recovery' until the host restarts.",
+        "evidence": [
+          "crates/amplefile-host/src/lib.rs:727",
+          "crates/amplefile-host/src/ledger.rs:217",
+          "crates/amplefile-host/src/ledger.rs:243"
+        ]
+      },
+      "closeWhen": "Injecting a failure on the ok-line write returns the act's real result with a warning, and the next act is admitted normally.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-039",
+      "title": "Deleting a folder in a Connected Folder always moves it to Recently Deleted instead of relying on History",
+      "area": "Recently Deleted",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Delete takes a pre_delete restore point over the whole target; when History covered every file the item is erased and the restore point is its undo. Only when some matched file was skipped does the whole item go to Recently Deleted.",
+        "evidence": [
+          "src/local/api/file-changes.ts:222",
+          "src/local/api/file-changes.ts:238"
+        ]
+      },
+      "rust": {
+        "state": "delete_pinned marks every directory as uncovered ('excluded') and always moves it into Recently Deleted, so folder deletes consume Recently Deleted retention and show there even when History could have covered them.",
+        "evidence": [
+          "crates/amplefile-core/src/recovery.rs:472"
+        ]
+      },
+      "closeWhen": "Deleting a small folder of ordinary text files leaves no Recently Deleted entry and its restore point brings it back.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-040",
+      "title": "Deleting a file with an unusual mode, extra links or extended attributes sends it to Recently Deleted",
+      "area": "Recently Deleted",
+      "severity": "P2",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Whether a deleted file goes to History or Recently Deleted depends only on History's skip reasons (too_large, unreadable, symbolic_link, excluded, not_downloaded).",
+        "evidence": [
+          "src/local/recently-deleted-store.ts:88",
+          "src/local/api/file-changes.ts:226"
+        ]
+      },
+      "rust": {
+        "state": "Any regular file whose mode is not exactly 0644, that has more than one link, or that carries any extended attribute other than security.selinux (e.g. a browser's user.xdg.origin.url) is marked 'excluded' and moved whole into Recently Deleted.",
+        "evidence": [
+          "crates/amplefile-core/src/recovery.rs:489"
+        ]
+      },
+      "closeWhen": "Deleting a 0600 or 0664 text file in a Connected Folder is covered by its History restore point, as in 0.4.1.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-041",
+      "title": "Moves between places get one receipt for the whole transfer instead of one per leaving item",
+      "area": "Act ledger and receipts",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Each item leaving a Connected Folder is journaled as its own `files.delete` (main-window) and each plain original leaving for a Connected Folder as its own `files.move`; a refusal or failed removal is that item's error receipt. A move between two plain folders is not journaled.",
+        "evidence": [
+          "src/local/api/place-routes.ts:1383",
+          "src/local/api/place-routes.ts:1405",
+          "docs/act-ledger.md:283"
+        ]
+      },
+      "rust": {
+        "state": "The whole window transfer is one `files.move` or `files.copy` receipt; each replaced or departing item is recorded under that same receipt id.",
+        "evidence": [
+          "crates/amplefile-host/src/lib.rs:561",
+          "crates/amplefile-host/src/window.rs:218"
+        ]
+      },
+      "closeWhen": "Moving three files out of a Connected Folder leaves three files.delete receipts, and an item that could not leave has its own error receipt.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-042",
+      "title": "A window delete in a Connected Folder is journaled as files.trash with no per-row receipt or undo reference",
+      "area": "Act ledger and receipts",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Window deletes are journaled as `files.delete` (main-window), one receipt per row, each recording its restore point or Recently Deleted entry.",
+        "evidence": [
+          "src/local/api/file-routes.ts:575",
+          "src/local/api/file-changes.ts:379"
+        ]
+      },
+      "rust": {
+        "state": "The window's Delete is WindowAction::Trash, journaled once as `files.trash`; receipt_fields sets the recently-deleted-entry undoRef only for `files.delete`, and the Trash result has no top-level safetyCheckpointId, so the receipt carries neither.",
+        "evidence": [
+          "crates/amplefile-host/src/window.rs:119",
+          "crates/amplefile-host/src/window.rs:445",
+          "crates/amplefile-host/src/ledger.rs:354"
+        ]
+      },
+      "closeWhen": "Deleting two files from the window leaves two files.delete receipts whose lookups name their restore point or Recently Deleted entry.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-043",
+      "title": "Copies leave out every .pi and .work-fold folder, not only .amplefile",
+      "area": "File operations",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A copy leaves behind only `.amplefile` identity folders anywhere in the tree; a copied project keeps its `.pi/` and `.work-fold/` contents (reserved names are only excluded as separate merge items).",
+        "evidence": [
+          "src/local/file-transfer.ts:33",
+          "src/local/file-transfer.ts:303",
+          "src/local/file-conflicts.ts:266"
+        ]
+      },
+      "rust": {
+        "state": "Staged window copies always use omit_reserved=true, and copy_tree then skips every path_reserved name (.amplefile, .pi, .work-fold) at every depth, even when copying between plain folders.",
+        "evidence": [
+          "crates/amplefile-core/src/conflicts.rs:607",
+          "crates/amplefile-core/src/entries.rs:414",
+          "crates/amplefile-core/src/folder.rs:42"
+        ]
+      },
+      "closeWhen": "Copying a folder that contains .pi/settings.json to another folder produces a copy with that file.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-044",
+      "title": "No-replace renames fail on drives without RENAME_NOREPLACE instead of claiming the name first",
+      "area": "Exclusive rename",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "On Linux renameWithoutReplacing reserves the destination with an exclusive empty file or directory and then renames over that claim, so it works on any filesystem that supports rename.",
+        "evidence": [
+          "src/local/exclusive-rename.ts:31"
+        ]
+      },
+      "rust": {
+        "state": "Every placement uses renameat2(RENAME_NOREPLACE); only EXDEV falls back to a copy, so a filesystem that answers EINVAL (some network and FUSE mounts) fails the rename, move, Trash move or placement outright.",
+        "evidence": [
+          "crates/amplefile-platform/src/lib.rs:102",
+          "crates/amplefile-core/src/move_path.rs:291"
+        ]
+      },
+      "closeWhen": "Renaming and moving within a mount that lacks RENAME_NOREPLACE succeeds without replacing an existing name.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-045",
+      "title": "Deleting a managed Connected Folder on another disk than the state root is refused",
+      "area": "Recently Deleted",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "moveTreeToRecentlyDeleted falls back to a verified copy through incoming/<uuid> staging, fsync and rename, then releases the source, so a managed folder (e.g. AMPLEFILE_CONTENT_DIR on another disk) can always be deleted into Recently Deleted.",
+        "evidence": [
+          "src/local/recently-deleted-store.ts:16",
+          "src/local/recently-deleted-store.ts:399"
+        ]
+      },
+      "rust": {
+        "state": "delete_managed_folder refuses with 'This managed folder is on a different volume from Recently Deleted.' when the folder and the store are on different mounts.",
+        "evidence": [
+          "crates/amplefile-core/src/managed_recovery.rs:265"
+        ]
+      },
+      "closeWhen": "With AMPLEFILE_CONTENT_DIR on a second disk, deleting a managed Connected Folder lands it and its History in Recently Deleted.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-046",
+      "title": "A cross-disk move out of a Connected Folder erases originals History could not cover",
+      "area": "File operations",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Across disks, an item leaving a Connected Folder whose restore point could not fully cover it leaves whole for Recently Deleted (its files.delete), and the answer lists recentlyDeleted entries; only fully covered originals are erased.",
+        "evidence": [
+          "docs/act-ledger.md:313",
+          "src/local/api/place-routes.ts:1392",
+          "src/local/api/place-routes.ts:1400"
+        ]
+      },
+      "rust": {
+        "state": "capture_departures takes one pre_move checkpoint of what History can capture, then move_witnessed erases the verified original; nothing History skipped is set aside in Recently Deleted.",
+        "evidence": [
+          "crates/amplefile-core/src/conflicts.rs:858",
+          "crates/amplefile-core/src/move_path.rs:349"
+        ]
+      },
+      "closeWhen": "Moving a folder with an oversized file from a Connected Folder to another disk leaves a Recently Deleted entry for the original and names it in the answer.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-047",
+      "title": "Receipts carry no detail text",
+      "area": "Act ledger and receipts",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Receipt lines carry an optional scrubbed `detail`: desktop acts record e.g. 'Connected Folder <id>; trash <entry>' or 'days 30', and error lines record the error message.",
+        "evidence": [
+          "src/local/cli/act-receipts.ts:39",
+          "src/local/api/prepared-act-adapters.ts:49",
+          "src/local/api/file-routes.ts:577"
+        ]
+      },
+      "rust": {
+        "state": "Entry has no detail field and receipt_fields never adds one; error lines keep only errorCode.",
+        "evidence": [
+          "crates/amplefile-host/src/ledger.rs:25",
+          "crates/amplefile-host/src/ledger.rs:286"
+        ]
+      },
+      "closeWhen": "`receipts show` for a failed act and for a window delete includes the detail text 0.4.1 records.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-048",
+      "title": "Recently Deleted 'uncovered' records the whole item with one synthetic reason instead of each skipped file",
+      "area": "Recently Deleted",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The manifest's uncovered list names each Connected Folder-relative path History skipped and its own reason (up to 65,536 rows).",
+        "evidence": [
+          "src/local/api/file-changes.ts:226",
+          "src/local/recently-deleted-store.ts:232"
+        ]
+      },
+      "rust": {
+        "state": "keep_in_recently_deleted writes a single row: the selected item's path with one reason (e.g. 'excluded' for any folder).",
+        "evidence": [
+          "crates/amplefile-core/src/recovery.rs:328"
+        ]
+      },
+      "closeWhen": "Deleting a folder holding one oversized file records that file's path with reason too_large in the entry's uncovered list.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-049",
+      "title": "Several rows deleted together each get their own restore point",
+      "area": "File operations",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A several-row delete checks every row first and takes one pre_delete restore point covering all rows; if the first row fails nothing is deleted and the restore point is discarded.",
+        "evidence": [
+          "src/local/api/file-changes.ts:296"
+        ]
+      },
+      "rust": {
+        "state": "Each selected row runs delete_entry separately, each with its own checkpoint; path checks inside delete run per row, so a later row's refusal leaves earlier rows deleted.",
+        "evidence": [
+          "crates/amplefile-host/src/window.rs:445"
+        ]
+      },
+      "closeWhen": "Deleting three files at once creates one History restore point that brings all three back.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-050",
+      "title": "Every window file action, including plain-folder copies and Trash reads, is journaled as an act",
+      "area": "Act ledger and receipts",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Trash listing, Put Back, Delete Immediately and Empty Trash are plain routes with no receipt; a move or copy between two plain folders touches no Connected Folder and is not journaled.",
+        "evidence": [
+          "src/local/api/volume-trash-routes.ts:90",
+          "docs/act-ledger.md:365"
+        ]
+      },
+      "rust": {
+        "state": "Every WindowAction runs through perform() with the main-window surface: files.copy between plain folders, files.review-transfer, files.trash, trash.empty, trash.delete-immediately, trash.put-back, and trash.list (into act-reads.jsonl).",
+        "evidence": [
+          "crates/amplefile-host/src/lib.rs:561",
+          "crates/amplefile-host/src/window.rs:114",
+          "crates/amplefile-host/src/receipt_journal.rs:134"
+        ]
+      },
+      "closeWhen": "Copying between two plain folders and listing the Trash add nothing to the act journals.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-051",
+      "title": "Delete Now in Recently Deleted needs a separate review digest step",
+      "area": "Recently Deleted",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Delete Now is one window act (`recently-deleted.delete-now`) that calls store.remove(id) after the window's confirmation.",
+        "evidence": [
+          "src/local/api/recently-deleted-routes.ts:84"
+        ]
+      },
+      "rust": {
+        "state": "The window must first call recently-deleted.review to get a SHA-256 of the entry's tree, then pass it to delete-now; any change in between refuses with 'This item changed after it was reviewed. Review it again.' Both steps are journaled.",
+        "evidence": [
+          "crates/amplefile-core/src/recovery.rs:979",
+          "crates/amplefile-host/src/management.rs:233"
+        ]
+      },
+      "closeWhen": "Delete Now removes an entry in one journaled act.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-052",
+      "title": "Retention purge and Delete Now erase very large trees instead of holding them",
+      "area": "Recently Deleted",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "holdReasonFor walks at most 65,536 entries; a tree larger than that, or with an unlistable folder, is marked held and is never erased by retention or Delete Now.",
+        "evidence": [
+          "src/local/recently-deleted-store.ts:231",
+          "src/local/recently-deleted-store.ts:1117"
+        ]
+      },
+      "rust": {
+        "state": "purge_record fingerprints the entry with no entry budget (bounded_fingerprint with usize::MAX) and erases it; only an unreadable tree becomes held.",
+        "evidence": [
+          "crates/amplefile-core/src/recovery.rs:939",
+          "crates/amplefile-core/src/entries.rs:437"
+        ]
+      },
+      "closeWhen": "An expired entry with more than 65,536 entries is marked held rather than purged.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-053",
+      "title": "Recently Deleted size measurement budget differs",
+      "area": "Recently Deleted",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "measureTree counts at most 65,536 entries before marking sizeBytes approximate.",
+        "evidence": [
+          "src/local/recently-deleted-store.ts:1079"
+        ]
+      },
+      "rust": {
+        "state": "tree_size stops at 100,000 entries or one second of walking.",
+        "evidence": [
+          "crates/amplefile-core/src/recovery.rs:218"
+        ]
+      },
+      "closeWhen": "Both mark sizeApproximate at the same entry budget.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-054",
+      "title": "Restoring from Recently Deleted is refused while the Connected Folder has unfinished work",
+      "area": "Recently Deleted",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "A file or folder restore queues for the Connected Folder's History and restores; it has no settled-work refusal (only Chat restore uses the Chat mutation fence).",
+        "evidence": [
+          "src/local/api/recently-deleted-routes.ts:192"
+        ]
+      },
+      "rust": {
+        "state": "RestoreRecentlyDeleted refuses with 'This Connected Folder has unfinished work.' while any work is active there and also runs under the Automation idle fence.",
+        "evidence": [
+          "crates/amplefile-host/src/management.rs:325"
+        ]
+      },
+      "closeWhen": "Restoring a deleted file while a Worker turn runs in its Connected Folder succeeds.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-055",
+      "title": "Settled-work refusals use one generic sentence instead of the act's own words",
+      "area": "Settled deletion",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Deletion refuses with 'Finish or stop this Connected Folder's outstanding work before deleting.'; moving out refuses with 'Finish or stop <name>'s outstanding work before moving items out of it.'; a job or Automation blocker is named by the kernel's own reason.",
+        "evidence": [
+          "src/local/api/reservations.ts:41",
+          "src/local/api/place-routes.ts:1008",
+          "src/local/api/reservations.ts:81"
+        ]
+      },
+      "rust": {
+        "state": "assert_settled always answers 'This Connected Folder has unfinished work.'; Automation conflicts say 'An Automation is using an affected Connected Folder.'",
+        "evidence": [
+          "crates/amplefile-host/src/history.rs:232"
+        ]
+      },
+      "closeWhen": "A refused delete and a refused move-out each name the act and the Connected Folder as 0.4.1 does.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-056",
+      "title": "Transfer selection limit is 10,000 items instead of 5,000",
+      "area": "File operations",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Copy, move and duplicate refuse more than 5,000 sources with 'Choose items to copy or move.'",
+        "evidence": [
+          "src/local/api/place-routes.ts:488"
+        ]
+      },
+      "rust": {
+        "state": "review_transfer accepts up to 10,000 sources ('Choose one to 10,000 source items.').",
+        "evidence": [
+          "crates/amplefile-core/src/conflicts.rs:272"
+        ]
+      },
+      "closeWhen": "Both lanes accept the same maximum selection.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-057",
+      "title": "Empty Trash refuses when the Trash changed since it was listed",
+      "area": "System Trash",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Empty Trash removes everything in every trash folder at the moment it runs (recorded or not, plus stray records), after the window's confirmation.",
+        "evidence": [
+          "src/local/system-trash.ts:792",
+          "src/local/system-trash.ts:996"
+        ]
+      },
+      "rust": {
+        "state": "Empty Trash requires the listing's digest token; if any item, stray record or directorysizes cache changed since the listing, it refuses with 'This item in Trash changed. Refresh Trash and select it again.'",
+        "evidence": [
+          "crates/amplefile-platform/src/system_trash.rs:441"
+        ]
+      },
+      "closeWhen": "Emptying the Trash after another app trashed a file since the listing empties it.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-058",
+      "title": "Trash listing items lack Put Back availability, reason, kind and source Trash",
+      "area": "System Trash",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Each TrashItem carries kind (file/folder/link/other), trash (home/volume), volumePath, canPutBack and putBackNote explaining why Put Back is unavailable, and an ISO deletedAt.",
+        "evidence": [
+          "src/local/system-trash.ts:43"
+        ]
+      },
+      "rust": {
+        "state": "TrashItem has id, name, originalPath, deletedAt (epoch number), sizeBytes and a directory flag; why Put Back would fail is only learned by trying.",
+        "evidence": [
+          "crates/amplefile-platform/src/system_trash.rs:12"
+        ]
+      },
+      "closeWhen": "Listing an item whose Trash record is damaged reports it cannot be put back and why.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-059",
+      "title": "Move to Trash refuses when the Trash folder is not private",
+      "area": "System Trash",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "The desktop trashes through the operating system's own Trash (Electron shell.trashItem); the host's own fallback creates Trash folders with mode 0700 and does not refuse an existing one for its permissions.",
+        "evidence": [
+          "src/local/move-to-system-trash.ts:26",
+          "src/local/move-to-system-trash.ts:54"
+        ]
+      },
+      "rust": {
+        "state": "put_with_id requires $trash, files/ and info/ to be owned by the user with no group/other bits and otherwise refuses 'The system Trash directory is not private.'",
+        "evidence": [
+          "crates/amplefile-platform/src/system_trash.rs:69"
+        ]
+      },
+      "closeWhen": "Move to Trash succeeds into an existing ~/.local/share/Trash created with mode 0755.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-060",
+      "title": "A cross-disk move keeps the original when owner, group or link count differ",
+      "area": "File operations",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Before erasing a cross-disk original, sourceUnchanged compares inode, size, mtime, ctime and links as written, and extrasCopyLacks compares extended attributes and flags; owner, group and hard-link count are not conditions.",
+        "evidence": [
+          "src/local/file-transfer.ts:141"
+        ]
+      },
+      "rust": {
+        "state": "Pair::verify requires equal uid, gid and mode and nlink == 1 on both sides, so a hard-linked file or one owned by another user stays in both places after a cross-disk move.",
+        "evidence": [
+          "crates/amplefile-core/src/move_path.rs:148"
+        ]
+      },
+      "closeWhen": "Moving a file with two hard links to another disk removes the original as 0.4.1 does (or the difference is documented).",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-061",
+      "title": "Copies carry extended attributes that 0.4.1 copies leave behind",
+      "area": "Extended attributes",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A copy made by the app carries bytes, mode, mtime and links only, never extended attributes, ACLs or flags; a cross-disk move therefore keeps an original whose copy lacks an attribute (the item stays in both places).",
+        "evidence": [
+          "src/local/file-transfer.ts:15",
+          "src/local/extended-attributes.ts:60"
+        ]
+      },
+      "rust": {
+        "state": "copy_metadata copies every non-security/trusted extended attribute on plain copies, and on cross-disk moves also security.selinux, then verifies attributes and flags, so such items move instead of staying in both places.",
+        "evidence": [
+          "crates/amplefile-core/src/entries.rs:251",
+          "crates/amplefile-core/src/entries.rs:268"
+        ]
+      },
+      "closeWhen": "The chosen behavior for extended attributes on copy and cross-disk move is the same in both lanes and documented.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-062",
+      "title": "Cross-disk transfers keep a persisted recovery note and hold interrupted transfers at startup",
+      "area": "File operations",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Moves between places keep their copy state in memory; a crash mid-move leaves the item in one or both places with no journal beyond receipts.",
+        "evidence": [
+          "src/local/api/place-routes.ts:1121"
+        ]
+      },
+      "rust": {
+        "state": "Cross-disk cuts write a transfer note before staging; recover_pending_transfers runs at host start and reports 'Transfer <id> needs recovery' for held transfers.",
+        "evidence": [
+          "crates/amplefile-core/src/transfer_recovery.rs:226",
+          "crates/amplefile-host/src/lib.rs:849"
+        ]
+      },
+      "closeWhen": "Documented as intentional, or matched in the reference lane.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-063",
+      "title": "Compress refuses selections over 200,000 items",
+      "area": "Archives",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Compress has no item limit; it writes ZIP64 records as needed and only the disk-space guard (256 MB reserve, checked every 64 MB) stops it.",
+        "evidence": [
+          "src/local/file-transfer.ts:642",
+          "src/local/disk-space.ts:12"
+        ]
+      },
+      "rust": {
+        "state": "Compress walks at most 200,000 items ('Archive selection exceeds the folder walk limit.').",
+        "evidence": [
+          "crates/amplefile-core/src/archive.rs:11"
+        ]
+      },
+      "closeWhen": "Both lanes accept the same selection sizes for Compress.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-064",
+      "title": "History never prunes restore points or collects unreferenced objects",
+      "area": "History retention",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "After every new manifest, pruneHistory keeps the newest 100 restore points (AMPLEFILE_HISTORY_MAX_CHECKPOINTS, 2..500), deletes older manifests (damaged ones by the time in their id) and garbage-collects objects/ blobs no retained manifest names; a damaged manifest still protects every hash its text contains.",
+        "evidence": [
+          "src/local/history.ts:750",
+          "src/local/history.ts:906",
+          "src/local/history.ts:934",
+          "src/local/history.ts:1138"
+        ]
+      },
+      "rust": {
+        "state": "persist writes the manifest and returns; nothing anywhere deletes a checkpoint manifest or an object. Grepped crates/ for prune, retain, MAX_CHECKPOINTS, garbage and object removal: none. Every turn adds two full manifests, so state/connected-folders/<key>/history grows without bound, and checkpoints() parses the whole ledger on every capture.",
+        "evidence": [
+          "crates/amplefile-core/src/checkpoint.rs:782",
+          "crates/amplefile-core/src/checkpoint.rs:320"
+        ]
+      },
+      "closeWhen": "After 101 distinct full captures the checkpoints/ directory holds 100 manifests and blobs referenced only by the dropped one are gone; AMPLEFILE_HISTORY_MAX_CHECKPOINTS changes the bound.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-065",
+      "title": "One non-UTF-8 or backslash filename makes the whole History capture fail",
+      "area": "History capture",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "The capture walk visits every entry; a name it cannot stat or read is recorded in skippedFiles as unreadable and the checkpoint is still written.",
+        "evidence": [
+          "src/local/history.ts:570",
+          "src/local/history.ts:577"
+        ]
+      },
+      "rust": {
+        "state": "Walker::visit returns an error for any non-UTF-8 name or a name containing a backslash, aborting the full capture. The turn then runs without a Before/After restore point and the failure only goes to stderr.",
+        "evidence": [
+          "crates/amplefile-core/src/checkpoint.rs:641",
+          "crates/amplefile-core/src/checkpoint.rs:648",
+          "crates/amplefile-engine/src/store.rs:148"
+        ]
+      },
+      "closeWhen": "A Connected Folder containing a file named with invalid UTF-8 bytes or a backslash still gets pre_turn/post_turn checkpoints, with that entry listed as skipped.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-066",
+      "title": "History capture has no capture cache, so every capture rehashes every file and every stored blob",
+      "area": "History capture",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A capture reuses a file's recorded hash when device, inode, size, mtime and ctime (ns) match a capture that recorded it well after its last change on a trusted volume and the blob is still stored (history-capture-cache.ts); otherwise it hashes up to 8 files concurrently, streaming files over 8 MiB. Restore, undo and preview bypass the cache.",
+        "evidence": [
+          "src/local/history-capture-cache.ts",
+          "src/local/history.ts:560",
+          "src/local/history.ts:655",
+          "src/local/history.ts:135"
+        ]
+      },
+      "rust": {
+        "state": "capture_file reads and hashes every file, then reopens and fully rehashes the stored blob to decide it is intact, sequentially. A pre_turn and post_turn capture of a large folder therefore reads every byte at least twice per capture. Grepped crates/ for capture_cache/captureCache: none.",
+        "evidence": [
+          "crates/amplefile-core/src/checkpoint.rs:383",
+          "crates/amplefile-core/src/checkpoint.rs:394",
+          "crates/amplefile-core/src/checkpoint.rs:399"
+        ]
+      },
+      "closeWhen": "A second full capture of an unchanged folder reads no file contents (observable via a read counter or timing on a multi-GB folder), while restore still reads real bytes.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-067",
+      "title": "A .gitignore over 1 MiB aborts History capture instead of being ignored",
+      "area": "History capture",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "The full capture policy loads each .gitignore non-strictly; a rule file that cannot be read (over 1 MiB, a link, unreadable) is treated as absent and the capture continues.",
+        "evidence": [
+          "src/local/history-capture-policy.ts:150",
+          "src/local/connected-folder-ignore.ts:29"
+        ]
+      },
+      "rust": {
+        "state": "read_gitignore returns an error for a .gitignore over 1 MiB, which propagates out of the walk and fails the whole checkpoint.",
+        "evidence": [
+          "crates/amplefile-core/src/checkpoint.rs:603",
+          "crates/amplefile-core/src/checkpoint.rs:616"
+        ]
+      },
+      "closeWhen": "A folder with a 2 MiB .gitignore still produces full checkpoints.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-068",
+      "title": "History checkpoint failures and oversized-file skips are not reported in the Chat",
+      "area": "History checkpoints",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A failed turn capture broadcasts a status 'History checkpoint warning: <error>' to the Chat; a capture that skipped oversized files broadcasts 'History skipped N oversized file(s).'",
+        "evidence": [
+          "src/local/api/turn-run.ts:616",
+          "src/local/api/turn-run.ts:624"
+        ]
+      },
+      "rust": {
+        "state": "capture_before and the After turn capture only eprintln! on failure; nothing reports skipped large files for a turn.",
+        "evidence": [
+          "crates/amplefile-engine/src/store.rs:148",
+          "crates/amplefile-engine/src/lib.rs:557"
+        ]
+      },
+      "closeWhen": "A turn in a folder with a file over 100 MiB shows the oversized-skip status, and a forced capture failure shows the warning in the Chat.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-069",
+      "title": "Full restore stages content inside the Connected Folder instead of the History state directory",
+      "area": "History restore",
+      "severity": "P2",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "stageCheckpointContent copies the needed blobs to <history root>/restore-staging/<uuid> under machine-local app state and removes it in finally; nothing is written into the user's folder except the restored files.",
+        "evidence": [
+          "src/local/history.ts:953"
+        ]
+      },
+      "rust": {
+        "state": "apply_checkpoint creates a .amplefile-copy-<uuid> stage directory at the Connected Folder root; if rollback fails the originals are deliberately left there and the error names that path. The directory is hidden from AmpleFile's own listing but visible to other tools and sync services.",
+        "evidence": [
+          "crates/amplefile-core/src/restore.rs:760",
+          "crates/amplefile-core/src/restore.rs:859",
+          "crates/amplefile-core/src/entries.rs:184"
+        ]
+      },
+      "closeWhen": "A restore writes no new entries in the Connected Folder other than the restored items, or the product docs record the in-folder stage as intended.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-070",
+      "title": "Search cursors are unsigned and survive restart",
+      "area": "Search",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Every search cursor is deflated JSON plus an HMAC-SHA256 with a per-launch random key; a tampered cursor or one from a previous launch is refused with 'This continuation cursor is invalid or expired. Start the retrieval again.' (409).",
+        "evidence": [
+          "src/local/retrieval-cursor.ts:8",
+          "src/local/retrieval-cursor.ts:12"
+        ]
+      },
+      "rust": {
+        "state": "Cursors are plain URL-safe base64 JSON with no signature; any client can forge a position (frame paths, offsets, encoding, inode stamps) inside the selection, and cursors remain valid across restarts. History page cursors in the host are HMAC-tagged, search cursors are not.",
+        "evidence": [
+          "crates/amplefile-core/src/search.rs:744",
+          "crates/amplefile-core/src/search.rs:1023"
+        ]
+      },
+      "closeWhen": "A modified or pre-restart search cursor is refused with a conflict error.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-071",
+      "title": "Standard Folder search does not report Connected Folders it passes",
+      "area": "Search (Standard Folder)",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "folder-search returns connectedFolders: [{connectedFolderId, path}] for each registered Connected Folder inside (or owning) the searched folder, so the window can search it with its own ignore rules and Chats.",
+        "evidence": [
+          "src/local/folder-search.ts:94",
+          "src/local/folder-search.ts:221",
+          "src/local/folder-search.ts:327"
+        ]
+      },
+      "rust": {
+        "state": "search_standard_folder treats nested Connected Folder roots as protected and counts them as internal; SearchPage has no connectedFolders field.",
+        "evidence": [
+          "crates/amplefile-core/src/search.rs:109",
+          "crates/amplefile-core/src/search.rs:909"
+        ]
+      },
+      "closeWhen": "Searching a Standard Folder that contains a Connected Folder returns that folder's id and path in the result.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-072",
+      "title": "Standard Folder search reads files of any size and has no binary-extension or oversized skip",
+      "area": "Search (Standard Folder)",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A file over 8 MiB is never read (counted oversized); files with ~70 known binary extensions (images, media, archives, PDF/Office, executables, fonts, databases) have names matched but contents never read (counted binary).",
+        "evidence": [
+          "src/local/folder-search.ts:118",
+          "src/local/folder-search.ts:129",
+          "src/local/folder-search.ts:407"
+        ]
+      },
+      "rust": {
+        "state": "Plain search uses the Connected Folder scan: every regular file is sampled and decoded across pages regardless of size or extension; coverage always serializes oversized: 0.",
+        "evidence": [
+          "crates/amplefile-core/src/search.rs:98",
+          "crates/amplefile-core/src/search.rs:474"
+        ]
+      },
+      "closeWhen": "A Standard Folder search skips contents of files over 8 MiB and of known binary extensions and counts them.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-073",
+      "title": "Standard Folder search returns every matching line instead of the first per file",
+      "area": "Search (Standard Folder)",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "inspectFile returns at most one text match per file (firstMatchingLine), with the file's sizeBytes, updatedAt and hidden mark on the match.",
+        "evidence": [
+          "src/local/folder-search.ts:427",
+          "src/local/folder-search.ts:441"
+        ]
+      },
+      "rust": {
+        "state": "scan resets matched at each newline, so a plain folder search returns one match per matching line; TextMatch carries only path, line and preview.",
+        "evidence": [
+          "crates/amplefile-core/src/search.rs:578",
+          "crates/amplefile-core/src/search.rs:44"
+        ]
+      },
+      "closeWhen": "A file with three matching lines yields one Standard Folder text match carrying size and modified time.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-074",
+      "title": "A Smart Search refresh is one transaction, so stopping or quitting loses all its work",
+      "area": "Smart Search indexing",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "The indexer commits in slices (content in 250-file slices, garbage in 100s); an interruption leaves unfinished work pending and the next launch resumes from committed rows. Stopping or quitting does not count as a file failure.",
+        "evidence": [
+          "src/local/index/indexer.ts:103",
+          "src/local/index/indexer.ts:109",
+          "docs/index-and-recall.md:137"
+        ]
+      },
+      "rust": {
+        "state": "refresh_watching opens one IMMEDIATE transaction, walks the whole folder including every PDF/OCR read, syncs Chats and embeds up to 400 passages, then commits once; cancellation (quit, preference or registry change) or any error rolls back everything read in that pass.",
+        "evidence": [
+          "crates/amplefile-core/src/index_sync.rs:512",
+          "crates/amplefile-core/src/index_sync.rs:576"
+        ]
+      },
+      "closeWhen": "Quitting midway through the first index of a large folder keeps the files already read; the next launch continues rather than restarting.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-075",
+      "title": "A passage that crashes the embedder blocks all further embedding",
+      "area": "Smart Search embedder",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A passage that ends the embedding helper gets one confirming try; a second failure is recorded in embedding_tries and the passage is skipped until the embedder id changes; up to 9 consecutive endings are tolerated per pass.",
+        "evidence": [
+          "src/local/index/store.ts:136",
+          "src/local/index/indexer.ts:101",
+          "src/local/index/indexer.ts:785"
+        ]
+      },
+      "rust": {
+        "state": "index_pending selects unembedded chunks ORDER BY id and breaks on the first embed failure without recording it; the worker is retried after 30 s and the same passage comes first again. Grepped for writes to embedding_tries: only deletes.",
+        "evidence": [
+          "crates/amplefile-core/src/semantic.rs:358",
+          "crates/amplefile-core/src/semantic.rs:218"
+        ]
+      },
+      "closeWhen": "A passage that reliably kills the index worker is recorded and skipped while later passages get vectors.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-076",
+      "title": "Smart Search does not pause for low battery or power saver",
+      "area": "Smart Search scheduling",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Background indexing pauses when power saver is on (Linux via the power-profiles GVariant) or on battery below 20%, parking the running folder and resuming when power returns; checked every 20 s during work.",
+        "evidence": [
+          "desktop/src/index-power.ts:11",
+          "desktop/src/index-power.ts:43",
+          "src/local/index/indexer.ts:263",
+          "src/local/index/indexer.ts:287"
+        ]
+      },
+      "rust": {
+        "state": "SmartSearchService has no power input; grepped crates/ for battery, power_supply, power saver: none.",
+        "evidence": [
+          "crates/amplefile-core/src/index_service.rs:206"
+        ]
+      },
+      "closeWhen": "With power saver on or battery under 20% discharging, background indexing stops and resumes afterwards.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-077",
+      "title": "The AmpleFile Agent's own Chats have no index; my-chats recall is a substring scan",
+      "area": "Recall (AmpleFile Agent)",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "The Agent's transcripts are indexed (on by default) in state/amplefile-agent/index/index.sqlite with the same store, Chat sync and hybrid ranking; synced at startup, after each Agent turn and on each my-chats search; deleting a Chat removes its text from the index; coverage says how many messages are indexed and whether it is up to date.",
+        "evidence": [
+          "src/local/index/preferences.ts:4",
+          "src/local/index/indexer.ts:613",
+          "docs/index-and-recall.md:732"
+        ]
+      },
+      "rust": {
+        "state": "agent_chats reads up to 100 Agent Chats and their last 1,000 messages live, scores by count of query words contained, returns 'words' matches only, and says so in a fixed coverage line. No Agent index exists.",
+        "evidence": [
+          "crates/amplefile-engine/src/recall.rs:238",
+          "crates/amplefile-engine/src/recall.rs:256"
+        ]
+      },
+      "closeWhen": "my-chats ranks by words and meaning over all Agent Chats from an index that is updated after Agent turns.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-078",
+      "title": "Tree-scope recall groups folders by id instead of best group first",
+      "area": "Recall (Worker)",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Tree hits are merged strong first then by score (orderRecallHits, capping weak meaning-only hits at 4), the best limit kept, then grouped by folder with the best group first.",
+        "evidence": [
+          "src/local/index/hit-order.ts:28",
+          "src/local/index/recall-across.ts",
+          "docs/index-and-recall.md:675"
+        ]
+      },
+      "rust": {
+        "state": "Hits are sorted by raw score only (no strong-first, no weak cap), and groups are emitted from a BTreeMap keyed by Connected Folder id, so group order is alphabetical by id.",
+        "evidence": [
+          "crates/amplefile-engine/src/recall.rs:215",
+          "crates/amplefile-engine/src/recall.rs:221"
+        ]
+      },
+      "closeWhen": "A tree recall lists the folder holding the strongest hit first and orders hits strong-before-weak.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-079",
+      "title": "Binary Word and PowerPoint files (.doc, .ppt) are not indexed",
+      "area": "Smart Search extraction",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The document reader (Mdgate) reads .doc and .ppt into searchable text.",
+        "evidence": [
+          "src/local/index/document-formats.ts:3"
+        ]
+      },
+      "rust": {
+        "state": "reader::format has no doc/ppt entry and index_sync::kind maps them to None, so they are recorded unsupported.",
+        "evidence": [
+          "crates/amplefile-core/src/reader/mod.rs:10",
+          "crates/amplefile-core/src/index_sync.rs:18"
+        ]
+      },
+      "closeWhen": "A .doc and a .ppt with known words are found by recall.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-080",
+      "title": "Pages, Numbers and Keynote files are not indexed",
+      "area": "Smart Search extraction",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Cupertino-files reads Pages, Numbers and Keynote archives in the document reader.",
+        "evidence": [
+          "src/local/index/document-formats.ts:4",
+          "docs/index-and-recall.md:109"
+        ]
+      },
+      "rust": {
+        "state": "pages/numbers/key are mapped to None (unsupported).",
+        "evidence": [
+          "crates/amplefile-core/src/index_sync.rs:20",
+          "crates/amplefile-core/src/reader/mod.rs:10"
+        ]
+      },
+      "closeWhen": "A .pages document's text is returned by recall.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-081",
+      "title": "No second label-detection pass for pictures without OCR text",
+      "area": "Smart Search OCR",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "When Tesseract finds no text in a picture, a bundled PaddleOCR detector and English recognizer look for individual labels (including turned lettering), bounded to 1,200 px, 400,000 px and 96 regions; exceeding regions marks the picture partial.",
+        "evidence": [
+          "src/local/index/picture-labels.ts:5",
+          "docs/index-and-recall.md:109"
+        ]
+      },
+      "rust": {
+        "state": "OCR is Tesseract only; grepped crates/ for paddle, picture label, detector: none.",
+        "evidence": [
+          "crates/amplefile-core/src/reader/ocr.rs:23"
+        ]
+      },
+      "closeWhen": "A photo with sparse rotated lettering that Tesseract misses is found by its label text.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-082",
+      "title": "Gitignored files are left out of Smart Search",
+      "area": "Smart Search content policy",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Index policy reuses History's: .gitignore rules exclude directories only; individual gitignored files (.env, notes.log) are still indexed.",
+        "evidence": [
+          "src/local/index/content-policy.ts:112",
+          "src/local/history-capture-policy.ts:22"
+        ]
+      },
+      "rust": {
+        "state": "Policy::excluded applies .gitignore matches to files as well as directories, so gitignored files are never indexed.",
+        "evidence": [
+          "crates/amplefile-core/src/smart_search.rs:322",
+          "crates/amplefile-core/src/smart_search.rs:334"
+        ]
+      },
+      "closeWhen": "A file matched by a file pattern in .gitignore appears in recall results.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-083",
+      "title": "An unreadable or oversized .gitignore fails the whole index refresh",
+      "area": "Smart Search content policy",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A rule file over 1 MiB, or a linked .gitignore, makes that directory's rules unreadable: the walk skips that subtree and reports incomplete coverage; the rest of the folder is indexed.",
+        "evidence": [
+          "docs/index-and-recall.md:46",
+          "docs/index-and-recall.md:49",
+          "src/local/history-capture-policy.ts:150"
+        ]
+      },
+      "rust": {
+        "state": "Sync::walk propagates read_gitignore's error, failing the refresh and marking the service degraded; a linked .gitignore (ELOOP) is treated as absent so its subtree is indexed with no rules.",
+        "evidence": [
+          "crates/amplefile-core/src/index_sync.rs:163",
+          "crates/amplefile-core/src/checkpoint.rs:603"
+        ]
+      },
+      "closeWhen": "A folder with one 2 MiB .gitignore still indexes everything outside that directory and reports incomplete coverage; a symlinked .gitignore excludes its subtree.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-084",
+      "title": "Restore preview is missing",
+      "area": "History restore",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "previewConnectedFolderCheckpointRestore (GET .../history/checkpoints/<id>/preview) returns restoreFiles, removePaths, moves, excludedPaths, uncoveredPaths and conflicts without changing anything.",
+        "evidence": [
+          "src/local/history.ts:1376",
+          "src/local/api/history-routes.ts:51"
+        ]
+      },
+      "rust": {
+        "state": "No preview function; grepped crates/ for preview, removePaths, restoreFiles, uncoveredPaths in History code: none.",
+        "evidence": [
+          "crates/amplefile-core/src/restore.rs:551"
+        ]
+      },
+      "closeWhen": "A domain call returns the would-restore/would-remove sets for a restore point without touching files.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-085",
+      "title": "Restore refusal messages differ from 0.4.1",
+      "area": "History restore",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Refusals name the paths and say nothing changed: 'Restore refused: current content cannot be recovered: <paths (reason)>. No files were changed.', 'Cannot restore file over folder: <path>', 'Restore refused: <path> belongs to or contains another registered Connected Folder. No files were changed.', 'This version is unavailable for the selected file. Refresh Version History and choose a listed version.'",
+        "evidence": [
+          "src/local/history.ts:763",
+          "src/local/history.ts:864",
+          "src/local/history.ts:776",
+          "src/local/history.ts:525"
+        ]
+      },
+      "rust": {
+        "state": "Generic messages without paths: 'Current content cannot be recovered. Restore was refused.', 'A restore would replace a non-regular file.', 'The affected item contains another Connected Folder.', 'No such version recorded for this file.'",
+        "evidence": [
+          "crates/amplefile-core/src/restore.rs:694",
+          "crates/amplefile-core/src/restore.rs:776",
+          "crates/amplefile-core/src/restore.rs:56",
+          "crates/amplefile-core/src/checkpoint.rs:523"
+        ]
+      },
+      "closeWhen": "Each refusal names the affected paths and states that nothing was changed, as 0.4.1 does.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-086",
+      "title": "Undoing a Worker turn collapses three distinct refusals into one and labels its safety point differently",
+      "area": "History turn undo",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Undo distinguishes 'The Worker's turn changed nothing to undo.', 'Everything the Worker changed has changed again since, so nothing was undone: <paths>.' and the online-only case; its safety restore point is labelled 'Before undoing the Worker’s changes'. It removes any folder the turn created once empty.",
+        "evidence": [
+          "src/local/history.ts:1319",
+          "src/local/history.ts:1321",
+          "src/local/history.ts:1331",
+          "src/local/history.ts:1342"
+        ]
+      },
+      "rust": {
+        "state": "All cases return 'No unchanged Worker results have an earlier version to restore.'; the safety point comes from apply_checkpoint and is labelled 'Before restoring <checkpointId>'; only created folders covering undone paths are removed.",
+        "evidence": [
+          "crates/amplefile-core/src/turn_undo.rs:204",
+          "crates/amplefile-core/src/restore.rs:795"
+        ]
+      },
+      "closeWhen": "Undo returns the specific refusal (with kept paths) and its History row reads 'Before undoing the Worker’s changes'.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-087",
+      "title": "Connected Folder search page budgets and limits are smaller than 0.4.1",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Defaults 200 matches, 5,000 files, 8 MiB per page; caller may raise to 1,000 matches, 50,000 files, 64 MiB; name walk visits up to 20,000 entries and 500 name matches per page.",
+        "evidence": [
+          "src/local/search.ts:22",
+          "src/local/search.ts:103"
+        ]
+      },
+      "rust": {
+        "state": "Defaults 100 matches, 2,000 files, 4 MiB; maximums 500 matches and 20,000 files, so a CLI/API request for 501–1,000 matches or 20,001–50,000 files is refused.",
+        "evidence": [
+          "crates/amplefile-core/src/search.rs:23",
+          "crates/amplefile-core/src/search.rs:694"
+        ]
+      },
+      "closeWhen": "Defaults and maximum page budgets equal 0.4.1's.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-088",
+      "title": "Search validation errors are merged into one message",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Distinct messages: 'Enter something to search for.', 'Search text is too long.', 'Search page budget must be between 1 and N.', 'Search selection or ignore rules changed. Start the search again.' (409).",
+        "evidence": [
+          "src/local/search.ts:77",
+          "src/local/search.ts:78",
+          "src/local/search.ts:88",
+          "src/local/search.ts:455"
+        ]
+      },
+      "rust": {
+        "state": "Empty query, too-long query and every bad budget all return 'Invalid search text or page limits.'; scope change returns 'The search scope changed. Start the search again.'",
+        "evidence": [
+          "crates/amplefile-core/src/search.rs:694",
+          "crates/amplefile-core/src/search.rs:766"
+        ]
+      },
+      "closeWhen": "Each invalid input returns its own 0.4.1 message.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-089",
+      "title": "Standard Folder search budgets, order and stop reasons differ",
+      "area": "Search (Standard Folder)",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Budgets per page: 5 s, 200,000 entries, 20,000 files, 128 MiB, 200 matches; query up to 1,024 chars; walk order is a folder's files then its folders, each by name; stoppedBy includes time and results.",
+        "evidence": [
+          "src/local/folder-search.ts:120",
+          "src/local/folder-search.ts:166",
+          "src/local/folder-search.ts:244"
+        ]
+      },
+      "rust": {
+        "state": "No time budget; 20,000 entries, 2,000 files, 4 MiB, 100 matches; query up to 64 KiB; entries ordered by byte name with files and folders mixed; stoppedBy only matches/files/bytes/entries.",
+        "evidence": [
+          "crates/amplefile-core/src/search.rs:23",
+          "crates/amplefile-core/src/search.rs:311",
+          "crates/amplefile-core/src/search.rs:1009"
+        ]
+      },
+      "closeWhen": "Plain search uses 0.4.1's budgets, files-before-folders order and stop reasons.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-090",
+      "title": "Text logs with null characters are treated as binary",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A .log file may contain occasional NULs; live search validates the whole log (logTextStats/readableLog, carried between pages) and then scans it for matching lines.",
+        "evidence": [
+          "src/local/search.ts:360",
+          "src/local/search.ts:396",
+          "src/local/search.ts:402"
+        ]
+      },
+      "rust": {
+        "state": "scan counts any chunk containing \\0 as binary and stops, with no log exception.",
+        "evidence": [
+          "crates/amplefile-core/src/search.rs:534"
+        ]
+      },
+      "closeWhen": "A text .log containing sparse NUL bytes returns its matching lines.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-091",
+      "title": "Search silently skips non-UTF-8 filenames",
+      "area": "Search",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Node lists every directory entry; names are matched and files read, failures counted as unreadable.",
+        "evidence": [
+          "src/local/search.ts:198"
+        ]
+      },
+      "rust": {
+        "state": "next_batch drops any entry whose name is not UTF-8 without counting it, so coverage can report complete while entries were never visited.",
+        "evidence": [
+          "crates/amplefile-core/src/search.rs:317"
+        ]
+      },
+      "closeWhen": "A non-UTF-8 entry is either searched or counted so coverage is incomplete.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-092",
+      "title": "Chat search previews lack ellipses and trimming, and long records are cut at 8 MiB",
+      "area": "Search (Chats)",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Chat previews use preview(): leading '…' when cut at the start, trimmed, 240 chars with trailing '…'; a record up to 16 MiB is read.",
+        "evidence": [
+          "src/local/search.ts:454",
+          "src/local/search-chat-transcripts.ts:14"
+        ]
+      },
+      "rust": {
+        "state": "Preview is a raw 240-char slice with no ellipsis or trim; records over 8 MiB are skipped.",
+        "evidence": [
+          "crates/amplefile-core/src/search.rs:1174",
+          "crates/amplefile-core/src/search.rs:1152"
+        ]
+      },
+      "closeWhen": "Chat matches format previews like file matches and read records up to 16 MiB.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-093",
+      "title": "Worker recall coverage line omits what 0.4.1 explains",
+      "area": "Recall (Worker)",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "One coverage line says how much is indexed, what is not (pending, not downloaded, unsupported, too large, unreadable), whether a sync is catching up, how hits were ranked, how many hits changed since indexed, and when empty that this does not prove absence; hits also carry a relative age.",
+        "evidence": [
+          "docs/index-and-recall.md:657",
+          "src/local/index/recall.ts"
+        ]
+      },
+      "rust": {
+        "state": "coverage() renders 'Index state X. Ranking Y. Coverage complete|incomplete.'; hits carry modified without relative age.",
+        "evidence": [
+          "crates/amplefile-engine/src/recall.rs:63",
+          "crates/amplefile-engine/src/recall.rs:24"
+        ]
+      },
+      "closeWhen": "The recall coverage line enumerates unindexed reasons, stale hits and the no-proof-of-absence note.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-094",
+      "title": "Ranked coverage always reports running: false",
+      "area": "Smart Search ranking",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Coverage running is true while a sync of that index is running, queued or due; everywhere coverage says whether any sync is running and 'up to date' is said only when none is.",
+        "evidence": [
+          "docs/index-and-recall.md:787",
+          "docs/index-and-recall.md:719"
+        ]
+      },
+      "rust": {
+        "state": "rank() and smart_search_everywhere hard-code running: false.",
+        "evidence": [
+          "crates/amplefile-core/src/rank.rs:455",
+          "crates/amplefile-core/src/rank.rs:867"
+        ]
+      },
+      "closeWhen": "Recall issued during an active refresh reports running: true.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-095",
+      "title": "AVIF pictures are not read for text",
+      "area": "Smart Search OCR",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "picture format includes avif, decoded by the canvas decoder and OCR'd.",
+        "evidence": [
+          "src/local/index/document-formats.ts:6"
+        ]
+      },
+      "rust": {
+        "state": "Picture extensions are png/jpeg/jpg/gif/bmp/webp; avif is unsupported.",
+        "evidence": [
+          "crates/amplefile-core/src/reader/mod.rs:21",
+          "crates/amplefile-core/src/index_sync.rs:21"
+        ]
+      },
+      "closeWhen": "Text in an AVIF picture is searchable with picture reading on.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-096",
+      "title": "Chat transcript indexing bounds differ",
+      "area": "Smart Search Chats",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Reads up to 5,000 messages or 16 MiB per transcript and skips a line over 512 KiB, marking partial coverage.",
+        "evidence": [
+          "docs/index-and-recall.md:32"
+        ]
+      },
+      "rust": {
+        "state": "Skips a whole transcript over 32 MiB; no per-message count or per-line bound.",
+        "evidence": [
+          "crates/amplefile-core/src/index_sync.rs:421"
+        ]
+      },
+      "closeWhen": "A 20 MiB transcript is indexed for its first 16 MiB/5,000 messages and marked partial.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-097",
+      "title": "Large JSON/JSONL exports are not partially indexed",
+      "area": "Smart Search extraction",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "JSON, JSONL and NDJSON exports between 4 and 128 MiB are searchable by words in their first 4 MiB and marked partially searchable.",
+        "evidence": [
+          "docs/index-and-recall.md:125"
+        ]
+      },
+      "rust": {
+        "state": "Any non-reader file over 4 MiB is recorded too-large.",
+        "evidence": [
+          "crates/amplefile-core/src/index_sync.rs:3",
+          "crates/amplefile-core/src/index_sync.rs:262"
+        ]
+      },
+      "closeWhen": "A 10 MiB JSONL export is found by words from its first 4 MiB.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-098",
+      "title": "Markdown hits do not carry their heading",
+      "area": "Smart Search chunking",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Markdown passages record their headings in the hit location (shown as the heading in Best Matches and recall's 'at').",
+        "evidence": [
+          "docs/index-and-recall.md:93",
+          "docs/index-and-recall.md:810"
+        ]
+      },
+      "rust": {
+        "state": "chunks() records only {lines:{start,end}} for text and Markdown.",
+        "evidence": [
+          "crates/amplefile-core/src/index_sync.rs:44"
+        ]
+      },
+      "closeWhen": "A Markdown hit's location includes its section heading.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-099",
+      "title": "Index walk coverage does not say which bound stopped it",
+      "area": "Smart Search indexing",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "The walk is bounded at 50,000 files, 200,000 entries and 64 levels, and coverage names which bound stopped it, with exclusion counts.",
+        "evidence": [
+          "docs/index-and-recall.md:55"
+        ]
+      },
+      "rust": {
+        "state": "walk meta is {complete, stoppedBy: 'bound-or-unreadable', excluded: {}} for every incomplete walk.",
+        "evidence": [
+          "crates/amplefile-core/src/index_sync.rs:555"
+        ]
+      },
+      "closeWhen": "An index stopped at 50,000 files reports that bound in coverage.walk.stoppedBy.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-100",
+      "title": "Best Matches asks for 10 hits instead of 8",
+      "area": "Smart Search window",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The window's search asks for ranked results with up to 8 hits.",
+        "evidence": [
+          "docs/index-and-recall.md:800"
+        ]
+      },
+      "rust": {
+        "state": "The desktop calls smart_search with limit 10.",
+        "evidence": [
+          "crates/amplefile-desktop/src/search.rs:244"
+        ]
+      },
+      "closeWhen": "Best Matches requests at most 8 hits.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-101",
+      "title": "Smart Search preferences without version 2 are read instead of ignored",
+      "area": "Smart Search preferences",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "SearchPreferences ignores smart-search.json unless version is 2, falling back to defaults (folders off, Agent on).",
+        "evidence": [
+          "src/local/index/preferences.ts:18"
+        ]
+      },
+      "rust": {
+        "state": "preferences() treats any other object as a legacy map of folder rows (dropping only some 'on'+'dirty' rows), so an unversioned file can turn Smart Search on for folders.",
+        "evidence": [
+          "crates/amplefile-core/src/smart_search.rs:40",
+          "crates/amplefile-core/src/smart_search.rs:54"
+        ]
+      },
+      "closeWhen": "An unversioned smart-search.json leaves every Connected Folder off.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-102",
+      "title": "Disabled-folder recall wording differs",
+      "area": "Recall",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A folder with Smart Search off answers 'Smart Search is off for this Connected Folder.'",
+        "evidence": [
+          "src/local/index/indexer.ts:354"
+        ]
+      },
+      "rust": {
+        "state": "'Smart Search is off in this Connected Folder.'",
+        "evidence": [
+          "crates/amplefile-core/src/rank.rs:407"
+        ]
+      },
+      "closeWhen": "The disabled reason matches 0.4.1's wording.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-103",
+      "title": "Automation Chat and agent hops wait forever on a request waiting for an answer instead of ending the run",
+      "area": "Automations",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "waitForSettledRequest returns outcome failed with the detail 'The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps.' as soon as the hop's request is waiting (once draining ends). The run fails at that hop and later steps are skipped.",
+        "evidence": [
+          "src/local/api/request-records.ts:599-607",
+          "docs/automations.md:410",
+          "docs/collaboration-contract.md:381-384"
+        ]
+      },
+      "rust": {
+        "state": "The Chat/agent step polls every 80 ms while the request state is working, handed_off or waiting, so a Worker that asks a question holds the run, its folder leases and the run slot until someone answers or stops it.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:746"
+        ]
+      },
+      "closeWhen": "A chat step whose Worker calls chat ask ends the run with outcome failed and the needs-an-answer detail, and later steps are not run.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-104",
+      "title": "A person's free-text reply does not join or answer the waiting request",
+      "area": "Requests",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "When a Chat's newest request is waiting on the person and no parent or answer id is named, a new message from any surface joins that request as a continuation turn and records itself as the answer to each open person question (pendingPersonQuestions / answerPersonQuestionsWithReply).",
+        "evidence": [
+          "src/local/api/turn-acceptance.ts:347-357",
+          "src/local/api/turn-acceptance.ts:414-430",
+          "docs/collaboration-contract.md:56-57"
+        ]
+      },
+      "rust": {
+        "state": "Every non-answer, non-delivery turn is admitted as a new root request. The earlier request stays waiting with its questions open, so it counts as unsettled work until someone answers through the question card or stops it.",
+        "evidence": [
+          "crates/amplefile-engine/src/requests.rs:469-521",
+          "crates/amplefile-engine/src/requests.rs:1090-1102"
+        ]
+      },
+      "closeWhen": "Sending an ordinary message into a Chat whose request is waiting on a person question continues that request (same requestId, question state answered, continuationTaskId set).",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-105",
+      "title": "Request outcome is computed from every turn and the newest report of any turn, not the latest turn",
+      "area": "Requests",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "withComputedState feeds only the last turn's state (plus a pending/failed continuation) and latestTurnReport (the latest report of the latest turn) into the state ladder. A failed first turn followed by a successful answer turn reads done; an older report never describes a newer turn.",
+        "evidence": [
+          "src/local/requests/request-store.ts:1223-1238",
+          "src/local/requests/request-records.ts:94-96",
+          "docs/collaboration-contract.md:357-363"
+        ]
+      },
+      "rust": {
+        "state": "refresh treats any failed or interrupted turn anywhere in the request as failed, and takes the outcome from the last result in the whole request regardless of which turn filed it. A request that failed once and then succeeded after an answer stays failed.",
+        "evidence": [
+          "crates/amplefile-engine/src/requests.rs:1253-1297"
+        ]
+      },
+      "closeWhen": "A request whose first turn failed and whose answer continuation succeeded without a report reads done, and a failed report from an earlier turn does not fail a later successful turn.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-106",
+      "title": "Default folder watches fire on changes made during sleep or an observer error instead of taking a fresh baseline",
+      "area": "Automations",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "Without ifMissed run, a fresh enable, restart, wake, or recovered observer error first establishes a baseline without firing; changes made while asleep are not replayed.",
+        "evidence": [
+          "docs/automations.md:89-91",
+          "docs/automations.md:170-173"
+        ]
+      },
+      "rust": {
+        "state": "The in-memory baseline survives sleep and snapshot errors (tick_one returns the error and keeps the old baseline), so the first successful look after wake or an error compares with the pre-gap baseline and starts a run for files that changed during the gap, even for skip-policy watches.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:983",
+          "crates/amplefile-engine/src/automations.rs:999-1017"
+        ]
+      },
+      "closeWhen": "A skip-policy folder watch does not run for files added while the computer slept or while the watched folder was unreadable.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-107",
+      "title": "Automation turns are not told which Automation sent them or that nobody is watching",
+      "area": "Automations",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A chat or agent hop passes automationSource; the turn context says 'The Automation \"<title>\" sent the message in this turn. Nobody is watching while it runs, so do the work yourself…' and asks the Worker to finish with chat report.",
+        "evidence": [
+          "src/local/api/automation-hops.ts:63-67",
+          "src/local/agent/chat-turn.ts:307-312",
+          "docs/automations.md:403-407"
+        ]
+      },
+      "rust": {
+        "state": "The step sends the filled-in message as an ordinary prompt; no Automation source or unattended framing reaches the turn (searched for 'Nobody is watching', 'sent the message', automation_source).",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:707-727"
+        ]
+      },
+      "closeWhen": "A Worker turn started by a chat step carries the Automation's title and the unattended instruction in its context.",
+      "confidence": "likely",
+      "related": [
+        "BE-ENG"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-108",
+      "title": "A damaged Automation store stops the whole app from starting",
+      "area": "Automations",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "A damaged, unreadable, newer-schema or invalid automations.json disables the store (status damaged with a reason, nothing armed) while the app keeps running; retired Check-step declarations are dropped and the rest load.",
+        "evidence": [
+          "src/local/automations/automation-store.ts:869",
+          "src/local/automations/automation-store.ts:975-1013",
+          "docs/automations.md:29-31"
+        ]
+      },
+      "rust": {
+        "state": "Automations::open returns an error for a non-v3 or unreadable store, and the host propagates it with ?, so the host fails to start. No per-record validation or retired-declaration filtering.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:133-142",
+          "crates/amplefile-host/src/lib.rs:857"
+        ]
+      },
+      "closeWhen": "Starting with a corrupt automations.json opens the app with Automations disabled and a stated reason.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-109",
+      "title": "No Automation authoring guide behind amplefile help automations",
+      "area": "Automations",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "automation-authoring-guide.ts renders the contract-version table, one copyable shape per trigger and a complete version-5 catch-up example (validated by tests) for amplefile help automations, and the AmpleFile Agent is sent there before writing a proposal.",
+        "evidence": [
+          "src/local/automations/automation-authoring-guide.ts:1-140",
+          "docs/automations.md:316-326",
+          "docs/automations.md:771-781"
+        ]
+      },
+      "rust": {
+        "state": "help renders clap's long help for the named subcommand only; no authoring guide, version table or example exists in the CLI, engine or host (searched for 'amplefile-automation.json', 'contract version', 'authoring').",
+        "evidence": [
+          "crates/amplefile-cli/src/main.rs:487-499"
+        ]
+      },
+      "closeWhen": "amplefile help automations prints the version table and a proposal example that the validator accepts.",
+      "confidence": "likely",
+      "related": [
+        "BE-PLAT",
+        "BE-ENG"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-110",
+      "title": "Requests started by an Automation are never recorded with kind automation",
+      "area": "Requests",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Turn acceptance with actorKind system records request kind 'automation' for both Worker Chat hops and AmpleFile Agent hops; requests list/show and the overview can tell Automation work apart.",
+        "evidence": [
+          "src/local/api/turn-acceptance.ts:363-370",
+          "src/local/requests/request-records.ts:51"
+        ]
+      },
+      "rust": {
+        "state": "The request kind is chosen only from is_agent and surface: agent, cli, or connected-folder. Automation steps start turns with surface 'system', which lands as 'connected-folder' or 'agent'.",
+        "evidence": [
+          "crates/amplefile-engine/src/requests.rs:519",
+          "crates/amplefile-engine/src/automations.rs:724-726"
+        ]
+      },
+      "closeWhen": "requests show for a turn started by an Automation chat or agent step reports kind automation.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-111",
+      "title": "files.add actions record no sources or copied paths, so attachment dispositions are not reported",
+      "area": "Requests",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Every landed act that names --parent-task (chat.send, files.add, connected-folders.create/register, worktrees.*, jobs.*) appends a bounded action {command, connectedFolderId, sources, copied, checkpointId, connectedFolderRoot, ...} to the request's actions list. agent status derives each attachment's disposition (placed, registered, unrecorded) from that trail.",
+        "evidence": [
+          "src/local/requests/request-store.ts:663-678",
+          "src/local/api/act-support.ts:46-60",
+          "src/local/amplefile-agent-attachments.ts:136-166",
+          "src/local/api/amplefile-agent-routes.ts:504"
+        ]
+      },
+      "rust": {
+        "state": "The landed-act trail is now recorded through perform_attributed, but landed_action keeps only command, Connected Folder id/name, conversation, task and checkpoint ids (plus connectedFolderRoot for create/register); files.add carries no sources or copied lists, and nothing derives placed/registered/unrecorded attachment dispositions (searched crates/ for 'dispositions' and 'unrecorded').",
+        "evidence": [
+          "crates/amplefile-host/src/lineage.rs:45-80"
+        ]
+      },
+      "closeWhen": "After an AmpleFile Agent turn runs files add --parent-task with an attached file, the request's files.add action lists sources and copied, and agent status reports the attachment as placed.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-112",
+      "title": "Request journals are never compacted and grow without bound between purges",
+      "area": "Requests",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "requests.jsonl and questions.jsonl are append-only latest-wins, and each write compacts the journal once it passes 8 MiB (the replaced generation becomes *.1.jsonl).",
+        "evidence": [
+          "src/local/requests/request-store.ts:99-100",
+          "src/local/requests/request-store.ts:1327-1341",
+          "src/local/requests/request-store.ts:1482-1530"
+        ]
+      },
+      "rust": {
+        "state": "Every record change appends a whole record; files are rewritten only when retention discards purged ids. A long-lived busy request family re-appends its whole record on each update with no size-triggered compaction.",
+        "evidence": [
+          "crates/amplefile-engine/src/requests.rs:182-232"
+        ]
+      },
+      "closeWhen": "requests.jsonl stays near the live record set size after many updates (compaction at a bound).",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-113",
+      "title": "Startup reconciliation skips request records written by 0.4.1",
+      "area": "Requests",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Startup reconciles every unsettled request against the turn journal and settles what a previous run left accepted or running as interrupted (never replayed).",
+        "evidence": [
+          "src/local/requests/request-store.ts:101",
+          "docs/collaboration-contract.md:22-26"
+        ]
+      },
+      "rust": {
+        "state": "recover only considers records that have a request-owners/<requestId> marker, which only the rebuild writes. A 0.4.1 record left working, running or with a pending continuation stays unsettled forever and keeps blocking settled deletion of its Chat and Connected Folder.",
+        "evidence": [
+          "crates/amplefile-engine/src/requests.rs:1316-1370",
+          "crates/amplefile-engine/src/requests.rs:517",
+          "crates/amplefile-engine/src/requests.rs:1090-1102"
+        ]
+      },
+      "closeWhen": "Opening a 0.4.1 profile with a request left working (no owner marker) settles it interrupted and the Chat can be deleted.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-114",
+      "title": "No sleep or wake handling for Automations",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Electron powerMonitor 'suspend' calls the Automation lifecycle suspend (active run aborted and settled interrupted, pending admissions cancelled, timers cleared); 'resume' re-arms schedules, admits one latest catch-up per interval and the exact one-time slot for ifMissed run, and starts a fresh first look for folder watches.",
+        "evidence": [
+          "desktop/src/main.ts:2723-2733",
+          "src/local/automations/amplefile-scheduler-service.ts:345-380"
+        ]
+      },
+      "rust": {
+        "state": "No suspend/resume hook anywhere (searched PrepareForSleep, logind, suspend, resume, wake). The scheduler thread just polls every 2 s by wall clock; a run in progress continues across sleep and missed slots are taken on the next tick.",
+        "evidence": [
+          "crates/amplefile-host/src/management.rs:184-207"
+        ]
+      },
+      "closeWhen": "Suspending the computer interrupts an active run and holds admissions; on resume one catch-up is admitted with cause kind resume.",
+      "confidence": "verified",
+      "related": [
+        "BE-PLAT (host sleep and wake)"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-115",
+      "title": "Folder catch-ups are always labelled 'while AmpleFile was closed'",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "A catch-up records reason closed (launch), asleep (wake), off (Turn On), or unavailable (observer error recovery); {{trigger.summary}}, receipts and Settings name the gap accordingly.",
+        "evidence": [
+          "docs/automations.md:196-200",
+          "docs/automations.md:236-241"
+        ]
+      },
+      "rust": {
+        "state": "The only reason the observer ever sets is 'closed'; asleep, off and unavailable are only parsed back from saved snapshots, so a Turn On catch-up says it changed while AmpleFile was closed.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:1010-1012",
+          "crates/amplefile-engine/src/automation_snapshot.rs:138"
+        ]
+      },
+      "closeWhen": "Turning a catch-up automation back on records catchUp.reason off; after wake it records asleep.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-116",
+      "title": "A run that starts before a watch's first look does not take that look first, so an owed catch-up is lost",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A run that starts before a watch's first look after launch, wake or Turn On takes that look (and the catch-up comparison) before its first step, so a run that begins first never hides what arrived, and a catch-up found before that run still fires.",
+        "evidence": [
+          "docs/automations.md:147-150",
+          "docs/automations.md:202-205",
+          "docs/automations.md:221-227"
+        ]
+      },
+      "rust": {
+        "state": "Admission writes a .running marker for every enabled ifMissed-run watch and marks all watches working, with no pre-run look. A watch with no baseline then reads the marker as dirty and starts fresh, discarding the gap's catch-up.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:509-531",
+          "crates/amplefile-engine/src/automation_snapshot.rs:56-60"
+        ]
+      },
+      "closeWhen": "An interval catch-up that runs at launch before a catch-up watch's first tick still leaves that watch's owed catch-up run.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-117",
+      "title": "Created-files handoff copies the live files instead of the post-turn History bytes",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A step-created-files source resolves as the manifest diff of that chat turn's own pre/post checkpoints and copies the selected bytes from History by their post-turn hashes, even if the source paths later change; a missing checkpoint or a skipped (oversized/unreadable) matching file fails the hop.",
+        "evidence": [
+          "docs/automations.md:446-453",
+          "src/local/api/automation-hops.ts:155-170"
+        ]
+      },
+      "rust": {
+        "state": "source_paths reads the step's changed-file names and copies whatever is at those paths in the live folder now; no History blob copy and no skipped-capture check.",
+        "evidence": [
+          "crates/amplefile-engine/src/automation_watch.rs:200-221",
+          "crates/amplefile-engine/src/automations.rs:632-644"
+        ]
+      },
+      "closeWhen": "Editing a created file between the chat step and the files step still delivers the post-turn bytes; a skipped capture fails the hop.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-118",
+      "title": "Automation Chat steps add their own 'Before/After Automation Chat' History checkpoints",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A chat hop uses the turn's own pre_turn/post_turn checkpoints (observed through turnCheckpointListeners) and records their ids; it creates no extra History entries.",
+        "evidence": [
+          "src/local/api/automation-hops.ts:48-58"
+        ]
+      },
+      "rust": {
+        "state": "The step saves a 'Before Automation Chat' checkpoint before acceptance and an 'After Automation Chat' one after the whole request settles, on top of the turn's own checkpoints, and diffs those for created files.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:690-700",
+          "crates/amplefile-engine/src/automations.rs:768-788"
+        ]
+      },
+      "closeWhen": "One Automation chat step leaves only the turn's own before/after History entries.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-119",
+      "title": "Runs do not check step model pins before the first step",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Manual and scheduled runs check every step's pinned model before the first step (#modelProblem at run-now and at launch); a problem refuses or fails the run up front, and Settings shows Choose a Model for an enabled Automation with an unavailable pin.",
+        "evidence": [
+          "src/local/automations/automation-service.ts:527-528",
+          "src/local/automations/automation-service.ts:1131",
+          "docs/automations.md:24-29"
+        ]
+      },
+      "rust": {
+        "state": "The model check runs only at enable. At run time the pin is applied step by step, so a later step's missing model fails mid-run after earlier steps already ran; summaries carry no model problem.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:329",
+          "crates/amplefile-engine/src/automations.rs:419-438",
+          "crates/amplefile-engine/src/automations.rs:668-679"
+        ]
+      },
+      "closeWhen": "Running an enabled Automation whose second step's provider was disconnected is refused before step one.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-120",
+      "title": "Enable does not recheck the one-time horizon",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Enabling an at trigger refuses unless the instant is at least 1 s in the future and at most ten years ahead: 'Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled.' The proposal scan shows the same problem.",
+        "evidence": [
+          "src/local/automations/automation-declarations.ts:402-412",
+          "src/shared/amplefile-limits.ts:32-33",
+          "src/local/automations/automation-proposal-scan.ts:119"
+        ]
+      },
+      "rust": {
+        "state": "enable normalizes and checks folders and models only; a past or far-future at instant is accepted, and a past one is then either run at once or recorded skipped.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:317-330",
+          "crates/amplefile-engine/src/automations.rs:284-315"
+        ]
+      },
+      "closeWhen": "automations enable with an at instant in the past or eleven years ahead is refused.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-121",
+      "title": "Run-now on a busy Automation is refused with an error instead of a skipped run",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "A run-now refused at admission (another run pending or active, scheduling suspended) starts nothing but settles that run skipped with the reason and writes a receipt saying it did not start; runs beyond 64 queue FIFO.",
+        "evidence": [
+          "docs/automations.md:291-295",
+          "src/local/automations/automation-service.ts:1663-1722",
+          "src/shared/amplefile-limits.ts:43"
+        ]
+      },
+      "rust": {
+        "state": "admit_locked returns WouldBlock 'This Automation is busy.' with no run id or receipt, and also refuses (no queue) when 64 runs are active.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:497-506"
+        ]
+      },
+      "closeWhen": "automations run on an Automation with an active run returns a run id that settles skipped, and the receipts journal records it.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-122",
+      "title": "Later hops are not recorded skipped after a failed or stopped hop",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A failed hop fails the run; later hops are recorded skipped with failedHopId naming the failing hop, and the run receipt carries failedHopId.",
+        "evidence": [
+          "docs/automations.md:533-536",
+          "src/local/automations/automation-service.ts:1253",
+          "src/local/automations/automation-service.ts:1310-1335"
+        ]
+      },
+      "rust": {
+        "state": "execute returns at the first error; no hop receipts for the remaining steps and no failedHopId on the run receipt.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:594-610",
+          "crates/amplefile-engine/src/automations.rs:793-812"
+        ]
+      },
+      "closeWhen": "A three-step run whose first step fails has skipped hop receipts for steps two and three naming the failed hop.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-123",
+      "title": "Automation receipts journal never rotates",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "receipts.jsonl rotates to receipts.1.jsonl at 16 MiB (never rotating away an open run's accepted line).",
+        "evidence": [
+          "src/local/automations/automation-store.ts:34",
+          "src/local/automations/automation-store.ts:352-361"
+        ]
+      },
+      "rust": {
+        "state": "append always writes to receipts.jsonl; receipts.1.jsonl is read but never produced, so the journal grows without bound.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:189-210"
+        ]
+      },
+      "closeWhen": "receipts.jsonl rotates once it passes 16 MiB.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-124",
+      "title": "Removing a referenced Connected Folder is refused while a run uses it instead of stopping the run",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Removing any Connected Folder a step or trigger names suspends the Automation with the missing id recorded and stops the active run; an already-suspended Automation gains the new missing id.",
+        "evidence": [
+          "docs/automations.md:551-555",
+          "src/local/automations/automation-service.ts:565-581"
+        ]
+      },
+      "rust": {
+        "state": "with_folder_removal refuses the removal ('An Automation is using this Connected Folder.') while a run references the folder, and suspends only enabled Automations; already-suspended ones are not updated.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:1081-1114"
+        ]
+      },
+      "closeWhen": "Disconnecting a Connected Folder during a run stops the run and suspends the Automation.",
+      "confidence": "likely",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-125",
+      "title": "Folder observer status and next scheduled time are not exposed",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Each Automation view carries fileWatch (starting/watching/paused/error, detail, lastObservedAt, catch-up or follow-up waiting) and nextScheduledAt from the scheduler, shown in Settings → Automations.",
+        "evidence": [
+          "src/local/automations/automation-service.ts:256-257",
+          "src/local/automations/automation-service.ts:742",
+          "src/local/automations/automation-file-observer.ts:115",
+          "docs/automations.md:102-103"
+        ]
+      },
+      "rust": {
+        "state": "summary copies fileWatch and nextScheduledAt only if present on the stored row, but nothing ever writes them, so they are always absent.",
+        "evidence": [
+          "crates/amplefile-engine/src/automation_views.rs:23-33"
+        ]
+      },
+      "closeWhen": "automations show for an enabled folder-change Automation reports its watch state, and an interval Automation reports nextScheduledAt.",
+      "confidence": "verified",
+      "related": [
+        "FE-SET"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-126",
+      "title": "Proposal files are capped at 1 MiB and the scan skips the folder and horizon checks",
+      "area": "Automations",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Proposal and declaration documents may be up to 64 MiB, are refused when they change while read, and the Settings scan shows the problem for files that name an unregistered Connected Folder or an at instant outside the enablement horizon.",
+        "evidence": [
+          "src/local/automations/automation-declarations.ts:247",
+          "src/local/automations/automation-declarations.ts:750-770",
+          "src/local/automations/automation-proposal-scan.ts:119",
+          "docs/automations.md:592-600"
+        ]
+      },
+      "rust": {
+        "state": "MAX_BYTES is 1 MiB ('The Automation proposal is larger than 1 MiB.'), there is no changed-while-read check, and scan reports only declaration parse problems.",
+        "evidence": [
+          "crates/amplefile-host/src/automation_proposals.rs:16",
+          "crates/amplefile-host/src/automation_proposals.rs:31-45",
+          "crates/amplefile-host/src/automation_proposals.rs:97-112"
+        ]
+      },
+      "closeWhen": "A 2 MiB valid proposal is listed under Ready to Turn On, and one naming an unregistered Connected Folder shows that problem.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-127",
+      "title": "Question choices are not checked for line breaks or repeats",
+      "area": "Requests",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "A question choice must be one line ('A question choice must be one line.') and choices may not repeat ('A question offers the same choice twice.').",
+        "evidence": [
+          "src/local/requests/request-records.ts:1135-1143"
+        ]
+      },
+      "rust": {
+        "state": "Only count (64), emptiness and 4 KiB size are checked; multi-line and duplicate choices are accepted. The refusal names no number.",
+        "evidence": [
+          "crates/amplefile-engine/src/requests.rs:672-683"
+        ]
+      },
+      "closeWhen": "chat ask with a repeated or multi-line --option is refused.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-128",
+      "title": "Limit refusals for questions, results and jobs do not name the number",
+      "area": "Requests",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Every request and job limit refusal names the number plus 'Settings → Automations → Limits', e.g. '256 background jobs are already running on this computer, the most AmpleFile runs at once. Stop one or wait for one to finish. Settings → Automations → Limits shows this number.'",
+        "evidence": [
+          "src/shared/amplefile-limits.ts:55-62",
+          "src/local/jobs/job-records.ts:161-163"
+        ]
+      },
+      "rust": {
+        "state": "Generic refusals: 'The question exceeds its text or options limits in Settings → Automations → Limits.', 'Invalid result envelope or its payload exceeds the result limits…', and 'A background job cannot be started now.' (no limit, no number).",
+        "evidence": [
+          "crates/amplefile-engine/src/requests.rs:680-682",
+          "crates/amplefile-engine/src/requests.rs:727-730",
+          "crates/amplefile-engine/src/jobs.rs:315"
+        ]
+      },
+      "closeWhen": "Each limit refusal names the specific limit and its value.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-129",
+      "title": "Replacement file at a vacated name and renamed-and-edited files are not counted as new",
+      "area": "Automations",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "During a pause, a new file at a name whose previous file moved elsewhere in the watch (or was moved/deleted by the run's own verb) is owed a follow-up. A path that appears counts as a rename only when device, inode, size and modification time all match a disappeared file.",
+        "evidence": [
+          "docs/automations.md:112-126",
+          "docs/automations.md:91-95"
+        ]
+      },
+      "rust": {
+        "state": "changes() ignores any existing path while paused, and treats a new path as a rename whenever its device and inode were present before, without comparing size or modification time.",
+        "evidence": [
+          "crates/amplefile-engine/src/automation_watch.rs:173-182"
+        ]
+      },
+      "closeWhen": "A file renamed and edited while watched starts a run; a new file that takes a moved file's name during a run is owed a follow-up.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-130",
+      "title": "{{trigger.changedFiles}} is accepted with a non-folder trigger",
+      "area": "Automations",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A declaration whose message uses {{trigger.changedFiles}} without a files-changed trigger is refused: '… uses {{trigger.changedFiles}}, but the trigger is not a folder-change trigger.'",
+        "evidence": [
+          "src/local/automations/automation-declarations.ts:469-472"
+        ]
+      },
+      "rust": {
+        "state": "The placeholder is accepted for any trigger and filled at run time with '(no changed files: …)'.",
+        "evidence": [
+          "crates/amplefile-engine/src/automation_declaration.rs:100-117",
+          "crates/amplefile-engine/src/automation_message.rs:143-149"
+        ]
+      },
+      "closeWhen": "Enabling an interval Automation whose message uses {{trigger.changedFiles}} is refused.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-131",
+      "title": "Stop does not record which hop tasks it aborted",
+      "area": "Automations",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Stop aborts the current hop, records later hops skipped, settles the run stopped, and the run receipt names every hop task it aborted (stoppedHopTaskIds), exactly as agent stop names child turns.",
+        "evidence": [
+          "docs/automations.md:539-544",
+          "src/local/automations/automation-service.ts:1268",
+          "src/local/automations/automation-service.ts:1402"
+        ]
+      },
+      "rust": {
+        "state": "stop sets the cancel flag, stops the current turn and returns the run's current status; the terminal receipt has no stoppedHopTaskIds. Disable likewise does not report what it stopped.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:834-844",
+          "crates/amplefile-engine/src/automations.rs:395-418"
+        ]
+      },
+      "closeWhen": "The stopped run's terminal receipt lists the aborted Chat hop's task id.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-132",
+      "title": "Partly done steps do not mark the run or give the step's report as detail",
+      "area": "Automations",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "A partial request marks both the step and the run partial (Partly done), and a report matching the request outcome supplies the hop receipt's detail.",
+        "evidence": [
+          "docs/automations.md:407-411",
+          "src/local/automations/automation-service.ts:1242",
+          "src/local/api/request-records.ts:609-613"
+        ]
+      },
+      "rust": {
+        "state": "Only the hop gets partial: true; the run receipt is plain succeeded and no hop detail is taken from the Worker's report.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:761-763",
+          "crates/amplefile-engine/src/automations.rs:793-812"
+        ]
+      },
+      "closeWhen": "A run whose chat step's Worker reports partial shows partial on the run receipt and the report summary as the hop detail.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-133",
+      "title": "Saved folder snapshots are never removed",
+      "area": "Automations",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Deleting the Automation, removing its watched Connected Folder, or dropping ifMissed removes automations/folder-snapshots/<id>.json.",
+        "evidence": [
+          "docs/automations.md:189-193"
+        ]
+      },
+      "rust": {
+        "state": "Nothing deletes the snapshot record or its .running marker (searched automation*.rs for removals under folder-snapshots).",
+        "evidence": [
+          "crates/amplefile-engine/src/automation_recovery.rs:36-85",
+          "crates/amplefile-engine/src/automation_snapshot.rs:142"
+        ]
+      },
+      "closeWhen": "Deleting a catch-up Automation removes its folder snapshot file.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-134",
+      "title": "Catch-up runs after restart are labelled scheduled, with no stagger, and an overlapping slot runs late",
+      "area": "Automations",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A make-up run for a missed interval slot or a one-time ifMissed run slot uses cause kind resume ('Caught-up run for the … slot.') and is staggered by deterministic jitter; a scheduled slot that overlaps the Automation's own run settles skipped.",
+        "evidence": [
+          "docs/automations.md:258-262",
+          "src/local/automations/amplefile-scheduler-service.ts:640-650",
+          "src/local/automations/amplefile-scheduler-service.ts:875-896"
+        ]
+      },
+      "rust": {
+        "state": "Every timed run uses cause kind scheduled, launches on the next 2 s tick with no jitter, and a slot due while the Automation is running is simply taken on a later tick.",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:912-967"
+        ]
+      },
+      "closeWhen": "The first run after launch for a missed interval slot records cause kind resume.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-135",
+      "title": "Run-now refusal wording does not distinguish off, suspended and completed",
+      "area": "Automations",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Run-now names the health: 'This automation is suspended because a referenced Connected Folder was removed; enable it again to resume.', 'This one-time automation is completed; its scheduled occurrence has already been consumed.', or 'This automation is off; enable it again to run it.'",
+        "evidence": [
+          "src/local/automations/automation-service.ts:517-523"
+        ]
+      },
+      "rust": {
+        "state": "Every non-enabled health returns 'Enable this Automation before running it.'",
+        "evidence": [
+          "crates/amplefile-engine/src/automations.rs:420-422"
+        ]
+      },
+      "closeWhen": "Run-now on a completed one-time Automation says it is completed.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-136",
+      "title": "Ready-made Automations are not chosen or ordered by the folder's model",
+      "area": "Automations",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Info shows existing Automations first, then the folder's model chooses which remaining templates fit and orders them by relevance; the whole set is offered until an answer arrives or when the model is unavailable.",
+        "evidence": [
+          "docs/automations.md:479-484"
+        ]
+      },
+      "rust": {
+        "state": "folder_templates lists existing ones then every remaining template in fixed order; no model selection.",
+        "evidence": [
+          "crates/amplefile-host/src/templates.rs:19-44"
+        ]
+      },
+      "closeWhen": "Info offers only the templates the folder's model picked, in its order, once it answers.",
+      "confidence": "likely",
+      "related": [
+        "FE-PANEL"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-137",
+      "title": "Deleted Automations can be restored (rust-only)",
+      "area": "Automations",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Delete removes the declaration, grant history and cadence anchor and is not undoable; receipts are kept.",
+        "evidence": [
+          "docs/automations.md:615-620",
+          "docs/automations.md:633"
+        ]
+      },
+      "rust": {
+        "state": "delete first saves the whole record under native-engine-v1/deleted-automations/<receipt>.json, and restore_deleted brings it back as a disabled declaration (journaled as outcome disabled).",
+        "evidence": [
+          "crates/amplefile-engine/src/automation_recovery.rs:28-35",
+          "crates/amplefile-engine/src/automation_recovery.rs:87-140"
+        ]
+      },
+      "closeWhen": "Either documented as intended rebuild behavior or removed.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-138",
+      "title": "Job journal is never compacted and job surface is always cli",
+      "area": "Jobs",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "jobs.jsonl compacts past 8 MiB (previous generation jobs.1.jsonl), and each job records its surface as tool (job_start) or cli (jobs start).",
+        "evidence": [
+          "src/local/jobs/job-store.ts:31",
+          "src/local/jobs/job-store.ts:241-264",
+          "src/local/jobs/job-records.ts:295"
+        ]
+      },
+      "rust": {
+        "state": "save only appends; jobs.1.jsonl is never written or read; every job record is created with surface cli.",
+        "evidence": [
+          "crates/amplefile-engine/src/jobs.rs:65-75",
+          "crates/amplefile-engine/src/jobs.rs:105-118",
+          "crates/amplefile-engine/src/jobs.rs:364"
+        ]
+      },
+      "closeWhen": "A job started by job_start records surface tool, and jobs.jsonl compacts past its bound.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    },
+    {
+      "id": "BE-DOM-139",
+      "title": "Automation declaration digest canonicalizes differently from 0.4.1's stable JSON digest",
+      "area": "Automations",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The digest that pins an enabled Automation is SHA-256 over stable JSON: object keys sorted with localeCompare(…, 'en-US') (ICU collation: punctuation before digits, lower case before upper case on a case-only tie), undefined fields left out, numbers in JavaScript form (1.0 → 1), non-finite numbers refused. The code comment says its output must never change because stored Automations are re-verified against it.",
+        "evidence": [
+          "src/local/automations/stable-json-digest.ts:9",
+          "src/local/automations/stable-json-digest.ts:22",
+          "src/local/automations/automation-declarations.ts:346"
+        ]
+      },
+      "rust": {
+        "state": "digest() sorts keys by to_ascii_lowercase() (byte order after lower-casing, so '_' sorts after digits, and keys differing only in case keep map order) and prints numbers through serde_json (a float such as 1.0 stays '1.0'). For ordinary camelCase integer-valued declarations the bytes are probably identical, but the two rules disagree on these edge cases, and a record whose digest no longer matches is refused ('The recorded Automation digest changed.'). Not confirmed against a real 0.4.1 store because the audit is read-only.",
+        "evidence": [
+          "crates/amplefile-engine/src/automation_declaration.rs:385",
+          "crates/amplefile-engine/src/automation_declaration.rs:390",
+          "crates/amplefile-engine/src/automation_recovery.rs:58"
+        ]
+      },
+      "closeWhen": "A golden test feeds the 0.4.1 digest's test vectors (including a case-only key tie, an underscore-vs-digit key pair and a float such as 1.0) to digest() and gets 0.4.1's hex, and an automations.json written by 0.4.1 loads with every digest verifying.",
+      "confidence": "verified",
+      "related": [],
+      "status": "open"
+    }
+  ]
+}

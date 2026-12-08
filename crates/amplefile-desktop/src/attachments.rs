@@ -1,8 +1,8 @@
 use super::*;
 use crate::appearance::rgb;
+use crate::controls::Button;
 use gpui::{Div, div};
 use gpui_component::{
-    button::Button,
     input::{Input, InputState},
     menu::DropdownMenu,
 };
@@ -14,9 +14,68 @@ pub struct Draft {
 #[derive(Default)]
 pub struct References {
     pub items: Vec<String>,
+    pub checking: usize,
+    pub placeholder: String,
     link: Option<Entity<InputState>>,
 }
 impl FileManager {
+    pub(super) fn drop_worker_files(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let Some(folder) = self.folder.clone().filter(|_| !self.agent) else {
+            return;
+        };
+        let state = self.state.clone();
+        let generation = self.chat.generation;
+        self.chat.refs.checking += 1;
+        let folder_id = folder.id.clone();
+        let job = cx.background_executor().spawn(async move {
+            let inputs = paths
+                .into_iter()
+                .map(|p| {
+                    p.into_os_string().into_string().map_err(|_| {
+                        std::io::Error::other("This filename cannot be sent to the harness.")
+                    })
+                })
+                .collect::<std::io::Result<Vec<_>>>()?;
+            let verified = amplefile_engine::worker_file_references(
+                &state,
+                &folder.root,
+                &folder.id,
+                &inputs,
+            )?;
+            Ok::<_, std::io::Error>(verified.into_iter().map(|a| a.target).collect::<Vec<_>>())
+        });
+        cx.spawn(async move |view, cx| {
+            let result = job.await;
+            let _ = view.update(cx, |this, cx| {
+                let Some(folder) = this
+                    .folder
+                    .as_ref()
+                    .filter(|f| f.id == folder_id && this.chat.generation == generation)
+                else {
+                    return;
+                };
+                this.chat.refs.checking -= 1;
+                match result {
+                    Ok(paths) => {
+                        for path in paths {
+                            if !this.chat.refs.items.iter().any(|p| {
+                                Path::new(p)
+                                    .strip_prefix(&folder.root)
+                                    .unwrap_or(Path::new(p))
+                                    == Path::new(&path)
+                            }) {
+                                this.chat.refs.items.push(path);
+                            }
+                        }
+                    }
+                    Err(e) => this.chat.error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
     pub fn attach_selected(&mut self, cx: &mut Context<Self>) {
         for path in &self.selected {
             if let Some(s) = path.to_str() {
@@ -110,8 +169,110 @@ impl FileManager {
                 menu
             })
     }
+    fn inspector_references(&self) -> &[(String, amplefile_core::EntryKind)] {
+        if self.chat.tab != crate::chat::PanelTab::Chat && !self.agent {
+            &self.item_info.selection_refs
+        } else {
+            &[]
+        }
+    }
+    fn explicit_references(&self) -> impl Iterator<Item = &String> {
+        let contextual = !self.inspector_references().is_empty();
+        self.chat.refs.items.iter().filter(move |path| {
+            !contextual
+                || self
+                    .folder
+                    .as_ref()
+                    .is_none_or(|folder| !self.selected.contains(&folder.root.join(path)))
+        })
+    }
+    pub(super) fn effective_references(&self) -> Vec<String> {
+        self.inspector_references()
+            .iter()
+            .map(|(p, _)| p)
+            .chain(self.explicit_references())
+            .cloned()
+            .collect()
+    }
+    pub(super) fn reference_summary(&self) -> (usize, Option<(&str, bool)>) {
+        let selected = self.inspector_references();
+        let first = selected
+            .first()
+            .map(|(p, k)| (p.as_str(), *k == amplefile_core::EntryKind::Folder))
+            .or_else(|| {
+                let path = self.explicit_references().next()?;
+                let folder = self.folder.as_ref().is_some_and(|root| {
+                    self.entries.iter().any(|e| {
+                        e.path == root.root.join(path)
+                            && e.kind == amplefile_core::EntryKind::Folder
+                    })
+                });
+                Some((path.as_str(), folder))
+            });
+        (selected.len() + self.explicit_references().count(), first)
+    }
+    pub(super) fn remove_info_reference(&mut self, path: &str, cx: &mut Context<Self>) {
+        if let Some(folder) = &self.folder {
+            let full = folder.root.join(path);
+            self.selected.remove(&full);
+            self.chat.refs.items.retain(|v| folder.root.join(v) != full);
+        }
+        self.refresh_item_info(cx);
+        if self.chat.tab == crate::chat::PanelTab::History {
+            self.show_history(cx);
+        }
+        cx.notify();
+    }
     pub fn reference_chips(&self, cx: &Context<Self>) -> Option<Div> {
         let refs = &self.chat.refs;
+        if self.chat.tab != crate::chat::PanelTab::Chat && !self.agent {
+            let (count, first) = self.reference_summary();
+            if let Some((path, folder)) = first {
+                let target = path.to_owned();
+                let name = places::folder_name(Path::new(path));
+                let chip =
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .rounded(px(6.))
+                        .px(px(5.))
+                        .bg(rgb(0x2e2e33))
+                        .child(crate::views::glyph(folder, false, 14.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .child(name.clone()),
+                        )
+                        .child(
+                            Button::new("info-reference")
+                                .ghost()
+                                .compact()
+                                .label("×")
+                                .tooltip(format!("Remove {name}"))
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    v.remove_info_reference(&target, cx)
+                                })),
+                        );
+                return Some(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .child(chip)
+                        .when(count > 1, |v| {
+                            v.child(
+                                crate::views::caption(format!("+{}", count - 1)).flex_shrink_0(),
+                            )
+                        }),
+                );
+            }
+        }
         if refs.items.is_empty() && refs.link.is_none() {
             return None;
         }

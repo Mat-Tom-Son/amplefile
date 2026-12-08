@@ -1,0 +1,64 @@
+{
+  "smallCatalog": [
+    "Model, Audit Model Medium",
+    "Pi, Audit Model",
+    "Pi, Second Audit Model",
+    "Set up Claude Code",
+    "Set up Codex",
+    "Set up Antigravity",
+    "Set up GitHub Copilot",
+    "Model Settings",
+    "Reasoning, off",
+    "Reasoning, minimal",
+    "Reasoning, low",
+    "Reasoning, medium",
+    "Reasoning, high"
+  ],
+  "storedAfterInfo": {
+    "version": 1,
+    "default": {
+      "id": "pi",
+      "model": "linux-installed-fixture/fixture-model"
+    },
+    "scopes": {
+      "space-1234567890abcdef": {
+        "id": "pi",
+        "model": "linux-installed-fixture/second-model"
+      }
+    },
+    "chats": {},
+    "reasoning": {
+      "space-1234567890abcdef": {
+        "id": "pi",
+        "model": "linux-installed-fixture/second-model",
+        "thinking": "high"
+      }
+    }
+  },
+  "contextBeforeReply": "Context, Updates after the next reply",
+  "replyModel": "second-model",
+  "sentPiThinking": [
+    "low"
+  ],
+  "afterEngineRestart": "Model, Second Audit Model High",
+  "enterSelectsFilteredModel": "Model, Model 09 Off",
+  "provider": "external Pi 1.8.0 using a loopback test model",
+  "wireProtocols": {
+    "Codex": "two chats inherited the folder model; the first sent low and the second inherited high; after Engine restart both resolved to high. A context update recorded 8 of 65,536 tokens for the verified turn."
+  },
+  "context": {
+    "peerReportedUsed": 54,
+    "peerModelWindow": 32768,
+    "visible": "0% \u00b7 54 of 32768 tokens",
+    "compactions": [
+      {
+        "status": "failed",
+        "error": "Nothing to compact (session too small)"
+      },
+      {
+        "status": "succeeded",
+        "error": null
+      }
+    ]
+  }
+}

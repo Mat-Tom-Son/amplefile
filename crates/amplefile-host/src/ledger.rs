@@ -159,6 +159,9 @@ impl Ledger {
         }
         Ok(())
     }
+    pub fn reject_parent(&mut self, id: Uuid, name: &str, surface: &str, task: Uuid) -> io::Result<()> {
+        self.append(id, name, surface, "rejected", Some("conflict"), Some(&json!({"parentTaskId":task})))
+    }
     pub fn begin(
         &mut self,
         id: Uuid,

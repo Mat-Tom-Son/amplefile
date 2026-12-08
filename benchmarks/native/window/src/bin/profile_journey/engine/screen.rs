@@ -256,6 +256,36 @@ impl Screen {
             sleep(Duration::from_millis(180));
         }
     }
+    pub fn type_draft(&self, prompt: &str) -> Result<()> {
+        ensure(
+            Command::new("xdotool")
+                .args(["key", "ctrl+l"])
+                .status()?
+                .success(),
+            "Could not focus the Worker composer.",
+        )?;
+        sleep(Duration::from_millis(110));
+        ensure(
+            Command::new("xdotool")
+                .args(["type", "--clearmodifiers", "--delay", "5", prompt])
+                .status()?
+                .success(),
+            "Could not type the Worker prompt.",
+        )?;
+        sleep(Duration::from_millis(180));
+        Ok(())
+    }
+    pub fn send_return(&self) -> Result<()> {
+        // Xvfb's US keymap maps keycode 36 to Return. Wait for the server to
+        // acknowledge this pair before beginning the first post-input capture.
+        for kind in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
+            self.c
+                .xtest_fake_input(kind, 36, 0, x11rb::NONE, 0, 0, 0)?
+                .check()?;
+        }
+        self.c.flush()?;
+        Ok(())
+    }
     pub fn right(&self) -> Result<Shot> {
         let x = (self.width as u32 * 65 / 100) as u16;
         self.shot(x, self.width - x)
@@ -351,6 +381,15 @@ impl Shot {
         frames: &[(f64, Vec<u8>)],
         proof: Option<PathBuf>,
     ) -> Result<f64> {
+        self.find_paint(word, frames, proof, false)
+    }
+    pub fn find_paint(
+        &self,
+        word: &str,
+        frames: &[(f64, Vec<u8>)],
+        proof: Option<PathBuf>,
+        all_columns: bool,
+    ) -> Result<f64> {
         let words = self.words()?;
         let w = words
             .iter()
@@ -382,49 +421,62 @@ impl Shot {
         for (index, (time, frame)) in frames.iter().enumerate() {
             // The composer can scroll as the final controls appear, so match
             // at its measured text column throughout the right-hand pane.
-            for y in 0..self.height.saturating_sub(w.h) {
-                if !pixels
-                    .iter()
-                    .step_by(13)
-                    .all(|&(x, dy)| bit(frame, w.x + x, y + dy))
-                {
-                    continue;
-                }
-                let common = pixels
-                    .iter()
-                    .filter(|&&(x, dy)| bit(frame, w.x + x, y + dy))
-                    .count();
-                if common * 100 < pixels.len() * 97 {
-                    continue;
-                }
-                let actual = (0..w.h)
-                    .map(|dy| (0..w.w).filter(|&x| bit(frame, w.x + x, y + dy)).count())
-                    .sum::<usize>();
-                if common * 100 >= (pixels.len() + actual - common) * 94 {
-                    if let Some(path) = proof.as_ref() {
-                        // Side by side, the previous sample and the first
-                        // matching sample at the same measured text location.
-                        let from_x = w.x.saturating_sub(12);
-                        let from_y = y.saturating_sub(16);
-                        let width = (w.w + 80).min(self.width - from_x);
-                        let height = (w.h + 32).min(self.height - from_y);
-                        let mut bytes =
-                            format!("P5\n{} {}\n255\n", width * 2 + 8, height).into_bytes();
-                        let previous = &frames[index.saturating_sub(1)].1;
-                        for row in from_y..from_y + height {
-                            bytes.extend(
-                                (from_x..from_x + width)
-                                    .map(|x| if bit(previous, x, row) { 235 } else { 27 }),
-                            );
-                            bytes.extend_from_slice(&[88; 8]);
-                            bytes.extend(
-                                (from_x..from_x + width)
-                                    .map(|x| if bit(frame, x, row) { 235 } else { 27 }),
-                            );
-                        }
-                        fs::write(path, bytes)?;
+            // Scan the entire transcript for keyboard trials, since the live
+            // reply can move horizontally when the final message settles.
+            let columns = if all_columns {
+                0..=self.width - w.w
+            } else {
+                w.x..=w.x
+            };
+            for start_x in columns {
+                for y in 0..self.height.saturating_sub(w.h) {
+                    if !pixels
+                        .iter()
+                        .step_by(13)
+                        .all(|&(x, dy)| bit(frame, start_x + x, y + dy))
+                    {
+                        continue;
                     }
-                    return Ok(*time);
+                    let common = pixels
+                        .iter()
+                        .filter(|&&(x, dy)| bit(frame, start_x + x, y + dy))
+                        .count();
+                    if common * 100 < pixels.len() * 97 {
+                        continue;
+                    }
+                    let actual = (0..w.h)
+                        .map(|dy| {
+                            (0..w.w)
+                                .filter(|&x| bit(frame, start_x + x, y + dy))
+                                .count()
+                        })
+                        .sum::<usize>();
+                    if common * 100 >= (pixels.len() + actual - common) * 94 {
+                        if let Some(path) = proof.as_ref() {
+                            // Side by side, the previous sample and the first
+                            // matching sample at the same measured text location.
+                            let from_x = start_x.saturating_sub(12);
+                            let from_y = y.saturating_sub(16);
+                            let width = (w.w + 80).min(self.width - from_x);
+                            let height = (w.h + 32).min(self.height - from_y);
+                            let mut bytes =
+                                format!("P5\n{} {}\n255\n", width * 2 + 8, height).into_bytes();
+                            let previous = &frames[index.saturating_sub(1)].1;
+                            for row in from_y..from_y + height {
+                                bytes.extend(
+                                    (from_x..from_x + width)
+                                        .map(|x| if bit(previous, x, row) { 235 } else { 27 }),
+                                );
+                                bytes.extend_from_slice(&[88; 8]);
+                                bytes.extend(
+                                    (from_x..from_x + width)
+                                        .map(|x| if bit(frame, x, row) { 235 } else { 27 }),
+                                );
+                            }
+                            fs::write(path, bytes)?;
+                        }
+                        return Ok(*time);
+                    }
                 }
             }
         }

@@ -108,6 +108,15 @@ impl App {
             .env("AMPLEFILE_CLI_STATE_DIR", &state)
             .env("PI_CODING_AGENT_DIR", self.root.join("pi"))
             .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1");
+        if env::var("AMPLEFILE_BENCH_LIVE_CODEX").as_deref() == Ok("ram-only") {
+            cmd.env(
+                "PATH",
+                format!(
+                    "{}:/usr/local/bin:/usr/bin:/bin",
+                    self.root.join("live-tools").display()
+                ),
+            );
+        }
         cmd
     }
     fn open(&self) -> Result<Run> {
@@ -181,6 +190,11 @@ fn main() -> Result<()> {
     let reuse_probe = mode == Path::new("pi-reuse");
     let recovery_score = matches!(mode.to_str(), Some("release-recovery" | "native-recovery"));
     let auto_score = matches!(mode.to_str(), Some("release-auto" | "native-auto"));
+    let live_codex = matches!(
+        mode.to_str(),
+        Some("release-live-codex" | "native-live-codex")
+    );
+    let visible_score = matches!(mode.to_str(), Some("release-visible" | "native-visible"));
     let engine_score = matches!(mode.to_str(), Some("release-engine" | "native-engine"));
     let chats = matches!(mode.to_str(), Some("release-chats" | "native-chats"));
     let mutate = matches!(mode.to_str(), Some("release-mutate" | "native-mutate"));
@@ -194,6 +208,8 @@ fn main() -> Result<()> {
                 | "release-auto"
                 | "release-chats"
                 | "release-engine"
+                | "release-visible"
+                | "release-live-codex"
                 | "release"
                 | "release-turn"
                 | "release-idle"
@@ -207,6 +223,8 @@ fn main() -> Result<()> {
         mcp || reuse_probe
             || recovery_score
             || auto_score
+            || live_codex
+            || visible_score
             || engine_score
             || chats
             || mutate
@@ -244,6 +262,12 @@ fn main() -> Result<()> {
     }
     if auto_score {
         return engine::automation(&mut app, &seed, output);
+    }
+    if live_codex {
+        return engine::live_codex(&mut app, &seed, output);
+    }
+    if visible_score {
+        return engine::visible_reply(&mut app, &seed, output);
     }
     if engine_score {
         return engine::run(&mut app, &seed, output);

@@ -9,7 +9,7 @@ mod registry;
 mod size;
 
 pub use chats::{
-    ChatMessage, ChatSummary, append_agent_chat_message, append_chat_message_pinned, chat_summary,
+    ChatMessage, ChatSummary, append_automatic_title, append_agent_chat_message, append_chat_message_pinned, chat_summary,
     list_chats, read_chat, valid_chat_id,
 };
 pub use folder::{EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry};
@@ -46,8 +46,8 @@ pub use checkpoint::{
 };
 
 pub use checkpoint::{
-    DeletedEntry, RecentlyDeletedListing, RestoredEntry, RetentionPurge, delete_entry,
-    list_recently_deleted, purge_expired_recently_deleted, restore_deleted_file_checkpoint,
+    DeletedEntry, RecentlyDeletedListing, RestoredEntry, RetentionPurge, delete_chat, delete_entry,
+    list_recently_deleted, purge_expired_recently_deleted, review_deleted_item, restore_deleted_file_checkpoint,
     restore_recently_deleted, set_recently_deleted_retention,
 };
 
@@ -58,8 +58,8 @@ pub use checkpoint::{
 
 pub use checkpoint::{
     AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
-    SmartSearchStatus, refresh_smart_search, set_smart_search_enabled, smart_search,
-    smart_search_everywhere, smart_search_scoped, smart_search_status,
+    SmartSearchStatus, folder_suggestion_context, refresh_smart_search, set_smart_search_enabled, smart_search,
+    related_files, smart_search_everywhere, smart_search_scoped, smart_search_status,
 };
 
 mod instructions;
@@ -67,7 +67,7 @@ mod role;
 pub use instructions::{set_worker_instructions, worker_instructions};
 pub use role::{Role, RoleFields, change_role, read_role};
 
-pub use checkpoint::list_recents;
+pub use checkpoint::{list_recents, resolve_chat_file_links};
 
 mod registrations;
 pub use registrations::{

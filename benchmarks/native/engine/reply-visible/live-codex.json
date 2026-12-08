@@ -1,0 +1,122 @@
+{
+  "model": "gpt-6.2-sol",
+  "controlled": false,
+  "matchedPromptPairs": [
+    {
+      "reply": "Silver.",
+      "release": 2794.686892,
+      "native": 3593.541621,
+      "nativeMinusReleaseMs": 798.8547289999997
+    },
+    {
+      "reply": "Copper.",
+      "native": 2533.4750919999997,
+      "release": 3436.046777,
+      "nativeMinusReleaseMs": -902.5716850000003
+    }
+  ],
+  "samples": [
+    {
+      "cliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+      "codexSha256": "d4ecbfd77bf580de8e10c5c6f1044939e85f239338cb47b865bfae282d664dcc",
+      "desktopSha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+      "model": "gpt-6.2-sol",
+      "modelCatalogAndSelectionVerified": true,
+      "sample": {
+        "exactReadback": true,
+        "matchingFrameSha256": "dfe61afdfc8f8330a454d92a9029714687f98b1150e70b7a21a7a4a948c346a8",
+        "paintSamplingBracketMs": 10.956805999999688,
+        "portableReplyObservedMs": 2823.529267,
+        "prompt": "Reply with only the English name of the element with chemical symbol Ag, initial capital, followed by a period. Do not use tools.",
+        "reply": "Silver.",
+        "returnToFirstVisibleMs": 2794.686892,
+        "sampledFrames": 375
+      },
+      "settledTurn": {
+        "inputTokens": 29949,
+        "outputTokens": 6,
+        "status": "succeeded",
+        "usageModel": "gpt-6.2-sol",
+        "usageProvider": "codex"
+      },
+      "variant": "release"
+    },
+    {
+      "cliSha256": "01c6d4aa665b963cb55722c7dd24686e4fc757f914747f461c0e1a7a63c4d2e2",
+      "codexSha256": "d4ecbfd77bf580de8e10c5c6f1044939e85f239338cb47b865bfae282d664dcc",
+      "desktopSha256": "bc4a8a585818693ed28203b7137be13f3c7e732b50225307466a668f4345c91d",
+      "model": "gpt-6.2-sol",
+      "modelCatalogAndSelectionVerified": true,
+      "sample": {
+        "exactReadback": true,
+        "matchingFrameSha256": "90dc69fbe1d404febe5ef3108e99fad6bea61d1391846fea0f4859654b6da55f",
+        "paintSamplingBracketMs": 10.950193999999556,
+        "portableReplyObservedMs": 3715.729028,
+        "prompt": "Reply with only the English name of the element with chemical symbol Ag, initial capital, followed by a period. Do not use tools.",
+        "reply": "Silver.",
+        "returnToFirstVisibleMs": 3593.541621,
+        "sampledFrames": 459
+      },
+      "settledTurn": {
+        "inputTokens": 16929,
+        "outputTokens": 6,
+        "status": "succeeded",
+        "usageModel": "gpt-6.2-sol",
+        "usageProvider": "codex"
+      },
+      "variant": "native"
+    },
+    {
+      "cliSha256": "01c6d4aa665b963cb55722c7dd24686e4fc757f914747f461c0e1a7a63c4d2e2",
+      "codexSha256": "d4ecbfd77bf580de8e10c5c6f1044939e85f239338cb47b865bfae282d664dcc",
+      "desktopSha256": "bc4a8a585818693ed28203b7137be13f3c7e732b50225307466a668f4345c91d",
+      "model": "gpt-6.2-sol",
+      "modelCatalogAndSelectionVerified": true,
+      "sample": {
+        "exactReadback": true,
+        "matchingFrameSha256": "55516970070bdac385d5f75d98d666260d8ff3aa246a3f8411a3997fb0511e1e",
+        "paintSamplingBracketMs": 10.821400999999696,
+        "portableReplyObservedMs": 2760.8362789999996,
+        "prompt": "Reply with only the English name of the element with chemical symbol Cu, initial capital, followed by a period. Do not use tools.",
+        "reply": "Copper.",
+        "returnToFirstVisibleMs": 2533.4750919999997,
+        "sampledFrames": 357
+      },
+      "settledTurn": {
+        "inputTokens": 16934,
+        "outputTokens": 6,
+        "status": "succeeded",
+        "usageModel": "gpt-6.2-sol",
+        "usageProvider": "codex"
+      },
+      "variant": "native"
+    },
+    {
+      "cliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+      "codexSha256": "d4ecbfd77bf580de8e10c5c6f1044939e85f239338cb47b865bfae282d664dcc",
+      "desktopSha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+      "model": "gpt-6.2-sol",
+      "modelCatalogAndSelectionVerified": true,
+      "sample": {
+        "exactReadback": true,
+        "matchingFrameSha256": "75a4f385197c608a09b4f37d8626795f2d8dba5a1c09e0ebb14b20906a5efff8",
+        "paintSamplingBracketMs": 10.875532999999905,
+        "portableReplyObservedMs": 3503.508854,
+        "prompt": "Reply with only the English name of the element with chemical symbol Cu, initial capital, followed by a period. Do not use tools.",
+        "reply": "Copper.",
+        "returnToFirstVisibleMs": 3436.046777,
+        "sampledFrames": 446
+      },
+      "settledTurn": {
+        "inputTokens": 29949,
+        "outputTokens": 6,
+        "status": "succeeded",
+        "usageModel": "gpt-6.2-sol",
+        "usageProvider": "codex"
+      },
+      "variant": "release"
+    }
+  ],
+  "runnerSha256": "25e99afe88fbaebf4e619ae013500080712b6be27874df0fa8a64c4dfe4f5a78",
+  "initialDisplayAttempt": "The first private mount configuration could select the vendor model but could not display the Chat and sent no turn. The scored sessions isolated the vendor in its own mount and PID namespace and used the calibrated X11 desktop."
+}

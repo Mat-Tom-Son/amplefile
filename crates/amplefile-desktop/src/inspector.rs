@@ -1,0 +1,491 @@
+//! Shared headers, cards, and disclosure rows for the two inspector tabs.
+use super::*;
+use crate::item_info::Measurement;
+
+fn body() -> Div {
+    column().w_full().px(px(16.)).pt(px(12.)).pb(px(16.))
+}
+
+fn card() -> Div {
+    column()
+        .w_full()
+        .rounded(px(10.))
+        .bg(rgb(SIDE))
+        .border_1()
+        .border_color(rgb(LINE))
+        .overflow_hidden()
+}
+
+fn card_row(divider: bool) -> Div {
+    let vertical_padding = 5.;
+    row()
+        .w_full()
+        .min_w_0()
+        .min_h(px(34.))
+        .px(px(10.))
+        .py(px(vertical_padding))
+        .gap(px(8.))
+        .when(divider, |r| {
+            with_separator(r, Placement::Top).pt(px(vertical_padding + 1.))
+        })
+}
+
+fn heading(title: impl Into<SharedString>) -> Div {
+    div()
+        .px(px(4.))
+        .mb(px(6.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(title.into())
+}
+
+fn header(name: String, detail: String, image: gpui::AnyElement, preview: bool) -> Div {
+    let mut labels = column().min_w_0().gap(px(2.));
+    let title = div()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(15.))
+        .child(name);
+    let detail = caption(detail);
+    if preview {
+        labels = labels
+            .w_full()
+            .child(
+                row()
+                    .w_full()
+                    .justify_center()
+                    .overflow_hidden()
+                    .child(title),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .justify_center()
+                    .overflow_hidden()
+                    .child(detail),
+            );
+    } else {
+        labels = labels
+            .flex_1()
+            .child(title.w_full().truncate())
+            .child(detail.w_full().truncate());
+    }
+    row()
+        .w_full()
+        .min_w_0()
+        .px(px(4.))
+        .py(px(8.))
+        .gap(px(10.))
+        .when(preview, |v| v.flex_col())
+        .child(image)
+        .child(labels)
+}
+
+fn value(label: &'static str, text: String, width: f32, cx: &App) -> Stateful<Div> {
+    // A right-aligned unbroken path can be laid out at its intrinsic width.
+    // Shape the visible prefix at the column width before aligning it.
+    let width = px((width - 145.).max(24.));
+    let visible = cx
+        .text_system()
+        .line_wrapper(
+            gpui::font(crate::appearance::interface_family()),
+            px(crate::appearance::text_size()),
+        )
+        .truncate_line(text.clone().into(), width, "…", &mut Vec::new());
+    div()
+        .id(label)
+        .w(width)
+        .flex_shrink_0()
+        .text_right()
+        .truncate()
+        .child(visible)
+        .tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+}
+
+impl FileManager {
+    pub(super) fn trash_info(&self, width: f32, cx: &App) -> Div {
+        let count = self.trash.saved.selected.len();
+        let item = self.trash.chosen().next().filter(|_| count == 1);
+        let Some(item) = item else {
+            return body().child(header(
+                if count == 0 {
+                    "Trash".into()
+                } else {
+                    places::item_count(count)
+                },
+                if count == 0 {
+                    "The computer’s Trash".into()
+                } else {
+                    "In the Trash".into()
+                },
+                icon("trash", 36., BLUE).into_any_element(),
+                false,
+            ));
+        };
+        let mut details = card();
+        for (i, (label, text)) in [
+            ("Was in", trash::location_text(item)),
+            ("Deleted", trash::deleted_text(item)),
+            ("Size", trash::size_text(item)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if label == "Deleted" && item.deleted_at.is_none() {
+                continue;
+            }
+            details = details.child(
+                card_row(i > 0)
+                    .child(caption(label).flex_1())
+                    .child(value(label, text, width, cx)),
+            );
+        }
+        body()
+            .gap(px(12.))
+            .child(header(
+                item.name.clone(),
+                "In the Trash".into(),
+                glyph(item.directory, false, 36.).into_any_element(),
+                false,
+            ))
+            .child(details)
+    }
+
+    pub(super) fn recents_info(&self) -> Div {
+        body().child(header(
+            "Recents".into(),
+            "Files changed in the last 30 days".into(),
+            icon("history", 36., BLUE).into_any_element(),
+            false,
+        ))
+    }
+
+    pub(super) fn selection_info(&self) -> Div {
+        let mut list = card();
+        for (i, entry) in self
+            .entries
+            .iter()
+            .filter(|e| self.selected.contains(&e.path))
+            .take(8)
+            .enumerate()
+        {
+            list = list.child(
+                card_row(i > 0)
+                    .child(glyph(entry.kind == EntryKind::Folder, false, 18.))
+                    .child(div().flex_1().truncate().child(entry.name.clone()))
+                    .children(entry.size_bytes.map(|n| caption(bytes(n)).flex_shrink_0())),
+            );
+        }
+        if self.selected.len() > 8 {
+            list = list
+                .child(card_row(true).child(caption(format!("{} more", self.selected.len() - 8))));
+        }
+        body()
+            .child(heading(format!("{} Items Selected", self.selected.len())))
+            .child(list)
+    }
+
+    pub(super) fn entry_info(
+        &mut self,
+        entry: &FileEntry,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let is_folder = entry.kind == EntryKind::Folder;
+        let detail = if let Some(kind) = self.item_info.kind.as_ref() {
+            kind.clone()
+        } else if is_folder {
+            self.item_info
+                .count
+                .map_or_else(|| "Folder".into(), places::item_count)
+        } else {
+            kind_label(entry)
+        };
+        let thumbnail = self.thumbnail(entry, cx);
+        let preview = thumbnail.is_some();
+        let image = thumbnail.map_or_else(
+            || glyph(is_folder, false, 38.).into_any_element(),
+            |image| {
+                gpui::img(image)
+                    .w_full()
+                    .h(px(120.))
+                    .object_fit(gpui::ObjectFit::Contain)
+                    .into_any_element()
+            },
+        );
+        let mut content =
+            body()
+                .gap(px(12.))
+                .child(header(entry.name.clone(), detail, image, preview));
+        let mut rows = card();
+        let mut count = 0;
+        for (label, text) in self
+            .item_info
+            .rows
+            .iter()
+            .filter(|(label, _)| !matches!(*label, "Permissions" | "Owner" | "Group"))
+        {
+            rows = rows.child(
+                card_row(count > 0)
+                    .justify_between()
+                    .child(caption(*label).flex_shrink_0())
+                    .child(value(label, text.clone(), width,cx)),
+            );
+            count += 1;
+        }
+        if is_folder {
+            rows = rows.child(
+                card_row(count > 0)
+                    .justify_between()
+                    .child(caption("Size"))
+                    .child(self.size_value(&entry.path, cx)),
+            );
+            count += 1;
+            if let Some((_, Measurement::Ready(size))) =
+                self.measured.as_ref().filter(|(p, _)| p == &entry.path)
+            {
+                rows = rows.child(
+                    card_row(true)
+                        .justify_between()
+                        .child(caption("Contains"))
+                        .child(value(
+                            "Contains",
+                            places::item_count(size.items as usize),
+                            width,cx,
+                        )),
+                );
+            }
+        }
+        for (label, text) in self
+            .item_info
+            .rows
+            .iter()
+            .filter(|(label, _)| matches!(*label, "Permissions" | "Owner" | "Group"))
+        {
+            rows = rows.child(
+                card_row(count > 0)
+                    .justify_between()
+                    .child(caption(*label).flex_shrink_0())
+                    .child(value(label, text.clone(), width,cx)),
+            );
+            count += 1;
+        }
+        if count > 0 {
+            content = content.child(rows);
+        }
+        if !self.item_info.related.is_empty() {
+            let mut related = card();
+            for (i, path) in self.item_info.related.iter().enumerate() {
+                let directory = path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(|p| p.to_string_lossy().replace('/', " › "));
+                let target = path.clone();
+                let title = target.to_string_lossy().into_owned();
+                related = related.child(
+                    card_row(i > 0)
+                        .id(("related-file", i))
+                        .control_feedback()
+                        .child(glyph(false, false, 18.))
+                        .child(
+                            column()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().w_full().truncate().child(places::folder_name(path)))
+                                .children(directory.map(|s| caption(s).w_full().truncate())),
+                        )
+                        .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                        .on_click(cx.listener(move |v, _, w, cx| {
+                            v.show_related_file(target.clone(), w, cx)
+                        })),
+                );
+            }
+            content = content.child(column().w_full().child(heading("Related")).child(related));
+        }
+        content
+    }
+
+    pub(super) fn size_value(&self, path: &Path, cx: &Context<Self>) -> gpui::AnyElement {
+        let measurement = self
+            .measured
+            .as_ref()
+            .filter(|(p, _)| p == path)
+            .map(|(_, v)| v);
+        let tip = match measurement {
+            Some(Measurement::Calculating) => return caption("Calculating…").into_any_element(),
+            Some(Measurement::Ready(size)) => {
+                return caption(format!(
+                    "{}{}",
+                    if size.complete { "" } else { "At least " },
+                    bytes(size.bytes)
+                ))
+                .into_any_element();
+            }
+            Some(Measurement::Failed(message)) => Some(message.clone()),
+            None => None,
+        };
+        let label = if tip.is_some() {
+            "Try Again"
+        } else {
+            "Calculate Size"
+        };
+        let path = path.to_owned();
+        div()
+            .id("measure-folder")
+            .control_feedback()
+            .rounded(px(4.))
+            .text_color(rgb(BLUE))
+            .child(label)
+            .when_some(tip, |v, msg| {
+                v.tooltip(move |w, cx| Tooltip::new(msg.clone()).build(w, cx))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| this.measure(path.clone(), cx)))
+            .into_any_element()
+    }
+
+    pub(super) fn history_contents(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let mut list = body().id("history").flex_1().min_h_0().overflow_y_scroll();
+        if let Some(receipt) = self.visible_worker_receipt() {
+            let count = receipt.count();
+            let mut receipt_card = card().mb(px(16.)).child(
+                card_row(false).child(
+                    column()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .w_full()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(format!("The Worker changed {}", places::item_count(count))),
+                        )
+                        .child(caption(receipt.summary()).w_full().truncate()),
+                ),
+            );
+            for (i, (file, verb)) in receipt.files().take(4).enumerate() {
+                let line = card_row(true)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(places::folder_name(file)),
+                    )
+                    .child(caption(verb).flex_shrink_0());
+                if verb == "Removed" {
+                    receipt_card = receipt_card.child(line);
+                } else {
+                    let path = file.to_owned();
+                    receipt_card = receipt_card.child(
+                        line.id(("receipt-file", i)).control_feedback().on_click(
+                            cx.listener(move |v, _, w, cx| v.reveal_inspected_file(&path, w, cx)),
+                        ),
+                    );
+                }
+            }
+            if count > 4 {
+                receipt_card = receipt_card
+                    .child(card_row(true).child(caption(format!("and {} more", count - 4))));
+            }
+            let receipt_card = receipt_card.child(
+                card_row(true)
+                    .justify_end()
+                    .child(
+                        text_button("undo-worker-turn", "Undo")
+                            .h(px(24.))
+                            .on_click(cx.listener(|v, _, w, cx| v.undo_worker_interval(w, cx))),
+                    )
+                    .child(
+                        text_button("dismiss-worker-turn", "Done")
+                            .h(px(24.))
+                            .on_click(cx.listener(|v, _, _, cx| v.dismiss_worker_receipt(cx))),
+                    ),
+            );
+            list = list.child(crate::motion::receipt(
+                receipt_card,
+                receipt.after_checkpoint_id.clone(),
+            ));
+        }
+        if let Some(restore) = self.chat.history_undo.clone() {
+            list = list.child(
+                text_button("undo-history-restore", "Undo Restore")
+                    .mb(px(8.))
+                    .on_click(
+                        cx.listener(move |v, _, w, cx| v.restore_history(restore.clone(), w, cx)),
+                    ),
+            );
+        }
+        if self.chat.history_loading {
+            return list.child(caption("Loading History…"));
+        }
+        let file = self.history_file().is_some();
+        let name = if file { "Versions" } else { "Changes" };
+        list = list.child(heading(name));
+        if let Some(error) = &self.chat.history_read_error {
+            return list
+                .child(caption(format!("Couldn’t load {name}. {error}")))
+                .child(
+                    text_button("retry-history", "Try Again")
+                        .on_click(cx.listener(|v, _, _, cx| v.show_history(cx))),
+                );
+        }
+        if self.chat.history.is_empty() {
+            return list.child(
+                caption(if file {
+                    "No earlier versions yet."
+                } else {
+                    "No changes yet."
+                })
+                .px(px(4.)),
+            );
+        }
+        let mut rows = card();
+        for (i, item) in self
+            .chat
+            .history
+            .iter()
+            .take(self.chat.visible_history())
+            .enumerate()
+        {
+            let mut line = card_row(i > 0).child(icon("history", 16., MUTED)).child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().truncate().child(item.title.clone()))
+                    .child(caption(item.detail.clone()).truncate()),
+            );
+            if let Some(restore) = item.restore.clone() {
+                let action = text_button(("restore-history", i), item.label)
+                    .h(px(23.))
+                    .px(px(7.))
+                    .flex_shrink_0();
+                line = line.child(if self.chat.restoring {
+                    action.opacity(0.5)
+                } else {
+                    action.on_click(
+                        cx.listener(move |v, _, w, cx| v.restore_history(restore.clone(), w, cx)),
+                    )
+                });
+            } else {
+                line = line.child(
+                    caption(item.label)
+                        .flex_shrink_0()
+                        .px(px(6.))
+                        .rounded(px(4.))
+                        .bg(rgb(CONTROL)),
+                );
+            }
+            rows = rows.child(line);
+        }
+        if let Some(label) = self.chat.history_disclosure() {
+            rows = rows.child(
+                card_row(true)
+                    .id("more-history")
+                    .control_feedback()
+                    .justify_center()
+                    .text_color(rgb(BLUE))
+                    .child(label)
+                    .on_click(cx.listener(|v, _, _, cx| v.toggle_history(cx))),
+            );
+        }
+        list.child(rows)
+    }
+}

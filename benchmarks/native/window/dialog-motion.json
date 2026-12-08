@@ -1,0 +1,664 @@
+{
+  "bundle": "linux-native-236d5b0204f1",
+  "desktopSha256": "99b913a2436ce81e7eddfbc49566fe64c695d7597c56549db05af96c28d1a73a",
+  "engineSha256": "e223d77fffa585f4b537ff850b5bf30390ffeb03ec862687d86b66d3b2f488cc",
+  "privateDisplay": "Xvfb/Openbox, 1280 \u00d7 800 client pixels, Mesa lavapipe",
+  "samplePeriodMs": 5,
+  "runs": [
+    {
+      "appearance": "dark",
+      "confirmations": {
+        "cancelKeptChat": true,
+        "cancelMethod": "Tab traversal and Enter",
+        "cancelMsAndPixels": [
+          [
+            0,
+            "2c5f5a2aa804"
+          ],
+          [
+            49,
+            "f69e434a7d9c"
+          ]
+        ],
+        "deleteOpeningMsAndPixels": [
+          [
+            0,
+            "f69e434a7d9c"
+          ],
+          [
+            46,
+            "2c5f5a2aa804"
+          ]
+        ],
+        "emptyRenameStayedOpen": true,
+        "outsideClickKeptConfirmation": true,
+        "renameOpeningMsAndPixels": [
+          [
+            0,
+            "f69e434a7d9c"
+          ],
+          [
+            52,
+            "2c5f5a2aa804"
+          ]
+        ],
+        "savedExactReplacementTitle": true
+      },
+      "presentations": [
+        {
+          "closingMsAndPixels": [
+            [
+              0,
+              "2c5f5a2aa804"
+            ],
+            [
+              35,
+              "f69e434a7d9c"
+            ]
+          ],
+          "dismissal": "Escape",
+          "openingMsAndPixels": [
+            [
+              0,
+              "f69e434a7d9c"
+            ],
+            [
+              307,
+              "2c5f5a2aa804"
+            ]
+          ]
+        },
+        {
+          "closingMsAndPixels": [
+            [
+              0,
+              "2c5f5a2aa804"
+            ],
+            [
+              35,
+              "f69e434a7d9c"
+            ]
+          ],
+          "dismissal": "backdrop click",
+          "openingMsAndPixels": [
+            [
+              0,
+              "f69e434a7d9c"
+            ],
+            [
+              45,
+              "2c5f5a2aa804"
+            ]
+          ]
+        }
+      ],
+      "reduceMotion": true,
+      "reopenSelectedInputAndNavigated": true
+    },
+    {
+      "appearance": "dark",
+      "confirmations": {
+        "cancelKeptChat": true,
+        "cancelMethod": "pointer",
+        "cancelMsAndPixels": [
+          [
+            0,
+            "2c5f5a2aa804"
+          ],
+          [
+            35,
+            "f69e434a7d9c"
+          ]
+        ],
+        "deleteOpeningMsAndPixels": [
+          [
+            0,
+            "f69e434a7d9c"
+          ],
+          [
+            65,
+            "d1ccfe89d5fa"
+          ],
+          [
+            104,
+            "d0f2dd5386d8"
+          ],
+          [
+            135,
+            "0254a3ce85bd"
+          ],
+          [
+            165,
+            "8cba10091fa7"
+          ],
+          [
+            195,
+            "fc3c72d6a12d"
+          ],
+          [
+            230,
+            "6a78a4746e02"
+          ],
+          [
+            260,
+            "e0be02903804"
+          ],
+          [
+            290,
+            "2c5f5a2aa804"
+          ]
+        ],
+        "emptyRenameStayedOpen": true,
+        "outsideClickKeptConfirmation": true,
+        "renameOpeningMsAndPixels": [
+          [
+            0,
+            "f69e434a7d9c"
+          ],
+          [
+            75,
+            "fe6bdee654d3"
+          ],
+          [
+            110,
+            "77ef76ce5bdc"
+          ],
+          [
+            160,
+            "fc2c782c52d6"
+          ],
+          [
+            200,
+            "fc3c72d6a12d"
+          ],
+          [
+            257,
+            "f207083bc61f"
+          ],
+          [
+            302,
+            "2c5f5a2aa804"
+          ]
+        ],
+        "savedExactReplacementTitle": true
+      },
+      "presentations": [
+        {
+          "closingMsAndPixels": [
+            [
+              0,
+              "2c5f5a2aa804"
+            ],
+            [
+              45,
+              "f69e434a7d9c"
+            ]
+          ],
+          "dismissal": "Escape",
+          "openingMsAndPixels": [
+            [
+              0,
+              "f69e434a7d9c"
+            ],
+            [
+              325,
+              "ad4691018969"
+            ],
+            [
+              368,
+              "2c5f5a2aa804"
+            ]
+          ]
+        },
+        {
+          "closingMsAndPixels": [
+            [
+              0,
+              "2c5f5a2aa804"
+            ],
+            [
+              45,
+              "f69e434a7d9c"
+            ]
+          ],
+          "dismissal": "backdrop click",
+          "openingMsAndPixels": [
+            [
+              0,
+              "f69e434a7d9c"
+            ],
+            [
+              35,
+              "56f783576d07"
+            ],
+            [
+              65,
+              "e6d369b5422d"
+            ],
+            [
+              102,
+              "47808f063ab5"
+            ],
+            [
+              133,
+              "77f6f9d1cd04"
+            ],
+            [
+              161,
+              "82568725bfa7"
+            ],
+            [
+              192,
+              "85d2c907ac43"
+            ],
+            [
+              229,
+              "d27362de57e0"
+            ],
+            [
+              266,
+              "3334746e56e3"
+            ],
+            [
+              312,
+              "2c5f5a2aa804"
+            ]
+          ]
+        }
+      ],
+      "reduceMotion": false,
+      "reopenSelectedInputAndNavigated": true
+    },
+    {
+      "appearance": "light",
+      "confirmations": {
+        "cancelKeptChat": true,
+        "cancelMethod": "Tab traversal and Enter",
+        "cancelMsAndPixels": [
+          [
+            0,
+            "b3072dfb13d0"
+          ],
+          [
+            21,
+            "2aba4f1fcd7f"
+          ]
+        ],
+        "deleteOpeningMsAndPixels": [
+          [
+            0,
+            "2aba4f1fcd7f"
+          ],
+          [
+            35,
+            "b3072dfb13d0"
+          ]
+        ],
+        "emptyRenameStayedOpen": true,
+        "outsideClickKeptConfirmation": true,
+        "renameOpeningMsAndPixels": [
+          [
+            0,
+            "2aba4f1fcd7f"
+          ],
+          [
+            30,
+            "b3072dfb13d0"
+          ]
+        ],
+        "savedExactReplacementTitle": true
+      },
+      "presentations": [
+        {
+          "closingMsAndPixels": [
+            [
+              0,
+              "b3072dfb13d0"
+            ],
+            [
+              30,
+              "2aba4f1fcd7f"
+            ]
+          ],
+          "dismissal": "Escape",
+          "openingMsAndPixels": [
+            [
+              0,
+              "2aba4f1fcd7f"
+            ],
+            [
+              235,
+              "b3072dfb13d0"
+            ]
+          ]
+        },
+        {
+          "closingMsAndPixels": [
+            [
+              0,
+              "b3072dfb13d0"
+            ],
+            [
+              45,
+              "2aba4f1fcd7f"
+            ]
+          ],
+          "dismissal": "backdrop click",
+          "openingMsAndPixels": [
+            [
+              0,
+              "2aba4f1fcd7f"
+            ],
+            [
+              26,
+              "b3072dfb13d0"
+            ]
+          ]
+        }
+      ],
+      "reduceMotion": true,
+      "reopenSelectedInputAndNavigated": true
+    },
+    {
+      "appearance": "light",
+      "confirmations": {
+        "cancelKeptChat": true,
+        "cancelMethod": "pointer",
+        "cancelMsAndPixels": [
+          [
+            0,
+            "b3072dfb13d0"
+          ],
+          [
+            15,
+            "2aba4f1fcd7f"
+          ]
+        ],
+        "deleteOpeningMsAndPixels": [
+          [
+            0,
+            "2aba4f1fcd7f"
+          ],
+          [
+            40,
+            "43427abbc27a"
+          ],
+          [
+            55,
+            "3a61adc26ca5"
+          ],
+          [
+            71,
+            "e9f1e2583a1d"
+          ],
+          [
+            90,
+            "b5b5d8710a9f"
+          ],
+          [
+            105,
+            "a4a786d3da81"
+          ],
+          [
+            120,
+            "7f0cf8eff992"
+          ],
+          [
+            135,
+            "94cdea404e0e"
+          ],
+          [
+            150,
+            "25fdbac5d758"
+          ],
+          [
+            170,
+            "f314496769a1"
+          ],
+          [
+            185,
+            "48060e275348"
+          ],
+          [
+            200,
+            "af425206307e"
+          ],
+          [
+            215,
+            "64d0d2c8892a"
+          ],
+          [
+            235,
+            "1346efaf8621"
+          ],
+          [
+            250,
+            "7f65b921fcfc"
+          ],
+          [
+            265,
+            "b3072dfb13d0"
+          ]
+        ],
+        "emptyRenameStayedOpen": true,
+        "outsideClickKeptConfirmation": true,
+        "renameOpeningMsAndPixels": [
+          [
+            0,
+            "2aba4f1fcd7f"
+          ],
+          [
+            55,
+            "c3e1dcc6d220"
+          ],
+          [
+            85,
+            "e9f1e2583a1d"
+          ],
+          [
+            115,
+            "a4a786d3da81"
+          ],
+          [
+            146,
+            "94cdea404e0e"
+          ],
+          [
+            180,
+            "f314496769a1"
+          ],
+          [
+            211,
+            "af425206307e"
+          ],
+          [
+            245,
+            "1346efaf8621"
+          ],
+          [
+            280,
+            "b3072dfb13d0"
+          ]
+        ],
+        "savedExactReplacementTitle": true
+      },
+      "presentations": [
+        {
+          "closingMsAndPixels": [
+            [
+              0,
+              "b3072dfb13d0"
+            ],
+            [
+              30,
+              "2aba4f1fcd7f"
+            ]
+          ],
+          "dismissal": "Escape",
+          "openingMsAndPixels": [
+            [
+              0,
+              "2aba4f1fcd7f"
+            ],
+            [
+              185,
+              "f479f0759943"
+            ],
+            [
+              205,
+              "354c07a91838"
+            ],
+            [
+              236,
+              "55bca4090d36"
+            ],
+            [
+              255,
+              "d12fd2f9385d"
+            ],
+            [
+              285,
+              "b3072dfb13d0"
+            ]
+          ]
+        },
+        {
+          "closingMsAndPixels": [
+            [
+              0,
+              "b3072dfb13d0"
+            ],
+            [
+              20,
+              "2aba4f1fcd7f"
+            ]
+          ],
+          "dismissal": "backdrop click",
+          "openingMsAndPixels": [
+            [
+              0,
+              "2aba4f1fcd7f"
+            ],
+            [
+              35,
+              "e5fa5c16cc92"
+            ],
+            [
+              50,
+              "c4b55d8407ba"
+            ],
+            [
+              65,
+              "a4d62c835a84"
+            ],
+            [
+              85,
+              "1fdd8d07a749"
+            ],
+            [
+              115,
+              "dbb371e9b9c6"
+            ],
+            [
+              145,
+              "31f965242cae"
+            ],
+            [
+              176,
+              "7ff5f540ce86"
+            ],
+            [
+              195,
+              "2ad1e49124e8"
+            ],
+            [
+              225,
+              "f9fb77b8ed3a"
+            ],
+            [
+              256,
+              "d12fd2f9385d"
+            ],
+            [
+              290,
+              "b3072dfb13d0"
+            ]
+          ]
+        }
+      ],
+      "reduceMotion": false,
+      "reopenSelectedInputAndNavigated": true
+    }
+  ],
+  "priorBundle": {
+    "name": "linux-native-c0f8eb99473d",
+    "desktopSha256": "6508e50c3cc0cbc1605670e9663b90982134af75cee87f5317cc4dfe10cd80d3",
+    "assertion": "Unexpected dialog entrance in dark, reduced=true: [[0,\"f69e434a7d9c\"],[175,\"4c3ffa2dd455\"],[205,\"e2e2c14d7e0e\"],[235,\"47a8727d5329\"],[270,\"2c5f5a2aa804\"]]"
+  },
+  "stackFixture": {
+    "description": "A test-only build called the same FileDialog::show twice from Go to Folder. Escape closed the upper confirmation. The recovered path field accepted a replacement and opened the chosen folder.",
+    "fixtureSha256": "0a505e93697fff9a089ccac874066c6b475a6d9400b5ee1ff40e4382f4c4b48c",
+    "runs": [
+      {
+        "reduced": false,
+        "mount": [
+          [
+            0,
+            "5a8d5174d7e3"
+          ],
+          [
+            185,
+            "5eb97135bef5"
+          ],
+          [
+            227,
+            "9797cb554f4a"
+          ],
+          [
+            290,
+            "dd14f492a8eb"
+          ],
+          [
+            365,
+            "629face7fe28"
+          ]
+        ],
+        "dismissTop": [
+          [
+            0,
+            "629face7fe28"
+          ],
+          [
+            45,
+            "6bc051e494a2"
+          ]
+        ],
+        "underlyingSheetNavigated": true
+      },
+      {
+        "reduced": true,
+        "mount": [
+          [
+            0,
+            "5a8d5174d7e3"
+          ],
+          [
+            185,
+            "629face7fe28"
+          ]
+        ],
+        "dismissTop": [
+          [
+            0,
+            "629face7fe28"
+          ],
+          [
+            221,
+            "6bc051e494a2"
+          ]
+        ],
+        "underlyingSheetNavigated": true
+      }
+    ]
+  }
+}

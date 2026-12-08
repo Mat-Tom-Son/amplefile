@@ -1,0 +1,3195 @@
+{
+  "slice": "FE-PANEL",
+  "auditedAt": "2026-12-08T00:10:21-05:00",
+  "rebuildHead": "ffc0c1a0 dirty",
+  "scope": "Right panel and conversation UI: Info, History and file versions, Customize Connected Folder, Worker Chat (composer, attachments, mentions, model and context controls, transcript, lifecycle, child Chats, questions), the AmpleFile Agent surface and overview, Set Up for Me, folder suggestions and the product tour.",
+  "notCovered": [
+    "Tour spotlight placement, the full set of Model-step setup buttons and the Info/History slide animation were not compared (code reading only; neither app was launched).",
+    "Visual styling of chat bubbles, Markdown rendering details and theming are left to FE-SET.",
+    "The tray menu items and Agent-window app id belong to BE-PLAT; the Browser pane and its Worker marker are the declared scope cut owned elsewhere.",
+    "Host- and engine-side behavior behind steer, queue, archive and compaction was checked only far enough to show the window does not use it (BE-ENG and BE-DOM own the rest)."
+  ],
+  "closedOnArrival": [
+    "Smart Search Related (similar to selected file) is missing from Info"
+  ],
+  "findings": [
+    {
+      "id": "FE-PANEL-001",
+      "title": "The AmpleFile Agent opens as an ordinary 510×720 titled window, not a popover",
+      "area": "AmpleFile Agent",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "A frameless, non-resizable 400×560 popover that skips the taskbar, stays on top, and on Linux is placed inside the requesting window's top-right corner under the title bar, at the tray icon, or at the pointer on X11.",
+        "evidence": [
+          "desktop/src/amplefile-agent-popover.ts:32",
+          "desktop/src/amplefile-agent-popover.ts:174",
+          "desktop/src/amplefile-agent-popover-placement.ts:1"
+        ]
+      },
+      "rust": {
+        "state": "A decorated, resizable window titled 'AmpleFile Agent', 510×720 (minimum 340×340), centered on screen or on the tray click point; it shows in the taskbar and is not always on top.",
+        "evidence": [
+          "crates/amplefile-desktop/src/agent.rs:17",
+          "crates/amplefile-desktop/src/agent.rs:35"
+        ]
+      },
+      "closeWhen": "Opening the Agent shows a frameless 400×560 surface anchored to the window corner or tray, absent from the taskbar.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-002",
+      "title": "The Agent surface does not hide when it loses focus",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Clicking elsewhere blurs and hides the popover; a tray-click grace stops the dismissing click from reopening it.",
+        "evidence": [
+          "desktop/src/amplefile-agent-popover.ts:214"
+        ]
+      },
+      "rust": {
+        "state": "The Agent window stays open behind other windows until it is closed.",
+        "evidence": [
+          "crates/amplefile-desktop/src/agent.rs:35"
+        ]
+      },
+      "closeWhen": "Clicking outside the Agent surface hides it, and the next tray click shows it again.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-003",
+      "title": "Escape does not dismiss the Agent surface",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Escape closes the Chats list when it is open, otherwise hides the popover; IME composition is respected.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:630"
+        ]
+      },
+      "rust": {
+        "state": "The Agent view handles only CloseTab (Ctrl+W), which closes the window; Escape does nothing.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1893"
+        ]
+      },
+      "closeWhen": "Pressing Escape in the Agent surface hides it, or first closes the Chats list.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-004",
+      "title": "Ctrl+J does not toggle the AmpleFile Agent on Linux; Ctrl+Shift+A only opens it",
+      "area": "AmpleFile Agent",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "View → Toggle AmpleFile Agent (Ctrl+J) shows or hides the popover from any window, anchored to that window.",
+        "evidence": [
+          "desktop/src/main.ts:1534"
+        ]
+      },
+      "rust": {
+        "state": "Ctrl+Shift+A opens or focuses the Agent window and never hides it; Ctrl+J is bound only on macOS. The menu item is 'AmpleFile Agent' under the AmpleFile menu, not View → Toggle AmpleFile Agent.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:735",
+          "crates/amplefile-desktop/src/main.rs:776",
+          "crates/amplefile-desktop/src/main.rs:784",
+          "crates/amplefile-desktop/src/agent.rs:11"
+        ]
+      },
+      "closeWhen": "On Linux Ctrl+J and View → Toggle AmpleFile Agent show and then hide the Agent.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-005",
+      "title": "Ctrl+N in the Agent surface opens a file window instead of a new Agent Chat",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Ctrl+N in the popover starts a new Chat, mirroring the header's New Chat button.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:636"
+        ]
+      },
+      "rust": {
+        "state": "The Agent view binds no New Chat key; Ctrl+N falls through to the global NewWindow action and opens a file manager window.",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:734",
+          "crates/amplefile-desktop/src/main.rs:877",
+          "crates/amplefile-desktop/src/views.rs:1893"
+        ]
+      },
+      "closeWhen": "Ctrl+N in the Agent surface starts a new Agent Chat.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-006",
+      "title": "The overview digest is shown in the Agent window though 0.4.1 shows it on no screen",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "The overview is read only by `amplefile agent overview --json` and the Agent's narration; the popover never requests it or advances a seen marker, and the main window neither requests nor acknowledges it.",
+        "evidence": [
+          "docs/amplefile-agent-overview.md:134",
+          "src/local/overview.ts"
+        ]
+      },
+      "rust": {
+        "state": "The Agent header has an Overview toggle that reads the digest (Needs You, Running, Recent Changes), with Refresh Overview and Mark Seen, which advances the popover seen marker.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1453",
+          "crates/amplefile-desktop/src/views.rs:1541",
+          "crates/amplefile-desktop/src/agent.rs:106",
+          "crates/amplefile-desktop/src/agent.rs:143"
+        ]
+      },
+      "closeWhen": "Decide: either remove the Overview screen or record it as an intended addition in the rebuild docs.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-007",
+      "title": "Mark Seen in the rebuild's overview advances the 'popover' seen marker from a window",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Only a person viewing a surface marks seen, and the popover never advances an overview marker.",
+        "evidence": [
+          "docs/amplefile-agent-overview.md:134"
+        ]
+      },
+      "rust": {
+        "state": "Mark Seen sends MarkOverviewSeen with Surface::Popover, changing what the Agent later reports as 'since you last looked'.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1480",
+          "crates/amplefile-desktop/src/agent.rs:143"
+        ]
+      },
+      "closeWhen": "No window action advances the popover seen marker, or the docs and Agent narration account for it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-008",
+      "title": "Overview rows cannot be clicked",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "No overview screen exists in 0.4.1; the digest entries carry Chat and request references for whatever surface shows them.",
+        "evidence": [
+          "src/local/overview.ts"
+        ]
+      },
+      "rust": {
+        "state": "Each overview entry is a static box with headline and timestamp; no click opens the Chat, request or folder it names.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1503"
+        ]
+      },
+      "closeWhen": "Clicking an overview row opens the Chat or request it refers to (if the overview stays).",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-009",
+      "title": "Agent Chats list has no search, day grouping, status or attention dots",
+      "area": "AmpleFile Agent",
+      "severity": "P1",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Chats opens a full list with a Search Chats field, groups by recency, shows each Chat's date and status (Question, Needs Your Answer, Working, Archived, Snoozed, Draft) with the pulsing or green dot, and child-branch disclosure.",
+        "evidence": [
+          "web-local/src/popover/AgentChatHistory.tsx:31",
+          "web-local/src/popover/AgentChatHistory.tsx:82",
+          "web-local/src/popover/AgentChatHistory.tsx:92",
+          "web-local/src/popover/AgentChatHistory.tsx:99"
+        ]
+      },
+      "rust": {
+        "state": "A 'Chats' dropdown menu lists every Agent Chat title flat, with no search, dates, status, dots or child branches.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1553"
+        ]
+      },
+      "closeWhen": "The Agent's Chats view can be searched, is grouped by day, and shows each Chat's status and children.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-010",
+      "title": "Agent Chats cannot be renamed",
+      "area": "AmpleFile Agent",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Each saved Chat's actions offer Rename with an 80-character title field, Save and Cancel.",
+        "evidence": [
+          "web-local/src/popover/AgentChatHistory.tsx:116",
+          "web-local/src/popover/PopoverApp.tsx:588"
+        ]
+      },
+      "rust": {
+        "state": "No rename action exists for Agent Chats.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1553"
+        ]
+      },
+      "closeWhen": "An Agent Chat can be renamed from its Chats list and the new title persists.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-011",
+      "title": "Agent Chats cannot be deleted to Recently Deleted",
+      "area": "AmpleFile Agent",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Delete Chat moves an idle Agent Chat to Recently Deleted; it is disabled while waiting, with 'Answer or stop this Chat before deleting it'.",
+        "evidence": [
+          "web-local/src/popover/AgentChatHistory.tsx:119",
+          "web-local/src/popover/PopoverApp.tsx:592"
+        ]
+      },
+      "rust": {
+        "state": "No delete action exists for Agent Chats in the window.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1553"
+        ]
+      },
+      "closeWhen": "Deleting an Agent Chat moves it to Recently Deleted and is refused while it waits on an answer.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-012",
+      "title": "Agent Chats list has no empty or no-match messages",
+      "area": "AmpleFile Agent",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Empty states: 'No matching Chats. Try another name.' and 'Send a message to start your first Chat.', plus an error line with Try Again.",
+        "evidence": [
+          "web-local/src/popover/AgentChatHistory.tsx:83",
+          "web-local/src/popover/AgentChatHistory.tsx:126"
+        ]
+      },
+      "rust": {
+        "state": "An empty dropdown; list errors are not shown.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1553"
+        ]
+      },
+      "closeWhen": "The Agent's Chats view shows the empty, no-match and error states.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-013",
+      "title": "No background-work strip for other Agent Chats still working",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "When another Agent Chat is working or handed off, a strip shows its title (or 'N chats') with Working or Question and opens it.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:746",
+          "web-local/src/popover/PopoverApp.tsx:815"
+        ]
+      },
+      "rust": {
+        "state": "none; only the current Chat's state is visible.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1525"
+        ]
+      },
+      "closeWhen": "With a second Agent Chat running, the Agent surface shows a strip that opens it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-014",
+      "title": "Unsent Agent drafts are not kept per Chat",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Switching Chats saves the text and staged chips of the Chat being left and restores the target's draft; the list marks it Draft.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:558",
+          "web-local/src/popover/AgentChatHistory.tsx:99"
+        ]
+      },
+      "rust": {
+        "state": "Opening another Agent Chat does not restore a per-Chat draft.",
+        "evidence": [
+          "crates/amplefile-desktop/src/agent.rs:209"
+        ]
+      },
+      "closeWhen": "Type in one Agent Chat, switch away and back: the draft and chips return.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-015",
+      "title": "Dropping files, folders or links on the Agent surface is disabled",
+      "area": "AmpleFile Agent",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Dragging over the popover shows 'Drop to Add — Files, folders, or links'; drops stage inert reference chips and focus the composer.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:664",
+          "web-local/src/popover/PopoverApp.tsx:879"
+        ]
+      },
+      "rust": {
+        "state": "The composer drop target is wired only when not in the Agent window (`.when(!self.agent, …)`).",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1801"
+        ]
+      },
+      "closeWhen": "Dropping a file on the Agent surface stages a reference chip and shows the drop overlay.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-016",
+      "title": "Pasting a lone link into the empty Agent composer does not stage a link chip",
+      "area": "AmpleFile Agent",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A single http(s) link pasted into an empty composer becomes a reference chip.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:710"
+        ]
+      },
+      "rust": {
+        "state": "Pasted text stays text; links are attached only through Attach Link….",
+        "evidence": [
+          "crates/amplefile-desktop/src/attachments.rs:156"
+        ]
+      },
+      "closeWhen": "Pasting a URL into the empty Agent composer stages it as a link chip.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-017",
+      "title": "Agent composer has no @ mentions to address Connected Folder Workers",
+      "area": "AmpleFile Agent",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The Agent composer offers @ mentions of Connected Folders (Role purposes shown); mentioned folders are sent as addressedConnectedFolderIds.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:133",
+          "web-local/src/popover/PopoverApp.tsx:475",
+          "web-local/src/popover/PopoverApp.tsx:861"
+        ]
+      },
+      "rust": {
+        "state": "No mention menu or addressed-folder field in the Agent composer.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1795"
+        ]
+      },
+      "closeWhen": "Typing @ in the Agent composer lists Connected Folders with Role purposes and the send carries the addressed ids.",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-018",
+      "title": "The running Agent turn cannot be steered",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "While the Agent's turn is working, sending (with no chips or @ mentions) steers the current turn.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:530",
+          "web-local/src/popover/PopoverApp.tsx:863"
+        ]
+      },
+      "rust": {
+        "state": "While running, the send button becomes Stop; the desktop never calls the host's steer act although `can_steer` is read.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1835",
+          "crates/amplefile-desktop/src/chat.rs:527"
+        ]
+      },
+      "closeWhen": "Sending during a running Agent turn steers it.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-019",
+      "title": "Stopping the Agent does not report that the work had already ended or what it aborted",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Stop reports 'The work had already ended.' when nothing was aborted and refreshes the request so stopped children show.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:645",
+          "web-local/src/popover/PopoverApp.tsx:654"
+        ]
+      },
+      "rust": {
+        "state": "Stop discards the host's result; only an error is shown.",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:566"
+        ]
+      },
+      "closeWhen": "Stopping a finished Agent request shows 'The work had already ended.'",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-020",
+      "title": "Agent stop is attributed to the main window surface",
+      "area": "AmpleFile Agent",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The popover's own surface issues the stop.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:652"
+        ]
+      },
+      "rust": {
+        "state": "StopAgent is sent with Surface::MainWindow from the Agent window, while overview reads use Surface::Popover.",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:581",
+          "crates/amplefile-desktop/src/agent.rs:125"
+        ]
+      },
+      "closeWhen": "Agent window acts use one consistent surface id.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-021",
+      "title": "No Delegated Work or Files and Connected Folders trail under Agent replies",
+      "area": "AmpleFile Agent",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Under a reply the popover lists Delegated Work (each Connected Folder with Working, Finished, Couldn’t Finish, Stopped or Outcome Unknown and the error), and 'Copied X to Y', 'Connected X as Y', 'Created/Connected <folder>' placements.",
+        "evidence": [
+          "web-local/src/popover/AgentRequestDetails.tsx:58",
+          "web-local/src/popover/AgentRequestDetails.tsx:64",
+          "web-local/src/popover/AgentRequestDetails.tsx:78"
+        ]
+      },
+      "rust": {
+        "state": "none; searched for 'Delegated Work', 'Outcome Unknown' and placement strings.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1525"
+        ]
+      },
+      "closeWhen": "After an Agent request that delegates and copies files, the surface lists each child with its outcome and each placement.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-022",
+      "title": "Missing or unavailable Agent states lack their notices",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "'Connecting…' while loading; 'The AmpleFile Agent is unavailable.' with reason and Try Again; 'This Chat is unavailable.' with Choose Another Chat; 'Loading Chat…'.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:723",
+          "web-local/src/popover/PopoverApp.tsx:732",
+          "web-local/src/popover/PopoverApp.tsx:802",
+          "web-local/src/popover/PopoverApp.tsx:833"
+        ]
+      },
+      "rust": {
+        "state": "A failed host launch shows a raw error; no Try Again, missing-Chat or loading notices.",
+        "evidence": [
+          "crates/amplefile-desktop/src/agent.rs:214"
+        ]
+      },
+      "closeWhen": "With the host unavailable the Agent shows the unavailable card with Try Again.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-023",
+      "title": "Agent header lacks the turn harness mark and title tooltip",
+      "area": "AmpleFile Agent",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The header shows the Chat's title (tooltip with the full title) and the harness/model mark of the last turn.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:780",
+          "web-local/src/popover/PopoverApp.tsx:797"
+        ]
+      },
+      "rust": {
+        "state": "The header shows the fixed label 'AmpleFile Agent', not the current Chat's title, and no harness mark.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1538"
+        ]
+      },
+      "closeWhen": "The Agent header shows the current Chat title and its harness mark.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-024",
+      "title": "Agent window has Overview and attachment buttons the popover lacks",
+      "area": "AmpleFile Agent",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Header holds Back, the title, Chats and New Chat only.",
+        "evidence": [
+          "web-local/src/popover/PopoverApp.tsx:778"
+        ]
+      },
+      "rust": {
+        "state": "Header holds 'AmpleFile Agent', an Overview/Chat toggle, the attachment menu (Attach Files or Folders…, Attach Selection, Attach Link…), a Chats dropdown and New Chat.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1525"
+        ]
+      },
+      "closeWhen": "Header matches 0.4.1 or the additions are recorded as intended.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-025",
+      "title": "Rebuild docs describe a menu-bar popover the rebuild doesn't have",
+      "area": "AmpleFile Agent",
+      "severity": "P2",
+      "kind": "doc",
+      "reference": {
+        "behavior": "0.4.1 docs match a popover.",
+        "evidence": [
+          "docs/product-model.md"
+        ]
+      },
+      "rust": {
+        "state": "Rebuild docs still say the Agent is shown in the menu-bar popover, that Chats groups saved Chats by day with dots, that the popover renames and deletes Chats and accepts drops, and that View → Toggle AmpleFile Agent (⌘J) shows or hides it.",
+        "evidence": [
+          "docs/product-model.md:32",
+          "docs/product-model.md:1342",
+          "docs/product-model.md:1361",
+          "docs/product-model.md:1408"
+        ]
+      },
+      "closeWhen": "The rebuild docs describe the Agent window it actually ships, or the code matches them.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-026",
+      "title": "Rebuild overview doc says no surface requests the overview, but the Agent window does",
+      "area": "AmpleFile Agent",
+      "severity": "P3",
+      "kind": "doc",
+      "reference": {
+        "behavior": "Accurate for 0.4.1.",
+        "evidence": [
+          "docs/amplefile-agent-overview.md:134"
+        ]
+      },
+      "rust": {
+        "state": "docs/amplefile-agent-overview.md still says the popover never requests the overview or advances a marker, while the Agent window reads it and marks seen.",
+        "evidence": [
+          "docs/amplefile-agent-overview.md:135",
+          "crates/amplefile-desktop/src/views.rs:1453"
+        ]
+      },
+      "closeWhen": "The overview doc and the Agent window agree.",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-027",
+      "title": "No @ mention menu for addressing Connected Folder Workers",
+      "area": "Worker Chat composer",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatComposer.tsx:28-30,82-111 (activeFolderMention, FolderMentionMenu, ArrowUp/Down, Enter/Tab insert, Escape dismiss); FolderMentionMenu.tsx:21-52 (listbox 'Workers'); file-manager/file-manager-mentions.tsx (nested first, then containing, then A-Z); FileManagerView.tsx:1937",
+        "evidence": [
+          "web-local/src/components/chat/ChatComposer.tsx:28",
+          "web-local/src/components/chat/FolderMentionMenu.tsx:21",
+          "web-local/src/components/file-manager/file-manager-mentions.tsx",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1937"
+        ]
+      },
+      "rust": {
+        "state": "none; grep -i 'mention|addressed|rolePurpose' in crates/amplefile-desktop/src only hits chat_file_links.rs:66 (file-path mentions in replies)",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat_file_links.rs:66"
+        ]
+      },
+      "closeWhen": "Typing @ in a Worker Chat composer opens a Workers list; arrows move, Enter/Tab inserts @Name, Escape closes",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-028",
+      "title": "@ menu does not show Role purposes",
+      "area": "Worker Chat composer",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/FolderMentionMenu.tsx:46 (composer-mention-purpose line); file-manager/file-manager-mentions.tsx (useRolePurposes reads /api/connected-folders/outline and refreshes on connected-folders events)",
+        "evidence": [
+          "web-local/src/components/chat/FolderMentionMenu.tsx:46",
+          "web-local/src/components/file-manager/file-manager-mentions.tsx"
+        ]
+      },
+      "rust": {
+        "state": "none (no mention menu; grep role_purpose|rolePurpose in desktop src: 0 hits)",
+        "evidence": []
+      },
+      "closeWhen": "Each @ option for a folder that has a Role shows its purpose as a second line, and it updates when the Role changes",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-029",
+      "title": "A sent message never addresses other Workers",
+      "area": "Worker Chat composer",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatPanel.tsx:912,996 (addressedConnectedFolderIds in POST …/messages), 1136 (and in the queued draft)",
+        "evidence": [
+          "web-local/src/components/chat/ChatPanel.tsx:912"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-engine/src/lib.rs:90-97 TurnRequest has only id/chat_id/cwd/harness/prompt/model; crates/amplefile-desktop/src/chat.rs:418-425 builds it with no addressed ids",
+        "evidence": [
+          "crates/amplefile-engine/src/lib.rs:90",
+          "crates/amplefile-desktop/src/chat.rs:418"
+        ]
+      },
+      "closeWhen": "Sending '@Other do X' records the addressed Connected Folder id on the turn and routes to that Worker",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-030",
+      "title": "No Steer during a running turn",
+      "area": "Worker Chat composer",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatComposer.tsx:122,133 (Enter = Steer, 'Steer Message' button, 'Send to the running turn'); ChatPanel.tsx:1011-1036 steerMessage, 1260, 1409",
+        "evidence": [
+          "web-local/src/components/chat/ChatComposer.tsx:122",
+          "web-local/src/components/chat/ChatPanel.tsx:1011"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/chat.rs:381-383 send() returns silently while a turn runs; TurnRecord.can_steer (chat.rs:527) is only compared and never used; grep -i steer: no UI",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:381",
+          "crates/amplefile-desktop/src/chat.rs:527"
+        ]
+      },
+      "closeWhen": "While a turn runs, Return delivers the draft into that turn and the transcript marks it",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-031",
+      "title": "No Queue for a follow-up message (no Queued bubble, Edit, or Held After Stop)",
+      "area": "Worker Chat composer",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatComposer.tsx:122,134 (Ctrl+Enter Queue, 'Send after this turn'); ChatPanel.tsx:1117-1158 (queueFollowUp, PUT/DELETE …/queue), 1323-1333 ('Queued' / 'Held After Stop' bubble, 'Edit Queued Message'), 1408",
+        "evidence": [
+          "web-local/src/components/chat/ChatComposer.tsx:122",
+          "web-local/src/components/chat/ChatPanel.tsx:1117"
+        ]
+      },
+      "rust": {
+        "state": "none; grep -i queue in desktop src: no chat-queue UI; chat.rs:381 refuses to send while running",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:381"
+        ]
+      },
+      "closeWhen": "Ctrl+Enter during a turn shows a Queued bubble that sends when the turn ends and can be edited back into the composer",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-032",
+      "title": "Up Arrow in an empty composer does not bring back the queued message",
+      "area": "Worker Chat composer",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatComposer.tsx:113-117",
+        "evidence": [
+          "web-local/src/components/chat/ChatComposer.tsx:113"
+        ]
+      },
+      "rust": {
+        "state": "none (no queue)",
+        "evidence": []
+      },
+      "closeWhen": "Up Arrow in an empty message box returns the queued text to the composer",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-033",
+      "title": "Stop does not return a queued message to the composer",
+      "area": "Worker Chat composer",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatPanel.tsx:1160-1164 (abortTurn calls returnQueuedSendToComposer first)",
+        "evidence": [
+          "web-local/src/components/chat/ChatPanel.tsx:1160"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/chat.rs:566-599 stop() only stops the turn (no queue exists)",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:566"
+        ]
+      },
+      "closeWhen": "Stopping a turn with a queued follow-up puts its text back in the message box",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-034",
+      "title": "Worker composer is a single fixed-height line with no Shift+Enter line break",
+      "area": "Worker Chat composer",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatComposer.tsx:83-100 (auto-sizing textarea; Shift/Alt+Enter falls through to a newline); composer.css:8 (field-sizing: content)",
+        "evidence": [
+          "web-local/src/components/chat/ChatComposer.tsx:83",
+          "web-local/src/components/chat/composer.css:8"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/chat.rs:60-61 auto_grow only when agent; views.rs:1823-1829 fixed h 32px for the Worker; main.rs:736 shift-enter is bound only in 'AgentComposer'",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:60",
+          "crates/amplefile-desktop/src/views.rs:1823",
+          "crates/amplefile-desktop/src/main.rs:736"
+        ]
+      },
+      "closeWhen": "Shift+Enter in a Worker Chat inserts a line break and the box grows to several lines",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-035",
+      "title": "No 'Draft for Next Message' placeholder or 'Send this draft after the current work finishes.' status",
+      "area": "Worker Chat composer",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatComposer.tsx:87,135",
+        "evidence": [
+          "web-local/src/components/chat/ChatComposer.tsx:87"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/chat.rs:188-202 composer_hint is always 'Message Worker' in a Chat",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:188"
+        ]
+      },
+      "closeWhen": "While work runs and can take neither steer nor queue, the placeholder and status line appear",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-036",
+      "title": "Send and Stop tooltips lack shortcut hints and the Stopping state",
+      "area": "Worker Chat composer",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatComposer.tsx:49 ('Stop Worker'/'Stopping'), 127-130 (title 'Stop Worker (Ctrl+.)', 'Send Message (Return)')",
+        "evidence": [
+          "web-local/src/components/chat/ChatComposer.tsx:49"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:1835 icon_button 'Stop'/'Send Message' with no shortcut and no stopping state",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1835"
+        ]
+      },
+      "closeWhen": "The Stop tooltip reads 'Stop Worker (Ctrl+.)' and shows 'Stopping' while the stop settles",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-037",
+      "title": "Stop is unavailable while request work is waiting (no running turn)",
+      "area": "Worker Chat composer",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatComposer.tsx:50-52 (onStopWaiting); ChatPanel.tsx:1406 (onStop when running||requestBusy, onStopWaiting when work.canStop); WorkRequest.tsx:45 (Stop in Work progress)",
+        "evidence": [
+          "web-local/src/components/chat/ChatComposer.tsx:50",
+          "web-local/src/components/chat/ChatPanel.tsx:1406",
+          "web-local/src/components/chat/WorkRequest.tsx:45"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/chat.rs:179-184 running() looks only at non-terminal turns; chat.rs:566-570 stop() needs one",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:179",
+          "crates/amplefile-desktop/src/chat.rs:566"
+        ]
+      },
+      "closeWhen": "A Chat whose request waits on a child or question shows Stop, and Stop ends the request",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-038",
+      "title": "Typed /compact is sent to the Worker as an ordinary prompt instead of compacting",
+      "area": "Worker Chat composer",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatPanel.tsx:898-907 (/compact [instructions] takes the compaction route; 'This Chat has no working context to compact yet.')",
+        "evidence": [
+          "web-local/src/components/chat/ChatPanel.tsx:898"
+        ]
+      },
+      "rust": {
+        "state": "none; grep '/compact' in desktop src: 0 hits; chat.rs:368-473 sends all text as a turn",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:368"
+        ]
+      },
+      "closeWhen": "Sending '/compact' (with optional instructions) runs Compact Chat and sends no turn",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-039",
+      "title": "Composer drafts are not persisted across restart",
+      "area": "Worker Chat composer",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatPanel.tsx:278 (writeStoredChatDraft); lib/storage.ts:14-19 (localStorage); ChatPanel.tsx:985 (pending send stored for recovery)",
+        "evidence": [
+          "web-local/src/components/chat/ChatPanel.tsx:278",
+          "web-local/src/lib/storage.ts:14",
+          "web-local/src/components/chat/ChatPanel.tsx:985"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/main.rs:159,233 drafts is an in-memory HashMap",
+        "evidence": [
+          "crates/amplefile-desktop/src/main.rs:159"
+        ]
+      },
+      "closeWhen": "After quit and relaunch, a Chat's unsent draft is still in its composer",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-040",
+      "title": "Sending with no ready AI shows a raw error instead of opening AI setup",
+      "area": "Worker Chat composer",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatPanel.tsx:1086-1090 (connectAiRequired opens requestConnectAi and keeps the draft); docs/product-model.md:943",
+        "evidence": [
+          "web-local/src/components/chat/ChatPanel.tsx:1086",
+          "docs/product-model.md:943"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/chat.rs:414-416,466 resolve_model error goes to chat.error text; no setup is opened",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:414"
+        ]
+      },
+      "closeWhen": "Send with no ready harness opens the Set Up AI flow and keeps the draft",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-041",
+      "title": "Archived and snoozed Chats have no banner, Restore, or Resume Now, and the composer stays usable",
+      "area": "Chat list / lifecycle",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatPanel.tsx:1349-1365 (lifecycle gate 'This Chat is archived'/'This Chat is snoozed' with Restore/Resume Now; composer hidden); FileManagerView.tsx:1917-1918 (updateChat PATCH)",
+        "evidence": [
+          "web-local/src/components/chat/ChatPanel.tsx:1349",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1917"
+        ]
+      },
+      "rust": {
+        "state": "none in desktop: grep 'ChatEdit::' shows only Rename/Delete (chat_lifecycle.rs:51,77); host has ChatEdit::Resume (amplefile-host/src/chat_edit.rs:106-110) with no window control",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat_lifecycle.rs:51",
+          "crates/amplefile-host/src/chat_edit.rs:106"
+        ]
+      },
+      "closeWhen": "Opening an archived or snoozed Chat shows the banner with Restore/Resume Now, and the message box is hidden until resumed",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-042",
+      "title": "Archived and snoozed Chats are hidden from the sidebar",
+      "area": "Chat list",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/file-manager/WorkerChats.tsx:32-36 (workerChatRows does not filter by lifecycle); docs/product-model.md:986-990 (can be opened for reading)",
+        "evidence": [
+          "web-local/src/components/file-manager/WorkerChats.tsx:32",
+          "docs/product-model.md:986"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/folder_panel.rs:146-154 filters out archived_at and future snoozed_until",
+        "evidence": [
+          "crates/amplefile-desktop/src/folder_panel.rs:146"
+        ]
+      },
+      "closeWhen": "An archived Chat is still listed and can be opened from the window",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-043",
+      "title": "Archived and snoozed Chats appear unmarked in the Chat title menu and accept new messages",
+      "area": "Chat list / lifecycle",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatPanel.tsx:1365 (composer hidden unless active); docs/product-model.md:989 (must be resumed before another message)",
+        "evidence": [
+          "web-local/src/components/chat/ChatPanel.tsx:1365",
+          "docs/product-model.md:989"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/child_chats.rs:305-311 roots come from chat.chats (unfiltered list_chats, folder_panel.rs:143-144,167-168); no send refusal for archived Chats found in amplefile-host, amplefile-engine, or amplefile-core",
+        "evidence": [
+          "crates/amplefile-desktop/src/child_chats.rs:305",
+          "crates/amplefile-desktop/src/folder_panel.rs:143"
+        ]
+      },
+      "closeWhen": "Sending in an archived Chat is impossible until Restore",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-044",
+      "title": "Sidebar shows Working only for the Chat on screen; background turns show nothing",
+      "area": "Chat list",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/file-manager/WorkerChats.tsx:32-36 (status from live activity statuses for every Chat); FileManagerView.tsx:1950 (onRunningChange)",
+        "evidence": [
+          "web-local/src/components/file-manager/WorkerChats.tsx:32",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1950"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:378-392 working = show_turn && running(); otherwise only child-branch attention (child_chats.rs:31-51)",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:378",
+          "crates/amplefile-desktop/src/child_chats.rs:31"
+        ]
+      },
+      "closeWhen": "A Chat running in another tab or folder shows 'Working ·' in the sidebar",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-045",
+      "title": "No 'New Reply' status for a reply that settled out of sight",
+      "area": "Chat list",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/file-manager/WorkerChats.tsx:27 (attention: 'New Reply'); FileManagerView.tsx:1952-1953 (onSettled/onViewed)",
+        "evidence": [
+          "web-local/src/components/file-manager/WorkerChats.tsx:27",
+          "web-local/src/components/file-manager/FileManagerView.tsx:1952"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:388-394 only 'Question · ' or 'Working · '",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:388"
+        ]
+      },
+      "closeWhen": "A Chat that finished while not shown reads 'New Reply' until opened",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-046",
+      "title": "Sidebar Chats cannot be folded and show no attention count",
+      "area": "Chat list",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/file-manager/WorkerChats.tsx:171-174 (Chats disclosure, stored fold, '{n} needing attention' badge)",
+        "evidence": [
+          "web-local/src/components/file-manager/WorkerChats.tsx:171"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:358-372 static caption('Chats') plus New Chat",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:358"
+        ]
+      },
+      "closeWhen": "Clicking Chats folds the list, the fold survives restart, and the count of Chats needing attention shows when folded",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-047",
+      "title": "Sidebar Chats are not sorted by attention and the order is not held while the pointer is over the list",
+      "area": "Chat list",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/file-manager/WorkerChats.tsx:28,32-36 (question, then new reply, then working, then newest), 117-146 (holdOrder)",
+        "evidence": [
+          "web-local/src/components/file-manager/WorkerChats.tsx:28"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/folder_panel.rs:161 sorts by updated_at only",
+        "evidence": [
+          "crates/amplefile-desktop/src/folder_panel.rs:161"
+        ]
+      },
+      "closeWhen": "A Chat with a question rises to the top, and rows do not reorder under the pointer",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-048",
+      "title": "Chat rows have no 'Chat Actions' (…) button",
+      "area": "Chat list",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/file-manager/WorkerChats.tsx:207-208",
+        "evidence": [
+          "web-local/src/components/file-manager/WorkerChats.tsx:207"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:418-422 context menu only",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:418"
+        ]
+      },
+      "closeWhen": "Each root Chat row has a visible … button opening Rename…/Delete…",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-049",
+      "title": "Chat rows have no tooltip or accessible label combining title, folder, and status",
+      "area": "Chat list",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/file-manager/WorkerChats.tsx:187-196 ('{title} — {folder} · Asked You a Question')",
+        "evidence": [
+          "web-local/src/components/file-manager/WorkerChats.tsx:187"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:395-417 no tooltip",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:395"
+        ]
+      },
+      "closeWhen": "Hovering a row shows the full label",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-050",
+      "title": "Chats heading shows even when there are no Chats",
+      "area": "Chat list",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/file-manager/WorkerChats.tsx:153",
+        "evidence": [
+          "web-local/src/components/file-manager/WorkerChats.tsx:153"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:358-372 always rendered",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:358"
+        ]
+      },
+      "closeWhen": "With no Chats, the sidebar has no Chats section",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-051",
+      "title": "Chat title menu shows no per-Chat status badge or words",
+      "area": "Chat header",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/file-manager/WorkerChats.tsx:236",
+        "evidence": [
+          "web-local/src/components/file-manager/WorkerChats.tsx:236"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/child_chats.rs:340-347 plain checked items",
+        "evidence": [
+          "crates/amplefile-desktop/src/child_chats.rs:340"
+        ]
+      },
+      "closeWhen": "Title menu entries show Question/Working/New Reply",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-052",
+      "title": "Chat header has no 'Runs on <app>' harness mark",
+      "area": "Chat header",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/HarnessMark.tsx:26,33; ChatPanel.tsx:1274-1275",
+        "evidence": [
+          "web-local/src/components/chat/HarnessMark.tsx:26",
+          "web-local/src/components/chat/ChatPanel.tsx:1274"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:1580-1653 has back button and title menu only; grep 'Runs on': 0 hits",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1580"
+        ]
+      },
+      "closeWhen": "The header shows the harness mark for the Chat's turn model",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-053",
+      "title": "Compact Chat is offered only for Codex, Pi, and Claude Code, not by harness capability",
+      "area": "Context / compaction",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ComposerControls.tsx:88-90 (runtime.canCompact; 'This harness does not offer compaction'); docs/product-model.md:1047",
+        "evidence": [
+          "web-local/src/components/chat/ComposerControls.tsx:88",
+          "docs/product-model.md:1047"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/models/composer.rs:384-401 hard-coded Codex|Pi|ClaudeCode",
+        "evidence": [
+          "crates/amplefile-desktop/src/models/composer.rs:384"
+        ]
+      },
+      "closeWhen": "Compact Chat is enabled for any harness that advertises compaction (for example Copilot or Antigravity) and disabled with an explanation otherwise",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-054",
+      "title": "Compact Chat button gives no reason when disabled",
+      "area": "Context / compaction",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ComposerControls.tsx:90 ('Compact between turns', 'Summarize earlier messages to free up context')",
+        "evidence": [
+          "web-local/src/components/chat/ComposerControls.tsx:90"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/models/composer.rs:500-506 disabled with no tooltip",
+        "evidence": [
+          "crates/amplefile-desktop/src/models/composer.rs:500"
+        ]
+      },
+      "closeWhen": "Hovering a disabled Compact Chat explains why",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-055",
+      "title": "Context popover lacks 'tokens processed in this Chat', formatted counts, and the meter tooltip",
+      "area": "Context / compaction",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ComposerControls.tsx:43-47,58-59,83 (formatTokenCount, processed line, aria-label/title)",
+        "evidence": [
+          "web-local/src/components/chat/ComposerControls.tsx:43"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/models/composer.rs:452 raw integers '{used} of {capacity} tokens'; no processed total; no tooltip",
+        "evidence": [
+          "crates/amplefile-desktop/src/models/composer.rs:452"
+        ]
+      },
+      "closeWhen": "The popover shows '12.3K of 200K tokens' plus the processed total, and the meter has a tooltip",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-056",
+      "title": "Saved compaction notice ('earlier messages were summarized') is not shown",
+      "area": "Transcript",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/messages.tsx:80 (kind context_compaction note); lib/chat-transcript.ts:5",
+        "evidence": [
+          "web-local/src/components/chat/messages.tsx:80",
+          "web-local/src/lib/chat-transcript.ts:5"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/transcript.rs:49-55 keeps only role user/assistant and ignores kind",
+        "evidence": [
+          "crates/amplefile-desktop/src/transcript.rs:49"
+        ]
+      },
+      "closeWhen": "After a compaction, a quiet note appears in the transcript",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-057",
+      "title": "Delegated-work continuations render as plain assistant text instead of a note",
+      "area": "Transcript",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/messages.tsx:79 ('Continuing with results or questions from delegated work.')",
+        "evidence": [
+          "web-local/src/components/chat/messages.tsx:79"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/transcript.rs:49-55 has no kind handling",
+        "evidence": [
+          "crates/amplefile-desktop/src/transcript.rs:49"
+        ]
+      },
+      "closeWhen": "An assistant_continuation message shows the one-line note",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-058",
+      "title": "Interrupted or failed replies show raw error text, with no heading or recovery action",
+      "area": "Transcript",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/InterruptedTurn.tsx:30-62 (Response Stopped, AmpleFile Closed During This Reply, Sign In Needed, Model Unavailable, Chat Too Long…), 74-85 (Continue / Try Again / Open AI Providers / Open AI Models)",
+        "evidence": [
+          "web-local/src/components/chat/InterruptedTurn.tsx:30"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:1328-1336 Line::Error shows t.error verbatim",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1328"
+        ]
+      },
+      "closeWhen": "A failed turn shows a typed heading and the matching action button",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-059",
+      "title": "No Continue for a reply interrupted by a quit",
+      "area": "Transcript",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/InterruptedTurn.tsx:5,32; ChatPanel.tsx:1110-1114 (sends 'Continue where you left off.' without attachments)",
+        "evidence": [
+          "web-local/src/components/chat/InterruptedTurn.tsx:5",
+          "web-local/src/components/chat/ChatPanel.tsx:1110"
+        ]
+      },
+      "rust": {
+        "state": "none (grep 'Continue where': 0 hits)",
+        "evidence": []
+      },
+      "closeWhen": "An interrupted reply offers Continue, which sends the continuation message",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-060",
+      "title": "Work steps vanish once a turn settles (no saved tool trail)",
+      "area": "Transcript",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/messages.tsx:87-95 (RuntimeContextPreview for saved messages); docs/product-model.md:1050-1056",
+        "evidence": [
+          "web-local/src/components/chat/messages.tsx:87",
+          "docs/product-model.md:1050"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/transcript.rs:89-104 only non-image tools of active turns (last 8) are pushed",
+        "evidence": [
+          "crates/amplefile-desktop/src/transcript.rs:89"
+        ]
+      },
+      "closeWhen": "A finished reply keeps its folded step line, which can be expanded",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-061",
+      "title": "Steps show raw tool names and statuses instead of plain-language verbs and a folded summary",
+      "area": "Transcript",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/activity.tsx:396-409 (Read a file, Ran 3 commands…), 512-581 (folded summary, Failed/Stopped)",
+        "evidence": [
+          "web-local/src/components/chat/activity.tsx:396"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:1354 caption('{name} · {status}')",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1354"
+        ]
+      },
+      "closeWhen": "Steps read 'Read ideas.md' and fold to 'Read a file, ran commands' after the reply starts",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-062",
+      "title": "Steps cannot expand to the recorded command or captured edit diff",
+      "area": "Transcript",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/activity.tsx:175-189 (toggle, file target opens file), 225-227 (Captured edit, Loading Edit…), 239 (Recorded Command)",
+        "evidence": [
+          "web-local/src/components/chat/activity.tsx:175"
+        ]
+      },
+      "rust": {
+        "state": "none; tool lines are static captions (views.rs:1345-1356)",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1345"
+        ]
+      },
+      "closeWhen": "Clicking a command step shows the recorded command; an edit step shows its diff",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-063",
+      "title": "Model reasoning is never shown (no Thinking… or Thought for Ns rows)",
+      "area": "Transcript",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/activity.tsx:269-275, 544-547",
+        "evidence": [
+          "web-local/src/components/chat/activity.tsx:269"
+        ]
+      },
+      "rust": {
+        "state": "TurnRecord.thinking exists (amplefile-engine/src/lib.rs:128) but desktop never reads it (grep '\\.thinking' in desktop: model choice only)",
+        "evidence": [
+          "crates/amplefile-engine/src/lib.rs:128"
+        ]
+      },
+      "closeWhen": "A turn with reasoning shows 'Thought for 3s', which opens its text",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-064",
+      "title": "No 'Files from this reply' list (Saved/Edited, Show all past 5)",
+      "area": "Transcript",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/messages.tsx:146-190",
+        "evidence": [
+          "web-local/src/components/chat/messages.tsx:146"
+        ]
+      },
+      "rust": {
+        "state": "turn.file_changes is only compared (chat.rs:527-535, chat_updates.rs:230); no list rendered",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:527",
+          "crates/amplefile-desktop/src/chat_updates.rs:230"
+        ]
+      },
+      "closeWhen": "A reply that wrote files ends with clickable Saved/Edited rows",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-065",
+      "title": "Sent attachments do not appear as chips above the user's message",
+      "area": "Transcript",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/messages.tsx:85,202-215 ('Attached files' chips opening the file)",
+        "evidence": [
+          "web-local/src/components/chat/messages.tsx:85"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:1278-1300 renders content text only; refs are not shown on sent prompts",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1278"
+        ]
+      },
+      "closeWhen": "A message sent with files shows file chips above its bubble, and clicking one opens it",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-066",
+      "title": "No Turn Summary landing on the latest reply",
+      "area": "Transcript",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/messages.tsx:106,222-239",
+        "evidence": [
+          "web-local/src/components/chat/messages.tsx:106"
+        ]
+      },
+      "rust": {
+        "state": "none (grep landing: 0 hits in desktop)",
+        "evidence": []
+      },
+      "closeWhen": "The latest settled reply with landing data shows a Turn Summary block",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-067",
+      "title": "No suggested follow-up prompt button in the Chat",
+      "area": "Worker Chat composer",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatPanel.tsx:1245-1256 (landing.followUpPrompt), 1369-1381 ('Use suggested prompt: …')",
+        "evidence": [
+          "web-local/src/components/chat/ChatPanel.tsx:1245"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:1765-1786 suggestions only on the Info tab",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1765"
+        ]
+      },
+      "closeWhen": "After a reply with a follow-up prompt, a button above the composer fills it",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-068",
+      "title": "No 'Latest' jump button when scrolled away from the bottom",
+      "area": "Transcript",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatPanel.tsx:1342-1347",
+        "evidence": [
+          "web-local/src/components/chat/ChatPanel.tsx:1342"
+        ]
+      },
+      "rust": {
+        "state": "none; transcript.rs follows the bottom (32-37) but has no button",
+        "evidence": [
+          "crates/amplefile-desktop/src/transcript.rs"
+        ]
+      },
+      "closeWhen": "Scrolling up shows a 'Latest' button that returns to the bottom",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-069",
+      "title": "Copy Message gives no 'Copied' feedback or failure message",
+      "area": "Transcript",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "web-local/src/components/chat/MessageCopyButton.tsx:14,27",
+        "evidence": [
+          "web-local/src/components/chat/MessageCopyButton.tsx:14"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:1412-1422 writes to the clipboard silently",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1412"
+        ]
+      },
+      "closeWhen": "After clicking, the tooltip/label reads 'Copied Message'",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-070",
+      "title": "Root Chat has no empty, loading, or unavailable state",
+      "area": "Transcript",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatPanel.tsx:1317-1322 (folder icon and name; 'Loading Chat…'; 'This Chat is unavailable. Choose another Chat in the sidebar.')",
+        "evidence": [
+          "web-local/src/components/chat/ChatPanel.tsx:1317"
+        ]
+      },
+      "rust": {
+        "state": "'Loading Chat…' only in the native child view (views.rs:1727); a root Chat read error goes to chat.error",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1727"
+        ]
+      },
+      "closeWhen": "A new Chat shows the folder identity, and a missing Chat shows the unavailable message",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-071",
+      "title": "Running placeholder reads '{Harness} is working…' instead of 'Working…'",
+      "area": "Transcript",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/activity.tsx:109",
+        "evidence": [
+          "web-local/src/components/chat/activity.tsx:109"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:1342",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1342"
+        ]
+      },
+      "closeWhen": "The wording matches",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-072",
+      "title": "Chat error has no Dismiss or Try Again",
+      "area": "Transcript",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChatNotice.tsx:6-7; ChatPanel.tsx:1277-1279",
+        "evidence": [
+          "web-local/src/components/chat/ChatNotice.tsx:6",
+          "web-local/src/components/chat/ChatPanel.tsx:1277"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:1759-1761 static red caption",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1759"
+        ]
+      },
+      "closeWhen": "A Chat error can be dismissed and a transient one retried",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-073",
+      "title": "No Work progress section (status, detail, Continue with Saved Results, checklist, Work Across N Workers, result files)",
+      "area": "Questions / request work",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/WorkRequest.tsx:40-77",
+        "evidence": [
+          "web-local/src/components/chat/WorkRequest.tsx:40"
+        ]
+      },
+      "rust": {
+        "state": "none; grep -i 'checklist|canContinue|Result Files|Work Across' in desktop: 0 hits",
+        "evidence": []
+      },
+      "closeWhen": "A Chat whose request has a checklist, children, or result files shows them, with Continue with Saved Results when offered",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-074",
+      "title": "Question cards lack '{Worker} asks', option descriptions and previews, headers, and 'Choose at least N'",
+      "area": "Questions",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "web-local/src/components/chat/WorkRequest.tsx:162-185",
+        "evidence": [
+          "web-local/src/components/chat/WorkRequest.tsx:162"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/interactions.rs:103-141 and person_questions.rs:135-160 show prompt and option labels only",
+        "evidence": [
+          "crates/amplefile-desktop/src/interactions.rs:103",
+          "crates/amplefile-desktop/src/person_questions.rs:135"
+        ]
+      },
+      "closeWhen": "A question card names who asks and shows option descriptions and minimum selections",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-075",
+      "title": "Question answer states differ: no 'Answer Sent' or saved-answer 'Continue with Saved Answer'; custom-answer placeholder differs",
+      "area": "Questions",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/WorkRequest.tsx:171,185,192",
+        "evidence": [
+          "web-local/src/components/chat/WorkRequest.tsx:171"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/interactions.rs:34 ('Enter an answer'), 150-157; person_questions.rs:239-245 ('Answer queued'/'Answer sent'/'Answer recorded' notice)",
+        "evidence": [
+          "crates/amplefile-desktop/src/interactions.rs:34",
+          "crates/amplefile-desktop/src/person_questions.rs:239"
+        ]
+      },
+      "closeWhen": "After sending, the button reads 'Answer Sent'; a recorded answer shows as a quote with Continue with Saved Answer",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-076",
+      "title": "A single-choice native question does not send on click",
+      "area": "Questions",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/WorkRequest.tsx:126,177-178",
+        "evidence": [
+          "web-local/src/components/chat/WorkRequest.tsx:126"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/interactions.rs:118-139 only toggles the selection; Send Answer is still required",
+        "evidence": [
+          "crates/amplefile-desktop/src/interactions.rs:118"
+        ]
+      },
+      "closeWhen": "Clicking an option in a one-field single-select question submits it",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-077",
+      "title": "Question drafts and the 'N more questions follow these answers' note are missing",
+      "area": "Questions",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/WorkRequest.tsx:61,116 (readQuestionDraft, sessionStorage)",
+        "evidence": [
+          "web-local/src/components/chat/WorkRequest.tsx:61"
+        ]
+      },
+      "rust": {
+        "state": "none; answer inputs are rebuilt per form",
+        "evidence": []
+      },
+      "closeWhen": "A typed answer survives switching Chats, and the follow-on count shows",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-078",
+      "title": "Turn status changes are not announced to screen readers",
+      "area": "Accessibility",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "web-local/src/components/chat/TurnAnnouncer.tsx (polite live region: 'The Worker replied.', '…has a question for you.', etc.); ChatPanel.tsx:1282-1287",
+        "evidence": [
+          "web-local/src/components/chat/TurnAnnouncer.tsx",
+          "web-local/src/components/chat/ChatPanel.tsx:1282"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/accessibility.rs:966-971 live region only for window error/operation notices",
+        "evidence": [
+          "crates/amplefile-desktop/src/accessibility.rs:966"
+        ]
+      },
+      "closeWhen": "With a screen reader, a turn ending says 'The Worker replied.' once",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-079",
+      "title": "Generated pictures have no Copy action and no retry when loading fails",
+      "area": "Generated images",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "web-local/src/components/chat/GeneratedImages.tsx:103-116,133,141-143",
+        "evidence": [
+          "web-local/src/components/chat/GeneratedImages.tsx:103"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/chat_pictures.rs:221-244 only Show in Files / Add to Folder; failure shows 'Picture unavailable on this computer'",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat_pictures.rs:221"
+        ]
+      },
+      "closeWhen": "A picture has Copy, and a load failure offers Try Again",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-080",
+      "title": "Child Chat rows sit above the transcript instead of in the parent's work trail",
+      "area": "Child Chats",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChildChatRow.tsx:24-46 (row inside steps: title, model, status, timer)",
+        "evidence": [
+          "web-local/src/components/chat/ChildChatRow.tsx:24"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/child_chats.rs:217-255 links list (max 130px) rendered at views.rs:1752 before the transcript",
+        "evidence": [
+          "crates/amplefile-desktop/src/child_chats.rs:217",
+          "crates/amplefile-desktop/src/views.rs:1752"
+        ]
+      },
+      "closeWhen": "Child rows appear in the parent turn's steps",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-081",
+      "title": "Native child view shows raw step titles instead of work-step rows",
+      "area": "Child Chats",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/ChildWork.tsx:39-64 (maps Thinking/Command/File Change into steps), 103",
+        "evidence": [
+          "web-local/src/components/chat/ChildWork.tsx:39"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:1720-1728 'Assignment' plus caption(step.title)/text",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1720"
+        ]
+      },
+      "closeWhen": "A native child shows commands and edits as step rows",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-082",
+      "title": "Rebuild-only: dropping files on the Worker Chat composer attaches them",
+      "area": "Worker Chat composer",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "web-local/src/components/file-manager/FileManagerView.tsx:1905-1957 passes no onUploadDroppedFiles or onAddPathToChatContext, so useWorkerAttachments.ts:58-81 drop handlers do nothing",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1905",
+          "web-local/src/components/chat/useWorkerAttachments.ts:58"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/views.rs:1805-1809 on_drop to drop_worker_files; attachments.rs:22-77 (outside files refused: amplefile-engine/src/attachments.rs:136-137)",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1805",
+          "crates/amplefile-desktop/src/attachments.rs:22",
+          "crates/amplefile-engine/src/attachments.rs:136"
+        ]
+      },
+      "closeWhen": "Decide whether drop belongs in the Chat, and match the reference or document it",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-083",
+      "title": "Rebuild-only: Home/End/PageUp/PageDown move through the transcript",
+      "area": "Transcript",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "none in R web-local/src/components/chat/useTranscriptScroll.ts (no key handling)",
+        "evidence": [
+          "web-local/src/components/chat/useTranscriptScroll.ts"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/transcript.rs:212-215; views.rs:1230-1246",
+        "evidence": [
+          "crates/amplefile-desktop/src/transcript.rs:212",
+          "crates/amplefile-desktop/src/views.rs:1230"
+        ]
+      },
+      "closeWhen": "Keep and document, or remove",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-084",
+      "title": "Rebuild-only: the whole transcript loads at once, with no 'Load Earlier Messages'",
+      "area": "Transcript",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "web-local/src/components/chat/TranscriptRows.tsx:25-31; ChatPanel.tsx:1290",
+        "evidence": [
+          "web-local/src/components/chat/TranscriptRows.tsx:25",
+          "web-local/src/components/chat/ChatPanel.tsx:1290"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/chat_updates.rs:67-71 reads the full chat; transcript.rs:49-63 virtualized list",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat_updates.rs:67",
+          "crates/amplefile-desktop/src/transcript.rs:49"
+        ]
+      },
+      "closeWhen": "A large Chat opens quickly either way; decide on paging",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-085",
+      "title": "Rebuild-only refusal: Enter during a Chat's initial read while a turn runs gives 'A reply is already running in this Chat.'",
+      "area": "Worker Chat composer",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "queues or steers instead (ChatComposer.tsx:122)",
+        "evidence": [
+          "web-local/src/components/chat/ChatComposer.tsx:122"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/chat_updates.rs:120-122",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat_updates.rs:120"
+        ]
+      },
+      "closeWhen": "Goes away once Steer and Queue exist",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-086",
+      "title": "Rebuild-only: clicking a generated picture opens it",
+      "area": "Generated images",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "web-local/src/components/chat/GeneratedImages.tsx:136-140 (img has no click handler)",
+        "evidence": [
+          "web-local/src/components/chat/GeneratedImages.tsx:136"
+        ]
+      },
+      "rust": {
+        "state": "crates/amplefile-desktop/src/chat_pictures.rs:206-220 on_click open_chat_picture",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat_pictures.rs:206"
+        ]
+      },
+      "closeWhen": "Keep or remove deliberately",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-087",
+      "title": "No Version History dialog for a file (no 'Version History' item in the file menu)",
+      "area": "History",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Right-click a file in a Connected Folder → 'Version History' opens a dialog listing saved versions, each with its date, size and where it came from ('Saved during an edit' / 'From a restore point'), plus Compare and Restore… buttons.",
+        "evidence": [
+          "src/shared/file-menu.ts:146",
+          "web-local/src/components/file-manager/FileManagerView.tsx:2059",
+          "web-local/src/components/modals/FileVersionHistoryModal.tsx:111"
+        ]
+      },
+      "rust": {
+        "state": "none. Searched desktop/host/core for 'Version History', 'Compare' and 'diff': no hits. File versions appear only inline in the History tab (crates/amplefile-desktop/src/history_panel.rs:82-109)",
+        "evidence": [
+          "crates/amplefile-desktop/src/history_panel.rs:82"
+        ]
+      },
+      "closeWhen": "A file's context menu has Version History, and it opens a list of that file's versions with Compare and Restore…",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-088",
+      "title": "History has no Compare (diff) view",
+      "area": "History",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Compare on a version shows 'Comparing Versions…', then a heading (No Changes, File Added, File Deleted, File Changed, Comparison Incomplete), a count like 'N lines added, M removed', line-by-line rows marked +/− with 'Line N' breaks, Compare Again or Try Again, and a 'Compare With' choice (Current File or another version).",
+        "evidence": [
+          "web-local/src/components/panes/HistoryFileComparison.tsx:41",
+          "web-local/src/components/modals/FileVersionHistoryModal.tsx:175"
+        ]
+      },
+      "rust": {
+        "state": "none (no diff UI, host route or core function; grep for Comparison, history_diff and fn diff found nothing relevant)",
+        "evidence": []
+      },
+      "closeWhen": "Choosing a version shows the line changes against the current file, or against another chosen version",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-089",
+      "title": "No explanations or Technical Details when a comparison can't be made",
+      "area": "History",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The comparison explains unusual cases: too large, binary, not captured, saved content missing or damaged, changed while being read, 'The text difference is incomplete…'. Technical Details shows SHA-256 values, the size limits, the saved and current text, and the raw difference.",
+        "evidence": [
+          "web-local/src/components/panes/HistoryFileComparison.tsx:7"
+        ]
+      },
+      "rust": {
+        "state": "none",
+        "evidence": []
+      },
+      "closeWhen": "Comparing a binary or oversized file shows the reason; Technical Details lists hashes and limits",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-090",
+      "title": "Restoring a version in Version History asks for confirmation; the rebuild never does",
+      "area": "History",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Version History asks 'Restore \"<file>\" to the version from <date>? AmpleFile saves a restore point first, so you can undo this.' with a Restore button, then shows 'Restored …' with Undo and later 'Undo complete — …'.",
+        "evidence": [
+          "web-local/src/components/modals/FileVersionHistoryModal.tsx:69"
+        ]
+      },
+      "rust": {
+        "state": "Only the inline History-row restore exists, and it runs immediately (crates/amplefile-desktop/src/history_panel.rs:137-193)",
+        "evidence": [
+          "crates/amplefile-desktop/src/history_panel.rs:137"
+        ]
+      },
+      "closeWhen": "Version History restore confirms first and offers Undo",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-091",
+      "title": "Restore message is generic and its Undo sits in the History panel, not a timed toast",
+      "area": "History",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "After a restore, an 8-second toast says 'Restored <file>' or 'Undid <change>' or 'Restored “<title>”', with an Undo button that restores the safety checkpoint.",
+        "evidence": [
+          "web-local/src/components/file-manager/FolderHistoryList.tsx:103"
+        ]
+      },
+      "rust": {
+        "state": "Shows 'Restored from History.' and puts an 'Undo Restore' button at the top of History that stays until the next restore (crates/amplefile-desktop/src/history_panel.rs:183; crates/amplefile-desktop/src/inspector.rs:407-415)",
+        "evidence": [
+          "crates/amplefile-desktop/src/history_panel.rs:183",
+          "crates/amplefile-desktop/src/inspector.rs:407"
+        ]
+      },
+      "closeWhen": "The restore message names what was restored or undone, and Undo behaves like the reference",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-092",
+      "title": "History lists every checkpoint instead of the newest 50",
+      "area": "History",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The panel asks the host for checkpoints with the default page limit of 50.",
+        "evidence": [
+          "src/local/history.ts:384",
+          "web-local/src/components/file-manager/FolderHistoryList.tsx:76"
+        ]
+      },
+      "rust": {
+        "state": "Reads every checkpoint manifest and lists all of them (crates/amplefile-core/src/history.rs:68-110; crates/amplefile-desktop/src/history_panel.rs:111)",
+        "evidence": [
+          "crates/amplefile-core/src/history.rs:68",
+          "crates/amplefile-desktop/src/history_panel.rs:111"
+        ]
+      },
+      "closeWhen": "Decide the bound on purpose; a folder with more than 50 checkpoints shows at most 50, or the difference is recorded as intended",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-093",
+      "title": "History time labels don't match the reference format",
+      "area": "History",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'Today at…' and 'Yesterday at…'; within this week '<Weekday> at <time>'; older dates as 'Mon D' with the year only when it isn't this year, and no time.",
+        "evidence": [
+          "web-local/src/components/file-manager/file-manager-model.ts:269"
+        ]
+      },
+      "rust": {
+        "state": "Always 'Mon D, YYYY at h:mm AM', with no weekday form (crates/amplefile-desktop/src/history_panel.rs:61-76)",
+        "evidence": [
+          "crates/amplefile-desktop/src/history_panel.rs:61"
+        ]
+      },
+      "closeWhen": "A checkpoint from three days ago reads '<Weekday> at <time>'",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-094",
+      "title": "Worker change card lists 'Removed' separately and drops the time and 'marked in the list'",
+      "area": "History",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Removed files count as 'changed'. The summary covers added, moved and changed only. The header shows the time, and the overflow line reads 'and N more, marked in the list'.",
+        "evidence": [
+          "web-local/src/components/file-manager/useWorkerChanges.ts:128",
+          "web-local/src/components/file-manager/FileManagerPanelParts.tsx:24"
+        ]
+      },
+      "rust": {
+        "state": "Adds a 'Removed' category and non-clickable Removed rows, shows no time, and says just 'and N more' (crates/amplefile-desktop/src/history_panel.rs:295-315; crates/amplefile-desktop/src/inspector.rs:358-387)",
+        "evidence": [
+          "crates/amplefile-desktop/src/history_panel.rs:295",
+          "crates/amplefile-desktop/src/inspector.rs:358"
+        ]
+      },
+      "closeWhen": "The card matches the reference wording and categories, or the difference is recorded as intended",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-095",
+      "title": "The panel doesn't remember whether Info or History was open",
+      "area": "Panel",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The Info/History choice is saved on this computer (amplefile.file-manager.panel-tab.v1).",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:33"
+        ]
+      },
+      "rust": {
+        "state": "Every folder change resets the tab to Info, and nothing is saved (crates/amplefile-desktop/src/chat.rs:143)",
+        "evidence": [
+          "crates/amplefile-desktop/src/chat.rs:143"
+        ]
+      },
+      "closeWhen": "Choosing History, switching folders and relaunching still shows History",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-096",
+      "title": "No 'Connect this folder to add a Worker and History.' card in Info",
+      "area": "Panel empty state",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Outside a Connected Folder, Info has a card reading 'Connect this folder to add a Worker and History.' with a primary 'Connect This Folder' button.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:143"
+        ]
+      },
+      "rust": {
+        "state": "Only a bare 'Connect This Folder' button at the foot of the panel, with no explanation (crates/amplefile-desktop/src/views.rs:1846-1852)",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1846"
+        ]
+      },
+      "closeWhen": "Info for an unconnected folder shows the explanation and the button",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-097",
+      "title": "No 'Set Up AI…' in the empty panel",
+      "area": "Panel empty state",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "With no AI connected, the card adds 'Set Up AI…'. Where nothing can be connected it reads 'Set up an AI agent app to message Workers.'",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:145"
+        ]
+      },
+      "rust": {
+        "state": "The empty panel has no Set Up AI button. 'Set Up AI' exists only as the model-picker label inside a Connected Folder (crates/amplefile-desktop/src/models.rs:230; crates/amplefile-desktop/src/views.rs:1846-1852)",
+        "evidence": [
+          "crates/amplefile-desktop/src/models.rs:230",
+          "crates/amplefile-desktop/src/views.rs:1846"
+        ]
+      },
+      "closeWhen": "With no AI connected, an unconnected folder's panel offers Set Up AI…",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-098",
+      "title": "Connect This Folder is offered even at the top of a disk",
+      "area": "Panel empty state",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "At the top of the computer place (the disk itself), the panel does not offer to connect.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:142"
+        ]
+      },
+      "rust": {
+        "state": "The button shows whenever there is no folder, the app isn't loading and the view isn't Trash or Recents (crates/amplefile-desktop/src/views.rs:1846)",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1846"
+        ]
+      },
+      "closeWhen": "No Connect button at a filesystem root",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-099",
+      "title": "Selecting a folder doesn't measure its size automatically",
+      "area": "Info",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "A selected folder, or a subfolder being shown, gets Size and Contains measured automatically after a 250 ms pause. Only the Connected Folder's top header needs a Calculate Size click.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:363",
+          "web-local/src/components/file-manager/file-manager-folder-size.ts:134"
+        ]
+      },
+      "rust": {
+        "state": "Every folder needs a 'Calculate Size' click (crates/amplefile-desktop/src/inspector.rs:234-240,306-342)",
+        "evidence": [
+          "crates/amplefile-desktop/src/inspector.rs:234"
+        ]
+      },
+      "closeWhen": "Selecting a folder shows 'Calculating…' and then its size without a click",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-100",
+      "title": "The Size row doesn't explain partial counts, and Contains never says 'More than'",
+      "area": "Info",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Hovering Size explains a partial count: stopped after 10 seconds, stopped after N items, unreadable items, other drives inside. A partial count reads 'At least X' and 'More than N items'.",
+        "evidence": [
+          "web-local/src/components/file-manager/file-manager-folder-size.ts:45"
+        ]
+      },
+      "rust": {
+        "state": "Shows 'At least X' with no hover text, and Contains shows the plain count. The core already records why the count stopped, what was unreadable and other volumes (crates/amplefile-desktop/src/inspector.rs:242-255,314-320; crates/amplefile-core/src/size.rs:14-25)",
+        "evidence": [
+          "crates/amplefile-desktop/src/inspector.rs:242",
+          "crates/amplefile-core/src/size.rs:14"
+        ]
+      },
+      "closeWhen": "A partial size shows the reason on hover and 'More than N items'",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-101",
+      "title": "A failed size measurement shows only 'Try Again', without 'Couldn’t measure'",
+      "area": "Info",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Shows 'Couldn’t measure' (error on hover) followed by a Try Again link.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:222"
+        ]
+      },
+      "rust": {
+        "state": "The link alone reads 'Try Again', with the error in its tooltip (crates/amplefile-desktop/src/inspector.rs:322-329)",
+        "evidence": [
+          "crates/amplefile-desktop/src/inspector.rs:322"
+        ]
+      },
+      "closeWhen": "A failed measurement shows 'Couldn’t measure' and Try Again",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-102",
+      "title": "Folder sizes aren't remembered for the session",
+      "area": "Info",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Sizes are kept per place and path for the session, so returning to a folder shows its size without measuring again.",
+        "evidence": [
+          "web-local/src/components/file-manager/file-manager-folder-size.ts:72"
+        ]
+      },
+      "rust": {
+        "state": "Keeps only the most recent measurement (crates/amplefile-desktop/src/item_info.rs:332-341; crates/amplefile-desktop/src/inspector.rs:307-311)",
+        "evidence": [
+          "crates/amplefile-desktop/src/item_info.rs:332",
+          "crates/amplefile-desktop/src/inspector.rs:307"
+        ]
+      },
+      "closeWhen": "Measure A, measure B, go back to A: A's size still shows",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-103",
+      "title": "'Where' shows a full disk path outside Connected Folders",
+      "area": "Info",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Where reads as the place name followed by folders, e.g. 'Documents › Sub'.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:106"
+        ]
+      },
+      "rust": {
+        "state": "Outside a Connected Folder it shows the absolute parent path (crates/amplefile-desktop/src/item_info.rs:38-53)",
+        "evidence": [
+          "crates/amplefile-desktop/src/item_info.rs:38"
+        ]
+      },
+      "closeWhen": "A file in Documents/Sub shows 'Documents › Sub'",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-104",
+      "title": "Choosing a search result doesn't describe it in Info",
+      "area": "Info",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A search result chosen in the list (even from another Connected Folder) is described in Info, and History follows it when it's in the same Connected Folder.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:100"
+        ]
+      },
+      "rust": {
+        "state": "Clicking a file result opens it in the system app, and Info has no search-item mode (crates/amplefile-desktop/src/views.rs:1064-1067)",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1064"
+        ]
+      },
+      "closeWhen": "Choosing a search result shows its details in Info",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-105",
+      "title": "Related rows use a generic file glyph",
+      "area": "Info",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Each Related row shows the icon for its file type.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderIndex.tsx:456"
+        ]
+      },
+      "rust": {
+        "state": "Related is present (the 'Related missing' lead is wrong), but every row uses glyph(false,false,18.) (crates/amplefile-desktop/src/inspector.rs:274-302)",
+        "evidence": [
+          "crates/amplefile-desktop/src/inspector.rs:274"
+        ]
+      },
+      "closeWhen": "Related rows show file-type icons",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-106",
+      "title": "Info's Smart Search tile has no status mark",
+      "area": "Info",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "The tile shows a mark for its state (ready, working ring, waiting, paused, attention, problem, off), with the phase (e.g. 'Search Is Up to Date', 'Paused to Save Battery', 'Search Couldn’t Open') as its label and hover text. Off reads 'Turn On Smart Search'.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderIndex.tsx:186"
+        ]
+      },
+      "rust": {
+        "state": "A plain 'Smart Search' text button whose tooltip is 'Open Smart Search settings for this folder', 'Turn on Smart Search for this folder' or 'Updating Smart Search' (crates/amplefile-desktop/src/views.rs:1144-1156)",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1144"
+        ]
+      },
+      "closeWhen": "The tile shows a phase-colored mark and the phase text",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-107",
+      "title": "Smart Search in Customize has no status, Pause/Resume or Details",
+      "area": "Customize",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Shows the phase with Pause, Resume or Try Again; a progress bar with 'N of M' and time left; and Details with the searchable count, files needing attention (with reasons, Show Files, paging 50 at a time) and Technical Details.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderIndex.tsx:338",
+          "docs/connected-folder-customization.md:48"
+        ]
+      },
+      "rust": {
+        "state": "Only the two switches, 'Smart Search for This Folder' and 'Read Text in Pictures and Scans' (crates/amplefile-desktop/src/customize.rs:118-169)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:118"
+        ]
+      },
+      "closeWhen": "Customize → Smart Search shows the phase, Pause/Resume, progress and Details",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-108",
+      "title": "No Best Matches section in Search",
+      "area": "Smart Search",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A 'Best Matches' heading above the results. Each hit shows where it is in the file (Page/Lines/Sheet), an excerpt, 'Changed since indexed' and 'Possibly related' marks, and 'Nothing clearly matches…'. A coverage note follows (e.g. 'Smart Search is getting ready…').",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderIndex.tsx:30"
+        ]
+      },
+      "rust": {
+        "state": "Ranked hits are mixed into the same list with only title and detail; no heading, location, excerpt or note (crates/amplefile-desktop/src/views.rs:1027-1062)",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1027"
+        ]
+      },
+      "closeWhen": "A ranked search shows a Best Matches section with excerpts and notes",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-109",
+      "title": "Customize has no icon picker or icon search",
+      "area": "Customize",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "An Icon section with a 'Search icons' field, category buttons (Popular, Nature, Life, Creative, Travel, Work, All), a grid of 189 icons paged 96 at a time, and 'No Icons Found'.",
+        "evidence": [
+          "web-local/src/components/panes/connectedFolderChrome.tsx:173",
+          "web-local/src/connected-folder-icons.ts:514"
+        ]
+      },
+      "rust": {
+        "state": "none. Customize has color swatches and Import/Reset/Undo only. The host's AppearanceAct::Apply accepts an icon, but no UI sends one (crates/amplefile-desktop/src/customize.rs:236-283; crates/amplefile-host/src/appearance.rs:18-27)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:236",
+          "crates/amplefile-host/src/appearance.rs:18"
+        ]
+      },
+      "closeWhen": "Customize lets you search for and choose an icon, which then appears on the folder",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-110",
+      "title": "Folder icons outside about nine names aren't drawn",
+      "area": "Customize",
+      "severity": "P2",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Every chosen icon is stamped on the folder everywhere it appears.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:225",
+          "docs/connected-folder-customization.md:23"
+        ]
+      },
+      "rust": {
+        "state": "Folder drawing knows only download/document/image/settings/home/chat/database/desktop/folder and their aliases. Any other icon (e.g. 'briefcase', 'leaf') shows no symbol (crates/amplefile-desktop/src/folder_panel.rs:33-44)",
+        "evidence": [
+          "crates/amplefile-desktop/src/folder_panel.rs:33"
+        ]
+      },
+      "closeWhen": "A folder given the 'briefcase' icon (e.g. through Import) shows it in the sidebar and Info",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-111",
+      "title": "Customize has no Custom Color",
+      "area": "Customize",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A 'Custom Color' row with a color picker that shows the hex value.",
+        "evidence": [
+          "web-local/src/components/panes/connectedFolderChrome.tsx:241"
+        ]
+      },
+      "rust": {
+        "state": "none. Only the preset swatches (crates/amplefile-desktop/src/customize.rs:236-249). Settings → Appearance has a Custom Color, but it is the app's accent, not the folder's (crates/amplefile-desktop/src/settings_appearance.rs:327)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:236",
+          "crates/amplefile-desktop/src/settings_appearance.rs:327"
+        ]
+      },
+      "closeWhen": "Customize lets you pick any hex color for the folder",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-112",
+      "title": "6 color presets with different values instead of 26 labeled presets",
+      "area": "Customize",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "26 labeled presets (Slate, Stone, Sand, Cocoa, Rose #f43f5e, Coral, …), each showing its name and a check when selected.",
+        "evidence": [
+          "web-local/src/lib/connected-folder-identity.ts:24",
+          "web-local/src/components/panes/connectedFolderChrome.tsx:224"
+        ]
+      },
+      "rust": {
+        "state": "6 unlabeled dots (tooltip only) with different hex values (Rose #f06485, Blue #5babe2, …) and no selected state (crates/amplefile-desktop/src/customize.rs:13-20,237-249)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:13"
+        ]
+      },
+      "closeWhen": "The preset list and values match the reference, and the selected one is marked",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-113",
+      "title": "Customize has no Export",
+      "area": "Customize",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Appearance Options → Export saves '<name>-appearance.connected-folder.json', a safe appearance proposal.",
+        "evidence": [
+          "web-local/src/components/panes/connectedFolderChrome.tsx:83"
+        ]
+      },
+      "rust": {
+        "state": "none. Only 'Import Appearance…', 'Reset' and 'Undo' (crates/amplefile-desktop/src/customize.rs:256-281)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:256"
+        ]
+      },
+      "closeWhen": "Export writes a proposal file that Import accepts",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-114",
+      "title": "Customize has no Name field, and the rebuild can't rename a Connected Folder anywhere",
+      "area": "Customize",
+      "severity": "P1",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A Name field (up to 80 characters; Return or leaving saves; Escape restores; 'Enter a Connected Folder name.'; Saving…/Saved).",
+        "evidence": [
+          "web-local/src/components/panes/connectedFolderChrome.tsx:137",
+          "web-local/src/components/modals/CustomizeTextField.tsx:27"
+        ]
+      },
+      "rust": {
+        "state": "none. Customize shows the name as static text (crates/amplefile-desktop/src/customize.rs:396-401). The host has FolderAct::RenameFolder, but no desktop code uses it (crates/amplefile-host/src/folder_act.rs:15; grep for RenameFolder in amplefile-desktop finds nothing)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:396",
+          "crates/amplefile-host/src/folder_act.rs:15"
+        ]
+      },
+      "closeWhen": "Editing Name in Customize renames the Connected Folder everywhere",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-115",
+      "title": "No low-contrast warning",
+      "area": "Customize",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Warns 'Choose a higher-contrast accent.' when the color fails its contrast targets.",
+        "evidence": [
+          "web-local/src/components/panes/connectedFolderChrome.tsx:170"
+        ]
+      },
+      "rust": {
+        "state": "none (crates/amplefile-desktop/src/customize.rs)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs"
+        ]
+      },
+      "closeWhen": "A low-contrast custom color shows the warning",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-116",
+      "title": "Undo and Reset are always enabled, and the labels differ",
+      "area": "Customize",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'Undo Appearance' is disabled when there is nothing to undo, and 'Reset Appearance' when nothing is customized. Both sit in an Appearance Options menu.",
+        "evidence": [
+          "web-local/src/components/panes/connectedFolderChrome.tsx:143"
+        ]
+      },
+      "rust": {
+        "state": "Plain 'Undo' and 'Reset' buttons that are always enabled (crates/amplefile-desktop/src/customize.rs:266-281)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:266"
+        ]
+      },
+      "closeWhen": "Undo and Reset disable when they would do nothing",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-117",
+      "title": "Import accepts any file and checks nothing in the dialog",
+      "area": "Customize",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "The file picker accepts only .json. Files over 850,000 bytes are refused with 'Appearance proposal is too large.'; 'The proposal does not contain a supported appearance.'",
+        "evidence": [
+          "web-local/src/components/panes/connectedFolderChrome.tsx:109"
+        ]
+      },
+      "rust": {
+        "state": "Any file is passed to the host, and the outcome appears in a generic notice (crates/amplefile-desktop/src/customize.rs:199-224,188-192)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:199"
+        ]
+      },
+      "closeWhen": "Only .json is offered, and the reference refusal messages appear",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-118",
+      "title": "Customize has no folder preview",
+      "area": "Customize",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "The tinted folder with its icon stays at the top while the sections scroll.",
+        "evidence": [
+          "web-local/src/components/panes/connectedFolderChrome.tsx:132"
+        ]
+      },
+      "rust": {
+        "state": "Only the folder's name as a heading (crates/amplefile-desktop/src/customize.rs:396-401)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:396"
+        ]
+      },
+      "closeWhen": "Customize shows the live folder preview",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-119",
+      "title": "Customize's Worker section has no Model choice",
+      "area": "Customize",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Worker → Model ('Applies to the Worker’s next message'; choosing one saves it), above Instructions.",
+        "evidence": [
+          "web-local/src/components/panes/WorkerSettings.tsx:143",
+          "docs/connected-folder-customization.md:32"
+        ]
+      },
+      "rust": {
+        "state": "Only a 'Worker Instructions' text area with a Save button. Model choice lives only in Settings (crates/amplefile-desktop/src/customize.rs:21-27,424-428)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:21"
+        ]
+      },
+      "closeWhen": "Customize → Worker lets you choose this folder's model",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-120",
+      "title": "Instructions need a Save button, and closing loses unsaved text",
+      "area": "Customize",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Instructions save when you leave the field or press ⌘Return and show Saving…/Saved. Escape restores. Closing waits for the save, and a failed save keeps the dialog open with Try Again.",
+        "evidence": [
+          "web-local/src/components/modals/CustomizeTextField.tsx:27",
+          "web-local/src/components/modals/ConnectedFolderAppearanceModal.tsx:26"
+        ]
+      },
+      "rust": {
+        "state": "An explicit 'Save Worker Instructions' button. Closing the window drops unsaved text silently (crates/amplefile-desktop/src/customize.rs:319-378,424-428)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:319"
+        ]
+      },
+      "closeWhen": "Edit Instructions, close Customize: the edit is saved, or the window stays open",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-121",
+      "title": "Saving the Role overwrites every field, with no check for changes made meanwhile",
+      "area": "Customize",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "Save sends only the fields you changed plus their original values. The host refuses with '<Field> changed since you began editing…' if the Role changed in the meantime.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderRole.tsx:126",
+          "src/shared/connected-folder-role.ts:107"
+        ]
+      },
+      "rust": {
+        "state": "Sends all four fields with no originals, or clears the Role when all are empty, so a change made by a Worker or the CLI meanwhile is silently overwritten (crates/amplefile-desktop/src/customize.rs:333-345)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:333"
+        ]
+      },
+      "closeWhen": "Change the Role from the CLI while Customize is open, then Save: the save is refused",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-122",
+      "title": "An unreadable Role shows as empty and can be overwritten",
+      "area": "Customize",
+      "severity": "P2",
+      "kind": "different",
+      "reference": {
+        "behavior": "If the Role can't be read, the card shows the reason with Try Again, and a host refusal is shown instead of the editor.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderRole.tsx:110",
+          "docs/connected-folder-customization.md:38"
+        ]
+      },
+      "rust": {
+        "state": "read_role errors become empty fields, so Save Role overwrites or clears the unreadable file (crates/amplefile-desktop/src/customize.rs:289-291)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:289"
+        ]
+      },
+      "closeWhen": "A damaged role.json shows an error with Try Again, and Save can't replace it blindly",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-123",
+      "title": "The Role is always-open text boxes instead of a view with Edit and entry lists",
+      "area": "Customize",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Read view shows the purpose (or 'No purpose yet') with Edit, or 'No Role yet.' with Add Role. Editing has a Purpose field ('What is this folder for?', 'N of 280') and Ask It For / Produces / Accepts lists with per-entry fields, Remove, 'Add Entry' (up to 8, 140 characters each), and Cancel/Save.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderRole.tsx:159",
+          "src/shared/connected-folder-role.ts:12"
+        ]
+      },
+      "rust": {
+        "state": "Four always-editable inputs (lists entered one per line), labeled 'Ask For' rather than 'Ask It For', with 'Save Role' and no counter or limits in the UI (crates/amplefile-desktop/src/customize.rs:21-27,412-423)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:21"
+        ]
+      },
+      "closeWhen": "Role reads as a summary with Edit; editing uses entry lists with the limits shown",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-124",
+      "title": "No ⓘ notes on Role and Instructions",
+      "area": "Customize",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "ⓘ beside Role: 'What this folder is for. Other Workers and the AmpleFile Agent read it…'. ⓘ beside Instructions explains how they differ.",
+        "evidence": [
+          "web-local/src/components/file-manager/ConnectedFolderRole.tsx:17",
+          "web-local/src/components/file-manager/FileManagerView.tsx:2029",
+          "docs/connected-folder-customization.md:43"
+        ]
+      },
+      "rust": {
+        "state": "none (crates/amplefile-desktop/src/customize.rs:412-423)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:412"
+        ]
+      },
+      "closeWhen": "Both headings have ⓘ notes",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-125",
+      "title": "Customize opens as a separate OS window, and each click opens another",
+      "area": "Customize",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "A dialog inside the window, pinned to its Connected Folder; closes with Escape, the close button or a click outside; one at a time.",
+        "evidence": [
+          "web-local/src/components/modals/ConnectedFolderAppearanceModal.tsx:56",
+          "docs/connected-folder-customization.md:12"
+        ]
+      },
+      "rust": {
+        "state": "cx.open_window at 510×660 with no check for an open one, so repeated clicks open duplicates (crates/amplefile-desktop/src/customize.rs:441-493)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:441"
+        ]
+      },
+      "closeWhen": "Customize is one dialog per window and closes with Escape",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-126",
+      "title": "Opening Customize from the Smart Search tile reorders the sections instead of scrolling",
+      "area": "Customize",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Sections stay in a fixed order (Icon, Color, Worker, Role, Smart Search), and the page scrolls to the one asked for.",
+        "evidence": [
+          "web-local/src/components/modals/ConnectedFolderAppearanceModal.tsx:37"
+        ]
+      },
+      "rust": {
+        "state": "search_first moves Smart Search above Appearance (crates/amplefile-desktop/src/customize.rs:405-411)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:405"
+        ]
+      },
+      "closeWhen": "Section order never changes",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-127",
+      "title": "Customize shows status notices the reference doesn't",
+      "area": "Customize",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Appearance changes just repaint, and fields show Saving…/Saved inline.",
+        "evidence": [
+          "web-local/src/components/modals/CustomizeTextField.tsx:33"
+        ]
+      },
+      "rust": {
+        "state": "Notices 'Appearance updated', 'Role saved' and 'Worker instructions saved' at the bottom of the window (crates/amplefile-desktop/src/customize.rs:189-191,363-370)",
+        "evidence": [
+          "crates/amplefile-desktop/src/customize.rs:189"
+        ]
+      },
+      "closeWhen": "Wording matches the reference",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-128",
+      "title": "The main window doesn't repaint until it is focused again after an appearance change",
+      "area": "Customize",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Every edit repaints the Connected Folder everywhere at once.",
+        "evidence": [
+          "docs/connected-folder-customization.md:52"
+        ]
+      },
+      "rust": {
+        "state": "Folder styles are re-read only when the main window becomes active again. Nothing signals a change from Customize (crates/amplefile-desktop/src/window_book.rs:163-168; crates/amplefile-desktop/src/customize.rs:170-198)",
+        "evidence": [
+          "crates/amplefile-desktop/src/window_book.rs:163",
+          "crates/amplefile-desktop/src/customize.rs:170"
+        ]
+      },
+      "closeWhen": "Changing a color in Customize updates the visible main window immediately",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-129",
+      "title": "Set Up for Me card styling differs",
+      "area": "Set Up for Me",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'Set Up This Folder' card with 'Set Up for Me' as the primary button and 'No Thanks'.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanelParts.tsx:42"
+        ]
+      },
+      "rust": {
+        "state": "Same copy, but both are plain text buttons (crates/amplefile-desktop/src/views.rs:1740-1745)",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:1740"
+        ]
+      },
+      "closeWhen": "Set Up for Me is drawn as the primary button",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-130",
+      "title": "Automations card has no loading or error state",
+      "area": "Info",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Shows 'Loading Automations…', or 'Couldn’t load Automations. <error>' with Try Again. Rows show their description on hover.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:281"
+        ]
+      },
+      "rust": {
+        "state": "The section shows only when templates are non-empty, read errors are dropped silently, and rows have no description (crates/amplefile-desktop/src/folder_panel.rs:239-252; crates/amplefile-desktop/src/views.rs:1170-1212)",
+        "evidence": [
+          "crates/amplefile-desktop/src/folder_panel.rs:239",
+          "crates/amplefile-desktop/src/views.rs:1170"
+        ]
+      },
+      "closeWhen": "A failed Automations read shows an error with Try Again",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-131",
+      "title": "Trash Info doesn't explain why an item can't be put back",
+      "area": "Info",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "When an item can't be put back, Info adds its note under the details.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:399"
+        ]
+      },
+      "rust": {
+        "state": "trash_info shows Was in, Deleted and Size only (crates/amplefile-desktop/src/inspector.rs:104-150)",
+        "evidence": [
+          "crates/amplefile-desktop/src/inspector.rs:104"
+        ]
+      },
+      "closeWhen": "An item that can't be put back shows its note in Info",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-132",
+      "title": "Tour has no Browser step",
+      "area": "Tour",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "A Browser step ('Click to show or hide the browser below your files.') between History and Settings, in both the first-folder sequence (12 steps) and the returning one (9).",
+        "evidence": [
+          "web-local/src/components/file-manager/product-tour.ts:5",
+          "web-local/src/components/file-manager/product-tour-copy.ts:21"
+        ]
+      },
+      "rust": {
+        "state": "FIRST has 11 steps and RETURNING 8, with no Browser step (crates/amplefile-desktop/src/tour.rs:30-35)",
+        "evidence": [
+          "crates/amplefile-desktop/src/tour.rs:30"
+        ]
+      },
+      "closeWhen": "The tour includes the Browser step, or its absence is recorded alongside the Browser pane's absence",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-133",
+      "title": "Tour has no empty-state text for Chats",
+      "area": "Tour",
+      "severity": "P3",
+      "kind": "missing",
+      "reference": {
+        "behavior": "With no Chats, the step reads 'Your Chats will appear here when you message a Worker.'",
+        "evidence": [
+          "web-local/src/components/file-manager/product-tour-copy.ts:19",
+          "web-local/src/components/file-manager/FileManagerTour.tsx:66"
+        ]
+      },
+      "rust": {
+        "state": "Always the normal Chats text (crates/amplefile-desktop/src/tour.rs:185)",
+        "evidence": [
+          "crates/amplefile-desktop/src/tour.rs:185"
+        ]
+      },
+      "closeWhen": "With no Chats, the Chats step shows the empty text",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-134",
+      "title": "Tour failures show raw errors instead of the reference's messages",
+      "area": "Tour",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "'AmpleFile couldn’t make the folder in Documents.', 'AmpleFile couldn’t find the folder in Documents.', 'AmpleFile couldn’t open that folder.', 'AmpleFile couldn’t connect this folder.'",
+        "evidence": [
+          "web-local/src/components/file-manager/product-tour-copy.ts:10"
+        ]
+      },
+      "rust": {
+        "state": "Only 'AmpleFile couldn’t open Documents.' matches. Other failures show e.to_string() (crates/amplefile-desktop/src/tour.rs:361,446,483,520)",
+        "evidence": [
+          "crates/amplefile-desktop/src/tour.rs:361"
+        ]
+      },
+      "closeWhen": "Each failure shows the reference's sentence",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-135",
+      "title": "'Choose Another Folder…' in the tour doesn't list Standard Folders",
+      "area": "Tour",
+      "severity": "P3",
+      "kind": "partial",
+      "reference": {
+        "behavior": "Opening it shows a button for each Standard Folder, then 'Choose a Folder…' and 'New Folder…'.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerTour.tsx:86"
+        ]
+      },
+      "rust": {
+        "state": "Only 'Choose a Folder…' and 'New Folder…' (crates/amplefile-desktop/src/tour.rs:270-273)",
+        "evidence": [
+          "crates/amplefile-desktop/src/tour.rs:270"
+        ]
+      },
+      "closeWhen": "Choose Another Folder… lists the Standard Folders",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-136",
+      "title": "Tour's Open and Connect steps have their own action buttons",
+      "area": "Tour",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "Open and Connect wait for you to double-click the folder and click Connect This Folder in Info; there is no Next.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerTour.tsx:118",
+          "web-local/src/components/file-manager/product-tour-copy.ts:12"
+        ]
+      },
+      "rust": {
+        "state": "The tour card itself has 'Open Folder' and 'Connect This Folder' buttons (crates/amplefile-desktop/src/tour.rs:211-212,529-540)",
+        "evidence": [
+          "crates/amplefile-desktop/src/tour.rs:211"
+        ]
+      },
+      "closeWhen": "The difference is accepted on purpose or removed",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-137",
+      "title": "Tour's Settings step has an extra 'Open Settings…' button",
+      "area": "Tour",
+      "severity": "P3",
+      "kind": "rust-only",
+      "reference": {
+        "behavior": "The Settings step has only Done (and Skip).",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerTour.tsx:116"
+        ]
+      },
+      "rust": {
+        "state": "'Done' plus 'Open Settings…' (crates/amplefile-desktop/src/tour.rs:267)",
+        "evidence": [
+          "crates/amplefile-desktop/src/tour.rs:267"
+        ]
+      },
+      "closeWhen": "The difference is accepted on purpose or removed",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-138",
+      "title": "Tour's Message step always offers the same two suggestions",
+      "area": "Tour",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Offers the folder's current suggestions (written ones when present), disabled when no app is ready.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerTour.tsx:113"
+        ]
+      },
+      "rust": {
+        "state": "Always 'What’s in here?' and 'Organize this folder', hidden when no app is ready (crates/amplefile-desktop/src/tour.rs:262-266)",
+        "evidence": [
+          "crates/amplefile-desktop/src/tour.rs:262"
+        ]
+      },
+      "closeWhen": "The Message step uses the folder's live suggestions",
+      "confidence": "verified",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-139",
+      "title": "Folder suggestions keep loading while the tour runs",
+      "area": "Suggestions",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Folder suggestions are off while the tour is running.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerView.tsx:1878"
+        ]
+      },
+      "rust": {
+        "state": "Eligibility doesn't check the tour (crates/amplefile-desktop/src/folder_suggestions.rs:30-36)",
+        "evidence": [
+          "crates/amplefile-desktop/src/folder_suggestions.rs:30"
+        ]
+      },
+      "closeWhen": "No suggestions request is made during the tour",
+      "confidence": "likely",
+      "status": "open"
+    },
+    {
+      "id": "FE-PANEL-140",
+      "title": "Folder suggestions wait for a chosen model",
+      "area": "Suggestions",
+      "severity": "P3",
+      "kind": "different",
+      "reference": {
+        "behavior": "Asks the host for suggestions whenever the folder is shown on Info with nothing selected; the host decides.",
+        "evidence": [
+          "web-local/src/components/file-manager/FileManagerPanel.tsx:108",
+          "web-local/src/components/file-manager/useFolderSuggestions.ts:6"
+        ]
+      },
+      "rust": {
+        "state": "Asks only after a model is selected (chat.models.selected) (crates/amplefile-desktop/src/folder_suggestions.rs:37-45)",
+        "evidence": [
+          "crates/amplefile-desktop/src/folder_suggestions.rs:37"
+        ]
+      },
+      "closeWhen": "Confirm with the host that the gate gives the same result in both",
+      "confidence": "likely",
+      "status": "open"
+    }
+  ]
+}

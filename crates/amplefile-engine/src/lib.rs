@@ -2,20 +2,30 @@
 //! and a machine-local result that can be read after the window or harness exits.
 
 use std::os::unix::fs::DirBuilderExt;
+mod activity;
+pub use activity::EngineWork;
 mod attachments;
+mod auxiliary;
+mod titles;
 mod automation_declaration;
 mod automation_message;
 mod automation_watch;
 mod automations;
 pub mod limits;
-pub use attachments::Attachment;
+pub use attachments::{Attachment,worker_file_references};
 pub use automations::Automations;
 mod catalog;
 mod choices;
+mod claude_login;
+mod claude_permissions;
 pub use catalog::{HarnessModels, ModelInfo, Reasoning};
 pub use choices::{ModelChoice, ModelChoices, SavedChoice};
 mod chat_tools;
 mod child_tools;
+mod child_chats;
+mod native_children;
+pub use child_chats::ChildChat;
+pub use native_children::{NativeChild, ChildStep};
 mod generated_image;
 mod harness;
 mod harness_tool;
@@ -59,7 +69,7 @@ mod turn_journal;
 mod usage;
 use requests::Admission;
 pub use tool_server::serve_harness_tools_with;
-pub use usage::TurnUsage;
+pub use usage::{ChatContextUsage,TurnUsage};
 
 pub use harness::Harness;
 use serde::{Deserialize, Serialize};
@@ -124,6 +134,8 @@ pub struct TurnRecord {
     pub file_changes: Option<amplefile_core::TurnFileChanges>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TurnUsage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_usage: Option<ChatContextUsage>,
     #[serde(default)]
     pub user_message_persisted: bool,
     #[serde(default)]
@@ -132,6 +144,10 @@ pub struct TurnRecord {
     pub is_agent: bool,
     #[serde(default)]
     pub tools: Vec<ToolActivity>,
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub native_children: Vec<NativeChild>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub native_question: Option<String>,
     #[serde(default)]
     pub can_steer: bool,
     #[serde(default)]
@@ -149,6 +165,7 @@ pub struct TurnRecord {
 impl TurnRecord {
     pub(crate) fn clear_interactions(&mut self) {
         self.interaction = None;
+        self.native_question=None;
         self.can_steer = false;
         for item in &mut self.tools {
             if item.status == "running" {
@@ -193,12 +210,14 @@ struct State {
     active: HashMap<Uuid, ActiveTurn>,
     setups: HashMap<Harness, Arc<setup::Operation>>,
     shutting_down: bool,
+    auxiliary: Vec<std::sync::Weak<AtomicBool>>,
     queued_answers: std::collections::BTreeMap<String, collaboration::QueuedAnswer>,
     pending_handoffs: HashMap<(String, String), Uuid>,
-    // A storage failure must remain visible even when a terminal receipt could not be saved.
-    unsaved: HashMap<Uuid, TurnRecord>,
 }
 struct Inner {
+    activity: Arc<Mutex<activity::Activity>>,
+    claude_login: Mutex<Option<String>>,
+    catalog_stale: AtomicBool,
     image_settings_lock: Mutex<()>,
     computer: amplefile_computer::ComputerControl,
     store: store::Store,
@@ -207,6 +226,7 @@ struct Inner {
     catalog: Mutex<Option<(std::time::Instant, Vec<HarnessModels>)>>,
     update_cache: Mutex<HashMap<Harness, setup::updates::Advisory>>,
     choice_writer: Mutex<()>,
+    chat_reasoning: Mutex<HashMap<choices::ChatReasoningKey, String>>,
     automation_observer: Mutex<Option<automations::provenance::Observer>>,
     graph: Mutex<requests::Graph>,
     jobs: jobs::Jobs,
@@ -266,6 +286,9 @@ impl Engine {
         let worktrees = worktrees::Worktrees::new(&store.base);
         Ok(Self {
             inner: Arc::new(Inner {
+                activity: Default::default(),
+                claude_login: Mutex::default(),
+                catalog_stale: AtomicBool::new(false),
                 image_settings_lock: Mutex::new(()),
                 computer: amplefile_computer::ComputerControl::for_profile(&store.base),
                 graph,
@@ -277,6 +300,7 @@ impl Engine {
                 catalog: Mutex::default(),
                 update_cache: Mutex::default(),
                 choice_writer: Mutex::new(()),
+                chat_reasoning: Mutex::default(),
                 automation_observer: Mutex::default(),
                 programs,
             }),
@@ -348,7 +372,6 @@ impl Engine {
             .active
             .get(&request.id)
             .map(|r| r.record.clone())
-            .or_else(|| state.unsaved.get(&request.id).cloned())
         {
             Some(record) => Some(record),
             None => match self.inner.store.get(request.id) {
@@ -426,14 +449,11 @@ impl Engine {
             .inner
             .store
             .session(&request, connected_folder_id.as_deref())?;
-        let thinking = self.saved_models()?.selected_thinking(
-            connected_folder_id.as_deref(),
-            &request.chat_id,
-            request.harness,
-            request.model.as_deref(),
-        );
+        let scope = if is_agent { Some("amplefile-agent") } else { connected_folder_id.as_deref() };
+        let thinking = self.session_reasoning(scope, &request.chat_id, request.harness, request.model.as_deref())
+            .or(self.saved_models()?.selected_thinking(scope, &request.chat_id, request.harness, request.model.as_deref()));
         let attachments = attachments::classify(
-            self,
+            &self.inner.store.base,
             if is_agent {
                 &attachment_base
             } else {
@@ -469,8 +489,11 @@ impl Engine {
             user_message_persisted: false,
             file_changes: None,
             usage: None,
+            context_usage: None,
             compaction,
             tools: vec![],
+            native_children: vec![],
+            native_question: None,
             can_steer: false,
             attachments,
             attachment_inputs: inputs.to_vec(),
@@ -518,33 +541,31 @@ impl Engine {
         let engine = self.clone();
         let accepted = record.clone();
         let id = record.request.id;
-        match std::thread::Builder::new()
-            .name("amplefile-turn".into())
-            .spawn(move || {
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let history = engine.inner.store.capture_before(&accepted);
-                    let outcome = process::run(&engine, &accepted, &binary, &cancelled);
-                    if let Some((folder, before)) = history {
-                        match amplefile_core::finish_turn_checkpoint(
-                            &engine.inner.store.base,
-                            &folder,
-                            &before,
-                        ) {
-                            Ok(changes) => {
-                                engine.update(id, true, |turn| turn.file_changes = Some(changes))?
-                            }
-                            Err(e) => eprintln!("Could not record After turn History: {e}"),
+        match self.spawn_work("amplefile-turn".into(), move || {
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let history = engine.inner.store.capture_before(&accepted);
+                let outcome = process::run(&engine, &accepted, &binary, &cancelled);
+                if let Some((folder, before)) = history {
+                    match amplefile_core::finish_turn_checkpoint(
+                        &engine.inner.store.base,
+                        &folder,
+                        &before,
+                    ) {
+                        Ok(changes) => {
+                            engine.update(id, true, |turn| turn.file_changes = Some(changes))?
                         }
+                        Err(e) => eprintln!("Could not record After turn History: {e}"),
                     }
-                    outcome
-                }))
-                .unwrap_or_else(|_| {
-                    Err(io::Error::other(
-                        "The harness adapter stopped unexpectedly.",
-                    ))
-                });
-                engine.finish(id, outcome);
-            }) {
+                }
+                outcome
+            }))
+            .unwrap_or_else(|_| {
+                Err(io::Error::other(
+                    "The harness adapter stopped unexpectedly.",
+                ))
+            });
+            engine.finish(id, outcome);
+        }) {
             Ok(thread) => state.turns.push(thread),
             Err(error) => {
                 drop(state);
@@ -560,9 +581,6 @@ impl Engine {
         if let Some(record) = state.active.get(&id) {
             return Ok(record.record.clone());
         }
-        if let Some(record) = state.unsaved.get(&id) {
-            return Ok(record.clone());
-        }
         self.inner.store.get(id)
     }
 
@@ -572,9 +590,6 @@ impl Engine {
         for record in &mut records {
             if let Some(active) = state.active.get(&record.request.id) {
                 *record = active.record.clone();
-            }
-            if let Some(unsaved) = state.unsaved.get(&record.request.id) {
-                *record = unsaved.clone();
             }
         }
         records.retain(|r| chat_id.is_none_or(|id| r.request.chat_id == id));
@@ -604,6 +619,7 @@ impl Engine {
     pub fn shutdown(&self) {
         let mut state = lock(&self.inner.state);
         state.shutting_down = true;
+        for cancel in state.auxiliary.iter().filter_map(std::sync::Weak::upgrade) {cancel.store(true, Ordering::Release);}
         for op in state.setups.values() {
             op.cancel();
         }
@@ -651,11 +667,13 @@ impl Engine {
 
     fn finish(&self, id: Uuid, outcome: io::Result<()>) {
         let mut state = lock(&self.inner.state);
-        let Some(mut active) = state.active.remove(&id) else {
+        let Some(active) = state.active.get(&id) else {
             return;
         };
         self.inner.computer.close(&id.to_string());
-        active.record.status = if active.asking {
+        let asking = active.asking;
+        let mut record = active.record.clone();
+        record.status = if asking {
             TurnStatus::Succeeded
         } else if active.cancelled.load(Ordering::Acquire) {
             TurnStatus::Stopped
@@ -664,31 +682,52 @@ impl Engine {
         } else {
             TurnStatus::Failed
         };
-        active.record.error = if active.asking {
+        record.error = if asking {
             None
         } else {
             outcome.err().map(|error| error.to_string())
         };
-        let folder = active.record.connected_folder_id.clone();
-        let chat = active.record.request.chat_id.clone();
-        active.record.ended_at_ms = Some(now());
-        active.record.clear_interactions();
-        if let Err(error) = self
-            .inner
-            .store
-            .settle(&mut active.record)
-            .and_then(|()| lock(&self.inner.graph).settle(&active.record))
-        {
-            active.record.status = TurnStatus::Failed;
-            active.record.error = Some(format!("The turn result could not be saved: {error}"));
-            state.unsaved.insert(id, active.record);
+        let folder = record.connected_folder_id.clone();
+        let chat = record.request.chat_id.clone();
+        record.ended_at_ms = Some(now());
+        record.clear_interactions();
+        let mut stage = store::Settlement::default();
+        let mut retry = false;
+        let mut backoff = std::time::Duration::from_millis(200);
+        loop {
+            let saved = self.inner.store.settle_remaining(&mut record, &mut stage).and_then(|()| {
+                let mut graph = lock(&self.inner.graph);
+                if retry {
+                    graph.recover_pending()?;
+                }
+                graph.settle(&record)
+            });
+            let Err(error) = saved else { break };
+            if state.shutting_down {
+                eprintln!("Could not persist turn {id} before Quit: {error}");
+                break;
+            }
+            // Keep this Chat busy and the original outcome alive. A caller
+            // polling for a terminal result must never observe a false failure.
+            let pending = &mut state.active.get_mut(&id).expect("finishing turn").record;
+            pending.clear_interactions();
+            pending.error = Some(format!("Retrying the turn result save: {error}"));
+            (state, _) = self.inner.drained.wait_timeout_while(state, backoff, |s| !s.shutting_down)
+                .unwrap_or_else(|p| p.into_inner());
+            backoff = (backoff * 2).min(std::time::Duration::from_secs(5));
+            retry = true;
         }
-        let follow = !state.shutting_down && !state.unsaved.contains_key(&id);
+        state.active.remove(&id);
+        let follow = !state.shutting_down;
         self.inner.drained.notify_all();
         drop(state);
         if follow {
             self.deliver_queued_answers(folder.as_deref(), &chat);
             self.follow(id);
+            if !asking && record.status == TurnStatus::Succeeded && record.connected_folder_id.is_some() {
+                // Metadata is best effort and independent of the persisted Worker result.
+                let _ = self.generate_chat_title(record);
+            }
         }
     }
     fn follow(&self, id: Uuid) {

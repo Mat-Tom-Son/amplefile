@@ -11,6 +11,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         .join("amplefile-desktop");
     let home = evidence.join("home");
     let state = evidence.join("profile");
+    previously_onboarded(&state)?;
     let bin = evidence.join("bin");
     let folder = evidence.join("Setup Workshop");
     for dir in [&home, &bin, &folder] {
@@ -93,20 +94,19 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "consumed setup card",
     )?;
     xd(&["windowactivate", first])?;
-    capture(first, evidence, "after-setup.png")?;
-    let visible = Command::new("tesseract")
-        .arg(evidence.join("after-setup.png"))
-        .args(["stdout", "--psm", "11"])
-        .output()?;
-    if String::from_utf8_lossy(&visible.stdout).contains("No Thanks") {
-        return Err("Other window retained an answered offer".into());
-    }
+    wait_until(|| {
+        if capture(first,evidence,"after-setup.png").is_err(){return false;}
+        Command::new("tesseract").arg(evidence.join("after-setup.png")).args(["stdout","--psm","11"]).output().is_ok_and(|r|{
+            let text=String::from_utf8_lossy(&r.stdout);
+            text.contains("Weekly Tidy") && !text.contains("No Thanks") && !text.contains("Set Up for Me")
+        })
+    },"other window repaints without the answered setup card")?;
     let clipboard = host.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
     if clipboard.is_null() || amplefile_host::folder_setup::offered(&state, &ctx.id)? {
         return Err("A repeated registration reopened the offer".into());
     }
-    click_label(first, evidence, &["Setup", "Workshop"], Some(100))?;
-    xd(&["click", "3"])?;
+    // The folder name also appears in the title, toolbar and Info pane.
+    click_label_in(first,evidence,&["Setup","Workshop"],None,Some((10,150,230,490)),"3")?;
     click_label(first, evidence, &["Organize"], None)?;
     wait_until(
         || {

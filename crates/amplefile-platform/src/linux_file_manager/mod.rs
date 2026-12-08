@@ -2,6 +2,7 @@
 //! Each setting has its own ownership marker and independent restoration path.
 mod bus;
 mod config;
+mod desktop_entry;
 pub mod picker;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 pub use bus::OpenTarget;
@@ -30,6 +31,8 @@ pub struct Status {
     pub show_files_state: String,
     pub open_folders: bool,
     pub folder_handler: Option<String>,
+    pub folder_handler_name: Option<String>,
+    pub previous_folder_handler_name: Option<String>,
     pub file_picker: bool,
 }
 struct Inner {
@@ -122,10 +125,25 @@ impl LinuxFileManager {
             "Off".into()
         };
         let handler = self.0.paths.handler()?;
+        let open_folders = handler.as_deref() == Some(DESKTOP_ID);
+        let folder_handler_name = handler
+            .as_deref()
+            .and_then(|id| self.0.paths.handler_name(id));
+        let previous_folder_handler_name = if open_folders {
+            self.0
+                .paths
+                .previous_handler()
+                .as_deref()
+                .and_then(|id| self.0.paths.handler_name(id))
+        } else {
+            None
+        };
         Ok(Status {
             show_files: on,
             show_files_state,
-            open_folders: handler.as_deref() == Some(DESKTOP_ID),
+            open_folders,
+            folder_handler_name,
+            previous_folder_handler_name,
             folder_handler: handler,
             file_picker: self.0.paths.picker_enabled()?,
         })

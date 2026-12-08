@@ -23,7 +23,12 @@ itself stays deterministic.
 Enabling an Automation is one receipted call that pins the declaration digest.
 **Settings → Automations** is the management surface. While the page is
 visible, it refreshes the list and the selected Automation's recent runs,
-including runs that start after the page opens. An enabled Automation whose
+including runs that start after the page opens. With several Automations
+and Connected Folders, select a folder to show the Automations that
+reference it. **Edit with AmpleFile Agent** appends a review of the
+selected Automation to the Agent’s unsent message. **Recent Runs** shows
+the current step and each completed step’s result. Expand a run to see
+its cause, copied-file count, and any recorded error. An enabled Automation whose
 step names an unavailable model shows **Choose a Model** with the step and
 reason. Update the declaration and enable it again to change a pin. Manual
 and scheduled runs check all pins before the first step. The store leaves

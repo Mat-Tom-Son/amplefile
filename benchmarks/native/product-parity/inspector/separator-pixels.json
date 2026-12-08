@@ -1,0 +1,120 @@
+{
+  "packages": {
+    "before": {
+      "package": "linux-native-eeb88ec24ca8",
+      "desktopSha256": "d69ef3c55552cf5431d6e1e91f9d956422f3e390c3866c99290bec68066cc323",
+      "captures": "out/native/hover-audit.VoeIMktQ/scroll-final"
+    },
+    "after": {
+      "package": "linux-native-c0f8eb99473d",
+      "desktopSha256": "6508e50c3cc0cbc1605670e9663b90982134af75cee87f5317cc4dfe10cd80d3",
+      "captures": "out/native/hover-audit.VoeIMktQ/scroll-separators"
+    }
+  },
+  "method": "Pair each 1280\u00d7800 RGB capture with the same trial number and stage. Count every pixel with a difference in any channel. Coordinates are zero-based and ranges are half-open.",
+  "regions": {
+    "sidebar": "x [0,228), all y",
+    "toolbarAndHeader": "x [228,960), y [0,116) for scrolled and [0,151) for tab views",
+    "wholeInspectorExceptTwoMinuteDigits": "x [960,1280), all y. Only seven pixels of width by 11 pixels of height are masked around one minute digit in each of Created and Modified.",
+    "unmaskedDividerBands": "All six one-pixel interior separators across the card from x 976 to 1264 inclusive. The entire inspector comparison also covers all horizontal and vertical edges.",
+    "wholePathBarTopEdge": "x [228,961), y 772",
+    "pathBeforeTempName": "All path bar pixels up to the unique temporary directory component",
+    "pathAfterTempNameTranslatedTwoPixels": "From the first chevron after the temporary basename through the remaining file/folder labels. The generated basename was two pixels wider in the after fixture.",
+    "pathStatus": "x [744,960), y [773,800), including item count and free space, unmasked",
+    "list": "x [228,960), all overlapping list rows. Unique filename glyphs determine scroll alignment. Only the differing minute digit in each Modified date is masked, seven pixels wide by ten high."
+  },
+  "changedPixelsSummedAcrossNinePairs": {
+    "sidebar": 0,
+    "toolbarAndHeader": 0,
+    "wholeInspectorExceptTwoMinuteDigits": 0,
+    "unmaskedDividerBands": 0,
+    "wholePathBarTopEdge": 0,
+    "pathBeforeTempName": 0,
+    "pathAfterTempNameTranslatedTwoPixels": 0,
+    "pathStatus": 0
+  },
+  "lists": [
+    {
+      "capture": "rust-0-scrolled.png",
+      "fileLabelsInCommon": 25,
+      "listYOffset": 0,
+      "overlappingListHeight": 656,
+      "listChangedExceptMinuteDigits": 0,
+      "listDifferenceRowsBefore": []
+    },
+    {
+      "capture": "rust-0-tab-a.png",
+      "fileLabelsInCommon": 24,
+      "listYOffset": 0,
+      "overlappingListHeight": 621,
+      "listChangedExceptMinuteDigits": 0,
+      "listDifferenceRowsBefore": []
+    },
+    {
+      "capture": "rust-0-tab-b.png",
+      "fileLabelsInCommon": 1,
+      "listYOffset": 0,
+      "overlappingListHeight": 621,
+      "listChangedExceptMinuteDigits": 0,
+      "listDifferenceRowsBefore": []
+    },
+    {
+      "capture": "rust-1-scrolled.png",
+      "fileLabelsInCommon": 18,
+      "listYOffset": 120,
+      "overlappingListHeight": 536,
+      "listChangedExceptMinuteDigits": 36662,
+      "listDifferenceRowsBefore": [
+        [
+          276,
+          302
+        ],
+        [
+          406,
+          432
+        ]
+      ]
+    },
+    {
+      "capture": "rust-1-tab-a.png",
+      "fileLabelsInCommon": 24,
+      "listYOffset": 0,
+      "overlappingListHeight": 621,
+      "listChangedExceptMinuteDigits": 0,
+      "listDifferenceRowsBefore": []
+    },
+    {
+      "capture": "rust-1-tab-b.png",
+      "fileLabelsInCommon": 1,
+      "listYOffset": 0,
+      "overlappingListHeight": 621,
+      "listChangedExceptMinuteDigits": 0,
+      "listDifferenceRowsBefore": []
+    },
+    {
+      "capture": "rust-2-scrolled.png",
+      "fileLabelsInCommon": 25,
+      "listYOffset": 0,
+      "overlappingListHeight": 656,
+      "listChangedExceptMinuteDigits": 0,
+      "listDifferenceRowsBefore": []
+    },
+    {
+      "capture": "rust-2-tab-a.png",
+      "fileLabelsInCommon": 24,
+      "listYOffset": 0,
+      "overlappingListHeight": 621,
+      "listChangedExceptMinuteDigits": 0,
+      "listDifferenceRowsBefore": []
+    },
+    {
+      "capture": "rust-2-tab-b.png",
+      "fileLabelsInCommon": 1,
+      "listYOffset": 0,
+      "overlappingListHeight": 621,
+      "listChangedExceptMinuteDigits": 0,
+      "listDifferenceRowsBefore": []
+    }
+  ],
+  "wheelOffsetException": "The middle scrolled pair overlapped for 536 pixels after alignment by filename. The two bands reported for that pair exactly follow the two different files under the fixed wheel pointer at (475,420). Both rows remain counted. Nonoverlapping files have no matching before/after position."
+}

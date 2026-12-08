@@ -1,0 +1,1457 @@
+{
+  "candidateBinarySha256": "bc4a8a585818693ed28203b7137be13f3c7e732b50225307466a668f4345c91d",
+  "candidateEngineSha256": "c0fff33a4ba117e31b7e19a446c27d1647d05139c84d7ace9e862099c455ee4f",
+  "cpu": "model name\t: AMD Ryzen 5 PRO 7540U w/ Radeon 740M Graphics",
+  "display": "Private 1440x900x24 display, both app windows 1280x800",
+  "fixture": {
+    "entries": 1000,
+    "sizeBytes": 4321,
+    "target": "Item-0001.txt"
+  },
+  "idleSecondsAfterSelection": [
+    60,
+    65,
+    70,
+    75,
+    80,
+    85,
+    90
+  ],
+  "kernel": "7.3.6-200.fc44.x86_64",
+  "oracleSha256": "72e916a52f25bf5c0253434dcbdc826353ee32bef36d4bb1c19edbf25220bb74",
+  "qualifiedLaunchProtocol": false,
+  "releaseAsarSha256": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+  "releaseBinarySha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+  "releaseFirstOrder": [
+    true,
+    false
+  ],
+  "schemaVersion": 1,
+  "surface": {
+    "DRI3": true,
+    "XTEST": true,
+    "backend": "Xwayland",
+    "depth": 24,
+    "height": 900,
+    "width": 1440
+  },
+  "trials": [
+    {
+      "app": "released",
+      "loadavgBeforeWarmup": "1.93 2.90 3.47 1/2364 1497566",
+      "memory": [
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497908,
+              "pssKiB": 89409,
+              "rssKiB": 214548
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497912,
+              "pssKiB": 8280,
+              "rssKiB": 60652
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497913,
+              "pssKiB": 5439,
+              "rssKiB": 60932
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497916,
+              "pssKiB": 3166,
+              "rssKiB": 14756
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498073,
+              "pssKiB": 55016,
+              "rssKiB": 157128
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498075,
+              "pssKiB": 17371,
+              "rssKiB": 84328
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498142,
+              "pssKiB": 44951,
+              "rssKiB": 143688
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498218,
+              "pssKiB": 297062,
+              "rssKiB": 349432
+            },
+            {
+              "name": "udevadm",
+              "pid": 1498227,
+              "pssKiB": 2961,
+              "rssKiB": 9252
+            },
+            {
+              "name": "findmnt",
+              "pid": 1498228,
+              "pssKiB": 371,
+              "rssKiB": 3436
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498249,
+              "pssKiB": 20608,
+              "rssKiB": 54240
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498335,
+              "pssKiB": 29891,
+              "rssKiB": 119760
+            }
+          ],
+          "pssKiB": 574525,
+          "rssKiB": 1272152,
+          "secondsAfterSelection": 60.047601126
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497908,
+              "pssKiB": 89237,
+              "rssKiB": 214376
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497912,
+              "pssKiB": 8284,
+              "rssKiB": 60652
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497913,
+              "pssKiB": 5439,
+              "rssKiB": 60932
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497916,
+              "pssKiB": 3166,
+              "rssKiB": 14756
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498073,
+              "pssKiB": 55012,
+              "rssKiB": 157120
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498075,
+              "pssKiB": 17339,
+              "rssKiB": 84296
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498142,
+              "pssKiB": 44951,
+              "rssKiB": 143688
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498218,
+              "pssKiB": 298299,
+              "rssKiB": 350676
+            },
+            {
+              "name": "udevadm",
+              "pid": 1498227,
+              "pssKiB": 2961,
+              "rssKiB": 9252
+            },
+            {
+              "name": "findmnt",
+              "pid": 1498228,
+              "pssKiB": 371,
+              "rssKiB": 3436
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498249,
+              "pssKiB": 20605,
+              "rssKiB": 54240
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498335,
+              "pssKiB": 29315,
+              "rssKiB": 119184
+            }
+          ],
+          "pssKiB": 574979,
+          "rssKiB": 1272608,
+          "secondsAfterSelection": 65.042175844
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497908,
+              "pssKiB": 89301,
+              "rssKiB": 214440
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497912,
+              "pssKiB": 8284,
+              "rssKiB": 60652
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497913,
+              "pssKiB": 5439,
+              "rssKiB": 60932
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497916,
+              "pssKiB": 3166,
+              "rssKiB": 14756
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498073,
+              "pssKiB": 55012,
+              "rssKiB": 157120
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498075,
+              "pssKiB": 17339,
+              "rssKiB": 84296
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498142,
+              "pssKiB": 44951,
+              "rssKiB": 143688
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498218,
+              "pssKiB": 298395,
+              "rssKiB": 350772
+            },
+            {
+              "name": "udevadm",
+              "pid": 1498227,
+              "pssKiB": 2961,
+              "rssKiB": 9252
+            },
+            {
+              "name": "findmnt",
+              "pid": 1498228,
+              "pssKiB": 371,
+              "rssKiB": 3436
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498249,
+              "pssKiB": 20605,
+              "rssKiB": 54240
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498335,
+              "pssKiB": 29199,
+              "rssKiB": 119068
+            }
+          ],
+          "pssKiB": 575023,
+          "rssKiB": 1272652,
+          "secondsAfterSelection": 70.036966768
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497908,
+              "pssKiB": 89241,
+              "rssKiB": 214380
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497912,
+              "pssKiB": 8284,
+              "rssKiB": 60652
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497913,
+              "pssKiB": 5439,
+              "rssKiB": 60932
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497916,
+              "pssKiB": 3166,
+              "rssKiB": 14756
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498073,
+              "pssKiB": 55012,
+              "rssKiB": 157120
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498075,
+              "pssKiB": 17355,
+              "rssKiB": 84312
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498142,
+              "pssKiB": 44951,
+              "rssKiB": 143688
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498218,
+              "pssKiB": 298407,
+              "rssKiB": 350784
+            },
+            {
+              "name": "udevadm",
+              "pid": 1498227,
+              "pssKiB": 2961,
+              "rssKiB": 9252
+            },
+            {
+              "name": "findmnt",
+              "pid": 1498228,
+              "pssKiB": 371,
+              "rssKiB": 3436
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498249,
+              "pssKiB": 20605,
+              "rssKiB": 54240
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498335,
+              "pssKiB": 28987,
+              "rssKiB": 118856
+            }
+          ],
+          "pssKiB": 574779,
+          "rssKiB": 1272408,
+          "secondsAfterSelection": 75.06779881
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497908,
+              "pssKiB": 89285,
+              "rssKiB": 214424
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497912,
+              "pssKiB": 8284,
+              "rssKiB": 60652
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497913,
+              "pssKiB": 5439,
+              "rssKiB": 60932
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497916,
+              "pssKiB": 3166,
+              "rssKiB": 14756
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498073,
+              "pssKiB": 55012,
+              "rssKiB": 157120
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498075,
+              "pssKiB": 17339,
+              "rssKiB": 84296
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498142,
+              "pssKiB": 44951,
+              "rssKiB": 143688
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498218,
+              "pssKiB": 297671,
+              "rssKiB": 350048
+            },
+            {
+              "name": "udevadm",
+              "pid": 1498227,
+              "pssKiB": 2961,
+              "rssKiB": 9252
+            },
+            {
+              "name": "findmnt",
+              "pid": 1498228,
+              "pssKiB": 371,
+              "rssKiB": 3436
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498249,
+              "pssKiB": 20605,
+              "rssKiB": 54240
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498335,
+              "pssKiB": 29035,
+              "rssKiB": 118904
+            }
+          ],
+          "pssKiB": 574119,
+          "rssKiB": 1271748,
+          "secondsAfterSelection": 80.039758555
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497908,
+              "pssKiB": 89325,
+              "rssKiB": 214464
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497912,
+              "pssKiB": 8284,
+              "rssKiB": 60652
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497913,
+              "pssKiB": 5439,
+              "rssKiB": 60932
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497916,
+              "pssKiB": 3166,
+              "rssKiB": 14756
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498073,
+              "pssKiB": 55012,
+              "rssKiB": 157120
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498075,
+              "pssKiB": 17339,
+              "rssKiB": 84296
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498142,
+              "pssKiB": 44951,
+              "rssKiB": 143688
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498218,
+              "pssKiB": 297759,
+              "rssKiB": 350136
+            },
+            {
+              "name": "udevadm",
+              "pid": 1498227,
+              "pssKiB": 2961,
+              "rssKiB": 9252
+            },
+            {
+              "name": "findmnt",
+              "pid": 1498228,
+              "pssKiB": 371,
+              "rssKiB": 3436
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498249,
+              "pssKiB": 20605,
+              "rssKiB": 54240
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498335,
+              "pssKiB": 29087,
+              "rssKiB": 118956
+            }
+          ],
+          "pssKiB": 574299,
+          "rssKiB": 1271928,
+          "secondsAfterSelection": 85.070518381
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497908,
+              "pssKiB": 89725,
+              "rssKiB": 214868
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497912,
+              "pssKiB": 8284,
+              "rssKiB": 60652
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497913,
+              "pssKiB": 5439,
+              "rssKiB": 60932
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1497916,
+              "pssKiB": 3166,
+              "rssKiB": 14756
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498073,
+              "pssKiB": 55011,
+              "rssKiB": 157120
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498075,
+              "pssKiB": 17355,
+              "rssKiB": 84312
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498142,
+              "pssKiB": 44981,
+              "rssKiB": 143720
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498218,
+              "pssKiB": 298583,
+              "rssKiB": 350960
+            },
+            {
+              "name": "udevadm",
+              "pid": 1498227,
+              "pssKiB": 2961,
+              "rssKiB": 9252
+            },
+            {
+              "name": "findmnt",
+              "pid": 1498228,
+              "pssKiB": 371,
+              "rssKiB": 3436
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1498249,
+              "pssKiB": 20665,
+              "rssKiB": 54300
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1498335,
+              "pssKiB": 29141,
+              "rssKiB": 119012
+            }
+          ],
+          "pssKiB": 575682,
+          "rssKiB": 1273320,
+          "secondsAfterSelection": 90.037079573
+        }
+      ],
+      "pair": 1,
+      "quitExited": false,
+      "rowsMs": 943.517847,
+      "selectableMs": 1088.717524,
+      "verification": null
+    },
+    {
+      "app": "rust",
+      "loadavgBeforeWarmup": "1.64 2.57 3.30 5/2354 1501489",
+      "memory": [
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1501575,
+              "pssKiB": 52323,
+              "rssKiB": 82860
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1501600,
+              "pssKiB": 8709,
+              "rssKiB": 15544
+            }
+          ],
+          "pssKiB": 61032,
+          "rssKiB": 98404,
+          "secondsAfterSelection": 60.016736504
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1501575,
+              "pssKiB": 52323,
+              "rssKiB": 82860
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1501600,
+              "pssKiB": 8709,
+              "rssKiB": 15544
+            }
+          ],
+          "pssKiB": 61032,
+          "rssKiB": 98404,
+          "secondsAfterSelection": 65.025099588
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1501575,
+              "pssKiB": 52323,
+              "rssKiB": 82860
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1501600,
+              "pssKiB": 8709,
+              "rssKiB": 15544
+            }
+          ],
+          "pssKiB": 61032,
+          "rssKiB": 98404,
+          "secondsAfterSelection": 70.024045344
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1501575,
+              "pssKiB": 52323,
+              "rssKiB": 82860
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1501600,
+              "pssKiB": 8709,
+              "rssKiB": 15544
+            }
+          ],
+          "pssKiB": 61032,
+          "rssKiB": 98404,
+          "secondsAfterSelection": 75.025118304
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1501575,
+              "pssKiB": 52323,
+              "rssKiB": 82860
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1501600,
+              "pssKiB": 8709,
+              "rssKiB": 15544
+            }
+          ],
+          "pssKiB": 61032,
+          "rssKiB": 98404,
+          "secondsAfterSelection": 80.016263085
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1501575,
+              "pssKiB": 52323,
+              "rssKiB": 82860
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1501600,
+              "pssKiB": 8709,
+              "rssKiB": 15544
+            }
+          ],
+          "pssKiB": 61032,
+          "rssKiB": 98404,
+          "secondsAfterSelection": 85.016013255
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1501575,
+              "pssKiB": 52327,
+              "rssKiB": 82864
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1501600,
+              "pssKiB": 8709,
+              "rssKiB": 15544
+            }
+          ],
+          "pssKiB": 61036,
+          "rssKiB": 98408,
+          "secondsAfterSelection": 90.016570625
+        }
+      ],
+      "pair": 1,
+      "quitExited": true,
+      "rowsMs": 73.039196,
+      "selectableMs": 102.453588,
+      "verification": null
+    },
+    {
+      "app": "rust",
+      "loadavgBeforeWarmup": "2.21 2.43 3.17 1/2359 1504405",
+      "memory": [
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1504469,
+              "pssKiB": 52443,
+              "rssKiB": 83008
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1504495,
+              "pssKiB": 8451,
+              "rssKiB": 15340
+            }
+          ],
+          "pssKiB": 60894,
+          "rssKiB": 98348,
+          "secondsAfterSelection": 60.023267067
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1504469,
+              "pssKiB": 52443,
+              "rssKiB": 83008
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1504495,
+              "pssKiB": 8451,
+              "rssKiB": 15340
+            }
+          ],
+          "pssKiB": 60894,
+          "rssKiB": 98348,
+          "secondsAfterSelection": 65.016124662
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1504469,
+              "pssKiB": 52447,
+              "rssKiB": 83012
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1504495,
+              "pssKiB": 8451,
+              "rssKiB": 15340
+            }
+          ],
+          "pssKiB": 60898,
+          "rssKiB": 98352,
+          "secondsAfterSelection": 70.02271545
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1504469,
+              "pssKiB": 52451,
+              "rssKiB": 83016
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1504495,
+              "pssKiB": 8451,
+              "rssKiB": 15340
+            }
+          ],
+          "pssKiB": 60902,
+          "rssKiB": 98356,
+          "secondsAfterSelection": 75.022658293
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1504469,
+              "pssKiB": 52451,
+              "rssKiB": 83016
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1504495,
+              "pssKiB": 8451,
+              "rssKiB": 15340
+            }
+          ],
+          "pssKiB": 60902,
+          "rssKiB": 98356,
+          "secondsAfterSelection": 80.022786735
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1504469,
+              "pssKiB": 52451,
+              "rssKiB": 83016
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1504495,
+              "pssKiB": 8451,
+              "rssKiB": 15340
+            }
+          ],
+          "pssKiB": 60902,
+          "rssKiB": 98356,
+          "secondsAfterSelection": 85.025103838
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1504469,
+              "pssKiB": 52451,
+              "rssKiB": 83016
+            },
+            {
+              "name": "amplefile-engin",
+              "pid": 1504495,
+              "pssKiB": 8451,
+              "rssKiB": 15340
+            }
+          ],
+          "pssKiB": 60902,
+          "rssKiB": 98356,
+          "secondsAfterSelection": 90.022901963
+        }
+      ],
+      "pair": 2,
+      "quitExited": true,
+      "rowsMs": 73.969176,
+      "selectableMs": 93.366422,
+      "verification": null
+    },
+    {
+      "app": "released",
+      "loadavgBeforeWarmup": "1.69 2.17 3.01 1/2337 1507256",
+      "memory": [
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507591,
+              "pssKiB": 88726,
+              "rssKiB": 216048
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507594,
+              "pssKiB": 8209,
+              "rssKiB": 60844
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507595,
+              "pssKiB": 5379,
+              "rssKiB": 61008
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507597,
+              "pssKiB": 3172,
+              "rssKiB": 14696
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507661,
+              "pssKiB": 54794,
+              "rssKiB": 156464
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507664,
+              "pssKiB": 17267,
+              "rssKiB": 83852
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507758,
+              "pssKiB": 45126,
+              "rssKiB": 143804
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507789,
+              "pssKiB": 294981,
+              "rssKiB": 347532
+            },
+            {
+              "name": "udevadm",
+              "pid": 1507933,
+              "pssKiB": 2959,
+              "rssKiB": 9224
+            },
+            {
+              "name": "findmnt",
+              "pid": 1507935,
+              "pssKiB": 352,
+              "rssKiB": 3540
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507975,
+              "pssKiB": 20536,
+              "rssKiB": 54352
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1508076,
+              "pssKiB": 30396,
+              "rssKiB": 120352
+            }
+          ],
+          "pssKiB": 571897,
+          "rssKiB": 1271716,
+          "secondsAfterSelection": 60.040411782
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507591,
+              "pssKiB": 87938,
+              "rssKiB": 215260
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507594,
+              "pssKiB": 8213,
+              "rssKiB": 60844
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507595,
+              "pssKiB": 5379,
+              "rssKiB": 61008
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507597,
+              "pssKiB": 3172,
+              "rssKiB": 14696
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507661,
+              "pssKiB": 54802,
+              "rssKiB": 156468
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507664,
+              "pssKiB": 17251,
+              "rssKiB": 83836
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507758,
+              "pssKiB": 45110,
+              "rssKiB": 143788
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507789,
+              "pssKiB": 295854,
+              "rssKiB": 348408
+            },
+            {
+              "name": "udevadm",
+              "pid": 1507933,
+              "pssKiB": 2959,
+              "rssKiB": 9224
+            },
+            {
+              "name": "findmnt",
+              "pid": 1507935,
+              "pssKiB": 352,
+              "rssKiB": 3540
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507975,
+              "pssKiB": 20536,
+              "rssKiB": 54352
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1508076,
+              "pssKiB": 29956,
+              "rssKiB": 119912
+            }
+          ],
+          "pssKiB": 571522,
+          "rssKiB": 1271336,
+          "secondsAfterSelection": 65.036052396
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507591,
+              "pssKiB": 87978,
+              "rssKiB": 215300
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507594,
+              "pssKiB": 8213,
+              "rssKiB": 60844
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507595,
+              "pssKiB": 5379,
+              "rssKiB": 61008
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507597,
+              "pssKiB": 3172,
+              "rssKiB": 14696
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507661,
+              "pssKiB": 54802,
+              "rssKiB": 156468
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507664,
+              "pssKiB": 17251,
+              "rssKiB": 83836
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507758,
+              "pssKiB": 45110,
+              "rssKiB": 143788
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507789,
+              "pssKiB": 295858,
+              "rssKiB": 348412
+            },
+            {
+              "name": "udevadm",
+              "pid": 1507933,
+              "pssKiB": 2960,
+              "rssKiB": 9224
+            },
+            {
+              "name": "findmnt",
+              "pid": 1507935,
+              "pssKiB": 352,
+              "rssKiB": 3540
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507975,
+              "pssKiB": 20536,
+              "rssKiB": 54352
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1508076,
+              "pssKiB": 29781,
+              "rssKiB": 119736
+            }
+          ],
+          "pssKiB": 571392,
+          "rssKiB": 1271204,
+          "secondsAfterSelection": 70.06118586
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507591,
+              "pssKiB": 88010,
+              "rssKiB": 215332
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507594,
+              "pssKiB": 8213,
+              "rssKiB": 60844
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507595,
+              "pssKiB": 5379,
+              "rssKiB": 61008
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507597,
+              "pssKiB": 3172,
+              "rssKiB": 14696
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507661,
+              "pssKiB": 54802,
+              "rssKiB": 156468
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507664,
+              "pssKiB": 17267,
+              "rssKiB": 83852
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507758,
+              "pssKiB": 45110,
+              "rssKiB": 143788
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507789,
+              "pssKiB": 295934,
+              "rssKiB": 348488
+            },
+            {
+              "name": "udevadm",
+              "pid": 1507933,
+              "pssKiB": 2960,
+              "rssKiB": 9224
+            },
+            {
+              "name": "findmnt",
+              "pid": 1507935,
+              "pssKiB": 352,
+              "rssKiB": 3540
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507975,
+              "pssKiB": 20536,
+              "rssKiB": 54352
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1508076,
+              "pssKiB": 29841,
+              "rssKiB": 119796
+            }
+          ],
+          "pssKiB": 571576,
+          "rssKiB": 1271388,
+          "secondsAfterSelection": 75.062546562
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507591,
+              "pssKiB": 88050,
+              "rssKiB": 215372
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507594,
+              "pssKiB": 8213,
+              "rssKiB": 60844
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507595,
+              "pssKiB": 5379,
+              "rssKiB": 61008
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507597,
+              "pssKiB": 3172,
+              "rssKiB": 14696
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507661,
+              "pssKiB": 54802,
+              "rssKiB": 156468
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507664,
+              "pssKiB": 17251,
+              "rssKiB": 83836
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507758,
+              "pssKiB": 45110,
+              "rssKiB": 143788
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507789,
+              "pssKiB": 295362,
+              "rssKiB": 347916
+            },
+            {
+              "name": "udevadm",
+              "pid": 1507933,
+              "pssKiB": 2959,
+              "rssKiB": 9224
+            },
+            {
+              "name": "findmnt",
+              "pid": 1507935,
+              "pssKiB": 352,
+              "rssKiB": 3540
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507975,
+              "pssKiB": 20536,
+              "rssKiB": 54352
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1508076,
+              "pssKiB": 29836,
+              "rssKiB": 119792
+            }
+          ],
+          "pssKiB": 571022,
+          "rssKiB": 1270836,
+          "secondsAfterSelection": 80.036756684
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507591,
+              "pssKiB": 88074,
+              "rssKiB": 215396
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507594,
+              "pssKiB": 8213,
+              "rssKiB": 60844
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507595,
+              "pssKiB": 5379,
+              "rssKiB": 61008
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507597,
+              "pssKiB": 3172,
+              "rssKiB": 14696
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507661,
+              "pssKiB": 54802,
+              "rssKiB": 156468
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507664,
+              "pssKiB": 17251,
+              "rssKiB": 83836
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507758,
+              "pssKiB": 45110,
+              "rssKiB": 143788
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507789,
+              "pssKiB": 295386,
+              "rssKiB": 347940
+            },
+            {
+              "name": "udevadm",
+              "pid": 1507933,
+              "pssKiB": 2959,
+              "rssKiB": 9224
+            },
+            {
+              "name": "findmnt",
+              "pid": 1507935,
+              "pssKiB": 352,
+              "rssKiB": 3540
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507975,
+              "pssKiB": 20536,
+              "rssKiB": 54352
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1508076,
+              "pssKiB": 29888,
+              "rssKiB": 119844
+            }
+          ],
+          "pssKiB": 571122,
+          "rssKiB": 1270936,
+          "secondsAfterSelection": 85.037055086
+        },
+        {
+          "processes": [
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507591,
+              "pssKiB": 88494,
+              "rssKiB": 215816
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507594,
+              "pssKiB": 8212,
+              "rssKiB": 60844
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507595,
+              "pssKiB": 5379,
+              "rssKiB": 61008
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507597,
+              "pssKiB": 3172,
+              "rssKiB": 14696
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507661,
+              "pssKiB": 54802,
+              "rssKiB": 156468
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507664,
+              "pssKiB": 17267,
+              "rssKiB": 83852
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1507758,
+              "pssKiB": 45142,
+              "rssKiB": 143820
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507789,
+              "pssKiB": 296406,
+              "rssKiB": 348960
+            },
+            {
+              "name": "udevadm",
+              "pid": 1507933,
+              "pssKiB": 2959,
+              "rssKiB": 9224
+            },
+            {
+              "name": "findmnt",
+              "pid": 1507935,
+              "pssKiB": 352,
+              "rssKiB": 3540
+            },
+            {
+              "name": "node-MainThread",
+              "pid": 1507975,
+              "pssKiB": 20596,
+              "rssKiB": 54412
+            },
+            {
+              "name": "amplefile-deskt",
+              "pid": 1508076,
+              "pssKiB": 30092,
+              "rssKiB": 120048
+            }
+          ],
+          "pssKiB": 572873,
+          "rssKiB": 1272688,
+          "secondsAfterSelection": 90.039543501
+        }
+      ],
+      "pair": 2,
+      "quitExited": false,
+      "rowsMs": 1096.4414140000001,
+      "selectableMs": 1251.421073,
+      "verification": null
+    }
+  ],
+  "windowManager": "Openbox"
+}

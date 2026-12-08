@@ -1,0 +1,54 @@
+{
+  "sameMainWindow": true,
+  "inspectorSelection": true,
+  "keyboardMultiselection": true,
+  "search": true,
+  "duplicateTrashTab": true,
+  "restoredSelectionAndQuery": true,
+  "backAndForward": true,
+  "deleteCancelledThenConfirmed": true,
+  "putBackPreservedConflictAndShow": true,
+  "emptyCancelledThenConfirmed": true,
+  "privateListingCheckedBeforeDestruction": true,
+  "readErrorAndRetry": true,
+  "openInNewTabMenu": true,
+  "secondWindowIndependent": true,
+  "fileShortcutsIsolated": true,
+  "linuxRelease": "0.4.1",
+  "platform": "Linux X11, private Xvfb display and Openbox",
+  "windows": {
+    "normal": [
+      1280,
+      800
+    ],
+    "narrow": [
+      860,
+      640
+    ]
+  },
+  "references": {
+    "release": "linux-0.4.1-selected.png",
+    "native": "trash-selected.png",
+    "narrow": "trash-narrow.png",
+    "confirmation": "trash-confirm.png",
+    "retry": "trash-read-error.png"
+  },
+  "rerun": "Build amplefile-desktop, amplefile-engine, and its window-smoke example in the same target directory. Run xvfb-run -a -s \"-screen 0 1440x900x24\" dbus-run-session -- target/debug/examples/window-smoke --trash-display \"$(mktemp -d)\" with xdotool, ImageMagick, Tesseract, Openbox, and AT-SPI available. AMPLEFILE_PILOT_OPENBOX can point to an Openbox executable.",
+  "package": "linux-native-236d5b0204f1",
+  "primaryJourney": "out/native/three-window-fixes.tBYWmMre/trash-journey.4DfOgK",
+  "focusedUnitTests": [
+    "sorting_and_filtering_address_ids_even_when_a_name_is_reused",
+    "empty_stop_and_errors_report_the_new_listing"
+  ],
+  "interruptedDelete": {
+    "selected": 48,
+    "remaining": 46,
+    "deleted": 2,
+    "windowStopClicked": true,
+    "method": "The local test time-sliced the disposable engine process so a slow deletion remained visible and clicked Stop after at least one confirmed fixture entry disappeared.",
+    "images": [
+      "stop-operations.png",
+      "stop-result.png"
+    ]
+  }
+}

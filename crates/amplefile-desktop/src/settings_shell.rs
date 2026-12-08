@@ -1,0 +1,363 @@
+use crate::controls::ControlFeedback;
+use super::*;
+use gpui::ScrollHandle;
+
+pub(super) struct Navigation {
+    tabs: Vec<FocusHandle>,
+    scroll: ScrollHandle,
+    pub body: ScrollHandle,
+    viewport: Option<gpui::Size<gpui::Pixels>>,
+}
+impl Navigation {
+    pub fn new(cx: &App) -> Self {
+        Self {
+            tabs: Page::ALL.iter().map(|_| cx.focus_handle()).collect(),
+            scroll: ScrollHandle::new(),
+            body: ScrollHandle::new(),
+            viewport: None,
+        }
+    }
+}
+impl Page {
+    fn symbol(self) -> &'static str {
+        match self {
+            Self::Appearance => "appearance",
+            Self::Providers => "providers",
+            Self::Models => "models",
+            Self::ComputerControl => "desktop",
+            Self::Search => "search",
+            Self::Automations => "automations",
+            Self::CommandLine => "terminal",
+            #[cfg(target_os = "linux")]
+            Self::FileManager => "folder-open",
+            Self::RecentlyDeleted => "trash",
+            Self::Shortcuts => "keyboard",
+            Self::About => "info",
+        }
+    }
+}
+fn close() -> Button {
+    Button::new("close-settings")
+        .ghost()
+        .compact()
+        .size(px(28.))
+        .child(
+            gpui::svg()
+                .path("close")
+                .size(px(14.))
+                .text_color(rgb(0xaaaab2)),
+        )
+        .tooltip("Close Settings")
+        .on_click(|_, w, _| w.remove_window())
+}
+impl Settings {
+    pub(super) fn select_page(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
+        let i = Page::ALL
+            .iter()
+            .position(|p| *p == page)
+            .expect("Settings page");
+        self.navigation.tabs[i].focus(w);
+        self.navigation.scroll.scroll_to_item(i);
+        self.load(page, false, cx);
+    }
+    pub(super) fn update_navigation_layout(&mut self, w: &mut Window, cx: &Context<Self>) {
+        let size = w.viewport_size();
+        if self.navigation.viewport.replace(size) == Some(size) {
+            return;
+        }
+        // GPUI records the scroll axis and viewport during prepaint. Reveal
+        // the selection after the resized rail has its new measurements.
+        let settings = cx.weak_entity();
+        w.on_next_frame(move |_, cx| {
+            let _ = settings.update(cx, |s, cx| {
+                if let Some(index) = Page::ALL.iter().position(|p| *p == s.page) {
+                    s.navigation.scroll.scroll_to_item(index);
+                    cx.notify();
+                }
+            });
+        });
+    }
+    pub(super) fn navigation(&self, narrow: bool, cx: &Context<Self>) -> Div {
+        let font = crate::appearance::text_size();
+        let rail = div()
+            .flex()
+            .id("settings-nav-pages")
+            .track_scroll(&self.navigation.scroll)
+            .map(|d| {
+                if narrow {
+                    d.flex_row()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_x_scroll()
+                        .items_center()
+                } else {
+                    d.flex_col().h_full().overflow_y_scroll()
+                }
+            })
+            .on_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, w, cx| {
+                let Some(i) = s.navigation.tabs.iter().position(|tab| tab.is_focused(w)) else {
+                    return;
+                };
+                let count = Page::ALL.len();
+                let next = match e.keystroke.key.as_ref() {
+                    "left" | "up" => (i + count - 1) % count,
+                    "right" | "down" => (i + 1) % count,
+                    "home" => 0,
+                    "end" => count - 1,
+                    "enter" | "space" => i,
+                    _ => return,
+                };
+                s.select_page(Page::ALL[next], w, cx);
+                cx.stop_propagation();
+            }));
+        let mut rail = rail.gap(px(1.));
+        for (i, page) in Page::ALL.iter().copied().enumerate() {
+            let selected = page == self.page;
+            rail = rail.child(
+                row()
+                    .id(("settings-page", i))
+                    .flex_shrink_0()
+                    .track_focus(&self.navigation.tabs[i].clone().tab_stop(selected))
+                    .when(!narrow, |d| d.w_full())
+                    .h(px(crate::appearance::row_height() + 2.))
+                    .px(px(8.))
+                    .gap(px(8.))
+                    .rounded(px(7.))
+                    .text_size(px(font))
+                    .border_1()
+                    .border_color(gpui::transparent_black())
+                    .map(|d| if selected { d.filled_feedback(rgb(0x46464c)) } else { d.control_feedback() })
+                    .focus(|s| s.border_color(rgb(0x55adff)))
+                    .child(
+                        gpui::svg()
+                            .path(page.symbol())
+                            .size(px(16.))
+                            .text_color(rgb(0x55adff)),
+                    )
+                    .child(div().whitespace_nowrap().child(page.label()))
+                    .on_click(cx.listener(move |s, _, w, cx| s.select_page(page, w, cx))),
+            );
+        }
+        if narrow {
+            row()
+                .h(px(52.))
+                .px(px(10.))
+                .flex_shrink_0()
+                .border_b_1()
+                .border_color(rgb(0x37373c))
+                .bg(rgb(0x27272a))
+                .child(rail)
+                .child(close())
+        } else {
+            col()
+                .gap_0()
+                .w(px(196.))
+                .h_full()
+                .p(px(10.))
+                .flex_shrink_0()
+                .border_r_1()
+                .border_color(rgb(0x37373c))
+                .bg(rgb(0x27272a))
+                .child(
+                    note("Settings")
+                        .px(px(8.))
+                        .py(px(6.))
+                        .text_size(px(11. * font / 13.))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(rail)
+        }
+    }
+    pub(super) fn content(&self, narrow: bool, inner: gpui::AnyElement, cx: &Context<Self>) -> Div {
+        let mut body = col()
+            .id("settings-content")
+            .gap(px(18.))
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.navigation.body)
+            .px(px(24.))
+            .pt(px(6.))
+            .pb(px(28.))
+            .child(inner);
+        if let Some(e) = &self.error {
+            body = body.child(note(e.clone()));
+            if self.read_failed {
+                body = body.child(
+                    row().child(
+                        settings_action("retry-settings", "Try Again")
+                            .on_click(cx.listener(|s, _, _, cx| s.load(s.page, true, cx))),
+                    ),
+                );
+            }
+        }
+        col()
+            .gap_0()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(
+                row()
+                    .h(px(52.))
+                    .flex_shrink_0()
+                    .pl(px(24.))
+                    .pr(px(14.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(crate::appearance::text_size() * 15. / 13.))
+                            .child(self.page.label()),
+                    )
+                    .when(!narrow, |r| r.child(close())),
+            )
+            .child(body)
+    }
+    pub(super) fn shortcuts(&self, cx: &App) -> Div {
+        let mut groups = Vec::<(&str, Vec<(&'static str, String)>)>::new();
+        for (group, label, keys) in crate::shortcuts::bindings(cx) {
+            if groups.last().is_none_or(|g| g.0 != group) {
+                groups.push((group, Vec::new()));
+            }
+            groups.last_mut().unwrap().1.push((label, keys));
+        }
+        let render_group = |(name, bindings): (&str, Vec<(&'static str, String)>)| {
+            let mut card = settings_card();
+            for (i, (label, keys)) in bindings.into_iter().enumerate() {
+                let mut caps = row().gap(px(3.)).justify_end();
+                for (n, set) in keys.split("  /  ").enumerate() {
+                    if n > 0 {
+                        caps = caps.child(note("/"));
+                    }
+                    for key in set.split('-') {
+                        let text = match key {
+                            "cmd" => "⌘".into(),
+                            "ctrl" => "Ctrl".into(),
+                            "shift" => "Shift".into(),
+                            "alt" => "Alt".into(),
+                            "up" => "↑".into(),
+                            "down" => "↓".into(),
+                            "left" => "←".into(),
+                            "right" => "→".into(),
+                            "enter" => "Enter".into(),
+                            "escape" => "Esc".into(),
+                            s if s.len() == 1 => s.to_uppercase(),
+                            s => {
+                                let mut c = s.chars();
+                                c.next().map_or_else(String::new, |v| {
+                                    v.to_uppercase().to_string() + c.as_str()
+                                })
+                            }
+                        };
+                        caps = caps.child(
+                            div()
+                                .rounded(px(4.))
+                                .bg(rgb(0x2e2e33))
+                                .px(px(4.))
+                                .text_size(px(11.))
+                                .child(text),
+                        );
+                    }
+                }
+                card = card.child(
+                    row()
+                        .min_h(px(31.))
+                        .px(px(9.))
+                        .gap(px(5.))
+                        .when(i > 0, |r| r.border_t_1().border_color(rgb(0x37373c)))
+                        .child(div().flex_1().min_w_0().child(label))
+                        .child(caps),
+                );
+            }
+            col()
+                .gap(px(6.))
+                .child(settings_heading(name.to_owned()))
+                .child(card)
+        };
+        let mut page = col().gap(px(18.));
+        for group in groups {
+            page = page.child(render_group(group));
+        }
+        page
+    }
+    pub(super) fn take_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        w.remove_window();
+        cx.defer(crate::window_book::replay_tour);
+    }
+    pub(super) fn about(&self, cx: &Context<Self>) -> Div {
+        let details = |label, value| {
+            row()
+                .justify_between()
+                .px(px(14.))
+                .min_h(px(36.))
+                .child(label)
+                .child(note(value))
+        };
+        col()
+            .gap(px(18.))
+            .child(
+                col()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(
+                        gpui::img(gpui::ImageSource::Resource(gpui::Resource::Embedded(
+                            "about-app.png".into(),
+                        )))
+                        .size(px(96.)),
+                    )
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(20.))
+                            .child("AmpleFile"),
+                    )
+                    .child(note(format!("Version {}", env!("CARGO_PKG_VERSION")))),
+            )
+            .child(
+                settings_card().child(details("License", "MIT")).child(
+                    details(
+                        "Updates",
+                        if cfg!(target_os = "linux")
+                            && std::env::current_exe()
+                                .is_ok_and(|p| p.starts_with("/opt/amplefile-native-local"))
+                        {
+                            "Install a newer local package with your system package manager."
+                        } else {
+                            "Replace this local build with a newer version to update."
+                        },
+                    )
+                    .border_t_1()
+                    .border_color(rgb(0x37373c)),
+                ),
+            )
+            .child(
+                col()
+                    .items_start()
+                    .gap(px(12.))
+                    .child(row().w_full().justify_center().child(
+                        settings_action("take-tour","Take the Tour")
+                            .on_click(cx.listener(|s, _, w, cx| s.take_tour(w, cx))),
+                    ))
+                    .child(
+                        Button::new("icon-credits")
+                            .ghost()
+                            .small()
+                            .compact()
+                            .label(if self.icon_credits {
+                                "⌄  Icon Credits"
+                            } else {
+                                "›  Icon Credits"
+                            })
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.icon_credits = !s.icon_credits;
+                                cx.notify()
+                            })),
+                    )
+                    .when(self.icon_credits, |d| {
+                        d.child(note(
+                            "Fluent UI System Icons by Microsoft Corporation, licensed under MIT.",
+                        ))
+                    }),
+            )
+    }
+}

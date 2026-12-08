@@ -213,3 +213,89 @@ fn restore_recreates_missing_ancestors_and_refuses_a_replaced_parent_link() -> i
     assert!(list_recently_deleted(&state)?.entries.is_empty());
     Ok(())
 }
+
+#[test]
+fn reviewed_permanent_deletion_pins_one_payload_and_refuses_held_records() -> io::Result<()> {
+    use amplefile_core::review_deleted_item;
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("folder");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    for name in ["alpha", "beta"] {
+        fs::create_dir(root.join(name))?;
+        fs::write(root.join(name).join("page"), name)?;
+        delete_entry(&state, &folder, Path::new(name), "test-delete")?;
+    }
+    let rows = list_recently_deleted(&state)?.entries;
+    let a = rows.iter().find(|e| e["name"] == "alpha").unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let b = rows.iter().find(|e| e["name"] == "beta").unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let old = review_deleted_item(&state, a, None)?;
+    let dir = state.join("recently-deleted/entries").join(a);
+    fs::write(dir.join("payload/alpha/page"), "later external edit")?;
+    assert!(review_deleted_item(&state, a, old["review"].as_str()).is_err());
+    let next = review_deleted_item(&state, a, None)?;
+    assert_eq!(next["name"], "alpha");
+    assert!(review_deleted_item(&state, b, next["review"].as_str()).is_err());
+    assert_eq!(
+        review_deleted_item(&state, a, next["review"].as_str())?["deleted"],
+        true
+    );
+    assert_eq!(list_recently_deleted(&state)?.entries.len(), 1);
+    let review = review_deleted_item(&state, b, None)?;
+    let manifest = state
+        .join("recently-deleted/entries")
+        .join(b)
+        .join("manifest.json");
+    let mut v: serde_json::Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    v["held"] = serde_json::json!({"reason":"unreadable"});
+    fs::write(&manifest, serde_json::to_vec(&v)?)?;
+    assert!(review_deleted_item(&state, b, review["review"].as_str()).is_err());
+    assert_eq!(
+        list_recently_deleted(&state)?.entries[0]["restorable"],
+        "blocked"
+    );
+    Ok(())
+}
+
+#[test]
+fn generated_title_yields_to_manual_rename_and_cannot_resurrect_deleted_chat() -> io::Result<()> {
+    use amplefile_core::{ChatMessage, append_automatic_title, append_chat_message_pinned, chat_summary, delete_chat, read_chat};
+    use serde_json::json;
+    let tmp=tempdir()?;
+    let state=tmp.path().join("state");
+    let root=tmp.path().join("files");
+    fs::create_dir(&root)?;
+    let folder=Registry::connect(&state,&root)?;
+    let chat="chat-metadata";
+    let user=ChatMessage::turn("first-user".into(),"user","Orchid care".into(),1);
+    append_chat_message_pinned(&root,&folder.id,chat,&user)?;
+    let title=|source:&str,content:&str| {
+        let mut m=ChatMessage::turn(source.to_owned(),"system",content.into(),2);
+        m.kind=Some("conversation_title".into());
+        m.details.insert("titleSource".into(),json!(source));
+        m
+    };
+    let attempt=title("attempted","New Chat");
+    let generated=title("generated","Orchid Care");
+    assert!(append_automatic_title(&root,&folder.id,chat,&user.id,&attempt)?);
+    assert!(!append_automatic_title(&root,&folder.id,chat,&user.id,&attempt)?);
+    append_chat_message_pinned(&root,&folder.id,chat,&title("manual","New Chat"))?;
+    assert!(!append_automatic_title(&root,&folder.id,chat,&user.id,&generated)?);
+    assert_eq!(chat_summary(&root,chat)?.title,"New Chat");
+    let before=read_chat(&root,chat)?;
+    let result=delete_chat(&state,&folder,chat,&uuid::Uuid::new_v4().to_string())?;
+    let id=result["recentlyDeleted"]["entryId"].as_str().unwrap();
+    assert!(read_chat(&root,chat).is_err());
+    assert!(append_automatic_title(&root,&folder.id,chat,&user.id,&generated).is_err());
+    let listing=list_recently_deleted(&state)?;
+    assert_eq!(listing.entries[0]["name"],"New Chat");
+    assert_eq!(listing.entries[0]["restorable"],"in-place");
+    assert_eq!(restore_recently_deleted(&state,id)?.restored["conversationId"],chat);
+    assert_eq!(json!(read_chat(&root,chat)?),json!(before));
+    Ok(())
+}

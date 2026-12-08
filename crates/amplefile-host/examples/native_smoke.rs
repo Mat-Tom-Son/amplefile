@@ -283,6 +283,8 @@ fn main() -> Result<()> {
     ] {
         fs::create_dir(dir)?;
     }
+    fs::create_dir_all(state.join("native-window"))?;
+    fs::write(state.join("native-window/tour-done.json"), b"true")?;
     fs::write(folder.join("keep.txt"), b"known ordinary file\n")?;
     let node = env::split_paths(&env::var_os("PATH").unwrap_or_default())
         .map(|d| d.join("node"))

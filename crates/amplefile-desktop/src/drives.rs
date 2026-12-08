@@ -58,7 +58,7 @@ impl FileManager {
                 match result {
                     Ok(Some(path)) => this.go(path, w, cx),
                     Ok(None) => {
-                        if !this.recents
+                        if this.special.is_none()
                             && drive
                                 .mount_point
                                 .as_ref()

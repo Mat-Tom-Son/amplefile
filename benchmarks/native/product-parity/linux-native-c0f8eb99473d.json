@@ -1,0 +1,193 @@
+{
+  "package": "linux-native-c0f8eb99473d",
+  "desktopSha256": "6508e50c3cc0cbc1605670e9663b90982134af75cee87f5317cc4dfe10cd80d3",
+  "packagedFilesVerified": 17,
+  "sourceDigest": "f8c480770877d324a318140c95354bdfa5329c11ad86b467bbcfd77835374b90",
+  "workspace": {
+    "passed": 149,
+    "failed": 0,
+    "ignored": 9,
+    "protocolJourneys": 29
+  },
+  "isolatedWindow": {
+    "workerAndAgent": true,
+    "liveQuestion": true,
+    "closeLastWindowDuringTurn": true,
+    "recents": true,
+    "settings": true,
+    "settingsKeyboardAndSearch": true,
+    "goToRelativeFolderAndAbsoluteFile": true,
+    "managedConnectedFolderFromKeyboard": true,
+    "restoredTwoWindows": true,
+    "imageAndPdfPixels": true,
+    "createAndRename": true,
+    "tabs": true,
+    "copyCutPasteTrashPutBack": true,
+    "firstFile": "appearance",
+    "visibleFolderItems": 11
+  },
+  "longTranscript": {
+    "messages": 2000,
+    "nativeCopyOfLast": true,
+    "nativeCopyOfFirst": true,
+    "wrappedNestedListRows": true,
+    "repeatEnd": true,
+    "launchToFirstObservedCopyMs": 8801.316330000001
+  },
+  "childChats": {
+    "parent": "Estimate Review",
+    "child": "Compare Prices",
+    "nestedChild": "Tax Detail",
+    "otherFolderEmpty": true,
+    "composerAbsentInChild": true,
+    "questionAnswered": "Use eight percent",
+    "childTurns": 2,
+    "childState": "Done",
+    "backReturnedOneLevelTwice": true
+  },
+  "providerChild": {
+    "title": "Native reviewer",
+    "status": "Done",
+    "steps": [
+      {
+        "id": "reply-step/0",
+        "title": "Reply",
+        "text": "The estimate includes tax."
+      },
+      {
+        "id": "result",
+        "title": "Result",
+        "text": "Tax checked."
+      }
+    ]
+  },
+  "panelMotion": [
+    {
+      "edgeChangesMsAndPx": [
+        [
+          0,
+          20
+        ],
+        [
+          77,
+          48
+        ],
+        [
+          92,
+          73
+        ],
+        [
+          110,
+          91
+        ],
+        [
+          130,
+          103
+        ],
+        [
+          155,
+          117
+        ],
+        [
+          170,
+          123
+        ],
+        [
+          185,
+          127
+        ],
+        [
+          206,
+          130
+        ],
+        [
+          222,
+          133
+        ],
+        [
+          235,
+          135
+        ],
+        [
+          250,
+          136
+        ],
+        [
+          265,
+          137
+        ],
+        [
+          285,
+          138
+        ]
+      ],
+      "idleFrames": 0,
+      "idleSampleMs": 1600,
+      "reducedMotion": false
+    },
+    {
+      "edgeChangesMsAndPx": [
+        [
+          0,
+          20
+        ],
+        [
+          20,
+          138
+        ]
+      ],
+      "idleFrames": 0,
+      "idleSampleMs": 1600,
+      "reducedMotion": true
+    }
+  ],
+  "rowInteraction": [
+    {
+      "appearance": "dark",
+      "arrowOnFileRow": true,
+      "cancelRestoredRow": true,
+      "distinctTextAndResizeCursors": true,
+      "rowRgb": {
+        "hover": 3881791,
+        "press": 5066065,
+        "rest": 2565931
+      }
+    },
+    {
+      "appearance": "light",
+      "arrowOnFileRow": true,
+      "cancelRestoredRow": true,
+      "distinctTextAndResizeCursors": true,
+      "rowRgb": {
+        "hover": 14540513,
+        "press": 13290447,
+        "rest": 15922165
+      }
+    }
+  ],
+  "liveLaunch": {
+    "developmentProfile": true,
+    "session": "wayland",
+    "desktopAndEngineFromPackage": true,
+    "windowHadFolderTitle": true
+  },
+  "tenThousandFileComparison": "scroll-separators.json",
+  "previousUiQualification": "linux-native-eeb88ec24ca8.json",
+  "referenceSuite": {
+    "total": 2233,
+    "pass": 2174,
+    "skip": 53,
+    "fail": 6,
+    "agentApiFileRerun": "All four tests passed in isolation.",
+    "otherFailures": [
+      "Tilted-sign OCR",
+      "Unavailable-folder native watch",
+      "Three system Trash assertions"
+    ]
+  },
+  "conditions": [
+    "Window and input regression checks use private X11 displays and software rendering. Normal desktop launch was checked on Wayland.",
+    "Worker and child Chat regression checks use deterministic test harnesses.",
+    "The Home/End test selects visible text in the shared transcript with 2,000 messages in the AmpleFile Agent window."
+  ]
+}

@@ -24,6 +24,8 @@ pub struct JobId {
 #[derive(Subcommand)]
 pub enum Jobs {
     Start {
+        #[arg(long)]
+        parent_task: Option<Uuid>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -119,9 +121,12 @@ pub struct Checklist {
     items: String,
 }
 fn run(root: &Path, scope: Scope, op: Op) -> io::Result<Output> {
+    run_for(root, scope, op, None)
+}
+fn run_for(root: &Path, scope: Scope, op: Op, parent: Option<Uuid>) -> io::Result<Output> {
     let id = scope.receipt.get();
     let name = op.name();
-    let data = client(root)?.engine_operation(id, scope.connected_folder.as_deref(), op)?;
+    let data = client(root)?.with_parent(parent).engine_operation(id, scope.connected_folder.as_deref(), op)?;
     Ok(Output::act(name, id, data))
 }
 pub fn checklist(root: &Path, value: Checklist) -> io::Result<Output> {
@@ -135,8 +140,13 @@ pub fn checklist(root: &Path, value: Checklist) -> io::Result<Output> {
     )
 }
 pub fn jobs(root: &Path, action: Jobs) -> io::Result<Output> {
+    let parent = match &action {
+        Jobs::Start { parent_task, .. } | Jobs::Stop { parent_task, .. } => *parent_task,
+        _ => None,
+    };
     let (scope, op) = match action {
         Jobs::Start {
+            parent_task: _,
             scope,
             task,
             command,
@@ -221,7 +231,7 @@ pub fn jobs(root: &Path, action: Jobs) -> io::Result<Output> {
             },
         ),
     };
-    run(root, scope, op)
+    run_for(root, scope, op, parent)
 }
 pub fn worktrees(root: &Path, group: Worktrees) -> io::Result<Output> {
     let Worktrees::Manage {

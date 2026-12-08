@@ -1,0 +1,111 @@
+{
+  "package": "linux-native-95ef79db23ed",
+  "reference": "amplefile-desktop-0.4.1-1.x86_64",
+  "verifiedFiles": 17,
+  "productionSourceDigest": "91dc15f22dc5cddc0345153d5a0278abe79a913d8607a8679a5ea2587caf3dc2",
+  "desktopSha256": "b18ceec5079bf5f5a58825d2a1ee355fba5bea6403aa32486377bc47aba2bd0f",
+  "engineSha256": "6445cf900ae83e72ca6aeab425b39592a5922c406ba61298460a8429ccc83562",
+  "workerPermissions": {
+    "receipt": "../engine/worker-permissions/linux.json",
+    "vendorCliVersions": {
+      "codex": "codex-cli 0.173.0-alpha.4.1",
+      "claude": "2.1.339 (Claude Code)"
+    },
+    "workerTurns": 9,
+    "model": "isolated loopback SSE fixture",
+    "externalMcpConfirmation": "The release automatically accepts some external MCP confirmations. The native Chat asks the person for one-time consent."
+  },
+  "fileClipboard": {
+    "x11Receipt": "clipboard/x11-nautilus.json",
+    "wayland": {
+      "desktopSha256": "b18ceec5079bf5f5a58825d2a1ee355fba5bea6403aa32486377bc47aba2bd0f",
+      "peer": "GNOME nautilus 50.4",
+      "session": "Wayland",
+      "copyToNautilus": true,
+      "copyFromNautilus": true,
+      "cutToNautilus": true,
+      "cutFromNautilus": true,
+      "entireFixtureVerified": true,
+      "externalCutKeptBothOnConflict": true
+    },
+    "baseline": {
+      "package": "linux-native-236d5b0204f1",
+      "waylandCopyTypes": [
+        "UTF8_STRING",
+        "pid/1946955",
+        "text/plain",
+        "text/plain;charset=utf-8"
+      ]
+    }
+  },
+  "engineCrash": {
+    "realWindow": {
+      "idleExitMs": 322,
+      "killedRealWindowProcesses": 4,
+      "detachedTurnCompletedExactlyOnce": true,
+      "reattachedToOriginalEngine": true,
+      "reattachedTurnCompletedExactlyOnce": true,
+      "lastOrphanExited": true
+    },
+    "additionalProcessChecks": "../engine/lifetime/packaged.json",
+    "baseline": "The previous package timed out waiting for its idle Engine to exit after SIGKILL of the desktop."
+  },
+  "fileWindow": {
+    "result": "passed",
+    "workerAndAgent": true,
+    "liveQuestion": true,
+    "closeLastWindowDuringTurn": true,
+    "recents": true,
+    "settings": true,
+    "settingsKeyboardAndSearch": true,
+    "goToRelativeFolderAndAbsoluteFile": true,
+    "managedConnectedFolderFromKeyboard": true,
+    "restoredTwoWindows": true,
+    "imageAndPdfPixels": true,
+    "createAndRename": true,
+    "tabs": true,
+    "copyCutPasteTrashPutBack": true
+  },
+  "longChat": {
+    "messages": 2000,
+    "nativeCopyOfLast": true,
+    "nativeCopyOfFirst": true,
+    "wrappedNestedListRows": true,
+    "repeatEnd": true
+  },
+  "childChatAndProviderStatus": [
+    "Done",
+    "Done"
+  ],
+  "rustWorkspace": {
+    "passed": 154,
+    "failed": 0,
+    "ignored": 9,
+    "protocolJourneys": 30
+  },
+  "electronReferenceTests": {
+    "full": {
+      "pass": 2174,
+      "fail": 6,
+      "skipped": 53
+    },
+    "affectedFilesRerun": {
+      "pass": 108,
+      "fail": 5,
+      "skipped": 0
+    },
+    "remainingFailures": [
+      "Tilted-sign OCR",
+      "Rescan after a failed folder watch",
+      "System Trash Delete Immediately",
+      "System Trash Empty Trash",
+      "macOS system Trash adapter"
+    ]
+  },
+  "launch": {
+    "session": "wayland",
+    "focusedWindow": "ThinkPad-Desktop — AmpleFile",
+    "verifiedDesktopAndEngine": true,
+    "activeTurnsJobsOrAutomationsAtSwitch": 0
+  }
+}

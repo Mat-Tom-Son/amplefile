@@ -1,0 +1,160 @@
+{
+  "startup": {
+    "ratioOfMedianSelectTimes": 10.349321299862073,
+    "reductionInMedianSelectTimePercent": 90.33753063581737,
+    "released": {
+      "maxSelectableMs": 1113.132696,
+      "medianSampledPssMiB": 652.615234375,
+      "medianSampledRssMiB": 1331.021484375,
+      "medianSelectableMs": 1034.8583445,
+      "memorySamples": 6,
+      "memorySessions": 1,
+      "minSelectableMs": 1024.791104,
+      "p95SelectableMsNearestRank": 1113.132696,
+      "sampledProcesses": 12,
+      "samples": 8
+    },
+    "rust": {
+      "maxSelectableMs": 124.360318,
+      "medianSampledPssMiB": 58.939453125,
+      "medianSampledRssMiB": 95.75390625,
+      "medianSelectableMs": 99.99287050000001,
+      "memorySamples": 6,
+      "memorySessions": 1,
+      "minSelectableMs": 78.86891999999999,
+      "p95SelectableMsNearestRank": 124.360318,
+      "sampledProcesses": 2,
+      "samples": 8
+    },
+    "nativeFasterPairs": 8,
+    "visibleRowsMs": {
+      "released": 893.6183464999999,
+      "rust": 71.3711605
+    }
+  },
+  "idle": {
+    "ratioOfMedianSelectTimes": 11.950456937470284,
+    "reductionInMedianSelectTimePercent": 91.63211912956623,
+    "released": {
+      "maxSelectableMs": 1251.421073,
+      "medianSampledPssMiB": 559.71728515625,
+      "medianSampledRssMiB": 1242.0625,
+      "medianSelectableMs": 1170.0692985,
+      "memorySamples": 14,
+      "memorySessions": 2,
+      "minSelectableMs": 1088.717524,
+      "p95SelectableMsNearestRank": 1251.421073,
+      "sampledProcesses": 12,
+      "samples": 2,
+      "perSessionMedianPssMiB": [
+        561.3076171875,
+        558.126953125
+      ]
+    },
+    "rust": {
+      "maxSelectableMs": 102.453588,
+      "medianSampledPssMiB": 59.5380859375,
+      "medianSampledRssMiB": 96.07421875,
+      "medianSelectableMs": 97.910005,
+      "memorySamples": 14,
+      "memorySessions": 2,
+      "minSelectableMs": 93.366422,
+      "p95SelectableMsNearestRank": 102.453588,
+      "sampledProcesses": 2,
+      "samples": 2,
+      "perSessionMedianPssMiB": [
+        59.6015625,
+        59.474609375
+      ]
+    }
+  },
+  "scroll": {
+    "apps": [
+      {
+        "app": "released",
+        "sessions": [
+          {
+            "gpuGraphicsMs": 596.079694,
+            "loadavg": "1.52 1.97 2.85 3/2345 1511098",
+            "longestObserverPollMs": 6.879661,
+            "pair": 1,
+            "tabSwitches": 20,
+            "visibleChanges": 618,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 532.857812,
+            "loadavg": "1.79 1.96 2.79 2/2345 1514116",
+            "longestObserverPollMs": 7.737204999999999,
+            "pair": 2,
+            "tabSwitches": 20,
+            "visibleChanges": 566,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 498.6641,
+            "loadavg": "1.82 1.96 2.76 2/2417 1515712",
+            "longestObserverPollMs": 7.435377,
+            "pair": 3,
+            "tabSwitches": 20,
+            "visibleChanges": 544,
+            "wheelInputs": 600
+          }
+        ],
+        "tabSwitchMs": {
+          "median": 192.3222705,
+          "p95": 258.900259
+        },
+        "visibleChanges": 1728,
+        "visibleIntervalMs": {
+          "fractionOver25Ms": 0.009855072463768115,
+          "median": 16.86403700000028,
+          "p95": 22.132284000000027
+        }
+      },
+      {
+        "app": "rust",
+        "sessions": [
+          {
+            "gpuGraphicsMs": 877.830533,
+            "loadavg": "1.48 1.92 2.81 1/2348 1512676",
+            "longestObserverPollMs": 7.909139000000001,
+            "pair": 1,
+            "tabSwitches": 20,
+            "visibleChanges": 595,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 915.882366,
+            "loadavg": "1.83 1.97 2.81 3/2373 1513418",
+            "longestObserverPollMs": 6.85306,
+            "pair": 2,
+            "tabSwitches": 20,
+            "visibleChanges": 591,
+            "wheelInputs": 600
+          },
+          {
+            "gpuGraphicsMs": 892.672726,
+            "loadavg": "2.09 2.01 2.76 1/2344 1517134",
+            "longestObserverPollMs": 8.185349,
+            "pair": 3,
+            "tabSwitches": 20,
+            "visibleChanges": 595,
+            "wheelInputs": 600
+          }
+        ],
+        "tabSwitchMs": {
+          "median": 17.541076000000004,
+          "p95": 21.597287
+        },
+        "visibleChanges": 1781,
+        "visibleIntervalMs": {
+          "fractionOver25Ms": 0.006749156355455568,
+          "median": 16.70564349999995,
+          "p95": 19.64613399999962
+        }
+      }
+    ],
+    "metric": "Time between observable changes in the filename crop and shortcut-to-restored filename and Info pixels"
+  }
+}

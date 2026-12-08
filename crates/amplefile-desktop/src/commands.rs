@@ -75,6 +75,9 @@ impl FileManager {
         }
     }
     pub fn bind_places(&self, ui: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        if self.is_trash() {
+            return ui;
+        }
         ui.on_action(cx.listener(|this, _: &OpenInNewTab, w, cx| {
             this.place_action(PlaceAction::NewTab, this.selected_path(), w, cx)
         }))
@@ -85,7 +88,7 @@ impl FileManager {
             this.place_action(PlaceAction::Reveal, this.selected_path(), w, cx)
         }))
         .on_action(cx.listener(|this, _: &Terminal, w, cx| {
-            if !this.recents {
+            if this.special.is_none() {
                 this.place_action(PlaceAction::Terminal, this.selected_path(), w, cx)
             }
         }))

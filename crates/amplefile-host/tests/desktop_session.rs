@@ -353,6 +353,31 @@ fn system_trash_connected_put_back_records_the_first_recreated_parent_and_empty_
     })?;
     assert_eq!(result["strayRecordsRemoved"], 1);
     assert!(!left.exists());
+
+    let name = Uuid::new_v4().to_string();
+    let payload = data.join("Trash/files").join(&name);
+    let cache = data.join("Trash/directorysizes");
+    fs::write(&payload, "fixture")?;
+    fs::write(&cache, "old sizes")?;
+    let first = window.window_action(WindowAction::ListTrash)?;
+    fs::write(&cache, "recalculated sizes")?;
+    assert!(
+        window
+            .window_action(WindowAction::EmptyTrash {
+                token: first["emptyToken"].as_str().unwrap().into(),
+            })
+            .is_err()
+    );
+    assert!(payload.is_file() && cache.is_file());
+    let reviewed = window.window_action(WindowAction::ListTrash)?;
+    assert_eq!(reviewed["totalItems"], 1);
+    assert_eq!(reviewed["items"][0]["name"], name);
+    assert_eq!(reviewed["strayRecords"], 0);
+    let deleted = window.window_action(WindowAction::EmptyTrash {
+        token: reviewed["emptyToken"].as_str().unwrap().into(),
+    })?;
+    assert_eq!(deleted["removed"].as_array().unwrap().len(), 1);
+    assert!(!cache.exists() && !payload.exists());
     window.shutdown()?;
     assert!(session.child.wait()?.success());
     Ok(())
@@ -637,6 +662,77 @@ fn window_pins_conflict_choices_and_trash_deletion() -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn trash_stop_preserves_the_unfinished_items_and_reports_the_partial_result() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let profile = temp.path().join("profile");
+    let home = temp.path().join("home");
+    let data = home.join("data");
+    let files = data.join("Trash/files");
+    fs::create_dir_all(&files)?;
+    fs::create_dir_all(data.join("Trash/info"))?;
+    // A directory takes long enough to observe the second item through IPC.
+    // Explicit selection means this test can only delete its own three items.
+    let prefix = Uuid::new_v4().to_string();
+    let names = ["first", "second", "last"].map(|suffix| format!("{prefix}-{suffix}"));
+    fs::write(files.join(&names[0]), "first")?;
+    let directory = files.join(&names[1]);
+    fs::create_dir(&directory)?;
+    for index in 0..2048 {
+        fs::write(directory.join(index.to_string()), [])?;
+    }
+    fs::write(files.join(&names[2]), "keep me")?;
+    let (mut session, window, cli) = start(&profile, &home, &data)?;
+    let list: amplefile_platform::system_trash::Listing =
+        serde_json::from_value(window.window_action(WindowAction::ListTrash)?)?;
+    let ids = names
+        .iter()
+        .map(|name| {
+            list.items
+                .iter()
+                .find(|row| &row.name == name)
+                .unwrap()
+                .id
+                .clone()
+        })
+        .collect::<Vec<_>>();
+    let id = Uuid::new_v4();
+    let selected = ids.clone();
+    let result = thread::scope(|scope| -> io::Result<Value> {
+        let client = HostClient::connect(&profile)?;
+        let task = scope.spawn(move || {
+            client.window_action_with_id(id, WindowAction::DeleteTrashItems { ids: selected })
+        });
+        let until = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < until && !task.is_finished() {
+            if let Some(status) = window.file_operation_status(id)?
+                && status.current.as_deref() == Some(&names[1])
+            {
+                assert_eq!(status.stage, "removing");
+                assert_eq!((status.items_done, status.total_items), (1, Some(3)));
+                assert_eq!(
+                    window.window_action(WindowAction::StopOperation { operation: id })?["stopping"],
+                    true
+                );
+                break;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        task.join().unwrap()
+    })?;
+    assert_eq!(result["cancelled"], true);
+    assert_eq!(result["removed"], serde_json::json!(&ids[..2]));
+    assert_eq!(result["notDone"], serde_json::json!(&ids[2..]));
+    assert_eq!(fs::read(files.join(&names[2]))?, b"keep me");
+    assert!(!directory.exists() && !files.join(&names[0]).exists());
+    assert!(window.file_operation_status(id)?.is_none());
+    assert_eq!(cli.receipt(Uuid::new_v4(), id)?["state"], "ok");
+    window.shutdown()?;
+    assert!(session.child.wait()?.success());
+    Ok(())
+}
+
 #[test]
 fn window_archives_are_receipted_and_cancellable_while_streaming() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
@@ -802,6 +898,24 @@ fn window_undo_redo_preserves_exact_plain_and_connected_items() -> io::Result<()
     assert_eq!(fs::read(&renamed)?, b"a new item in the original place");
 
     let f = register(&connected)?;
+    // Recreating a connected file from its History snapshot changes its inode.
+    // Only the host's exact withdrawal and matching restoration can rebind a later Rename.
+    let first = make(&connected, "queued")?;
+    let second = win.window_action(WindowAction::Rename {
+        path: connected.join("queued"),
+        name: "queued-done".into(),
+    })?;
+    let redo_rename = reverse(&second)?;
+    let redo_create = reverse(&first)?;
+    let re_created = reverse(&redo_create)?;
+    let re_named = reverse(&redo_rename)?;
+    assert_eq!(fs::read(connected.join("queued-done"))?, b"");
+    assert!(!connected.join("queued").exists());
+    let external = reverse(&re_named)?;
+    let _retired = reverse(&re_created)?;
+    fs::write(connected.join("queued"), b"separate replacement")?;
+    assert!(reverse(&external).is_err());
+    assert_eq!(fs::read(connected.join("queued"))?, b"separate replacement");
     let created = make(&connected, "memo")?;
     let redo = reverse(&created)?;
     assert!(!connected.join("memo").exists());

@@ -65,7 +65,7 @@ pub enum Sort {
     Kind,
 }
 
-fn collator() -> icu_collator::CollatorBorrowed<'static> {
+pub(crate) fn collator() -> icu_collator::CollatorBorrowed<'static> {
     use icu_collator::{
         Collator, CollatorPreferences,
         options::{CollatorOptions, Strength},
@@ -218,6 +218,10 @@ pub fn free_space(path: &Path) -> Option<String> {
         value.truncate(value.len() - 2);
     }
     Some(format!("{value} {} available", unit.1))
+}
+
+pub fn item_count(count: usize) -> String {
+    format!("{count} {}", if count == 1 { "item" } else { "items" })
 }
 
 pub fn bytes(size: u64) -> String {

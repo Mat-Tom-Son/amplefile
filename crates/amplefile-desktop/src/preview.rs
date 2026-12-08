@@ -1,7 +1,7 @@
 use super::*;
 use crate::appearance::rgb;
 use gpui::{Div, Image, ImageFormat, ObjectFit, SharedString, div, img, uniform_list};
-use gpui_component::button::Button;
+use crate::controls::Button;
 use rustix::fs::{Mode, OFlags};
 use std::{
     fs::File,

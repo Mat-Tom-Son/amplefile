@@ -23,6 +23,19 @@ pub(crate) struct QueuedAnswer {
     text: String,
 }
 impl Engine {
+    pub fn accepting_parent(&self, task: Uuid) -> bool {
+        let state = lock(&self.inner.state);
+        state.active.get(&task).is_some_and(|turn| {
+            !turn.cancelled.load(std::sync::atomic::Ordering::Acquire)
+                && !turn.asking
+                && !turn.record.compaction
+        })
+    }
+
+    pub fn record_parent_action(&self, task: Uuid, action: Value) -> io::Result<()> {
+        lock(&self.inner.graph).record_action(task, action)
+    }
+
     pub fn start_worker_from(
         &self,
         request: TurnRequest,
@@ -75,6 +88,15 @@ impl Engine {
             }
         }
         Ok(serde_json::json!({"taskId":task,"requestId":r["record"]["requestId"],"stopped":true}))
+    }
+    pub fn while_chat_settled<T>(&self, folder:&str, chat:&str, action:impl FnOnce()->io::Result<T>)->io::Result<T>{
+        let state=lock(&self.inner.state);
+        if state.active.values().any(|a|a.record.connected_folder_id.as_deref()==Some(folder) && a.record.request.chat_id==chat)
+            || state.pending_handoffs.contains_key(&(folder.to_owned(),chat.to_owned()))
+            || lock(&self.inner.graph).unsettled_chat(folder,Some(chat)) {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"Finish or stop this Chat’s outstanding work before deleting it."));
+        }
+        action()
     }
     pub fn has_unsettled_work(&self, folder_id: &str) -> bool {
         self.unsettled_locked(&lock(&self.inner.state), folder_id)

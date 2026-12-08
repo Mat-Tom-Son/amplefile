@@ -4,12 +4,31 @@ use amplefile_engine::ImageModelChoice;
 pub(super) struct Controls {
     pub(super) key: Entity<InputState>,
     pub(super) editing: Option<String>,
+    pub(super) saving: bool,
+    pub(super) revealed: bool,
+    configured_on_edit: bool,
+    feedback: Option<(String, String)>,
 }
 impl Controls {
     pub fn new(w: &mut Window, cx: &mut Context<Settings>) -> Self {
+        let key = cx.new(|cx| InputState::new(w, cx).placeholder("API Key").masked(true));
+        cx.subscribe_in(&key, w, |s, _, e, w, cx| match e {
+            InputEvent::PressEnter { secondary: false } => {
+                if let Some(id) = s.images.editing.clone() {
+                    s.save_image_key(id, false, w, cx)
+                }
+            }
+            InputEvent::Change => cx.notify(),
+            _ => (),
+        })
+        .detach();
         Self {
-            key: cx.new(|cx| InputState::new(w, cx).placeholder("API Key").masked(true)),
+            key,
             editing: None,
+            saving: false,
+            revealed: false,
+            configured_on_edit: false,
+            feedback: None,
         }
     }
 }
@@ -26,13 +45,38 @@ impl Settings {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.images.key.update(cx, |i, cx| {
-            i.set_value("", w, cx);
-            if provider.is_some() {
-                i.focus(w, cx);
+        if self.images.saving {
+            return;
+        }
+        self.images.revealed = false;
+        self.images.feedback = None;
+        self.images.configured_on_edit = provider.as_ref().is_some_and(|id| {
+            self.data["providers"].as_array().is_some_and(|rows| {
+                rows.iter()
+                    .any(|p| p["id"] == id.as_str() && p["configured"] == true)
+            })
+        });
+        self.images.key.update(cx, |field, cx| {
+            field.set_value("", w, cx);
+            field.set_masked(true, w, cx);
+            if let Some(id) = &provider {
+                let label = if id == "openai" { "OpenAI" } else { "Google" };
+                field.set_placeholder(format!("Paste {label} API key"), w, cx);
+                field.focus(w, cx);
             }
         });
         self.images.editing = provider;
+        cx.notify();
+    }
+    pub(super) fn reveal_image_key(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.images.saving || self.images.editing.is_none() {
+            return;
+        }
+        self.images.revealed = !self.images.revealed;
+        self.images.key.update(cx, |field, cx| {
+            field.set_masked(!self.images.revealed, w, cx);
+            field.focus(w, cx)
+        });
         cx.notify();
     }
     pub(super) fn save_image_key(
@@ -42,6 +86,9 @@ impl Settings {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.busy || self.images.saving || self.images.editing.as_ref() != Some(&provider) {
+            return;
+        }
         let key = if remove {
             None
         } else {
@@ -51,17 +98,50 @@ impl Settings {
             }
             Some(entered)
         };
-        self.edit_image_key(None, w, cx);
-        self.change(
-            move |client| client.set_image_provider_key(provider, key),
-            cx,
-        );
+        self.images.saving = true;
+        self.images.feedback = None;
+        let state = self.state.clone();
+        let id = provider.clone();
+        let save = cx.background_executor().spawn(async move {
+            let host = HostClient::connect(&state)?;
+            host.set_image_provider_key(id, key)?;
+            Ok::<_, std::io::Error>(read(&host))
+        });
+        cx.spawn_in(w, async move |view, w| {
+            let result = save.await;
+            let _ = view.update_in(w, |s, w, cx| {
+                s.images.saving = false;
+                match result {
+                    Ok(data) => {
+                        s.edit_image_key(None, w, cx);
+                        if s.page == Page::Providers || s.page == Page::Models {
+                            s.data = data;
+                        }
+                        s.images.feedback = Some((
+                            provider,
+                            if remove {
+                                "API key removed."
+                            } else {
+                                "API key saved."
+                            }
+                            .into(),
+                        ));
+                    }
+                    Err(e) => s.images.feedback = Some((provider, e.to_string())),
+                }
+                s.refresh_returned_accounts(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
     pub(super) fn choose_image_model(
         &mut self,
         choice: Option<(String, String)>,
         cx: &mut Context<Self>,
     ) {
+        self.model_row = None;
         self.change(
             move |h| {
                 h.set_image_model(choice.map(|(provider, id)| ImageModelChoice { provider, id }))
@@ -70,26 +150,29 @@ impl Settings {
         );
     }
     pub(super) fn image_providers(&self, cx: &Context<Self>) -> Div {
-        let mut list = col().mt_3().child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("Image Providers"),
-        );
+        let mut section = col()
+            .gap(px(8.))
+            .child(settings_heading("Image Providers"))
+            .child(
+                note("Optional. Codex makes pictures with your ChatGPT sign-in when it’s ready.")
+                    .text_size(px(crate::appearance::text_size() - 1.)),
+            );
         if let Some(error) = self.data["error"].as_str() {
-            return list.child(note(error.to_owned()));
+            return section.child(note(error.to_owned()));
         }
-        for (i, provider) in self.data["providers"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .enumerate()
-        {
+        let Some(providers) = self.data["providers"].as_array() else {
+            return section.child(note("Loading Image Providers…"));
+        };
+        let mut list = settings_card().overflow_hidden();
+        for (i, provider) in providers.iter().enumerate() {
             let (Some(id), Some(name)) = (provider["id"].as_str(), provider["name"].as_str())
             else {
                 continue;
             };
             let id = id.to_owned();
             let saved = provider["configured"] == true;
+            let editing = self.images.editing.as_ref() == Some(&id);
+            let disabled = self.images.saving || self.busy;
             let status = if provider["requiresReentry"] == true {
                 "Enter API Key Again"
             } else if saved {
@@ -97,48 +180,114 @@ impl Settings {
             } else {
                 "Not Connected"
             };
-            let edit = id.clone();
-            list = list.child(
-                row()
-                    .justify_between()
-                    .child(div().child(name.to_owned()))
-                    .child(note(status))
-                    .child(
-                        Button::new(("image-provider", i))
-                            .label(if saved { "Manage" } else { "Set Up" })
-                            .on_click(cx.listener(move |s, _, w, cx| {
-                                s.edit_image_key(Some(edit.clone()), w, cx)
-                            })),
+            let mut actions = row().flex_shrink_0();
+            if !editing {
+                let edit = id.clone();
+                actions = actions.child(
+                    settings_action(
+                        ("image-provider", i),
+                        if saved { "Change Key" } else { "Add Key" },
+                    )
+                    .disabled(disabled)
+                    .on_click(
+                        cx.listener(move |s, _, w, cx| s.edit_image_key(Some(edit.clone()), w, cx)),
                     ),
+                );
+            }
+            let mut provider_row = harness_setup::provider_row(
+                name.to_owned(),
+                &format!(
+                    "Makes pictures with {} {name} API key.",
+                    if id == "openai" { "an" } else { "a" }
+                ),
+                status.to_owned(),
+                saved,
+                actions,
             );
-            if self.images.editing.as_ref() == Some(&id) {
-                let save = id.clone();
-                let mut buttons = row()
+            if editing {
+                let changed = saved != self.images.configured_on_edit;
+                if changed {
+                    provider_row = provider_row.child(
+                        note("This key changed in another window.")
+                            .text_size(px(crate::appearance::text_size() - 1.)),
+                    );
+                }
+                provider_row = provider_row
                     .child(
-                        Button::new(("image-key-save", i))
-                            .label("Save API Key")
-                            .on_click(cx.listener(move |s, _, w, cx| {
-                                s.save_image_key(save.clone(), false, w, cx)
-                            })),
+                        note(if saved { "New API Key" } else { "API Key" })
+                            .text_size(px(crate::appearance::text_size() - 1.)),
                     )
                     .child(
-                        Button::new(("image-key-cancel", i))
-                            .label("Cancel")
-                            .on_click(cx.listener(|s, _, w, cx| s.edit_image_key(None, w, cx))),
+                        row()
+                            .child(
+                                div().min_w_0().flex_1().child(
+                                    Input::new(&self.images.key).disabled(self.images.saving),
+                                ),
+                            )
+                            .child(
+                                Button::new(("image-key-show", i))
+                                    .compact()
+                                    .ghost()
+                                    .xsmall()
+                                    .label(if self.images.revealed { "Hide" } else { "Show" })
+                                    .tooltip(if self.images.revealed {
+                                        "Hide API Key"
+                                    } else {
+                                        "Show API Key"
+                                    })
+                                    .disabled(disabled)
+                                    .on_click(cx.listener(|s, _, w, cx| s.reveal_image_key(w, cx))),
+                            ),
                     );
+                let save = id.clone();
+                let mut buttons = row();
                 if saved {
+                    let id = id.clone();
                     buttons = buttons.child(
                         Button::new(("image-key-remove", i))
-                            .label("Remove API Key")
+                            .compact()
+                            .label("Remove Key")
+                            .disabled(disabled)
                             .on_click(cx.listener(move |s, _, w, cx| {
                                 s.save_image_key(id.clone(), true, w, cx)
                             })),
                     );
                 }
-                list = list.child(Input::new(&self.images.key)).child(buttons);
+                provider_row = provider_row.child(
+                    buttons
+                        .child(div().flex_1())
+                        .child(
+                            Button::new(("image-key-cancel", i))
+                                .compact()
+                                .label("Cancel")
+                                .disabled(disabled)
+                                .on_click(cx.listener(|s, _, w, cx| s.edit_image_key(None, w, cx))),
+                        )
+                        .child(
+                            Button::new(("image-key-save", i))
+                                .compact()
+                                .primary()
+                                .label("Save Key")
+                                .disabled(
+                                    disabled || self.images.key.read(cx).value().trim().is_empty(),
+                                )
+                                .on_click(cx.listener(move |s, _, w, cx| {
+                                    s.save_image_key(save.clone(), false, w, cx)
+                                })),
+                        ),
+                );
             }
+            if let Some((who, feedback)) = &self.images.feedback
+                && who == &id
+            {
+                provider_row = provider_row.child(
+                    note(feedback.clone()).text_size(px(crate::appearance::text_size() - 1.)),
+                );
+            }
+            list = list.child(provider_row);
         }
-        list
+        section = section.child(list);
+        section
     }
     pub(super) fn image_choices(&self) -> Vec<(String, Option<(String, String)>, bool)> {
         let current = &self.data["selected"];
@@ -164,25 +313,74 @@ impl Settings {
         }
         choices
     }
-    pub(super) fn image_models(&self, cx: &Context<Self>) -> Div {
-        let mut panel = col()
-            .mt_3()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Image Model"));
+    pub(super) fn image_models(
+        &self,
+        columns: model_page::ModelColumns,
+        cx: &Context<Self>,
+    ) -> Div {
+        let choices = self.image_choices();
+        let label = choices
+            .iter()
+            .find(|(_, _, selected)| *selected)
+            .map(|(s, _, _)| s.as_str())
+            .unwrap_or("Automatic");
+        let i = self.model_rows.len();
+        let open = self.model_row == Some(i);
+        let mut menu = gpui_component::popover::Popover::new("image-model-picker")
+            .anchor(gpui::Corner::TopRight)
+            .open(open)
+            .track_focus(&self.filter.read(cx).focus_handle(cx))
+            .trigger(columns.trigger("image-model-menu", label.to_owned(), choices.len() > 1))
+            .on_open_change(cx.listener(move |s, open, w, cx| s.open_model_row(i, *open, w, cx)));
+        if open {
+            let query = self.filter.read(cx).value().to_lowercase();
+            let mut list = col()
+                .id("image-options")
+                .max_h(px(220.))
+                .overflow_y_scroll()
+                .gap_0();
+            let mut any = false;
+            for (n, (name, choice, selected)) in choices.into_iter().enumerate() {
+                if !name.to_lowercase().contains(&query) {
+                    continue;
+                }
+                any = true;
+                list =
+                    list.child(
+                        Button::new(("image-model", n))
+                            .ghost()
+                            .compact()
+                            .justify_start()
+                            .label(name)
+                            .when(selected, |b| b.child("✓"))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.choose_image_model(choice.clone(), cx)
+                            })),
+                    );
+            }
+            if !any {
+                list = list.child(note("No matching models"));
+            }
+            menu = menu.child(
+                col()
+                    .w(px(270.))
+                    .child(Input::new(&self.filter))
+                    .child(list),
+            );
+        }
+        let mut panel = settings_card().child(
+            row()
+                .px(px(12.))
+                .py(px(9.))
+                .gap(px(12.))
+                .child(columns.label().child("Image Model"))
+                .child(columns.controls().child(menu)),
+        );
         if let Some(error) = self.data["error"].as_str() {
-            return panel.child(note(error.to_owned()));
+            panel = panel.child(note(error.to_owned()));
         }
         if self.data["selectedAvailable"] == false && !self.data["selected"].is_null() {
             panel = panel.child(note("The saved image model is unavailable."));
-        }
-        for (i, (name, choice, selected)) in self.image_choices().into_iter().enumerate() {
-            panel = panel.child(
-                Button::new(("image-model", i))
-                    .label(name)
-                    .when(selected, |b| b.bg(rgb(0x3d546b)))
-                    .on_click(
-                        cx.listener(move |s, _, _, cx| s.choose_image_model(choice.clone(), cx)),
-                    ),
-            );
         }
         panel
     }

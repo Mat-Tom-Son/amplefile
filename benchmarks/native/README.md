@@ -4,6 +4,8 @@ The [scorecard](scorecard.json) defines the proposed outcomes and performance ta
 
 ## Reproduce the Linux pilot
 
+The [paired Fedora comparison](comparison/linux-native-d9fc6814aae5/README.md) covers startup, settled process-family memory, scrolling in 10,000 files, and Worker replies on the build with inline onboarding and release-managed Codex discovery. It records controlled Worker turns and live Codex replies with raw samples and executable hashes.
+
 On a Linux system with the installed AmpleFile RPM, Rust, coreutils, Xvfb, and a session D-Bus, run from this directory. Use a new receipt filename on every run.
 
 ```sh

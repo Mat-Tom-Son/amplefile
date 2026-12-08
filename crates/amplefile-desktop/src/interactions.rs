@@ -3,7 +3,7 @@ use crate::appearance::rgb;
 use amplefile_engine::Interaction;
 use amplefile_host::HostClient;
 use gpui::{Div, FontWeight, div};
-use gpui_component::button::Button;
+use crate::controls::Button;
 use gpui_component::input::{Input, InputState};
 use serde_json::{Map, Value};
 
@@ -77,7 +77,7 @@ impl FileManager {
             .chat
             .turns
             .iter()
-            .filter(|t| !t.status.is_terminal())
+            .filter(|t| !t.status.is_terminal() && t.native_question.as_deref()==self.chat.child.as_ref().and_then(|c|c.native.as_ref().map(|(_,id)|id.as_str())))
             .find_map(|t| t.interaction.as_ref().map(|a| (t.request.id, a)))
         else {
             self.chat.form = None;

@@ -5,7 +5,7 @@ use std::{
     io,
     path::Path,
 };
-mod legacy;
+pub(super) mod legacy;
 pub mod model;
 mod palettes;
 pub mod store;
@@ -38,6 +38,14 @@ impl Colors {
         }
     }
 }
+#[derive(Clone, Copy)]
+struct Fonts {
+    ui: &'static str,
+    reading: &'static str,
+    strong: &'static str,
+    code: &'static str,
+}
+
 thread_local! {
     static STYLE:Cell<Appearance>=Cell::new(Appearance::default());
     static COLORS:Cell<Colors>=Cell::new(Colors::new(Appearance::default(),false,Device::default()));
@@ -46,7 +54,7 @@ thread_local! {
     static PRESET_REVISION:Cell<u64>=const{Cell::new(0)};
     static REVISION:Cell<u64>=const{Cell::new(0)};
     static FONTS:RefCell<Vec<String>>=const{RefCell::new(Vec::new())};
-    static RESOLVED:Cell<[&'static str;3]>=const{Cell::new([".SystemUIFont",".SystemUIFont","monospace"])};
+    static RESOLVED:Cell<Fonts>=const{Cell::new(Fonts{ui:".SystemUIFont", reading:".SystemUIFont", strong:".SystemUIFont", code:"monospace"})};
     static ISSUE:RefCell<Option<String>>=const{RefCell::new(None)};
 }
 pub fn settings() -> Appearance {
@@ -59,13 +67,16 @@ pub fn issue() -> Option<String> {
     ISSUE.with_borrow(Clone::clone)
 }
 pub fn interface_family() -> &'static str {
-    RESOLVED.get()[0]
+    RESOLVED.get().ui
 }
 pub fn reading_family() -> &'static str {
-    RESOLVED.get()[1]
+    RESOLVED.get().reading
+}
+pub fn strong_reading_family() -> &'static str {
+    RESOLVED.get().strong
 }
 pub fn code_family() -> &'static str {
-    RESOLVED.get()[2]
+    RESOLVED.get().code
 }
 fn text_scale() -> f32 {
     match settings().text {
@@ -93,7 +104,7 @@ pub fn reading_leading() -> f32 {
     reading_size()
         * match settings().spacing {
             Spacing::Tight => 1.45,
-            Spacing::Standard => 1.65,
+            Spacing::Standard => 1.55,
             Spacing::Relaxed => 1.85,
         }
 }
@@ -101,7 +112,7 @@ pub fn paragraph_gap() -> f32 {
     reading_size()
         * match settings().spacing {
             Spacing::Tight => 0.65,
-            Spacing::Standard => 0.9,
+            Spacing::Standard => 0.7,
             Spacing::Relaxed => 1.2,
         }
 }
@@ -137,16 +148,20 @@ pub fn accent_roles() -> AccentRoles {
 pub fn is_light() -> bool {
     COLORS.get().light
 }
-pub fn folder_roles(chosen: u32) -> AccentRoles {
-    FOLDER_ROLES.with_borrow_mut(|cache| {
-        let colors = COLORS.get();
-        let k = (chosen, colors.ground.surface, colors.light);
-        *cache
-            .entry(k)
-            .or_insert_with(|| resolve_accent_roles(chosen, colors.ground.surface, colors.light))
-    })
+pub fn chat_bubble() -> gpui::Rgba {
+    if quiet_messages() {
+        return rgb(0x2e2e33);
+    }
+    let colors = COLORS.get();
+    let accent = if settings().accent == Accent::System && DEVICE.get().accent.is_none() {
+        0x0a64d6
+    } else {
+        colors.chosen
+    };
+    let mut tint = gpui::rgb(accent);
+    tint.a = if colors.light { 0.14 } else { 0.30 };
+    tint
 }
-thread_local! {static FOLDER_ROLES:RefCell<std::collections::HashMap<(u32,u32,bool),AccentRoles>>=RefCell::new(std::collections::HashMap::new());}
 pub fn rgb(c: u32) -> gpui::Rgba {
     gpui::rgb(token(c))
 }
@@ -235,7 +250,7 @@ pub fn selection_text() -> u32 {
         token(0xf1f1f3)
     }
 }
-fn fonts(p: Appearance, cx: &App) -> [&'static str; 3] {
+fn fonts(p: Appearance, cx: &App) -> Fonts {
     FONTS.with_borrow_mut(|available| {
         if available.is_empty() {
             *available = cx.text_system().all_font_names();
@@ -285,7 +300,37 @@ fn fonts(p: Appearance, cx: &App) -> [&'static str; 3] {
             CodeFont::Menlo => pick(&["Menlo", "DejaVu Sans Mono"], "monospace"),
             CodeFont::Consolas => pick(&["Consolas", "Liberation Mono"], "monospace"),
         };
-        [ui, reading, mono]
+        // The Linux shaper can resolve a variable font's regular and bold
+        // weights to the same face. Keep body metrics and find a bold face
+        // only when the requested reading family cannot supply one.
+        let has_bold = |name: &'static str| {
+            let mut font = gpui::font(name);
+            let normal = cx.text_system().resolve_font(&font);
+            font.weight = gpui::FontWeight::BOLD;
+            cx.text_system().resolve_font(&font) != normal
+        };
+        let strong = if cfg!(target_os = "linux") && !has_bold(reading) {
+            let alternatives: &[&str] = if p.reading_font == ReadingFont::Serif {
+                &["Liberation Serif", "DejaVu Serif"]
+            } else {
+                &["Cantarell", "Liberation Sans", "DejaVu Sans"]
+            };
+            alternatives
+                .iter()
+                .copied()
+                .find(|name| {
+                    available.iter().any(|n| n.eq_ignore_ascii_case(name)) && has_bold(name)
+                })
+                .unwrap_or(reading)
+        } else {
+            reading
+        };
+        Fonts {
+            ui,
+            reading,
+            strong,
+            code: mono,
+        }
     })
 }
 fn apply(p: Appearance, cx: &mut App) {
@@ -300,7 +345,6 @@ fn apply(p: Appearance, cx: &mut App) {
     };
     let colors = Colors::new(p, light, DEVICE.get());
     COLORS.set(colors);
-    FOLDER_ROLES.with_borrow_mut(|cache| cache.clear());
     RESOLVED.set(fonts(p, cx));
     let fg = rgb(0xf1f1f3);
     let bg = rgb(0x202024);
@@ -313,17 +357,22 @@ fn apply(p: Appearance, cx: &mut App) {
     };
     gpui_component::Theme::change(mode, None, cx);
     let t = gpui_component::Theme::global_mut(cx);
+    t.colors.link = rgb(0x55adff).into();
     t.font_family = interface_family().into();
     t.mono_font_family = code_family().into();
     t.font_size = px(16. * text_scale());
-    if p.palette != Palette::Original || p.contrast == Contrast::More || DEVICE.get().contrast {
-        t.colors.background = bg.into();
-        t.colors.foreground = fg.into();
-        t.colors.muted_foreground = muted.into();
-        t.colors.border = border.into();
-        t.colors.muted = rgb(0x27272b).into();
-        t.colors.input = gpui::rgb(colors.ground.strong).into();
-    }
+    t.colors.background = bg.into();
+    t.colors.foreground = fg.into();
+    t.colors.muted_foreground = muted.into();
+    t.colors.border = border.into();
+    t.colors.muted = rgb(0x27272b).into();
+    t.colors.input = if p.palette == Palette::Original { border.into() } else { gpui::rgb(colors.ground.strong).into() };
+    t.colors.popover = rgb(0x27272b).into();
+    t.colors.popover_foreground = fg.into();
+    t.colors.secondary = rgb(0x2e2e33).into();
+    t.colors.secondary_foreground = fg.into();
+    t.colors.secondary_hover = rgb(0x46464c).into();
+    t.colors.secondary_active = rgb(0x46464c).blend(gpui::Rgba {a:0.1,..fg}).into();
     if p.accent != Accent::System || DEVICE.get().accent.is_some() {
         t.colors.primary = gpui::rgb(colors.roles.solid).into();
         t.colors.primary_foreground = gpui::rgb(colors.roles.on_solid).into();

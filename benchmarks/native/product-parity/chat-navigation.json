@@ -1,0 +1,14 @@
+{
+  "typedDraftVisibleBeforeEnter": true,
+  "enginePausedDuringChatSwitchAndEnter": true,
+  "consecutiveEnterCount": 2,
+  "acceptedTurns": 1,
+  "correctChat": true,
+  "otherChatUnchanged": true,
+  "frontChatImmediateShortcut": true,
+  "backToHistory": true,
+  "separateChatFromHistory": true,
+  "backgroundReplySettled": true,
+  "dragAndResetBothPanes": true,
+  "desktopSha256": "bb5d5f1a948f2fe93df1a90f57c1582d2136c46af8a64cc7e011f4364087342c"
+}

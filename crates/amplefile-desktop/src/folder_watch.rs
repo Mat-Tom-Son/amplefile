@@ -17,8 +17,23 @@ struct Changes {
     renames: Vec<(PathBuf, PathBuf)>,
 }
 type Pending = Arc<Mutex<Changes>>;
+enum WatchedNames {
+    FolderEntries { show_hidden: bool },
+    ChatTranscripts,
+}
+
+impl WatchedNames {
+    fn includes(&self, folder: &Path, name: &std::ffi::OsStr) -> bool {
+        match self {
+            Self::FolderEntries { show_hidden } => entry_visible(folder, name, *show_hidden),
+            Self::ChatTranscripts => name.to_str().and_then(|n| n.strip_suffix(".jsonl"))
+                .is_some_and(amplefile_core::valid_chat_id),
+        }
+    }
+}
+
 struct Subscriber {
-    hidden: bool,
+    names: WatchedNames,
     changes: Pending,
     wake: async_channel::Sender<()>,
 }
@@ -132,7 +147,7 @@ fn service() -> io::Result<&'static Hub> {
                             && [from, to].iter().all(|p| {
                                 p.parent() == Some(folder)
                                     && p.file_name()
-                                        .is_some_and(|n| entry_visible(folder, n, target.hidden))
+                                        .is_some_and(|n| target.names.includes(folder, n))
                             })
                         {
                             if pending.renames.len() < 512 {
@@ -144,7 +159,7 @@ fn service() -> io::Result<&'static Hub> {
                         for p in &e.paths {
                             if p.parent() == Some(folder)
                                 && p.file_name()
-                                    .is_some_and(|name| entry_visible(folder, name, target.hidden))
+                                    .is_some_and(|name| target.names.includes(folder, name))
                             {
                                 pending.paths.insert(p.clone());
                                 if pending.paths.len() > 512 {
@@ -189,6 +204,14 @@ impl Subscription {
     }
 
     pub(crate) fn open(folder: PathBuf, hidden: bool) -> io::Result<Self> {
+        Self::subscribe(folder, WatchedNames::FolderEntries { show_hidden: hidden })
+    }
+
+    pub(crate) fn chat_transcripts(root: &Path) -> io::Result<Self> {
+        Self::subscribe(root.join(".amplefile/conversations"), WatchedNames::ChatTranscripts)
+    }
+
+    fn subscribe(folder: PathBuf, names: WatchedNames) -> io::Result<Self> {
         let hub = service()?;
         let (tx, wake) = async_channel::bounded(1);
         let changes = Pending::default();
@@ -199,7 +222,7 @@ impl Subscription {
                 folder: folder.clone(),
                 id,
                 subscriber: Subscriber {
-                    hidden,
+                    names,
                     changes: changes.clone(),
                     wake: tx,
                 },
@@ -239,7 +262,7 @@ pub struct FileWatch {
 }
 impl FileManager {
     pub fn watch_folder(&mut self, reconcile: bool, w: &Window, cx: &mut Context<Self>) {
-        if !self.front_tab || self.agent || self.recents {
+        if !self.front_tab || self.agent || self.special.is_some() {
             self.file_watch = None;
             return;
         }
@@ -300,7 +323,7 @@ impl FileManager {
                     let state = view.update(w, |v, _| {
                         (
                             v.loading,
-                            v.path == path && v.hidden == hidden && !v.recents,
+                            v.path == path && v.hidden == hidden && v.special.is_none(),
                             v.revision,
                             v.sort,
                             v.descending,
@@ -342,7 +365,7 @@ impl FileManager {
                     .await;
                 if view
                     .update(w, |v, cx| {
-                        if v.path != path || v.hidden != hidden || v.recents {
+                        if v.path != path || v.hidden != hidden || v.special.is_some() {
                             return;
                         }
                         if v.revision != revision

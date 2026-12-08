@@ -154,16 +154,20 @@ impl Graph {
                 }
             }
         }
-        if g.pending.exists() {
-            let change: Changes = serde_json::from_reader(File::open(&g.pending)?)?;
-            g.apply(change)?;
-        }
+        g.recover_pending()?;
         let purge = g.pending.with_file_name("request-purge.json");
         if purge.try_exists()? {
             g.resume_purge(&purge)?;
         }
         g.recover(store)?;
         Ok(g)
+    }
+    pub(super) fn recover_pending(&mut self) -> io::Result<()> {
+        if self.pending.try_exists()? {
+            let change: Changes = serde_json::from_reader(File::open(&self.pending)?)?;
+            self.apply(change)?;
+        }
+        Ok(())
     }
     fn index(&mut self, v: Value) -> io::Result<()> {
         let id = string(&v, "requestId")?;
@@ -236,6 +240,45 @@ impl Graph {
         store::atomic(&self.pending, &serde_json::to_vec(&c)?)?;
         self.apply(c)
     }
+    pub(super) fn record_action(&mut self, task: Uuid, mut action: Value) -> io::Result<()> {
+        let key = self.tasks.get(&task.to_string()).ok_or_else(missing)?;
+        let mut record = self.records.get(key).ok_or_else(missing)?.clone();
+        let at = stamp(now());
+        action["at"] = json!(at);
+        push(&mut record, "actions", action)?;
+        record["updatedAt"] = json!(at);
+        self.commit(Changes { records: vec![record], ..Default::default() })
+    }
+    pub(crate) fn mark_native_children(&mut self, task:Uuid)->io::Result<()> {
+        let id=self.tasks.get(&task.to_string()).ok_or_else(missing)?;
+        let mut record=self.records.get(id).ok_or_else(missing)?.clone();
+        let mut ids=record["nativeChildTurns"].as_array().cloned().unwrap_or_default();
+        if ids.contains(&json!(task)){return Ok(())}
+        ids.push(json!(task));
+        record["nativeChildTurns"]=Value::Array(ids);
+        self.commit(Changes{records:vec![record],..Default::default()})
+    }
+
+    pub(crate) fn chat_edges(&self, scopes:&[String])->(Vec<crate::child_chats::Edge>,Vec<Uuid>) {
+        let mut edges=vec![];
+        let mut native=vec![];
+        for record in self.records.values() {
+            let folder=record["owner"]["connectedFolderId"].as_str().unwrap_or("amplefile-agent");if !scopes.iter().any(|s|s==folder){continue}
+            native.extend(rows(record,"nativeChildTurns").filter_map(|v|v.as_str()?.parse::<Uuid>().ok()));
+            let Some(chat)=record["owner"]["conversationId"].as_str() else {continue};
+            let Some(origin)=chat.strip_prefix("chat-").and_then(|v|self.tasks.get(v)).and_then(|id|self.records.get(id)) else {continue};
+            // delegate creates an independent Chat; thread.send later continues the same branch.
+            if origin["surface"]!="system" || origin["owner"]!=record["owner"] {continue}
+            let Some(parent)=origin["parentRequestId"].as_str().and_then(|id|self.records.get(id)) else {continue};
+            if parent["owner"]["connectedFolderId"]!=record["owner"]["connectedFolderId"] {continue}
+            let Some(parent_chat)=parent["owner"]["conversationId"].as_str().filter(|id|*id!=chat) else {continue};
+            let Some(task)=rows(record,"turns").last().and_then(|t|t["taskId"].as_str()) .and_then(|id|id.parse().ok()) else {continue};
+            let question=rows(record,"questionIds").filter_map(|q|self.questions.get(q.as_str()?)).any(|q|q["state"]=="open"&&q["respondent"]=="person");
+            edges.push(crate::child_chats::Edge{folder:folder.into(),parent:parent_chat.into(),chat:chat.into(),task,state:record["state"].as_str().unwrap_or("").into(),question});
+        }
+        (edges,native)
+    }
+
     pub fn list(&self, folder: Option<&str>) -> Vec<Value> {
         let mut out = self
             .records
@@ -1043,9 +1086,11 @@ impl Graph {
             template,
         }))
     }
-    pub fn unsettled(&self, folder_id: &str) -> bool {
+    pub fn unsettled(&self, folder_id: &str) -> bool {self.unsettled_chat(folder_id, None)}
+    pub fn unsettled_chat(&self, folder_id:&str, chat:Option<&str>)->bool {
         self.records.values().any(|r| {
             r["owner"]["connectedFolderId"] == folder_id
+                && chat.is_none_or(|id| r["owner"]["conversationId"] == id || rows(r,"turns").any(|t|t["conversationId"]==id))
                 && (matches!(
                     r["state"].as_str(),
                     Some("waiting" | "working" | "handed_off")
@@ -1129,7 +1174,8 @@ impl Graph {
             .and_then(|ts| ts.iter_mut().find(|t| same_task(t, turn.request.id)))
             .ok_or_else(missing)?;
         if !matches!(item["state"].as_str(), Some("running" | "accepted")) {
-            return Ok(());
+            // The turn row can commit before its request and ancestors refresh.
+            return self.refresh(&rid);
         }
         item["state"] = json!(match turn.status {
             TurnStatus::Succeeded => "succeeded",

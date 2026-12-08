@@ -4,16 +4,101 @@ use std::time::Duration;
 #[derive(Default)]
 pub struct SelectedInfo {
     generation: u64,
+    related_ticket: u64,
+    pub related: Vec<PathBuf>,
+    pub kind: Option<String>,
+    pub selection_refs: Vec<(String, amplefile_core::EntryKind)>,
+    pub count: Option<usize>,
     pub rows: Vec<(&'static str, String)>,
 }
-fn read(path: &Path) -> std::io::Result<Vec<(&'static str, String)>> {
+pub enum Measurement {
+    Calculating,
+    Ready(amplefile_core::FolderSize),
+    Failed(String),
+}
+fn item_date(time: std::time::SystemTime) -> String {
+    let local = chrono::DateTime::<chrono::Local>::from(time);
+    let today = chrono::Local::now().date_naive();
+    let day = if local.date_naive() == today {
+        "Today".into()
+    } else if Some(local.date_naive()) == today.pred_opt() {
+        "Yesterday".into()
+    } else {
+        local.format("%b %-d, %Y").to_string()
+    };
+    format!("{day} at {}", local.format("%-I:%M %p"))
+}
+fn read(
+    path: &Path,
+    folder: Option<&ConnectedFolder>,
+    hidden: bool,
+) -> std::io::Result<SelectedInfo> {
     let md = std::fs::symlink_metadata(path)?;
     let mut rows = Vec::new();
     if let Some(parent) = path.parent() {
-        rows.push(("Where", places::folder_name(parent)))
+        let where_text = folder
+            .and_then(|f| {
+                parent.strip_prefix(&f.root).ok().map(|relative| {
+                    std::iter::once(f.name.clone())
+                        .chain(
+                            relative
+                                .components()
+                                .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+                        )
+                        .collect::<Vec<_>>()
+                        .join(" › ")
+                })
+            })
+            .unwrap_or_else(|| parent.to_string_lossy().into_owned());
+        rows.push(("Where", where_text));
+    }
+    let mut kind = None;
+    let mut file_bytes = md.is_file().then(|| md.len());
+    if md.is_symlink()
+        && let Ok(target) = std::fs::read_link(path)
+    {
+        let target_md = std::fs::metadata(path);
+        let missing = target_md
+            .as_ref()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        let original = if target.is_relative() {
+            path.parent().unwrap_or(path).join(target)
+        } else {
+            target
+        };
+        rows.push((
+            if missing { "Missing" } else { "Original" },
+            original.to_string_lossy().into_owned(),
+        ));
+        if let Ok(target_md) = target_md {
+            let entry_kind = if target_md.is_file() {
+                amplefile_core::EntryKind::File
+            } else if target_md.is_dir() {
+                amplefile_core::EntryKind::Folder
+            } else {
+                amplefile_core::EntryKind::Other
+            };
+            let entry = FileEntry {
+                name: places::folder_name(&original),
+                path: original,
+                kind: entry_kind,
+                size_bytes: None,
+                modified: None,
+            };
+            kind = Some(format!("Link to {}", places::kind_label(&entry)));
+            file_bytes = target_md.is_file().then(|| target_md.len());
+        } else if missing {
+            kind = Some("Broken Link".into());
+        }
     }
     if let Ok(created) = md.created() {
-        rows.push(("Created", places::date(created)))
+        rows.push(("Created", item_date(created)))
+    }
+    if let Ok(modified) = md.modified() {
+        rows.push(("Modified", item_date(modified)));
+    }
+    if let Some(bytes) = file_bytes {
+        rows.push(("Size", places::bytes(bytes)));
     }
     #[cfg(target_os = "linux")]
     {
@@ -49,18 +134,172 @@ fn read(path: &Path) -> std::io::Result<Vec<(&'static str, String)>> {
                 .map_or_else(|| md.gid().to_string(), |g| g.name),
         ));
     }
-    Ok(rows)
+    let count = if md.is_dir() {
+        std::fs::read_dir(path).ok().and_then(|mut entries| {
+            entries.try_fold(0, |n, e| {
+                let entry = e.ok()?;
+                Some(
+                    n + usize::from(amplefile_core::entry_visible(
+                        path,
+                        &entry.file_name(),
+                        hidden,
+                    )),
+                )
+            })
+        })
+    } else {
+        None
+    };
+    Ok(SelectedInfo {
+        rows,
+        count,
+        kind,
+        selection_refs: Vec::new(),
+        generation: 0,
+        related_ticket: 0,
+        related: Vec::new(),
+    })
 }
 impl FileManager {
-    pub fn refresh_item_info(&mut self, cx: &mut Context<Self>) {
-        self.item_info.generation += 1;
-        self.item_info.rows.clear();
-        if self.selected.len() != 1 {
-            return;
+    fn related_source(&self) -> Option<(ConnectedFolder, PathBuf)> {
+        if self.special.is_some()
+            || self.agent
+            || self.chat.tab != crate::chat::PanelTab::Info
+            || !self
+                .smart
+                .status
+                .as_ref()
+                .is_some_and(|s| s.master_enabled && s.enabled)
+        {
+            return None;
         }
-        let Some(path) = self.selected.first().cloned() else {
+        Some((self.folder.clone()?, self.history_file()?.to_owned()))
+    }
+    fn related_current(&self, ticket: u64, folder: &str, source: &Path) -> bool {
+        self.item_info.related_ticket == ticket
+            && self.chat.tab == crate::chat::PanelTab::Info
+            && self.folder.as_ref().is_some_and(|f| f.id == folder)
+            && self.history_file() == Some(source)
+    }
+    pub(super) fn read_related(&mut self, cx: &mut Context<Self>) {
+        self.item_info.related.clear();
+        self.item_info.related_ticket += 1;
+        let ticket = self.item_info.related_ticket;
+        let Some((folder, source)) = self.related_source() else {
             return;
         };
+        let state = self.state.clone();
+        let expected_folder = folder.id.clone();
+        let expected_source = source.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(300))
+                .await;
+            if !this
+                .read_with(cx, |v, _| {
+                    v.related_current(ticket, &expected_folder, &expected_source)
+                })
+                .unwrap_or(false)
+            {
+                return;
+            }
+            let hits = cx
+                .background_executor()
+                .spawn(async move { amplefile_core::related_files(&state, &folder, &source, 5) })
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                if v.related_current(ticket, &expected_folder, &expected_source) {
+                    v.item_info.related = hits
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter_map(|h| h.path.map(PathBuf::from))
+                        .collect();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    pub(super) fn show_related_file(&mut self, path: PathBuf, w: &Window, cx: &mut Context<Self>) {
+        if !self.item_info.related.contains(&path) {
+            return;
+        }
+        let Some((folder, source)) = self.related_source() else {
+            return;
+        };
+        let state = self.state.clone();
+        let expected_folder = folder.id.clone();
+        let expected_source = source.clone();
+        let ticket = self.item_info.related_ticket;
+        // Content and ignore rules can change while the person reads Info.
+        let fresh = cx
+            .background_executor()
+            .spawn(async move { amplefile_core::related_files(&state, &folder, &source, 5) });
+        cx.spawn_in(w, async move |this, cx| {
+            let hits = fresh.await.unwrap_or_default();
+            let _ = this.update_in(cx, |v, w, cx| {
+                if !v.related_current(ticket, &expected_folder, &expected_source) {
+                    return;
+                }
+                v.item_info.related = hits
+                    .into_iter()
+                    .filter_map(|h| h.path.map(PathBuf::from))
+                    .collect();
+                if v.item_info.related.contains(&path) {
+                    v.reveal_inspected_file(&path, w, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    pub fn refresh_item_info(&mut self, cx: &mut Context<Self>) {
+        self.item_info.generation += 1;
+        self.read_related(cx);
+        self.item_info.selection_refs.clear();
+        if let Some(folder) = &self.folder
+            && !self.agent
+            && self.special.is_none()
+            && !self.selected.is_empty()
+        {
+            self.item_info.selection_refs.extend(
+                self.entries
+                    .iter()
+                    .filter(|e| {
+                        self.selected.contains(&e.path)
+                            && matches!(
+                                e.kind,
+                                amplefile_core::EntryKind::Folder | amplefile_core::EntryKind::File
+                            )
+                            && !self.folders.iter().any(|nested| {
+                                nested.id != folder.id
+                                    && e.path.starts_with(&nested.root)
+                                    && nested.root.starts_with(&folder.root)
+                            })
+                    })
+                    .filter_map(|e| {
+                        Some((
+                            e.path.strip_prefix(&folder.root).ok()?.to_str()?.to_owned(),
+                            e.kind,
+                        ))
+                    }),
+            );
+        }
+        self.item_info.rows.clear();
+        self.item_info.count = None;
+        self.item_info.kind = None;
+        let path = match self.selected.len() {
+            1 => self.selected.first().cloned(),
+            0 if self.special.is_none() && self.folder.as_ref().is_some_and(|f| f.root != self.path) => {
+                Some(self.path.clone())
+            }
+            _ => None,
+        };
+        let Some(path) = path else {
+            return;
+        };
+        let folder = self.folder.clone();
+        let hidden = self.hidden;
         let generation = self.item_info.generation;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -74,15 +313,82 @@ impl FileManager {
             }
             let rows = cx
                 .background_executor()
-                .spawn(async move { read(&path) })
+                .spawn(async move { read(&path, folder.as_ref(), hidden) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.item_info.generation == generation {
-                    this.item_info.rows = rows.unwrap_or_default();
+                    let details = rows.unwrap_or_default();
+                    this.item_info.count = details.count;
+                    this.item_info.kind = details.kind;
+                    this.item_info.rows = details.rows;
                     cx.notify()
                 }
             });
         })
         .detach()
+    }
+}
+impl FileManager {
+    pub(super) fn measure(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if self
+            .measured
+            .as_ref()
+            .is_some_and(|(p, s)| p == &path && !matches!(s, Measurement::Failed(_)))
+        {
+            return;
+        }
+        self.measured = Some((path.clone(), Measurement::Calculating));
+        let measured = path.clone();
+        let work = cx
+            .background_executor()
+            .spawn(async move { amplefile_core::measure_folder_size(&measured) });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.measured.as_ref().is_some_and(|(p, _)| p == &path) {
+                    this.measured = Some((
+                        path,
+                        result.map_or_else(
+                            |e| Measurement::Failed(e.to_string()),
+                            Measurement::Ready,
+                        ),
+                    ));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    #[test]
+    fn info_distinguishes_folder_contents_and_live_and_missing_link_targets() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::write(root.join("note.txt"), "cedar").unwrap();
+        fs::write(root.join(".hidden"), "hidden").unwrap();
+        symlink("note.txt", root.join("link")).unwrap();
+        symlink("lost.txt", root.join("missing")).unwrap();
+        assert_eq!(read(root, None, false).unwrap().count, Some(3));
+        let live = read(&root.join("link"), None, false).unwrap();
+        assert_eq!(live.kind.as_deref(), Some("Link to Plain text"));
+        assert!(
+            live.rows
+                .iter()
+                .any(|(label, value)| *label == "Size" && value == "5 B")
+        );
+        assert!(
+            read(&root.join("missing"), None, false)
+                .unwrap()
+                .rows
+                .iter()
+                .any(|(label, _)| *label == "Missing")
+        );
     }
 }

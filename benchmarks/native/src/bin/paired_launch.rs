@@ -13,8 +13,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let bytes = fs::read(raw)?;
     let v: Value = serde_json::from_slice(&bytes)?;
+    let full=v["qualifiedLaunchProtocol"].as_bool()==Some(true);
+    if full && (v["failure"].is_object() || v["trials"].as_array().is_none_or(|a|a.len()!=60)) {
+        return Err("UI-01 requires sixty successful observations from thirty complete pairs".into());
+    }
     let mut pairs = BTreeMap::new();
     for trial in v["trials"].as_array().ok_or("Missing trials")? {
+        if full {
+            let result=&trial["verification"];
+            if result["allExpectedNames"]!=1000 || result["lastFilenameVisible"]!=true || result["connectedFolderId"]!="space-1234567890abcdef"
+            || result["filenameManifestSha256"]!="479a39979c8ef906e762daf986c2e6a5f90f870d9006f70ac848179db310593e"
+            || result["newInteractiveSessionTokenMs"].as_f64().is_none() || result["postSelectionLiveActCallMs"].as_f64().is_none() {
+                return Err("A UI-01 trial is missing its complete listing, final row, identity, or working live service".into());
+            }
+        }
         let id = trial["pair"].as_u64().ok_or("Missing pair id")?;
         let side = match trial["app"].as_str() {
             Some("released") => 0,
@@ -67,7 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tail = 0.05 / (2. * 3.);
     let lo = ratios[(DRAWS as f64 * tail).floor() as usize];
     let hi = ratios[(DRAWS as f64 * (1. - tail)).floor() as usize];
-    let report = json!({"scenario":"UI-01 Linux virtual display launch pilot","evidenceSha256":format!("{:x}",Sha256::digest(bytes)),"completePairs":pairs.len(),"releasedMedianMs":baseline,"nativeMedianMs":native,"nativeOverRelease":native/baseline,"pairedBootstrapInterval":[lo,hi],"resamples":DRAWS,"familyConfidence":0.95,"plannedComparisons":3,"seed":"56ec9f01be3a73d2","estimator":"ratio of median times, percentile interval, paired resampling with replacement","pilotMeetsNumericThreshold":hi<=0.70,"physicalDisplayQualified":false});
+    let report = json!({"scenario":if full {"UI-01 Linux process-cold, cache-warm nested GPU launch"}else{"UI-01 Linux virtual display launch pilot"},"qualifiedWorkload":full,"evidenceSha256":format!("{:x}",Sha256::digest(bytes)),"completePairs":pairs.len(),"releasedMedianMs":baseline,"nativeMedianMs":native,"nativeOverRelease":native/baseline,"pairedBootstrapInterval":[lo,hi],"resamples":DRAWS,"familyConfidence":0.95,"plannedComparisons":3,"seed":"56ec9f01be3a73d2","estimator":"ratio of median times, percentile interval, paired resampling with replacement","pilotMeetsNumericThreshold":hi<=0.70,"physicalDisplayQualified":false});
     serde_json::to_writer_pretty(
         fs::OpenOptions::new()
             .write(true)

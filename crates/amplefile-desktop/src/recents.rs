@@ -1,50 +1,55 @@
 use super::*;
 
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SpecialPlace { Recents, Trash }
+impl SpecialPlace {
+    pub fn name(self) -> &'static str {
+        match self { Self::Recents => "Recents", Self::Trash => "Trash" }
+    }
+}
 #[derive(Clone, PartialEq)]
 pub enum Location {
     Folder(PathBuf),
-    Recents,
+    Special(SpecialPlace),
 }
 impl FileManager {
     pub fn location(&self) -> Location {
-        if self.recents {
-            Location::Recents
-        } else {
-            Location::Folder(self.path.clone())
-        }
+        self.special.map_or_else(|| Location::Folder(self.path.clone()), Location::Special)
     }
+    pub fn is_trash(&self) -> bool { self.special == Some(SpecialPlace::Trash) }
     pub fn place_name(&self) -> String {
-        if self.recents {
-            "Recents".into()
+        if let Some(place) = self.special {
+            place.name().into()
         } else {
-            self.folder
-                .as_ref()
-                .filter(|f| f.root == self.path)
+            self.folder.as_ref().filter(|f| f.root == self.path)
                 .map_or_else(|| places::folder_name(&self.path), |f| f.name.clone())
         }
     }
     pub fn go_recent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.recents {
+        self.go_special(SpecialPlace::Recents, w, cx)
+    }
+    pub fn go_special(&mut self, place: SpecialPlace, w: &mut Window, cx: &mut Context<Self>) {
+        if self.special == Some(place) {
+            self.load(w, cx);
             return;
         }
         self.direction.push(self.location());
         self.forward.clear();
-        self.show_location(Location::Recents, w, cx)
+        self.show_location(Location::Special(place), w, cx)
     }
     pub fn show_location(&mut self, place: Location, w: &mut Window, cx: &mut Context<Self>) {
-        match place {
-            Location::Folder(path) => {
-                self.recents = false;
-                self.show_path(path, w, cx)
-            }
-            Location::Recents => {
-                self.recents = true;
+        let path = match place {
+            Location::Folder(path) => { self.special = None; path }
+            Location::Special(place) => {
+                self.special = Some(place);
                 self.sort = Sort::Modified;
                 self.descending = true;
                 self.mode = ViewMode::List;
-                self.show_path(self.path.clone(), w, cx);
+                self.path.clone()
             }
-        }
+        };
+        self.show_path(path, w, cx)
     }
     pub fn read_recent(&mut self, w: &Window, cx: &mut Context<Self>) {
         self.revision += 1;
@@ -53,7 +58,7 @@ impl FileManager {
         let standard = self
             .standard
             .iter()
-            .filter(|(_, label, _)| matches!(label.as_str(), "Desktop" | "Documents" | "Downloads"))
+            .filter(|(_, _, kind)| matches!(*kind, "desktop" | "documents" | "downloads"))
             .map(|(p, _, _)| p.clone())
             .collect::<Vec<_>>();
         self.loading = true;
@@ -69,7 +74,7 @@ impl FileManager {
         cx.spawn_in(w, async move |this, w| {
             let result = work.await;
             let _ = this.update_in(w, |this, w, cx| {
-                if !this.recents || this.revision != ticket {
+                if this.special != Some(SpecialPlace::Recents) || this.revision != ticket {
                     return;
                 }
                 this.loading = false;

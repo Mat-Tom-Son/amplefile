@@ -51,6 +51,29 @@ struct Term {
     rare: bool,
     telling: bool,
 }
+impl Term {
+    fn new(word: String, weight: f64, rare: bool) -> Self {
+        let n = word.chars().count();
+        let telling = n >= 3 || !word.is_ascii();
+        let stem = word
+            .chars()
+            .take(if n <= 4 {
+                n
+            } else {
+                (3 * n).div_ceil(5).max(4)
+            })
+            .collect();
+        let shorter = (n >= 4).then(|| word.chars().take(n - 1).collect());
+        Self {
+            word,
+            stem,
+            shorter,
+            telling,
+            weight,
+            rare: rare && telling,
+        }
+    }
+}
 fn ranking_terms(db: &Connection, query: &str, total: usize) -> io::Result<Vec<Term>> {
     let threshold = (total.div_ceil(2)).max(3);
     let rare_limit = total.div_ceil(50).max(3);
@@ -69,25 +92,11 @@ fn ranking_terms(db: &Connection, query: &str, total: usize) -> io::Result<Vec<T
                 |r| Ok(r.get::<_, u32>(0)? as usize),
             )
             .map_err(sql)?;
-        let n = word.chars().count();
-        let telling = n >= 3 || !word.is_ascii();
-        let stem = word
-            .chars()
-            .take(if n <= 4 {
-                n
-            } else {
-                (3 * n).div_ceil(5).max(4)
-            })
-            .collect();
-        let shorter = (n >= 4).then(|| word.chars().take(n - 1).collect());
-        terms.push(Term {
+        terms.push(Term::new(
             word,
-            stem,
-            shorter,
-            telling,
-            weight: ((total as f64 + 1.) / (count as f64 + 0.5)).ln(),
-            rare: count <= rare_limit && telling,
-        });
+            ((total as f64 + 1.) / (count as f64 + 0.5)).ln(),
+            count <= rare_limit,
+        ));
         counts.push(count);
     }
     if total >= 8 && terms.len() > 1 && counts.iter().any(|c| *c < threshold) {
@@ -277,6 +286,102 @@ pub fn smart_search_scoped(
     query: &str,
     options: &RecallOptions,
 ) -> io::Result<RecallResult> {
+    rank(state, folder, query, options, None)
+}
+
+/// Return other live files in this Connected Folder that read like the selected file.
+pub fn related_files(
+    state: &Path,
+    folder: &ConnectedFolder,
+    source: &Path,
+    limit: usize,
+) -> io::Result<Vec<RecallHit>> {
+    let options = RecallOptions {
+        files: true,
+        chats: false,
+        limit,
+        ..RecallOptions::default()
+    };
+    Ok(rank(state, folder, "", &options, Some(source))?.hits)
+}
+
+struct RelatedSource {
+    key: String,
+    path: PathBuf,
+    identity: String,
+    terms: String,
+}
+
+fn read_source(
+    tx: &Connection,
+    policy: &Policy<'_>,
+    path: &Path,
+) -> io::Result<Option<RelatedSource>> {
+    let rel = relative(path)?;
+    let row:Option<(String,String)>=tx.query_row(
+        "SELECT sha256,identity FROM files WHERE path=? AND status='indexed' AND sha256 IS NOT NULL AND identity IS NOT NULL",
+        [rel],|row|Ok((row.get(0)?,row.get(1)?))).optional().map_err(sql)?;
+    let Some((key, id)) = row else {
+        return Ok(None);
+    };
+    if !policy
+        .file(path)
+        .and_then(|file| file.metadata())
+        .is_ok_and(|md| identity(&md) == id)
+    {
+        return Ok(None);
+    }
+    let mut chunks=tx.prepare("SELECT body FROM chunks WHERE sha256=? AND length(body)<=131072 ORDER BY ordinal LIMIT 3").map_err(sql)?;
+    let mut rows = chunks.query([&key]).map_err(sql)?;
+    let mut counts = std::collections::HashMap::<String, (usize, usize)>::new();
+    const STOP: &str = "about after also been before being between both could does each from have here into just like more most much must only other over same should some such than that their them then there these they this those through very what when where which while will with would your";
+    while let Some(row) = rows.next().map_err(sql)? {
+        let text = inflate(
+            row.get_ref(0)
+                .map_err(sql)?
+                .as_blob()
+                .map_err(io::Error::other)?,
+        )?;
+        for word in words(&text) {
+            if word.chars().count() < 4
+                || !word.starts_with(char::is_alphabetic)
+                || STOP.split_whitespace().any(|w| w == word)
+            {
+                continue;
+            }
+            let position = counts.len();
+            counts.entry(word).or_insert((0, position)).0 += 1;
+        }
+    }
+    let mut terms: Vec<_> = counts.into_iter().collect();
+    terms.sort_by_key(|(word, (n, i))| {
+        (
+            std::cmp::Reverse(*n),
+            std::cmp::Reverse(word.chars().count()),
+            *i,
+        )
+    });
+    let terms = terms
+        .into_iter()
+        .take(12)
+        .map(|(word, _)| word)
+        .collect::<Vec<_>>()
+        .join(" ");
+    Ok(Some(RelatedSource {
+        key,
+        path: path.into(),
+        identity: id,
+        terms,
+    }))
+}
+
+fn rank(
+    state: &Path,
+    folder: &ConnectedFolder,
+    query: &str,
+    options: &RecallOptions,
+    similar_to: Option<&Path>,
+) -> io::Result<RecallResult> {
     let path = options
         .path
         .as_ref()
@@ -287,7 +392,7 @@ pub fn smart_search_scoped(
         return Err(invalid("Choose files or Chats to search."));
     }
     let query = query.trim();
-    if query.is_empty() || query.len() > 16 * 1024 {
+    if (query.is_empty() && similar_to.is_none()) || query.len() > 16 * 1024 {
         return Err(invalid("Enter a search query of up to 16 KiB."));
     }
     let scope = Scope::new(state, folder, false)?;
@@ -352,7 +457,23 @@ pub fn smart_search_scoped(
     if !reasons.is_empty() {
         result.coverage["pdfsNotRead"] = json!(reasons)
     }
-    let terms = ranking_terms(&tx, query, st.chunks.unwrap_or(0))?;
+    let policy = Policy::new(&scope)?;
+    let source = if let Some(path) = similar_to {
+        let Some(indexed) = read_source(&tx, &policy, path)? else {
+            return Ok(result);
+        };
+        Some(indexed)
+    } else {
+        None
+    };
+    let terms = if let Some(source) = &source {
+        words(&source.terms)
+            .into_iter()
+            .map(|word| Term::new(word, 1., true))
+            .collect()
+    } else {
+        ranking_terms(&tx, query, st.chunks.unwrap_or(0))?
+    };
     let literal = query
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -406,8 +527,13 @@ pub fn smart_search_scoped(
         }
     }
     if !options.exact
-        && let Some(candidates) =
-            semantic::candidates(&tx, query, &scope_clause("chunk_id"), &arguments)?
+        && let Some(candidates) = semantic::candidates(
+            &tx,
+            query,
+            source.as_ref().map(|s| s.key.as_str()),
+            &scope_clause("chunk_id"),
+            &arguments,
+        )?
     {
         for (rank, c) in candidates.into_iter().enumerate() {
             let id = c.id;
@@ -439,7 +565,6 @@ pub fn smart_search_scoped(
             .unwrap()
             .remove("lexicalOnlyReason");
     }
-    let policy = Policy::new(&scope)?;
     let mut best = BTreeMap::new();
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -466,7 +591,11 @@ pub fn smart_search_scoped(
             continue;
         };
         let sha = key.split(':').next().unwrap_or("");
-        if !valid_hash(sha) {
+        if !valid_hash(sha)
+            || source
+                .as_ref()
+                .is_some_and(|s| s.key.split(':').next() == Some(sha))
+        {
             continue;
         }
         let body = inflate(&bytes)?;
@@ -529,6 +658,9 @@ pub fn smart_search_scoped(
             {
                 let fresh =
                     Some(identity(&meta)) == row.get::<_, Option<String>>(1).map_err(sql)?;
+                if source.is_some() && !fresh {
+                    continue;
+                }
                 matches.push((
                     fresh,
                     path,
@@ -581,12 +713,24 @@ pub fn smart_search_scoped(
             keep(&mut best, format!("chat:{id}:{m}"), hit);
         }
     }
+    if let Some(source) = &source
+        && !Policy::new(&scope)?
+            .file(&source.path)
+            .and_then(|file| file.metadata())
+            .is_ok_and(|md| identity(&md) == source.identity)
+    {
+        return Ok(result);
+    }
     scope.verify_root()?;
     if mode(&scope)? == "off" {
         return Err(invalid("Smart Search was turned off during this query."));
     }
     result.hits = best.into_values().collect();
     result.hits.sort_by(better);
+    if source.is_some() {
+        let mut seen = HashSet::new();
+        result.hits.retain(|h| seen.insert(h.sha256.clone()));
+    }
     trim_hits(&mut result.hits, options.limit);
     result.coverage["staleHits"] = json!(result.hits.iter().filter(|h| !h.fresh).count());
     Ok(result)

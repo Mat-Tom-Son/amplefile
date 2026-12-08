@@ -1,5 +1,7 @@
 # Worker and Automation qualification on Linux
 
+The [keyboard-to-visible-reply comparison](reply-visible/README.md) covers 32 controlled Worker turns and four live Codex turns on the installed release and the frozen Rust desktop.
+
 These scenarios use two real desktop programs, the installed AmpleFile 0.4.1 CLI and its Rust counterpart, and a release-installed Pi executable. A private OpenAI-compatible loopback peer supplies known model events without a provider account. Pi executes its own file tool and sends the result back to the peer. The released and native apps each use an independently seeded profile and an ordinary Connected Folder with a portable Chat.
 
 ## Worker latency
@@ -44,6 +46,8 @@ The fourth launch reversed product order and recorded Pi's explicit `agent_start
 The checker saved the actual sampled ink around the matching glyphs. Each image contains the preceding sample on the left and the first matching sample on the right, at the same coordinates. [Released first paint](linux-release-first-paint.png) · [Native first paint](linux-rust-first-paint.png) · [Released admission samples](linux-release-pi-admission.json) · [Native admission samples](linux-rust-pi-admission.json)
 
 ## Admission, interruption and restart
+
+The [desktop crash regression](lifetime/README.md) covers Engine retirement, reattachment, background jobs and Automation scheduling after a desktop process dies.
 
 The checker dropped the CLI's output channel, read its caller-known request ID in the durable journal, and killed the sending CLI while it was still running. It tried the same request again. Both products refused the replay, returned the original receipt and produced exactly one user row and one model turn. While the model stream was open, the desktop navigated to an independently verified Home folder. The last window then accepted a real X11 close-window event. The Worker finished in the background, and the installed CLI read the exact assistant suffix.
 
@@ -110,4 +114,25 @@ bwrap --unshare-user --unshare-net --unshare-ipc --unshare-pid --die-with-parent
   --ro-bind "$runner" /runner --ro-bind "$bench_dir/native" /profile \
   --bind "$bench_dir/pi-reuse" /evidence \
   /runner pi-reuse /usr/bin/true /usr/bin/true /profile /evidence/reuse.json
+```
+
+## Signed-in Workers on Fedora
+
+The resident Rust host independently selected, launched and recorded a real Antigravity Worker and a real Codex Worker in disposable Connected Folders. Each returned the requested sentence using the chosen Chat model. The probe read the resulting portable assistant message, the saved Chat choice and the harness id in the durable turn. Antigravity returned eight models from the released installation and used Gemini 4 Neon. Codex returned eight models and used GPT-6.2-Sol. Both runs used the person's existing vendor login in a temporary home. The recorded durations each describe a single request. [Signed-in Worker evidence](linux-signed-in-workers.json)
+
+Claude Code 2.1.337 initially reported a signed-in account and four distinct models. Its first Worker failed with the vendor's explicit OAuth refresh rejection. A fresh-profile run of the corrected host allowed the vendor's one-shot status command to exit, rechecked status after model initialization, and reported **Sign In Needed** with zero available models before sending a prompt. A grant may still be rejected by the provider after discovery. The Rust host remembers an explicit terminal OAuth rejection for that grant and recognizes a changed login on the next discovery. The machine-local rejection marker contains a digest of the vendor-reported login identity and expiry. The native Settings window displayed **Sign In Needed** and a **Sign In** button in the isolated Claude profile. [Captured Settings window](linux-claude-sign-in-needed.png) Pi and the standalone GitHub Copilot CLI were absent in this desktop environment. [Observed results](linux-signed-in-workers.json) · [Claude Code credential management](https://code.claude.com/docs/en/authentication#credential-management)
+
+The original Codex reply used the Codex executable on the development shell’s PATH, ChatGPT’s bundled 0.173.0-alpha.4.1. On this machine Niri starts the native desktop with a shorter PATH. The released app has a complete, separate Codex CLI 0.174.0 under its managed installation. With that executable and the regular Codex CLI login, native Settings reported **Ready** and displayed eight models. With the same executable and an empty account store, the host reported **Sign In Needed**. The desktop discovery check sends no model prompts. [Niri discovery results](linux-niri-codex.json) · [Corrected native Settings](linux-niri-codex-after.png) · [Fresh onboarding](linux-niri-codex-tour.png)
+
+The opt-in probe requires Fedora x86-64, Bubblewrap and the release installation. Its final two arguments are the directory containing the three native binaries and the current release profile. Use the release profile which owns the managed Antigravity installation. The default Rust profile is resolved inside the temporary home. Model discovery sends no prompt. Each invocation of `reply` submits one real vendor request using the selected account's allowance. The `timeout` case uses a local silent process and takes about 75 seconds. [Qualification runner](qualify-signed-in-worker.sh)
+
+```sh
+cargo build --locked -p amplefile-cli -p amplefile-host --bins --example signed_in_worker
+benchmarks/native/engine/qualify-signed-in-worker.sh catalog claudeAgent target/debug "$HOME/.config/AmpleFile"
+benchmarks/native/engine/qualify-signed-in-worker.sh catalog codex target/debug "$HOME/.config/AmpleFile"
+benchmarks/native/engine/qualify-signed-in-worker.sh signedout codex target/debug "$HOME/.config/AmpleFile"
+benchmarks/native/engine/qualify-signed-in-worker.sh reply antigravity target/debug "$HOME/.config/AmpleFile"
+benchmarks/native/engine/qualify-signed-in-worker.sh reply codex target/debug "$HOME/.config/AmpleFile"
+benchmarks/native/engine/qualify-signed-in-worker.sh timeout claudeAgent target/debug "$HOME/.config/AmpleFile"
+cargo test --locked -p amplefile-engine
 ```

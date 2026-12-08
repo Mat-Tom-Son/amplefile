@@ -20,6 +20,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let folder = evidence.join("Archive Fixture");
     let home = evidence.join("home");
     let state = evidence.join("profile");
+    previously_onboarded(&state)?;
     fs::create_dir_all(&folder)?;
     fs::create_dir_all(&home)?;
     let original = folder.join("blueprint.txt");

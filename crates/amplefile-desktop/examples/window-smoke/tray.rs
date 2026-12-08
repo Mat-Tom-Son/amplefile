@@ -38,6 +38,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         .ok_or("Missing desktop executable")?
         .join("amplefile-desktop");
     let state = evidence.join("state");
+    previously_onboarded(&state)?;
     let mut app = WindowProcess(
         Command::new(bin)
             .env("HOME", &home)

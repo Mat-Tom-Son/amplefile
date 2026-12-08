@@ -461,6 +461,12 @@ fn master_switch_erases_caches_resumes_interrupted_erase_and_preserves_folder_ch
     let all = state.join("state/connected-folders");
     let key = fs::read_dir(&all)?.next().unwrap()?.path();
     assert!(key.join("index/index.sqlite").is_file());
+    // The UI offers Pause while a real indexing pass owns this folder's lease.
+    let pass = fs::File::open(key.join("index-refresh.lock"))?;
+    pass.lock()?;
+    assert!(smart_search_status(&state, &folder)?.indexing_now);
+    drop(pass);
+    assert!(!smart_search_status(&state, &folder)?.indexing_now);
     for record in [
         state.join("state/amplefile-agent"),
         all.join("disconnected"),
@@ -508,5 +514,103 @@ fn master_switch_erases_caches_resumes_interrupted_erase_and_preserves_folder_ch
     assert!(st.enabled && st.mode == "paused");
     assert!(refresh_smart_search(&state, &folder).is_err());
     assert_eq!(smart_search(&state, &folder, "sunflower", 5)?.hits.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn related_files_use_source_content_and_only_live_unique_files_in_scope() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("workshop");
+    fs::create_dir_all(root.join("Archive"))?;
+    let folder = Registry::connect(&state, &root)?;
+    let source = "Tamarack watershed restoration. Tamarack seedlings stabilize riparian terraces.";
+    let match_text =
+        "The archive records tamarack seedlings, watershed restoration, and riparian terraces.";
+    fs::write(root.join("meeting.txt"), source)?;
+    fs::write(root.join("identical.txt"), source)?;
+    fs::write(root.join("Archive/2022.txt"), match_text)?;
+    fs::write(root.join("Archive/copy.txt"), match_text)?;
+    fs::write(
+        root.join("unrelated.txt"),
+        "Budget payroll mileage invoice.",
+    )?;
+    for name in ["obsolete.txt", "ignored.txt", "unreadable.txt"] {
+        fs::write(
+            root.join(name),
+            format!("Tamarack watershed survey of riparian terraces. {name}"),
+        )?;
+    }
+    let other = temp.path().join("outside.txt");
+    fs::write(&other, match_text)?;
+    symlink(&other, root.join("link.txt"))?;
+    fs::create_dir(root.join("Nested"))?;
+    Registry::connect(&state, &root.join("Nested"))?;
+    fs::write(
+        root.join("Nested/private.txt"),
+        "Tamarack seedlings and riparian watershed",
+    )?;
+    set_smart_search_enabled(&state, &folder, true)?;
+    refresh_smart_search(&state, &folder)?;
+    fs::write(
+        root.join("obsolete.txt"),
+        "This file is now a grocery list.",
+    )?;
+    fs::write(root.join(".gitignore"), "ignored.txt\n")?;
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(root.join("unreadable.txt"), fs::Permissions::from_mode(0))?;
+    let hits = amplefile_core::related_files(&state, &folder, Path::new("meeting.txt"), 5)?;
+    assert!(hits.iter().all(|h| h.fresh && h.source == "file"));
+    if std::env::var_os("AMPLEFILE_VERIFY_RELATED_VECTORS").is_some() {
+        assert!(
+            hits.iter().any(
+                |h| h.path.as_ref().is_some_and(|p| p.starts_with("Archive/"))
+                    && h.reasons.contains(&"semantic")
+                    && h.cosine.is_some()
+            ),
+            "expected a calibrated source-vector hit"
+        );
+    }
+    assert_eq!(
+        hits.iter()
+            .filter(|h| h.path.as_deref().is_some_and(|p| p.starts_with("Archive/")))
+            .count(),
+        1
+    );
+    for name in [
+        "meeting.txt",
+        "identical.txt",
+        "obsolete.txt",
+        "ignored.txt",
+        "link.txt",
+        "Nested/private.txt",
+    ] {
+        assert!(
+            hits.iter().all(|h| h.path.as_deref() != Some(name)),
+            "unexpected hit {name}"
+        );
+    }
+    if fs::File::open(root.join("unreadable.txt")).is_err() {
+        assert!(
+            hits.iter()
+                .all(|h| h.path.as_deref() != Some("unreadable.txt"))
+        );
+    }
+    for name in [
+        "obsolete.txt",
+        "ignored.txt",
+        "link.txt",
+        "Nested/private.txt",
+    ] {
+        assert!(amplefile_core::related_files(&state, &folder, Path::new(name), 5)?.is_empty());
+    }
+    assert!(amplefile_core::related_files(&state, &folder, &other, 5).is_err());
+    assert!(
+        amplefile_core::related_files(&state, &folder, Path::new("../outside.txt"), 5).is_err()
+    );
+    set_smart_search_enabled(&state, &folder, false)?;
+    assert!(
+        amplefile_core::related_files(&state, &folder, Path::new("meeting.txt"), 5)?.is_empty()
+    );
     Ok(())
 }
