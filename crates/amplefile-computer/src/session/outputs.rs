@@ -130,7 +130,7 @@ pub(super) fn root_text(result: &Value, args: &Value) -> String {
         let geometry = if bounds.is_object() {
             format!(
                 " (frame {},{} {}x{})",
-                bounds["x"], bounds["y"], bounds["w"], bounds["h"]
+                bounds["x"], bounds["y"], bounds["width"], bounds["height"]
             )
         } else {
             String::new()
@@ -146,6 +146,22 @@ pub(super) fn root_text(result: &Value, args: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn root_results_include_public_ref_and_native_frame() {
+        let data = json!({"totalMatches":1,"roots":[{
+            "ref":"@r5","kind":"window","app":"Files","pid":3,"title":"Documents",
+            "bounds":{"x":12,"y":14,"width":500,"height":600}
+        }]});
+        assert_eq!(
+            root_text(&data, &json!({})),
+            "Found 1 matching root; returned 1. Use @r refs with observe_ui({ root: \"@rN\" }).\n- @r5 window Files pid 3 — Documents (frame 12,14 500x600)"
+        );
+        assert_eq!(
+            root_text(&json!({"roots":[]}), &json!({"app":"Files"})),
+            "No roots matched the supplied filters."
+        );
+    }
+
     #[test]
     fn multibyte_text_pages_do_not_split_a_scalar_or_expose_another_turn() {
         let text = "界".repeat(30000);
