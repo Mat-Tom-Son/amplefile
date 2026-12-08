@@ -2002,3 +2002,81 @@ fn harness_probe_and_worktrees_have_distinct_read_and_act_envelopes() -> io::Res
     fs::write(profile.scratch.join("child.release"), "")?;
     Ok(())
 }
+
+#[test]
+fn host_death_after_act_admission_names_the_receipt_to_recover() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    profile.start()?;
+    let folder = profile.success(&["connected-folders", "create", "--name", "Interrupted"])?;
+    let owner = field(&folder["connectedFolder"], "id");
+    let turn = profile.success(&[
+        "chat",
+        "send",
+        "--connected-folder",
+        owner,
+        "--new",
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--message",
+        "Hold child.",
+    ])?;
+    profile.wait_for_gate("child.started")?;
+    let job = profile.success(&[
+        "jobs",
+        "start",
+        "--connected-folder",
+        owner,
+        "--task",
+        field(&turn, "taskId"),
+        "--command",
+        "sleep 5",
+    ])?;
+    let receipt = Uuid::new_v4().to_string();
+    let cli = profile
+        .command(env!("CARGO_BIN_EXE_amplefile"))
+        .args([
+            "jobs",
+            "output",
+            "--connected-folder",
+            owner,
+            "--job",
+            field(&job["job"], "jobId"),
+            "--wait",
+            "10",
+            "--request-id",
+            &receipt,
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let admitted = loop {
+        if profile.receipt(&receipt)?["state"] == "accepted" {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        thread::sleep(Duration::from_millis(25));
+    };
+    let mut engine = profile.process.take().expect("Started test host");
+    engine.kill()?;
+    engine.wait()?;
+    let output = cli.wait_with_output()?;
+    assert!(admitted, "The jobs output act was never admitted.");
+    let error = cli_error(output, 6, "unavailable");
+    assert_eq!(
+        error["error"]["message"],
+        format!(
+            "AmpleFile disconnected before answering act {receipt}. 'amplefile-native receipts show --id {receipt}' tells whether it ran."
+        )
+    );
+    profile.start()?;
+    assert_eq!(profile.receipt(&receipt)?["state"], "accepted");
+    fs::write(profile.scratch.join("child.release"), "")?;
+    Ok(())
+}
