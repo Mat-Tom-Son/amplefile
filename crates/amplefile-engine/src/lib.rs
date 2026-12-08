@@ -215,6 +215,7 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 
 struct ActiveTurn {
     harness_token: String,
+    tool_calls: harness_tool::Calls,
     record: TurnRecord,
     cancelled: Arc<AtomicBool>,
     asking: bool,
@@ -622,6 +623,7 @@ impl Engine {
             record.request.id,
             ActiveTurn {
                 harness_token: format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
+                tool_calls: Default::default(),
                 record: record.clone(),
                 asking: false,
                 steer: None,

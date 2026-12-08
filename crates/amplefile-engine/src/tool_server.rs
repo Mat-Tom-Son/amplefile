@@ -4,7 +4,6 @@
 use crate::{TurnRecord, Uuid, invalid};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     io::{self, Read, Write},
@@ -28,26 +27,29 @@ impl ToolServer {
             return None;
         }
         r.request_id.as_ref()?;
-        let root = &engine.inner.store.base;
-        let token = crate::lock(&engine.inner.state)
-            .active
-            .get(&r.request.id)?
-            .harness_token
-            .clone();
-        let exe = env::current_exe().ok()?;
-        let dir = exe.parent()?;
+        let mut ctx = Self::for_owner(engine, r).ok()?;
+        let dir = ctx.host.parent()?;
         let host = dir.join("amplefile-engine").canonicalize().ok()?;
-        let cli = dir.join("amplefile").canonicalize().ok()?;
-        if host.parent() != Some(dir) || cli.parent() != Some(dir) {
+        if host.parent() != Some(dir) {
             return None;
         }
-        Some(Self {
-            host,
-            root: root.into(),
+        ctx.host = host;
+        Some(ctx)
+    }
+    pub(crate) fn for_owner(engine: &crate::Engine, record: &TurnRecord) -> io::Result<Self> {
+        let token = crate::lock(&engine.inner.state)
+            .active
+            .get(&record.request.id)
+            .ok_or_else(crate::harness_tool::wrong_turn)?
+            .harness_token
+            .clone();
+        Ok(Self {
+            host: env::current_exe()?,
+            root: engine.inner.store.base.clone(),
             token,
-            task: r.request.id,
-            folder: r.connected_folder_id.clone(),
-            chat: r.request.chat_id.clone(),
+            task: record.request.id,
+            folder: record.connected_folder_id.clone(),
+            chat: record.request.chat_id.clone(),
         })
     }
     pub(crate) fn resident_spec(worker: bool, name: &str) -> Option<Value> {
@@ -67,7 +69,21 @@ impl ToolServer {
         )
     }
     pub fn catalog(&self) -> Vec<Value> {
-        Self::catalog_for(self.folder.is_some())
+        let mut list = Self::catalog_for(self.folder.is_some());
+        let prefix = crate::harness_tool::call_prefix(self.task);
+        for tool in &mut list {
+            let schema = &mut tool["inputSchema"];
+            schema["properties"]["amplefileCall"] = json!({
+                "type": "string",
+                "description": format!("Use {prefix}000001 for the first call, then increment the final six digits. Retry with the same identifier.")
+            });
+            if let Some(required) = schema["required"].as_array_mut() {
+                required.push(json!("amplefileCall"));
+            } else {
+                schema["required"] = json!(["amplefileCall"]);
+            }
+        }
+        list
     }
     fn catalog_for(worker: bool) -> Vec<Value> {
         let text = json!({"type":"string","minLength":1});
@@ -167,32 +183,11 @@ impl ToolServer {
         list
     }
     fn validate(&self, name: &str, input: &Value) -> io::Result<()> {
-        let spec = self
-            .catalog()
-            .into_iter()
-            .find(|t| t["name"] == name)
+        let spec = Self::resident_spec(self.folder.is_some(), name)
             .ok_or_else(|| invalid("Unknown tool for this owner."))?;
         crate::tool_catalog::validate(&spec["inputSchema"], input)
     }
-    fn request_id(&self, name: &str, input: &Value, id: &Value) -> io::Result<Uuid> {
-        let key = input.get("clientRequestId").unwrap_or(id);
-        let digest = Sha256::digest(serde_json::to_vec(&json!([
-            self.task,
-            key,
-            name,
-            if input.get("clientRequestId").is_some() {
-                Value::Null
-            } else {
-                input.clone()
-            }
-        ]))?);
-        let mut bytes = [0; 16];
-        bytes.copy_from_slice(&digest[..16]);
-        bytes[6] = bytes[6] & 15 | 0x40;
-        bytes[8] = bytes[8] & 63 | 0x80;
-        Ok(Uuid::from_bytes(bytes))
-    }
-    fn arguments(&self, name: &str, input: &Value, id: &Value) -> io::Result<Vec<String>> {
+    fn arguments(&self, name: &str, input: &Value, id: Uuid) -> io::Result<Vec<String>> {
         self.validate(name, input)?;
         let data = input
             .as_object()
@@ -242,10 +237,7 @@ impl ToolServer {
                 | "job_start"
                 | "job_stop"
         ) {
-            args.extend([
-                "--request-id".into(),
-                self.request_id(name, input, id)?.to_string(),
-            ]);
+            args.extend(["--request-id".into(), id.to_string()]);
         }
         if name == "job_stop" {
             args.extend(["--parent-task".into(), self.task.to_string()]);
@@ -312,12 +304,12 @@ impl ToolServer {
         args.push("--json".into());
         Ok(args)
     }
-    fn call<'a>(
+    pub(crate) fn execute<'a>(
         &self,
         mut name: &'a str,
         input: &'a Value,
-        id: &Value,
-        resident: &mut impl FnMut(&Path, &str, Uuid, Uuid, &str, &Value) -> io::Result<Value>,
+        id: Uuid,
+        resident: impl FnOnce(&str, &Value) -> io::Result<Value>,
     ) -> io::Result<Value> {
         self.validate(name, input)?;
         let empty = json!({});
@@ -368,28 +360,49 @@ impl ToolServer {
                 | "task_status"
         ) || name == "job_output" && args.get("job").is_none()
             || amplefile_computer::catalog()
-            .iter()
-            .any(|t| t["name"] == name)
+                .iter()
+                .any(|t| t["name"] == name)
             || name.starts_with("chat_")
             || name.starts_with("amplefile_engine_")
         {
-            resident(
-                &self.root,
-                &self.token,
-                self.task,
-                self.request_id(name, args, id)?,
-                name,
-                args,
-            )
+            resident(name, args)
         } else {
             self.invoke(name, args, id)
         }
     }
-    fn invoke(&self, name: &str, args: &Value, id: &Value) -> io::Result<Value> {
-        let cli = env::current_exe()?
+    fn forward(
+        &self,
+        name: &str,
+        input: &Value,
+        resident: &mut impl FnMut(&Path, &str, Uuid, Uuid, &str, &Value) -> io::Result<Value>,
+    ) -> io::Result<Value> {
+        let mut arguments = input
+            .as_object()
+            .cloned()
+            .ok_or_else(crate::harness_tool::wrong_turn)?;
+        let call = arguments
+            .remove("amplefileCall")
+            .ok_or_else(crate::harness_tool::wrong_turn)?;
+        let call = call.as_str().ok_or_else(crate::harness_tool::wrong_turn)?;
+        let id = crate::harness_tool::call_id(self.task, call)?;
+        resident(
+            &self.root,
+            &self.token,
+            self.task,
+            id,
+            name,
+            &Value::Object(arguments),
+        )
+    }
+    fn invoke(&self, name: &str, args: &Value, id: Uuid) -> io::Result<Value> {
+        let dir = self
+            .host
             .parent()
-            .ok_or_else(|| invalid("Missing product CLI directory."))?
-            .join("amplefile");
+            .ok_or_else(|| invalid("Missing product CLI directory."))?;
+        let cli = dir.join("amplefile").canonicalize()?;
+        if cli.parent() != Some(dir) {
+            return Err(invalid("Missing product CLI directory."));
+        }
         let mut child = Command::new(cli)
             .args(self.arguments(name, args, id)?)
             .env("AMPLEFILE_CLI_STATE_DIR", &self.root)
@@ -480,9 +493,7 @@ pub fn serve_harness_tools_with(
                     Some("tools/list") => Ok(json!({"tools":ctx.catalog()})),
                     Some("tools/call") => {
                         let name = params["name"].as_str().unwrap_or("");
-                        let empty = json!({});
-                        let arguments = params.get("arguments").unwrap_or(&empty);
-                        ctx.call(name, arguments, id, &mut resident)
+                        ctx.forward(name, &params["arguments"], &mut resident)
                     }
                     .or_else(|e| {
                         Ok(json!({"content":[{"type":"text","text":e.to_string()}],"isError":true}))

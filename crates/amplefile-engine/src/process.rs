@@ -660,6 +660,14 @@ pub(crate) fn run(
     if !context.is_empty() {
         prepared.request.prompt = format!("{context}\n\n{}", prepared.request.prompt);
     }
+    let tool_server = crate::tool_server::ToolServer::for_turn(engine, &prepared);
+    if tool_server.is_some() && !prepared.compaction {
+        let prefix = crate::harness_tool::call_prefix(prepared.request.id);
+        prepared.request.prompt = format!(
+            "Start amplefileCall at \"{prefix}000001\" this turn. Increment the final six digits for each new AmpleFile tool call. Retry with the same UUID. For collaboration actions it is also the receipt ID.\n\n{}",
+            prepared.request.prompt
+        );
+    }
     let record = &prepared;
     let mut sink = Sink {
         engine,
@@ -671,7 +679,6 @@ pub(crate) fn run(
     };
     let request = &record.request;
     let session = record.session_id.as_deref();
-    let tool_server = crate::tool_server::ToolServer::for_turn(engine, record);
     let mut args: Vec<OsString> = match request.harness {
         Harness::Codex => vec!["app-server".into(), "--listen".into(), "stdio://".into()],
         Harness::ClaudeCode => {
