@@ -35,6 +35,14 @@ as stopped and the Engine removes its CLI session. Set
 inhibitor through `systemd-inhibit --list`. The Fedora run observed the
 inhibitor during the held turn and its release on Quit.
 
+Pass `--logout` after `native` to send the GNOME Session Manager sequence
+through the private bus. The driver cancels the first query while the Worker
+is running, then commits logout. It checks that AmpleFile answers the final
+request after retiring the Engine's CLI session and preserves the selected
+file and stopped turn. The Cargo host suite separately releases and reacquires
+the desktop lease around a held Worker, then checks idle retirement and a
+fresh Engine session.
+
 The terminal window driver uses the same private X11 and D-Bus setup, with a
 fresh fixture directory. It opens **File → Open Terminal Here**, captures
 the working directory and literal arguments sent to a fixture terminal,

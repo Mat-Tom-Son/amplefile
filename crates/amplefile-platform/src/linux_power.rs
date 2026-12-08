@@ -2,7 +2,8 @@
 use std::{io, time::Duration};
 use zbus::{
     blocking::{Proxy, connection::Builder},
-    zvariant::OwnedFd,
+    proxy::MethodFlags,
+    zvariant::{OwnedFd, OwnedObjectPath},
 };
 
 const LOGIN: &str = "org.freedesktop.login1";
@@ -111,6 +112,57 @@ pub fn watch_shutdown(notify: impl FnOnce() + Send + 'static) -> io::Result<()> 
                 }
             }
         })?;
+    Ok(())
+}
+
+pub type LogoutAcknowledgment = Box<dyn FnOnce() + Send>;
+
+/// GNOME asks first, then sends EndSession once logout is committed.
+/// Keep the registered connection alive until the desktop has saved its session.
+pub fn watch_logout(notify: impl FnOnce(LogoutAcknowledgment) + Send + 'static) -> io::Result<()> {
+    std::thread::Builder::new()
+        .name("AmpleFile Session End".into())
+        .spawn(move || {
+            let _ = session_end(notify);
+        })?;
+    Ok(())
+}
+
+fn session_end(notify: impl FnOnce(LogoutAcknowledgment)) -> zbus::Result<()> {
+    const SERVICE: &str = "org.gnome.SessionManager";
+    const CLIENT: &str = "org.gnome.SessionManager.ClientPrivate";
+    let connection = Builder::session()?
+        .method_timeout(Duration::from_secs(2))
+        .build()?;
+    let manager = Proxy::new(&connection, SERVICE, "/org/gnome/SessionManager", SERVICE)?;
+    let Some(path): Option<OwnedObjectPath> = manager.call_with_flags(
+        "RegisterClient",
+        MethodFlags::NoAutoStart.into(),
+        &(crate::linux_file_manager::DESKTOP_ID, ""),
+    )?
+    else {
+        return Ok(());
+    };
+    let client = Proxy::new_owned(connection, SERVICE, path, CLIENT)?;
+    for signal in client.receive_all_signals()? {
+        let header = signal.header();
+        match header.member().map(|member| member.as_str()) {
+            Some("QueryEndSession") => {
+                client.call::<_, _, ()>("EndSessionResponse", &(true, ""))?
+            }
+            Some("EndSession") => {
+                notify(Box::new(move || {
+                    let _ = client.call::<_, _, ()>("EndSessionResponse", &(true, ""));
+                }));
+                break;
+            }
+            Some("Stop") => {
+                notify(Box::new(|| {}));
+                break;
+            }
+            _ => {}
+        }
+    }
     Ok(())
 }
 

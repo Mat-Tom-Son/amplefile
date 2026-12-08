@@ -684,7 +684,6 @@ fn serve_with_owner(
     server.index.shutdown();
     server.automations.shutdown();
     server.engine.shutdown();
-    let _ = fs::remove_file(state.join("session"));
     let _ = fs::remove_file(state.join("cli-session"));
     endpoint.remove(&state);
     drop(server);
@@ -692,3 +691,4 @@ fn serve_with_owner(
     drop(desktop_lease);
     accepted
 }
+    let _ = fs::remove_file(state.join("session"));

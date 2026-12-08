@@ -718,6 +718,33 @@ impl HostClient {
     }
 }
 
+    /// A desktop Quit is complete once the Engine has settled work and
+    /// withdrawn this session. An acknowledgment alone only starts shutdown.
+    pub fn shutdown_desktop(root: &Path) -> io::Result<()> {
+        let session = state_directory(root)?.join("session");
+        let client = match Self::connect(root) {
+            Ok(client) => client,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        client.shutdown()?;
+        let deadline = Instant::now() + IO_TIMEOUT;
+        loop {
+            match fs::read_to_string(&session) {
+                Ok(token) if token != client.token => return Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(error),
+                Ok(_) if Instant::now() >= deadline => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "AmpleFile Engine did not finish quitting.",
+                    ));
+                }
+                Ok(_) => thread::sleep(Duration::from_millis(20)),
+            }
+        }
+    }
+
 #[cfg(test)]
 mod transport_tests {
     use super::*;
