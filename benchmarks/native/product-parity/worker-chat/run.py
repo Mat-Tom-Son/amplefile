@@ -202,6 +202,12 @@ def main():
             def native_button(name, chat_status=False):
                 return until(lambda: native_control(name, Atspi.Role.PUSH_BUTTON, chat_status), name)
 
+            def send_draft():
+                def action():
+                    node = native_control("Send Message", Atspi.Role.PUSH_BUTTON)
+                    return node and node.get_action_iface()
+                assert until(action, "the enabled Send Message button").do_action(0)
+
             def open_workshop_chat():
                 item = native_button("Workshop Plan — Workshop", chat_status=True)
                 assert item.get_action_iface().do_action(0)
@@ -497,7 +503,7 @@ def main():
             until(lambda: queue()["draft"] is None and saved_draft() == "return to composer",
                   "Stop restored the follow-up to the Message Box")
             assert not stored("return to composer")
-            display.key("Control_L+l", "Return")
+            send_draft()
             until(lambda: stored("return to composer"), "queued draft restored by Stop")
             checks["stopRestoresQueue"] = True
             time.sleep(.4)
@@ -579,7 +585,7 @@ def main():
                 finally:
                     source.terminate()
             display.focus(display.client("Workshop"))
-            display.key("Control_L+l", "Return")
+            send_draft()
             attachment = until(lambda: stored("with an attachment"), "an attached message")
             assert attachment["attachments"][0]["sourcePath"] == "Material/notes.txt"
             attachment_chip = native_button("notes.txt")
