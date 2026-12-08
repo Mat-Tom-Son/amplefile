@@ -921,6 +921,11 @@ fn apply_checkpoint(
         prepare_file(history, &changes.stage.dir, &slot, f, mode)?;
         writes.push((&f.path, slot));
     }
+    let safety_label = if expected.is_some() {
+        "Before undoing the Worker’s changes".into()
+    } else {
+        format!("Before restoring {id}")
+    };
     let safe = persist(
         scope,
         history,
@@ -928,7 +933,7 @@ fn apply_checkpoint(
         Plan {
             kind: &cp.summary.scope,
             reason: "pre_restore",
-            label: Some(&format!("Before restoring {id}")),
+            label: Some(&safety_label),
             roots: affected.roots,
             delete: affected.delete,
             moves: affected.inverse,

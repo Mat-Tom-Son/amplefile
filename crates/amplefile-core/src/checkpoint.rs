@@ -104,7 +104,7 @@ struct Skipped {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     descendants_omitted: Option<bool>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Checkpoint {
     schema_version: String,
