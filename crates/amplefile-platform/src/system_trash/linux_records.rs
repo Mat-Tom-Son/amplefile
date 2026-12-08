@@ -618,8 +618,8 @@ impl PutBackPlan {
             Ok(())
         };
         verify_dir(&parent, &self.base)?;
-        let name = self.details.item.path.file_name().ok_or_else(conflict)?;
-        if self.bin.record(name)?.details.item.id != self.details.item.details.item.id {
+        let name = self.row.path.file_name().ok_or_else(conflict)?;
+        if self.bin.record(name)?.details.item.id != self.row.details.item.id {
             return Err(conflict());
         }
         for path in &self.missing {
@@ -657,7 +657,7 @@ impl PutBackPlan {
         };
         let verify = || {
             locations()?;
-            if self.bin.record(name)?.details.item.id != self.details.item.details.item.id {
+            if self.bin.record(name)?.details.item.id != self.row.details.item.id {
                 return Err(conflict());
             }
             Ok(())
@@ -673,12 +673,11 @@ impl PutBackPlan {
             verify: &verify,
             locations: &locations,
         })?;
-        if removed && let Some(info) = &self.details.item.info {
+        if removed && let Some(info) = &self.row.info {
             let name = info.file_name().ok_or_else(conflict)?;
             if let Ok(m) = metadata(&self.bin.info, name)
                 && self
-                    .details
-                    .item
+                    .row
                     .details
                     .item
                     .id

@@ -2,6 +2,8 @@ use super::*;
 use flate2::read::MultiGzDecoder;
 use std::collections::VecDeque;
 use std::io::{Seek, SeekFrom};
+
+const EXTRACT_ITEMS: usize = 200_000;
 #[derive(Clone, Copy, PartialEq)]
 enum Format {
     Zip,
@@ -143,7 +145,7 @@ fn open_zip(mut f: File, op: &FileOperation) -> io::Result<OpenZip> {
     }
     if len > 256 * 1024 * 1024
         || len > size
-        || count > ITEMS as u64
+        || count > EXTRACT_ITEMS as u64
         || count.saturating_mul(46) > len
     {
         return Err(corrupted());
@@ -151,7 +153,7 @@ fn open_zip(mut f: File, op: &FileOperation) -> io::Result<OpenZip> {
     f.rewind()?;
     let reader: Box<dyn ReadSeek> = Box::new(f.try_clone()?);
     let z = ZipArchive::new(reader)?;
-    if z.len() > ITEMS
+    if z.len() > EXTRACT_ITEMS
         || size.saturating_sub(z.central_directory_start()) > 256 * 1024 * 1024 + 65_700
     {
         return Err(corrupted());
@@ -329,7 +331,7 @@ fn tar_members(
             break;
         }
         count += 1;
-        if count > ITEMS {
+        if count > EXTRACT_ITEMS {
             return Err(corrupted());
         }
         let checksum = h
