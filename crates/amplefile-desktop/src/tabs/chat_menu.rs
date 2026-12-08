@@ -1,0 +1,104 @@
+use super::*;
+use gpui_component::menu::{PopupMenu, PopupMenuItem};
+
+impl FileTabs {
+    pub(super) fn tab_context_menu(
+        &self,
+        index: usize,
+        cx: &Context<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let owner = cx.weak_entity();
+        let has_others = self.tabs.len() > 1;
+        let has_right = index + 1 < self.tabs.len();
+        move |mut menu, window, cx| {
+            if let Some((folder, chat, view)) = owner
+                .upgrade()
+                .and_then(|tabs| tabs.read(cx).shown_chat(index, cx))
+            {
+                menu = crate::chat_lifecycle::tab_menu(menu, view, folder, chat, window, cx)
+                    .separator();
+            }
+            let close = owner.clone();
+            let others = owner.clone();
+            let right = owner.clone();
+            menu.item(PopupMenuItem::new("Close Tab").on_click(move |_, w, cx| {
+                let _ = close.update(cx, |tabs, cx| tabs.close(index, w, cx));
+            }))
+            .item(
+                PopupMenuItem::new("Close Other Tabs")
+                    .disabled(!has_others)
+                    .on_click(move |_, w, cx| {
+                        let _ = others
+                            .update(cx, |tabs, cx| tabs.close_group(|i| i == index, 0, w, cx));
+                    }),
+            )
+            .item(
+                PopupMenuItem::new("Close Tabs to the Right")
+                    .disabled(!has_right)
+                    .on_click(move |_, w, cx| {
+                        let _ = right.update(cx, |tabs, cx| {
+                            tabs.close_group(|i| i <= index, tabs.active.min(index), w, cx);
+                        });
+                    }),
+            )
+            .separator()
+            .item(PopupMenuItem::new("Reopen Closed Tab").disabled(true))
+        }
+    }
+
+    fn shown_chat(
+        &self,
+        index: usize,
+        cx: &App,
+    ) -> Option<(
+        ConnectedFolder,
+        amplefile_core::ChatSummary,
+        gpui::WeakEntity<FileManager>,
+    )> {
+        let tab = self.tabs.get(index)?;
+        let active = self.tabs[self.active].view.as_ref()?;
+        let owner = tab.view.as_ref().unwrap_or(active);
+        let (folder, chat) = if let Some(view) = &tab.view {
+            let view = view.read(cx);
+            let folder = view
+                .folder
+                .as_ref()
+                .filter(|_| view.panel && view.chat.tab == chat::PanelTab::Chat)?;
+            (folder, view.chat.id.as_str())
+        } else {
+            let (folder, chat) = tab
+                .saved
+                .view
+                .chat
+                .as_ref()
+                .filter(|_| tab.saved.view.panel != Some(false))?;
+            let folder = active
+                .read(cx)
+                .folders
+                .iter()
+                .find(|item| item.id == *folder)?;
+            (folder, chat.as_str())
+        };
+        let summary = amplefile_core::chat_summary(&folder.root, chat).ok()?;
+        Some((folder.clone(), summary, owner.downgrade()))
+    }
+
+    fn close_group(
+        &mut self,
+        keep: impl Fn(usize) -> bool,
+        next: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut index = 0;
+        self.tabs.retain(|tab| {
+            let keep = keep(index);
+            index += 1;
+            if !keep && let Some(view) = &tab.view {
+                view.read(cx).flush_chat_draft(cx);
+            }
+            keep
+        });
+        self.activate(next, window, cx);
+    }
+}

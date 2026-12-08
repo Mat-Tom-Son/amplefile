@@ -409,6 +409,7 @@ impl crate::Engine {
                 name: "generate_image".into(),
                 status: "succeeded".into(),
                 image: Some(image.clone()),
+                detail: None,
             })
         })?;
         let mut result = json!({"imageId":image.id,"file":file,"name":image.name,"path":image.path,"mimeType":image.mime_type,"width":image.width,"height":image.height,"model":model_info});

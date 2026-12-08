@@ -3,7 +3,11 @@ use amplefile_core::{ChatMessage, ConnectedFolder, append_chat_message_pinned, c
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::io;
+use sha2::{Digest, Sha256};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
@@ -27,6 +31,16 @@ impl ChatEdit {
         }
     }
 }
+pub fn desktop_chat_draft_path(state: &Path, folder: &str, chat: &str) -> PathBuf {
+    let mut digest = Sha256::new();
+    digest.update(folder);
+    digest.update([0]);
+    digest.update(chat);
+    state
+        .join("native-window/chat-drafts")
+        .join(format!("{:x}.json", digest.finalize()))
+}
+
 impl Server {
     pub(crate) fn edit_chat(
         &self,
@@ -71,7 +85,18 @@ impl Server {
                 ));
             }
             if matches!(edit, ChatEdit::Delete(_)) {
-                return self.engine.while_chat_settled(&folder.id, &chat, || amplefile_core::delete_chat(&self.root,folder,&chat,&id.to_string()));
+                return self.engine.while_chat_settled(&folder.id, &chat, || {
+                    let result =
+                        amplefile_core::delete_chat(&self.root, folder, &chat, &id.to_string())?;
+                    if result["recentlyDeleted"]["sourceRemoval"].is_null()
+                        && let Err(error) =
+                            fs::remove_file(desktop_chat_draft_path(&self.root, &folder.id, &chat))
+                        && error.kind() != io::ErrorKind::NotFound
+                    {
+                        eprintln!("Could not remove the deleted Chat's draft: {error}");
+                    }
+                    Ok(result)
+                });
             }
             match edit {
                 ChatEdit::Rename { title, .. } => {

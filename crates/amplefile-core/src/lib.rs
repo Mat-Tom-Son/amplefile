@@ -9,8 +9,8 @@ mod registry;
 mod size;
 
 pub use chats::{
-    ChatMessage, ChatSummary, append_automatic_title, append_agent_chat_message, append_chat_message_pinned, chat_summary,
-    list_chats, read_chat, valid_chat_id,
+    ChatLifecycle, ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_title,
+    append_chat_message_pinned, chat_summary, list_chats, read_chat, valid_chat_id,
 };
 pub use folder::{EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry};
 pub use history::{CheckpointSummary, list_checkpoints};

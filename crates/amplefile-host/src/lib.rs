@@ -2,6 +2,8 @@
 //! per app profile owns turns; windows and the CLI only hold client handles.
 mod appearance;
 mod chat_edit;
+mod chat_queue;
+pub use chat_queue::{ChatQueue, QueueEdit, QueueVersion, QueuedMessage, queue_event};
 mod desktop_lifetime;
 pub use desktop_lifetime::own_desktop_session;
 mod conversation;
@@ -9,7 +11,7 @@ mod conversation;
 mod linux_tray;
 mod person_questions;
 pub use appearance::AppearanceAct;
-pub use chat_edit::ChatEdit;
+pub use chat_edit::{ChatEdit, desktop_chat_draft_path};
 pub use person_questions::PersonQuestion;
 mod folder_act;
 pub use conversation::{ConversationAct, Selection};
@@ -308,9 +310,20 @@ impl HostClient {
             choice,
         })
     }
-    pub fn compact_chat(&self, scope: Option<String>, chat: String) -> io::Result<TurnRecord> {
-        self.call(Command::CompactChat { id: Uuid::new_v4(), scope, chat })
+    pub fn compact_chat(
+        &self,
+        scope: Option<String>,
+        chat: String,
+        instructions: Option<String>,
+    ) -> io::Result<TurnRecord> {
+        self.call(Command::CompactChat {
+            id: Uuid::new_v4(),
+            scope,
+            chat,
+            instructions,
+        })
     }
+
     pub fn set_model_reasoning(&self, scope: String, chat: Option<String>, expected: amplefile_engine::ModelChoice, level: String) -> io::Result<()> {
         self.call(Command::SetModelReasoning { id: Uuid::new_v4(), scope, chat, expected, level })
     }
@@ -428,6 +441,32 @@ impl HostClient {
             parent: self.parent.clone(),
         })
     }
+    pub fn worker_chat_activity(&self) -> io::Result<Vec<amplefile_engine::WorkerChatActivity>> {
+        self.call(Command::WorkerChatActivity)
+    }
+
+    pub fn chat_work(
+        &self,
+        folder: String,
+        chat: String,
+    ) -> io::Result<Option<amplefile_engine::ChatWork>> {
+        self.call(Command::ChatWork { folder, chat })
+    }
+
+    pub fn continue_chat_work(
+        &self,
+        folder: String,
+        chat: String,
+        request: String,
+    ) -> io::Result<TurnRecord> {
+        self.call(Command::ContinueChatWork {
+            id: Uuid::new_v4(),
+            folder,
+            chat,
+            request,
+        })
+    }
+
     pub fn request_read(
         &self,
         receipt: Uuid,
@@ -490,16 +529,18 @@ impl HostClient {
         self.start_from(request, Surface::MainWindow)
     }
     pub fn start_worker(&self, request: TurnRequest, expected_id: &str) -> io::Result<TurnRecord> {
-        self.start_worker_attached(request, expected_id, vec![])
+        self.start_worker_message(request, expected_id, vec![], vec![])
     }
-    pub fn start_worker_attached(
+    pub fn start_worker_message(
         &self,
         request: TurnRequest,
         expected_id: &str,
         attachments: Vec<String>,
+        addressed_connected_folder_ids: Vec<String>,
     ) -> io::Result<TurnRecord> {
         self.call(Command::Start {
             attachments,
+            addressed_connected_folder_ids,
             request,
             surface: Surface::MainWindow,
             expected: Some(expected_id.into()),
@@ -508,6 +549,7 @@ impl HostClient {
     pub fn start_from(&self, request: TurnRequest, surface: Surface) -> io::Result<TurnRecord> {
         self.call(Command::Start {
             attachments: vec![],
+            addressed_connected_folder_ids: vec![],
             request,
             surface,
             expected: None,
@@ -560,7 +602,13 @@ impl HostClient {
     }
 }
 
+enum ChatAdmission {
+    Send,
+    FollowUp,
+}
+
 struct Server {
+    chat_queues: Mutex<chat_queue::Queues>,
     file_undo: Mutex<window_undo::Tokens>,
     file_operations: Mutex<std::collections::HashMap<Uuid, amplefile_core::FileOperation>>,
     suggestions: Mutex<suggestions::SuggestionsCache>,
@@ -579,7 +627,7 @@ struct Server {
     peers: AtomicUsize,
 }
 impl Server {
-    fn dispatch(&self, request: Request) -> Response {
+    fn dispatch(self: &Arc<Self>, request: Request) -> Response {
         let cli_session = request.token == self.cli_token && request.command.available_to_cli();
         let harness_session = matches!(&request.command,
             Command::HarnessTool { task, .. } if self.engine.authorize_harness_token(*task, &request.token)
@@ -665,12 +713,27 @@ impl Server {
                 let registry=amplefile_core::Registry::load(&self.root)?;
                 amplefile_engine::generated_image_placement(&self.root,registry.select(&folder)?,&picture)
             })()),
+            Command::WorkerChatActivity => Response::from_result(Ok(self.engine.worker_chat_activity())),
+            Command::ChatWork { folder, chat } => Response::from_result(self.engine.chat_work(&folder, &chat)),
+            Command::ContinueChatWork { id, folder, chat, request } => {
+                self.perform(id, "chat.continue", Surface::MainWindow, || {
+                    let _reservation = self.work_fence.read()
+                        .map_err(|_| io::Error::other("Active work reservation unavailable."))?;
+                    self.engine.continue_chat_work(id, &folder, &chat, &request)
+                })
+            }
+            Command::ReadChatQueue { folder, chat } => self.read_queue(folder, chat),
+            Command::EditChatQueue { folder, chat, expected, draft } => {
+                Response::from_result(self.edit_queue(folder, chat, expected, draft))
+            }
             Command::PersonQuestions{folder,chat} => Response::from_result(Ok(self.engine.open_person_questions(folder.as_deref(), &chat))),
             Command::ModelPreferences=>Response::from_result(self.engine.saved_models()),
             Command::SavedModel{scope,chat}=>Response::from_result(self.engine.saved_model(scope.as_deref(),chat.as_deref())),
             Command::ResolveModel{scope,chat}=>Response::from_result(self.engine.resolve_model(scope.as_deref(),chat.as_deref())),
             Command::ChooseModel{id,surface,scope,chat,choice}=>self.perform(id,"connected-folders.worker.model",surface,||self.engine.choose_model(scope.as_deref(),chat.as_deref(),choice)),
-            Command::CompactChat{id,scope,chat}=>self.perform(id,"chat.compact",Surface::MainWindow,||self.engine.compact(id,scope.as_deref(),&chat,None)),
+            Command::CompactChat { id, scope, chat, instructions } => self.perform(id, "chat.compact", Surface::MainWindow, || {
+                self.engine.compact(id, scope.as_deref(), &chat, instructions.as_deref())
+            }),
             Command::SetModelReasoning{id,scope,chat,expected,level}=>self.perform(id,"connected-folders.worker.reasoning",Surface::MainWindow,||self.engine.set_reasoning(&scope,chat.as_deref(),Some(&expected),&level).map(|_| ())),
             Command::ActiveTasks { folder_id } => Response::from_result(self.active_tasks(&folder_id)),
             Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),
@@ -691,7 +754,11 @@ impl Server {
             Command::Get{id}=>Response::from_result(self.engine.get(id)),
             Command::List{chat_id}=>Response::from_result(self.engine.list(chat_id.as_deref())),
             Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
-            Command::Start{request,surface,expected,attachments}=>self.perform(request.id,"chat.send",surface,||self.start(request,expected.as_deref(),surface,None,&attachments)),
+            Command::Start { request, surface, expected, attachments, addressed_connected_folder_ids } => {
+                self.perform(request.id, "chat.send", surface, || {
+                    self.start(request, expected.as_deref(), surface, None, &attachments, &addressed_connected_folder_ids, ChatAdmission::Send)
+                })
+            },
             Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",surface,parent.as_deref(),|_|{
                 let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
                 let (folder,new_identity)=amplefile_core::Registry::connect_with_identity(&self.root,&folder)?;
@@ -780,6 +847,8 @@ impl Server {
         surface: Surface,
         parent: Option<Uuid>,
         attachments: &[String],
+        addressed_connected_folder_ids: &[String],
+        admission: ChatAdmission,
     ) -> io::Result<TurnRecord> {
         let _admission = self
             .work_fence
@@ -810,11 +879,22 @@ impl Server {
                 "The Connected Folder identity has changed",
             ));
         }
+        if matches!(admission, ChatAdmission::FollowUp) {
+            // Chat deletion takes this same reservation exclusively. A queued
+            // continuation can only enter the existing Chat it was written in.
+            amplefile_core::chat_summary(&path, &request.chat_id)?;
+        }
         request.cwd = path;
-        self.engine
-            .start_worker_attached(request, &folder.id, surface.label(), parent, attachments)
+        self.engine.start_worker_message(
+            request,
+            &folder.id,
+            surface.label(),
+            parent,
+            attachments,
+            addressed_connected_folder_ids,
+        )
     }
-    fn handle(&self, mut stream: UnixStream) -> io::Result<()> {
+    fn handle(self: &Arc<Self>, mut stream: UnixStream) -> io::Result<()> {
         stream.set_read_timeout(Some(IO_TIMEOUT))?;
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
         let reply = match wire::read(&mut stream) {
@@ -904,6 +984,7 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     let token = publish_token(&endpoint.state, "session")?;
     let cli_token = publish_token(&endpoint.state, "cli-session")?;
     let server = Arc::new(Server {
+        chat_queues: Default::default(),
         file_operations: Default::default(),
         file_undo: Default::default(),
         suggestions: Default::default(),
@@ -921,6 +1002,7 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         desktop_background: Default::default(),
         peers: AtomicUsize::new(0),
     });
+    server.queue_changed();
     let owner = Arc::clone(&server);
     let scheduler = thread::Builder::new()
         .name("amplefile-automations".into())

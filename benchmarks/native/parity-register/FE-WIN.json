@@ -445,7 +445,12 @@
       },
       "closeWhen": "The Chats heading folds, shows an attention count, and stays folded after relaunch.",
       "confidence": "verified",
-      "status": "open"
+      "status": "closed",
+      "resolution": "persisted Chats disclosure with attention count",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ]
     },
     {
       "id": "FE-WIN-019",
@@ -467,7 +472,12 @@
       },
       "closeWhen": "A fresh profile shows no Chats heading until a Chat exists.",
       "confidence": "verified",
-      "status": "open"
+      "status": "closed",
+      "resolution": "empty sidebar without a Chats heading",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ]
     },
     {
       "id": "FE-WIN-020",

@@ -1,7 +1,7 @@
 //! Person questions live in the request graph and survive a window or harness restart.
-use crate::controls::Button;
 use super::*;
 use crate::appearance::rgb;
+use crate::controls::Button;
 use amplefile_host::{ConversationAct, HostClient, PersonQuestion, Surface};
 use gpui::{Div, div};
 use gpui_component::{
@@ -12,6 +12,8 @@ use gpui_component::{
 #[derive(Default)]
 pub struct Questions {
     pub rows: Vec<PersonQuestion>,
+    pub work: Option<amplefile_engine::ChatWork>,
+    pub show_children: bool,
     pub notice: Option<String>,
     pub inputs: HashMap<String, Entity<InputState>>,
     sending: BTreeSet<String>,
@@ -51,13 +53,37 @@ impl FileManager {
                 let query = host.clone();
                 let scope = scope.clone();
                 let chat = chat.clone();
-                let rows = cx
+                let (rows, work) = cx
                     .background_executor()
-                    .spawn(async move { query.person_questions(scope.as_deref(), &chat) })
+                    .spawn(async move {
+                        let rows = query.person_questions(scope.as_deref(), &chat);
+                        let work = scope
+                            .map(|id| query.chat_work(id, chat))
+                            .transpose()
+                            .map(Option::flatten);
+                        (rows, work)
+                    })
                     .await;
                 let current = weak.update(cx, |view, cx| {
                     if view.chat.generation != generation {
                         return false;
+                    }
+                    let q = &mut view.chat.questions;
+                    match work {
+                        Ok(work) if q.work != work => {
+                            if !work.as_ref().is_some_and(|work| work.can_stop)
+                                && view.chat.running().is_none()
+                            {
+                                view.chat.stopping = false;
+                            }
+                            view.chat.questions.work = work;
+                            cx.notify();
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            view.chat.questions.notice = Some(error.to_string());
+                            cx.notify();
+                        }
                     }
                     let q = &mut view.chat.questions;
                     match rows {
@@ -83,9 +109,10 @@ impl FileManager {
                         return;
                     };
                     if changed.is_none_or(|paths| {
-                        paths
-                            .iter()
-                            .any(|p| p.file_name().is_some_and(|f| f == "questions.jsonl"))
+                        paths.iter().any(|p| {
+                            p.file_name()
+                                .is_some_and(|f| f == "questions.jsonl" || f == "requests.jsonl")
+                        })
                     }) {
                         break;
                     }

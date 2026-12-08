@@ -1,5 +1,5 @@
-use crate::controls::ControlFeedback;
 use super::*;
+use crate::controls::ControlFeedback;
 use amplefile_engine::HarnessReadiness;
 use gpui::KeyDownEvent;
 use gpui_component::input::Input;
@@ -386,12 +386,7 @@ impl FileManager {
             && self.chat.running().is_none()
             && self.current_model_turn().is_some_and(|r| {
                 r.session_id.is_some()
-                    && matches!(
-                        r.request.harness,
-                        amplefile_engine::Harness::Codex
-                            | amplefile_engine::Harness::Pi
-                            | amplefile_engine::Harness::ClaudeCode
-                    )
+                    && r.request.harness.offers_compaction()
                     && self
                         .chat
                         .turns
@@ -400,28 +395,64 @@ impl FileManager {
                         .is_some_and(|t| t.request.id == r.request.id)
             })
     }
-    pub(crate) fn compact_current_chat(&mut self, cx: &mut Context<Self>) {
+    fn compaction_hint(&self) -> &'static str {
+        if self.chat.busy || self.chat.running().is_some() {
+            "Compact between turns"
+        } else if let Some(turn) = self
+            .current_model_turn()
+            .filter(|turn| turn.session_id.is_some())
+        {
+            if turn.request.harness.offers_compaction() {
+                "Summarize earlier messages to free up context"
+            } else {
+                "This harness does not offer compaction"
+            }
+        } else {
+            "This Chat has no working context to compact yet."
+        }
+    }
+
+    pub(crate) fn compact_current_chat(
+        &mut self,
+        instructions: Option<String>,
+        draft: Option<String>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.can_compact_chat() {
+            if draft.is_some() {
+                self.chat.error = Some(self.compaction_hint().into());
+                cx.notify();
+            }
             return;
         }
         self.chat.models.context_open = false;
         self.chat.busy = true;
+        self.chat.error = None;
         let generation = self.chat.generation;
         let state = self.state.clone();
         let chat = self.chat.id.clone();
         let scope = self.folder.as_ref().map(|f| f.id.clone());
-        let task = cx
-            .background_executor()
-            .spawn(async move { HostClient::launch(&state)?.compact_chat(scope, chat) });
-        cx.spawn(async move |this, cx| {
+        let task = cx.background_executor().spawn(async move {
+            HostClient::launch(&state)?.compact_chat(scope, chat, instructions)
+        });
+        cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update(cx, |v, cx| {
+            let _ = this.update_in(cx, |v, w, cx| {
                 if v.chat.generation != generation {
                     return;
                 }
                 v.chat.busy = false;
                 match result {
                     Ok(turn) => {
+                        if draft
+                            .as_deref()
+                            .is_some_and(|draft| draft == v.chat.input.read(cx).value().trim())
+                        {
+                            v.chat
+                                .input
+                                .update(cx, |input, cx| input.set_value("", w, cx));
+                        }
                         let id = turn.request.id;
                         v.chat.turns.retain(|t| t.request.id != id);
                         v.chat.turns.push(turn);
@@ -449,7 +480,11 @@ impl FileManager {
             if let Some(capacity) = capacity.filter(|c| *c > 0) {
                 let percent = (100. * usage.used as f64 / capacity as f64).clamp(0., 100.) as f32;
                 return (
-                    format!("{percent:.0}% · {} of {} tokens", usage.used, capacity),
+                    format!(
+                        "{percent:.0}% used · {} of {} tokens",
+                        format_tokens(usage.used),
+                        format_tokens(capacity)
+                    ),
                     Some(percent),
                 );
             }
@@ -464,7 +499,27 @@ impl FileManager {
             .turns
             .iter()
             .any(|r| r.compaction && !r.status.is_terminal());
+        let processed = self
+            .chat
+            .turns
+            .iter()
+            .filter_map(|turn| {
+                let usage = turn.usage.as_ref()?;
+                usage.input_tokens.checked_add(usage.output_tokens)
+            })
+            .reduce(u64::saturating_add)
+            .map(|n| format!("{} tokens processed in this Chat", format_tokens(n)));
+        let tooltip = if compacting {
+            "Compacting conversation context".into()
+        } else if let Some(processed) = &processed {
+            format!("{label} · {processed}")
+        } else if percent.is_none() {
+            "Usage updates after the next reply".into()
+        } else {
+            label.clone()
+        };
         let button = Button::new("conversation-context")
+            .tooltip(tooltip)
             .ghost()
             .compact()
             .small()
@@ -485,7 +540,14 @@ impl FileManager {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .child(heading(label))
+            .child(heading(if compacting {
+                "Compacting…".into()
+            } else {
+                label
+            }))
+            .when_some(processed, |details, line| {
+                details.child(crate::views::caption(line))
+            })
             .when_some(percent, |d, p| {
                 d.child(
                     div().h(px(4.)).bg(rgb(0x37373c)).rounded_full().child(
@@ -502,8 +564,13 @@ impl FileManager {
                     .compact()
                     .small()
                     .disabled(!self.can_compact_chat())
-                    .child("Compact Chat")
-                    .on_click(cx.listener(|v, _, _, cx| v.compact_current_chat(cx))),
+                    .tooltip(self.compaction_hint())
+                    .child(if compacting {
+                        "Compacting"
+                    } else {
+                        "Compact Chat"
+                    })
+                    .on_click(cx.listener(|v, _, w, cx| v.compact_current_chat(None, None, w, cx))),
             );
         Popover::new("conversation-context-menu")
             .anchor(gpui::Corner::BottomRight)
@@ -518,4 +585,18 @@ impl FileManager {
             }))
             .child(details)
     }
+}
+
+fn format_tokens(value: u64) -> String {
+    for (scale, suffix) in [(1_000_000, "M"), (1_000, "K")] {
+        if value >= scale {
+            let rounded = format!("{:.1}", value as f64 / scale as f64);
+            return format!(
+                "{}{}",
+                rounded.strip_suffix(".0").unwrap_or(&rounded),
+                suffix
+            );
+        }
+    }
+    value.to_string()
 }

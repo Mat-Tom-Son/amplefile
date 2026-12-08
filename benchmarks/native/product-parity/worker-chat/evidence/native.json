@@ -1,0 +1,96 @@
+{
+  "side": "native",
+  "window": [
+    1280,
+    800
+  ],
+  "checks": {
+    "mentionAndMultiline": true,
+    "rolesRefreshWhileOpen": true,
+    "portableWorkTrail": true,
+    "steer": true,
+    "queueAndUpArrow": true,
+    "compact": true,
+    "lifecycle": true,
+    "draftAfterQuit": true,
+    "disclosureAfterQuit": true,
+    "stopRestoresQueue": true,
+    "heldAfterExternalStop": true,
+    "stopWaitingRequest": true
+  },
+  "binarySha256": "186834e425627ba44c6cae43cfedd44f08158eed79438c2617983e5976ff1de1",
+  "screenshots": [
+    {
+      "name": "native-empty-sidebar.png",
+      "sha256": "3e8223dcce88e164b7099bbe58a2ef7666a5cf1752d188e3b2f584fa763c33d6"
+    },
+    {
+      "name": "native-chat.png",
+      "sha256": "564d9e9dc871824be008202298f00b458e0fbb7fed86333e422373dda805ab8c"
+    },
+    {
+      "name": "native-workers.png",
+      "sha256": "a9f3e56cadc3f160044c4c4ec12caaa8b996dcdc0fc8269e648be4612015d9ca"
+    },
+    {
+      "name": "native-roles-before.png",
+      "sha256": "a811b19bac9a24d2b4ad0e060efb9c6ab607f4e6764d3231de94b78d535b04d3"
+    },
+    {
+      "name": "native-roles-after.png",
+      "sha256": "0c73fb3cdfa09af41611e6fce0e4a39d4cbe35b22f95c68d1163ab1a0d2fbac3"
+    },
+    {
+      "name": "native-workers-dismissed.png",
+      "sha256": "f5dd85a1e1cd2e30a9b3157d569adaa70ac7697a68ef6f6305c09288909f326b"
+    },
+    {
+      "name": "native-saved-steps.png",
+      "sha256": "ef27725ec1a7ce231f5020d50bcdc5e45b881e74ac99a2bae84e471d20d857d6"
+    },
+    {
+      "name": "native-expanded-steps.png",
+      "sha256": "22366a90fc9e44fb1071ad71a500fe58d6e9a81652054d894df54d38252c9643"
+    },
+    {
+      "name": "native-working-in-background.png",
+      "sha256": "9b40e5f36f5accbba672554a783cc7ca6fb450a6d49a557511f69f1afef0dabe"
+    },
+    {
+      "name": "native-queued.png",
+      "sha256": "72632a2cf00ab60ff2c21fa70aaeffefe849f8fd540d3c754c3289fd0c45d2c0"
+    },
+    {
+      "name": "native-archived.png",
+      "sha256": "8dc62730163138b0b16d97db2f8089481d2a0a487bfb48814b182fe8a6886ea1"
+    },
+    {
+      "name": "native-snoozed.png",
+      "sha256": "7bf1bfe0a68055f9cf4b8784619da3337aa6e93074da2f7e113a8616d5d143ac"
+    },
+    {
+      "name": "native-folded-after-quit.png",
+      "sha256": "27bf330b82986959ede4e6cccc89e74452b87843340b6064172927ac9b27c4e3"
+    },
+    {
+      "name": "native-held-after-stop.png",
+      "sha256": "e8f96d0468b3c5b739c3d813080365719d2d57a9fc7b3e53829a5156762ad72e"
+    },
+    {
+      "name": "native-waiting-for-answer.png",
+      "sha256": "9de0ddd90eda7258485e7225647f3720cb0d12e17c754a2ee6176da0ff8a361a"
+    },
+    {
+      "name": "native-folded-with-attention.png",
+      "sha256": "54dad7f5e3c7ef107e9d60a70dfcf6b7649c908c7c89646e4607e810cdadbc31"
+    },
+    {
+      "name": "native-sent-attachment.png",
+      "sha256": "f73e8ab9a25143a4608074987fec4ef820bbb3ae6ee57a64bf13a1ce66366920"
+    },
+    {
+      "name": "native-failed-reply.png",
+      "sha256": "82901759f6590d2a726df65743ba97c223a36361d5620c4b3ea95dbaeff6965a"
+    }
+  ]
+}

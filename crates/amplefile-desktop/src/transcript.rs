@@ -1,5 +1,3 @@
-#[path = "chat_prose.rs"]
-pub(super) mod prose;
 use super::*;
 use amplefile_core::ChatMessage;
 use amplefile_engine::TurnRecord;
@@ -14,8 +12,11 @@ pub enum Line {
     Reply(usize),
     Error(usize),
     Working(usize),
-    Tool(usize, usize),
+    Compacted,
+    Picture(usize, usize),
+    Steps(usize),
     Question,
+    Queued,
 }
 pub struct Transcript {
     pub focus: FocusHandle,
@@ -24,16 +25,22 @@ pub struct Transcript {
     pub list: ListState,
     portable: Vec<usize>,
     persisted: HashSet<String>,
+    interruptions: HashSet<String>,
     pictures: HashSet<String>,
     tail: Vec<Line>,
+    queued: bool,
     follow: Rc<Cell<bool>>,
 }
 impl Transcript {
-    pub fn new(focus: FocusHandle) -> Self {
+    pub fn new(focus: FocusHandle, owner: gpui::WeakEntity<FileManager>) -> Self {
         let list = ListState::new(0, ListAlignment::Bottom, px(96.));
         let follow = Rc::new(Cell::new(true));
         let tracked = follow.clone();
-        list.set_scroll_handler(move |e, _, _| tracked.set(!e.is_scrolled));
+        list.set_scroll_handler(move |e, _, cx| {
+            if tracked.replace(!e.is_scrolled) == e.is_scrolled {
+                let _ = owner.update(cx, |_, cx| cx.notify());
+            }
+        });
         Self {
             focus,
             style_revision: crate::appearance::revision(),
@@ -42,15 +49,20 @@ impl Transcript {
             compact_scroll: Default::default(),
             portable: vec![],
             persisted: HashSet::new(),
+            interruptions: HashSet::new(),
             pictures: HashSet::new(),
             tail: vec![],
+            queued: false,
         }
     }
     pub fn load(&mut self, messages: &[ChatMessage], turns: &[TurnRecord]) {
         self.portable = messages
             .iter()
             .enumerate()
-            .filter(|(_, m)| matches!(m.role.as_str(), "user" | "assistant"))
+            .filter(|(_, m)| {
+                matches!(m.role.as_str(), "user" | "assistant")
+                    || m.kind.as_deref() == Some("context_compaction")
+            })
             .map(|(i, _)| i)
             .collect();
         self.pictures = messages
@@ -59,8 +71,14 @@ impl Transcript {
             .filter_map(|img| img.get("id")?.as_str().map(str::to_owned))
             .collect();
         self.persisted = messages.iter().map(|m| m.id.clone()).collect();
+        self.interruptions = messages
+            .iter()
+            .filter(|m| m.details.get("interruption").is_some_and(|v| v.is_object()))
+            .map(|m| m.id.clone())
+            .collect();
         self.tail.clear();
-        self.list.reset(self.portable.len());
+        self.list
+            .reset(self.portable.len() + usize::from(self.queued));
         self.update(turns, true);
     }
     pub fn update(&mut self, turns: &[TurnRecord], jump: bool) {
@@ -75,34 +93,44 @@ impl Transcript {
         self.tail.clear();
         let mut question = false;
         for (i, t) in turns.iter().enumerate() {
-            if !self.persisted.contains(&t.user_message_id()) {
+            if t.compaction
+                && t.status == amplefile_engine::TurnStatus::Succeeded
+                && !self.persisted.contains(&t.assistant_message_id())
+            {
+                self.tail.push(Line::Compacted);
+            }
+            if !t.compaction && !self.persisted.contains(&t.user_message_id()) {
                 self.tail.push(Line::Prompt(i));
+            }
+            if !self.persisted.contains(&t.assistant_message_id())
+                && t.tools.iter().any(|tool| tool.image.is_none())
+            {
+                self.tail.push(Line::Steps(i));
             }
             if !t.reply.is_empty() && !self.persisted.contains(&t.assistant_message_id()) {
                 self.tail.push(Line::Reply(i));
             }
-            if t.error.is_some() {
+            if matches!(
+                t.status,
+                amplefile_engine::TurnStatus::Failed
+                    | amplefile_engine::TurnStatus::Interrupted
+                    | amplefile_engine::TurnStatus::Stopped
+            ) && !self.interruptions.contains(&t.assistant_message_id())
+            {
                 self.tail.push(Line::Error(i));
             }
-            if !t.status.is_terminal() && t.reply.is_empty() {
+            if !t.status.is_terminal() && t.reply.is_empty() && !t.compaction && t.tools.is_empty()
+            {
                 self.tail.push(Line::Working(i));
             }
         }
         for (i, t) in turns.iter().enumerate() {
             let active = !t.status.is_terminal();
-            let count = if crate::appearance::current_step_only() {
-                1
-            } else {
-                8
-            };
-            let visible_from = t.tools.len().saturating_sub(count);
             for (j, tool) in t.tools.iter().enumerate() {
-                if let Some(image) = &tool.image {
-                    if !self.pictures.contains(&image.id) {
-                        self.tail.push(Line::Tool(i, j));
-                    }
-                } else if active && j >= visible_from {
-                    self.tail.push(Line::Tool(i, j));
+                if let Some(image) = &tool.image
+                    && !self.pictures.contains(&image.id)
+                {
+                    self.tail.push(Line::Picture(i, j));
                 }
             }
             question |= active && t.interaction.is_some() && t.native_question.is_none();
@@ -137,13 +165,24 @@ impl Transcript {
     /// A wheel or keyboard scroll away from the bottom immediately opts out.
     pub fn compact_view(&self, log: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
         let scroll = self.compact_scroll.clone();
-        let anchor = gpui::canvas(move |_, _, _| {
-            if scroll.max_offset().height + scroll.offset().y <= px(1.) {
-                scroll.scroll_to_bottom();
-            }
-        }, |_, _, _, _| {}).h(px(0.)).flex_shrink_0();
-        gpui::div().id("compact-transcript").flex().flex_col().flex_1().min_h_0()
-            .child(anchor).child(log)
+        let anchor = gpui::canvas(
+            move |_, _, _| {
+                if scroll.max_offset().height + scroll.offset().y <= px(1.) {
+                    scroll.scroll_to_bottom();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .h(px(0.))
+        .flex_shrink_0();
+        gpui::div()
+            .id("compact-transcript")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(anchor)
+            .child(log)
     }
 
     pub fn first(&self) {
@@ -179,15 +218,40 @@ impl Transcript {
         });
         self.compact_scroll.scroll_to_bottom();
     }
+    pub fn away_from_latest(&self) -> bool {
+        if self.virtualized() {
+            !self.follow.get()
+        } else {
+            self.compact_scroll.max_offset().height + self.compact_scroll.offset().y > px(24.)
+        }
+    }
+
     pub fn virtualized(&self) -> bool {
         self.len() > SMALL_THREAD
     }
-    pub fn len(&self) -> usize {
+    pub fn set_queued(&mut self, queued: bool) {
+        if queued != self.queued {
+            let following = !self.away_from_latest();
+            let messages = self.message_count();
+            self.list.splice(messages..self.len(), usize::from(queued));
+            self.queued = queued;
+            if following {
+                self.end();
+            }
+        }
+    }
+
+    pub fn message_count(&self) -> usize {
         self.portable.len() + self.tail.len()
+    }
+    pub fn len(&self) -> usize {
+        self.message_count() + usize::from(self.queued)
     }
     pub fn line(&self, index: usize) -> Option<Line> {
         if let Some(i) = self.portable.get(index) {
             Some(Line::Portable(*i))
+        } else if index == self.message_count() && self.queued {
+            Some(Line::Queued)
         } else {
             self.tail.get(index - self.portable.len()).copied()
         }
@@ -198,7 +262,11 @@ impl Transcript {
         } else {
             0
         };
-        let end = if self.virtualized() { top.saturating_add(96).min(self.len()) } else { self.len() };
+        let end = if self.virtualized() {
+            top.saturating_add(96).min(self.len())
+        } else {
+            self.len()
+        };
         (top..end).filter_map(|index| self.line(index))
     }
 }
@@ -207,7 +275,7 @@ actions!(
     [FirstMessage, LastMessage, PageUpMessages, PageDownMessages]
 );
 pub fn bind(cx: &mut App) {
-    prose::bind(cx);
+    crate::chat_prose::bind(cx);
     cx.bind_keys([
         KeyBinding::new("home", FirstMessage, Some("ChatTranscript")),
         KeyBinding::new("end", LastMessage, Some("ChatTranscript")),

@@ -12,6 +12,8 @@ pub struct ToolActivity {
     pub id: String,
     pub name: String,
     pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InteractionOption {
@@ -96,7 +98,7 @@ impl Engine {
         let active = state.active.get_mut(&id)?;
         let answer = active.answer.take()?;
         active.record.interaction = None;
-        active.record.native_question=None;
+        active.record.native_question = None;
         Some(answer)
     }
 }
@@ -230,8 +232,14 @@ impl Pending {
             Some("mcpServer/elicitation/request") => {
                 let content = elicitation_content(p)?;
                 let title = format!("{}: {}", p["serverName"].as_str()?, p["message"].as_str()?);
-                (v.get("id")?.clone(), Callback::CodexElicitation(content),
-                    vec![permits(&title, vec![opt("accept","Allow once"), opt("decline","Deny")])])
+                (
+                    v.get("id")?.clone(),
+                    Callback::CodexElicitation(content),
+                    vec![permits(
+                        &title,
+                        vec![opt("accept", "Allow once"), opt("decline", "Deny")],
+                    )],
+                )
             }
             Some("item/commandExecution/requestApproval" | "item/fileChange/requestApproval") => {
                 let mut options = vec![];
@@ -340,7 +348,10 @@ impl Pending {
         }
         let name = if matches!(
             kind,
-            Callback::CodexApproval | Callback::CodexElicitation(_) | Callback::Acp | Callback::ClaudePermission(_)
+            Callback::CodexApproval
+                | Callback::CodexElicitation(_)
+                | Callback::Acp
+                | Callback::ClaudePermission(_)
         ) {
             "permission"
         } else {

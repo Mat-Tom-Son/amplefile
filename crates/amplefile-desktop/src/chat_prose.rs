@@ -9,9 +9,7 @@ use gpui::{
 use markdown::mdast::Node;
 use std::ops::Range;
 
-#[path = "chat_prose/document.rs"]
 mod document;
-#[path = "chat_prose/layout.rs"]
 mod layout;
 use document::{Block, Document, Mark, Section, parse};
 use gpui_component::ActiveTheme;

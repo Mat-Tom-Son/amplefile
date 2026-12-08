@@ -65,6 +65,7 @@ impl Engine {
                 now(),
             );
             message.details.insert("turnId".into(), json!(task));
+            message.details.insert("delivery".into(), "steer".into());
             message
                 .details
                 .insert("requestId".into(), json!(r.request_id));

@@ -1,0 +1,155 @@
+{
+  "side": "native",
+  "window": [
+    1280,
+    800
+  ],
+  "checks": {
+    "noEmptyChatsSection": true,
+    "composerGrowsForTwoLines": true,
+    "mentionAndMultiline": true,
+    "rolesRefreshWhileOpen": true,
+    "expandSavedSteps": true,
+    "portableWorkTrail": true,
+    "backgroundWorking": true,
+    "steerAcrossChatChange": true,
+    "queueAndUpArrow": true,
+    "queuedExactlyOnce": true,
+    "compact": true,
+    "openArchivedFromSidebar": true,
+    "lifecycle": true,
+    "draftAfterQuit": true,
+    "disclosureAfterQuit": true,
+    "stopRestoresQueue": true,
+    "heldAfterExternalStop": true,
+    "stopWaitingRequest": true,
+    "foldedAttentionCount": true,
+    "sentAttachmentChipOpens": true,
+    "failedReplyRecoveryAction": true,
+    "queueAfterHostRestart": true,
+    "folderTabArchiveAndRestore": true,
+    "folderTabSnoozeAndResume": true,
+    "noChatHeaderContextMenu": true,
+    "copyFromFolderTab": true,
+    "sidebarRenameAndDeleteDraft": true
+  },
+  "binarySha256": "c9840d35685e16fc8f244b3585a41336dc41509ca56c66a9f5265c76667bb282",
+  "screenshots": [
+    {
+      "name": "native-empty-sidebar.png",
+      "sha256": "2269f8e676d9e965a35eda18b65a3670dfce5cc3394d07a5e04182c1c3f9eeee"
+    },
+    {
+      "name": "native-chat.png",
+      "sha256": "ba28167df084d7dceb6c865970b715e05077bbd9be2d9d050045b4d70605c54a"
+    },
+    {
+      "name": "native-workers.png",
+      "sha256": "40a1e36514c91b99ba2faa0681ab26d62c8ab8f282d31933fe53b246723f6335"
+    },
+    {
+      "name": "native-roles-before.png",
+      "sha256": "3194769daaae8ba3e1c911c60e1844781a828eef822c0a6fbb552ec4e52f2bb2"
+    },
+    {
+      "name": "native-roles-after.png",
+      "sha256": "fa86c1f8b1ef33a4950f346f2a2f539f91ef54b089b29e6132d0a09539dac4cd"
+    },
+    {
+      "name": "native-workers-dismissed.png",
+      "sha256": "98da9d0a5761e187c11551b03384650399a2bcedfc18e16379992309631d48d6"
+    },
+    {
+      "name": "native-one-line-composer.png",
+      "sha256": "601b03dbeb9e4017f4684128edf7d8806a611d7418285cf6806694cfad106c1e"
+    },
+    {
+      "name": "native-two-line-composer.png",
+      "sha256": "76c01818a1fadd2c95ca4a31d93091517e342efa025324460d77fe1b05ce94a3"
+    },
+    {
+      "name": "native-saved-steps.png",
+      "sha256": "9c82eedb15c54120c1c2ea5aaaab9b1d97374e1f6ca46f9e6be3006f86bb0fcb"
+    },
+    {
+      "name": "native-expanded-steps.png",
+      "sha256": "05902c6cd8e4e994decd2f3f3131bc0781edbdf6f210a7c0fa0fa1b11ccff5b5"
+    },
+    {
+      "name": "native-working-in-background.png",
+      "sha256": "16239dee28eb984ed609edf6512dc89a037ac37df0de9b053222ba78717c6ab7"
+    },
+    {
+      "name": "native-queued.png",
+      "sha256": "a6207af2d998831b78cf44f769633b34c1676f2c4e26d8482433eae85f6e270f"
+    },
+    {
+      "name": "native-archived.png",
+      "sha256": "17374bf4f7418bfa9b589a755a2d30267c8c803b46ecbe6cf9206046917cbaac"
+    },
+    {
+      "name": "native-snoozed.png",
+      "sha256": "db6c1a622cbfbdddba0940fdc47f207e6f2ca49741e7b58d93057c463b9a597d"
+    },
+    {
+      "name": "native-folded-after-quit.png",
+      "sha256": "3d3e570db84e73b9172a575966a17ef8c3a05304ef5e223e22d2f34f7bb1b615"
+    },
+    {
+      "name": "native-held-after-stop.png",
+      "sha256": "ebe021bb269b92bb2facddbc5cc99ea94f59fb0f19ce1a09655c077b54fdcb03"
+    },
+    {
+      "name": "native-waiting-for-answer.png",
+      "sha256": "56757c9f56383f9fc059232b2d7751461c8462c6ad52a0e246e1df8a90005822"
+    },
+    {
+      "name": "native-folded-with-attention.png",
+      "sha256": "5878725dde124eb42def50c9f29b652f8f137c97190e1d9ef4ce54faee482929"
+    },
+    {
+      "name": "native-folded-without-attention.png",
+      "sha256": "7f9d902a930c58aaf7d2d36105e64e087e24e0d63e6624c61fe690bc23aa7cf6"
+    },
+    {
+      "name": "native-sent-attachment.png",
+      "sha256": "3b3b1c4dbbc8eff37a119c4af0e64392ceddb8a3d1808b5fba3ffbcb4b89bc8d"
+    },
+    {
+      "name": "native-failed-reply.png",
+      "sha256": "b0d1e094710b59b5a814fa9b35bf7d1e74c3445975f937a83afad30dd0fd6c8a"
+    },
+    {
+      "name": "native-folder-tabs.png",
+      "sha256": "f0290e3fb3ac9ed85eb6dbcc4d231ca4c6cfd6e2ac4ee4d8e87d3e4b94aba8d2"
+    },
+    {
+      "name": "native-folder-tab-chat-menu.png",
+      "sha256": "2f637dd1155ede3cc11dd472c3e4af3a756ae41d23af2b71953506e6a6dbc47a"
+    },
+    {
+      "name": "native-archived-from-tab-menu.png",
+      "sha256": "975ef7e69bd7df920f06b48a05df197f229c350a5eead8aa07affc1f453ce815"
+    },
+    {
+      "name": "native-folder-tab-archived-menu.png",
+      "sha256": "356a16877cdcf0e9ac04be3cd17b1e5f203c6e91a553dac6df894a7ba8f47553"
+    },
+    {
+      "name": "native-folder-tab-snooze-menu.png",
+      "sha256": "decb190e4fccf0f765687a373c3f212ee3688fe02d6a65a837b17776e95ee041"
+    },
+    {
+      "name": "native-chat-header-before-right-click.png",
+      "sha256": "851ba3c67d24c325601d8eb33388dcfc9cf97bb05410893212cf50676ff6844c"
+    },
+    {
+      "name": "native-chat-header-after-right-click.png",
+      "sha256": "e209313540750f060c0f85d35658d48f9fa037bd548e06575988afd0ca7d5d7b"
+    },
+    {
+      "name": "native-sidebar-chat-menu.png",
+      "sha256": "7bf3180c416a9ed3366e36d3d6fd60458af041957083e67207a9d571b63a58f3"
+    }
+  ]
+}

@@ -56,13 +56,23 @@ Right-click the folder background to open a terminal, copy the folder path, show
 
 On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected file with the chosen application.
 
-An open Worker Chat shows its title, conversation and Reply field. Back returns to the Info or History view it opened from. Its accepted Worker turn keeps running. The folder message box starts a separate Chat and keeps its own draft while a Chat is open. Choose the Chat title to switch to another Chat in the same Connected Folder.
+An open Worker Chat shows its title, conversation and message box. Back returns to the Info or History view it opened from. The folder message box keeps its own draft while the Chat is open. The Chat title switches to another Chat in the same Connected Folder.
+
+Type `@` to address other Workers. Nested Connected Folders come first, followed by containing folders and the remaining Workers. A Worker's Role purpose appears beneath its name and updates when the Role changes. Use the arrow keys to move through the choices, Return or Tab to insert one, and Escape to close the list. The originating Worker receives the named destinations and hands off the relevant parts. Shift+Return inserts a line break.
+
+Return steers a running turn when the harness accepts steering and the draft is plain text. Ctrl+Return queues a follow-up, with its attachments and addressed Workers, for the running turn to settle. It appears after the messages in the transcript. **Edit** or Up Arrow in an empty message box retrieves it. If another turn starts first, the follow-up waits for that turn to end. Stop in that Chat returns the draft to the composer. A Stop elsewhere holds it for editing. The host shares the queue across windows for the host session. Unsent composer text survives a relaunch and is removed when its Chat is deleted.
+
+The **Chats** section keeps archived and snoozed Chats available for reading. Right-click a folder tab showing a Chat for **Snooze**, **Archive**, or the applicable restore action. The Chat replaces its composer with **Restore** or **Resume Now** until it is active again. If the request is still waiting for an answer or delegated work, **Stop** remains available after the harness finishes its turn. The work view shows the request's checklist, delegated Workers, files and any saved continuation available to use.
+
+A model's available token counts appear under **Context**. Use **Compact Chat** or `/compact` to compact a saved session when its adapter offers it. Pi accepts optional instructions. A successful compaction appends a notice and keeps the earlier messages available.
+
+Keyboard navigation in the transcript takes Home, End, Page Up and Page Down. [Worker Chat checks](../benchmarks/native/product-parity/worker-chat/README.md)
 
 Drag across a reply to select text. The message’s Copy action copies its original Markdown. Click a filename in a Worker paragraph, list, quote or table cell to reveal the file and keep the Chat open. Inline code can name a file. Fenced code stays literal. Its Copy button copies just the code, including indentation and line breaks. AmpleFile checks that the target still belongs to the Connected Folder and is unambiguous when clicked. [Chat layout and file links](../benchmarks/native/product-parity/chat-layout/README.md)
 
 The Engine requests full filesystem access for first and resumed Codex turns and keeps MCP questions enabled. For Claude Code, it negotiates `bypassPermissions` with the installed CLI before sending the prompt. If settings disable bypass, it tries Auto and then Default. The Worker can present a tool confirmation when the active policy requires it. [Installed CLI permission checks](../benchmarks/native/engine/worker-permissions/run.py)
 
-Once a Worker reply is saved, the selected provider can name the Chat in a separate request. The sidebar and open Chat share that title. Right-click a Chat in the sidebar to rename it or move it to Recently Deleted. A manual title takes precedence if the provider answers later.
+Once a Worker reply is saved, the selected provider can name the Chat in a separate request. The sidebar and open Chat share that title. The sidebar Chat Actions menu offers **Rename…** and **Delete…**. A folder tab showing a Chat also offers **Make a Copy**. A manual title takes precedence if the provider answers later.
 
 Expand a Chat in the sidebar to see its delegated work. Open a child to read its progress or answer a question it has asked. Back follows the same branch to its parent. The folder model applies to new Chats. A reasoning choice made inside a Chat applies to that Chat’s next turns.
 

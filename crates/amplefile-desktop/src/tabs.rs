@@ -1,7 +1,9 @@
+mod chat_menu;
 use super::*;
 use crate::appearance::rgb;
 use crate::controls::ControlFeedback;
 use gpui::{EventEmitter, Subscription, div, svg};
+use gpui_component::menu::ContextMenuExt;
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
@@ -250,6 +252,9 @@ impl FileTabs {
         view
     }
     pub fn save(&self, cx: &App) {
+        if let Some(tab) = self.tabs.get(self.active).and_then(|tab| tab.view.as_ref()) {
+            tab.read(cx).flush_chat_draft(cx);
+        }
         let Some(file) = &self.session else { return };
         let tabs = self
             .tabs
@@ -282,6 +287,7 @@ impl FileTabs {
                 manager.update(cx, |m, cx| {
                     if m.front_tab != (i == index) {
                         m.front_tab = i == index;
+                        m.chat_window_activation(window);
                         if !m.front_tab {
                             m.background_menu = Default::default();
                             m.extras.suggestion_read = None;
@@ -485,6 +491,9 @@ impl FileTabs {
             window.remove_window();
             return;
         }
+        if let Some(tab) = self.tabs.get(index).and_then(|tab| tab.view.as_ref()) {
+            tab.read(cx).flush_chat_draft(cx);
+        }
         self.tabs.remove(index);
         let next = if index < self.active {
             self.active - 1
@@ -561,49 +570,60 @@ impl Render for FileTabs {
                 .text_color(rgb(0xf0f0f2))
                 .flex_shrink_0();
             for (i, tab) in self.tabs.iter().enumerate() {
+                let menu = self.tab_context_menu(i, cx);
                 strip = strip.child(
                     div()
-                        .id(("activate-tab", i))
+                        .id(("folder-tab", i))
                         .flex()
-                        .items_center()
                         .min_w(px(85.))
                         .max_w(px(205.))
                         .flex_1()
-                        .h(px(26.))
-                        .rounded_md()
-                        .map(|d| {
-                            if i == self.active {
-                                d.filled_feedback(rgb(0x45454b))
-                            } else {
-                                d.control_feedback()
-                            }
-                        })
-                        .on_click(cx.listener(move |this, _, w, cx| this.activate(i, w, cx)))
-                        .child(div().flex_1().min_w_0().pl(px(9.)).truncate().child(
-                            tab.view.as_ref().map_or_else(
-                                || {
-                                    tab.saved.special().map_or_else(
-                                        || places::folder_name(&tab.path(cx)),
-                                        |p| p.name().into(),
-                                    )
-                                },
-                                |v| v.read(cx).place_name(),
-                            ),
-                        ))
                         .child(
                             div()
                                 .id(("close-tab", i))
                                 .flex()
                                 .justify_center()
                                 .items_center()
-                                .size(px(22.))
-                                .rounded_full()
-                                .control_feedback()
-                                .child(svg().path("close").size(px(12.)))
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    cx.stop_propagation();
-                                    this.close(i, w, cx)
-                                })),
+                                .w_full()
+                                .h(px(26.))
+                                .rounded_md()
+                                .map(|d| {
+                                    if i == self.active {
+                                        d.filled_feedback(rgb(0x45454b))
+                                    } else {
+                                        d.control_feedback()
+                                    }
+                                })
+                                .on_click(
+                                    cx.listener(move |this, _, w, cx| this.activate(i, w, cx)),
+                                )
+                                .child(div().flex_1().min_w_0().pl(px(9.)).truncate().child(
+                                    tab.view.as_ref().map_or_else(
+                                        || {
+                                            tab.saved.special().map_or_else(
+                                                || places::folder_name(&tab.path(cx)),
+                                                |p| p.name().into(),
+                                            )
+                                        },
+                                        |v| v.read(cx).place_name(),
+                                    ),
+                                ))
+                                .child(
+                                    div()
+                                        .id(("close-tab", i))
+                                        .flex()
+                                        .justify_center()
+                                        .items_center()
+                                        .size(px(22.))
+                                        .rounded_full()
+                                        .control_feedback()
+                                        .child(svg().path("close").size(px(12.)))
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            cx.stop_propagation();
+                                            this.close(i, w, cx)
+                                        })),
+                                )
+                                .context_menu(menu),
                         ),
                 );
             }
