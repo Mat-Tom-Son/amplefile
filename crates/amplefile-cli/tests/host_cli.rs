@@ -1042,3 +1042,45 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
     )?;
     Ok(())
 }
+
+#[test]
+fn receipt_flags_canonicalize_uuid_spelling_before_admission_and_lookup() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.start()?;
+    let id = "f8aa6b93-9143-4223-8a70-46d31cbea142";
+    let uppercase = id.to_ascii_uppercase();
+    let spaced = format!("  \t{uppercase}  ");
+    profile.success(&[
+        "connected-folders",
+        "create",
+        "--name",
+        "Once",
+        "--request-id",
+        &spaced,
+    ])?;
+    for spelling in [&uppercase, &spaced, &uppercase.replace('-', "")] {
+        let receipt = profile.receipt(spelling)?;
+        assert_eq!(receipt["requestId"], id);
+        assert_eq!(receipt["state"], "ok");
+    }
+    let replay = profile.cli(&[
+        "connected-folders",
+        "create",
+        "--name",
+        "Replay",
+        "--request-id",
+        id,
+    ])?;
+    assert_eq!(replay.status.code(), Some(5));
+    let folders = profile.success(&["connected-folders", "list"])?;
+    assert_eq!(folders["total"], 1);
+    for invalid in [
+        "anything".to_owned(),
+        "settings:".to_owned(),
+        format!("work-ui:{}", "x".repeat(256)),
+    ] {
+        let result = profile.cli(&["receipts", "show", "--id", &invalid])?;
+        assert_eq!(result.status.code(), Some(2));
+    }
+    Ok(())
+}

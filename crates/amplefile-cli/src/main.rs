@@ -101,7 +101,7 @@ struct OptionalScope {
 }
 #[derive(Args)]
 struct ReceiptId {
-    #[arg(long)]
+    #[arg(long, value_parser = request_id)]
     request_id: Option<Uuid>,
 }
 impl ReceiptId {
@@ -343,12 +343,35 @@ enum Requests {
 #[derive(Subcommand)]
 enum Receipts {
     Show {
-        #[arg(long)]
+        #[arg(long, value_parser = receipt_lookup_id)]
         id: String,
         #[command(flatten)]
         receipt: ReceiptId,
     },
 }
+
+fn request_id(value: &str) -> Result<Uuid, &'static str> {
+    value.trim().parse().map_err(|_| "Provide a UUID.")
+}
+
+fn receipt_lookup_id(value: &str) -> Result<String, &'static str> {
+    let value = value.trim();
+    if let Ok(id) = request_id(value) {
+        return Ok(id.to_string());
+    }
+    if value.len() <= 256
+        && !value.chars().any(char::is_control)
+        && let Some((prefix @ ("settings" | "work-ui"), suffix)) = value.split_once(':')
+        && !suffix.is_empty()
+    {
+        return Ok(match request_id(suffix) {
+            Ok(id) => format!("{prefix}:{id}"),
+            Err(_) => value.to_owned(),
+        });
+    }
+    Err("Provide a UUID or a Settings or Work UI receipt id of up to 256 bytes.")
+}
+
 #[derive(Subcommand)]
 enum HarnessAction {
     Probe {
