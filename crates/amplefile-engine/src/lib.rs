@@ -79,6 +79,7 @@ mod tool_search;
 mod tool_server;
 mod turn_context;
 mod turn_failure;
+mod turn_history;
 mod turn_journal;
 mod usage;
 use requests::Admission;
@@ -146,6 +147,8 @@ pub struct TurnRecord {
     pub parent_agent_task: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_changes: Option<amplefile_core::TurnFileChanges>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history_notices: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TurnUsage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -592,6 +595,7 @@ impl Engine {
             user_message_persisted: false,
             delegated_follow_up: matches!(admission, Admission::Delivery(_)),
             file_changes: None,
+            history_notices: Vec::new(),
             usage: None,
             context_usage: None,
             compaction,
@@ -662,7 +666,7 @@ impl Engine {
         };
         match self.spawn_work("amplefile-turn".into(), move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let history = engine.inner.store.capture_before(&accepted);
+                let history = engine.capture_turn_history(&accepted, false);
                 let outcome = process::run(
                     &engine,
                     &accepted,
@@ -671,18 +675,7 @@ impl Engine {
                     history.as_ref().map(|(_, checkpoint)| checkpoint),
                     automation_title.as_deref(),
                 );
-                if let Some((folder, before)) = history {
-                    match amplefile_core::finish_turn_checkpoint(
-                        &engine.inner.store.base,
-                        &folder,
-                        &before.checkpoint_id,
-                    ) {
-                        Ok(changes) => {
-                            engine.update(id, true, |turn| turn.file_changes = Some(changes))?
-                        }
-                        Err(e) => eprintln!("Could not record After turn History: {e}"),
-                    }
-                }
+                engine.capture_turn_result_history(&accepted, history)?;
                 outcome
             }))
             .unwrap_or_else(|_| {

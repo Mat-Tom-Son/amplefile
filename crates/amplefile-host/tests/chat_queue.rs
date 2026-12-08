@@ -619,3 +619,139 @@ fn sigterm_during_an_active_turn_preserves_the_turn_and_refuses_replay_after_res
     assert_eq!(profile.prompts(prompt), 1);
     Ok(())
 }
+
+#[test]
+fn changing_ignore_rules_is_receipted_and_updates_real_search() -> io::Result<()> {
+    use amplefile_host::FolderAct;
+    use serde_json::json;
+
+    let profile = Profile::new()?;
+    let session = profile.launch()?;
+    let host = &session.host;
+    let folder = profile.register(host)?;
+    fs::create_dir(profile.folder.join("Drafts"))?;
+    fs::write(profile.folder.join("Drafts/note.txt"), "walrus")?;
+    fs::write(profile.folder.join("visible.txt"), "walrus")?;
+
+    let search = || {
+        host.act(
+            Uuid::new_v4(),
+            &folder,
+            FolderAct::Search {
+                scope: "files".into(),
+                ranked: false,
+                query: "walrus".into(),
+                path: None,
+                cursor: None,
+                limit: None,
+            },
+            Surface::MainWindow,
+        )
+    };
+    assert_eq!(
+        search()?["files"].as_array().expect("search files").len(),
+        2
+    );
+
+    let id = Uuid::new_v4();
+    let update = host.act(
+        id,
+        &folder,
+        FolderAct::SetIgnored {
+            paths: vec!["./Drafts/".into(), "Drafts".into()],
+            ignored: true,
+        },
+        Surface::MainWindow,
+    )?;
+    assert_eq!(update["paths"], json!(["Drafts"]));
+    assert_eq!(update["patterns"], json!(["Drafts/"]));
+    let receipt = host.receipt(Uuid::new_v4(), id)?;
+    assert_eq!(receipt["receipt"]["command"], "files.ignore");
+    assert_eq!(receipt["state"], "ok");
+
+    let state = fs::read_dir(profile.state.join("state/connected-folders"))?
+        .next()
+        .expect("Connected Folder state")?
+        .path();
+    let rules: serde_json::Value = serde_json::from_slice(&fs::read(state.join("ignore.json"))?)?;
+    assert_eq!(rules, json!({"version": 1, "patterns": ["Drafts/"]}));
+    assert!(!profile.folder.join(".amplefile/ignore.json").exists());
+    let matches = search()?;
+    let files = matches["files"].as_array().expect("search files");
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0]["path"], "visible.txt");
+
+    host.act(
+        Uuid::new_v4(),
+        &folder,
+        FolderAct::SetIgnored {
+            paths: vec!["Drafts".into()],
+            ignored: false,
+        },
+        Surface::MainWindow,
+    )?;
+    assert_eq!(
+        search()?["files"].as_array().expect("search files").len(),
+        2
+    );
+    Ok(())
+}
+
+#[test]
+fn worker_reports_checkpoint_coverage_before_and_after_its_reply() -> io::Result<()> {
+    let profile = Profile::new()?;
+    let session = profile.launch()?;
+    let host = &session.host;
+    let folder = profile.register(host)?;
+    let oversized = profile.folder.join("oversized.txt");
+    fs::File::create(&oversized)?.set_len(100 * 1024 * 1024 + 1)?;
+
+    let first = profile.start(host, &folder)?;
+    until("live History omission", || {
+        let record = host.get(first.request.id).ok()?;
+        (record.status == TurnStatus::Running
+            && record.history_notices == ["History skipped 1 oversized file."])
+        .then_some(())
+    })?;
+    fs::File::create(profile.folder.join("another-large.txt"))?.set_len(100 * 1024 * 1024 + 1)?;
+    fs::write(profile.peer.join("settle"), [])?;
+    let finished = until("first Worker settlement", || {
+        let record = host.get(first.request.id).ok()?;
+        record.status.is_terminal().then_some(record)
+    })?;
+    assert_eq!(finished.status, TurnStatus::Succeeded);
+    assert_eq!(
+        finished.history_notices,
+        [
+            "History skipped 1 oversized file.",
+            "History skipped 2 oversized files."
+        ]
+    );
+
+    let history = fs::read_dir(profile.state.join("state/connected-folders"))?
+        .next()
+        .expect("Connected Folder state")?
+        .path()
+        .join("history");
+    fs::rename(&history, history.with_file_name("saved-history"))?;
+    fs::write(&history, b"non-directory in the checkpoint store")?;
+    let second = profile.start(host, &folder)?;
+    until("live History warning", || {
+        let record = host.get(second.request.id).ok()?;
+        (record.status == TurnStatus::Running
+            && record
+                .history_notices
+                .iter()
+                .any(|s| s.starts_with("History checkpoint warning: ")))
+        .then_some(())
+    })?;
+    fs::write(profile.peer.join("settle"), [])?;
+    let finished = until("second Worker settlement", || {
+        let record = host.get(second.request.id).ok()?;
+        record.status.is_terminal().then_some(record)
+    })?;
+    assert_eq!(finished.status, TurnStatus::Succeeded);
+    assert!(finished.file_changes.is_none());
+    assert!(finished.history_notices[0].contains("Not a directory"));
+    Ok(())
+}

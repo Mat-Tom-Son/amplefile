@@ -459,3 +459,49 @@ fn chat_search_reads_a_large_record_and_formats_a_bounded_excerpt() -> io::Resul
     assert_eq!(preview.chars().count(), 241);
     Ok(())
 }
+
+#[test]
+fn sparse_nulls_in_text_logs_are_searchable_but_binary_logs_never_emit_early_hits() -> io::Result<()>
+{
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("root");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let text = "The workshop opened at nine.\nKingfisher\0receipt was filed.\n";
+    let valid = format!("{text}{}", "normal daily entries\n".repeat(4_000));
+    fs::write(root.join("plain.LOG"), &valid)?;
+    fs::write(root.join("same.txt"), &valid)?;
+    let mut binary = valid.into_bytes();
+    binary.extend_from_slice(&[0; 512]);
+    fs::write(root.join("late-binary.log"), binary)?;
+
+    let mut opts = SearchOptions {
+        max_scanned_bytes: 8_192,
+        ..SearchOptions::default()
+    };
+    let mut hits = Vec::new();
+    let mut binary = 0;
+    for _ in 0..150 {
+        let page = search_files(&state, &folder, "kingfisher receipt", &opts)?;
+        hits.extend(page.files);
+        binary += page.coverage.binary;
+        opts.cursor = page.next_cursor;
+        if opts.cursor.is_none() {
+            break;
+        }
+    }
+    assert!(opts.cursor.is_none(), "search never finished");
+    assert_eq!(binary, 2);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].path, "plain.LOG");
+    assert_eq!(hits[0].line, 2);
+    assert!(hits[0].preview.contains("Kingfisher receipt"));
+
+    amplefile_core::set_smart_search_enabled(&state, &folder, true)?;
+    amplefile_core::refresh_smart_search(&state, &folder)?;
+    let hits = amplefile_core::smart_search(&state, &folder, "kingfisher receipt", 8)?.hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].path.as_deref(), Some("plain.LOG"));
+    Ok(())
+}

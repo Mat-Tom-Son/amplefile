@@ -1,0 +1,23 @@
+{
+  "screen": "Private X11 at 1280 × 800",
+  "linux-0.4.1": {
+    "configurationCopied": true,
+    "identityOmitted": true
+  },
+  "preview": {
+    "configurationCopied": true,
+    "identityOmitted": true,
+    "distinctRegisteredAccents": 12,
+    "windowRenameRefreshedPortableAndRegistryTimes": true,
+    "workerHistoryNotices": [
+      "History skipped 1 oversized file.",
+      "History checkpoint warning: Not a directory (os error 20)"
+    ],
+    "recentlyDeletedJourney": {
+      "historyRestored": 2,
+      "rowReceipts": 4,
+      "restoredDuringWorker": true,
+      "directDeleteNow": true
+    }
+  }
+}

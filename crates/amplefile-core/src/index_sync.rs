@@ -3,7 +3,7 @@ use rusqlite::{Transaction, TransactionBehavior};
 use std::io::BufRead;
 const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_EXPORT: u64 = 128 * 1024 * 1024;
-const READER_VERSION: u32 = 8;
+const READER_VERSION: u32 = 9;
 const MAX_CHUNKS: usize = 2000;
 const MAX_WALK: usize = 200_000;
 const COMPARE_SLICE: usize = 2_000;
@@ -36,12 +36,12 @@ fn kind(path: &Path) -> Option<&'static str> {
     }
 }
 
-fn decode_export_prefix(bytes: &[u8]) -> Option<String> {
+fn decode_export_prefix(bytes: &[u8], path: &Path) -> Option<String> {
     let bytes = match std::str::from_utf8(bytes) {
         Err(error) if error.error_len().is_none() => &bytes[..error.valid_up_to()],
         _ => bytes,
     };
-    search::decode_text(bytes)
+    search::decode_text(bytes, path)
 }
 struct Chunk {
     body: String,
@@ -247,6 +247,7 @@ struct Sync<'a, 's> {
     files: usize,
     observed: Vec<ObservedFile>,
     complete: bool,
+    walk_stopped_by: Option<&'static str>,
     chats_complete: bool,
     pictures: bool,
 }
@@ -313,10 +314,6 @@ impl Sync<'_, '_> {
         }
         for entry in fs::Dir::read_from(dir)? {
             self.check_running()?;
-            if self.visited >= MAX_WALK || self.files >= 50_000 {
-                self.complete = false;
-                break;
-            }
             let entry = entry?;
             let Ok(name) = entry.file_name().to_str() else {
                 self.complete = false;
@@ -324,6 +321,14 @@ impl Sync<'_, '_> {
             };
             if matches!(name, "." | "..") {
                 continue;
+            }
+            if matches!(self.walk_stopped_by, Some("files" | "entries")) {
+                break;
+            }
+            if self.visited >= MAX_WALK {
+                self.complete = false;
+                self.walk_stopped_by = Some("entries");
+                break;
             }
             self.visited += 1;
             let path = rel.join(name);
@@ -343,7 +348,15 @@ impl Sync<'_, '_> {
                         self.walk(&child, &path, git, depth + 1)?
                     }
                 }
-                DiskType::Directory => self.complete = false,
+                DiskType::Directory => {
+                    self.complete = false;
+                    self.walk_stopped_by.get_or_insert("depth");
+                }
+                DiskType::RegularFile if self.files >= 50_000 => {
+                    self.complete = false;
+                    self.walk_stopped_by = Some("files");
+                    break;
+                }
                 DiskType::RegularFile => {
                     self.files += 1;
                     let name_in_index = path_text(&path)?;
@@ -470,8 +483,19 @@ impl Sync<'_, '_> {
         kind: &str,
         pieces: &[Chunk],
         truncated: bool,
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         self.start_slice()?;
+        if self
+            .db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM contents WHERE sha256=?)",
+                [sha],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(sql)?
+        {
+            return Ok(false);
+        }
         clear_chunks(self.db, sha)?;
         let mut slices = pieces.chunks(CONTENT_SLICE).peekable();
         let mut offset = 0;
@@ -482,7 +506,8 @@ impl Sync<'_, '_> {
             }
             offset += slice.len();
         }
-        finish_content(self.db, sha, kind, pieces.len(), truncated, &self.now)
+        finish_content(self.db, sha, kind, pieces.len(), truncated, &self.now)?;
+        Ok(true)
     }
 
     fn file(&mut self, mut file: File, path: &str) -> io::Result<()> {
@@ -575,19 +600,22 @@ impl Sync<'_, '_> {
                         }
                     }
                 };
-                if self
+                let existing_kind = self
                     .db
-                    .query_row(
-                        "SELECT 1 FROM contents WHERE sha256=? AND kind=?",
-                        params![sha, kind],
-                        |_| Ok(()),
-                    )
+                    .query_row("SELECT kind FROM contents WHERE sha256=?", [&sha], |row| {
+                        row.get::<_, String>(0)
+                    })
                     .optional()
-                    .map_err(sql)?
-                    .is_some()
-                {
-                    key = Some(sha);
-                    status = "indexed"
+                    .map_err(sql)?;
+                let mut content = None;
+                if let Some(existing_kind) = existing_kind {
+                    if existing_kind == kind {
+                        key = Some(sha.clone());
+                        status = "indexed";
+                    } else {
+                        status = "unreadable";
+                        reason = Some("content-key-collision");
+                    }
                 } else if let Some(format) = format {
                     let report = reader::read(
                         format,
@@ -617,15 +645,13 @@ impl Sync<'_, '_> {
                                     break;
                                 }
                             }
-                            self.write_file_content(&sha, kind, &pieces, cut)?;
-                            key = Some(sha);
-                            status = "indexed";
+                            content = Some((pieces, cut));
                         }
                         TooLarge => status = "too-large",
                         Unavailable => status = "pending",
                         outcome => {
                             tries += 1;
-                            key = Some(sha);
+                            key = Some(sha.clone());
                             reason = Some(match outcome {
                                 Locked => "locked",
                                 Damaged => "damaged",
@@ -640,16 +666,23 @@ impl Sync<'_, '_> {
                         }
                     }
                 } else if let Some(text) = if partial_export {
-                    decode_export_prefix(&bytes)
+                    decode_export_prefix(&bytes, Path::new(path))
                 } else {
-                    search::decode_text(&bytes)
+                    search::decode_text(&bytes, Path::new(path))
                 } {
                     let (pieces, truncated) = chunks(&text, kind);
-                    self.write_file_content(&sha, kind, &pieces, truncated || partial_export)?;
-                    key = Some(sha);
-                    status = "indexed"
+                    content = Some((pieces, truncated || partial_export));
                 } else {
                     status = "binary"
+                }
+                if let Some((pieces, truncated)) = content {
+                    if self.write_file_content(&sha, kind, &pieces, truncated)? {
+                        key = Some(sha);
+                        status = "indexed";
+                    } else {
+                        status = "unreadable";
+                        reason = Some("content-key-collision");
+                    }
                 }
                 if identity(&file.metadata()?) != id {
                     self.transaction.take();
@@ -665,10 +698,14 @@ impl Sync<'_, '_> {
         Ok(())
     }
     fn chats(&mut self) -> io::Result<()> {
-        let root = child_dir(&self.policy.scope.root, ".amplefile")?;
         let meta = self.policy.scope.path.join(".amplefile");
-        (self.monitor)(&meta);
-        if let Some(logs) = optional(child_dir(&root, "conversations"))? {
+        let root = optional(child_dir(&self.policy.scope.root, ".amplefile"))?;
+        if root.is_some() {
+            (self.monitor)(&meta);
+        }
+        if let Some(root) = root
+            && let Some(logs) = optional(child_dir(&root, "conversations"))?
+        {
             (self.monitor)(&meta.join("conversations"));
             for entry in fs::Dir::read_from(&logs)? {
                 self.check_running()?;
@@ -834,7 +871,78 @@ pub(super) fn refresh_watching(
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<(SmartSearchStatus, bool)> {
     let scope = Scope::new(state, folder, true)?;
-    if mode(&scope)? != "on" {
+    refresh_scope(state, &scope, monitor, cancelled)
+}
+
+pub(super) fn refresh_agent_watching(
+    state: &Path,
+    monitor: &mut dyn FnMut(&Path),
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<bool> {
+    let Some(scope) = agent_index_scope(state, false)? else {
+        return Ok(false);
+    };
+    monitor(&scope.path);
+    // 0.4.1 first creates this index when the Agent recalls its own Chats.
+    if !watch_agent_cache(state, scope.state_lease()?, monitor)? {
+        if let Some(portable) = optional(child_dir(&scope.root, ".amplefile"))? {
+            let path = scope.path.join(".amplefile");
+            monitor(&path);
+            if optional(child_dir(&portable, "conversations"))?.is_some() {
+                monitor(&path.join("conversations"));
+            }
+        }
+        return Ok(false);
+    }
+    let Some(scope) = agent_index_scope(state, false)? else {
+        return Ok(false);
+    };
+    refresh_scope(state, &scope, monitor, cancelled).map(|(_, more)| more)
+}
+
+fn watch_agent_cache(
+    state: &Path,
+    profile: &OwnedFd,
+    monitor: &mut dyn FnMut(&Path),
+) -> io::Result<bool> {
+    // Observe creation top-down so a first pass can finish in the background
+    // even if it outlives the recall wait and no Chat changes follow.
+    let mut path = state.to_owned();
+    let mut dir = rustix::io::dup(profile)?;
+    for name in ["state", AGENT_INDEX_SCOPE, "index"] {
+        let Some(child) = optional(child_dir(&dir, name))? else {
+            return Ok(false);
+        };
+        path.push(name);
+        monitor(&path);
+        dir = child;
+    }
+    Ok(
+        optional(fs::statat(&dir, "index.sqlite", AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
+            .is_some(),
+    )
+}
+
+pub(super) fn refresh_agent_for_recall(state: &Path) -> io::Result<Option<Scope>> {
+    let Some(scope) = agent_index_scope(state, true)? else {
+        return Ok(None);
+    };
+    let deadline = std::time::Instant::now() + Duration::from_millis(1500);
+    // Search the last committed rows if the index is busy or the pass runs
+    // beyond the recall wait. The background service keeps following changes.
+    let _ = refresh_scope(state, &scope, &mut |_| {}, &|| {
+        std::time::Instant::now() >= deadline
+    });
+    Ok(Some(scope))
+}
+
+fn refresh_scope(
+    state: &Path,
+    scope: &Scope,
+    monitor: &mut dyn FnMut(&Path),
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<(SmartSearchStatus, bool)> {
+    if mode(scope)? != "on" {
         return Err(invalid(
             "Enable Smart Search before indexing this Connected Folder.",
         ));
@@ -860,23 +968,23 @@ pub(super) fn refresh_watching(
             Err(e) => return Err(e.into()),
         }
     }
-    if mode(&scope)? != "on" {
+    if mode(scope)? != "on" {
         return Err(invalid("Smart Search is paused."));
     }
     let mut progress = progress::Pass::start(record);
-    let result = run_pass(&scope, state, monitor, cancelled, &mut progress);
+    let result = run_pass(scope, state, monitor, cancelled, &mut progress);
     if result
         .as_ref()
         .is_err_and(|error| error.kind() != io::ErrorKind::Interrupted)
         && !cancelled()
-        && mode(&scope).is_ok_and(|mode| mode == "on")
+        && mode(scope).is_ok_and(|mode| mode == "on")
     {
         progress.fail();
     }
     drop(progress);
     drop(lock);
     let more = result?;
-    Ok((status(&scope, state)?, more))
+    Ok((status(scope, state)?, more))
 }
 
 fn run_pass(
@@ -889,9 +997,10 @@ fn run_pass(
     let db = open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
     db.execute_batch("CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY); CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);").map_err(sql)?;
     let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate).map_err(sql)?;
-    let pictures = preferences(scope.state_lease()?)?
-        .get(&scope.id)
-        .is_none_or(|v| v["pictures"] != false);
+    let pictures = !scope.agent_chats
+        && preferences(scope.state_lease()?)?
+            .get(&scope.id)
+            .is_none_or(|v| v["pictures"] != false);
     let picture_reading = if pictures { "yes" } else { "no" };
     let previous = tx
         .query_row(
@@ -937,12 +1046,15 @@ fn run_pass(
         files: 0,
         observed: Vec::new(),
         complete: true,
+        walk_stopped_by: None,
         chats_complete: true,
     };
     sync.commit()?;
-    sync.walk(&scope.root, Path::new(""), &mut Vec::new(), 0)?;
-    let reading = sync.compare_files()?;
-    sync.read_files(reading, progress)?;
+    if !scope.agent_chats {
+        sync.walk(&scope.root, Path::new(""), &mut Vec::new(), 0)?;
+        let reading = sync.compare_files()?;
+        sync.read_files(reading, progress)?;
+    }
     sync.start_slice()?;
     progress.phase(IndexPhase::ReadingChats, None);
     sync.chats()?;
@@ -950,7 +1062,7 @@ fn run_pass(
     sync.collect_unreferenced()?;
     let walk = json!({
         "complete": sync.complete,
-        "stoppedBy": if sync.complete{None}else{Some("bound-or-unreadable")},
+        "stoppedBy": sync.walk_stopped_by,
         "excluded": {}
     });
     for (key, value) in [
@@ -1015,6 +1127,109 @@ mod tests {
         assert!(finished.last_sync_at.is_some());
         assert!(!finished.indexing_now);
         assert!(finished.progress.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_content_key_collision_preserves_existing_chunks_and_other_files() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        std::fs::write(root.join("original.txt"), "Cobalt archive")?;
+        refresh_smart_search(&state, &folder)?;
+
+        let scope = Scope::new(&state, &folder, true)?;
+        let db = open_db(&scope, &state, true)?.expect("index database");
+        // Construct a retained key from a different reader/file type. Keep
+        // its live file and full-text references as an older index would.
+        let conflicting = b"Amber collision";
+        let key = format!("{:x}:text", Sha256::digest(conflicting));
+        db.execute("UPDATE contents SET sha256=?, kind='document'", [&key])
+            .map_err(sql)?;
+        db.execute("UPDATE chunks SET sha256=?", [&key])
+            .map_err(sql)?;
+        db.execute("UPDATE files SET sha256=?", [&key])
+            .map_err(sql)?;
+        std::fs::write(root.join("collision.txt"), conflicting)?;
+        std::fs::write(root.join("healthy.txt"), "Cerulean horizon")?;
+
+        for _ in 0..2 {
+            let refreshed = refresh_smart_search(&state, &folder)?;
+            assert_eq!(refreshed.files, Some(2));
+            let row = db
+                .query_row(
+                    "SELECT status, reason, sha256 FROM files WHERE path='collision.txt'",
+                    [],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, Option<String>>(2)?,
+                        ))
+                    },
+                )
+                .map_err(sql)?;
+            assert_eq!(
+                row,
+                ("unreadable".into(), "content-key-collision".into(), None)
+            );
+            assert_eq!(
+                smart_search(&state, &folder, "cobalt", 10)?.hits[0]
+                    .path
+                    .as_deref(),
+                Some("original.txt")
+            );
+            assert_eq!(
+                smart_search(&state, &folder, "cerulean", 10)?.hits[0]
+                    .path
+                    .as_deref(),
+                Some("healthy.txt")
+            );
+            assert!(smart_search(&state, &folder, "amber", 10)?.hits.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn agent_background_updates_wait_for_first_recall() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path();
+        let file = state.join("state/amplefile-agent/index/index.sqlite");
+        let add = |id: &str, text: &str| {
+            crate::append_agent_chat_message(
+                state,
+                "Research",
+                &crate::ChatMessage::turn(id.into(), "user", text.into(), 1_700_000_000_000),
+            )
+        };
+        add("before", "Bluebells in spring")?;
+        refresh_agent_watching(state, &mut |_| {}, &|| false)?;
+        assert!(!file.exists());
+
+        set_smart_search_master(state, false)?;
+        assert!(
+            smart_search_agent_chats(state, "bluebells", 10, None)?
+                .hits
+                .is_empty()
+        );
+        assert!(!file.exists());
+        set_smart_search_master(state, true)?;
+        assert!(!file.exists());
+
+        assert_eq!(
+            smart_search_agent_chats(state, "bluebells", 10, None)?
+                .hits
+                .len(),
+            1
+        );
+        assert!(file.exists());
+        add("after", "Snowdrops in winter")?;
+        refresh_agent_watching(state, &mut |_| {}, &|| false)?;
+        let scope = agent_index_scope(state, false)?.expect("Agent Chat scope");
+        assert_eq!(status(&scope, state)?.chat_messages, Some(2));
         Ok(())
     }
 

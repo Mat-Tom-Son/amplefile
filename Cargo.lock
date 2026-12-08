@@ -227,6 +227,7 @@ dependencies = [
  "notify",
  "pdf-extract",
  "quick-xml 0.42.0",
+ "regex",
  "rtf-parser-tt",
  "rusqlite",
  "rustix 1.1.6",

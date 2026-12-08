@@ -169,7 +169,7 @@ fn view(manifest: &Value, registry: &Registry) -> Value {
             && manifest["complete"] == true
             && manifest["held"].is_null()
             && !registered)
-        || manifest["reason"] == "files.delete"
+        || file_entry(manifest)
             && manifest["held"].is_null()
             && registry
                 .select(manifest["connectedFolderId"].as_str().unwrap_or(""))
@@ -186,6 +186,13 @@ fn view(manifest: &Value, registry: &Registry) -> Value {
         );
     }
     data
+}
+
+fn file_entry(manifest: &Value) -> bool {
+    matches!(
+        manifest["reason"].as_str(),
+        Some("files.delete" | "history.restore.interrupted")
+    )
 }
 pub fn list_recently_deleted(state: &Path) -> io::Result<RecentlyDeletedListing> {
     use crate::managed_recovery::{ACTIVE_HOLD, RECOVERY_HOLD, pending_entries};
@@ -318,12 +325,18 @@ fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
 
 struct DeleteSource<'a> {
     check_parent: &'a dyn Fn() -> io::Result<()>,
-    chat_title: Option<&'a str>,
+    reason: DeleteReason<'a>,
     parent: &'a OwnedFd,
     path: &'a Path,
     name: &'a str,
     kind: &'a str,
     original: fs::Stat,
+}
+
+enum DeleteReason<'a> {
+    File,
+    Chat(&'a str),
+    InterruptedRestore,
 }
 impl DeleteSource<'_> {
     fn pin(&self) -> io::Result<()> {
@@ -398,20 +411,29 @@ fn keep_in_recently_deleted(
         },
         "complete": false
     });
-    if let Some(title) = src.chat_title {
-        manifest["reason"] = json!(if owner.id == AGENT_SCOPE {
-            "agent.chat.delete"
-        } else {
-            "chats.delete"
-        });
-        manifest["displayName"] = json!(title);
-    } else {
-        manifest["uncovered"] = json!(uncovered);
+    match src.reason {
+        DeleteReason::File => manifest["uncovered"] = json!(uncovered),
+        DeleteReason::Chat(title) => {
+            manifest["reason"] = json!(if owner.id == AGENT_SCOPE {
+                "agent.chat.delete"
+            } else {
+                "chats.delete"
+            });
+            manifest["displayName"] = json!(title);
+        }
+        DeleteReason::InterruptedRestore => {
+            manifest["reason"] = json!("history.restore.interrupted");
+            manifest["displayName"] = json!(src.path);
+            manifest["note"] = json!(
+                "Originals from an interrupted History restore were kept here. Reconnect the original Connected Folder if needed, then restore this folder. The withdrawn items are the originals. When present, each matching .json file records an original path."
+            );
+        }
     }
     let name = CString::new(src.name).map_err(io::Error::other)?;
     let transfer = (|| {
         atomic_json(&dir, "manifest.json", &manifest, false)?;
         move_checked(
+            state,
             src.parent,
             &name,
             &payload,
@@ -470,13 +492,39 @@ fn keep_in_recently_deleted(
     Ok(recovery)
 }
 
+pub(crate) fn archive_restore_stage(
+    state: &Path,
+    folder: &ConnectedFolder,
+    parent: &OwnedFd,
+    name: &str,
+) -> io::Result<()> {
+    let original = fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    let label = format!("Interrupted History Restore ({})", &name[name.len() - 8..]);
+    keep_in_recently_deleted(
+        state,
+        folder.into(),
+        &DeleteSource {
+            check_parent: &|| Ok(()),
+            reason: DeleteReason::InterruptedRestore,
+            parent,
+            path: Path::new(&label),
+            name,
+            kind: "folder",
+            original,
+        },
+        "",
+        &[],
+    )?;
+    Ok(())
+}
+
 pub fn delete_entry(
     state: &Path,
     folder: &ConnectedFolder,
     path: &Path,
     receipt_id: &str,
 ) -> io::Result<DeletedEntry> {
-    delete_pinned(state, folder, path, receipt_id, None)
+    delete_pinned(state, folder, path, receipt_id, None, None, || Ok(()))
 }
 pub(super) fn delete_pinned(
     state: &Path,
@@ -484,6 +532,8 @@ pub(super) fn delete_pinned(
     path: &Path,
     receipt_id: &str,
     expected: Option<(u64, u64, i64, i64)>,
+    expected_tree: Option<&[u8]>,
+    recheck: impl Fn() -> io::Result<()>,
 ) -> io::Result<DeletedEntry> {
     let scope = Scope::new(state, folder, true)?;
     let text = relative(path)?;
@@ -514,8 +564,11 @@ pub(super) fn delete_pinned(
         _ => return Err(invalid("Choose a regular file, folder or symbolic link.")),
     };
     let src = DeleteSource {
-        chat_title: None,
-        check_parent: &|| check_parent(&scope, &parent, path, &scope.id),
+        reason: DeleteReason::File,
+        check_parent: &|| {
+            check_parent(&scope, &parent, path, &scope.id)?;
+            recheck()
+        },
         parent: &parent,
         path,
         name: &name,
@@ -523,9 +576,19 @@ pub(super) fn delete_pinned(
         original: stat,
     };
     let leaf = CString::new(name.as_str()).map_err(io::Error::other)?;
+    let check_tree = || -> io::Result<()> {
+        if let Some(expected) = expected_tree
+            && fingerprint(&parent, &leaf)? != expected
+        {
+            return Err(invalid("The source changed before removal."));
+        }
+        Ok(())
+    };
+    check_tree()?;
     let tree_before = (disk_type == DiskType::Directory).then(|| fingerprint(&parent, &leaf));
     let mut capture = Capture::default();
     restore::capture_deletion(&scope, &history, text, &mut capture)?;
+    check_tree()?;
     capture.skipped.sort_by(|a, b| a.path.cmp(&b.path));
     let uncovered: Vec<_> = capture
         .skipped
@@ -776,7 +839,7 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     let entries = child_dir(&store, "entries")?;
     let initial = entry_manifest(&child_dir(&entries, id)?, id)?;
     let restoring_chat = deleted_chat_id(&initial).is_some();
-    if initial["reason"] != "files.delete" && !restoring_chat {
+    if !file_entry(&initial) && !restoring_chat {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "This recovery record needs its original scope.",
@@ -785,8 +848,9 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     let registry = Registry::load(state)?;
     if restoring_chat && agent_chat_entry(&initial) {
         fs::flock(&store, FlockOperation::LockExclusive)?;
-        let retained =
-            restore_chat_payload(&entries, id, &initial, || agent_chat_directory(state, true))?;
+        let retained = restore_chat_payload(state, &entries, id, &initial, || {
+            agent_chat_directory(state, true)
+        })?;
         return Ok(RestoredEntry {
             entry: view(&initial, &registry),
             restored: json!({
@@ -800,7 +864,8 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     fs::flock(&history, FlockOperation::LockExclusive)?;
     fs::flock(&store, FlockOperation::LockExclusive)?;
     if restoring_chat {
-        let retained = restore_chat_payload(&entries, id, &initial, || chat_directory(&scope))?;
+        let retained =
+            restore_chat_payload(state, &entries, id, &initial, || chat_directory(&scope))?;
         return Ok(RestoredEntry {
             entry: view(&initial, &registry),
             restored: json!({
@@ -885,6 +950,7 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         Ok(())
     };
     let transfer = move_checked(
+        state,
         &payload,
         &leaf,
         &parent,
@@ -1022,6 +1088,7 @@ pub struct RecoveryMove {
     pub note: Option<String>,
 }
 pub fn move_recovery_payload(
+    state: &Path,
     src: &OwnedFd,
     name: &std::ffi::CStr,
     dst: &OwnedFd,
@@ -1029,7 +1096,7 @@ pub fn move_recovery_payload(
     check: &dyn Fn() -> io::Result<()>,
     locations: &dyn Fn() -> io::Result<()>,
 ) -> io::Result<RecoveryMove> {
-    let moved = move_checked(src, name, dst, target, check, locations)?;
+    let moved = move_checked(state, src, name, dst, target, check, locations)?;
     Ok(RecoveryMove {
         original_removed: moved.original_removed,
         partly_removed: moved.partly_removed,

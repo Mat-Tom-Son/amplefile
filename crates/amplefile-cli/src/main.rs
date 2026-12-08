@@ -747,15 +747,60 @@ fn execute(cli: Action) -> io::Result<Output> {
                     ask_for,
                     produces,
                     accepts,
-                } => (
-                    scope,
-                    FolderAct::RoleSet(amplefile_core::RoleFields {
-                        purpose,
-                        ask_for,
-                        produces,
-                        accepts,
-                    }),
-                ),
+                } => {
+                    let multiline = |text: &str| {
+                        text.chars().any(|ch| {
+                            ch.is_control()
+                                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                        })
+                    };
+                    if purpose
+                        .as_ref()
+                        .is_some_and(|text| text.encode_utf16().count() > 280 || multiline(text))
+                    {
+                        return Err(invalid(
+                            "--purpose must be at most 280 characters and one line.",
+                        ));
+                    }
+                    for (flag, entries) in [
+                        ("--ask-for", &ask_for),
+                        ("--produces", &produces),
+                        ("--accepts", &accepts),
+                    ] {
+                        let Some(entries) = entries else {
+                            continue;
+                        };
+                        if entries.len() > 8 {
+                            return Err(invalid(&format!("{flag} can be given at most 8 times.")));
+                        }
+                        if entries
+                            .iter()
+                            .any(|entry| entry.encode_utf16().count() > 140 || multiline(entry))
+                        {
+                            return Err(invalid(&format!(
+                                "{flag} entries must each be at most 140 characters and one line."
+                            )));
+                        }
+                    }
+                    if purpose.is_none()
+                        && ask_for.is_none()
+                        && produces.is_none()
+                        && accepts.is_none()
+                    {
+                        return Err(invalid(
+                            "Provide at least one of --purpose <text>, --ask-for <text>, --produces <text>, --accepts <text>. Use 'connected-folders role clear' to remove the Role.",
+                        ));
+                    }
+                    (
+                        scope,
+                        FolderAct::RoleSet(amplefile_core::RoleFields {
+                            purpose,
+                            ask_for,
+                            produces,
+                            accepts,
+                        }),
+                    )
+                }
             };
             perform(&root, scope, act)
         }

@@ -377,6 +377,7 @@ pub(crate) fn prepare_verified_copy(
 
 /// File manager and Recently Deleted share the same verified cross-volume fallback.
 pub(in super::super) fn move_checked(
+    state: &Path,
     src: &OwnedFd,
     s: &CStr,
     dst: &OwnedFd,
@@ -384,26 +385,27 @@ pub(in super::super) fn move_checked(
     check: impl Fn() -> io::Result<()>,
     check_locations: impl Fn() -> io::Result<()>,
 ) -> io::Result<Transfer> {
-    move_witnessed(src, s, dst, d, check, check_locations, |_, _| Ok(()))
+    move_witnessed(state, (src, s), (dst, d), check, check_locations, |_, _| {
+        Ok(())
+    })
 }
 pub(super) fn move_witnessed(
-    src: &OwnedFd,
-    s: &CStr,
-    dst: &OwnedFd,
-    d: &CStr,
+    state: &Path,
+    (src, s): (&OwnedFd, &CStr),
+    (dst, d): (&OwnedFd, &CStr),
     check: impl Fn() -> io::Result<()>,
     check_locations: impl Fn() -> io::Result<()>,
     cross_verified: impl FnOnce(&Stage, &[u8]) -> io::Result<()>,
 ) -> io::Result<Transfer> {
     check()?;
-    match fs::renameat_with(src, s, dst, d, RenameFlags::NOREPLACE) {
+    match rename_exclusive(state, src, s, dst, d, &check) {
         Ok(()) => {
             fs::fsync(dst)?;
             fs::fsync(src)?;
             return Ok(Transfer::moved());
         }
-        Err(rustix::io::Errno::XDEV) => {}
-        Err(e) => return Err(e.into()),
+        Err(e) if e.raw_os_error() == Some(rustix::io::Errno::XDEV.raw_os_error()) => {}
+        Err(e) => return Err(e),
     }
     let dest_stage = Stage::new(dst)?;
     let (original, destination_stamp) = prepare_verified_copy(src, s, &dest_stage.dir, d)?;
@@ -580,6 +582,7 @@ pub fn move_path(
         Ok(())
     };
     let r = move_checked(
+        state,
         &source.dir,
         &source.name,
         &target.dir,

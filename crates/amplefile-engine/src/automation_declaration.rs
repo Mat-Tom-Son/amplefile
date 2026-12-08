@@ -664,7 +664,7 @@ mod tests {
                 outcome["detail"]
                     .as_str()
                     .unwrap()
-                    .contains("permitted filename")
+                    .contains("File name is not allowed.")
             );
             assert_eq!(fs::read(&original).unwrap(), b"keep my notes");
             assert!(!destination.join("incoming").join(name).exists());

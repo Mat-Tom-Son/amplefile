@@ -295,52 +295,64 @@ fn agent_chats(
     include: bool,
     limit: usize,
 ) -> io::Result<Value> {
-    let root = base.join("management");
-    let mut hits = vec![];
-    let mut count = 0;
-    let terms = query
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .collect::<Vec<_>>();
-    let chats = amplefile_core::list_chats(&root)?;
-    for chat in chats
-        .into_iter()
-        .filter(|c| include || c.id != turn.request.chat_id)
-        .take(100)
-    {
-        let messages = amplefile_core::read_chat(&root, &chat.id)?;
-        for m in messages.into_iter().rev().take(1000).filter(|m| {
-            m.role != "system"
-                && m.details.get("requestId").and_then(Value::as_str) != turn.request_id.as_deref()
-                && m.details.get("turnId").and_then(Value::as_str)
-                    != Some(turn.request.id.to_string().as_str())
-        }) {
-            count += 1;
-            let text = m.content.to_lowercase();
-            let score = terms.iter().filter(|t| text.contains(*t)).count();
-            if score > 0 {
-                hits.push((
-                    score,
-                    m.created_at.clone(),
-                    json!({
-                        "chat": chat.title,
-                        "conversationId": chat.id,
-                        "messageId": m.id,
-                        "role": m.role,
-                        "written": m.created_at,
-                        "fresh": true,
-                        "matched": "words",
-                        "excerpt": m.content.chars().take(240).collect::<String>()
-                    }),
-                ))
-            }
-        }
+    let from = (include && turn.user_message_persisted).then(|| crate::stamp(turn.started_at_ms));
+    let result = amplefile_core::smart_search_agent_chats(
+        base,
+        query,
+        limit,
+        Some(amplefile_core::ChatExclusion {
+            conversation_id: &turn.request.chat_id,
+            from: from.as_deref(),
+        }),
+    )?;
+    let coverage = &result.coverage;
+    if let Some(reason) = coverage["disabledReason"].as_str() {
+        return Ok(json!({"query": query, "scope": "my-chats", "hits": [], "coverage": reason}));
     }
-    hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    Ok(json!({
-        "query": query,
-        "scope": "my-chats",
-        "hits": hits.into_iter().take(limit).map(|v|v.2).collect::<Vec<_>>(),
-        "coverage": format!("Lexical search of {count} available messages from up to 100 Agent Chats and 1,000 recent messages per Chat. The current request was excluded.")
-    }))
+    let mut notes = Vec::new();
+    if coverage["state"] == "not-indexed" {
+        notes.push("Your own earlier Chats have not been indexed yet; nothing here means unknown, not absent. Search again shortly.".to_owned());
+    } else {
+        let count = coverage["chatMessages"].as_u64().unwrap_or_default();
+        let messages = if count == 1 { "message" } else { "messages" };
+        let status = match (
+            coverage["wordsComplete"] == true,
+            coverage["running"] == true,
+        ) {
+            (true, false) => "indexed, up to date.",
+            (true, true) => {
+                "indexed; the index is catching up now, so a very recent change may be missing."
+            }
+            (false, false) => "indexed so far; the index is partial.",
+            (false, true) => "indexed so far; the index is partial and catching up now.",
+        };
+        notes.push(format!(
+            "Searched your own earlier Chats on this computer: {count} {messages} {status}"
+        ));
+        notes.push(if from.is_some() {
+            "This Chat is searched, except the request you are answering now."
+        } else if include {
+            "The Chat you are in is left out because the start of the current request is unknown."
+        } else {
+            "The Chat you are in is left out (includeThisChat true searches it)."
+        }.to_owned());
+        notes.push(
+            if coverage["ranking"] == "hybrid" {
+                "Smart Search matched words and meaning."
+            } else {
+                "Smart Search matched words only."
+            }
+            .to_owned(),
+        );
+        notes.push("Deleted Chats are not searched.".to_owned());
+    }
+    if result.hits.is_empty() {
+        notes.push("No hits: that does not prove it was never said. Try other words.".to_owned());
+    }
+    let hits = result
+        .hits
+        .into_iter()
+        .map(|hit| pointer(hit, Path::new("")))
+        .collect::<Vec<_>>();
+    Ok(json!({"query": query, "scope": "my-chats", "hits": hits, "coverage": notes.join(" ")}))
 }

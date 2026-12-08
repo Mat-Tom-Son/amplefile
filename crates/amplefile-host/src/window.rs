@@ -638,6 +638,7 @@ impl Server {
                 },
                 |files| {
                     let moved = amplefile_core::move_recovery_payload(
+                        &self.root,
                         files.source,
                         files.name,
                         files.target,

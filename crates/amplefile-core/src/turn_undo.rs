@@ -123,9 +123,6 @@ fn pair(
     before: &str,
     after: &str,
 ) -> io::Result<(Checkpoint, Checkpoint, Difference)> {
-    if before == after {
-        return Err(invalid("This turn has no file changes."));
-    }
     let mut rows = checkpoints(history)?;
     let mut take = |id: &str| -> io::Result<_> {
         let index = rows
@@ -134,8 +131,9 @@ fn pair(
             .ok_or_else(|| invalid("Missing full Worker checkpoint."))?;
         Ok(rows.swap_remove(index))
     };
+    let same = before == after;
     let before = take(before)?;
-    let after = take(after)?;
+    let after = if same { before.clone() } else { take(after)? };
     let changes = difference(&before, &after, &restored_during(&rows, &before, &after));
     Ok((before, after, changes))
 }
@@ -209,9 +207,23 @@ pub fn undo_worker_changes(
         }
     }
     if expected.is_empty() {
-        return Err(invalid(
-            "No unchanged Worker results have an earlier version to restore.",
-        ));
+        if !kept.is_empty() {
+            let paths = kept.into_iter().collect::<Vec<_>>().join(", ");
+            return Err(invalid(&format!(
+                "Everything the Worker changed has changed again since, so nothing was undone: {paths}."
+            )));
+        }
+        if !changes.no_earlier.is_empty() {
+            let paths = changes
+                .no_earlier
+                .into_iter()
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(invalid(&format!(
+                "History holds no earlier version of what the Worker changed, because it was online-only when the turn began, so nothing was undone: {paths}."
+            )));
+        }
+        return Err(invalid("The Worker's turn changed nothing to undo."));
     }
     let directories: BTreeSet<_> = before.directories.iter().cloned().collect();
     before.files.retain(|f| expected.contains_key(&f.path));
@@ -225,7 +237,7 @@ pub fn undo_worker_changes(
     before.capture_roots.clear();
     before.moves_on_restore.clear();
     before.summary.scope = "targeted".into();
-    let restored = apply_checkpoint(&scope, &history, &before, Some(&expected), None)?;
+    let restored = apply_checkpoint(state, &scope, &history, &before, Some(&expected), None)?;
     let mut empty: Vec<_> = after
         .directories
         .iter()

@@ -36,14 +36,23 @@ pub fn safe_name(name: &str) -> io::Result<()> {
             && (stem.starts_with("COM") || stem.starts_with("LPT"))
             && matches!(stem.as_bytes()[3], b'1'..=b'9'));
     if name.trim().is_empty()
-        || name.ends_with('.')
-        || name.encode_utf16().count() > 240
-        || windows_device
+        || matches!(name, "." | "..")
         || name.chars().any(|c| c < ' ' || "\\/:*?\"<>|".contains(c))
-        || path_reserved(Path::new(name))
     {
+        return Err(invalid("File name is not allowed."));
+    }
+    if name.ends_with('.') || windows_device {
+        return Err(invalid("File name is reserved by Windows."));
+    }
+    let length = name.encode_utf16().count();
+    if length > 240 {
+        return Err(invalid(&format!(
+            "A name can be at most 240 characters long, and this one has {length}. Choose a shorter name."
+        )));
+    }
+    if path_reserved(Path::new(name)) {
         return Err(invalid(
-            "Choose a permitted filename of at most 240 characters.",
+            "Path selects reserved .amplefile, .work-fold, or .pi metadata.",
         ));
     }
     Ok(())
@@ -197,6 +206,11 @@ impl Stage {
     }
     pub(crate) fn track_cleanup(&mut self, records: OwnedFd) {
         self.cleanup_note = Some((records, self.name.clone()));
+    }
+
+    pub(crate) fn sync_parent(&self) -> io::Result<()> {
+        fs::fsync(&self.parent)?;
+        Ok(())
     }
 }
 impl Drop for Stage {
@@ -1000,6 +1014,7 @@ fn relocate(
         check_parent(&scope, &destination, to, &folder.id)
     };
     let action = move_checked(
+        state,
         &dir,
         &old,
         &destination,
