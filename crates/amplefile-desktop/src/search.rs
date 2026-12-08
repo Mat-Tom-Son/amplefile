@@ -394,6 +394,7 @@ pub struct FileSearch {
     generation: u64,
     page_work: Option<Task<()>>,
     ranking: HashMap<String, Ranking>,
+    pending_worker_search: Option<(String, String)>,
 }
 
 struct Ranking {
@@ -428,6 +429,7 @@ impl FileSearch {
             generation: 0,
             page_work: None,
             ranking: HashMap::new(),
+            pending_worker_search: None,
         }
     }
     pub fn close(&mut self, w: &mut Window, cx: &mut Context<FileManager>) {
@@ -439,6 +441,7 @@ impl FileSearch {
         self.stopped = false;
         self.limited = false;
         self.ordinary = OrdinaryResults::default();
+        self.pending_worker_search = None;
         self.ranked.clear();
         self.pages = Default::default();
         self.chosen = None;
@@ -598,17 +601,32 @@ impl FileManager {
         }
     }
 
-    fn can_ask_to_find(&self, query: &str) -> bool {
-        !query.is_empty() && !self.search.running && self.special.is_none() && self.folder.is_some()
+    fn worker_for_search(&self) -> Option<&ConnectedFolder> {
+        if self.special.is_some() {
+            return None;
+        }
+        self.folder.as_ref().or_else(|| {
+            if self.search.scope != Scope::AllConnectedFolders {
+                return None;
+            }
+            self.folders
+                .iter()
+                .filter(|folder| self.window_origin.starts_with(&folder.root))
+                .max_by_key(|folder| folder.root.components().count())
+        })
     }
 
     fn ask_to_find(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let query = self.search.input.read(cx).value();
         let query = query.trim();
-        if !self.can_ask_to_find(query) {
+        if query.is_empty() {
             return;
         }
-        let Some(folder) = &self.folder else { return };
+        let Some(folder) = self.worker_for_search() else {
+            return;
+        };
+        let folder_id = folder.id.clone();
+        let root = folder.root.clone();
         let context = if self.search.scope == Scope::AllConnectedFolders {
             "here".into()
         } else {
@@ -625,6 +643,30 @@ impl FileManager {
             prompt.push_str(" If it might be in another Connected Folder, say which.");
         }
         self.toggle_search(w, cx);
+        if self
+            .folder
+            .as_ref()
+            .is_some_and(|folder| folder.id == folder_id)
+        {
+            self.start_worker_search(prompt, w, cx);
+        } else {
+            self.go(root, w, cx);
+            self.search.pending_worker_search = Some((folder_id, prompt));
+        }
+    }
+
+    pub(super) fn finish_worker_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some((folder_id, prompt)) = self.search.pending_worker_search.take()
+            && self
+                .folder
+                .as_ref()
+                .is_some_and(|folder| folder.id == folder_id)
+        {
+            self.start_worker_search(prompt, w, cx);
+        }
+    }
+
+    fn start_worker_search(&mut self, prompt: String, w: &mut Window, cx: &mut Context<Self>) {
         self.stash_draft(cx);
         self.chat.clear_conversation(w, cx);
         self.chat.id = format!("conversation-{}", Uuid::new_v4());

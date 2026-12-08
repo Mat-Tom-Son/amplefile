@@ -553,6 +553,49 @@ def folder_activity(exe, folder, scratch):
     print("Collapsed parent relayed the nested Worker's pulse and unread reply")
 
 
+def search_worker(exe, folder, scratch):
+    commands = scratch / "commands"
+    commands.mkdir()
+    (commands / "pi").symlink_to(ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py")
+    os.environ["PATH"] = f"{commands}:{os.environ['PATH']}"
+    os.environ["AMPLEFILE_DISABLE_LOGIN_SHELL_ENV"] = "1"
+    scope = ("--connected-folder", folder.name)
+    query = "a silver lighthouse"
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            choose_fixture_worker(exe, scope)
+            sidebar = named("Sidebar", "landmark")
+            activate(named("home", "button", named("Standard Folders", "panel", sidebar)))
+            named("home contents", "list box")
+            activate(named("Search", "button"))
+            search = named("Search home", "entry")
+            assert search.queryEditableText().setTextContents(query)
+            named(f"No names or text match “{query}”", "status bar")
+            assert not any(n.name.startswith("Ask the") for n in tree())
+            activate(named("All Connected Folders", "toggle button"))
+            ask = named(f"Ask the {folder.name} Worker to find “{query}”", "button")
+            activate(ask)
+            named(f"{folder.name} contents", "list box")
+            transcripts = folder / ".amplefile/conversations"
+            prompt = f"Find this for me: “{query}”."
+            def matches_prompt():
+                return sum(path.read_text().count(prompt) for path in transcripts.glob("*.jsonl"))
+            eventually("the fallback Worker received the query", lambda: matches_prompt() == 1)
+
+            activate(named("Search", "button"))
+            query = "a blue lighthouse"
+            search = named(f"Search {folder.name}", "entry")
+            assert search.queryEditableText().setTextContents(query)
+            named(f"Ask the Worker to find “{query}”", "button")
+            key("Return")
+            prompt = f"Find this for me: “{query}”."
+            eventually("Return sent the query once to the Worker", lambda: matches_prompt() == 1)
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("Search sent a plain-folder fallback and a Connected Folder query to the intended Worker")
+
+
 def drives(exe, folder, scratch):
     # Replace utilities only inside the app and Engine's mount namespace.
     # The product still enumerates, resolves, mounts, and ejects through the
@@ -1946,6 +1989,8 @@ def isolated(mode, exe):
                         nested_folders(exe, folder, scratch)
                     elif mode == "folder-activity":
                         folder_activity(exe, folder, scratch)
+                    elif mode == "search-worker":
+                        search_worker(exe, folder, scratch)
                     elif mode == "drives":
                         drives(exe, folder, scratch)
                     elif mode == "chooser":

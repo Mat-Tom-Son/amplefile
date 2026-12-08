@@ -208,6 +208,7 @@ pub struct FileTabs {
     session: Option<PathBuf>,
     mark_ready: bool,
     state: PathBuf,
+    origin: PathBuf,
 }
 impl FileTabs {
     fn index_of(&self, id: u64) -> Option<usize> {
@@ -253,6 +254,7 @@ impl FileTabs {
         {
             tabs[active] = Tab::from(SavedTab::at(&path));
         }
+        let origin = tabs[active].saved.path();
         let hidden = preferences::read(&hidden_files_path(&state))
             .ok()
             .flatten()
@@ -268,6 +270,7 @@ impl FileTabs {
             mark_ready,
             session,
             state,
+            origin,
         };
         view.activate_with_selection(active, selected, window, cx);
         view
@@ -348,6 +351,7 @@ impl FileTabs {
             let paths = |saved: &[SavedPlace]| saved.iter().filter_map(SavedPlace::read).collect();
             let view = cx.new(|cx| {
                 let mut manager = FileManager::new(saved.path(), self.state.clone(), window, cx);
+                manager.window_origin = self.origin.clone();
                 manager.hidden = self.hidden;
                 manager.edits.jobs = Some(self.jobs.clone());
                 if first {

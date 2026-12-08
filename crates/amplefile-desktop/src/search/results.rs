@@ -350,18 +350,6 @@ impl FileManager {
         .when(self.search.pages.partial && self.search.pages.error.is_none(), |body| {
             body.child(caption("Some items were skipped because they couldn’t be read or changed during the search.").m(px(8.)))
         })
-        .when(self.can_ask_to_find(query.trim()), |body| {
-            let text = format!("Ask the Worker to find “{}”", query.trim());
-            let ask = Description::new("ask-to-find", Role::Button, text.clone()).press(
-                text_button("ask-search-worker", text),
-                cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),
-            );
-            body.child(
-                row().px(px(8.)).pb(px(5.)).gap_2()
-                    .child(ask)
-                    .child(caption("Return")),
-            )
-        })
         .when(self.search.scope == Scope::Here && !self.search.pages.nested.is_empty(), |body| {
             let text = if self.search.pages.nested.len() == 1 {
                 "A Connected Folder inside is searched with its own rules."
@@ -378,6 +366,26 @@ impl FileManager {
             );
             body.child(row().px(px(8.)).gap_2().flex_wrap().child(caption(text)).child(search))
         })
+        .when_some(
+            self.worker_for_search()
+                .filter(|_| !self.search.running && !query.trim().is_empty()),
+            |body, worker| {
+                let who = if worker.name == self.place_name() {
+                    "the Worker".to_owned()
+                } else {
+                    format!("the {} Worker", worker.name)
+                };
+                let label = format!("Ask {who} to find “{}”", query.trim());
+                body.child(Description::new("ask-to-find", Role::Button, label.clone()).press(
+                    row().id("ask-search-worker").mx(px(8.)).mb(px(5.)).px(px(8.))
+                        .h(px(34.)).gap(px(8.)).rounded_md().control_feedback()
+                        .child(icon("search", 16., BLUE))
+                        .child(div().flex_1().min_w_0().truncate().child(label))
+                        .child(caption("Return").flex_shrink_0()),
+                    cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),
+                ))
+            },
+        )
     }
 
     fn search_progress(&self, cx: &Context<Self>) -> Option<Div> {

@@ -151,6 +151,7 @@ struct FileManager {
     sidebar_location: Option<PathBuf>,
     state: PathBuf,
     path: PathBuf,
+    window_origin: PathBuf,
     folder: Option<ConnectedFolder>,
     extras: folder_panel::FolderPanel,
     folders: Vec<ConnectedFolder>,
@@ -238,6 +239,7 @@ impl FileManager {
             panes: panes::Panes::new(&state, cx),
             extras: folder_panel::FolderPanel::new(&state),
             state,
+            window_origin: path.clone(),
             path,
             folder: None,
             folders: Vec::new(),
@@ -473,6 +475,7 @@ impl FileManager {
                                 this.restore_folder_composer(window, cx);
                             }
                         }
+                        this.finish_worker_search(window, cx);
                     }
                     Err(error) => {
                         this.entries.clear();
