@@ -1243,7 +1243,14 @@ fn scenario(evidence: &Path) -> Result<()> {
     )?;
     thread::sleep(Duration::from_millis(160));
     #[cfg(target_os = "linux")]
-    select_file("a-source.txt")?;
+    {
+        select_file("a-source.txt")?;
+        accessibility
+            .find(atspi::Role::ListItem, "a-source.txt")?
+            .grab_focus(&accessibility.bus)?;
+        xd(&["key", "ctrl+BackSpace"])?;
+    }
+    #[cfg(not(target_os = "linux"))]
     xd(&["key", "Delete"])?;
     wait_until(|| !pasted.exists(), "Move to Trash")?;
     thread::sleep(Duration::from_millis(300));
