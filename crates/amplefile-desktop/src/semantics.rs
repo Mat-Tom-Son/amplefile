@@ -11,7 +11,7 @@ use gpui::{
     Pixels, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, WindowId,
 };
 use gpui_component::input::InputState;
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, rc::Rc};
 
 pub(crate) type ComponentActions = HashMap<NodeId, Callback>;
 pub(crate) type Callback = Rc<dyn Fn(ActionRequest, &mut Window, &mut App)>;
@@ -56,7 +56,7 @@ impl Frame {
         if let Some(modal) = self.modal {
             update.nodes.retain(|(key, _)| *key == ROOT);
             self.children.insert(ROOT, vec![modal]);
-            let mut visible = std::collections::HashSet::from([modal]);
+            let mut visible = HashSet::from([modal]);
             let mut pending = vec![modal];
             while let Some(key) = pending.pop() {
                 for &child in self.children.get(&key).into_iter().flatten() {
@@ -86,7 +86,12 @@ impl Frame {
         }
         for (key, node) in &mut self.nodes {
             if let Some(children) = self.children.remove(key) {
+                if node.active_descendant().is_some_and(|id| !children.contains(&id)) {
+                    node.clear_active_descendant();
+                }
                 node.set_children(children);
+            } else {
+                node.clear_active_descendant();
             }
         }
         for (key, node) in &mut update.nodes {
@@ -280,6 +285,7 @@ pub(crate) struct MenuGroup {
 
 pub(crate) struct Description {
     id: ElementId,
+    node_id: Option<NodeId>,
     node: Node,
     focus: Option<FocusHandle>,
     callback: Option<Callback>,
@@ -296,6 +302,7 @@ impl Description {
         node.set_label(label);
         Self {
             id: id.into(),
+            node_id: None,
             node,
             focus: None,
             callback: None,
@@ -305,6 +312,11 @@ impl Description {
             menu: None,
             geometry: None,
         }
+    }
+
+    pub(crate) fn identified_by(mut self, id: NodeId) -> Self {
+        self.node_id = Some(id);
+        self
     }
 
     pub(crate) fn properties(mut self, configure: impl FnOnce(&mut Node)) -> Self {
@@ -525,7 +537,10 @@ impl Element for SemanticElement {
         w: &mut Window,
         cx: &mut App,
     ) {
-        let key = accessibility::id(("component", id));
+        let key = self
+            .description
+            .node_id
+            .unwrap_or_else(|| accessibility::id(("component", id)));
         let window = w.window_handle().window_id();
         let parent = FRAMES.with(|state| {
             let mut state = state.borrow_mut();

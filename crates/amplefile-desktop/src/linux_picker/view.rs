@@ -7,13 +7,17 @@ use crate::{
     semantics::{self, Click, Description},
     views::entry_glyph,
 };
-use accesskit::{Live, Role, SortDirection};
+use accesskit::{Live, NodeId, Role, SortDirection};
 use amplefile_core::EntryKind;
 use gpui::{Context, Image, ImageFormat, Render, Window, div, img, prelude::*, px, uniform_list};
 use gpui_component::{
     ActiveTheme, Disableable, Selectable, StyledExt, input::Input, menu::PopupMenuItem,
 };
-use std::{cell::OnceCell, rc::Rc, sync::Arc};
+use std::{cell::OnceCell, path::Path, rc::Rc, sync::Arc};
+
+fn row_id(path: &Path) -> NodeId {
+    crate::accessibility::id(("chooser-row", path))
+}
 
 fn lockup(dark: bool) -> Option<Arc<Image>> {
     thread_local! {
@@ -232,11 +236,13 @@ impl Dialog {
                         let kind = kind_label(entry);
                         let modified = entry.modified.map(date).unwrap_or_default();
                         let size = entry.size_bytes.map(bytes).unwrap_or_else(|| "--".into());
+                        let key = row_id(&entry.path);
                         Description::new(
-                            ("picker-item", crate::accessibility::id(&entry.path).0),
+                            ("picker-item", key.0),
                             Role::ListBoxOption,
                             entry.name.clone(),
                         )
+                        .identified_by(key)
                         .properties(|node| {
                             node.set_selected(chosen);
                             node.set_description(format!("{kind}, {modified}, {size}"));
@@ -246,7 +252,7 @@ impl Dialog {
                         .click(click.clone())
                         .wrap(
                             div()
-                                .id(("file", crate::accessibility::id(&entry.path).0))
+                                .id(("file", key.0))
                                 .w_full()
                                 .h(px(26.))
                                 .px_3()
@@ -295,6 +301,9 @@ impl Dialog {
         Description::new("picker-items", Role::ListBox, "Folder contents")
             .focused_with(self.focus.clone())
             .properties(|node| {
+                if let Some(name) = &self.selected.cursor {
+                    node.set_active_descendant(row_id(&self.folder.join(name)));
+                }
                 if !self.loaded && self.error.is_none() {
                     node.set_busy();
                 }
