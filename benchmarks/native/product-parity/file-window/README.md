@@ -191,6 +191,32 @@ session. The broader window walk also exercised application menus, toolbar
 order, tab focus, Search, scroll without losing the selection, and a copy
 conflict. [Targeted window assertions and binary hashes](filewin4-window-checks.json)
 
+### Multi-selection Info after merging rust-rebuild
+
+Info looks up selected paths in the current listing and displays the first
+eight in visible order. Worker attachments use the same index for the full
+selection. Folder loads build the index in the background. Folder watch updates
+keep it in sync when a row moves, appears or disappears.
+
+The baseline is the merge at `e9a1be4b`. In a 100,000-file Connected Folder,
+three alternating pairs per selection count each sent six Shift+Down inputs.
+The endpoint was the rendered Info count, calibrated with OCR before measuring.
+The window column gives the median of the three launch medians and their range.
+The lookup column isolates the former scan and the indexed lookup, with 16
+interleaved samples of each. All times are in milliseconds.
+
+| Selected | Shift+Down to Info, before → after | Summary lookup, before → after |
+| ---: | ---: | ---: |
+| 2 | 175.2 [151.2–231.4] → 108.3 [96.2–112.0] | 10.420 → 0.013 |
+| 1,000 | 179.9 [179.3–196.2] → 109.4 [94.4–126.3] | 22.420 → 0.879 |
+
+Run [the window timing driver](multi-selection-window.py) inside private Xvfb
+and D-Bus with a 1440×900 display, the baseline desktop, the candidate desktop,
+a fresh output path and a pair count. Each desktop needs its sibling Engine and
+document reader. The CPU comparison runs with
+`cargo test -p amplefile-desktop --locked --offline -j 2 large_listing_selection_timing -- --ignored --nocapture`.
+[Raw timings and executable hashes](filewin4-multi-selection.json)
+
 ## Register disposition
 
 The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.

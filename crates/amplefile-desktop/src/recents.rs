@@ -107,10 +107,13 @@ impl FileManager {
             .collect::<Vec<_>>();
         self.loading = true;
         self.error = None;
+        let (sort, descending) = (self.sort, self.descending);
         let work = cx.background_executor().spawn(async move {
             let registry = amplefile_core::Registry::load(&state)?;
+            let mut entries = amplefile_core::list_recents(&state, &standard)?;
+            sort.apply(&mut entries, descending);
             Ok::<_, std::io::Error>((
-                amplefile_core::list_recents(&state, &standard)?,
+                file_list::Listing::new(entries),
                 registry.folders().to_vec(),
             ))
         });
@@ -122,19 +125,15 @@ impl FileManager {
                 }
                 this.loading = false;
                 match result {
-                    Ok((mut entries, folders)) => {
-                        this.sort.apply(&mut entries, this.descending);
+                    Ok((entries, folders)) => {
                         let search_changed =
                             this.search.open && !same_recent_rows(&this.entries, &entries);
                         this.entry_icons.clear();
                         this.entries = entries;
                         this.replace_folders(folders, cx);
                         this.selected
-                            .retain(|p| this.entries.iter().any(|e| e.path == *p));
-                        this.cursor = this
-                            .entries
-                            .iter()
-                            .position(|e| this.selected.contains(&e.path));
+                            .retain(|path| this.entries.index(path).is_some());
+                        this.cursor = this.first_selected_row();
                         if search_changed {
                             this.search_files(false, cx);
                         }

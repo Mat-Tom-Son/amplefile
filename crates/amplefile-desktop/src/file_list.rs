@@ -1,3 +1,6 @@
+mod listing;
+pub(crate) use listing::Listing;
+
 use super::*;
 use crate::appearance::{rgb, theme::Color};
 use crate::controls::{ControlFeedback, text_button};
@@ -68,24 +71,24 @@ impl FileManager {
         self.cursor
             .and_then(|index| self.entries.get(index))
             .filter(|entry| entry.path == *path)
-            .or_else(|| self.entries.iter().find(|entry| entry.path == *path))
+            .or_else(|| {
+                self.entries
+                    .index(path)
+                    .and_then(|index| self.entries.get(index))
+            })
+    }
+
+    pub(super) fn first_selected_row(&self) -> Option<usize> {
+        self.selected
+            .iter()
+            .filter_map(|path| self.entries.index(path))
+            .min()
     }
 
     pub(crate) fn reconcile_listing_selection(&mut self) {
-        self.cursor = None;
-        if !self.selected.is_empty() {
-            let mut retained = BTreeSet::new();
-            for (index, entry) in self.entries.iter().enumerate() {
-                if self.selected.contains(&entry.path) {
-                    self.cursor.get_or_insert(index);
-                    retained.insert(entry.path.clone());
-                    if retained.len() == self.selected.len() {
-                        break;
-                    }
-                }
-            }
-            self.selected = retained;
-        }
+        self.selected
+            .retain(|path| self.entries.index(path).is_some());
+        self.cursor = self.first_selected_row();
         self.anchor = self.cursor;
     }
 
@@ -555,8 +558,7 @@ impl FileManager {
         .actions(
             &[Action::Focus, Action::Click, Action::ScrollIntoView],
             Rc::new(cx.listener(move |this, request: &ActionRequest, w, cx| {
-                let Some(index) = this.entries.iter().position(|entry| entry.path == position)
-                else {
+                let Some(index) = this.entries.index(&position) else {
                     return;
                 };
                 if request.action != Action::ScrollIntoView {

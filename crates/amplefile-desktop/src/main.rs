@@ -159,7 +159,7 @@ struct FileManager {
     extras: folder_panel::FolderPanel,
     folders: Vec<ConnectedFolder>,
     worker_registry: chat_mentions::WorkerRegistry,
-    entries: Vec<FileEntry>,
+    entries: file_list::Listing,
     entry_icons: file_icons::EntryIcons,
     drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
@@ -248,7 +248,7 @@ impl FileManager {
             folder: None,
             folders: Vec::new(),
             worker_registry: Default::default(),
-            entries: Vec::new(),
+            entries: Default::default(),
             entry_icons: Default::default(),
             drive_space: None,
             selected: BTreeSet::new(),
@@ -398,7 +398,8 @@ impl FileManager {
                 .view
                 .sort
                 .apply(&mut snapshot.entries, snapshot.view.descending);
-            Ok::<_, std::io::Error>(snapshot)
+            let entries = file_list::Listing::new(std::mem::take(&mut snapshot.entries));
+            Ok::<_, std::io::Error>((snapshot, entries))
         });
         cx.spawn_in(window, async move |this, window| {
             let result = read.await;
@@ -409,7 +410,7 @@ impl FileManager {
                 this.loading = false;
                 this.folder_unavailable = result.is_err();
                 match result {
-                    Ok(snapshot) => {
+                    Ok((snapshot, entries)) => {
                         let previous = this.folder.as_ref().map(|f| &f.id);
                         if previous != snapshot.folder.as_ref().map(|f| &f.id) {
                             #[cfg(target_os = "linux")]
@@ -438,7 +439,7 @@ impl FileManager {
                             .input
                             .update(cx, |s, cx| s.set_placeholder(hint, window, cx));
                         this.entry_icons.clear();
-                        this.entries = snapshot.entries;
+                        this.entries = entries;
                         this.mode = snapshot.view.mode;
                         this.sort = snapshot.view.sort;
                         this.descending = snapshot.view.descending;
@@ -457,7 +458,7 @@ impl FileManager {
                             this.show_history(cx);
                         }
                         if let Some(item) = this.reveal_on_load.take()
-                            && let Some(index) = this.entries.iter().position(|e| e.path == item)
+                            && let Some(index) = this.entries.index(&item)
                         {
                             this.select(index, false, false, window, cx);
                             this.tour.focus_after_reveal(window);
@@ -624,10 +625,7 @@ impl FileManager {
         self.sort = sort;
         self.save_view(cx);
         self.load(window, cx);
-        self.cursor = self
-            .entries
-            .iter()
-            .position(|entry| self.selected.contains(&entry.path));
+        self.cursor = self.first_selected_row();
         self.anchor = self.cursor;
         cx.notify()
     }

@@ -327,28 +327,18 @@ impl FileManager {
             && self.special.is_none()
             && !self.selected.is_empty()
         {
-            let entries = if self.selected.len() == 1 {
-                self.cursor
-                    .and_then(|index| self.entries.get(index))
-                    .filter(|entry| self.selected.contains(&entry.path))
-                    .map_or(self.entries.as_slice(), std::slice::from_ref)
-            } else {
-                self.entries.as_slice()
-            };
             self.item_info.selection_refs.extend(
-                entries
-                    .iter()
+                self.entries
+                    .selected_rows(&self.selected, self.selected.len())
                     .filter(|e| {
-                        self.selected.contains(&e.path)
-                            && matches!(
-                                e.kind,
-                                amplefile_core::EntryKind::Folder | amplefile_core::EntryKind::File
-                            )
-                            && !self.folders.iter().any(|nested| {
-                                nested.id != folder.id
-                                    && e.path.starts_with(&nested.root)
-                                    && nested.root.starts_with(&folder.root)
-                            })
+                        matches!(
+                            e.kind,
+                            amplefile_core::EntryKind::Folder | amplefile_core::EntryKind::File
+                        ) && !self.folders.iter().any(|nested| {
+                            nested.id != folder.id
+                                && e.path.starts_with(&nested.root)
+                                && nested.root.starts_with(&folder.root)
+                        })
                     })
                     .filter_map(|e| {
                         Some((

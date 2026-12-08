@@ -213,13 +213,7 @@ impl FileManager {
 
     pub(super) fn selection_info(&self) -> Div {
         let mut list = card();
-        for (i, entry) in self
-            .entries
-            .iter()
-            .filter(|e| self.selected.contains(&e.path))
-            .take(8)
-            .enumerate()
-        {
+        for (i, entry) in self.entries.selected_rows(&self.selected, 8).enumerate() {
             list = list.child(
                 card_row(i > 0)
                     .child(super::views::entry_glyph(
