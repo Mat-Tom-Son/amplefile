@@ -289,6 +289,12 @@ mod tests {
                     .collect::<Vec<_>>(),
                 ["queued", "skipped"]
             );
+            let projected = reopened.receipt_projection(Some(id))?;
+            let outcomes = projected["receipts"].as_array().unwrap().iter()
+                .filter(|row| row["runId"] == run)
+                .map(|row| row["outcome"].as_str().unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(outcomes, ["queued", "skipped"]);
             assert!(!target.root.join("Inbox").exists());
         }
         Ok(())

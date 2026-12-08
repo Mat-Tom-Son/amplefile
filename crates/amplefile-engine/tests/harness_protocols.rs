@@ -3881,6 +3881,15 @@ fn automation_suite() {
             .is_err()
     );
     assert!(two.join("Inbox/meeting.txt").is_file());
+    let returned = amplefile_core::Registry::connect(&state, &two).unwrap();
+    assert_eq!(returned.id, b.id);
+    s.note_folder_registered(&returned.id).unwrap();
+    s.note_folder_registered(&returned.id).unwrap();
+    let projection = s.show(removal).unwrap();
+    assert_eq!(projection["health"], "suspended");
+    assert_eq!(projection["suspension"]["reRegisteredConnectedFolderIds"], json!([b.id]));
+    assert_eq!(s.receipts(Some(removal)).unwrap().iter().filter(|row| row["outcome"] == "re-registered").count(), 1);
+    assert!(s.run(Uuid::new_v4(), "cli", removal).is_err());
     s.shutdown();
     e.shutdown();
     println!(

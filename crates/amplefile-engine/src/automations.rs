@@ -446,7 +446,7 @@ impl Automations {
             rows.push_back(receipt::project(&row));
         })?;
         Ok(
-            json!({"receipts":rows.into_iter().rev().collect::<Vec<_>>(),"truncated":truncated,"damagedLineCount":damaged}),
+            json!({"receipts":rows.into_iter().collect::<Vec<_>>(),"truncated":truncated,"damagedLineCount":damaged}),
         )
     }
     pub fn list(&self) -> io::Result<Vec<Value>> {
@@ -1758,6 +1758,41 @@ impl Automations {
                 "AmpleFile could not remove the Automation folder snapshot for {id}: {error}"
             );
         }
+    }
+
+    pub fn note_folder_registered(&self, folder: &str) -> io::Result<()> {
+        self.ensure_operational()?;
+        let mut state = lock(&self.inner.state);
+        let mut next = state.file.clone();
+        let mut notes = Vec::new();
+        for row in next["automations"].as_array_mut().into_iter().flatten() {
+            if row["health"] != "suspended"
+                || !row["suspension"]["missingConnectedFolderIds"]
+                    .as_array().is_some_and(|missing| missing.iter().any(|value| value == folder))
+            {
+                continue;
+            }
+            let returned = &mut row["suspension"]["reRegisteredConnectedFolderIds"];
+            let mut ids: BTreeSet<String> = returned.as_array().into_iter().flatten()
+                .filter_map(Value::as_str).map(str::to_owned).collect();
+            if ids.insert(folder.into()) {
+                *returned = json!(ids);
+                notes.push(json!({
+                    "scope":"automation","outcome":"re-registered",
+                    "automationId":row["declaration"]["id"],"digest":row["digest"],
+                    "missingConnectedFolderIds":[folder],
+                    "detail":"The missing Connected Folder was re-registered with preserved identity. The automation stays suspended; turning it on again is a fresh enablement."
+                }));
+            }
+        }
+        if !notes.is_empty() {
+            self.save(&next)?;
+            state.file = next;
+            for note in notes {
+                let _ = self.append(note);
+            }
+        }
+        Ok(())
     }
 
     pub fn while_folders_idle<T>(
