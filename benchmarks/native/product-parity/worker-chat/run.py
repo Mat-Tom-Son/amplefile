@@ -409,6 +409,10 @@ def main():
             until(lambda: queue()["draft"] is None, "Edit returning the full bubble to the Message Box")
             display.key("Control_L+Return")
             until(lambda: (draft := queue()["draft"]) and draft["content"] == draft_text, "requeuing the full bubble")
+            display.key("Control_L+l")
+            until(lambda: (composer := native_control("Message Worker", Atspi.Role.ENTRY))
+                  and composer.get_state_set().contains(Atspi.StateType.FOCUSED),
+                  "the Message Box focused for Up")
             display.key("Up")
             until(lambda: queue()["draft"] is None and saved_draft() == draft_text,
                   "Up returning the queued message to the Message Box")
