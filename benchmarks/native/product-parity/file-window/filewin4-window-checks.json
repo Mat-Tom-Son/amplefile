@@ -1,0 +1,38 @@
+{
+  "build": "0910e2ea",
+  "desktopBinarySha256": "8577aa5cea12b59400241194989231cefb8bf4e504b816ca9013de6ccef0eb7f",
+  "engineBinarySha256": "eb274843fe5f8a15f53d47471674ba89b336b744953d1e2cf50e5ac5e20153cc",
+  "display": "Private Xvfb and AT-SPI session, 1100 by 740 file window, lavapipe",
+  "journeys": [
+    {
+      "journey": "nested-folders",
+      "finding": "FE-WIN-009",
+      "freshSessionAttempts": 1,
+      "result": "Nested folder disclosure survived Quit and reopened both ancestors on navigation"
+    },
+    {
+      "journey": "folder-activity",
+      "finding": "FE-WIN-010",
+      "freshSessionAttempts": 2,
+      "result": "Collapsed parent relayed the nested Worker's pulse and unread reply"
+    },
+    {
+      "journey": "search-worker",
+      "finding": "FE-WIN-103",
+      "freshSessionAttempts": 1,
+      "result": "Search sent a plain-folder fallback and a Connected Folder query to the intended Worker"
+    },
+    {
+      "journey": "notice-cards",
+      "finding": "FE-WIN-061",
+      "freshSessionAttempts": 1,
+      "result": "A failed paste showed a visible, assertive card with Dismiss Notification"
+    },
+    {
+      "journey": "drive-menu",
+      "finding": "FE-WIN-012",
+      "freshSessionAttempts": 1,
+      "result": "Drive menu matches the released command order and opens the selected drive in a new tab"
+    }
+  ]
+}

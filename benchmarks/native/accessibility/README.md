@@ -76,6 +76,12 @@ private file from Recently Deleted. Build the CLI beside the desktop and Engine.
 benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop domain-controls
 ```
 
+The file-window walks `nested-folders`, `folder-activity`, `search-worker`,
+`notice-cards`, and `drive-menu` check nested disclosure across Quit, a
+nested Worker’s live and unread activity, Search routing to the Worker,
+a dismissible paste error, and the released drive menu. The Worker walks
+use the bundled CLI and a local Pi protocol fixture.
+
 ### Idle CPU with accessibility enabled
 
 The `caret-idle` journey verifies a focused input and observes its caret

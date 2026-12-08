@@ -15,7 +15,7 @@ To replay the sidebar observations, set `XDG_DOCUMENTS_DIR="$HOME/Docs"` and `XD
 
 The release menu capabilities keep Attach to Chat and Add Files Here disabled. The preview omits both, and the coordinator withdrew FE-WIN-037 and FE-WIN-040. The folder and link screenshots record the earlier window run.
 
-The Rust menu model is checked against 23 released cases. The selection cases cover ordinary and Connected Folders, including selections containing links and nested registrations. Regenerate the fixture with Node 24 from the read-only reference checkout. The extractor executes the tagged menu functions and checks the entry points for Recents and Trash.
+The Rust menu model is checked against 27 released cases. The selection cases cover ordinary and Connected Folders, including selections containing links and nested registrations. Regenerate the fixture with Node 24 from the read-only reference checkout. The extractor executes the tagged menu functions and checks the entry points for Recents and Trash.
 
 ```sh
 node benchmarks/native/product-parity/file-window/extract-menu-contract.mjs /home/mat/Documents/Dev/amplefile
@@ -175,6 +175,22 @@ The tail-selection pilot verified both final filenames with OCR, then waited for
 
 Build the desktop and Engine together at each revision and keep the binaries fixed. Run the earlier six-pair command with `--compare-native-tail-selection` in place of `--compare-native-large-folders` to repeat the tail comparison. The tail mode uses the same approved first-row oracle before moving to the final items.
 
+The full file-window build was timed again after the rendering changes.
+The first attempt recorded a 100,000-file startup timeout while the window
+showed Loading and ended before the last trial. A fresh run completed all
+12 timed launches with six for each build, split evenly between the two sizes.
+Every timed window reached the final filename. [Both final-build runs](filewin4-selection.json)
+
+| Files | First row, baseline → final | Selection to Info, baseline → final | Wheel, baseline → final |
+| --- | ---: | ---: | ---: |
+| 10,000 | 583.5 → 708.2 ms | 212.9 → 184.2 ms | 67.7 → 67.6 ms |
+| 100,000 | 2,161.1 → 1,871.8 ms | 279.0 → 200.9 ms | 79.2 → 77.1 ms |
+
+The final file-window build passed the five targeted walks on a private AT-SPI
+session. The broader window walk also exercised application menus, toolbar
+order, tab focus, Search, scroll without losing the selection, and a copy
+conflict. [Targeted window assertions and binary hashes](filewin4-window-checks.json)
+
 ## Register disposition
 
 The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
@@ -194,7 +210,7 @@ The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 | Closed | 085 | The driver checks the Help menu's **Shortcut Keys** and **About AmpleFile** items. |
 | Closed | 101–102, 108 | The file-navigation driver checks Down to select, then Return to open, single-click selection, and Ctrl+F keeping Search open. |
 | Closed | 115–116 | The binary Preview and SVG test checks the fallback path and the separate thumbnail policy. The isolated controls run also checked the DOCX metadata and SVG tile. |
-| Partial | 009 | The nested caret's saved collapse and automatic reveal still need a regression assertion. |
+| Closed | 009 | The AT-SPI journey folds both levels, reopens the focused parent with Right, closes it with Left, verifies the disclosure after Quit, and opens both ancestors by visiting the nested folder. Commit `5876ec61`. |
 | Closed | 014 | The AT-SPI drive fixture checks a live Worker refusal naming both the Connected Folder and drive. The mounted fixture remains available until the turn completes. Commit `9ccac2e5`. |
 | Blocked | 013 | The host and platform fixtures cover whole-disk eject behavior. Final qualification needs a physical two-partition USB device. |
 | Closed | 023–025 | The AT-SPI journey asserts the order of the toolbar controls, the absence of Action and Refresh from an ordinary folder toolbar, and all three linked Connected Folder Action entries in order. |
@@ -204,13 +220,16 @@ The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 | Partial | 083 | The View command entered and exited full screen in X11. The F11 exit check did not pass, and whole-window Zoom remains open. |
 | Closed | 093–094, 098–100, 104, 106–107 | Search assertions cover the count states, result headers, promotion of duplicate text hits, the 10,000-result pause, resumption to 10,003, nested-folder wording and scope, empty results, and exclusion of Chats from ordinary matches. |
 | Partial | 097 | Stop leaves ranked work attached to the current query. A deterministic assertion for a ranked reply arriving after Stop is still open. |
-| Partial | 103 | The window sends Return from a Connected Folder Search to a new Chat against the local Worker fixture. All Connected Folders Search from a plain folder still needs the release's window-origin Worker fallback. |
+| Closed | 103 | The AT-SPI journey clicks the named Worker row from plain-folder Search and presses Return in Connected Folder Search. Each creates a Chat in the intended Connected Folder. Commit `bbc5032f`. |
 | Closed | 112–113 | Transfer progress uses the existing window strip. The isolated driver checks fast copy, a Cut move, and a slow copy with its current item and Stop above the path bar. Core and Engine process tests cover both sides of publication, merge cleanup and the act receipt. Commits `60b7778d`, `7fd5873f`. |
 | Blocked | 026 | The owner deferred the in-app Browser. |
 | Partial | 017 | New Reply appeared with its badge after a local Worker request. The three-status order still needs a dedicated window assertion. |
-| Open | 010–012, 015–016, 020 | Sidebar activity, free space, drive menu, drive discovery, eject navigation and update rows. |
+| Closed | 010 | A disposable nested Worker makes its closed parent's dot pulse, then marks the unread reply in green. Opening the parent moves the mark to the child. Commits `63219b0c`, `0910e2ea`. |
+| Closed | 012 | The mounted drive menu's enabled commands match the [released contract](drive-menu-contract.json). The window opens File System in a new tab. Commit `a1beb719`. |
+| Open | 011, 015–016, 020 | Drive free space, drive discovery, eject navigation and update rows. |
 | Closed | 050, 054 | The window drivers check foreground and background folder-row gestures and compare hidden-file text pixels against their ordinary appearance. |
-| Open | 027, 030, 052, 056, 061–064 | File-list presentation, selection rectangle, link metadata, notice cards, measured sizes and view memory. |
+| Closed | 061 | Paste with an empty clipboard produces a painted error card and an assertive announcement. The journey activates Dismiss Notification and checks the card disappears. Commit `81441579`. |
+| Open | 027, 030, 052, 056, 062–064 | File-list presentation, selection rectangle, link metadata, measured sizes and view memory. |
 | Open | 067, 069–070, 072 | Tab reordering, titles, keyboard navigation and tab limit. |
 | Open | 074–075 | New Window offset and window title. |
 | Closed | 089–092, 111 | The window drivers exercise the retired Linux key aliases, the two Escape steps, clipboard movement after the first Escape, and cut dimming in two windows. |
