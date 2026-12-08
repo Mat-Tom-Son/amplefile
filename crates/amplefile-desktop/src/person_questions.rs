@@ -179,7 +179,6 @@ impl FileManager {
                 .rounded(px(7.))
                 .border_l_2()
                 .border_color(rgb(Color::WarningText))
-                .bg(rgb(Color::Stripe))
                 .child(crate::views::caption(format!(
                     "{} asks",
                     self.question_origin()

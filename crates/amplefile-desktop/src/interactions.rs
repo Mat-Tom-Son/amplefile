@@ -168,7 +168,6 @@ impl FileManager {
             .border_l_2()
             .rounded(px(7.))
             .border_color(rgb(Color::WarningText))
-            .bg(rgb(Color::Stripe))
             .child(caption(format!("{} asks", self.question_origin())));
         for (qi, (q, field)) in form.ask.questions.iter().zip(&form.fields).enumerate() {
             block = block
