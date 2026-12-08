@@ -17,6 +17,19 @@ impl HostClient {
         self.call(Command::SetImageProviderKey { provider, key })
     }
 
+    pub fn change_image_provider_key(
+        &self,
+        provider: String,
+        key: Option<String>,
+        revision: String,
+    ) -> io::Result<bool> {
+        self.call(Command::ChangeImageProviderKey {
+            provider,
+            key,
+            revision,
+        })
+    }
+
     pub fn add_generated_image(&self, folder: &str, picture: &str) -> io::Result<Value> {
         self.call(Command::AddGeneratedImage {
             id: Uuid::new_v4(),

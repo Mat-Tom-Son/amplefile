@@ -502,9 +502,24 @@ mod tests {
             engine.key_for_picture("google").unwrap().unwrap().as_str(),
             "af-synthetic-release-key"
         );
-        engine
-            .set_image_provider_key("openai", Some("updated-fixture-key"))
+        let revision = while_reading["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == "openai")
+            .unwrap()["revision"]
+            .as_str()
             .unwrap();
+        assert!(
+            engine
+                .change_image_provider_key("openai", Some("updated-fixture-key"), Some(revision),)
+                .unwrap()
+        );
+        assert!(
+            !engine
+                .change_image_provider_key("openai", None, Some(revision))
+                .unwrap()
+        );
         assert_eq!(
             engine.key_for_picture("openai").unwrap().unwrap().as_str(),
             "updated-fixture-key"

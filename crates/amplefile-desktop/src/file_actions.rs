@@ -101,7 +101,9 @@ impl Render for NameForm {
                 self.label,
                 &self.input,
                 cx,
-                Input::new(&self.input).disabled(self.working.get()),
+                Input::new(&self.input)
+                    .bg(crate::appearance::rgb(Color::Field))
+                    .disabled(self.working.get()),
             ));
         if let Some(error) = &self.error {
             body = body.child(

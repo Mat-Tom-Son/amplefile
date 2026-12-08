@@ -146,6 +146,7 @@ struct Sync<'a, 's> {
     now: String,
     visited: usize,
     files: usize,
+    reading: Vec<PathBuf>,
     complete: bool,
     chats_complete: bool,
     pictures: bool,
@@ -210,9 +211,9 @@ impl Sync<'_, '_> {
                 DiskType::Directory => self.complete = false,
                 DiskType::RegularFile => {
                     self.files += 1;
-                    let path = path_text(&path)?;
+                    let name_in_index = path_text(&path)?;
                     self.db
-                        .execute("INSERT INTO seen_files VALUES (?)", [path])
+                        .execute("INSERT INTO seen_files VALUES (?)", [name_in_index])
                         .map_err(sql)?;
                     #[cfg(target_os = "macos")]
                     if stat.st_flags & 0x40000000 != 0 {
@@ -222,7 +223,12 @@ impl Sync<'_, '_> {
                         self.complete = false;
                         continue;
                     };
-                    self.file(file, path)?;
+                    if self
+                        .reader_tries(name_in_index, &identity(&file.metadata()?))?
+                        .is_some()
+                    {
+                        self.reading.push(path);
+                    }
                 }
                 _ => {}
             }
@@ -232,10 +238,30 @@ impl Sync<'_, '_> {
         }
         Ok(())
     }
-    fn file(&self, mut file: File, path: &str) -> io::Result<()> {
-        let info = file.metadata()?;
-        let id = identity(&info);
-        let format = reader::format(Path::new(path));
+    fn read_files(&mut self, progress: &mut progress::Pass<'_>) -> io::Result<()> {
+        let paths = std::mem::take(&mut self.reading);
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let total = paths.len();
+        progress.phase(IndexPhase::ReadingFiles, Some(total));
+        for (i, path) in paths.into_iter().enumerate() {
+            if (self.cancelled)() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "Indexing stopped.",
+                ));
+            }
+            // Reapply live scope and exclusion rules to the queued path.
+            match self.policy.file(&path) {
+                Ok(file) => self.file(file, path_text(&path)?)?,
+                Err(_) => self.complete = false,
+            }
+            progress.advance(i + 1);
+        }
+        Ok(())
+    }
+    fn reader_tries(&self, path: &str, id: &str) -> io::Result<Option<u32>> {
         let previous = self
             .db
             .query_row(
@@ -251,9 +277,6 @@ impl Sync<'_, '_> {
             )
             .optional()
             .map_err(sql)?;
-        let mut tries = previous
-            .as_ref()
-            .map_or(0, |p| if p.1 == 7 { p.2 } else { 0 });
         if previous.as_ref().is_some_and(|p| {
             p.0 == "indexed"
                 || (p.1 == 7
@@ -262,8 +285,17 @@ impl Sync<'_, '_> {
                         "unreadable" | "binary" | "too-large" | "unsupported"
                     ))
         }) {
-            return Ok(());
+            return Ok(None);
         }
+        Ok(Some(previous.map_or(0, |p| if p.1 == 7 { p.2 } else { 0 })))
+    }
+    fn file(&self, mut file: File, path: &str) -> io::Result<()> {
+        let info = file.metadata()?;
+        let id = identity(&info);
+        let Some(mut tries) = self.reader_tries(path, &id)? else {
+            return Ok(());
+        };
+        let format = reader::format(Path::new(path));
         let mut key = None;
         let mut status = "unsupported";
         let mut reason = None;
@@ -516,7 +548,31 @@ pub(super) fn refresh_watching(
     if mode(&scope)? != "on" {
         return Err(invalid("Smart Search is paused."));
     }
-    let mut db = open_db(&scope, state, true)?.unwrap();
+    let mut progress = progress::Pass::start(record);
+    let result = run_pass(&scope, state, monitor, cancelled, &mut progress);
+    if result
+        .as_ref()
+        .is_err_and(|error| error.kind() != io::ErrorKind::Interrupted)
+        && !cancelled()
+        && mode(&scope).is_ok_and(|mode| mode == "on")
+    {
+        progress.fail();
+    }
+    drop(progress);
+    drop(lock);
+    let more = result?;
+    Ok((status(&scope, state)?, more))
+}
+
+fn run_pass(
+    scope: &Scope,
+    state: &Path,
+    monitor: &mut dyn FnMut(&Path),
+    cancelled: &dyn Fn() -> bool,
+    progress: &mut progress::Pass<'_>,
+) -> io::Result<bool> {
+    let mut db =
+        open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
@@ -546,14 +602,17 @@ pub(super) fn refresh_watching(
         cancelled,
         pictures,
         db: &tx,
-        policy: Policy::new(&scope)?,
+        policy: Policy::new(scope)?,
         now: date(SystemTime::now()),
         visited: 0,
         files: 0,
+        reading: Vec::new(),
         complete: true,
         chats_complete: true,
     };
     sync.walk(&scope.root, Path::new(""), &mut Vec::new(), 0)?;
+    sync.read_files(progress)?;
+    progress.phase(IndexPhase::ReadingChats, None);
     sync.chats()?;
     if sync.complete {
         tx.execute_batch("DELETE FROM files WHERE path NOT IN (SELECT path FROM seen_files)")
@@ -575,14 +634,57 @@ pub(super) fn refresh_watching(
         )
         .map_err(sql)?;
     }
-    let more = semantic::index_pending(&tx, cancelled)?;
-    if cancelled() || mode(&scope)? != "on" {
+    let more = semantic::index_pending(&tx, cancelled, progress)?;
+    if cancelled() || mode(scope)? != "on" {
         return Err(invalid(
             "Smart Search stopped before this refresh finished.",
         ));
     }
     scope.verify_root()?;
     tx.commit().map_err(sql)?;
-    drop(db);
-    Ok((status(&scope, state)?, more))
+    Ok(more)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refresh_reports_its_live_phase_separately_from_committed_counts() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        std::fs::write(root.join("notes.txt"), "A searchable fixture.")?;
+        set_smart_search_enabled(&state, &folder, true)?;
+
+        let mut observed = Vec::new();
+        let mut monitor = |path: &Path| {
+            let status = smart_search_status(&state, &folder).expect("read live index status");
+            assert!(status.indexing_now);
+            assert_eq!(status.last_sync_at, None);
+            assert!(
+                serde_json::to_value(&status)
+                    .unwrap()
+                    .get("progress")
+                    .is_none()
+            );
+            observed.push((path.to_owned(), status.progress.unwrap().phase));
+        };
+        let (finished, _) = refresh_watching(&state, &folder, &mut monitor, &|| false)?;
+
+        assert_eq!(
+            observed,
+            [
+                (root.clone(), IndexPhase::Checking),
+                (root.join(".amplefile"), IndexPhase::ReadingChats),
+            ]
+        );
+        assert_eq!(finished.files, Some(1));
+        assert!(finished.last_sync_at.is_some());
+        assert!(!finished.indexing_now);
+        assert!(finished.progress.is_none());
+        Ok(())
+    }
 }

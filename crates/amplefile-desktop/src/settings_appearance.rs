@@ -182,7 +182,7 @@ impl Settings {
             );
         let mut presets = row().gap_2().w_full();
         for (i, (v, label)) in app::PRESETS.into_iter().enumerate() {
-            let ground = v.ground(app::is_light());
+            let (canvas, surface, ink) = v.swatch(app::is_light());
             let selected = p.preset(v) == p;
             let accent = match p.preset(v).accent {
                 app::Accent::Hex(color) => color,
@@ -195,7 +195,7 @@ impl Settings {
                 .flex()
                 .flex_col()
                 .gap(px(5.))
-                .bg(gpui::rgb(ground.surface))
+                .bg(gpui::rgb(surface))
                 .rounded(px(4.))
                 .child(
                     div()
@@ -209,7 +209,7 @@ impl Settings {
                         .w(px(44.))
                         .max_w_full()
                         .h(px(4.))
-                        .bg(gpui::rgb(ground.muted))
+                        .bg(gpui::rgb(ink))
                         .rounded_md(),
                 )
                 .child(
@@ -217,14 +217,14 @@ impl Settings {
                         .w(px(36.))
                         .max_w_full()
                         .h(px(4.))
-                        .bg(gpui::rgb(ground.muted))
+                        .bg(gpui::rgb(ink))
                         .rounded_md(),
                 );
             let button = Button::new(("appearance-preset", i))
                 .w_full()
                 .h(px(75.))
                 .p_2()
-                .bg(gpui::rgb(ground.canvas))
+                .bg(gpui::rgb(canvas))
                 .child(sample)
                 .when(selected, |b| {
                     b.border_2()
