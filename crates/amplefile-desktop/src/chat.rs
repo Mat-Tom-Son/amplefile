@@ -194,9 +194,9 @@ impl ChatPanel {
         }
     }
     pub fn reset(&mut self, window: &mut Window, cx: &mut Context<FileManager>) {
+        self.return_to_history |= self.tab == PanelTab::History;
         self.clear_conversation(window, cx);
         self.chats.clear();
-        self.return_to_history = false;
         self.tab = PanelTab::Info;
         self.history.clear();
         self.history_ticket += 1;
@@ -346,6 +346,9 @@ impl FileManager {
         } else {
             PanelTab::Info
         };
+        if self.folder.is_some() {
+            self.chat.return_to_history = history;
+        }
         if self.chat.tab == PanelTab::Chat {
             self.stash_draft(cx);
             if let Some(folder) = &self.folder {
@@ -363,7 +366,7 @@ impl FileManager {
             self.show_history(cx);
         }
         if self.chat.tab == PanelTab::Info {
-            self.read_related(cx);
+            self.refresh_item_info(cx);
         }
         cx.notify();
     }
@@ -637,7 +640,11 @@ impl FileManager {
                         this.watch(id, cx);
                     }
                     Err(SendError::NeedsAiSetup) => {
-                        this.open_composer_settings(true, window, cx);
+                        if agent {
+                            this.open_composer_settings(true, window, cx);
+                        } else {
+                            this.open_panel_ai_setup(window, cx);
+                        }
                     }
                     Err(SendError::Transport(error)) => this.chat.error = Some(error.to_string()),
                 }
@@ -705,6 +712,7 @@ impl FileManager {
                                     || current.status != turn.status
                                     || current.error != turn.error
                                     || current.can_steer != turn.can_steer
+                                    || current.advertised_compaction != turn.advertised_compaction
                                     || current
                                         .file_changes
                                         .as_ref()
@@ -833,6 +841,7 @@ impl FileManager {
     }
     pub fn show_history(&mut self, cx: &mut Context<Self>) {
         let entering = self.chat.tab != PanelTab::History;
+        self.chat.return_to_history = true;
         self.chat.tab = PanelTab::History;
         self.chat.error = None;
         self.chat.history.clear();

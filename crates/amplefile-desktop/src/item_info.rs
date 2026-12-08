@@ -10,6 +10,7 @@ pub struct SelectedInfo {
     pub selection_refs: Vec<(String, amplefile_core::EntryKind)>,
     pub count: Option<usize>,
     pub rows: Vec<(&'static str, String)>,
+    directory: bool,
     sizes: HashMap<PathBuf, Measurement>,
 }
 pub enum Measurement {
@@ -167,6 +168,7 @@ fn read(
         rows,
         count,
         kind,
+        directory: md.is_dir(),
         selection_refs: Vec::new(),
         generation: 0,
         related_ticket: 0,
@@ -302,7 +304,12 @@ impl FileManager {
         self.item_info.rows.clear();
         self.item_info.count = None;
         self.item_info.kind = None;
-        let path = match self.selected.len() {
+        let search_path = self
+            .search
+            .inspected_path()
+            .map(|(path, _)| path.to_owned());
+        let inspecting_result = search_path.is_some();
+        let path = search_path.or_else(|| match self.selected.len() {
             1 => self.selected.first().cloned(),
             0 if self.special.is_none()
                 && !self.agent
@@ -312,11 +319,19 @@ impl FileManager {
                 Some(self.path.clone())
             }
             _ => None,
-        };
+        });
         let Some(path) = path else {
             return;
         };
-        let folder = self.folder.clone();
+        let folder = if inspecting_result {
+            self.folders
+                .iter()
+                .filter(|folder| path.starts_with(&folder.root))
+                .max_by_key(|folder| folder.root.components().count())
+                .cloned()
+        } else {
+            self.folder.clone()
+        };
         let standard = self.standard.clone();
         let hidden = self.hidden;
         let generation = self.item_info.generation;
@@ -338,7 +353,7 @@ impl FileManager {
             let _ = this.update(cx, |this, cx| {
                 if this.item_info.generation == generation {
                     let details = rows.unwrap_or_default();
-                    if details.count.is_some()
+                    if details.directory
                         && this.panel
                         && this.chat.tab == crate::chat::PanelTab::Info
                         && this.measurement(&path).is_none()

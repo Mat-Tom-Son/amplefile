@@ -1,0 +1,32 @@
+{
+  "finding": "FE-PANEL-102",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "automatic-size": {
+      "visible": [
+        "Size",
+        "2.0 KB",
+        "Contains",
+        "1 item"
+      ],
+      "sha256": "7d0def800e154da497035536965d991e4b855d594948895ed0b321a10266cb38"
+    },
+    "other-size": {
+      "visible": [
+        "Size",
+        "8.0 KB"
+      ],
+      "sha256": "4c498318f44423faab6d485193c2425e8d1fcd299d25e50fb061b71b5c50fb14"
+    },
+    "cached-size": {
+      "visible": [
+        "Size",
+        "2.0 KB"
+      ],
+      "sha256": "7d0def800e154da497035536965d991e4b855d594948895ed0b321a10266cb38"
+    }
+  }
+}

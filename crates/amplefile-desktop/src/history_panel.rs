@@ -227,6 +227,19 @@ impl super::chat::ChatPanel {
 }
 impl FileManager {
     pub(super) fn history_file(&self) -> Option<&Path> {
+        if let Some((path, kind)) = self.search.inspected_path() {
+            let folder = self.folder.as_ref()?;
+            if kind != amplefile_core::EntryKind::File
+                || self.folders.iter().any(|other| {
+                    other.id != folder.id
+                        && other.root.starts_with(&folder.root)
+                        && path.starts_with(&other.root)
+                })
+            {
+                return None;
+            }
+            return path.strip_prefix(&folder.root).ok();
+        }
         if self.selected.len() != 1 {
             return None;
         }
