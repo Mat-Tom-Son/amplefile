@@ -230,7 +230,8 @@ impl Server {
             }
             let settled = match self.engine.wait_for_turn(task, Duration::from_secs(1)) {
                 Ok(None) => continue,
-                result => result,
+                Ok(Some(record)) => Ok(record),
+                Err(error) => Err(error),
             };
             let Ok(mut queues) = self.chat_queues.lock() else {
                 return;
@@ -245,7 +246,7 @@ impl Server {
                 queues.waiters.remove(&key);
                 return;
             };
-            if let Ok(Some(record)) = &settled
+            if let Ok(record) = &settled
                 && record.status != TurnStatus::Stopped
                 && let Some(active) = self.engine.running_worker_chat(&key.0, &key.1)
             {
@@ -257,9 +258,8 @@ impl Server {
             let draft = draft.clone();
             current.version.revision += 1;
             match settled {
-                Ok(Some(record)) => current.held = record.status == TurnStatus::Stopped,
+                Ok(record) => current.held = record.status == TurnStatus::Stopped,
                 Err(error) => current.error = Some(error.to_string()),
-                Ok(None) => continue,
             }
             if current.held || current.error.is_some() {
                 queues.waiters.remove(&key);
