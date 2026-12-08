@@ -99,8 +99,7 @@ def run(desktop, root):
         )
 
     def focus(w):
-        xd("windowactivate", "--sync", w)
-        time.sleep(0.16)
+        subprocess.run(["xdotool", "windowactivate", "--sync", w], timeout=5, check=True)
 
     def keep_both():
         todo = [Atspi.get_desktop(0)]
@@ -122,6 +121,14 @@ def run(desktop, root):
 
     child = subprocess.Popen([desktop, source], stdout=log, stderr=log)
     clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    selection_time = None
+
+    def clipboard_acquired(_clipboard, event):
+        nonlocal selection_time
+        if event.reason == Gdk.OwnerChange.NEW_OWNER:
+            selection_time = event.selection_time
+
+    clipboard.connect("owner-change", clipboard_acquired)
 
     def text(fmt):
         if fmt == "TARGETS":
@@ -151,6 +158,10 @@ def run(desktop, root):
     def publish(path, cut=False):
         w = files(path, select=True)
         operation = "cut" if cut else "copy"
+        # Dispatch any pending ownership event before asking Nautilus to
+        # acquire this selection. Recutting can publish the same URI bytes.
+        text("TARGETS")
+        before = selection_time
 
         def copied():
             # --select is delivered asynchronously, including when Files reuses
@@ -162,7 +173,7 @@ def run(desktop, root):
             xd("key", "ctrl+x" if cut else "ctrl+c")
             time.sleep(0.08)
             value = text(gnome).strip("\x00\r\n").splitlines()
-            return value == [operation, path.as_uri()]
+            return selection_time != before and value == [operation, path.as_uri()]
 
         wait(copied, operation + " from Nautilus " + path.name)
         return w

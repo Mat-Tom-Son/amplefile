@@ -84,7 +84,7 @@ journey() {
     printf -v dir '%s/%02d' "$output" "${#names[@]}"
     printf 'Running %s (%s)\n' "$name" "$dir"
     case $name in
-        window-child-chats|window-chat-focus|window-rich-links|window-trash|window-tour|window-setup|window-pictures|window-questions*|window-recorder*|window-dialog-motion|window-panel-motion|window-pointer-feedback|window-file-undo*|window-appearance)
+        window-child-chats|window-chat-focus|window-rich-links|window-trash|window-tour|window-setup|window-pictures|window-questions*|window-recorder*|window-dialog-motion|window-panel-motion|window-pointer-feedback|window-file-undo*|window-appearance|clipboard-x11)
             manager=$(select_fixture_manager "$native/window" "$output/tools" 2>"$output/$name.log") || status=$?
             ;;
         clipboard-wayland)

@@ -24,7 +24,7 @@ cargo run --locked --release --manifest-path benchmarks/native/window/Cargo.toml
 
 ## File transfers with GNOME Files
 
-The Linux clipboard checks launch the native package and Nautilus on an isolated display. Use a new evidence directory for each command. The Wayland driver starts a private niri compositor inside Xvfb. It requires niri, wtype, wl-paste, xdotool, Nautilus, jq, Xvfb, ImageMagick and a session D-Bus. It exchanges a directory and a filename containing spaces, Unicode, a percent sign and a hash. It checks the sources and destinations against untouched copies, then confirms Keep Both with a cut from Nautilus. The X11 driver uses Xvfb, Openbox, GTK 3, PyGObject, ImageMagick, xdotool, Nautilus and a session D-Bus.
+The Linux clipboard checks launch the native package and Nautilus on an isolated display. Use a new evidence directory for each command. The Wayland driver starts a private niri compositor inside Xvfb. It requires niri, wtype, wl-paste, xdotool, Nautilus, jq, Xvfb, ImageMagick and a session D-Bus. It exchanges a directory and a filename containing spaces, Unicode, a percent sign and a hash. It checks the sources and destinations against untouched copies, then confirms Keep Both with a cut from Nautilus. The X11 driver uses Xvfb, GTK 3, PyGObject, ImageMagick, xdotool, Nautilus and a session D-Bus. Run it through `run-all-journeys.sh clipboard-x11` to select the local EWMH window manager when Openbox is unavailable.
 
 ```sh
 benchmarks/native/window/qualify-wayland-clipboard.sh "$bundle" "$evidence/wayland"
