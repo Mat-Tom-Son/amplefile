@@ -288,7 +288,7 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn drag_to_composer(window: Option<&str>, file: (i32, i32), composer: (i32, i32)) -> Result<()> {
+fn drag_between(window: Option<&str>, source: (i32, i32), target: (i32, i32)) -> Result<()> {
     let move_to = |(x, y): (i32, i32)| -> Result<()> {
         let (x, y) = (x.to_string(), y.to_string());
         if let Some(id) = window {
@@ -298,7 +298,7 @@ fn drag_to_composer(window: Option<&str>, file: (i32, i32), composer: (i32, i32)
         }
         Ok(())
     };
-    move_to(file)?;
+    move_to(source)?;
     xd(&[
         "mousedown",
         "1",
@@ -311,7 +311,7 @@ fn drag_to_composer(window: Option<&str>, file: (i32, i32), composer: (i32, i32)
         "sleep",
         "0.12",
     ])?;
-    move_to(composer)?;
+    move_to(target)?;
     xd(&["sleep", "0.15", "mouseup", "1"])?;
     Ok(())
 }
@@ -357,7 +357,7 @@ fn attach_display(evidence: &Path) -> Result<()> {
             .all(|(word, ..)| !word.eq_ignore_ascii_case("Proposal")),
         "the attachment chip was already visible before the drop: {before:?}"
     );
-    drag_to_composer(
+    drag_between(
         Some(&id),
         (file.0 as i32, file.1 as i32),
         (composer.0 as i32, composer.1 as i32),
@@ -1008,7 +1008,7 @@ fn scenario(evidence: &Path) -> Result<()> {
             let (x, y, width, height) = item.screen_bounds(&accessibility.bus)?;
             Ok((x + width / 2, y + height / 2))
         };
-        drag_to_composer(None, center(&file)?, center(&composer)?)?;
+        drag_between(None, center(&file)?, center(&composer)?)?;
         accessibility.find(atspi::Role::Button, "Remove DESIGN.md")?;
         capture(&id, evidence, "attached-file.png")?;
         xd(&["key", "ctrl+l"])?;
@@ -1040,7 +1040,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         ])?;
         let (composer_x, composer_y) =
             label_position(&id, evidence, &["Work", "in"], composer_region)?;
-        drag_to_composer(
+        drag_between(
             Some(&id),
             (x as i32, y as i32),
             (composer_x as i32, composer_y as i32),

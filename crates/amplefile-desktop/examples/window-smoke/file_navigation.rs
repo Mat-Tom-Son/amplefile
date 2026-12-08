@@ -562,7 +562,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["key", "Escape"])?;
     let file = label_position(&id, evidence, &["Recovered.txt"], list)?;
-    drag_to_composer(&id, file, downloads_tab)?;
+    drag_between(
+        Some(&id),
+        (file.0.try_into()?, file.1.try_into()?),
+        (downloads_tab.0.try_into()?, downloads_tab.1.try_into()?),
+    )?;
     wait_until(
         || {
             !unreadable.join("Recovered.txt").exists()
