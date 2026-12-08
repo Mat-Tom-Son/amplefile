@@ -77,6 +77,31 @@ fn compress_roundtrip_hides_metadata_preserves_links_and_produces_targeted_histo
     Ok(())
 }
 #[test]
+fn compress_writes_zip64_for_more_than_200000_entries() -> io::Result<()> {
+    let (_fixture, state, root) = setup()?;
+    let source = root.join("Collection");
+    fs::create_dir(&source)?;
+    for group in 0..100 {
+        let directory = source.join(format!("{group:02}"));
+        fs::create_dir(&directory)?;
+        let original = directory.join("note-0000");
+        fs::write(&original, "original bytes")?;
+        for file in 1..2000 {
+            fs::hard_link(&original, directory.join(format!("note-{file:04}")))?;
+        }
+    }
+    let result = prepare_compress(&state, &[source], FileOperation::default())?
+        .publish(&state, "large-archive", never)?;
+    let path = result["path"].as_str().expect("published filename");
+    let mut archive = zip::ZipArchive::new(fs::File::open(path)?)?;
+    assert_eq!(archive.len(), 200_101);
+    let mut last = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name("Collection/99/note-1999")?, &mut last)?;
+    assert_eq!(last, "original bytes");
+    Ok(())
+}
+
+#[test]
 fn refuses_invalid_paths_and_uses_an_enclosing_folder_for_instructions() -> io::Result<()> {
     let (t, s, root) = setup()?;
     let z = root.join("Delivery.zip");
