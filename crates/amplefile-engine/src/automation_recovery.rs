@@ -34,6 +34,7 @@ impl Automations {
         Ok(dir.join(format!("{id}.json")))
     }
     pub fn delete(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
+        self.ensure_operational()?;
         let mut state = lock(&self.inner.state);
         let path = self.recovery_path(receipt)?;
         let mut claim = if let Some(v) = read(&path)? {
@@ -90,6 +91,7 @@ impl Automations {
         surface: &str,
         source_receipt: Uuid,
     ) -> io::Result<Value> {
+        self.ensure_operational()?;
         let mut state = lock(&self.inner.state);
         let path = self.recovery_path(source_receipt)?;
         let mut claim = read(&path)?.ok_or_else(super::not_found)?;

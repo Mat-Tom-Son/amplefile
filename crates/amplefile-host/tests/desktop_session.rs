@@ -65,6 +65,36 @@ fn act(host: &HostClient, folder: &str, act: FolderAct) -> io::Result<Value> {
     host.act(Uuid::new_v4(), folder, act, Surface::Cli)
 }
 #[test]
+fn damaged_automation_authority_leaves_the_host_available() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("state");
+    let home = scratch.path().join("home");
+    let folder = home.join("Content");
+    let data = home.join("xdg-data");
+    fs::create_dir_all(&folder)?;
+    let connected = amplefile_core::Registry::connect(&state, &folder)?;
+    fs::create_dir_all(state.join("automations"))?;
+    let authority = state.join("automations/automations.json");
+    fs::write(&authority, b"{")?;
+    let (_session, window, cli) = start(&state, &home, &data)?;
+    let expected = format!(
+        "AmpleFile disabled automations: The automation store at {} is not readable JSON. Nothing is guessed from damaged authority state.",
+        authority.display()
+    );
+    assert_eq!(
+        window.automation_settings(None, None, true).unwrap_err().to_string(),
+        expected
+    );
+    act(
+        &cli,
+        &connected.id,
+        FolderAct::Create { path: "New Folder".into(), directory: true },
+    )?;
+    assert!(folder.join("New Folder").is_dir());
+    assert_eq!(fs::read(&authority)?, b"{");
+    Ok(())
+}
+#[test]
 fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
     let state = scratch.path().join("state");

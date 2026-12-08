@@ -38,6 +38,9 @@ mod recovery;
 #[path = "automation_snapshot.rs"]
 mod saved_snapshot;
 
+#[path = "automation_store.rs"]
+mod authority;
+
 fn stamp(ms: u64) -> String {
     DateTime::<Utc>::from_timestamp_millis(ms as i64)
         .unwrap_or(DateTime::UNIX_EPOCH)
@@ -114,6 +117,7 @@ mod history;
 struct Inner {
     history: Mutex<history::Cache>,
     root: PathBuf,
+    damage_reason: Option<String>,
     engine: Engine,
     state: Mutex<State>,
     drained: Condvar,
@@ -126,23 +130,11 @@ pub struct Automations {
 impl Automations {
     pub fn open(root: impl AsRef<Path>, engine: Engine) -> io::Result<Self> {
         let root = root.as_ref().canonicalize()?;
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .recursive(true)
-            .create(root.join("automations/folder-snapshots"))?;
-        let file: Value = match File::open(root.join("automations/automations.json")) {
-            Ok(f) => serde_json::from_reader(f)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                json!({"schemaVersion":3,"automations":[]})
-            }
-            Err(e) => return Err(e),
-        };
-        if file["schemaVersion"] != 3 || !file["automations"].is_array() {
-            return Err(invalid("Unsupported Automation store."));
-        }
+        let (file, damage_reason) = authority::load(&root.join("automations/automations.json"));
         let svc = Self {
             inner: Arc::new(Inner {
                 root,
+                damage_reason,
                 engine,
                 state: Mutex::new(State {
                     file,
@@ -155,6 +147,13 @@ impl Automations {
                 history: Mutex::default(),
             }),
         };
+        if svc.inner.damage_reason.is_some() {
+            return Ok(svc);
+        }
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(svc.inner.root.join("automations/folder-snapshots"))?;
         let mut unfinished = BTreeMap::new();
         for r in svc.receipts(None)? {
             if r["scope"] == "run"
@@ -176,11 +175,20 @@ impl Automations {
         svc.attach_observer();
         Ok(svc)
     }
+    fn ensure_operational(&self) -> io::Result<()> {
+        if let Some(reason) = &self.inner.damage_reason {
+            return Err(io::Error::other(format!(
+                "AmpleFile disabled automations: {reason} Nothing is guessed from damaged authority state."
+            )));
+        }
+        Ok(())
+    }
     pub fn declaration(document: Value) -> io::Result<Value> {
         let declaration = normalize(document)?;
         Ok(json!({"digest":digest(&declaration)?,"declaration":declaration}))
     }
     fn save(&self, file: &Value) -> io::Result<()> {
+        self.ensure_operational()?;
         store::atomic(
             &self.inner.root.join("automations/automations.json"),
             &serde_json::to_vec_pretty(file)?,
@@ -263,12 +271,14 @@ impl Automations {
         )
     }
     pub fn list(&self) -> io::Result<Vec<Value>> {
+        self.ensure_operational()?;
         Ok(lock(&self.inner.state).file["automations"]
             .as_array()
             .unwrap()
             .clone())
     }
     pub fn show(&self, id: &str) -> io::Result<Value> {
+        self.ensure_operational()?;
         Ok(record(&lock(&self.inner.state).file, id)?.clone())
     }
     fn folder(&self, id: &str) -> io::Result<ConnectedFolder> {
@@ -321,6 +331,7 @@ impl Automations {
         document: Value,
         expected_digest: &str,
     ) -> io::Result<Value> {
+        self.ensure_operational()?;
         let v = normalize(document)?;
         let sum = digest(&v)?;
         if sum != expected_digest {
@@ -393,6 +404,7 @@ impl Automations {
         Ok(row)
     }
     pub fn disable(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
+        self.ensure_operational()?;
         let mut state = lock(&self.inner.state);
         let mut next = state.file.clone();
         let row = record_mut(&mut next, id)?;
@@ -438,6 +450,7 @@ impl Automations {
         Ok(())
     }
     pub fn run(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
+        self.ensure_operational()?;
         let mut cause = json!({"kind":"run-now","requestId":receipt});
         if surface != "cli" {
             cause["surface"] = surface.into();
