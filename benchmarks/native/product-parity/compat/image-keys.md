@@ -36,13 +36,15 @@ bash benchmarks/native/engine/qualify-image-keyring.sh --kwallet6-fixture ENGINE
 Both checks passed. They restored from a backup after encountering a damaged
 primary, passed the recovered key through the image request's authentication
 header to a loopback server, received a PNG, and verified preview removal. The
-released ciphertext survived migration. The regular Engine suite also
-exercised the method names, argument types, released entry names and handle
-cleanup for all three KWallet D-Bus endpoints. KDE 4 and a standalone KDE 5
-daemon were not available for live tests. The tests did not launch an
-installed AmpleFile or call an image provider.
+released ciphertext survived migration. The KWallet fixture refused an
+unexpected bus socket and a HOME outside the test directory before connecting.
+The regular Engine suite restored a known key through each of the three
+KWallet D-Bus endpoints, then removed the fixture wallet service and checked
+that the same Engine session could still use its recovered key. KDE 4 and a
+standalone KDE 5 daemon were unavailable for live tests. The tests did not
+launch an installed AmpleFile or call an image provider.
 
 The RPM spec declares `libsecret`, verified by `rpm -qp --requires` on an
 RPM assembled from that spec and a metadata fixture. The DEB control generator
-includes `libsecret-1-0`, verified with and without a pre-existing dependency
-from the library scanner. This machine did not have `dpkg-deb`.
+includes `libsecret-1-0`. This machine lacked `dpkg-deb` for verification
+against a built package.
