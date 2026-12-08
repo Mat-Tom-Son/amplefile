@@ -46,6 +46,7 @@ pub fn bind(cx: &mut App) {
 pub enum TabEvent {
     Navigated,
     HiddenFiles(bool),
+    ChatsFilter(crate::sidebar_chats::Filter),
     Open(PathBuf),
     OpenSpecial(SpecialPlace),
     OpenLocation(Location, bool),
@@ -57,6 +58,8 @@ struct SavedTabs {
     version: u8,
     active: usize,
     show_bar: bool,
+    #[serde(default)]
+    chats_filter: crate::sidebar_chats::Filter,
     tabs: Vec<SavedTab>,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -205,6 +208,7 @@ pub struct FileTabs {
     active: usize,
     show_bar: bool,
     hidden: bool,
+    chats_filter: crate::sidebar_chats::Filter,
     session: Option<PathBuf>,
     mark_ready: bool,
     state: PathBuf,
@@ -266,6 +270,7 @@ impl FileTabs {
             tabs,
             active,
             show_bar: saved.show_bar,
+            chats_filter: saved.chats_filter,
             hidden,
             mark_ready,
             session,
@@ -294,6 +299,7 @@ impl FileTabs {
             version: 1,
             active: self.active,
             show_bar: self.show_bar,
+            chats_filter: self.chats_filter,
             tabs,
         };
         if let Err(e) = crate::preferences::write(file, &saved) {
@@ -333,6 +339,7 @@ impl FileTabs {
                         }
                         m.watch_folder(true, window, cx);
                         if m.front_tab {
+                            m.set_sidebar_chats_filter(self.chats_filter, cx);
                             if m.hidden != self.hidden {
                                 m.hidden = self.hidden;
                                 m.load(window, cx);
@@ -353,6 +360,7 @@ impl FileTabs {
                 let mut manager = FileManager::new(saved.path(), self.state.clone(), window, cx);
                 manager.window_origin = self.origin.clone();
                 manager.hidden = self.hidden;
+                manager.extras.sidebar_chats.filter = self.chats_filter;
                 manager.edits.jobs = Some(self.jobs.clone());
                 if first {
                     manager.ready_marker =
@@ -386,6 +394,10 @@ impl FileTabs {
                             eprintln!("Could not save Show Hidden Files: {error}");
                         }
                         cx.notify();
+                    }
+                    TabEvent::ChatsFilter(filter) => {
+                        this.chats_filter = *filter;
+                        this.save(cx);
                     }
                     TabEvent::Open(path) => this.open(path.clone(), window, cx),
                     TabEvent::OpenSpecial(place) => this.open_special(*place, window, cx),

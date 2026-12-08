@@ -50,7 +50,6 @@ fn landed_action(name: &str, data: &Value) -> Option<Value> {
         | "agent.ask"
         | "agent.answer"
         | "chat.rename"
-        | "chat.snooze"
         | "chat.archive"
         | "chat.resume"
         | "chat.compact"

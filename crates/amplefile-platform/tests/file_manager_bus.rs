@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use amplefile_platform::linux_file_manager::{
-    self as fm, DESKTOP_ID, FILE_REVEAL_BUS, LinuxFileManager, PICKER_BUS, Setting,
+    DESKTOP_ID, LinuxFileManager, PICKER_BUS, Setting,
     picker::{self, Event, Selection},
 };
 use std::{
@@ -8,8 +8,6 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::mpsc,
-    time::Duration,
 };
 use zbus::{
     blocking::{Connection, Proxy},
@@ -80,95 +78,8 @@ fn private_session_child() {
     );
     let launcher = env::current_exe().unwrap();
     let state = root.join("state");
-    let (tx, rx) = mpsc::channel();
-    let service = LinuxFileManager::open(&launcher, &state, move |v| tx.send(v).unwrap()).unwrap();
-    let activation = root.join("data/dbus-1/services/org.freedesktop.FileManager1.service");
-    let previous = "# A hand-written file\n[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=/bin/false\n";
-    put(&activation, previous);
-    assert!(!service.status().unwrap().show_files);
-    let released = Connection::session().unwrap();
-    released
-        .request_name("org.freedesktop.FileManager1")
-        .unwrap();
-    let status = service.set(Setting::ShowFiles, true).unwrap();
-    assert_eq!(fs::read_to_string(&activation).unwrap(), previous);
-    assert!(
-        root.join(format!("data/dbus-1/services/{FILE_REVEAL_BUS}.service"))
-            .is_file()
-    );
-    assert!(
-        zbus::blocking::fdo::DBusProxy::new(&released)
-            .unwrap()
-            .get_name_owner("org.freedesktop.FileManager1".try_into().unwrap())
-            .is_ok_and(
-                |owner| Some(owner.as_str()) == released.unique_name().map(|name| name.as_str())
-            )
-    );
-    assert_eq!(status.show_files_state, "Ready");
+    let service = LinuxFileManager::open(&launcher, &state).unwrap();
     let conn = Connection::session().unwrap();
-    let proxy = Proxy::new(
-        &conn,
-        FILE_REVEAL_BUS,
-        "/org/freedesktop/FileManager1",
-        "org.freedesktop.FileManager1",
-    )
-    .unwrap();
-    let one = root.join("one");
-    let two = root.join("two");
-    let hidden = two.join(".pi");
-    fs::create_dir_all(&one).unwrap();
-    fs::create_dir_all(&hidden).unwrap();
-    fs::write(one.join("a b"), b"first item").unwrap();
-    fs::write(one.join("c"), b"same folder").unwrap();
-    fs::write(two.join("c"), b"second folder").unwrap();
-    fs::write(hidden.join("hidden"), b"hidden item").unwrap();
-    std::os::unix::fs::symlink(&one, root.join("alias")).unwrap();
-    let uri = |path: &Path| url::Url::from_file_path(path).unwrap().to_string();
-    let uris = vec![
-        "https://example.org/".to_owned(),
-        "file://elsewhere/x".to_owned(),
-        "file:///x%ZZ".to_owned(),
-        uri(&hidden.join("hidden")),
-        uri(&root.join("alias/a b")),
-        uri(&one.join("c")),
-        uri(&two.join("c")),
-    ];
-    proxy.call::<_, _, ()>("ShowItems", &(uris, "")).unwrap();
-    let got = rx.recv_timeout(Duration::from_secs(2)).unwrap();
-    assert_eq!(got.len(), 2);
-    assert_eq!(
-        got[0],
-        fm::OpenTarget {
-            folder: one.clone(),
-            selected: Some(one.join("a b")),
-        }
-    );
-    let local = uri(&two).replacen("file://", "file://localhost", 1);
-    proxy
-        .call::<_, _, ()>("ShowFolders", &(vec![local], ""))
-        .unwrap();
-    assert_eq!(
-        rx.recv_timeout(Duration::from_secs(2)).unwrap()[0].folder,
-        two
-    );
-    for _ in 0..8 {
-        proxy
-            .call::<_, _, ()>("ShowFolders", &(vec![uri(&one)], ""))
-            .unwrap();
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(2)).unwrap()[0].selected,
-            None
-        );
-    }
-    let rate_error = proxy
-        .call::<_, _, ()>("ShowItems", &(vec![uri(&one.join("c"))], ""))
-        .unwrap_err();
-    assert!(
-        matches!(rate_error, zbus::Error::MethodError(name, ..) if name.as_str() == "org.freedesktop.DBus.Error.LimitsExceeded")
-    );
-    assert!(rx.try_recv().is_err());
-    service.set(Setting::ShowFiles, false).unwrap();
-    assert_eq!(fs::read_to_string(&activation).unwrap(), previous);
     let applications = root.join("data/applications");
     let app = |name: &str| {
         format!(
@@ -412,7 +323,7 @@ fn picker_reload_failure_child() {
         return;
     };
     let service =
-        LinuxFileManager::open(&env::current_exe().unwrap(), &root.join("state"), |_| {}).unwrap();
+        LinuxFileManager::open(&env::current_exe().unwrap(), &root.join("state")).unwrap();
     let (preference, _, _) = picker_paths(&root);
     let previous = "[preferred]\norg.freedesktop.impl.portal.FileChooser=gtk;\n";
     put(&preference, previous);
@@ -502,16 +413,36 @@ fn legacy_cleanup(root: &Path, launcher: &Path, state: &Path, running: &LinuxFil
         root,
         &format!("'{}' --file-picker-portal", launcher.display()),
     );
-    let started = LinuxFileManager::open(launcher, state, |_| {}).unwrap();
-    assert!(!started.status().unwrap().show_files);
+    let private = root
+        .join("data/dbus-1/services/com.amplefile.desktop.rust-development.FileManager1.service");
+    put(
+        &private,
+        concat!(
+            "# com.amplefile.desktop.rust-development FileManager1\n",
+            "[D-BUS Service]\n",
+            "Name=com.amplefile.desktop.rust-development.FileManager1\n",
+            "Exec='/a prior preview/amplefile-desktop'\n",
+        ),
+    );
+    let started = LinuxFileManager::open(launcher, state).unwrap();
+    assert!(!private.exists());
+    let bus = zbus::blocking::fdo::DBusProxy::new(&Connection::session().unwrap()).unwrap();
+    assert!(
+        !bus.name_has_owner(
+            "com.amplefile.desktop.rust-development.FileManager1"
+                .try_into()
+                .unwrap(),
+        )
+        .unwrap()
+    );
     assert!(!started.status().unwrap().file_picker);
     assert_eq!(fs::read_to_string(&reveal).unwrap(), release);
     assert_eq!(fs::read_to_string(&user).unwrap(), fallback);
     assert!(!picker.exists());
     assert!(!portal.exists());
 
-    // Edits made by an earlier preview while this one is running are cleaned
-    // up by the off switches as well. The package path can already be gone.
+    // The chooser off switch cleans previous picker entries. Startup handles
+    // a shared FileManager1 entry even when the old preview executable is gone.
     put(
         &reveal,
         &format!(
@@ -523,8 +454,8 @@ fn legacy_cleanup(root: &Path, launcher: &Path, state: &Path, running: &LinuxFil
         root,
         "/opt/amplefile-native-local/amplefile-desktop --file-picker-portal",
     );
-    running.set(Setting::ShowFiles, false).unwrap();
     running.set(Setting::FilePicker, false).unwrap();
+    LinuxFileManager::open(launcher, state).unwrap();
     assert!(!reveal.exists());
     assert!(!picker.exists());
     assert!(!portal.exists());
@@ -540,8 +471,7 @@ fn legacy_cleanup(root: &Path, launcher: &Path, state: &Path, running: &LinuxFil
         root,
         "/usr/bin/python3 '/opt/AmpleFile/resources/file-picker/portal.py'",
     );
-    LinuxFileManager::open(launcher, state, |_| {}).unwrap();
-    running.set(Setting::ShowFiles, false).unwrap();
+    LinuxFileManager::open(launcher, state).unwrap();
     running.set(Setting::FilePicker, false).unwrap();
     assert_eq!(
         fs::read_to_string(reveal).unwrap(),

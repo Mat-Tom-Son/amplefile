@@ -196,7 +196,7 @@ impl FileManager {
                 } else {
                     "Its Trash record can’t be read."
                 };
-                Some(caption(note))
+                Some(semantics::text("trash-put-back-note", note, caption(note)))
             } else {
                 None
             })
@@ -492,7 +492,11 @@ impl FileManager {
                             receipt.summary(),
                             caption(receipt.summary()).w_full().truncate(),
                         ))
-                        .child(caption(receipt.time_label())),
+                        .child(semantics::text(
+                            "receipt-time",
+                            receipt.time_label(),
+                            caption(receipt.time_label()),
+                        )),
                 ),
             );
             for (i, (file, verb)) in receipt.files().take(4).enumerate() {

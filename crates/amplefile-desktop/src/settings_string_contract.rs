@@ -63,7 +63,7 @@ fn modules(group: &str) -> &[&str] {
             "harness_setup.rs",
         ],
         "computer" => &["settings_computer.rs", "settings.rs"],
-        "search" => &["settings_search.rs", "settings.rs"],
+        "search" => &["settings_search.rs", "settings.rs", "panel_search.rs"],
         "automations" => &[
             "settings_automations.rs",
             "settings_automation_detail.rs",

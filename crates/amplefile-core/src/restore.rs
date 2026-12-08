@@ -53,12 +53,17 @@ fn current_stamp(scope: &Scope, path: &str) -> io::Result<Vec<u8>> {
 fn check_ownership(scope: &Scope, path: &str, whole: bool) -> io::Result<()> {
     let path = Path::new(path);
     relative(path)?;
-    scope.check_read_path(path)?;
-    if whole && scope.nested.iter().any(|p| p.starts_with(path)) {
-        return Err(invalid(
-            "The affected item contains another Connected Folder.",
-        ));
+    if scope
+        .nested
+        .iter()
+        .any(|nested| path.starts_with(nested) || whole && nested.starts_with(path))
+    {
+        return Err(invalid(&format!(
+            "Restore refused: {} belongs to or contains another registered Connected Folder. No files were changed.",
+            path.display()
+        )));
     }
+    scope.check_read_path(path)?;
     if file_kind(scope, path)? == Some(DiskType::Directory) {
         let (dir, name) = scope.parent(path)?;
         scope.assert_own_dir(&child_dir(&dir, &name)?)?;
@@ -805,17 +810,25 @@ fn apply_checkpoint(
             "The folder changed after this restore. Its newer contents were left in place.",
         ));
     }
-    for skip in &affected.capture.skipped {
-        if cp.files.iter().any(|f| covers(&skip.path, &f.path))
-            || cp
-                .delete_on_restore
-                .iter()
-                .any(|p| covers(p, &skip.path) || covers(&skip.path, p))
-        {
-            return Err(invalid(
-                "Current content cannot be recovered. Restore was refused.",
-            ));
-        }
+    let uncovered = affected
+        .capture
+        .skipped
+        .iter()
+        .filter(|skip| {
+            cp.files.iter().any(|f| covers(&skip.path, &f.path))
+                || cp
+                    .delete_on_restore
+                    .iter()
+                    .any(|p| covers(p, &skip.path) || covers(&skip.path, p))
+        })
+        .take(5)
+        .map(|skip| format!("{} ({})", skip.path, skip.reason))
+        .collect::<Vec<_>>();
+    if !uncovered.is_empty() {
+        return Err(invalid(&format!(
+            "Restore refused: current content cannot be recovered: {}. No files were changed.",
+            uncovered.join(", ")
+        )));
     }
     let mut current: BTreeMap<_, _> = affected
         .capture
@@ -918,7 +931,15 @@ fn apply_checkpoint(
         }
         let kind = file_kind(scope, Path::new(&f.path))?;
         if !will_remove && kind.is_some_and(|k| k != DiskType::RegularFile) {
-            return Err(invalid("A restore would replace a non-regular file."));
+            let message = if kind == Some(DiskType::Directory) {
+                format!("Cannot restore file over folder: {}", f.path)
+            } else {
+                format!(
+                    "Cannot restore file over a non-regular item: {}. No files were changed.",
+                    f.path
+                )
+            };
+            return Err(invalid(&message));
         }
         let mode = if cp.summary.reason == "pre_delete" {
             // A previous preview may have deleted a private file with only

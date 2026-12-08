@@ -73,3 +73,11 @@ The Chats step in the tour uses its empty-state copy when there are zero Chats. 
 Pass `--first-tour` to check the Standard Folders, the folder creation error, the file row opening the folder, and the Connect This Folder control in Info. After connecting the folder, the journey checks the primary Set Up for Me action. [First tour receipt](../panel/panel3/first-tour.json)
 
 Pass `--customize-model` to choose a second fixture model in the Worker section of Customize. The host’s Worker settings read confirms the saved model. [Customize model receipt](customize-model.json)
+
+Pass `--chat-notice` to dismiss a preparation error, retry its draft, and reopen and recover a Chat whose transcript is temporarily missing. [Chat recovery](../panel/panel4/chat-recovery.json)
+
+Pass `--opening-send` to pause the journey’s Engine during a Chat read. Return submits the draft after the read completes, and the fixture receives one steer on the running turn. [Send during opening](../panel/panel4/opening-send.json)
+
+Pass `--native-child-peer PATH` with the Engine’s `harness_protocols` test executable. The parent shows its Child Chat before its reply, and the nested Child Chat opens a recorded command and edit and receives a native answer. [Child Chat receipts](../panel/panel4/child-chats.json)
+
+Pass `--tour-suggestions` to show a folder’s written suggestion in the Message step. [Tour receipt](../panel/panel4/tour-suggestions.json)

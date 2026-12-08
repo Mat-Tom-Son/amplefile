@@ -1,0 +1,28 @@
+{
+  "finding": [
+    "FE-PANEL-138",
+    "FE-PANEL-139",
+    "FE-PANEL-140"
+  ],
+  "states": {
+    "default-suggestions": {
+      "visible": [
+        "Organize this folder"
+      ],
+      "sha256": "745779cda3330f44e20ef7d72202e44a1732637924b053f71a060daececfb676"
+    },
+    "written-suggestion": {
+      "visible": [
+        "Outline the cedar delivery"
+      ],
+      "sha256": "09d1428dba5eeba6e8c79f1a03c001c7d86387fca81908e0c293439dc3e2af47"
+    },
+    "tour-suggestion": {
+      "visible": [
+        "Outline the cedar delivery"
+      ],
+      "sha256": "f1412b2455c085791eec511e20f9416dd494073cd0b05456a048033f57e4cac2"
+    }
+  },
+  "additionalSuggestionPrompts": 0
+}

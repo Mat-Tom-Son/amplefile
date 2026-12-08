@@ -1,4 +1,4 @@
-//! Remove shared entries written by previews before their integration got its own IDs.
+//! Remove obsolete desktop integration entries written by older previews.
 use super::{CHOOSER, RELEASE_PICKER_ID, config, problem};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{fs, io, path::Path};
@@ -71,6 +71,20 @@ pub(super) fn file_manager(data: &Path, launcher: &Path) -> io::Result<bool> {
     } else {
         fs::remove_file(path)?;
     }
+    Ok(true)
+}
+
+pub(super) fn private_file_reveal(data: &Path) -> io::Result<bool> {
+    const NAME: &str = "com.amplefile.desktop.rust-development.FileManager1";
+    const MARK: &str = "# com.amplefile.desktop.rust-development FileManager1\n";
+    let path = data.join(format!("dbus-1/services/{NAME}.service"));
+    let Some(body) = config::regular_text(&path)? else {
+        return Ok(false);
+    };
+    if !body.starts_with(MARK) || config::setting(&body, "D-BUS Service", "Name") != Some(NAME) {
+        return Ok(false);
+    }
+    fs::remove_file(path)?;
     Ok(true)
 }
 

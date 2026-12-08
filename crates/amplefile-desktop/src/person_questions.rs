@@ -149,10 +149,12 @@ impl FileManager {
             };
             let input = cx.new(|cx| InputState::new(w, cx).placeholder(placeholder));
             let id = key.clone();
-            cx.subscribe(&input, move |v, field, event, cx| {
-                if matches!(event, InputEvent::PressEnter { secondary: false }) {
+            cx.subscribe(&input, move |v, field, event, cx| match event {
+                InputEvent::PressEnter { secondary: false } => {
                     v.answer_person_question(&id, field.read(cx).value().to_string(), cx);
                 }
+                InputEvent::Change => cx.notify(),
+                _ => {}
             })
             .detach();
             self.chat.questions.inputs.insert(key.clone(), input);
@@ -192,11 +194,21 @@ impl FileManager {
             if let Some(answer) = question.saved_answer {
                 let label = format!("Your saved answer, {answer}");
                 card = card
-                    .child(crate::semantics::text(
-                        (scope.clone(), 2),
-                        label,
-                        div().p(px(6.)).bg(rgb(Color::Button)).child(answer.clone()),
-                    ))
+                    .child(
+                        crate::semantics::Description::new(
+                            (scope.clone(), 2),
+                            accesskit::Role::Blockquote,
+                            label,
+                        )
+                        .wrap(
+                            div()
+                                .p(px(6.))
+                                .border_l_2()
+                                .border_color(rgb(Color::Border))
+                                .bg(rgb(Color::Button))
+                                .child(answer.clone()),
+                        ),
+                    )
                     .child(
                         Button::new(gpui::SharedString::from(format!("answer-{id}")))
                             .primary()
@@ -236,6 +248,7 @@ impl FileManager {
                 card = card.child(options);
             }
             let key = id.clone();
+            let empty = input.read(cx).value().trim().is_empty();
             card = card.child(
                 div()
                     .w_full()
@@ -254,7 +267,7 @@ impl FileManager {
                         Button::new(gpui::SharedString::from(format!("answer-{id}")))
                             .compact()
                             .primary()
-                            .disabled(sending)
+                            .disabled(sending || empty)
                             .label(if sending { "Sending…" } else { "Send Answer" })
                             .accessible()
                             .on_click(cx.listener(move |v, _, _, cx| {

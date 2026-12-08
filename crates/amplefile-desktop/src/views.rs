@@ -512,6 +512,7 @@ impl FileManager {
                     .overflow_y_scroll()
                     .p(px(12.))
                     .gap(px(9.));
+                let child_chats = self.child_links(None, cx);
                 if let Some(current) = current {
                     if !current.prompt.is_empty() {
                         steps = steps
@@ -523,7 +524,7 @@ impl FileManager {
                             ));
                     }
                     steps = steps.children(self.native_steps(&child.chat, &current.steps, cx));
-                    if current.steps.is_empty() {
+                    if current.steps.is_empty() && child_chats.is_none() {
                         steps = steps.child(caption("No steps recorded yet."));
                     }
                 } else {
@@ -533,10 +534,10 @@ impl FileManager {
                         "No steps recorded yet."
                     }));
                 }
-                view = view
-                    .child(steps)
-                    .children(self.child_links(None, cx))
+                steps = steps
+                    .children(child_chats)
                     .children(self.interaction_form(window, cx));
+                view = view.child(steps);
             } else {
                 view = view.child(self.transcript(window, cx));
             }
@@ -562,13 +563,17 @@ impl FileManager {
                 view = view.child(frame.page.apply(info.child(content).children(connect)));
             }
             PanelTab::Chat => {
-                view = view.child(frame.page.apply(self.transcript(window, cx)));
+                view = view
+                    .children(self.chat_notice(cx))
+                    .child(frame.page.apply(self.transcript(window, cx)));
             }
             PanelTab::History => {
                 view = view.child(frame.page.apply(self.history_contents(cx)));
             }
         }
-        view = view.children(self.chat_notice(cx));
+        if tab != PanelTab::Chat {
+            view = view.children(self.chat_notice(cx));
+        }
         if self.chat.unavailable {
             return view;
         }

@@ -1,10 +1,7 @@
 use super::*;
 use crate::appearance::theme::Color;
 use amplefile_core::{INDEX_ATTENTION_PAGE_SIZE, IndexAttention, smart_search_attention};
-use std::{
-    io,
-    time::{Duration, Instant},
-};
+use std::{io, time::Duration};
 
 #[derive(Default)]
 pub(super) struct Attention {
@@ -13,36 +10,6 @@ pub(super) struct Attention {
     ticket: u64,
     loading: bool,
     page: Option<io::Result<IndexAttention>>,
-}
-
-#[derive(Default)]
-pub(super) struct Progress {
-    initial: Option<(Instant, usize, usize)>,
-    seconds_left: Option<u64>,
-}
-
-impl Progress {
-    fn sample(&mut self, status: &SmartSearchStatus, now: Instant) {
-        let Some(done) = status
-            .files
-            .filter(|_| status.indexing_now && status.unread_files > 0)
-        else {
-            *self = Self::default();
-            return;
-        };
-        let total = done.saturating_add(status.unread_files);
-        let (start, first, known_total) = *self.initial.get_or_insert((now, done, total));
-        if total != known_total || done < first {
-            self.initial = Some((now, done, total));
-            self.seconds_left = None;
-        } else if done > first {
-            self.seconds_left = Some(
-                (now.duration_since(start).as_secs_f64() * status.unread_files as f64
-                    / (done - first) as f64)
-                    .ceil() as u64,
-            );
-        }
-    }
 }
 
 impl Customize {
@@ -64,9 +31,6 @@ impl Customize {
                     }
                     s.search_error = result.as_ref().err().map(ToString::to_string);
                     let status = result.ok();
-                    if let Some(status) = &status {
-                        s.search_progress.sample(status, Instant::now());
-                    }
                     let active = status.as_ref().is_some_and(|s| {
                         s.master_enabled
                             && s.mode == "on"
@@ -235,7 +199,7 @@ impl Customize {
         let phase = Phase::for_status(Some(status), self.search_error.is_some());
         let action = match phase {
             Phase::Paused => Some(("Resume", SmartSearchMode::On)),
-            Phase::Waiting | Phase::Reading | Phase::Pending => {
+            Phase::Waiting | Phase::Running(_) | Phase::Pending => {
                 Some(("Pause", SmartSearchMode::Paused))
             }
             Phase::Unavailable => Some(("Try Again", SmartSearchMode::On)),
@@ -257,40 +221,24 @@ impl Customize {
                         }))
                 })),
         );
-        if matches!(phase, Phase::Reading)
-            && let Some(done) = status.files
-            && let pending = status.unread_files
-            && done + pending > 0
+        if let Phase::Running(_) = phase
+            && let Some(progress) = &status.progress
         {
             body = body
-                .child(crate::views::caption(format!(
-                    "{done} of {}",
-                    done + pending
-                )))
-                .child(
-                    div()
-                        .h(px(4.))
-                        .w_full()
-                        .rounded_full()
-                        .bg(rgb(Color::ButtonHover))
-                        .child(
-                            div()
-                                .h_full()
-                                .w(gpui::relative(done as f32 / (done + pending) as f32))
-                                .rounded_full()
-                                .bg(rgb(Color::AccentText)),
-                        ),
+                .child(crate::settings::search_page::progress_bar(
+                    self.folder.id.clone(),
+                    phase.label().to_owned(),
+                    progress.clone(),
+                ))
+                .children(
+                    crate::settings::search_page::progress_text(progress).map(|text| {
+                        crate::semantics::text(
+                            "folder-search-progress-text",
+                            text.clone(),
+                            crate::views::caption(text),
+                        )
+                    }),
                 );
-        }
-        if matches!(phase, Phase::Reading)
-            && let Some(seconds) = self.search_progress.seconds_left
-        {
-            let label = match seconds {
-                0..=59 => "Less Than a Minute Left".to_owned(),
-                60 => "About a Minute Left".to_owned(),
-                _ => format!("About {} Minutes Left", seconds.div_ceil(60)),
-            };
-            body = body.child(crate::views::caption(label));
         }
         let details = self.search_details;
         body = body.child(

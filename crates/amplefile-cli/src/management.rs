@@ -35,6 +35,7 @@ pub enum Automations {
     },
     Disable(AttributedAutomation),
     Delete(AttributedAutomation),
+    /// Preview addition. Restore an Automation from its deletion receipt.
     Restore {
         #[arg(long)]
         receipt: Uuid,

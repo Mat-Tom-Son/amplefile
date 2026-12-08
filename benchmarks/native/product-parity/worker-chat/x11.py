@@ -40,6 +40,8 @@ class Display:
         self.set_focus = bind(xlib, "XSetInputFocus", integer, pointer, window, integer, window)
         self.raise_window = bind(xlib, "XRaiseWindow", integer, pointer, window)
         self.sync = bind(xlib, "XSync", integer, pointer, integer)
+        self.clear = bind(xlib, "XClearArea", integer, pointer, window,
+                          integer, integer, unsigned, unsigned, integer)
         self.motion = bind(xtest, "XTestFakeMotionEvent", integer, pointer, integer, integer, integer, window)
         self.mouse = bind(xtest, "XTestFakeButtonEvent", integer, pointer, unsigned, integer, window)
         self.event = bind(xtest, "XTestFakeKeyEvent", integer, pointer, unsigned, integer, window)
@@ -90,6 +92,19 @@ class Display:
         self.sync(self.display, 0)
         time.sleep(.25)
 
+    def expose(self, client):
+        self.clear(self.display, client, 0, 0, 0, 0, 1)
+        self.sync(self.display, 0)
+
+    def drag(self, start, end):
+        self.move(*start)
+        self.mouse(self.display, 1, 1, 0)
+        for step in range(1, 9):
+            self.move(*(a + (b - a) * step // 8 for a, b in zip(start, end)))
+            time.sleep(.04)
+        self.mouse(self.display, 1, 0, 0)
+        self.sync(self.display, 0)
+
     def key(self, *chords):
         for chord in chords:
             keys = [self.code(self.display, self.symbol(key.encode())) for key in chord.split("+")]
@@ -102,5 +117,8 @@ class Display:
             time.sleep(.035)
 
     def type(self, text):
-        punctuation = {" ": "space", "/": "slash", "@": "Shift_L+2", "-": "minus"}
-        self.key(*(punctuation.get(letter, letter) for letter in text))
+        punctuation = {" ": "space", "/": "slash", "@": "Shift_L+2", "-": "minus",
+                       "~": "Shift_L+grave"}
+        for letter in text:
+            self.key(f"Shift_L+{letter.lower()}" if letter.isupper()
+                     else punctuation.get(letter, letter))

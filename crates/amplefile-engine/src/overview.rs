@@ -343,19 +343,6 @@ impl Engine {
                 let refs = json!({"conversationId":c.id});
                 let id = &c.id;
                 let title = clip(&c.title);
-                if c.archived_at.is_none()
-                    && let Some(until) = &c.snoozed_until
-                    && until <= &at
-                {
-                    needs.push(make(
-                        format!("chats:{id}:due-snooze:{until}"),
-                        until,
-                        "due-snooze",
-                        &format!("\u{22}{title}\u{22} snooze is due"),
-                        own,
-                        refs.clone(),
-                    ));
-                }
                 let messages = match amplefile_core::read_chat(&f.root, id) {
                     Ok(v) => v,
                     Err(_) => {
@@ -364,7 +351,6 @@ impl Engine {
                     }
                 };
                 if c.archived_at.is_none()
-                    && c.snoozed_until.is_none()
                     && !live_chats.contains(id)
                     && let Some(m) = messages
                         .iter()
@@ -401,18 +387,11 @@ impl Engine {
                             )
                         }
                         Some("conversation_lifecycle") => {
-                            let p = &m.details.get("lifecycle").unwrap_or(&Value::Null);
-                            let name = if let Some(v) = p["archived"].as_bool() {
-                                if v { "archived" } else { "restored" }
-                            } else if p.get("snoozedUntil").is_some() {
-                                if p["snoozedUntil"].is_null() {
-                                    "snooze cleared"
-                                } else {
-                                    "snoozed"
-                                }
-                            } else {
+                            let Some(archived) = m.details["lifecycle"]["archived"].as_bool()
+                            else {
                                 continue;
                             };
+                            let name = if archived { "archived" } else { "restored" };
                             ("chat-lifecycle", format!("\u{22}{title}\u{22} {name}"))
                         }
                         _ => continue,

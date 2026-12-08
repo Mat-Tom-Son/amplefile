@@ -95,6 +95,15 @@ fn child_protocol_suite() {
         if h == Harness::Codex {
             assert_eq!(children.len(), 2);
             assert_eq!(children[1].parent.as_deref(), Some("reader"));
+            let steps = &children[1].steps;
+            assert!(
+                steps
+                    .iter()
+                    .any(|s| { s.title == "Command" && s.text == "printf 'Check the figures'" })
+            );
+            assert!(steps.iter().any(|s| {
+                s.title == "File Change" && s.text == "- draft figures\n+ verified figures"
+            }));
         } else {
             assert_eq!(children.len(), 1);
             assert_eq!(children[0].title, "Reviewer");
@@ -1539,12 +1548,30 @@ fn automatic_delivery_suite() {
     assert!(!wake.request.prompt.contains("private-worker-material"));
     assert!(!wake.request.prompt.contains("finish on signal"));
     let messages = amplefile_core::read_chat(&docs, &wake.request.chat_id).unwrap();
+    let original_id = parent.user_message_id();
+    let follow_up_id = wake.user_message_id();
     assert_eq!(
         messages
             .iter()
-            .filter(|message| message.kind.as_deref() == Some("assistant_continuation"))
-            .count(),
-        1
+            .filter(|message| message.id == original_id || message.id == follow_up_id)
+            .map(|message| {
+                (
+                    message.id.as_str(),
+                    message.role.as_str(),
+                    message.kind.as_deref(),
+                    message.content.as_str(),
+                )
+            })
+            .collect::<Vec<_>>(),
+        [
+            (original_id.as_str(), "user", None, "finish on signal"),
+            (
+                follow_up_id.as_str(),
+                "assistant",
+                Some("assistant_continuation"),
+                "Continuing with results or questions from delegated work.",
+            ),
+        ]
     );
     assert!(
         !messages
@@ -1674,9 +1701,102 @@ fn background_jobs_suite() {
         .unwrap();
     let task = turn.request.id;
     wait(&e, task, |r| r.reply == "Hel");
+    let suffix = " Settings → Automations → Limits shows this number.";
+    let limits = [
+        (
+            "x".repeat(4 * 1024 * 1024 + 1),
+            vec![],
+            "A question may be at most 4096 KB of text.",
+        ),
+        (
+            "Choose".into(),
+            (0..65).map(|i| i.to_string()).collect(),
+            "A question may offer at most 64 choices.",
+        ),
+        (
+            "Choose".into(),
+            vec!["x".repeat(4097)],
+            "Each choice may be at most 4 KB of text.",
+        ),
+    ];
+    for (text, options, message) in limits {
+        let refusal = e.ask_with_options(
+            Uuid::new_v4(),
+            owner,
+            task,
+            amplefile_engine::QuestionInput {
+                text: &text,
+                options: &options,
+                respondent: "person",
+                asynchronous: false,
+            },
+        );
+        assert_eq!(
+            refusal.unwrap_err().to_string(),
+            format!("{message}{suffix}")
+        );
+    }
+    for (result, message) in [
+        (
+            json!({"outcome":"succeeded","summary":"x".repeat(4 * 1024 * 1024 + 1)}),
+            "A result summary may be at most 4096 KB of text.",
+        ),
+        (
+            json!({"outcome":"succeeded","summary":"Done","data":"x".repeat(16 * 1024 * 1024)}),
+            "Result details may be at most 16384 KB of JSON.",
+        ),
+    ] {
+        assert_eq!(
+            e.report(Uuid::new_v4(), owner, task, result)
+                .unwrap_err()
+                .to_string(),
+            format!("{message}{suffix}")
+        );
+    }
+    let too_long = Op::JobStart {
+        task,
+        command: "x".repeat(1024 * 1024 + 1),
+        name: None,
+        cwd: None,
+        timeout: None,
+        interactive: false,
+        service: false,
+    };
+    assert_eq!(
+        e.operate(Uuid::new_v4(), owner, too_long)
+            .unwrap_err()
+            .to_string(),
+        format!(
+            "A background job's command can be at most 1024 KiB; this one is 1025 KiB.{suffix}"
+        )
+    );
+    let tool = e
+        .harness_tool(
+            task,
+            Uuid::new_v4(),
+            "job_start".into(),
+            json!({
+                "command": "printf 'Tool job finished\n'",
+                "wait": 5,
+            }),
+        )
+        .unwrap();
+    let listed = e
+        .harness_tool(task, Uuid::new_v4(), "job_output".into(), json!({}))
+        .unwrap();
+    let tool_job = listed["structuredContent"]["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|job| job["command"] == "printf 'Tool job finished\n'")
+        .unwrap();
+    assert_eq!(tool_job["surface"], "tool");
+    assert_eq!(tool_job["state"], "exited", "{tool}");
+    assert_eq!(tool_job["exitCode"], 0, "{tool}");
     let op=Op::JobStart{task,command:"test -t 0 || exit 1; printf 'ready for answer\n'; read -r reply; printf 'got %s\n' \"$reply\"; printf done > made-by-job.txt".into(),name:Some("Interactive fixture".into()),cwd:None,timeout:Some(8),interactive:true,service:false};
     let receipt = Uuid::new_v4();
     let first = e.operate(receipt, owner, op.clone()).unwrap();
+    assert_eq!(first["job"]["surface"], "cli");
     let job = first["job"]["jobId"].as_str().unwrap().to_owned();
     let mut observer = request(&cwd, Harness::Codex, "wait");
     observer.chat_id = "job-observer".into();

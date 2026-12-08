@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -95,16 +96,20 @@ def main(activate_work_control=None):
     parser.add_argument("--build", type=Path, default=Path("target/debug"))
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--no-ai", action="store_true", help="check a refused send and its draft")
+    modes.add_argument("--chat-notice", action="store_true", help="dismiss a Chat error and retry a failed transcript read")
+    modes.add_argument("--opening-send", action="store_true", help="press Return while the running Chat is still loading")
     modes.add_argument("--question-card", action="store_true", help="check a native structured question")
     modes.add_argument("--single-choice", action="store_true", help="submit a native question by clicking a choice")
     modes.add_argument("--panel-history", action="store_true", help="remember History across folder changes and relaunch")
     modes.add_argument("--folder-size", action="store_true", help="check automatic, partial, cached and failed folder sizes")
     modes.add_argument("--tour", action="store_true", help="walk through the returning tour with no Chats")
+    modes.add_argument("--tour-suggestions", action="store_true", help="check the tour uses existing folder suggestions")
     modes.add_argument("--first-tour", action="store_true", help="use the real file controls in the first tour")
     modes.add_argument("--customize-model", action="store_true", help="save a Worker model in Customize")
     modes.add_argument("--transcript-navigation", action="store_true", help="navigate a long Chat with the wheel and keyboard")
     modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
     modes.add_argument("--acp-peer", type=Path, help="check Context with the harness_protocols fixture")
+    modes.add_argument("--native-child-peer", type=Path, help="open nested Child Chat steps from the harness_protocols fixture")
     modes.add_argument("--interrupted-reply", action="store_true", help="continue an interrupted reply")
     modes.add_argument("--landing", action="store_true", help="check a saved Turn Summary and suggested follow-up")
     options = parser.parse_args()
@@ -134,6 +139,11 @@ def main(activate_work_control=None):
     fixture = Path(__file__).resolve().parents[1] / "worker-chat/pi-fixture.py"
     if options.acp_peer:
         (bin_dir / "copilot").symlink_to(options.acp_peer.resolve())
+    elif options.native_child_peer:
+        codex = bin_dir / "codex"
+        peer = shlex.quote(str(options.native_child_peer.resolve()))
+        codex.write_text(f'#!/bin/sh\nif [ "$1" = --version ]; then echo codex-cli 0.141.0; exit; fi\nexec {peer} "$@"\n')
+        codex.chmod(0o700)
     elif options.question_card or options.single_choice:
         shutil.copy(Path(__file__).with_name("claude-fixture.py"), bin_dir / "claude")
         (bin_dir / "claude").chmod(0o700)
@@ -155,13 +165,15 @@ def main(activate_work_control=None):
         (output / "config").mkdir()
         (output / "config/user-dirs.dirs").write_text(
             'XDG_DOCUMENTS_DIR="$HOME/Documents"\nXDG_DOWNLOAD_DIR="$HOME/Downloads"\n')
-    if not (options.steps or options.interrupted_reply):
+    if not (options.steps or options.interrupted_reply or options.chat_notice or options.opening_send):
         env["AMPLEFILE_WORK_JOURNEY"] = "1"
     env.pop("WAYLAND_DISPLAY", None)
     if options.single_choice:
         env["AMPLEFILE_SINGLE_CHOICE"] = "1"
     if options.customize_model:
         env["AMPLEFILE_CUSTOMIZE_JOURNEY"] = "1"
+    if options.tour_suggestions:
+        env["AMPLEFILE_TOUR_SUGGESTIONS"] = "1"
     if options.no_ai:
         env["PATH"] = str(bin_dir)
     capture = shutil.which("import")
@@ -170,6 +182,10 @@ def main(activate_work_control=None):
     desktop = build / "amplefile-desktop"
     cli = build / "amplefile"
     observed = {}
+    detailed_ocr = any((options.question_card, options.single_choice, options.interrupted_reply,
+                       options.steps, options.landing, options.acp_peer, options.panel_history,
+                       options.folder_size, options.tour, options.first_tour, options.customize_model,
+                       options.native_child_peer, options.tour_suggestions))
 
     def act(*args):
         result = subprocess.run([cli, *args, "--request-id", str(uuid.uuid4()), "--json"],
@@ -187,7 +203,7 @@ def main(activate_work_control=None):
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.landing or options.acp_peer or options.panel_history or options.folder_size or options.tour or options.first_tour or options.customize_model or "Continue with Saved Results" in labels or rectangle[3] < 40:
+            if detailed_ocr or "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
@@ -270,9 +286,18 @@ def main(activate_work_control=None):
                 fixture.unlink()
                 display.click(319, 189)
                 visible("wait-for-open", ["Double-click AmpleFile to open it"], (220, 60, 1000, 560))
+                fixture.rmdir()
+                visible("created-folder-missing", ["AmpleFile couldn't find the folder"], (220, 60, 1000, 560))
+                fixture.mkdir()
+                visible(None, ["AmpleFile"], (263, 119, 116, 30))
                 display.click(304, 134)
                 display.click(304, 134)
                 visible("wait-for-connect", ["Click Connect This Folder in Info"], (220, 60, 1060, 560))
+                obstacle = fixture / ".amplefile"
+                obstacle.write_text("This file prevents creating folder metadata.")
+                click("Connect This Folder", (978, 90, 295, 650))
+                visible("connect-refused", ["AmpleFile couldn't connect this folder"], (220, 60, 1060, 560))
+                obstacle.unlink()
                 click("Connect This Folder", (978, 90, 295, 650))
                 until((fixture / ".amplefile/connected-folder.json").exists, "connected through Info")
                 connected_card = (235, 205, 320, 235)
@@ -295,6 +320,128 @@ def main(activate_work_control=None):
             transcript.parent.mkdir(exist_ok=True)
             transcript.write_text('{"id":"title","kind":"conversation_title","role":"system",'
                                   '"content":"Brief Review","createdAt":"2026-01-01T12:00:00Z"}\n')
+            if options.opening_send:
+                act("connected-folders", "worker", "model", *scope(parent),
+                    "--provider", "pi", "--model", "fixture/chat-fixture")
+                act("chat", "send", *scope(parent), "--conversation", root_chat,
+                    "--message", "fixture waiting")
+                calls = home / "peer/calls.jsonl"
+                until(lambda: calls.exists() and "fixture waiting" in calls.read_text(),
+                      "running Pi turn")
+                display.key("Control_L+r", "Control_L+r")
+                click("Workshop", (0, 65, 215, 410))
+                position = visible(None, ["Brief Review"], (0, 200, 215, 545))["Brief Review"]
+                engine_command = [os.fsencode(build / "amplefile-engine"),
+                                  b"--desktop-state-root", os.fsencode(state)]
+                matches = []
+                for entry in Path("/proc").glob("[0-9]*/cmdline"):
+                    try:
+                        if entry.read_bytes().split(b"\0")[:-1] == engine_command:
+                            matches.append(int(entry.parent.name))
+                    except OSError:
+                        continue
+                [pid] = matches
+                engine = os.pidfd_open(pid)
+                try:
+                    signal.pidfd_send_signal(engine, signal.SIGSTOP)
+                    try:
+                        display.click(*position)
+                        visible("opening", ["Loading Chat"], (978, 309, 285, 220))
+                        display.type("use the latest figures")
+                        display.key("Return")
+                        visible("draft-during-read", ["use the latest figures"], (991, 719, 218, 36))
+                    finally:
+                        signal.pidfd_send_signal(engine, signal.SIGCONT)
+                finally:
+                    os.close(engine)
+                visible("steered-reply", ["The steered reply is finished"])
+                steers = [json.loads(line) for line in calls.read_text().splitlines()]
+                assert [row["message"] for row in steers if row["type"] == "steer"] == ["use the latest figures"]
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": "FE-PANEL-085", "states": observed, "steers": 1,
+                }, indent=2) + "\n")
+                return
+            if options.chat_notice:
+                with transcript.open("a") as saved:
+                    saved.write('{"id":"earlier","role":"user","content":"Read the introduction",'
+                                '"createdAt":"2026-01-01T12:01:00Z"}\n')
+                act("connected-folders", "worker", "model", *scope(parent),
+                    "--provider", "pi", "--model", "fixture/chat-fixture")
+                display.key("Control_L+r", "Control_L+r")
+                click("Workshop", (0, 65, 215, 410))
+                click("Brief Review", (0, 200, 215, 545))
+                visible(None, ["Read the introduction"])
+                models = state / "engine/harness-choices.json"
+                valid = models.read_bytes()
+                models.write_text("corrupt disposable model settings")
+                display.type("Review the draft")
+                display.key("Return")
+                visible("notice", ["Check or restore", "Dismiss", "Try Again"])
+                click("Dismiss")
+                visible("draft-retained", ["Review the draft"], (991, 719, 218, 36))
+                absent("Try Again")
+                display.click(1040, 738)
+                display.key("Return")
+                visible(None, ["Try Again"])
+                models.write_bytes(valid)
+                click("Try Again")
+                visible("sent-after-retry", ["A reply from the fixture"])
+                messages = [json.loads(line) for line in transcript.read_text().splitlines()]
+                assert sum(m["content"].casefold() == "review the draft" for m in messages) == 1
+
+                subprocess.run([desktop, "--quit"], env=env, timeout=8, check=True)
+                app.wait(timeout=8)
+                saved = transcript.with_suffix(".held")
+                transcript.rename(saved)
+                app = subprocess.Popen([desktop], env=env, stdout=log, stderr=log,
+                                       start_new_session=True)
+                restored_window = until(lambda: display.client(parent.name), "reopened file window")
+                display.focus(restored_window)
+                visible("unavailable-chat", ["This Chat is unavailable", "Try Again"])
+                saved.rename(transcript)
+                click("Try Again")
+                visible("recovered-chat", ["A reply from the fixture"])
+                subprocess.run([desktop, "--quit"], env=env, timeout=8, check=True)
+                app.wait(timeout=8)
+                tabs_path = state / "native-window/tabs.json"
+                tabs = json.loads(tabs_path.read_text())
+                tabs["tabs"][tabs["active"]]["view"]["chat"][1] = "empty-chat"
+                tabs_path.write_text(json.dumps(tabs))
+                (transcript.parent / "empty-chat.jsonl").write_text(
+                    '{"id":"title","kind":"conversation_title","role":"system",'
+                    '"content":"Empty Chat","createdAt":"2026-01-01T12:00:00Z"}\n'
+                )
+                app = subprocess.Popen([desktop], env=env, stdout=log, stderr=log,
+                                       start_new_session=True)
+                restored_window = until(lambda: display.client(parent.name), "reopened file window")
+                display.focus(restored_window)
+                visible("empty-chat-folder", ["Workshop"], (989, 310, 273, 230))
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-070", "FE-PANEL-072"], "states": observed,
+                    "admittedMessages": 1,
+                }, indent=2) + "\n")
+                return
+            if options.native_child_peer:
+                act("chat", "send", *scope(parent), "--conversation", root_chat,
+                    "--harness", "codex", "--model", "fast", "--message", "inspect child protocol")
+                display.key("Control_L+r", "Control_L+r")
+                select_folder_chat(parent, "Brief Review")
+                content = (965, 94, 309, 590)
+                trail = visible("parent-turn", ["inspect child protocol", "reader", "Working"], content)
+                assert trail["inspect child protocol"][1] < trail["reader"][1], trail
+                click("reader", content)
+                click("reviewer", content)
+                visible("native-child", ["Check tax", "Ran printf", "Edited a file", "Which format"], content)
+                click("Ran printf", content)
+                visible("child-command", ["Recorded Command", "Check the figures"], (974, 219, 294, 56))
+                click("Edited a file", content)
+                visible("child-edit", ["Captured when this edit completed", "verified figures"], content)
+                click("Text", content)
+                visible("child-reply", ["Child-only result"], content)
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-080", "FE-PANEL-081"], "states": observed,
+                }, indent=2) + "\n")
+                return
             if options.landing:
                 with transcript.open("a") as log:
                     for index, title in enumerate(("Old brief summary", "Checked the workshop brief")):
@@ -417,12 +564,21 @@ def main(activate_work_control=None):
                     "states": observed, "savedMessages": 2000,
                 }, indent=2) + "\n")
                 return
-            if options.tour:
+            if options.tour or options.tour_suggestions:
                 display.key("Control_L+r", "Control_L+r")
                 click("Workshop", (0, 170, 220, 200))
                 marker = state / "native-window/tour-done.json"
                 marker.unlink()
                 entire_window = (12, 45, 1256, 720)
+                if options.tour_suggestions:
+                    visible("default-suggestions", ["Organize this folder"])
+                    act("connected-folders", "worker", "model", *scope(parent),
+                        "--provider", "pi", "--model", "fixture/chat-fixture")
+                    click("home", (0, 112, 220, 90))
+                    click("Workshop", (0, 170, 220, 200))
+                    visible("written-suggestion", ["Outline the cedar delivery"])
+                    calls = home / "peer/calls.jsonl"
+                    before = calls.read_bytes()
                 display.key("Control_L+comma")
                 click("About", entire_window)
                 click("Take the Tour", entire_window)
@@ -431,6 +587,16 @@ def main(activate_work_control=None):
                               "Type a request for this folder"):
                     display.key("Return")
                     visible(None, [label], entire_window)
+                if options.tour_suggestions:
+                    visible("tour-suggestion", ["Outline the cedar delivery"], entire_window)
+                    assert calls.read_bytes() == before
+                    display.key("Escape")
+                    until(marker.exists, "completed tour")
+                    (output / "receipt.json").write_text(json.dumps({
+                        "finding": ["FE-PANEL-138", "FE-PANEL-139", "FE-PANEL-140"],
+                        "states": observed, "additionalSuggestionPrompts": 0,
+                    }, indent=2) + "\n")
+                    return
                 display.key("Return")
                 visible("empty-chats", ["Your Chats will appear here"], entire_window)
                 display.key("Return")

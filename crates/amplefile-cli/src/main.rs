@@ -98,9 +98,6 @@ enum Action {
     Requests(Requests),
     #[command(subcommand)]
     Receipts(Receipts),
-    /// Ask a local AI coding harness about its connection.
-    #[command(subcommand)]
-    Harness(HarnessAction),
 }
 #[derive(Args)]
 struct OptionalScope {
@@ -339,6 +336,7 @@ enum Chats {
 }
 #[derive(Subcommand)]
 enum Requests {
+    /// Preview addition. Update a live task’s checklist.
     Checklist(engine_operations::Checklist),
     List(ReceiptId),
     Show {
@@ -358,13 +356,6 @@ enum Receipts {
     },
 }
 
-#[derive(Subcommand)]
-enum HarnessAction {
-    Probe {
-        #[arg(long)]
-        harness: Harness,
-    },
-}
 fn invalid(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s)
 }
@@ -882,10 +873,6 @@ fn execute(cli: Action) -> io::Result<Output> {
                 client(&root)?.receipt(id, target)?,
             ))
         }
-        Action::Harness(HarnessAction::Probe { harness }) => Ok(Output::read(
-            "harness.probe",
-            json!(client(&root)?.probe(harness)?),
-        )),
     }
 }
 fn error_info(e: &io::Error) -> (&'static str, u8) {

@@ -11,7 +11,7 @@ if sys.argv[1:] == ["--version"]:
     print("1.8.0")
     raise SystemExit(0)
 
-gates = Path(os.environ["AMPLEFILE_TEST_PI_GATES"])
+gates = Path(os.environ.get("AMPLEFILE_TEST_PI_GATES", os.getcwd()))
 output_lock = threading.Lock()
 stopped = threading.Event()
 

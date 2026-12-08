@@ -171,9 +171,7 @@ impl FileManager {
         let scope = target.scope().to_string();
         let state = self.state.clone();
         let was_undo = self.chat.history_undo.as_ref() == Some(&target);
-        let notice = if was_undo {
-            "Undid Restore".to_owned()
-        } else if let Restore::File { path, .. } = &target {
+        let notice = if let Restore::File { path, .. } = &target {
             format!("Restored {}", places::folder_name(path))
         } else {
             self.chat
@@ -225,7 +223,11 @@ impl FileManager {
                                     })
                             })
                             .flatten();
-                        this.show_history_toast(notice, cx);
+                        if was_undo {
+                            this.chat.history_toast = None;
+                        } else {
+                            this.show_history_toast(notice, cx);
+                        }
                         this.load(w, cx);
                         this.show_history(cx);
                     }
@@ -278,7 +280,7 @@ impl FileManager {
                 Button::new("undo-history-toast")
                     .compact()
                     .ghost()
-                    .label("Undo Restore")
+                    .label("Undo")
                     .accessible()
                     .disabled(self.chat.restoring)
                     .on_click(cx.listener(move |v, _, w, cx| {

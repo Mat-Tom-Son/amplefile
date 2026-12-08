@@ -1,0 +1,48 @@
+{
+  "finding": [
+    "FE-PANEL-070",
+    "FE-PANEL-072"
+  ],
+  "states": {
+    "notice": {
+      "visible": [
+        "Check or restore",
+        "Dismiss",
+        "Try Again"
+      ],
+      "sha256": "edc802840cb33cc0c33801cd0ca00c424ad14227d719a54f1a3b8589a4bce550"
+    },
+    "draft-retained": {
+      "visible": [
+        "Review the draft"
+      ],
+      "sha256": "3a4aa5b4a5766658ea0767d33fd61481b86674036e8828ea81f2435dc800eaed"
+    },
+    "sent-after-retry": {
+      "visible": [
+        "A reply from the fixture"
+      ],
+      "sha256": "2f2f2ea413f0d5af483d814c9fa326945a7d70f6bdf70e62e273290f303b6a69"
+    },
+    "unavailable-chat": {
+      "visible": [
+        "This Chat is unavailable",
+        "Try Again"
+      ],
+      "sha256": "3741b6dd52dab39ea03e8dd2db4cbc77ac2d6f9186c0b6820a70fa680756dd2e"
+    },
+    "recovered-chat": {
+      "visible": [
+        "A reply from the fixture"
+      ],
+      "sha256": "6d00c164c13e934a870eae70749bbc36083d3d86a5a8134a56cee18a6edce79b"
+    },
+    "empty-chat-folder": {
+      "visible": [
+        "Workshop"
+      ],
+      "sha256": "22ded025635857ee96d795d4df57774fcca9cb855e39c6835352deb3d6bfc0ca"
+    }
+  },
+  "admittedMessages": 1
+}

@@ -644,11 +644,9 @@ fn receipt_fields(name: &str, data: &Value) -> serde_json::Map<String, Value> {
             };
             Some(("role", value))
         }
-        "chat.snooze" | "chat.archive" | "chat.resume" => {
+        "chat.archive" | "chat.resume" => {
             let v = if data["priorLifecycle"]["archivedAt"].is_string() {
                 "archived".into()
-            } else if let Some(t) = text(&["/priorLifecycle/snoozedUntil"]) {
-                format!("snoozed:{t}")
             } else {
                 "active".into()
             };
