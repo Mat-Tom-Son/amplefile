@@ -2376,12 +2376,12 @@ fn parser_usage_stays_one_sentence_with_the_preview_help_hint() -> io::Result<()
             "Unknown command: unknown-fixture-command",
         ),
         (
-            &["chat", "send", "--title", "One", "--title", "Two"][..],
+            &["chat", "rename", "--title", "One", "--title", "Two"][..],
             "--title may be provided only once.",
         ),
         (
-            &["chat", "send", "--scope", "all"][..],
-            "--scope cannot be used with 'chat send'.",
+            &["chat", "send", "--title", "One"][..],
+            "--title cannot be used with 'chat send'.",
         ),
     ] {
         let expected = format!("{message}\nRun 'amplefile-native help' for usage.");
