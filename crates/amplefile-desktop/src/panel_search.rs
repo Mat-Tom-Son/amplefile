@@ -54,7 +54,21 @@ impl Phase {
             Self::Off => ("⊖", Color::TextSubtle),
             Self::Waiting | Self::Pending => ("◷", Color::IndexBusy),
             Self::Reading => ("◌", Color::IndexBusy),
-            Self::Paused => ("⏸", Color::IndexBusy),
+            Self::Paused => {
+                return div()
+                    .size(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(2.))
+                    .children((0..2).map(|_| {
+                        div()
+                            .w(px(2.))
+                            .h(px(8.))
+                            .rounded(px(1.))
+                            .bg(crate::appearance::rgb(Color::IndexBusy))
+                    }));
+            }
             Self::Unavailable => ("⊗", Color::IndexProblem),
             Self::Ready => ("✓", Color::IndexReady),
         };
