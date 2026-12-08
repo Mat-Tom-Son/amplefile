@@ -122,6 +122,13 @@ fn peer(mode: &str) {
             if let Some(expected) = prompt.rsplit("\n\n").next().unwrap_or(prompt).strip_prefix("expect-mode ") {
                 assert_eq!(claude_mode, expected);
             }
+            if prompt.contains("expect-mode ") {
+                let reply = human(json!({"type":"control_request","request_id":"claude-permission",
+                    "request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"notes.txt"}}}));
+                assert_eq!(reply["response"]["response"], json!({
+                    "behavior":"deny","message":"Ask the person through AmpleFile’s chat ask verb."
+                }));
+            }
             if prompt.ends_with("vendor-expired-grant") || prompt.ends_with("vendor-unavailable") {
                 let result = if prompt.ends_with("vendor-expired-grant") {
                     "Failed to authenticate: OAuth session expired and could not be refreshed"
@@ -151,9 +158,10 @@ fn peer(mode: &str) {
                 .ends_with("interactive")
             {
                 let answer = human(
-                    json!({"type":"control_request","request_id":"claude-q","request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"notes.txt"}}}),
+                    json!({"type":"control_request","request_id":"claude-q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which format?","options":[{"label":"Text"}]}]}}}),
                 );
                 assert_eq!(answer["response"]["response"]["behavior"], "allow");
+                assert_eq!(answer["response"]["response"]["updatedInput"]["answers"]["Which format?"], "Text");
                 emit(
                     json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"action","name":"Read"}]}}),
                 );
@@ -313,12 +321,16 @@ fn peer(mode: &str) {
                            "choice":{"type":"string","enum":["always", "allow_once"]},"persist":{"type":"boolean"}
                         },"required":["choice","persist"]}});
                     let answer=human(json!({"id":3001,"method":"mcpServer/elicitation/request","params":payload}));
-                    assert_eq!(answer["result"],json!({"action":"accept","content":{"choice":"allow_once","persist":false}}));
+                    assert_eq!(answer["result"], json!({"action":"decline"}));
                     let answer=human(json!({"id":3002,"method":"mcpServer/elicitation/request","params":{
                         "mode":"url","threadId":session,"turnId":turn,"serverName":"Fixture service","message":"sign in",
                         "url":"https://example.invalid","elicitationId":"sign-in"
                     }}));
-                    assert_eq!(answer["result"], json!({"action":"cancel"}));
+                    assert_eq!(answer["result"], json!({"action":"decline"}));
+                    for method in ["item/commandExecution/requestApproval", "item/fileChange/requestApproval"] {
+                        let answer = human(json!({"id":3003,"method":method,"params":{"threadId":session,"turnId":turn}}));
+                        assert_eq!(answer["result"], json!({"decision":"decline"}));
+                    }
                 }
                 if prompt == "inspect child protocol" {
                     for (parent, child) in [("foreign", "unrelated"), (session.as_str(), "reader"), ("reader", "reviewer")] {
@@ -452,7 +464,7 @@ fn peer(mode: &str) {
                     let a = human(
                         json!({"jsonrpc":"2.0","id":999,"method":"session/request_permission","params":{"sessionId":session,"toolCall":{"title":"Read notes?"},"options":[{"optionId":"once","name":"Allow once","kind":"allow_once"}]}}),
                     );
-                    assert_eq!(a["result"]["outcome"]["optionId"], "once");
+                    assert_eq!(a["result"]["outcome"], json!({"outcome":"cancelled"}));
                     note(
                         "session/update",
                         json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":"action","title":"Read","status":"in_progress"}}),
@@ -953,20 +965,14 @@ fn runtime_permissions_private() {
     let req = request(&cwd, Harness::Codex, "consent form");
     let id = req.id;
     engine.start_worker(req, &pin).unwrap();
-    let r = wait(&engine, id, |r| r.interaction.is_some());
-    let i = r.interaction.unwrap();
-    assert_eq!(i.kind, "permission");
-    assert!(i.questions[0].prompt.contains("Fixture service"));
-    engine
-        .answer_interaction(id, &i.id, json!({"decision":"accept"}))
-        .unwrap();
     assert_eq!(
-        wait(&engine, id, |r| r.status.is_terminal()).status,
+        wait(&engine, id, |r| {
+            assert!(r.interaction.is_none());
+            r.status.is_terminal()
+        }).status,
         TurnStatus::Succeeded
     );
-    println!(
-        "PASS released Codex granular permissions and one-time MCP consent, and Claude bypass, Auto and Default across resumed turns and policy restrictions."
-    );
+    println!("PASS Codex and Claude decline permission callbacks in-band, including during policy fallback.");
 }
 
 fn collaboration_suite() {
@@ -1020,20 +1026,19 @@ fn collaboration_suite() {
         turn.chat_id = format!("interaction-{}", h.id());
         let id = turn.id;
         engine.start_worker(turn, &a.id).unwrap();
-        let live = wait(&engine, id, |r| r.interaction.is_some());
-        let q = live.interaction.unwrap();
-        assert!(
-            engine
-                .answer_interaction(id, &q.id, json!({"unknown":"yes"}))
-                .is_err()
-        );
         let answer = match h {
-            Harness::ClaudeCode => json!({"decision":"allow"}),
-            Harness::Pi => json!({"decision":"yes"}),
-            Harness::Codex => json!({"format":"Text"}),
-            _ => json!({"decision":"once"}),
+            Harness::ClaudeCode => Some(json!({"question-0":"Text"})),
+            Harness::Pi => Some(json!({"decision":"yes"})),
+            Harness::Codex => Some(json!({"format":"Text"})),
+            _ => None,
         };
-        engine.answer_interaction(id, &q.id, answer).unwrap();
+        if let Some(answer) = answer {
+            let live = wait(&engine, id, |r| r.interaction.is_some());
+            let q = live.interaction.unwrap();
+            assert_eq!(q.kind, "question");
+            assert!(engine.answer_interaction(id, &q.id, json!({"unknown":"yes"})).is_err());
+            engine.answer_interaction(id, &q.id, answer).unwrap();
+        }
         let finish = wait(&engine, id, |r| r.status.is_terminal());
         assert_eq!(finish.status, TurnStatus::Succeeded, "{finish:?}");
         assert!(finish.interaction.is_none());
@@ -1045,7 +1050,7 @@ fn collaboration_suite() {
         );
     }
     println!(
-        "PASS live harness questions, person-selected permissions and streamed tool outcomes for all five protocol fixtures."
+        "PASS live harness questions and streamed tool outcomes without approval cards for all five protocol fixtures."
     );
     let prompt = request(&docs, Harness::Codex, "wait");
     let origin = engine

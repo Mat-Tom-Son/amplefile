@@ -304,22 +304,53 @@ impl Wire {
         if self.interaction(value)? {
             return Ok(());
         }
-        if value.get("method").is_some()
-            && let Some(id) = value.get("id")
-        {
-            // Never consent to a provider- or site-initiated prompt on a person's behalf.
-            if value["method"] == "mcpServer/elicitation/request" {
-                self.send(json!({"jsonrpc":"2.0","id":id,"result":{"action":"cancel"}}))?;
-            } else if value["method"] == "session/request_permission" {
-                self.send(
-                    json!({"jsonrpc":"2.0","id":id,"result":{"outcome":{"outcome":"cancelled"}}}),
-                )?;
-            } else {
-                self.send(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"This AmpleFile adapter cannot answer this request."}}))?;
-            }
-        }
-        Ok(())
+        self.decline_server_request(value)
     }
+
+    pub fn decline_server_request(&mut self, value: &Value) -> io::Result<()> {
+        const FEEDBACK: &str = "Ask the person through AmpleFile’s chat ask verb.";
+        let response = if value["type"] == "control_request"
+            && value["request"]["subtype"] == "can_use_tool"
+        {
+            let id = &value["request_id"];
+            let message = if value["request"]["tool_name"] == "AskUserQuestion" {
+                "This question could not be shown in its Chat."
+            } else {
+                FEEDBACK
+            };
+            json!({"type":"control_response","response":{"subtype":"success","request_id":id,
+                "response":{"behavior":"deny","message":message}}})
+        } else if let (Some(method), Some(id)) = (value["method"].as_str(), value.get("id")) {
+            let result = match method {
+                "mcpServer/elicitation/request" => json!({"action":"decline"}),
+                "item/commandExecution/requestApproval"
+                | "item/fileChange/requestApproval" => json!({"decision":"decline"}),
+                "execCommandApproval" | "applyPatchApproval" => {
+                    json!({"decision":{"denied":{"rejection":FEEDBACK}}})
+                }
+                "session/request_permission" => {
+                    let reject = value["params"]["options"].as_array().into_iter().flatten()
+                        .find(|option| option["kind"] == "reject_once")
+                        .and_then(|option| option["optionId"].as_str());
+                    json!({"outcome":reject.map_or_else(|| json!({"outcome":"cancelled"}),
+                        |id| json!({"outcome":"selected","optionId":id}))})
+                }
+                _ => return self.send(json!({"jsonrpc":"2.0","id":id,
+                    "error":{"code":-32601,"message":"This AmpleFile adapter cannot answer this request."}})),
+            };
+            json!({"jsonrpc":"2.0","id":id,"result":result})
+        } else {
+            return Ok(());
+        };
+        self.send(response).map_err(|error| {
+            if error.kind() == io::ErrorKind::Interrupted {
+                error
+            } else {
+                io::Error::other("The harness requested input outside this Chat. Continue the Chat and ask the Worker to use chat ask.")
+            }
+        })
+    }
+
 }
 impl Drop for Wire {
     fn drop(&mut self) {

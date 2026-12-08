@@ -78,6 +78,7 @@ pub fn codex(
                 }
                 continue;
             }
+            wire.decline_server_request(&event)?;
             if event["params"]["threadId"] != thread_id {
                 continue;
             }
@@ -375,6 +376,9 @@ pub fn claude(
             steerable = true;
         }
         if record.compaction {
+            if message["type"] == "control_request" {
+                wire.decline_server_request(&message)?;
+            }
             if message["type"] == "system" && message["subtype"] == "compact_boundary" {
                 compacted = true;
             }
@@ -493,11 +497,7 @@ pub fn claude(
             Some("control_request") if message["parent_tool_use_id"].as_str().is_some_and(|id| children.iter().any(|c|c.id==id && c.ended.is_none()))
                 && wire.scoped_interaction(&message,message["parent_tool_use_id"].as_str())? => {}
             Some("control_request") if message["parent_tool_use_id"].is_null() && wire.interaction(&message)? => {}
-            Some("control_request") => {
-                return Err(io::Error::other(
-                    "Claude Code requested an interaction this adapter cannot complete.",
-                ));
-            }
+            Some("control_request") => wire.decline_server_request(&message)?,
             _ => {}
         }
     }
