@@ -853,6 +853,13 @@ impl FileManager {
                 )),
         );
         area = area.child(listing);
+        if self.entries.truncated {
+            let note = "Some items are not shown. This folder holds more than the 200,000 items AmpleFile lists at once.";
+            area = area.child(
+                Description::new("listing-limit", Role::Status, note)
+                    .wrap(caption(note).px(px(12.)).py(px(5.))),
+            );
+        }
         area.child(self.path_bar(window, cx))
     }
 }

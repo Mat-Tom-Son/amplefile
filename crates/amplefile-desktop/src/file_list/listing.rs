@@ -6,8 +6,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const FOLDER_LIMIT: usize = 200_000;
+
 #[derive(Default)]
 pub(crate) struct Listing {
+    pub truncated: bool,
     rows: Vec<FileEntry>,
     by_path: HashMap<PathBuf, usize>,
 }
@@ -17,8 +20,17 @@ impl Listing {
         let mut listing = Self {
             rows,
             by_path: HashMap::new(),
+            truncated: false,
         };
         listing.index_rows();
+        listing
+    }
+
+    pub(crate) fn folder(mut rows: Vec<FileEntry>) -> Self {
+        let truncated = rows.len() > FOLDER_LIMIT;
+        rows.truncate(FOLDER_LIMIT);
+        let mut listing = Self::new(rows);
+        listing.truncated = truncated;
         listing
     }
 
@@ -87,10 +99,36 @@ impl Listing {
                 .partition_point(|other| !compare(other, &entry).is_gt());
             self.rows.insert(index, entry);
         }
+        self.truncated = self.rows.len() > FOLDER_LIMIT;
+        self.rows.truncate(FOLDER_LIMIT);
         self.index_rows();
     }
 }
 
+#[cfg(test)]
+#[test]
+fn a_quarter_million_entries_expose_only_the_first_two_hundred_thousand() {
+    let rows = (0..250_000)
+        .map(|n| {
+            let name = format!("{n}.txt");
+            FileEntry {
+                path: Path::new("/listing").join(&name),
+                name,
+                kind: amplefile_core::EntryKind::File,
+                size_bytes: Some(0),
+                modified: None,
+            }
+        })
+        .collect();
+    let listing = Listing::folder(rows);
+    assert!(listing.truncated);
+    assert_eq!(listing.len(), 200_000);
+    assert_eq!(
+        listing.index(Path::new("/listing/199999.txt")),
+        Some(199_999)
+    );
+    assert_eq!(listing.index(Path::new("/listing/200000.txt")), None);
+}
 impl Deref for Listing {
     type Target = [FileEntry];
 

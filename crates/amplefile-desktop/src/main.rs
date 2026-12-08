@@ -416,7 +416,7 @@ impl FileManager {
                 .view
                 .sort
                 .apply(&mut snapshot.entries, snapshot.view.descending);
-            let entries = file_list::Listing::new(std::mem::take(&mut snapshot.entries));
+            let entries = file_list::Listing::folder(std::mem::take(&mut snapshot.entries));
             Ok::<_, std::io::Error>((snapshot, entries))
         });
         cx.spawn_in(window, async move |this, window| {

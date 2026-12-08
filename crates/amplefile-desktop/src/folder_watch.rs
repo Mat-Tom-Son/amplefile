@@ -343,16 +343,17 @@ impl FileManager {
                             v.revision,
                             v.sort,
                             v.descending,
+                            v.entries.truncated,
                         )
                     });
-                    let Ok((loading, current, revision, sort, desc)) = state else {
+                    let Ok((loading, current, revision, sort, desc, truncated)) = state else {
                         return;
                     };
                     if !current {
                         return;
                     }
                     if !loading {
-                        snapshot = (revision, sort, desc);
+                        snapshot = (revision, sort, desc, truncated);
                         break;
                     }
                     w.background_executor()
@@ -360,14 +361,15 @@ impl FileManager {
                         .await;
                 }
                 let root = path.clone();
-                let (revision, sort, descending) = snapshot;
+                let (revision, sort, descending, truncated) = snapshot;
+                let full = full || truncated;
                 let work = w
                     .background_executor()
                     .spawn(async move {
                         let rows = if full {
                             let mut entries = list_folder(&root, hidden)?;
                             sort.apply(&mut entries, descending);
-                            Rows::Replace(file_list::Listing::new(entries))
+                            Rows::Replace(file_list::Listing::folder(entries))
                         } else {
                             let mut updates = HashMap::new();
                             for path in changes.paths {
