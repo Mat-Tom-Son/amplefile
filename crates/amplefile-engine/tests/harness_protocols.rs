@@ -565,6 +565,13 @@ fn peer(mode: &str) {
                     note("turn/completed", json!({"threadId":"reviewer","turn":{"id":"child-turn","status":"completed"}}));
                     note("item/completed", json!({"threadId":session,"turnId":turn,"item":{"type":"collabAgentToolCall","tool":"wait","senderThreadId":session,"agentsStates":{"reader":{"status":"completed","message":"Reader done"}}}}));
                 }
+                if input.contains("generate-fixture-picture-error") {
+                    note(
+                        "turn/completed",
+                        json!({"threadId":session,"turn":{"id":turn,"status":"failed","error":{"message":"Synthetic image service failure."}}}),
+                    );
+                    continue;
+                }
                 if input.contains("generate-fixture-picture")
                     || input.ends_with("A calm teal banner, no text\n</description>")
                 {
@@ -4174,6 +4181,23 @@ fn product_tools() {
     );
     let named = image(json!({"prompt":"A calm teal banner, no text","shape":"wide","model":{"provider":"codex","id":"codex"}})).unwrap();
     assert_eq!(named["name"], "A calm teal banner.png");
+    let fixture_picture = |prompt| {
+        json!({
+            "prompt":prompt, "shape":"wide", "model":{"provider":"codex","id":"codex"}
+        })
+    };
+    assert_eq!(
+        image(fixture_picture("fixture returns no picture"))
+            .unwrap_err()
+            .to_string(),
+        "Codex finished without making a picture. Try again, or describe the picture differently."
+    );
+    assert_eq!(
+        image(fixture_picture("generate-fixture-picture-error"))
+            .unwrap_err()
+            .to_string(),
+        "Codex could not make the picture. Synthetic image service failure."
+    );
     let missing = image(json!({"prompt":"none","references":["missing.png"]})).unwrap_err();
     assert_eq!(missing.to_string(), "There is no picture at missing.png.");
     #[cfg(target_os = "linux")]
