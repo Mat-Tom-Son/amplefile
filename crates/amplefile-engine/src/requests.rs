@@ -1325,8 +1325,8 @@ impl Graph {
             if matches!(r["state"].as_str(), Some("stopped" | "expired")) {
                 continue;
             }
-            let latest = rows(&r, "turns").last().ok_or_else(missing)?;
-            let turn_state = latest["state"].as_str();
+            let latest = rows(&r, "turns").last();
+            let turn_state = latest.and_then(|turn| turn["state"].as_str());
             let has = |key: &str, value: &str| rows(&r, key).any(|t| t["state"] == value);
             let children = rows(&r, "childRequestIds")
                 .map(|v| {
@@ -1337,7 +1337,7 @@ impl Graph {
                 })
                 .collect::<Vec<_>>();
             let outcome = rows(&r, "results")
-                .filter(|item| item["taskId"] == latest["taskId"])
+                .filter(|item| latest.is_some_and(|turn| item["taskId"] == turn["taskId"]))
                 .last()
                 .and_then(|item| item["outcome"].as_str());
             let state = if !r["stopRequestedAt"].is_null() || turn_state == Some("aborted") {
