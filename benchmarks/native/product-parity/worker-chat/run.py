@@ -590,15 +590,11 @@ def run(options, accessibility=None):
             time.sleep(.65)
             capture("waiting-for-answer")
             heading = native_button("Hide Chats")
-            expanded_box = native_box(heading)
             chat_box = native_box(native_button("Workshop Plan — Workshop", chat_status=True))
             assert heading.get_action_iface().do_action(0)
             waiting = native_button("Show Chats, 1 needing attention")
             folded_box = native_box(waiting)
-            badge = (expanded_box[2], folded_box[1], folded_box[2], folded_box[3])
-            capture("folded-with-attention")
-            assert ink("folded-with-attention", badge) > 5, "The folded heading lost its attention count"
-            assert ink("folded-with-attention", chat_box) == 0
+            capture("folded-with-attention", ready=lambda: ink("folded-with-attention", chat_box) == 0)
             assert waiting.get_action_iface().do_action(0)
             display.click(1050, 730)
             display.key("Control_L+period")
@@ -608,8 +604,16 @@ def run(options, accessibility=None):
             checks["stopWaitingRequest"] = True
             assert native_button("Hide Chats").get_action_iface().do_action(0)
             settled = native_button("Show Chats")
+            settled_box = native_box(settled)
             capture("folded-without-attention")
-            assert ink("folded-without-attention", badge) == 0, "The settled question still counts as attention"
+            # Compare the same folded control before and after settlement. The
+            # expanded button has a different disclosure glyph and width.
+            badge_width = folded_box[2] - settled_box[2]
+            assert badge_width > 0, (folded_box, settled_box)
+            badge = (settled_box[2] - badge_width, folded_box[1], folded_box[2], folded_box[3])
+            with_count = ink("folded-with-attention", badge)
+            without_count = ink("folded-without-attention", badge)
+            assert with_count - without_count > 5, "The folded attention count did not disappear on settlement"
             assert settled.get_action_iface().do_action(0)
             checks["foldedAttentionCount"] = True
 
