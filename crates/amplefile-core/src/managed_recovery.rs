@@ -14,6 +14,7 @@ use rustix::fs::{self as fs, AtFlags, FlockOperation, RenameFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    cell::Cell,
     ffi::CString,
     io,
     os::fd::OwnedFd,
@@ -64,6 +65,12 @@ struct CrossCopy {
     incoming: bool,
 }
 fn leaf(p: &Path) -> io::Result<&str> {
+    #[serde(default, skip_serializing_if = "release_not_started")]
+    release_started: Cell<bool>,
+}
+
+fn release_not_started(started: &Cell<bool>) -> bool {
+    !started.get()
     p.file_name()
         .and_then(|s| s.to_str())
         .filter(|s| !matches!(*s, "" | "." | ".."))
@@ -167,6 +174,7 @@ fn remove_if_present(dir: &OwnedFd, name: &str, flags: AtFlags) -> io::Result<()
 fn transfer_folder(
     from: &OwnedFd,
     source: &str,
+    lease: &OwnedFd,
     to: &OwnedFd,
     dest: &str,
     workspace: &OwnedFd,
@@ -211,7 +219,17 @@ fn transfer_folder(
         }
         Ok(())
     };
-    let removed = std::cell::Cell::new(false);
+    // Snapshot the persisted phase. In this invocation the unlink callback
+    // tells us what happened. After a crash, compare the remaining tree with
+    // the verified original because the callback may never have run.
+    let interrupted_release = copy.release_started.get();
+    let removed = Cell::new(false);
+    let changed_remainder = |name: &str| {
+        interrupted_release
+            && CString::new(name).is_ok_and(|name| {
+                !fingerprint(from, &name).is_ok_and(|stamp| stamp == copy.original_stamp)
+            })
+    };
     let release = || {
         if checked_at(from, source)?.as_ref() == Some(&change.root) {
             check_copy()?;
@@ -222,10 +240,23 @@ fn transfer_folder(
         if checked_at(from, &held)?.as_ref() == Some(&change.root) {
             check_original(&held, &held_c)?;
             check_copy()?;
-            discard_duplicate(from, &held_c, to, &dest_c, check_copy, |_| {
-                removed.set(true);
-                step(Step::Discarded)
-            })?;
+            discard_duplicate(
+                from,
+                &held_c,
+                to,
+                &dest_c,
+                || {
+                    check_copy()?;
+                    if !copy.release_started.replace(true) {
+                        atomic_json(lease, INTENT, change, true)?;
+                    }
+                    Ok(())
+                },
+                |_| {
+                    removed.set(true);
+                    step(Step::Discarded)
+                },
+            )?;
         }
         Ok::<_, io::Error>(())
     };
@@ -234,31 +265,17 @@ fn transfer_folder(
         Some(saved.clone())
     } else if let Err(error) = release() {
         let name = reveal_original(from, source, &held, change)?;
-        let path = source_parent.join(name);
-        let partly_removed = removed.get();
-        let status = if partly_removed {
-            "The original was partly removed. Remaining material is at"
-        } else {
-            "Original material remains at"
-        };
-        let note = format!("{status} {}. {error}", path.display());
-        Some(Retained {
-            path,
-            note,
-            partly_removed,
-        })
+        let partly_removed = removed.get() || changed_remainder(&name);
+        let mut retained = retained_at(source_parent.join(name), partly_removed);
+        retained.note.push_str(&format!(" {error}"));
+        Some(retained)
     } else {
         // A replay may find the remainder exposed under its reserved name
         // after an interruption between renaming it and saving the decision.
         let remainder = retained_name(source, &change.entry);
         (checked_at(from, &remainder)?.as_ref() == Some(&change.root)).then(|| {
-            let path = source_parent.join(remainder);
-            let note = format!("Original material remains at {}.", path.display());
-            Retained {
-                path,
-                note,
-                partly_removed: false,
-            }
+            let partly_removed = changed_remainder(&remainder);
+            retained_at(source_parent.join(remainder), partly_removed)
         })
     };
     if let Err(error) = clean_copy_stage(workspace, copy) {
@@ -269,6 +286,20 @@ fn transfer_folder(
 
 fn retained_name(source: &str, entry: &str) -> String {
     format!(
+fn retained_at(path: PathBuf, partly_removed: bool) -> Retained {
+    let status = if partly_removed {
+        "The original was partly removed. Remaining material is at"
+    } else {
+        "Original material remains at"
+    };
+    let note = format!("{status} {}.", path.display());
+    Retained {
+        path,
+        note,
+        partly_removed,
+    }
+}
+
         "Transfer Remainder {entry} ({})",
         source.chars().take(35).collect::<String>()
     )
@@ -287,13 +318,8 @@ fn reveal_original(
         return Ok(source.into());
     }
     let remainder = retained_name(source, &change.entry);
-    for name in [
-        remainder.clone(),
-        format!("{remainder} {}", uuid::Uuid::new_v4()),
-    ] {
-        if transfer(from, held, from, &name, &change.root).is_ok() {
-            return Ok(name);
-        }
+    if transfer(from, held, from, &remainder, &change.root).is_ok() {
+        return Ok(remainder);
     }
     // If the filesystem no longer permits a rename, keep the pinned
     // material and return its exact path in the receipt and recovery entry.
@@ -472,7 +498,16 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
         None
     };
     let workspace = incoming.as_ref().unwrap_or(to);
-    let released = transfer_folder(from, source, to, dest, workspace, change, &source_parent);
+    let released = transfer_folder(
+        lease,
+        from,
+        source,
+        to,
+        dest,
+        workspace,
+        change,
+        &source_parent,
+    );
     match released {
         Ok(Some(retained)) => {
             change.retained = Some(retained);
@@ -538,6 +573,7 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
     } else {
         let mut m: Value = json_at(&entry, "manifest.json", 1024 * 1024)?;
         data_limits(&m, &change.entry)?;
+            manifest["partlyRemoved"] = json!(retained.partly_removed);
         let meta = child_dir(&child_dir(&payload, &change.leaf)?, ".amplefile")?;
         if identity_from(json_at(&meta, MANIFEST, 1024 * 1024)?)?.id != f.id {
             return Err(invalid("The claimed folder identity changed."));
@@ -575,6 +611,7 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
     Ok(())
 }
 
+            m["partlyRemoved"] = json!(retained.partly_removed);
 fn finish_intent(lease: &OwnedFd) -> io::Result<()> {
     remove_if_present(lease, INTENT, AtFlags::empty())?;
     fs::fsync(lease)?;

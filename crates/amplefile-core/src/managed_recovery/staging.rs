@@ -61,6 +61,7 @@ impl Prepare {
             original_stamp,
             copy_stamp,
             incoming: self.incoming,
+            release_started: Cell::new(false),
         };
         fs::fsync(&self.stage.dir)?;
         if let Err(error) = step(Step::CopyPrepared) {

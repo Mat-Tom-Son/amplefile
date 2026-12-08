@@ -203,6 +203,61 @@ both_directions!(
     restore_keeps_partial_archive
 );
 
+#[test]
+fn crash_during_release_reports_partly_removed_after_restart() {
+    const CRASH: &str = "AMPLEFILE_CRASH_MANAGED_RELEASE";
+    let Some((state, linked)) = child("crash_during_release_reports_partly_removed_after_restart")
+    else {
+        return;
+    };
+    if env::var_os(CRASH).is_some() {
+        let registry = Registry::load(&state).unwrap();
+        let folder = registry.select("Studio").unwrap();
+        FAULT.with_borrow_mut(|hook| {
+            *hook = Some(Box::new(|step| {
+                if step == Step::Discarded {
+                    std::process::exit(42);
+                }
+                Ok(())
+            }));
+        });
+        delete_managed_folder(&state, folder, "fixture").unwrap();
+        panic!("the process did not crash during source removal");
+    }
+    disk::create_dir(&state).unwrap();
+    let folder = create_managed_folder(&state, "Studio").unwrap();
+    disk::write(folder.root.join("!first"), b"first").unwrap();
+    disk::write(folder.root.join("second"), b"second").unwrap();
+    let status = Command::new(env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "managed_recovery::tests::crash_during_release_reports_partly_removed_after_restart",
+        ])
+        .env(CRASH, "1")
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(42));
+    assert!(state.join(INTENT).exists());
+    assert!(!folder.root.exists());
+    registry_usable(&state, &linked);
+
+    let records = list_recently_deleted(&state).unwrap().entries;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["partlyRemoved"], true);
+    assert!(
+        records[0]["note"]
+            .as_str()
+            .unwrap()
+            .contains("partly removed")
+    );
+    assert!(!folder.root.join("!first").exists());
+    assert_eq!(disk::read(folder.root.join("second")).unwrap(), b"second");
+    let restored = restore_managed_folder(&state, records[0]["id"].as_str().unwrap()).unwrap();
+    let restored = Path::new(restored["connectedFolderRoot"].as_str().unwrap());
+    assert_eq!(disk::read(restored.join("!first")).unwrap(), b"first");
+    assert_eq!(disk::read(restored.join("second")).unwrap(), b"second");
+}
+
 fn abandoned_stage(name: &str, restore: bool) {
     let Some((state, linked)) = child(name) else {
         return;
