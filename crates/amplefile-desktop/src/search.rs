@@ -3,7 +3,7 @@ use crate::appearance::rgb;
 use crate::controls::{ControlFeedback, text_button};
 use crate::views::{ACTIVE, BLUE, CONTROL, MUTED, button, caption, column, glyph, icon, row};
 use amplefile_core::{SearchOptions, SearchPage};
-use gpui::{Div, SharedString, div, uniform_list};
+use gpui::{Div, FontWeight, SharedString, div, uniform_list};
 use gpui_component::{
     input::{Input, InputEvent, InputState},
     menu::ContextMenuExt,
@@ -67,7 +67,8 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_folder_leaves_other_matches_visible_and_marks_search_incomplete() -> io::Result<()> {
+    fn unavailable_folder_leaves_other_matches_visible_and_marks_search_incomplete()
+    -> io::Result<()> {
         let fixture = tempfile::tempdir()?;
         let state = fixture.path().join("state");
         let missing = fixture.path().join("Missing");
@@ -80,14 +81,23 @@ mod tests {
         std::fs::rename(&missing, fixture.path().join("Disconnected"))?;
         let scope = Scope::AllConnectedFolders;
         let mut pages = Pages {
-            pending: SearchTarget::for_scope(scope, fixture.path(), None, &[missing_folder, ready_folder]),
+            pending: SearchTarget::for_scope(
+                scope,
+                fixture.path(),
+                None,
+                &[missing_folder, ready_folder],
+            ),
             ..Default::default()
         };
         let mut matches = Vec::new();
         while let Some(request) = pages.pending.front() {
             let result = request.read(&state, "needle", false);
             if let Some((target, page)) = pages.finish(result, scope) {
-                matches.extend(page.names.into_iter().map(|hit| target.root().join(hit.path)));
+                matches.extend(
+                    page.names
+                        .into_iter()
+                        .map(|hit| target.root().join(hit.path)),
+                );
             }
         }
         assert_eq!(matches, [ready.join("needle.txt")]);
@@ -176,7 +186,11 @@ impl SearchRequest {
             SearchTarget::Plain(path) => {
                 amplefile_core::search_standard_folder(state, path, query, &options)
             }
-            SearchTarget::Connected { folder, within, include_chats } => {
+            SearchTarget::Connected {
+                folder,
+                within,
+                include_chats,
+            } => {
                 options.path.clone_from(within);
                 amplefile_core::search_connected_folder(
                     state,
@@ -257,6 +271,10 @@ impl FileSearch {
             self.input.update(cx, |s, cx| s.set_value("", w, cx));
         }
     }
+    fn ranked_header_rows(&self) -> usize {
+        usize::from(!self.ranked.is_empty())
+    }
+
     pub(super) fn can_resume(&self) -> bool {
         self.stopped && !self.pages.pending.is_empty()
     }
@@ -328,10 +346,21 @@ impl FileManager {
         body = body.child(
             uniform_list(
                 "match-list",
-                self.search.ranked.len() + self.search.hits.len(),
+                self.search.ranked_header_rows()
+                    + self.search.ranked.len()
+                    + self.search.hits.len(),
                 cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
                     range
-                        .map(|i| {
+                        .map(|row_index| {
+                            let Some(i) = row_index.checked_sub(this.search.ranked_header_rows())
+                            else {
+                                return row()
+                                    .h(px(44.))
+                                    .px(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("Best Matches")
+                                    .into_any_element();
+                            };
                             let hit =
                                 this.search.ranked.get(i).unwrap_or_else(|| {
                                     &this.search.hits[i - this.search.ranked.len()]
@@ -450,9 +479,10 @@ impl FileManager {
             .map_or(0, |i| i + 1);
         if let Some(next) = hits.nth(index) {
             self.search.chosen = Some(next.target.clone());
-            self.search
-                .scroll
-                .scroll_to_item(index, gpui::ScrollStrategy::Bottom);
+            self.search.scroll.scroll_to_item(
+                index + self.search.ranked_header_rows(),
+                gpui::ScrollStrategy::Bottom,
+            );
             cx.notify();
         }
     }
@@ -622,7 +652,10 @@ impl FileManager {
         }));
         if let SearchTarget::Connected { folder, .. } = target {
             self.search.hits.extend(page.chats.into_iter().map(|m| Hit {
-                target: HitTarget::Chat { folder: folder.id.clone(), id: m.conversation_id },
+                target: HitTarget::Chat {
+                    folder: folder.id.clone(),
+                    id: m.conversation_id,
+                },
                 title: m.title,
                 detail: format!("Chat · {}", m.preview),
                 folder: folder_label.clone(),
@@ -673,10 +706,17 @@ impl FileManager {
                             (path, HitTarget::File(absolute))
                         };
                         let strong = h.strength == "strong";
+                        let detail = match ranked_location(&h.location) {
+                            Some(location) if !h.excerpt.is_empty() => {
+                                format!("{location} · {}", h.excerpt)
+                            }
+                            Some(location) => location,
+                            None => h.excerpt,
+                        };
                         Some(Hit {
                             title,
                             target,
-                            detail: h.excerpt,
+                            detail,
                             folder: folder_label.clone(),
                             rank: Some((strong, h.score)),
                         })
@@ -706,6 +746,25 @@ impl FileManager {
         })
         .detach();
     }
+}
+
+fn ranked_location(location: &serde_json::Value) -> Option<String> {
+    for (key, label) in [("page", "Page"), ("slide", "Slide"), ("part", "Part")] {
+        if let Some(n) = location[key].as_u64() {
+            return Some(format!("{label} {n}"));
+        }
+    }
+    for (key, label) in [("lines", "Line"), ("paragraphs", "Paragraph")] {
+        if let Some(start) = location[key]["start"].as_u64() {
+            let end = location[key]["end"].as_u64().unwrap_or(start);
+            return Some(if start == end {
+                format!("{label} {start}")
+            } else {
+                format!("{label}s {start}–{end}")
+            });
+        }
+    }
+    None
 }
 
 #[derive(Default)]
