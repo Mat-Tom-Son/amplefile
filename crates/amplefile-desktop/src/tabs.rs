@@ -665,12 +665,9 @@ impl Render for FileTabs {
                         .rounded_full()
                         .bg(rgb(Color::BrandSignal)),
                 );
-            body = crate::application_menu::window_actions(body).child(crate::window_titlebar::titlebar(
-                _window,
-                cx,
-                badge,
-                self.menus.clone(),
-            ));
+            body = crate::application_menu::window_actions(body).child(
+                crate::window_titlebar::titlebar(_window, cx, badge, self.menus.clone()),
+            );
         }
         if self.show_bar || self.tabs.len() > 1 {
             let mut strip = div()

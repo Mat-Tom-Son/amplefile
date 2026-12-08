@@ -51,15 +51,19 @@ fn connected_menu(
     if from_sidebar {
         let owner = view.clone();
         let path = folder.root.clone();
-        menu = menu.item(PopupMenuItem::new("Open Terminal Here").on_click(move |_, w, cx| {
-            let _ = owner.update(cx, |v, cx| v.terminal_here(path.clone(), w, cx));
-        }));
+        menu = menu.item(
+            PopupMenuItem::new("Open Terminal Here").on_click(move |_, w, cx| {
+                let _ = owner.update(cx, |v, cx| v.terminal_here(path.clone(), w, cx));
+            }),
+        );
         #[cfg(target_os = "macos")]
         {
             let path = folder.root.clone();
-            menu = menu.item(PopupMenuItem::new("Show in Finder").on_click(move |_, _, cx| {
-                cx.reveal_path(&path);
-            }));
+            menu = menu.item(
+                PopupMenuItem::new("Show in Finder").on_click(move |_, _, cx| {
+                    cx.reveal_path(&path);
+                }),
+            );
         }
     }
     let (item, confirm, body) = match folder.location.storage.as_str() {

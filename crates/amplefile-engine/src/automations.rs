@@ -1595,7 +1595,12 @@ impl Automations {
     ) -> io::Result<T> {
         self.with_idle_folders(
             folder_ids,
-            |_, _| io::Error::new(io::ErrorKind::WouldBlock, "An Automation is using an affected Connected Folder."),
+            |_, _| {
+                io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "An Automation is using an affected Connected Folder.",
+                )
+            },
             effect,
         )
     }

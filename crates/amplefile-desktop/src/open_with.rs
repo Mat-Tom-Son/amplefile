@@ -31,7 +31,8 @@ pub(super) fn item(view: WeakEntity<FileManager>, target: PathBuf) -> PopupMenuI
                     menu.action_context(focus).label("Loading…")
                 });
                 let loading_view = loading.downgrade();
-                this.item_menu.show(position, loading, w, cx, |view| &mut view.item_menu);
+                this.item_menu
+                    .show(position, loading, w, cx, |view| &mut view.item_menu);
                 let file = target.clone();
                 let lookup = cx
                     .background_executor()
@@ -52,7 +53,8 @@ pub(super) fn item(view: WeakEntity<FileManager>, target: PathBuf) -> PopupMenuI
                                 cx,
                             )
                         });
-                        this.item_menu.show(position, menu, w, cx, |view| &mut view.item_menu);
+                        this.item_menu
+                            .show(position, menu, w, cx, |view| &mut view.item_menu);
                     });
                 }));
             });
