@@ -386,6 +386,24 @@ impl FileTabs {
         cx.notify();
     }
 
+    pub fn registrations_changed(
+        &mut self, folders: &[ConnectedFolder], w: &Window, cx: &mut Context<Self>,
+    ) {
+        for manager in self.tabs.iter().filter_map(|tab| tab.view.as_ref()) {
+            manager.update(cx, |view, cx| {
+                let active = folders.iter().filter(|f| view.path.starts_with(&f.root))
+                    .max_by_key(|f| f.root.components().count());
+                view.folders = folders.to_vec();
+                if view.special.is_none() && active.map(|f| &f.id) != view.folder.as_ref().map(|f| &f.id) {
+                    view.load(w, cx);
+                } else {
+                    view.read_sidebar_chats(true, cx);
+                }
+                cx.notify();
+            });
+        }
+    }
+
     pub fn refresh_panel(&mut self, cx: &mut Context<Self>) {
         if let Some(manager) = &self.tabs[self.active].view {
             manager.update(cx, |manager, cx| {

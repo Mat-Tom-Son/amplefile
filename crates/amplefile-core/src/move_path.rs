@@ -267,6 +267,36 @@ impl Pair<'_> {
         Ok(())
     }
 }
+pub(crate) fn prepare_verified_copy(
+    src: &OwnedFd,
+    s: &CStr,
+    dst: &OwnedFd,
+    d: &CStr,
+) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    let original = fingerprint(src, s)?;
+    let outroot = fs::fstat(dst)?;
+    let policy = CopyPolicy {
+        source_owner: None,
+        allow_top_link: true,
+        omit_reserved: false,
+        preserve_whole_tree: true,
+        destination: (crate::portable::device(&outroot), outroot.st_ino),
+    };
+    copy_tree(&policy, src, s, dst, d, 0)?;
+    Pair {
+        src,
+        s,
+        dst: dst,
+        d,
+    }
+    .verify(0)?;
+    if fingerprint(src, s)? != original {
+        return Err(invalid("The source changed before publication."));
+    }
+    let destination_stamp = fingerprint(dst, d)?;
+    Ok((original, destination_stamp))
+}
+
 /// File manager and Recently Deleted share the same verified cross-volume fallback.
 pub(in super::super) fn move_checked(
     src: &OwnedFd,
@@ -297,28 +327,8 @@ pub(super) fn move_witnessed(
         Err(rustix::io::Errno::XDEV) => {}
         Err(e) => return Err(e.into()),
     }
-    let original = fingerprint(src, s)?;
-    let outroot = fs::fstat(dst)?;
-    let policy = CopyPolicy {
-        source_owner: None,
-        allow_top_link: true,
-        omit_reserved: false,
-        preserve_whole_tree: true,
-        destination: (crate::portable::device(&outroot), outroot.st_ino),
-    };
     let dest_stage = Stage::new(dst)?;
-    copy_tree(&policy, src, s, &dest_stage.dir, d, 0)?;
-    Pair {
-        src,
-        s,
-        dst: &dest_stage.dir,
-        d,
-    }
-    .verify(0)?;
-    if fingerprint(src, s)? != original {
-        return Err(invalid("The source changed before publication."));
-    }
-    let destination_stamp = fingerprint(&dest_stage.dir, d)?;
+    let (original, destination_stamp) = prepare_verified_copy(src, s, &dest_stage.dir, d)?;
     let mut source_stage = Stage::new(src)?;
     cross_verified(&source_stage, &destination_stamp)?;
     check()?;
@@ -511,7 +521,7 @@ pub fn move_path(
 
 /// Release an interrupted cross-volume duplicate only after byte, inode,
 /// permission, xattr and flag verification still matches its restored original.
-pub(super) fn discard_duplicate(
+pub(crate) fn discard_duplicate(
     copy: &OwnedFd,
     name: &CStr,
     original: &OwnedFd,

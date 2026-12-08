@@ -180,6 +180,29 @@ pub fn read_appearance(state: &Path, id: &str) -> io::Result<Value> {
         false,
     ))
 }
+/// The registry removal already holds the exclusive state lock. Clear the
+/// preference from both copies before releasing that registration.
+pub(crate) fn retire(lease: &OwnedFd, id: &str) -> io::Result<()> {
+    let mut data = loaded(lease)?;
+    let changed = data["customizations"].as_object_mut().unwrap().remove(id).is_some();
+    let backup = optional(json_at::<Value>(lease, "appearance.json.bak", 64 * 1024 * 1024))
+        .ok().flatten().is_some_and(|value| value["customizations"].get(id).is_some());
+    if changed || backup {
+        advance(&mut data)?;
+        atomic_json(lease, "appearance.json.bak", &data, true)?;
+        atomic_json(lease, "appearance.json", &data, true)?;
+    }
+    Ok(())
+}
+
+fn advance(state: &mut Value) -> io::Result<()> {
+    let revision = state["revision"].as_u64().unwrap_or(0).checked_add(1)
+        .ok_or_else(|| invalid("Appearance revision overflow."))?;
+    state["version"] = 2.into();
+    state["revision"] = json!(revision);
+    Ok(())
+}
+
 /// The caller computes both the next value and its receipt while holding the
 /// same lock as the subsequent save, so a stale undo cannot replace an edit.
 pub fn update_appearance<T>(
@@ -192,6 +215,9 @@ pub fn update_appearance<T>(
     }
     let dir = root_dir_no_link(state)?;
     fs::flock(&dir, FlockOperation::LockExclusive)?;
+    if !crate::Registry::load(state)?.folders().iter().any(|folder| folder.id == id) {
+        return Err(invalid("The Connected Folder registration changed."));
+    }
     let mut state = loaded(&dir)?;
     let current = normalize_appearance(&state["customizations"][id], false);
     let (next, out) = edit(&current)?;
@@ -199,13 +225,7 @@ pub fn update_appearance<T>(
         return Ok(out);
     }
     atomic_json(&dir, "appearance.json.bak", &state, true)?;
-    let revision = state["revision"]
-        .as_u64()
-        .unwrap_or(0)
-        .checked_add(1)
-        .ok_or_else(|| invalid("Appearance revision overflow."))?;
-    state["version"] = 2.into();
-    state["revision"] = json!(revision);
+    advance(&mut state)?;
     let map = state["customizations"].as_object_mut().unwrap();
     if next.is_null() {
         map.remove(id);

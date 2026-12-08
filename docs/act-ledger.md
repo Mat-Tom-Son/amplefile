@@ -155,7 +155,7 @@ desktop's.
 Disconnecting and deleting are separate verbs. Disconnecting is recoverable
 and narrows authority, so it is a direct verb valid for both storage kinds.
 Deleting a managed Connected Folder's folder is a prepared verb that moves it
-into Recently Deleted.
+into Recently Deleted. When either removal finishes, AmpleFile clears that registration’s machine-local appearance. Restoring or reconnecting keeps the portable identity and starts with the default appearance.
 
 **A Role is a direct verb.** It is a bounded, portable description of what a
 folder is for, read by other Workers and the AmpleFile Agent to route work and

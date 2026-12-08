@@ -346,6 +346,7 @@ fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::R
         return Err(invalid("Invalid pending disconnect."));
     }
     cleanup_cache(lease, &f.root, transaction)?;
+    crate::appearance::retire(lease, &f.id)?;
     registry["connectedFolders"]
         .as_array_mut()
         .unwrap()

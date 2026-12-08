@@ -1,10 +1,14 @@
 use super::*;
-use amplefile_core::{Registry, create_managed_folder, list_recently_deleted};
+use amplefile_core::{
+    Registry, create_managed_folder, list_checkpoints, list_recently_deleted, read_appearance,
+    save_checkpoint, update_appearance,
+};
 use amplefile_engine::{Harness, TurnRequest, TurnStatus};
-use amplefile_host::{HostClient, ManagementAct, Surface};
+use amplefile_host::HostClient;
+use std::os::unix::fs::MetadataExt;
+use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
 
 pub fn scenario(ev: &Path) -> Result<()> {
-    let _wm = questions::private_manager(ev)?;
     let state = ev.join("state");
     let home = ev.join("home");
     fs::create_dir(&home)?;
@@ -14,7 +18,13 @@ pub fn scenario(ev: &Path) -> Result<()> {
     previously_onboarded(&state)?;
     let linked = Registry::connect(&state, &linked)?;
     let managed = create_managed_folder(&state, "Studio")?;
+    let cross_volume = fs::metadata(&state)?.dev() != fs::metadata(&managed.root)?.dev();
     fs::write(managed.root.join("score.txt"), b"managed original\n")?;
+    let identity = fs::read(managed.root.join(".amplefile/connected-folder.json"))?;
+    let checkpoint = save_checkpoint(&state, &managed, Some("Before deletion"))?;
+    for folder in [&linked, &managed] {
+        update_appearance(&state, &folder.id, |_| Ok((json!({"color":"#5f66e3"}), ())))?;
+    }
     let exe = env::current_exe()?;
     let bundle = exe
         .parent()
@@ -42,16 +52,24 @@ pub fn scenario(ev: &Path) -> Result<()> {
     );
     let pid = app.0.id().to_string();
     let visible = |name: &str| {
-        xd(&["search", "--all", "--onlyvisible", "--pid", &pid, "--name", name])
-            .ok()
-            .filter(|s| !s.is_empty())
+        xd(&[
+            "search",
+            "--all",
+            "--onlyvisible",
+            "--pid",
+            &pid,
+            "--name",
+            name,
+        ])
+        .ok()
+        .filter(|s| !s.is_empty())
     };
     wait_until(
         || visible("Studio.*AmpleFile").is_some(),
         "Studio file window",
     )?;
     let id = visible("Studio.*AmpleFile").unwrap();
-    xd(&["windowactivate", "--sync", &id])?;
+    xd(&["windowfocus", &id])?;
     let title = |name: &str| {
         wait_until(
             || xd(&["getwindowname", &id]).is_ok_and(|s| s == format!("{name} — AmpleFile")),
@@ -78,8 +96,8 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
     let cust = visible("Customize Connected Folder").unwrap();
     label_position(&cust, ev, &["Field", "Notes"], None)?;
-    xd(&["windowactivate", "--sync", &cust, "key", "alt+F4"])?;
-    xd(&["windowactivate", "--sync", &id])?;
+    close_aux_window(&cust)?;
+    xd(&["windowfocus", &id])?;
     sidebar(&["Field", "Notes"], "3")?;
     click(&["Disconnect"])?;
     confirm(&["Disconnect", "Field", "Notes?"], "Cancel")?;
@@ -120,6 +138,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     confirm(&["Disconnect", "Field", "Notes?"], "Disconnect")?;
     wait_until(|| !has(&linked.id), "linked registration removed")?;
     title("Studio")?;
+    assert!(read_appearance(&state, &linked.id)?.is_null());
     assert_eq!(
         fs::read(linked.root.join("kept.txt"))?,
         b"linked original\n"
@@ -140,15 +159,57 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
     let cust = visible("Customize Connected Folder").unwrap();
     label_position(&cust, ev, &["Studio"], None)?;
-    xd(&["windowactivate", "--sync", &cust, "key", "alt+F4"])?;
-    xd(&["windowactivate", "--sync", &id])?;
+    close_aux_window(&cust)?;
+    xd(&["windowfocus", &id])?;
     actions()?;
     click(&["Delete", "Connected", "Folder"])?;
     confirm(&["Delete", "Studio?"], "Cancel")?;
     assert!(has(&managed.id) && managed.root.join("score.txt").is_file());
+    let task = Uuid::new_v4();
+    host.start_worker(
+        TurnRequest {
+            id: task,
+            chat_id: "chat-managed-busy".into(),
+            cwd: managed.root.clone(),
+            harness: Harness::ClaudeCode,
+            prompt: "Wait across closed windows. Crash continuity.".into(),
+            model: Some("smoke-model".into()),
+        },
+        &managed.id,
+    )?;
+    wait_until(
+        || home.join("turn-started").is_file(),
+        "running managed Worker",
+    )?;
+    actions()?;
+    click(&["Delete", "Connected", "Folder"])?;
+    confirm(&["Delete", "Studio?"], "Delete")?;
+    label_position(&id, ev, &["unfinished", "work"], None)?;
+    assert!(has(&managed.id) && managed.root.join("score.txt").is_file());
+    assert!(list_recently_deleted(&state)?.entries.is_empty());
+    host.stop(task)?;
+    wait_until(
+        || {
+            host.get(task)
+                .is_ok_and(|t| t.status == TurnStatus::Stopped)
+        },
+        "managed Worker stopped",
+    )?;
+
     xd(&["key", "ctrl+t"])?;
-    // The tab strip changes the toolbar position; the sidebar stays visible.
-    sidebar(&["Studio"], "3")?;
+    // Wait for the tab strip and the newly activated tab's sidebar to render
+    // together. A screenshot from the preceding frame has the old sidebar y.
+    label_position(&id, ev, &["Studio"], Some((12, 32, 210, 75)))?;
+    let (x, y) = label_position(&id, ev, &["Studio"], Some((24, 250, 205, 305)))?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &id,
+        &x.to_string(),
+        &y.to_string(),
+        "click",
+        "3",
+    ])?;
     click(&["Delete", "Connected", "Folder"])?;
     label_position(&id, ev, &["Recently", "Deleted,"], None)?;
     confirm(&["Delete", "Studio?"], "Delete")?;
@@ -157,25 +218,66 @@ pub fn scenario(ev: &Path) -> Result<()> {
     xd(&["key", "ctrl+Tab"])?;
     title("home")?;
     assert!(!managed.root.exists());
+    capture(&id, ev, "removed.png")?;
+    assert!(read_appearance(&state, &managed.id)?.is_null());
     let entries = list_recently_deleted(&state)?.entries;
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0]["connectedFolderId"], managed.id);
-    let entry = entries[0]["id"].as_str().ok_or("missing restore id")?;
-    host.management(
-        Uuid::new_v4(),
-        ManagementAct::RestoreRecentlyDeleted { id: entry.into() },
-        Surface::MainWindow,
+    xd(&["windowfocus", &id, "key", "ctrl+comma"])?;
+    wait_until(|| visible("^Settings").is_some(), "Settings window")?;
+    let settings = visible("^Settings").unwrap();
+    xd(&["windowfocus", &settings])?;
+    click_label_in(
+        &settings,
+        ev,
+        &["Recently", "Deleted"],
+        None,
+        Some((0, 25, 230, 725)),
+        "1",
     )?;
-    assert!(has(&managed.id));
+    label_position(&settings, ev, &["Restore"], None)?;
+    capture(&settings, ev, "recently-deleted.png")?;
+    click_label(&settings, ev, &["Restore"], None)?;
+    wait_until(|| has(&managed.id), "restored managed registration")?;
     assert_eq!(
         fs::read(managed.root.join("score.txt"))?,
         b"managed original\n"
     );
-    let evidence = json!({"sidebarPinnedToClickedFolder":true,"toolbarCustomize":true,"cancelledDisconnectAndDelete":true,"activeWorkRefused":true,"linkedFilesAndIdentityPreserved":true,"managedMovedToRecentlyDeletedAndRestored":true,"backgroundTabRelocated":true});
+    assert_eq!(
+        fs::read(managed.root.join(".amplefile/connected-folder.json"))?,
+        identity
+    );
+    assert!(
+        list_checkpoints(&state, &managed.root)?
+            .iter()
+            .any(|c| c.checkpoint_id == checkpoint.checkpoint.checkpoint_id)
+    );
+    assert!(list_recently_deleted(&state)?.entries.is_empty());
+    close_aux_window(&settings)?;
+    xd(&["windowfocus", &id])?;
+    sidebar(&["Studio"], "1")?;
+    title("Studio")?;
+    capture(&id, ev, "restored.png")?;
+    let evidence = json!({"sidebarPinnedToClickedFolder":true,"toolbarCustomize":true,"cancelledDisconnectAndDelete":true,"activeWorkRefused":true,"linkedFilesAndIdentityPreserved":true,"managedMovedToRecentlyDeletedAndRestored":true,"backgroundTabRelocated":true,"restoredThroughSettings":true,"appearanceRetired":true,"historyRestored":true,"crossVolume":cross_volume});
     fs::write(
         ev.join("folder-actions.json"),
         serde_json::to_vec_pretty(&evidence)?,
     )?;
     println!("{evidence}");
+    Ok(())
+}
+
+fn close_aux_window(window: &str) -> Result<()> {
+    let (conn, _) = x11rb::connect(None)?;
+    let xid = window.parse()?;
+    let protocols = conn.intern_atom(false, b"WM_PROTOCOLS")?.reply()?.atom;
+    let delete = conn.intern_atom(false, b"WM_DELETE_WINDOW")?.reply()?.atom;
+    conn.send_event(
+        false,
+        xid,
+        EventMask::NO_EVENT,
+        ClientMessageEvent::new(32, xid, protocols, [delete, 0, 0, 0, 0]),
+    )?
+    .check()?;
     Ok(())
 }

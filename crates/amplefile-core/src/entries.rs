@@ -173,15 +173,15 @@ pub fn create_entry(
 
 // A staging directory lives on the destination volume. All names, including
 // symlinks and non-UTF-8 names inside a copied folder, are handled by fd.
-pub(super) struct Stage {
+pub(crate) struct Stage {
     cleanup_note: Option<(OwnedFd, String)>,
-    pub(super) preserve: bool,
+    pub(crate) preserve: bool,
     parent: OwnedFd,
-    pub(super) name: String,
-    pub(super) dir: OwnedFd,
+    pub(crate) name: String,
+    pub(crate) dir: OwnedFd,
 }
 impl Stage {
-    pub(super) fn new(parent: &OwnedFd) -> io::Result<Self> {
+    pub(crate) fn new(parent: &OwnedFd) -> io::Result<Self> {
         let name = format!(".amplefile-copy-{}", uuid::Uuid::new_v4());
         fs::mkdirat(parent, name.as_str(), Mode::from_raw_mode(0o700))?;
         Ok(Self {
@@ -434,7 +434,7 @@ fn copy_tree(
 
 // A published item is withdrawn only if the entire copy still has the same
 // identities and times recorded before publication. Never erase later edits.
-pub(super) fn fingerprint(parent: &OwnedFd, name: &CStr) -> io::Result<Vec<u8>> {
+pub(crate) fn fingerprint(parent: &OwnedFd, name: &CStr) -> io::Result<Vec<u8>> {
     bounded_fingerprint(parent, name, usize::MAX)
 }
 pub(super) fn bounded_fingerprint(
@@ -982,6 +982,7 @@ fn relocate(
 #[path = "move_path.rs"]
 mod transfer;
 pub(super) use transfer::move_checked;
+pub(crate) use transfer::{discard_duplicate, prepare_verified_copy};
 pub use transfer::{MovedPath, move_path};
 
 #[path = "conflicts.rs"]

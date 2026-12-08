@@ -200,6 +200,16 @@ pub fn folder_removed(removed: &ConnectedFolder, remaining: &[ConnectedFolder], 
     }
 }
 
+pub fn registrations_changed(folders: &[ConnectedFolder], cx: &mut App) {
+    let windows: Vec<_> = cx.global::<Book>().active.values()
+        .map(|window| (window.handle, window.tabs.clone())).collect();
+    for (handle, tabs) in windows {
+        let _ = handle.update(cx, |_, w, cx| {
+            let _ = tabs.update(cx, |tabs, cx| tabs.registrations_changed(folders, w, cx));
+        });
+    }
+}
+
 pub fn closed(cx: &mut App) {
     let live = cx.windows();
     let Some(book) = cx.try_global::<Book>() else {

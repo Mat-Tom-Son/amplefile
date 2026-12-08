@@ -163,6 +163,7 @@ pub use recovery::{
 
 #[path = "entries.rs"]
 mod entries;
+pub(crate) use entries::{Stage, discard_duplicate, fingerprint, prepare_verified_copy};
 pub(crate) use entries::clear_stage;
 pub use entries::safe_name as check_entry_name;
 pub use entries::{
