@@ -28,6 +28,59 @@ fn folder_label(folder: &Value) -> String {
     format!("{} [{}]", get(folder, "name"), get(folder, "id"))
 }
 
+fn file_deletion(data: &Value, folder: &Value) -> String {
+    let kind = if data["kind"] == "folder" {
+        "folder"
+    } else {
+        "file"
+    };
+    let heading = format!(
+        "Deleted {kind} {} in {}.",
+        get(data, "path"),
+        folder_label(folder),
+    );
+    let recovery = &data["recovery"];
+    if recovery["kind"] != "recently-deleted" {
+        return format!(
+            "{heading}\nSafety restore point: {} — restore it with 'history restore' to undo this delete.",
+            get(data, "safetyCheckpointId"),
+        );
+    }
+
+    let uncovered = recovery["uncovered"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let count = uncovered.len();
+    let listed = uncovered
+        .iter()
+        .take(5)
+        .map(|file| {
+            let reason = match file["reason"].as_str() {
+                Some("too_large") => "too large",
+                Some("unreadable") => "unreadable",
+                Some("symbolic_link") => "a link",
+                Some("excluded") => "kept out of History",
+                Some("not_downloaded") => "not downloaded",
+                _ => "not covered",
+            };
+            format!("{} ({reason})", get(file, "path"))
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    let more = if count > 5 {
+        format!("; and {} more", count - 5)
+    } else {
+        String::new()
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!(
+        "{heading}\nIt is in Recently Deleted until {} because History could not keep a copy of {count} file{plural}: {listed}{more}.\nPut it back with 'recently-deleted restore --entry {}', or in Settings → Recently Deleted.",
+        get(recovery, "restoreBy"),
+        get(recovery, "entryId"),
+    )
+}
+
 pub fn human(command: &str, data: &Value) -> String {
     let folder = &data["connectedFolder"];
     match command {
@@ -117,6 +170,23 @@ pub fn human(command: &str, data: &Value) -> String {
             get(data, "conversationId"),
             get(data, "taskId"),
         ),
+        "files.add" => {
+            let items = data["copied"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let count = items.len();
+            let plural = if count == 1 { "" } else { "s" };
+            let mut text = format!("Added {count} item{plural} to {}:", folder_label(folder));
+            for item in items.iter().filter_map(Value::as_str) {
+                let _ = write!(text, "\n- {}", terminal_text(item, true));
+            }
+            if data["checkpointId"].is_string() {
+                let _ = write!(text, "\nRestore point: {}", get(data, "checkpointId"));
+            }
+            text
+        }
+        "files.delete" => file_deletion(data, folder),
         "files.mkdir" | "files.create" => format!(
             "Created {} {} in {}.",
             if command == "files.mkdir" {

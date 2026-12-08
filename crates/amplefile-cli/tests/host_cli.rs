@@ -1452,6 +1452,53 @@ fn read_and_act_output_report_receipts_and_neutralize_controls() -> io::Result<(
         format!("Created folder Name\u{fffd}Here in Test [{id}].\nReceipt: {receipt}\n")
     );
     assert_eq!(profile.receipt(&receipt)?["receipt"]["outcome"], "ok");
+    let from = profile.scratch.join("Fixture.txt");
+    fs::write(&from, "Fixture contents.")?;
+    let add_id = Uuid::new_v4().to_string();
+    let added = profile
+        .command(env!("CARGO_BIN_EXE_amplefile"))
+        .args([
+            "files",
+            "add",
+            "--connected-folder",
+            id,
+            "--from",
+            from.to_str().unwrap(),
+            "--request-id",
+            &add_id,
+        ])
+        .output()?;
+    assert!(added.status.success() && added.stderr.is_empty());
+    let added = String::from_utf8(added.stdout).unwrap();
+    assert!(added.starts_with(&format!(
+        "Added 1 item to Test [{id}]:\n- Fixture.txt\nRestore point: "
+    )));
+    assert!(added.ends_with(&format!("\nReceipt: {add_id}\n")));
+
+    let root = PathBuf::from(field(&folder["connectedFolder"], "connectedFolderRoot"));
+    std::os::unix::fs::symlink(&from, root.join("Fixture link.txt"))?;
+    let deleted = profile
+        .command(env!("CARGO_BIN_EXE_amplefile"))
+        .args([
+            "files",
+            "delete",
+            "--connected-folder",
+            id,
+            "--path",
+            "Fixture link.txt",
+        ])
+        .output()?;
+    assert!(deleted.status.success() && deleted.stderr.is_empty());
+    let deleted = String::from_utf8(deleted.stdout).unwrap();
+    assert!(deleted.starts_with(&format!(
+        "Deleted file Fixture link.txt in Test [{id}].\nIt is in Recently Deleted until "
+    )));
+    assert!(deleted.contains(
+        "1 file: Fixture link.txt (a link).\nPut it back with 'recently-deleted restore --entry "
+    ));
+    assert!(deleted.contains("or in Settings → Recently Deleted.\nReceipt: "));
+    assert!(!root.join("Fixture link.txt").exists());
+    assert_eq!(fs::read_to_string(from)?, "Fixture contents.");
     Ok(())
 }
 
