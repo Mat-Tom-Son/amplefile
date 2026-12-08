@@ -2449,6 +2449,7 @@ fn copy_and_overview_suite() {
     let chat = &agent.request.chat_id;
     assert_eq!(
         e.while_agent_chat_settled(chat, || Ok(()))
+            .and_then(|change| change.finish())
             .unwrap_err()
             .kind(),
         std::io::ErrorKind::WouldBlock
@@ -2469,6 +2470,7 @@ fn copy_and_overview_suite() {
     );
     assert_eq!(
         e.while_agent_chat_settled(chat, || Ok(()))
+            .and_then(|change| change.finish())
             .unwrap_err()
             .kind(),
         std::io::ErrorKind::WouldBlock
@@ -2486,7 +2488,10 @@ fn copy_and_overview_suite() {
         e.stop_agent(&agent.request.id.to_string()).unwrap()["stopped"],
         false
     );
-    assert!(e.while_agent_chat_settled(chat, || Ok(())).is_ok());
+    e.while_agent_chat_settled(chat, || Ok(()))
+        .unwrap()
+        .finish()
+        .unwrap();
 
     let other = e
         .start_agent(request(&dir, Harness::Codex, "wait"), "popover", None)

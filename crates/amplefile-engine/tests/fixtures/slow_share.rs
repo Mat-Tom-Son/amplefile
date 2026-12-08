@@ -263,6 +263,8 @@ pub(super) fn exercise_stop() {
     fs::write(dir.join("release-helper"), []).unwrap();
     engine
         .while_chat_settled(&folder.id, "a different Chat", || Ok(()))
+        .unwrap()
+        .finish()
         .unwrap();
     assert_eq!(
         engine.computer_controls().status()["computerSession"]["state"],
@@ -277,6 +279,8 @@ pub(super) fn exercise_stop() {
             );
             amplefile_core::delete_chat(&state, &folder, chat, &Uuid::new_v4().to_string())
         })
+        .unwrap()
+        .finish()
         .unwrap();
     assert!(amplefile_core::chat_summary(&folder.root, chat).is_err());
     let controls = engine.computer_controls();
@@ -323,6 +327,8 @@ pub(super) fn exercise_stop() {
     );
     engine
         .while_chat_settled(&folder.id, &chat, || Ok(()))
+        .unwrap()
+        .finish()
         .unwrap();
     assert_eq!(
         engine.computer_controls().status()["computerSession"]["state"],
@@ -337,6 +343,8 @@ pub(super) fn exercise_stop() {
             );
             amplefile_core::delete_agent_chat(&state, &chat, &Uuid::new_v4().to_string())
         })
+        .unwrap()
+        .finish()
         .unwrap();
     assert!(amplefile_core::chat_summary(&state.join("management"), &chat).is_err());
     fs::remove_file(dir.join("release-helper")).unwrap();
