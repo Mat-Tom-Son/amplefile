@@ -337,7 +337,8 @@ impl Jobs {
         if command.len() > COMMAND_BYTES {
             return Err(refusal(format!(
                 "A background job's command can be at most {} KiB; this one is {} KiB.",
-                COMMAND_BYTES / 1024, command.len().div_ceil(1024)
+                COMMAND_BYTES / 1024,
+                command.len().div_ceil(1024)
             )));
         }
         if command.trim().is_empty() || command.contains('\0') || timeout == &Some(0) {

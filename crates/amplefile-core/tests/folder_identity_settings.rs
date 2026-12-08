@@ -74,10 +74,13 @@ fn preview_keeps_new_managed_folders_and_portable_metadata_owner_only() -> io::R
     let fixture = tempfile::tempdir()?;
     let state = fixture.path().join("profile");
     let folder = amplefile_core::create_managed_folder(&state, "Private Workshop")?;
-    change_role(&folder, Some(RoleFields {
-        purpose: Some("Prepare weekly reports".into()),
-        ..Default::default()
-    }))?;
+    change_role(
+        &folder,
+        Some(RoleFields {
+            purpose: Some("Prepare weekly reports".into()),
+            ..Default::default()
+        }),
+    )?;
     for path in [
         folder.root.clone(),
         folder.root.join(".amplefile"),

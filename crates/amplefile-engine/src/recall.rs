@@ -105,13 +105,29 @@ fn coverage(v: &Value, empty: bool) -> String {
             count(files("indexed"), "file"),
         );
         let gaps = [
-            (files("pending"), if running { "still being read" } else { "waiting to be indexed" }),
-            (files("not-downloaded"), "not downloaded from a sync service (never read)"),
-            (files("binary") + files("unsupported"), "of a kind the index does not read"),
+            (
+                files("pending"),
+                if running {
+                    "still being read"
+                } else {
+                    "waiting to be indexed"
+                },
+            ),
+            (
+                files("not-downloaded"),
+                "not downloaded from a sync service (never read)",
+            ),
+            (
+                files("binary") + files("unsupported"),
+                "of a kind the index does not read",
+            ),
             (files("too-large"), "too large"),
             (files("unreadable"), "unreadable"),
-        ].into_iter().filter(|(n, _)| *n != 0).map(|(n, description)| format!("{n} {description}"))
-            .collect::<Vec<_>>();
+        ]
+        .into_iter()
+        .filter(|(n, _)| *n != 0)
+        .map(|(n, description)| format!("{n} {description}"))
+        .collect::<Vec<_>>();
         if !gaps.is_empty() {
             index.push_str(if partial { "; " } else { "; left out: " });
             index.push_str(&gaps.join(", "));
@@ -121,19 +137,30 @@ fn coverage(v: &Value, empty: bool) -> String {
         }
         index.push('.');
         notes.push(index);
-        notes.push(match v["ranking"].as_str() {
-            Some("hybrid") => "Smart Search matched words and meaning.",
-            Some("mixed") => "Ranked by words and meaning where meaning is ready, by words elsewhere.",
-            _ => "Smart Search matched words only.",
-        }.into());
+        notes.push(
+            match v["ranking"].as_str() {
+                Some("hybrid") => "Smart Search matched words and meaning.",
+                Some("mixed") => {
+                    "Ranked by words and meaning where meaning is ready, by words elsewhere."
+                }
+                _ => "Smart Search matched words only.",
+            }
+            .into(),
+        );
         let stale = v["staleHits"].as_u64().unwrap_or_default();
         if stale > 0 {
             let pronoun = if stale == 1 { "it" } else { "them" };
-            notes.push(format!("{} changed since indexed (fresh:false): read {pronoun} again.", count(stale, "hit")));
+            notes.push(format!(
+                "{} changed since indexed (fresh:false): read {pronoun} again.",
+                count(stale, "hit")
+            ));
         }
     }
     if empty {
-        notes.push("No hits: that does not prove it is not here. Try other words, a wider path, or grep.".into());
+        notes.push(
+            "No hits: that does not prove it is not here. Try other words, a wider path, or grep."
+                .into(),
+        );
     }
     notes.join(" ")
 }
@@ -415,7 +442,6 @@ fn agent_chats(
     Ok(json!({"query": query, "scope": "my-chats", "hits": hits, "coverage": notes.join(" ")}))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -437,11 +463,17 @@ mod tests {
         let stale = amplefile_core::smart_search(&state, &folder, "cobalt", 8)?;
         let text = coverage(&stale.coverage, stale.hits.is_empty());
         assert!(text.contains("1 file indexed"), "{text}");
-        assert!(text.contains("1 of a kind the index does not read"), "{text}");
+        assert!(
+            text.contains("1 of a kind the index does not read"),
+            "{text}"
+        );
         assert!(text.contains("1 too large"), "{text}");
         assert!(text.contains("1 hit changed since indexed"), "{text}");
         let missing = amplefile_core::smart_search(&state, &folder, "gannet", 8)?;
-        assert!(coverage(&missing.coverage, missing.hits.is_empty()).contains("that does not prove it is not here"));
+        assert!(
+            coverage(&missing.coverage, missing.hits.is_empty())
+                .contains("that does not prove it is not here")
+        );
         Ok(())
     }
 }

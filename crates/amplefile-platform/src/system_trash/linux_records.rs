@@ -53,7 +53,11 @@ impl Bin {
         Ok(Self {
             path: path.into(),
             base: base.into(),
-            source: if path == home { TrashSource::Home } else { TrashSource::Volume },
+            source: if path == home {
+                TrashSource::Home
+            } else {
+                TrashSource::Volume
+            },
             files: subdir(&root, "files")?,
             info: subdir(&root, "info")?,
         })
@@ -92,17 +96,15 @@ impl Bin {
                     } else {
                         unreadable()
                     };
-                    (
-                        Some(info_path),
-                        format!("{saved_id}.{data_key}"),
-                        parsed,
-                    )
+                    (Some(info_path), format!("{saved_id}.{data_key}"), parsed)
                 }
             }
             Err(_) => (None, data_key, unreadable()),
         };
         if self.source == TrashSource::Volume
-            && original.as_ref().is_some_and(|path| !path.starts_with(&self.base))
+            && original
+                .as_ref()
+                .is_some_and(|path| !path.starts_with(&self.base))
         {
             problem = Some("Its Trash record names a place outside the drive it was trashed on.");
         }
@@ -117,19 +119,21 @@ impl Bin {
             info,
             details: TrashItemDetails {
                 item: TrashItem {
-                id,
-                name: display,
-                original_path: original,
-                deleted_at,
-                size_bytes: (payload.is_file() || payload.is_symlink()).then_some(payload.len()),
-                directory: payload.is_dir(),
+                    id,
+                    name: display,
+                    original_path: original,
+                    deleted_at,
+                    size_bytes: (payload.is_file() || payload.is_symlink())
+                        .then_some(payload.len()),
+                    directory: payload.is_dir(),
                 },
                 kind: TrashKind::from(&payload),
                 trash: self.source,
                 volume_path: (self.source == TrashSource::Volume).then(|| self.base.clone()),
                 can_put_back: problem.is_none(),
                 put_back_note: problem.map(str::to_owned),
-                deleted_at_iso: deleted_at.and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+                deleted_at_iso: deleted_at
+                    .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
                     .map(|date| date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
             },
         })
@@ -227,11 +231,19 @@ fn parse(text: &str, base: &Path) -> (Option<PathBuf>, Option<i64>, Option<&'sta
         return (None, date, Some(DAMAGED));
     }
     let Some(path) = p else {
-        return (None, date, Some("Its Trash record doesn’t say where it came from."));
+        return (
+            None,
+            date,
+            Some("Its Trash record doesn’t say where it came from."),
+        );
     };
     match original(path, base) {
         Some(path) => (Some(path), date, None),
-        None => (None, date, Some("Its Trash record names a location AmpleFile can’t use.")),
+        None => (
+            None,
+            date,
+            Some("Its Trash record names a location AmpleFile can’t use."),
+        ),
     }
 }
 fn bins() -> io::Result<Vec<Bin>> {
@@ -665,8 +677,10 @@ impl PutBackPlan {
             let name = info.file_name().ok_or_else(conflict)?;
             if let Ok(m) = metadata(&self.bin.info, name)
                 && self
-                    .details.item
-                    .details.item
+                    .details
+                    .item
+                    .details
+                    .item
                     .id
                     .starts_with(&format!("{}.", identifier(info, &m)))
             {
@@ -790,7 +804,10 @@ mod tests {
         assert_eq!(listed.details.trash, TrashSource::Home);
         assert!(listed.details.can_put_back);
         assert!(listed.details.deleted_at_iso.is_some());
-        assert_eq!(listed.details.item.original_path.as_deref(), Some(target.as_path()));
+        assert_eq!(
+            listed.details.item.original_path.as_deref(),
+            Some(target.as_path())
+        );
         let plan = |r| prepare_record(Bin::open(&path, &path)?, r, &[], tmp.path(), &path);
         let initially_free = plan(listed)?;
         fs::write(&target, b"different occupant")?;
@@ -816,7 +833,10 @@ mod tests {
         fs::write(&i, "damaged record")?;
         let damaged = bin.record(item)?.details;
         assert!(!damaged.can_put_back);
-        assert_eq!(damaged.put_back_note.as_deref(), Some("Its Trash record is damaged."));
+        assert_eq!(
+            damaged.put_back_note.as_deref(),
+            Some("Its Trash record is damaged.")
+        );
         assert_eq!(damaged.item.original_path, None);
         fs::remove_file(&i)?;
         symlink(tmp.path().join("old-info"), &i)?;

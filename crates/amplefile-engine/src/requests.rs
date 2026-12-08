@@ -784,13 +784,24 @@ impl Graph {
         }
         use crate::limits::{QUESTION_BYTES, QUESTION_CHOICE_BYTES, QUESTION_CHOICES, refusal};
         if text.len() > QUESTION_BYTES {
-            return Err(refusal(format!("A question may be at most {} KB of text.", QUESTION_BYTES / 1024)));
+            return Err(refusal(format!(
+                "A question may be at most {} KB of text.",
+                QUESTION_BYTES / 1024
+            )));
         }
         if options.len() > QUESTION_CHOICES {
-            return Err(refusal(format!("A question may offer at most {QUESTION_CHOICES} choices.")));
+            return Err(refusal(format!(
+                "A question may offer at most {QUESTION_CHOICES} choices."
+            )));
         }
-        if options.iter().any(|choice| choice.len() > QUESTION_CHOICE_BYTES) {
-            return Err(refusal(format!("Each choice may be at most {} KB of text.", QUESTION_CHOICE_BYTES / 1024)));
+        if options
+            .iter()
+            .any(|choice| choice.len() > QUESTION_CHOICE_BYTES)
+        {
+            return Err(refusal(format!(
+                "Each choice may be at most {} KB of text.",
+                QUESTION_CHOICE_BYTES / 1024
+            )));
         }
         if text.trim().is_empty() {
             return Err(invalid("A question cannot be empty."));
@@ -860,17 +871,28 @@ impl Graph {
         if obj
             .keys()
             .any(|k| !matches!(k.as_str(), "outcome" | "summary" | "data" | "files"))
-            || !matches!(envelope["outcome"].as_str(), Some("succeeded" | "partial" | "failed"))
+            || !matches!(
+                envelope["outcome"].as_str(),
+                Some("succeeded" | "partial" | "failed")
+            )
         {
             return Err(invalid("Invalid result envelope."));
         }
-        let summary = envelope["summary"].as_str().filter(|text| !text.trim().is_empty())
+        let summary = envelope["summary"]
+            .as_str()
+            .filter(|text| !text.trim().is_empty())
             .ok_or_else(|| invalid("A result needs a summary."))?;
         if summary.len() > SUMMARY_BYTES {
-            return Err(refusal(format!("A result summary may be at most {} KB of text.", SUMMARY_BYTES / 1024)));
+            return Err(refusal(format!(
+                "A result summary may be at most {} KB of text.",
+                SUMMARY_BYTES / 1024
+            )));
         }
         if serde_json::to_vec(&envelope["data"])?.len() > RESULT_DATA_BYTES {
-            return Err(refusal(format!("Result details may be at most {} KB of JSON.", RESULT_DATA_BYTES / 1024)));
+            return Err(refusal(format!(
+                "Result details may be at most {} KB of JSON.",
+                RESULT_DATA_BYTES / 1024
+            )));
         }
         let file_count = envelope["files"].as_array().map_or(0, Vec::len);
         let at = stamp(now());

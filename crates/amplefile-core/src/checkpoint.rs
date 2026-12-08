@@ -309,7 +309,11 @@ impl Scope {
         let conflict = |message| io::Error::new(io::ErrorKind::WouldBlock, message);
         for nested in &self.nested {
             if whole && nested.starts_with(path) {
-                let file_manager = if cfg!(target_os = "macos") { "Finder" } else { "your file manager" };
+                let file_manager = if cfg!(target_os = "macos") {
+                    "Finder"
+                } else {
+                    "your file manager"
+                };
                 return Err(conflict(format!(
                     "{} holds the {} Connected Folder, which has its own Worker. Remove that Connected Folder from AmpleFile first, or change it in {file_manager}.",
                     path.display(),

@@ -19,7 +19,9 @@ pub const PLACEHOLDER_BYTES: usize = 1024 * 1024;
 pub const PLACEHOLDER_ITEMS: usize = 10_000;
 
 pub(crate) fn refusal(message: String) -> std::io::Error {
-    crate::invalid(format!("{message} Settings → Automations → Limits shows this number."))
+    crate::invalid(format!(
+        "{message} Settings → Automations → Limits shows this number."
+    ))
 }
 
 pub(crate) fn forbidden(c: char) -> bool {

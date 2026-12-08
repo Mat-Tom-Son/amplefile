@@ -1676,25 +1676,53 @@ fn background_jobs_suite() {
     wait(&e, task, |r| r.reply == "Hel");
     let suffix = " Settings → Automations → Limits shows this number.";
     let limits = [
-        ("x".repeat(4 * 1024 * 1024 + 1), vec![], "A question may be at most 4096 KB of text."),
-        ("Choose".into(), (0..65).map(|i| i.to_string()).collect(), "A question may offer at most 64 choices."),
-        ("Choose".into(), vec!["x".repeat(4097)], "Each choice may be at most 4 KB of text."),
+        (
+            "x".repeat(4 * 1024 * 1024 + 1),
+            vec![],
+            "A question may be at most 4096 KB of text.",
+        ),
+        (
+            "Choose".into(),
+            (0..65).map(|i| i.to_string()).collect(),
+            "A question may offer at most 64 choices.",
+        ),
+        (
+            "Choose".into(),
+            vec!["x".repeat(4097)],
+            "Each choice may be at most 4 KB of text.",
+        ),
     ];
     for (text, options, message) in limits {
-        let refusal = e.ask_with_options(Uuid::new_v4(), owner, task, amplefile_engine::QuestionInput {
-            text: &text,
-            options: &options,
-            respondent: "person",
-            asynchronous: false,
-        });
-        assert_eq!(refusal.unwrap_err().to_string(), format!("{message}{suffix}"));
+        let refusal = e.ask_with_options(
+            Uuid::new_v4(),
+            owner,
+            task,
+            amplefile_engine::QuestionInput {
+                text: &text,
+                options: &options,
+                respondent: "person",
+                asynchronous: false,
+            },
+        );
+        assert_eq!(
+            refusal.unwrap_err().to_string(),
+            format!("{message}{suffix}")
+        );
     }
     for (result, message) in [
-        (json!({"outcome":"succeeded","summary":"x".repeat(4 * 1024 * 1024 + 1)}), "A result summary may be at most 4096 KB of text."),
-        (json!({"outcome":"succeeded","summary":"Done","data":"x".repeat(16 * 1024 * 1024)}), "Result details may be at most 16384 KB of JSON."),
+        (
+            json!({"outcome":"succeeded","summary":"x".repeat(4 * 1024 * 1024 + 1)}),
+            "A result summary may be at most 4096 KB of text.",
+        ),
+        (
+            json!({"outcome":"succeeded","summary":"Done","data":"x".repeat(16 * 1024 * 1024)}),
+            "Result details may be at most 16384 KB of JSON.",
+        ),
     ] {
         assert_eq!(
-            e.report(Uuid::new_v4(), owner, task, result).unwrap_err().to_string(),
+            e.report(Uuid::new_v4(), owner, task, result)
+                .unwrap_err()
+                .to_string(),
             format!("{message}{suffix}")
         );
     }
@@ -1708,8 +1736,12 @@ fn background_jobs_suite() {
         service: false,
     };
     assert_eq!(
-        e.operate(Uuid::new_v4(), owner, too_long).unwrap_err().to_string(),
-        format!("A background job's command can be at most 1024 KiB; this one is 1025 KiB.{suffix}")
+        e.operate(Uuid::new_v4(), owner, too_long)
+            .unwrap_err()
+            .to_string(),
+        format!(
+            "A background job's command can be at most 1024 KiB; this one is 1025 KiB.{suffix}"
+        )
     );
     let op=Op::JobStart{task,command:"test -t 0 || exit 1; printf 'ready for answer\n'; read -r reply; printf 'got %s\n' \"$reply\"; printf done > made-by-job.txt".into(),name:Some("Interactive fixture".into()),cwd:None,timeout:Some(8),interactive:true,service:false};
     let receipt = Uuid::new_v4();

@@ -114,7 +114,8 @@ mod linux {
         }
         let m = fs::symlink_metadata(path)?;
         let forbidden = if home_trash { 0o022 } else { 0o077 };
-        if !m.is_dir() || m.uid() != rustix::process::getuid().as_raw() || m.mode() & forbidden != 0 {
+        if !m.is_dir() || m.uid() != rustix::process::getuid().as_raw() || m.mode() & forbidden != 0
+        {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "The system Trash directory is not private.",
@@ -490,7 +491,10 @@ fn purge_records(
     for (index, slot) in chosen.iter().enumerate() {
         if !begin_item(index, total, &slot.details.item.name) {
             result.cancelled = true;
-            result.not_done = chosen[index..].iter().map(|s| s.details.item.id.clone()).collect();
+            result.not_done = chosen[index..]
+                .iter()
+                .map(|s| s.details.item.id.clone())
+                .collect();
             return Ok(result);
         }
         let id = &slot.details.item.id;

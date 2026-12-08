@@ -53,7 +53,11 @@ fn current_stamp(scope: &Scope, path: &str) -> io::Result<Vec<u8>> {
 fn check_ownership(scope: &Scope, path: &str, whole: bool) -> io::Result<()> {
     let path = Path::new(path);
     relative(path)?;
-    if scope.nested.iter().any(|nested| path.starts_with(nested) || whole && nested.starts_with(path)) {
+    if scope
+        .nested
+        .iter()
+        .any(|nested| path.starts_with(nested) || whole && nested.starts_with(path))
+    {
         return Err(invalid(&format!(
             "Restore refused: {} belongs to or contains another registered Connected Folder. No files were changed.",
             path.display()
@@ -806,10 +810,20 @@ fn apply_checkpoint(
             "The folder changed after this restore. Its newer contents were left in place.",
         ));
     }
-    let uncovered = affected.capture.skipped.iter().filter(|skip| {
-        cp.files.iter().any(|f| covers(&skip.path, &f.path))
-            || cp.delete_on_restore.iter().any(|p| covers(p, &skip.path) || covers(&skip.path, p))
-    }).take(5).map(|skip| format!("{} ({})", skip.path, skip.reason)).collect::<Vec<_>>();
+    let uncovered = affected
+        .capture
+        .skipped
+        .iter()
+        .filter(|skip| {
+            cp.files.iter().any(|f| covers(&skip.path, &f.path))
+                || cp
+                    .delete_on_restore
+                    .iter()
+                    .any(|p| covers(p, &skip.path) || covers(&skip.path, p))
+        })
+        .take(5)
+        .map(|skip| format!("{} ({})", skip.path, skip.reason))
+        .collect::<Vec<_>>();
     if !uncovered.is_empty() {
         return Err(invalid(&format!(
             "Restore refused: current content cannot be recovered: {}. No files were changed.",
@@ -920,7 +934,10 @@ fn apply_checkpoint(
             let message = if kind == Some(DiskType::Directory) {
                 format!("Cannot restore file over folder: {}", f.path)
             } else {
-                format!("Cannot restore file over a non-regular item: {}. No files were changed.", f.path)
+                format!(
+                    "Cannot restore file over a non-regular item: {}. No files were changed.",
+                    f.path
+                )
             };
             return Err(invalid(&message));
         }

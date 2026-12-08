@@ -90,8 +90,11 @@ fn compress_writes_zip64_for_more_than_200000_entries() -> io::Result<()> {
             fs::hard_link(&original, directory.join(format!("note-{file:04}")))?;
         }
     }
-    let result = prepare_compress(&state, &[source], FileOperation::default())?
-        .publish(&state, "large-archive", never)?;
+    let result = prepare_compress(&state, &[source], FileOperation::default())?.publish(
+        &state,
+        "large-archive",
+        never,
+    )?;
     let path = result["path"].as_str().expect("published filename");
     let mut archive = zip::ZipArchive::new(fs::File::open(path)?)?;
     assert_eq!(archive.len(), 200_101);

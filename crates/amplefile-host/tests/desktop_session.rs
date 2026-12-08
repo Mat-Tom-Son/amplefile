@@ -1096,14 +1096,18 @@ fn move_to_trash_accepts_a_legacy_home_trash_with_readable_directories() -> io::
     let source = home.join("report.txt");
     fs::write(&source, b"recoverable bytes")?;
     let (mut session, window, _) = start(&state, &home, &data)?;
-    window.window_action(WindowAction::Trash { paths: vec![source.clone()] })?;
+    window.window_action(WindowAction::Trash {
+        paths: vec![source.clone()],
+    })?;
     assert!(!source.exists());
     assert_eq!(fs::read(files.join("report.txt"))?, b"recoverable bytes");
     assert!(info.join("report.txt.trashinfo").is_file());
 
     fs::set_permissions(&files, fs::Permissions::from_mode(0o777))?;
     fs::write(&source, b"keep original")?;
-    let refused = window.window_action(WindowAction::Trash { paths: vec![source.clone()] });
+    let refused = window.window_action(WindowAction::Trash {
+        paths: vec![source.clone()],
+    });
     assert!(refused.is_err());
     assert_eq!(fs::read(&source)?, b"keep original");
     window.shutdown()?;
@@ -1113,8 +1117,7 @@ fn move_to_trash_accepts_a_legacy_home_trash_with_readable_directories() -> io::
 
 #[cfg(target_os = "linux")]
 #[test]
-fn system_trash_connected_put_back_records_the_first_recreated_parent()
--> io::Result<()> {
+fn system_trash_connected_put_back_records_the_first_recreated_parent() -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
     let home = scratch.path().join("home");
     let data = scratch.path().join("xdg-data");

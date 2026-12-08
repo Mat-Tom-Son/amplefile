@@ -310,18 +310,34 @@ pub(super) fn exercise_stop() {
     // The existing release-end marker allows the helper to finish releasing input.
     let deadline = Instant::now() + Duration::from_secs(3);
     while engine.computer_controls().status()["computerSession"]["controlInUse"] == true {
-        assert!(Instant::now() < deadline, "Agent screen lease did not settle");
+        assert!(
+            Instant::now() < deadline,
+            "Agent screen lease did not settle"
+        );
         thread::sleep(Duration::from_millis(10));
     }
     wait(&engine, id, |record| record.status == TurnStatus::Succeeded);
-    assert_eq!(engine.computer_controls().status()["computerSession"]["state"], "active");
-    engine.while_chat_settled(&folder.id, &chat, || Ok(())).unwrap();
-    assert_eq!(engine.computer_controls().status()["computerSession"]["state"], "active");
+    assert_eq!(
+        engine.computer_controls().status()["computerSession"]["state"],
+        "active"
+    );
+    engine
+        .while_chat_settled(&folder.id, &chat, || Ok(()))
+        .unwrap();
+    assert_eq!(
+        engine.computer_controls().status()["computerSession"]["state"],
+        "active"
+    );
     fs::write(dir.join("release-helper"), []).unwrap();
-    engine.while_agent_chat_settled(&chat, || {
-        assert_eq!(engine.computer_controls().status()["computerSession"]["state"], "idle");
-        amplefile_core::delete_agent_chat(&state, &chat, &Uuid::new_v4().to_string())
-    }).unwrap();
+    engine
+        .while_agent_chat_settled(&chat, || {
+            assert_eq!(
+                engine.computer_controls().status()["computerSession"]["state"],
+                "idle"
+            );
+            amplefile_core::delete_agent_chat(&state, &chat, &Uuid::new_v4().to_string())
+        })
+        .unwrap();
     assert!(amplefile_core::chat_summary(&state.join("management"), &chat).is_err());
     fs::remove_file(dir.join("release-helper")).unwrap();
     fs::remove_file(dir.join("helper-stopping")).unwrap();
