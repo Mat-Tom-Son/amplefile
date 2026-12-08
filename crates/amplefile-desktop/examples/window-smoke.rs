@@ -824,13 +824,12 @@ fn scenario(evidence: &Path) -> Result<()> {
             Ok(state.first().is_some_and(|part| part & FOCUSED != 0))
         })
     };
-    let enter_path = |key: &str, title: &str, path: &str| -> Result<()> {
-        open_form(key, title)?;
+    let submit_form = |title: &str, path: &str| -> Result<()> {
         #[cfg(target_os = "linux")]
-        let input = if title == "Go to Folder" {
-            focused(atspi::Role::ComboBox, "Folder or file path")?
-        } else {
-            focused(atspi::Role::Entry, "Name")?
+        let input = match title {
+            "Go to Folder" => focused(atspi::Role::ComboBox, "Folder or file path")?,
+            "New Folder" => focused(atspi::Role::Entry, "Folder Name")?,
+            _ => focused(atspi::Role::Entry, "Name")?,
         };
         xd(&["key", "ctrl+a"])?;
         xd(&["type", "--", path])?;
@@ -845,6 +844,10 @@ fn scenario(evidence: &Path) -> Result<()> {
         )?;
         xd(&["key", "Return"])?;
         Ok(())
+    };
+    let enter_path = |key: &str, title: &str, path: &str| -> Result<()> {
+        open_form(key, title)?;
+        submit_form(title, path)
     };
     open_form("ctrl+shift+g", "Go to Folder")?;
     #[cfg(target_os = "linux")]
@@ -971,6 +974,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     {
         open_file_list_background(&accessibility, "ThinkPad-Desktop contents")?;
         accessibility.activate(atspi::Role::MenuItem, "New Folder Here…")?;
+        accessibility.find(atspi::Role::Dialog, "New Folder")?;
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -978,19 +982,28 @@ fn scenario(evidence: &Path) -> Result<()> {
         xd(&["mousemove", "--window", &id, "827", "60", "click", "1"])?;
         click_label(&id, evidence, &["New", "Folder"], None)?;
     }
+    #[cfg(not(target_os = "linux"))]
     thread::sleep(Duration::from_millis(100));
-    xd(&["type", "Test Folder"])?;
-    xd(&["key", "Return"])?;
+    submit_form("New Folder", "Test Folder")?;
     wait_until(|| sample.join("Test Folder").is_dir(), "New Folder")?;
+    #[cfg(target_os = "linux")]
+    {
+        let folder = accessibility.find(atspi::Role::ListItem, "Test Folder")?;
+        wait_until(
+            || folder.is_selected(&accessibility.bus).unwrap_or(false),
+            "the created folder selected after its sheet closes",
+        )?;
+    }
+    #[cfg(not(target_os = "linux"))]
     thread::sleep(Duration::from_millis(170));
     capture(&id, evidence, "created-folder.png")?;
-    xd(&["key", "F2"])?;
+    open_form("F2", "Rename")?;
+    #[cfg(not(target_os = "linux"))]
     thread::sleep(Duration::from_millis(140));
     capture(&id, evidence, "rename-editor.png")?;
+    #[cfg(not(target_os = "linux"))]
     thread::sleep(Duration::from_millis(75));
-    xd(&["key", "ctrl+a"])?;
-    xd(&["type", "Renamed Folder"])?;
-    xd(&["key", "Return"])?;
+    submit_form("Rename", "Renamed Folder")?;
     wait_until(
         || sample.join("Renamed Folder").is_dir() && !sample.join("Test Folder").exists(),
         "Rename",
