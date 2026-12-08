@@ -93,9 +93,14 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
     )?;
     key("ctrl+shift+z")?;
     wait(|| Ok(created.is_dir()), "Redo Create from sibling tab")?;
+    control("--wait", "status", "Redid Create First Folder")?;
     fs::write(created.join("kept-note.txt"), b"personal edit")?;
     key("ctrl+z")?;
-    sleep(Duration::from_millis(320));
+    control(
+        "--wait",
+        "status",
+        "The items changed after this operation. They were left in place.",
+    )?;
     if fs::read(created.join("kept-note.txt"))? != b"personal edit" {
         return Err("Newer file contents changed".into());
     }
