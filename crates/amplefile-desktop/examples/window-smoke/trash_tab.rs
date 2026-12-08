@@ -53,7 +53,8 @@ pub fn scenario(ev: &Path) -> Result<()> {
         return Err("Trash verification needs a fresh evidence directory.".into());
     }
     let _wm = questions::private_manager(ev)?;
-    let (bus, mut reg) = tour::accessibility_bus()?;
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
     let executable = env::current_exe()?;
     let bundle = executable
         .parent()
@@ -273,8 +274,6 @@ pub fn scenario(ev: &Path) -> Result<()> {
 
     xd(&["key", "ctrl+q"])?;
     wait_until(|| app.0.try_wait().is_ok_and(|s| s.is_some()), "Quit")?;
-    let _ = reg.kill();
-    let _ = reg.wait();
     let proof = json!({"sameMainWindow":true,"inspectorSelection":true,"keyboardMultiselection":true,"search":true,"duplicateTrashTab":true,"restoredSelectionAndQuery":true,"backAndForward":true,"deleteCancelledThenConfirmed":true,"putBackPreservedConflictAndShow":true,"emptyCancelledThenConfirmed":true,"privateListingCheckedBeforeDestruction":true,"readErrorAndRetry":true,"openInNewTabMenu":true,"secondWindowIndependent":true,"fileShortcutsIsolated":true});
     fs::write(
         ev.join("trash-journey.json"),

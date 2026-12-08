@@ -4,7 +4,8 @@ use clipboard::Clipboard;
 
 pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let _wm = questions::private_manager(evidence)?;
-    let (bus, mut registry) = tour::accessibility_bus()?;
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
     let state = evidence.join("state");
     let home = evidence.join("home");
     let folder = evidence.join("Link Workshop");
@@ -223,8 +224,6 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     selected("reports/appendix.md")?;
     locate("Journal")?;
     capture(w, evidence, "table-scrolled.png")?;
-    let _ = registry.kill();
-    let _ = registry.wait();
     let record = json!({"tableReference":"reports/Plan Notes.md","tableInlineCode":"reports/budget.csv","quoteLink":"minutes.txt","fencedFilenameInert":true,"missingAndAmbiguousInert":true,"staleTargetRechecked":true,"selection":selection,"multilineFencedSelection":"minutes.txt\n  retain  ","copiedCode":"minutes.txt\n  retain  \n","languageLabel":"Plain Text","narrowScrolledRightAlignedLink":"reports/appendix.md","copiedOriginalMarkdown":true,"narrowPaneClick":true,"chatStayedOpen":true});
     fs::write(
         evidence.join("rich-links.json"),

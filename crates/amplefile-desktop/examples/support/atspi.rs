@@ -1,17 +1,169 @@
 use std::{
+    process::{Child, Command},
     thread::sleep,
     time::{Duration, Instant},
 };
 use zbus::{
-    blocking::{Connection, Proxy},
+    blocking::{Connection, Proxy, connection::Builder},
     zvariant::OwnedObjectPath,
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+// Numeric roles from the AT-SPI Accessible.GetRole interface.
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub(crate) enum Role {
+    Dialog = 16,
+    ListItem = 32,
+    MenuItem = 35,
+    PageTab = 37,
+    Button = 43,
+    RadioButton = 44,
+    ToggleButton = 62,
+    Entry = 79,
+}
+
+struct Service(Child);
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+pub(crate) struct Session {
+    pub(crate) bus: Connection,
+    _registry: Service,
+    _launcher: Option<Service>,
+}
+
+impl Session {
+    pub(crate) fn start() -> Result<Self> {
+        let session = Connection::session()?;
+        let dbus = zbus::blocking::fdo::DBusProxy::new(&session)?;
+        let name = zbus::names::BusName::try_from("org.a11y.Bus")?;
+        let launcher = if dbus.name_has_owner(name.clone())? {
+            None
+        } else {
+            let launcher = Service(
+                Command::new("/usr/libexec/at-spi-bus-launcher")
+                    .args(["--launch-immediately", "--a11y=1"])
+                    .spawn()?,
+            );
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !dbus.name_has_owner(name.clone())? {
+                if Instant::now() >= deadline {
+                    return Err("Timed out starting the private accessibility bus".into());
+                }
+                sleep(Duration::from_millis(25));
+            }
+            Some(launcher)
+        };
+        Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status")?
+            .set_property("IsEnabled", true)?;
+        let address: String =
+            Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus")?
+                .call("GetAddress", &())?;
+        let registry = Service(
+            Command::new("/usr/libexec/at-spi2-registryd")
+                .env("AT_SPI_BUS_ADDRESS", &address)
+                .spawn()?,
+        );
+        Ok(Self {
+            bus: Builder::address(address.as_str())?.build()?,
+            _registry: registry,
+            _launcher: launcher,
+        })
+    }
+
+    pub(crate) fn activate_toggle(&self, label: &str, pressed: bool) -> Result<()> {
+        // AccessKit publishes a Switch as an AT-SPI ToggleButton. In that
+        // role the on state is ATSPI_STATE_PRESSED (bit 20).
+        const PRESSED: u32 = 1 << 20;
+        let item = self.find_when(Role::ToggleButton, label, |proxy| {
+            let state: Vec<u32> = proxy.call("GetState", &())?;
+            Ok(state.first().is_some_and(|part| part & PRESSED != 0) == pressed)
+        })?;
+        item.activate(&self.bus)
+    }
+
+    pub(crate) fn find(&self, role: Role, label: &str) -> Result<Item> {
+        self.find_when(role, label, |_| Ok(true))
+    }
+
+    pub(crate) fn find_when(
+        &self,
+        role: Role,
+        label: &str,
+        mut ready: impl FnMut(&Proxy<'_>) -> Result<bool>,
+    ) -> Result<Item> {
+        wait_for_matching(&self.bus, label, |item| {
+            let proxy = item.proxy(&self.bus, "org.a11y.atspi.Accessible")?;
+            let actual: u32 = proxy.call("GetRole", &())?;
+            Ok(actual == role as u32 && ready(&proxy)?)
+        })
+    }
+
+    pub(crate) fn activate(&self, role: Role, label: &str) -> Result<()> {
+        self.find(role, label)?.activate(&self.bus)
+    }
+
+    pub(crate) fn visible(&self, role: Role, label: &str) -> Result<bool> {
+        for item in flat(&self.bus)?
+            .into_iter()
+            .filter(|item| item.name == label)
+        {
+            let actual: u32 = item
+                .proxy(&self.bus, "org.a11y.atspi.Accessible")?
+                .call("GetRole", &())?;
+            if actual == role as u32 {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
 #[derive(Clone, Debug)]
 pub(crate) struct Item {
     pub(crate) bus: String,
     pub(crate) path: OwnedObjectPath,
     pub(crate) name: String,
+}
+
+impl Item {
+    fn proxy<'a>(&'a self, bus: &Connection, interface: &'a str) -> Result<Proxy<'a>> {
+        Ok(Proxy::new(
+            bus,
+            self.bus.as_str(),
+            self.path.as_str(),
+            interface,
+        )?)
+    }
+
+    pub(crate) fn activate(&self, bus: &Connection) -> Result<()> {
+        let action = self.proxy(bus, "org.a11y.atspi.Action")?;
+        if !action.call::<_, _, bool>("DoAction", &(0i32,))? {
+            return Err(format!("AT-SPI rejected activation of {:?}", self.name).into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn is_selected(&self, bus: &Connection) -> Result<bool> {
+        // ATSPI_STATE_SELECTED
+        const SELECTED: u32 = 1 << 23;
+        let state: Vec<u32> = self
+            .proxy(bus, "org.a11y.atspi.Accessible")?
+            .call("GetState", &())?;
+        Ok(state.first().is_some_and(|part| part & SELECTED != 0))
+    }
+
+    pub(crate) fn screen_bounds(&self, bus: &Connection) -> Result<(i32, i32, i32, i32)> {
+        let (bounds,): ((i32, i32, i32, i32),) = self
+            .proxy(bus, "org.a11y.atspi.Component")?
+            .call("GetExtents", &(0u32,))?;
+        Ok(bounds)
+    }
 }
 pub(crate) fn flat(bus: &Connection) -> Result<Vec<Item>> {
     let mut rows = Vec::new();
@@ -51,13 +203,23 @@ pub(crate) fn flat(bus: &Connection) -> Result<Vec<Item>> {
     Ok(rows)
 }
 pub(crate) fn wait_for(bus: &Connection, label: &str) -> Result<Item> {
+    wait_for_matching(bus, label, |_| Ok(true))
+}
+
+fn wait_for_matching(
+    bus: &Connection,
+    label: &str,
+    mut matches: impl FnMut(&Item) -> Result<bool>,
+) -> Result<Item> {
     let end = Instant::now() + Duration::from_secs(25);
     let mut last = vec![];
     while Instant::now() < end {
         match flat(bus) {
             Ok(tree) => {
-                if let Some(it) = tree.iter().find(|n| n.name == label) {
-                    return Ok(it.clone());
+                for item in tree.iter().filter(|item| item.name == label) {
+                    if matches(item).unwrap_or(false) {
+                        return Ok(item.clone());
+                    }
                 }
                 last = tree.into_iter().map(|i| i.name).collect();
             }

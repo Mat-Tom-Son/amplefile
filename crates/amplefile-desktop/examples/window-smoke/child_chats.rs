@@ -4,7 +4,8 @@ use amplefile_engine::{Harness, TurnRequest};
 use amplefile_host::{ConversationAct, HostClient, Surface};
 pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let _wm = questions::private_manager(evidence)?;
-    let (bus, mut registry) = tour::accessibility_bus()?;
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
     let state = evidence.join("state");
     let home = evidence.join("home");
     let bin = evidence.join("bin");
@@ -241,6 +242,5 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             &json!({"parent":"Estimate Review","child":"Compare Prices","nestedChild":"Tax Detail","otherFolderEmpty":true,"composerAbsentInChild":true,"questionAnswered":"Use eight percent","childTurns":2,"childState":"Done","backReturnedOneLevelTwice":true}),
         )?,
     )?;
-    let _ = registry.kill();
     Ok(())
 }

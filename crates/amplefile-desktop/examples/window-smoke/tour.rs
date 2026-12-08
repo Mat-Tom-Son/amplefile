@@ -1,17 +1,4 @@
 use super::*;
-pub(super) fn accessibility_bus() -> Result<(zbus::blocking::Connection, Child)> {
-    use zbus::blocking::{Connection, Proxy, connection::Builder};
-    let session = Connection::session()?;
-    Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status")?
-        .set_property("IsEnabled", true)?;
-    let address: String = Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus")?
-        .call("GetAddress", &())?;
-    let registry = Command::new("/usr/libexec/at-spi2-registryd")
-        .env("AT_SPI_BUS_ADDRESS", &address)
-        .spawn()?;
-    let bus = Builder::address(address.as_str())?.build()?;
-    Ok((bus, registry))
-}
 pub(super) fn press_control(bus: &zbus::blocking::Connection, label: &str) -> Result<()> {
     use zbus::blocking::Proxy;
     let item = atspi::wait_for(bus, label)?;
@@ -72,7 +59,8 @@ fn painted(
 }
 pub fn scenario(evidence: &Path) -> Result<()> {
     let _manager = questions::private_manager(evidence)?;
-    let (bus, mut registry) = accessibility_bus()?;
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
     let expect = |label: &str| -> Result<()> {
         atspi::wait_for(&bus, label)?;
         Ok(())
@@ -327,7 +315,5 @@ cat "$2" >"$HOME/reviewed-install-command"
         serde_json::to_vec_pretty(&summary)?,
     )?;
     println!("{summary}");
-    let _ = registry.kill();
-    let _ = registry.wait();
     Ok(())
 }

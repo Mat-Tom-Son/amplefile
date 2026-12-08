@@ -60,7 +60,8 @@ fn check_dividers(window: &str, bus: &zbus::blocking::Connection) -> Result<()> 
 
 pub fn scenario(evidence: &Path) -> Result<()> {
     let _wm = questions::private_manager(evidence)?;
-    let (bus, mut registry) = tour::accessibility_bus()?;
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
     let state = evidence.join("profile");
     previously_onboarded(&state)?;
     let home = evidence.join("home");
@@ -332,7 +333,5 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         serde_json::to_vec_pretty(&result)?,
     )?;
     println!("{result}");
-    let _ = registry.kill();
-    let _ = registry.wait();
     Ok(())
 }

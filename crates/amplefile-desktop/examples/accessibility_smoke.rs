@@ -27,7 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         thread::sleep,
         time::{Duration, Instant},
     };
-    use zbus::blocking::{Connection, Proxy, connection::Builder};
+    use zbus::blocking::{Connection, Proxy};
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
     struct ChildGuard(Child, PathBuf);
     impl Drop for ChildGuard {
@@ -229,20 +229,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     amplefile_core::save_checkpoint(&state, &registered, Some("Current saved version"))?;
     fs::write(folder.join("Other note.txt"), b"before")?;
     let picture_bytes = picture_fixture::seed(&state, &folder)?;
-    let session = Connection::session()?;
-    let status = Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status")?;
-    status.set_property("IsEnabled", true)?;
-    let addr: String = Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus")?
-        .call("GetAddress", &())?;
-    let bus = Builder::address(addr.as_str())?.build()?;
-    // This private session has no desktop environment to start the registry.
-    // Its lifetime is bounded by the private accessibility bus.
-    let mut registry = Command::new("/usr/libexec/at-spi2-registryd")
-        .env("AT_SPI_BUS_ADDRESS", &addr)
-        .spawn()?;
-    if let Some(status) = registry.try_wait()? {
-        return Err(format!("Accessibility registry exited {status}").into());
-    }
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
 
     let _child = ChildGuard(Command::new(&exe).arg(&folder).spawn()?, exe.clone());
     // Xvfb alone has no focus policy. Focus the mapped window as a normal
@@ -350,21 +338,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     wait_for(&bus, &format!("{picture_name}, {} B", picture_bytes.len()))?;
     activate(&bus, "Settings")?;
     wait_for(&bus, "Close Settings")?;
-    // Bare Xvfb has no window manager to focus a newly opened settings window.
-    if !Command::new("xdotool")
-        .args([
-            "search",
-            "--onlyvisible",
-            "--name",
-            "^Settings",
-            "windowfocus",
-            "--sync",
-        ])
-        .status()?
-        .success()
-    {
-        return Err("Could not give the Settings window keyboard focus".into());
-    }
     activate(&bus, "Text Size, Comfortable")?;
     let appearance_file = state.join("native-window/appearance.json");
     let check_preference = |key: &str, value: &str| -> Result<()> {

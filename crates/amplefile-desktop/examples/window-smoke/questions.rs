@@ -123,24 +123,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         fs::write(win.join(name), tab.to_string())?;
     }
     #[cfg(target_os = "linux")]
-    let mut accessibility = if accessible {
-        use zbus::blocking::{Connection, Proxy, connection::Builder};
-        let session = Connection::session()?;
-        Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status")?
-            .set_property("IsEnabled", true)?;
-        let address: String =
-            Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus")?
-                .call("GetAddress", &())?;
-        let registry = Command::new("/usr/libexec/at-spi2-registryd")
-            .env("AT_SPI_BUS_ADDRESS", &address)
-            .spawn()?;
-        Some((
-            Builder::address(address.as_str())?.build()?,
-            Manager(Some(registry)),
-        ))
-    } else {
-        None
-    };
+    let accessibility = accessible.then(atspi::Session::start).transpose()?;
     let child = Command::new(&desktop)
         .env("HOME", &home)
         .env("XDG_DATA_HOME", home.join(".local/share"))
@@ -229,7 +212,10 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         #[cfg(target_os = "linux")]
         {
             use zbus::blocking::Proxy;
-            let bus = &mut accessibility.as_mut().unwrap().0;
+            let bus = &accessibility
+                .as_ref()
+                .ok_or("Missing accessibility session")?
+                .bus;
             let prompt = "Your answer to Choose a color for the fixture.";
             atspi::wait_for(bus, prompt)?;
             for name in ["Choose Amber", "Choose Indigo", "Send Answer"] {
