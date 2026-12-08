@@ -1210,8 +1210,12 @@
       },
       "closeWhen": "A Chat whose request has a checklist, children, or result files shows them, with Continue with Saved Results when offered",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-087",
@@ -5546,8 +5550,12 @@
       },
       "closeWhen": "Send with no ready harness opens the Set Up AI flow and keeps the draft",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-045",
@@ -5618,8 +5626,12 @@
       },
       "closeWhen": "A Chat with a question rises to the top, and rows do not reorder under the pointer",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-053",
@@ -5642,8 +5654,12 @@
       },
       "closeWhen": "Compact Chat is enabled for any harness that advertises compaction (for example Copilot or Antigravity) and disabled with an explanation otherwise",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-056",
@@ -5696,8 +5712,12 @@
       },
       "closeWhen": "An interrupted reply offers Continue, which sends the continuation message",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-060",
@@ -5752,7 +5772,11 @@
       "closeWhen": "Steps read 'Read ideas.md' and fold to 'Read a file, ran commands' after the reply starts",
       "confidence": "verified",
       "slice": "FE-PANEL",
-      "status": "open"
+      "status": "closed",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-062",
@@ -5774,8 +5798,12 @@
       },
       "closeWhen": "Clicking a command step shows the recorded command; an edit step shows its diff",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-063",
@@ -5923,8 +5951,12 @@
       },
       "closeWhen": "A question card names who asks and shows option descriptions and minimum selections",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-078",
@@ -6230,8 +6262,12 @@
       },
       "closeWhen": "Customize → Worker lets you choose this folder's model",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-120",
@@ -15580,8 +15616,12 @@
       },
       "closeWhen": "Hovering a disabled Compact Chat explains why",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-055",
@@ -15626,8 +15666,12 @@
       },
       "closeWhen": "An assistant_continuation message shows the one-line note",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-066",
@@ -15670,8 +15714,12 @@
       },
       "closeWhen": "Scrolling up shows a 'Latest' button that returns to the bottom",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-069",
@@ -15794,8 +15842,12 @@
       },
       "closeWhen": "Clicking an option in a one-field single-select question submits it",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-077",
@@ -15935,8 +15987,12 @@
       },
       "closeWhen": "Keep and document, or remove",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-084",
@@ -16161,8 +16217,12 @@
       },
       "closeWhen": "Choosing History, switching folders and relaunching still shows History",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-098",
@@ -16212,8 +16272,12 @@
       },
       "closeWhen": "Selecting a folder shows 'Calculating…' and then its size without a click",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-100",
@@ -16236,8 +16300,12 @@
       },
       "closeWhen": "A partial size shows the reason on hover and 'More than N items'",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-101",
@@ -16259,8 +16327,12 @@
       },
       "closeWhen": "A failed measurement shows 'Couldn’t measure' and Try Again",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-102",
@@ -16283,8 +16355,12 @@
       },
       "closeWhen": "Measure A, measure B, go back to A: A's size still shows",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-103",
@@ -16333,8 +16409,12 @@
       },
       "closeWhen": "Choosing a search result shows its details in Info",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-105",
@@ -16693,8 +16773,12 @@
       },
       "closeWhen": "With no Chats, the Chats step shows the empty text",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-134",
@@ -16786,8 +16870,12 @@
       },
       "closeWhen": "The difference is accepted on purpose or removed",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-138",
