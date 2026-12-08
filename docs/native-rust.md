@@ -64,7 +64,7 @@ Return steers a running turn when the harness accepts steering and the draft is 
 
 The **Chats** section keeps archived and snoozed Chats available for reading. Right-click a folder tab showing a Chat for **Snooze**, **Archive**, or the applicable restore action. The Chat replaces its composer with **Restore** or **Resume Now** until it is active again. If the request is still waiting for an answer or delegated work, **Stop** remains available after the harness finishes its turn. The work view shows the request's checklist, delegated Workers, files and any saved continuation available to use.
 
-After a continuation, the request's own outcome follows its latest turn and that turn's report. Unsettled or unsuccessful delegated work still affects the request.
+An ordinary reply to the Chat's latest request waiting on the person answers its open person questions and continues that request. After a continuation, the request's own outcome follows its latest turn and that turn's report. Unsettled or unsuccessful delegated work still affects the request.
 
 A model's available token counts appear under **Context**. Use **Compact Chat** or `/compact` to compact a saved session when its adapter offers it. Pi accepts optional instructions. A successful compaction appends a notice and keeps the earlier messages available.
 

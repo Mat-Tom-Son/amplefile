@@ -880,7 +880,10 @@ fn main() {
         Some("runtime-permissions") => runtime_permissions(),
         Some("runtime-permissions-private") => runtime_permissions_private(),
         Some("automation-contract") => automation_suite(),
-        Some("request-contract") => request_latest_turn(),
+        Some("request-contract") => {
+            request_latest_turn();
+            free_text_answers();
+        }
         _ => {
             runtime_permissions();
             product_tools();
@@ -890,6 +893,7 @@ fn main() {
             budget_suite();
             collaboration_suite();
             request_latest_turn();
+            free_text_answers();
             automatic_delivery_suite();
             async_answers_and_parent_reads();
             background_jobs_suite();
@@ -1292,6 +1296,48 @@ fn request_latest_turn() {
         assert_eq!(result["record"]["turns"].as_array().unwrap().len(), 2);
         e.shutdown();
     }
+}
+
+fn free_text_answers() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = temp.path().join("state");
+    let folders: Vec<_> = ["north", "south"].into_iter().map(|name| {
+        let path = temp.path().join(name);
+        fs::create_dir(&path).unwrap();
+        amplefile_core::Registry::connect(&state, &path).unwrap()
+    }).collect();
+    let programs = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
+    let e = Engine::open_with_programs(&state, programs).unwrap();
+    let chat = Uuid::new_v4().to_string();
+    let asks: Vec<_> = folders.iter().map(|folder| {
+        let mut ask = request(&folder.root, Harness::Codex, "wait");
+        ask.chat_id = chat.clone();
+        let turn = e.start_worker(ask, &folder.id).unwrap();
+        wait(&e, turn.request.id, |r| r.reply == "Hel");
+        let question = e.ask(Uuid::new_v4(), Some(&folder.id), turn.request.id,
+            "Which delivery format?", &[], "person").unwrap();
+        wait(&e, turn.request.id, |r| r.status.is_terminal());
+        (turn, question["questionId"].as_str().unwrap().to_owned())
+    }).collect();
+    let mut reply = request(&folders[0].root, Harness::Codex, "Send it as a text file.");
+    reply.chat_id = chat.clone();
+    let continued = e.start_worker(reply.clone(), &folders[0].id).unwrap();
+    assert_eq!(continued.request_id, asks[0].0.request_id);
+    wait(&e, continued.request.id, |r| r.status.is_terminal());
+    let r = e.request(continued.request_id.as_deref().unwrap()).unwrap();
+    assert_eq!(r["questions"][0]["questionId"], asks[0].1);
+    assert_eq!(r["questions"][0]["state"], "answered");
+    assert_eq!(r["questions"][0]["answer"], reply.prompt);
+    assert_eq!(r["questions"][0]["continuationTaskId"], json!(continued.request.id));
+    assert_eq!(r["record"]["turns"].as_array().unwrap().len(), 2);
+    assert_eq!(e.requests(Some(&folders[0].id)).unwrap().len(), 1);
+    let untouched = e.request(asks[1].0.request_id.as_deref().unwrap()).unwrap();
+    assert_eq!(untouched["questions"][0]["state"], "open");
+    assert_eq!(untouched["record"]["state"], "waiting");
+    assert_eq!(e.start_worker(reply, &folders[0].id).unwrap().request_id, continued.request_id);
+    assert_eq!(amplefile_core::read_chat(&folders[0].root, &chat).unwrap().iter()
+        .filter(|message| message.role == "user" && message.content == "Send it as a text file.").count(), 1);
+    e.shutdown();
 }
 
 fn async_answers_and_parent_reads() {
