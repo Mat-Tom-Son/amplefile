@@ -208,6 +208,23 @@ impl FileManager {
         let parent = connected
             .filter(|item| item.parent)
             .map(|item| (item.folder.id.clone(), item.open));
+        let place = place.when_some(parent.clone(), |place, (id, open)| {
+            place.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
+                if event.keystroke.modifiers.modified() {
+                    return;
+                }
+                let next = match event.keystroke.key.as_str() {
+                    "left" => false,
+                    "right" => true,
+                    _ => return,
+                };
+                if next != open {
+                    this.expand_sidebar_folder(&id, next, cx);
+                }
+                w.prevent_default();
+                cx.stop_propagation();
+            }))
+        });
         let place = sidebar_navigation(
             Description::new(("sidebar-place", id), Role::Button, label)
                 .properties(|node| node.set_selected(active)),

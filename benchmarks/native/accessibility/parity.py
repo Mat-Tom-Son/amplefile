@@ -428,6 +428,76 @@ def seed(folder, state):
 
 
 
+def seed_nested_folders(folder, scratch):
+    child = folder / "Nested Project"
+    deep = child / "Project Notes"
+    deep.mkdir(parents=True)
+    (deep / "Meeting notes.txt").touch()
+    registry = scratch / "state/connected-folder-registry.json"
+    registered = json.loads(registry.read_text())
+    original = registered["connectedFolders"][0]
+    for number, path in enumerate((child, deep), 2):
+        item = dict(original, id=f"space-{number:016x}", name=path.name,
+                    connectedFolderRoot=str(path))
+        registered["connectedFolders"].append(item)
+        (path / ".amplefile").mkdir()
+        identity = {k: v for k, v in item.items() if k not in ("connectedFolderRoot", "location")}
+        (path / ".amplefile/connected-folder.json").write_text(json.dumps(identity))
+    registry.write_text(json.dumps(registered))
+    return child, deep
+
+
+def nested_folders(exe, folder, scratch):
+    child, deep = seed_nested_folders(folder, scratch)
+
+    def places():
+        return named("Connected Folders", "panel", named("Sidebar", "landmark"))
+
+    def disclosure(path, expanded, scope):
+        verb = "Hide" if expanded else "Show"
+        return named(f"{verb} Connected Folders inside {path.name}", "button", scope)
+
+    def hidden(path, scope):
+        return not any(n.name == path.name and n.getRoleName() == "button" for n in tree(scope))
+
+    log = scratch / "desktop.log"
+    for relaunch in (False, True):
+        with process(exe, str(folder), stderr=log.open("a")) as desktop:
+            try:
+                focus_window("AmpleFile", (1100, 740))
+                scope = places()
+                caret = disclosure(folder, False, scope)
+                assert hidden(child, scope) and hidden(deep, scope)
+                if relaunch:
+                    subprocess.run([exe, str(deep)], check=True, timeout=8)
+                    named("Meeting notes.txt", "list item")
+                    named(deep.name, "button", scope)
+                    disclosure(folder, True, scope)
+                    disclosure(child, True, scope)
+                    continue
+                activate(caret)
+                named(child.name, "button", scope)
+                activate(disclosure(child, False, scope))
+                named(deep.name, "button", scope)
+                activate(disclosure(child, True, scope))
+                eventually("collapsed child hides Grandchild", lambda: hidden(deep, scope))
+                activate(disclosure(folder, True, scope))
+                eventually("collapsed parent hides both descendants", lambda:
+                           hidden(child, scope) and hidden(deep, scope))
+                parent = named(folder.name, "button", scope)
+                assert parent.queryComponent().grabFocus()
+                eventually("the Connected Folder row has keyboard focus", lambda: focused(parent))
+                key("Right")
+                named(child.name, "button", scope)
+                assert hidden(deep, scope)
+                key("Left")
+                eventually("Left folds the focused parent row", lambda: hidden(child, scope))
+            finally:
+                subprocess.run([exe, "--quit"], timeout=8, check=False)
+                desktop.wait(timeout=8)
+    print("Nested folder disclosure survived Quit and reopened both ancestors on navigation")
+
+
 def drives(exe, folder, scratch):
     # Replace utilities only inside the app and Engine's mount namespace.
     # The product still enumerates, resolves, mounts, and ejects through the
@@ -1817,6 +1887,8 @@ def isolated(mode, exe):
                         file_window(exe, folder, scratch)
                     elif mode == "settings-controls":
                         settings_controls(exe, folder, scratch)
+                    elif mode == "nested-folders":
+                        nested_folders(exe, folder, scratch)
                     elif mode == "drives":
                         drives(exe, folder, scratch)
                     elif mode == "chooser":
