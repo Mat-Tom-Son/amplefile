@@ -14,8 +14,8 @@ impl Settings {
         let command = self.data["command"].as_str().unwrap_or("amplefile");
         let skill_text = self.data["skillText"].as_str().unwrap_or_default();
         let mut terminal = row().child(div().flex_1().child(command.to_owned()));
-        if installed {
-            terminal = terminal.child(note("Added")).child(
+        if installed || self.data["legacyLink"].is_string() {
+            terminal = terminal.child(note(if installed { "Added" } else { "Old Terminal Link" })).child(
                 settings_action("remove-command", "Remove")
                     .disabled(self.busy)
                     .on_click(cx.listener(|s, _, _, cx| {
@@ -46,7 +46,7 @@ impl Settings {
                 "Add the command’s directory to your PATH to use {command} in Terminal."
             )));
         }
-        for key in ["shadowWarning", "otherCommand", "setupMessage"] {
+        for key in ["shadowWarning", "setupMessage"] {
             if let Some(message) = self.data[key].as_str() {
                 panel = panel.child(note(message.to_owned()));
             }

@@ -20,7 +20,7 @@ struct CommandLine {
     local: PathBuf,
     packaged: Option<PathBuf>,
     shadow_warning: Option<String>,
-    other_command: Option<String>,
+    legacy_link: Option<PathBuf>,
 }
 
 fn executable(path: &Path) -> bool {
@@ -137,36 +137,23 @@ impl CommandLine {
             "{} can take precedence over {} in Terminal. Use the full path to choose that installation.",
             local_released.display(), released.display()
         ));
-        let other_command = binary.as_ref().and_then(|binary| {
-            executable(&released)
-                .then_some(&released)
-                .filter(|path| !same_command(path, binary))
-                .map(|path| {
-                    format!(
-                        "{} is already available in Terminal from another installation.",
-                        path.display()
-                    )
-                })
+        let packaged = binary.as_ref().and_then(|binary| {
+            let path = system_bin.join(NATIVE_NAME);
+            same_command(&path, binary).then_some(path)
         });
-        let mut local = local_native.clone();
-        let mut packaged = None;
-        if let Some(binary) = &binary {
-            packaged = [system_bin.join(NATIVE_NAME), released]
-                .into_iter()
-                .find(|path| same_command(path, binary));
-            // Preserve the Remove action for a link created by an earlier native build.
-            if !same_command(&local_native, binary) && same_command(&local_released, binary) {
-                local = local_released;
-            }
-        }
+        let legacy_link = binary.as_ref().and_then(|binary| {
+            (fs::symlink_metadata(&local_released).is_ok_and(|meta| meta.file_type().is_symlink())
+                && same_command(&local_released, binary))
+            .then_some(local_released)
+        });
         Self {
             home,
             binary,
             appimage,
-            local,
+            local: local_native,
             packaged,
             shadow_warning,
-            other_command,
+            legacy_link,
         }
     }
 
@@ -177,16 +164,12 @@ impl CommandLine {
     }
 
     fn skill_text(&self) -> Option<String> {
-        let command = if self.appimage {
-            self.installed().then_some(&self.local)
-        } else {
-            self.packaged.as_ref().or(self.binary.as_ref())
-        }?;
+        let command = self.packaged.as_ref().or_else(|| self.installed().then_some(&self.local))?;
         render_skill(command)
     }
 
     fn unavailable(&self) -> &'static str {
-        if self.appimage {
+        if self.binary.is_some() {
             "Add this copy of AmpleFile to Terminal before adding its Skill."
         } else {
             "This copy of AmpleFile has no command to add."
@@ -222,7 +205,7 @@ impl CommandLine {
             "packagedCommand":self.packaged, "command":command, "commandPath":self.local,
             "binary":self.binary, "installed":self.installed(), "onPath":on_path, "skills":skills,
             "skillText":text, "setupMessage":text.is_none().then(|| self.unavailable()),
-            "shadowWarning":self.shadow_warning, "otherCommand":self.other_command
+            "shadowWarning":self.shadow_warning, "legacyLink":self.legacy_link
         }))
     }
 
@@ -295,9 +278,10 @@ impl CommandLine {
     fn remove(&self, target: Option<&str>) -> io::Result<()> {
         let path = match target {
             Some(t) => skill(&self.home, t)?,
+            None if !self.installed() => self.legacy_link.as_ref().unwrap_or(&self.local).clone(),
             None => self.local.clone(),
         };
-        if self.appimage && target.is_none() {
+        if self.appimage && target.is_none() && path == self.local {
             for agent in TARGETS {
                 if read_skill(&skill(&self.home, agent)?)
                     .ok()
@@ -442,18 +426,6 @@ mod tests {
         }
 
         assert_eq!(fs::canonicalize(system.join(RELEASED_NAME))?, released);
-        // A package using the public name identifies itself by its resolved binary.
-        fs::remove_file(system.join(NATIVE_NAME))?;
-        fs::remove_file(system.join(RELEASED_NAME))?;
-        symlink(&native, system.join(RELEASED_NAME))?;
-        let setup = CommandLine::at(home, Some(native), false, &system);
-        assert_eq!(setup.status()?["command"], RELEASED_NAME);
-        setup.install(&[])?;
-        assert!(!setup.local.exists());
-        assert!(setup.skill_text().unwrap().contains(&format!(
-            "{} context --json",
-            system.join(RELEASED_NAME).display()
-        )));
         Ok(())
     }
 
@@ -475,12 +447,6 @@ mod tests {
         assert!(!home.join(".local/bin/amplefile").exists());
         assert_eq!(fs::canonicalize(system.join(RELEASED_NAME))?, released);
         assert!(setup.status()?["shadowWarning"].is_null());
-        assert!(
-            setup.status()?["otherCommand"]
-                .as_str()
-                .unwrap()
-                .contains("already available")
-        );
         setup.remove(None)?;
         symlink(&native, home.join(".local/bin/amplefile"))?;
         let setup = CommandLine::at(home.clone(), Some(native), false, &system);
@@ -491,7 +457,9 @@ mod tests {
                 .unwrap()
                 .contains("can take precedence")
         );
-        assert_eq!(status["installed"], true);
+        assert_eq!(status["installed"], false);
+        assert_eq!(status["legacyLink"], json!(home.join(".local/bin/amplefile")));
+        assert!(setup.skill_text().is_none());
         setup.remove(None)?;
         assert!(!home.join(".local/bin/amplefile").exists());
         Ok(())

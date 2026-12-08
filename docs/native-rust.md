@@ -24,7 +24,7 @@ target/debug/amplefile connected-folders register --path "$scratch/Test folder" 
 target/debug/amplefile connected-folders list --json
 ```
 
-The window starts the Engine for that profile. Closing the last window keeps the interactive app alive. If its process crashes, an idle Engine exits. A busy Engine finishes accepted work and persists its results. Reopening the app during a turn reattaches to the running Engine. [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. CLI acts use a request UUID and leave a receipt. `receipts show --id` also accepts the original receipt IDs from released Linux profiles, including `settings:<uuid>` and `work-ui:<uuid>`. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
+The window starts the Engine for that profile. Closing the last window keeps the interactive app alive. If its process crashes, an idle Engine exits. A busy Engine finishes accepted work and persists its results. Reopening the app during a turn reattaches to the running Engine. [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. CLI acts use a request UUID and leave a receipt. `amplefile-native receipts show --id` looks up an act in the current preview profile. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
 
 An outside agent can pass `--parent-task` to attribute a supported command to a live turn. `chat send` links its new request to that turn. The parent and child records survive a restart, and `agent status` reports how recorded acts placed attached files. See the [CLI parent-task run](../benchmarks/native/product-parity/compat/parent-task.md).
 
@@ -34,9 +34,9 @@ Click a segment in the path bar to copy its absolute path. Double-click a folder
 
 ### Command Line and outside agents
 
-**Settings → Command Line** recognizes the native executable supplied by the package. For a development bundle or AppImage, **Add to Terminal** creates `~/.local/bin/amplefile-native`. Settings identifies an existing `~/.local/bin/amplefile` that can take precedence over the released `/usr/bin/amplefile`.
+**Settings → Command Line** recognizes the preview package’s `/usr/bin/amplefile-native`. The preview installs side by side with the release, with its own app id and **AmpleFile Rust Development** profile. For a development bundle or AppImage, **Add to Terminal** creates `~/.local/bin/amplefile-native`. Settings identifies an existing `~/.local/bin/amplefile` that can take precedence over the released `/usr/bin/amplefile`.
 
-The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected agent's configuration directory. It gives the absolute path to this copy's command. Add the AppImage to Terminal first so its Skill can use a stable path. The installed release keeps its own `skills/amplefile/SKILL.md`. **Show Skill**, **Copy Skill**, and the native CLI's `skill` command render the same instructions. [Command Line checks](../benchmarks/native/product-parity/compat/command-line.md)
+The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected agent's configuration directory. It gives the absolute path to this copy's command. Add an unpackaged bundle or AppImage to Terminal first so its Skill can use the preview alias. The installed release keeps its own `skills/amplefile/SKILL.md`. **Show Skill**, **Copy Skill**, and the native CLI's `skill` command render the same instructions. [Command Line checks](../benchmarks/native/product-parity/compat/command-line.md)
 
 ### AI Providers and AI Models
 

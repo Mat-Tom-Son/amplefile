@@ -1,6 +1,6 @@
 ---
 name: amplefile-native
-description: Drive AmpleFile on this computer from the command line. List Connected Folders, hand work to a folder's Worker and wait for the result, ask the AmpleFile Agent to coordinate across folders, follow requests, undo changes, and run Automations. Use when the person asks you to do something in their AmpleFile Connected Folders or with their Workers.
+description: Drive the AmpleFile native preview through its own amplefile-native command and AmpleFile Rust Development profile. Use when the person asks you to work with Connected Folders or Workers in the native preview.
 ---
 
 # AmpleFile

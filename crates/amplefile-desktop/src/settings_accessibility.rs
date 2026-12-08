@@ -915,7 +915,7 @@ impl SettingsTree {
                         }
                     }
                     Page::CommandLine if s.data.is_object() => {
-                        if s.data["installed"] == true {
+                        if s.data["installed"] == true || s.data["legacyLink"].is_string() {
                             add(
                                 "Remove Terminal Command".into(),
                                 Role::Button,
