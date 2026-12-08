@@ -483,7 +483,7 @@ impl Sync<'_, '_> {
         kind: &str,
         pieces: &[Chunk],
         truncated: bool,
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         self.start_slice()?;
         if self
             .db
@@ -494,9 +494,7 @@ impl Sync<'_, '_> {
             )
             .map_err(sql)?
         {
-            return Err(invalid(
-                "The indexed content key already belongs to another file type.",
-            ));
+            return Ok(false);
         }
         clear_chunks(self.db, sha)?;
         let mut slices = pieces.chunks(CONTENT_SLICE).peekable();
@@ -508,7 +506,8 @@ impl Sync<'_, '_> {
             }
             offset += slice.len();
         }
-        finish_content(self.db, sha, kind, pieces.len(), truncated, &self.now)
+        finish_content(self.db, sha, kind, pieces.len(), truncated, &self.now)?;
+        Ok(true)
     }
 
     fn file(&mut self, mut file: File, path: &str) -> io::Result<()> {
@@ -601,19 +600,22 @@ impl Sync<'_, '_> {
                         }
                     }
                 };
-                if self
+                let existing_kind = self
                     .db
-                    .query_row(
-                        "SELECT 1 FROM contents WHERE sha256=? AND kind=?",
-                        params![sha, kind],
-                        |_| Ok(()),
-                    )
+                    .query_row("SELECT kind FROM contents WHERE sha256=?", [&sha], |row| {
+                        row.get::<_, String>(0)
+                    })
                     .optional()
-                    .map_err(sql)?
-                    .is_some()
-                {
-                    key = Some(sha);
-                    status = "indexed"
+                    .map_err(sql)?;
+                let mut content = None;
+                if let Some(existing_kind) = existing_kind {
+                    if existing_kind == kind {
+                        key = Some(sha.clone());
+                        status = "indexed";
+                    } else {
+                        status = "unreadable";
+                        reason = Some("content-key-collision");
+                    }
                 } else if let Some(format) = format {
                     let report = reader::read(
                         format,
@@ -643,15 +645,13 @@ impl Sync<'_, '_> {
                                     break;
                                 }
                             }
-                            self.write_file_content(&sha, kind, &pieces, cut)?;
-                            key = Some(sha);
-                            status = "indexed";
+                            content = Some((pieces, cut));
                         }
                         TooLarge => status = "too-large",
                         Unavailable => status = "pending",
                         outcome => {
                             tries += 1;
-                            key = Some(sha);
+                            key = Some(sha.clone());
                             reason = Some(match outcome {
                                 Locked => "locked",
                                 Damaged => "damaged",
@@ -671,11 +671,18 @@ impl Sync<'_, '_> {
                     search::decode_text(&bytes, Path::new(path))
                 } {
                     let (pieces, truncated) = chunks(&text, kind);
-                    self.write_file_content(&sha, kind, &pieces, truncated || partial_export)?;
-                    key = Some(sha);
-                    status = "indexed"
+                    content = Some((pieces, truncated || partial_export));
                 } else {
                     status = "binary"
+                }
+                if let Some((pieces, truncated)) = content {
+                    if self.write_file_content(&sha, kind, &pieces, truncated)? {
+                        key = Some(sha);
+                        status = "indexed";
+                    } else {
+                        status = "unreadable";
+                        reason = Some("content-key-collision");
+                    }
                 }
                 if identity(&file.metadata()?) != id {
                     self.transaction.take();
@@ -1070,6 +1077,69 @@ mod tests {
         assert!(finished.last_sync_at.is_some());
         assert!(!finished.indexing_now);
         assert!(finished.progress.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_content_key_collision_preserves_existing_chunks_and_other_files() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        std::fs::write(root.join("original.txt"), "Cobalt archive")?;
+        refresh_smart_search(&state, &folder)?;
+
+        let scope = Scope::new(&state, &folder, true)?;
+        let db = open_db(&scope, &state, true)?.expect("index database");
+        // Construct a retained key from a different reader/file type. Keep
+        // its live file and full-text references as an older index would.
+        let conflicting = b"Amber collision";
+        let key = format!("{:x}:text", Sha256::digest(conflicting));
+        db.execute("UPDATE contents SET sha256=?, kind='document'", [&key])
+            .map_err(sql)?;
+        db.execute("UPDATE chunks SET sha256=?", [&key])
+            .map_err(sql)?;
+        db.execute("UPDATE files SET sha256=?", [&key])
+            .map_err(sql)?;
+        std::fs::write(root.join("collision.txt"), conflicting)?;
+        std::fs::write(root.join("healthy.txt"), "Cerulean horizon")?;
+
+        for _ in 0..2 {
+            let refreshed = refresh_smart_search(&state, &folder)?;
+            assert_eq!(refreshed.files, Some(2));
+            let row = db
+                .query_row(
+                    "SELECT status, reason, sha256 FROM files WHERE path='collision.txt'",
+                    [],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, Option<String>>(2)?,
+                        ))
+                    },
+                )
+                .map_err(sql)?;
+            assert_eq!(
+                row,
+                ("unreadable".into(), "content-key-collision".into(), None)
+            );
+            assert_eq!(
+                smart_search(&state, &folder, "cobalt", 10)?.hits[0]
+                    .path
+                    .as_deref(),
+                Some("original.txt")
+            );
+            assert_eq!(
+                smart_search(&state, &folder, "cerulean", 10)?.hits[0]
+                    .path
+                    .as_deref(),
+                Some("healthy.txt")
+            );
+            assert!(smart_search(&state, &folder, "amber", 10)?.hits.is_empty());
+        }
         Ok(())
     }
 
