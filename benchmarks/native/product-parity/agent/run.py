@@ -19,8 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "worker-chat"))
 from x11 import Display, WindowAttributes
 
 
-def until(check, description):
-    deadline = time.monotonic() + 12
+def until(check, description, timeout=12):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if result := check():
             return result
@@ -484,7 +484,12 @@ def main():
             time.sleep(.35)
             capture(window, "worker-mention")
             x11.key("Return")
+            until(lambda: text_value("Message the AmpleFile Agent") == "@Research ",
+                  "the selected Worker mention in the draft")
             x11.type("gather")
+            mention_message = "@Research gather"
+            until(lambda: text_value("Message the AmpleFile Agent") == mention_message,
+                  "the complete Worker mention message before sending")
             x11.key("Return")
             draft_id = json.loads((state / "native-window/agent-chat.json").read_text())
             agent_log = logs / f"{draft_id}.jsonl"
@@ -492,8 +497,29 @@ def main():
             def agent_messages():
                 return [json.loads(line) for line in agent_log.read_text().splitlines()] if agent_log.exists() else []
 
-            until(lambda: any(row.get("addressedConnectedFolderIds") == [registered] for row in agent_messages()),
-                  "the persisted Agent message with a host-resolved Worker id")
+            def accepted_mention():
+                journal = state / "cli/receipts/act.jsonl"
+                rows = [json.loads(line) for line in journal.read_text().splitlines()]
+                accepted = next((row for row in rows if row.get("command") == "agent.send"
+                                 and row.get("surface") == "popover"
+                                 and row.get("outcome") == "accepted"), None)
+                if accepted is None:
+                    return None
+                problems = [row for row in rows if row["requestId"] == accepted["requestId"]
+                            and row["outcome"] not in ("accepted", "ok")]
+                assert not problems, problems
+                return accepted
+
+            admission = until(accepted_mention, "the issued Worker mention admitted by the Engine")
+
+            def persisted_mention():
+                accepted_mention()
+                return any(row.get("id") == admission["requestId"] + "-user"
+                           and row.get("addressedConnectedFolderIds") == [registered]
+                           and row.get("content") == mention_message for row in agent_messages())
+
+            until(persisted_mention, "the exact persisted Agent message with a host-resolved Worker id",
+                  timeout=45)
             until(lambda: any(row.get("role") == "assistant" for row in agent_messages()), "the fixture reply")
             checks["workerMentionDelivered"] = True
 
