@@ -1,8 +1,11 @@
 use super::*;
+use rusqlite::{Transaction, TransactionBehavior};
 use std::io::BufRead;
 const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_CHUNKS: usize = 2000;
 const MAX_WALK: usize = 200_000;
+const CONTENT_SLICE: usize = 250;
+const GARBAGE_SLICE: u32 = 100;
 fn kind(path: &Path) -> Option<&'static str> {
     let ext = path
         .extension()
@@ -140,6 +143,7 @@ fn put_pieces(
 }
 struct Sync<'a, 's> {
     db: &'a Connection,
+    transaction: Option<Transaction<'a>>,
     monitor: &'a mut dyn FnMut(&Path),
     cancelled: &'a dyn Fn() -> bool,
     policy: Policy<'s>,
@@ -151,6 +155,28 @@ struct Sync<'a, 's> {
     pictures: bool,
 }
 impl Sync<'_, '_> {
+    fn check_running(&self) -> io::Result<()> {
+        if (self.cancelled)() {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "Indexing stopped."));
+        }
+        Ok(())
+    }
+
+    fn commit(&mut self) -> io::Result<()> {
+        self.check_running()?;
+        self.policy.scope.verify_root()?;
+        if let Some(transaction) = self.transaction.take() {
+            transaction.commit().map_err(sql)?;
+        }
+        Ok(())
+    }
+
+    fn next_slice(&mut self) -> io::Result<()> {
+        self.commit()?;
+        self.transaction = Some(Transaction::new_unchecked(self.db, TransactionBehavior::Immediate).map_err(sql)?);
+        Ok(())
+    }
+
     fn walk(
         &mut self,
         dir: &OwnedFd,
@@ -171,12 +197,7 @@ impl Sync<'_, '_> {
             git.push(rule);
         }
         for entry in fs::Dir::read_from(dir)? {
-            if (self.cancelled)() {
-                return Err(io::Error::new(
-                    io::ErrorKind::Interrupted,
-                    "Indexing stopped.",
-                ));
-            }
+            self.check_running()?;
             if self.visited >= MAX_WALK || self.files >= 50_000 {
                 self.complete = false;
                 break;
@@ -218,11 +239,13 @@ impl Sync<'_, '_> {
                     if stat.st_flags & 0x40000000 != 0 {
                         continue;
                     }
-                    let Ok(file) = file_at(dir, name) else {
-                        self.complete = false;
-                        continue;
-                    };
-                    self.file(file, path)?;
+                    match file_at(dir, name) {
+                        Ok(file) => self.file(file, path)?,
+                        Err(_) => self.complete = false,
+                    }
+                    if self.files.is_multiple_of(CONTENT_SLICE) {
+                        self.next_slice()?;
+                    }
                 }
                 _ => {}
             }
@@ -339,6 +362,7 @@ impl Sync<'_, '_> {
                         self.pictures && matches!(format, "pdf" | "picture" | "tiff"),
                         self.cancelled,
                     );
+                    self.check_running()?;
                     use reader::Outcome::*;
                     match report.outcome {
                         Read => {
@@ -405,6 +429,7 @@ impl Sync<'_, '_> {
         if let Some(logs) = optional(child_dir(&root, "conversations"))? {
             (self.monitor)(&meta.join("conversations"));
             for entry in fs::Dir::read_from(&logs)? {
+                self.check_running()?;
                 let entry = entry?;
                 let Some((name, id)) = entry
                     .file_name()
@@ -438,6 +463,7 @@ impl Sync<'_, '_> {
                     .map_err(sql)?;
                 let mut line = Vec::new();
                 loop {
+                    self.check_running()?;
                     line.clear();
                     if reader.read_until(b'\n', &mut line)? == 0 {
                         break;
@@ -468,9 +494,41 @@ impl Sync<'_, '_> {
                 if let Some(s) = summary.finish() {
                     self.db.execute("INSERT INTO conversations(conversation_id,identity,truncated,title) VALUES(?,?,0,?) ON CONFLICT(conversation_id) DO UPDATE SET identity=excluded.identity,truncated=0,title=excluded.title",params![id,version,s.title]).map_err(sql)?;
                 }
+                self.next_slice()?;
             }
         }
         self.db.execute_batch("DELETE FROM conversations WHERE conversation_id NOT IN (SELECT id FROM seen_chats); DELETE FROM chat_messages WHERE conversation_id NOT IN (SELECT conversation_id FROM conversations)").map_err(sql)
+    }
+
+    fn collect_unreferenced(&mut self) -> io::Result<()> {
+        self.db.execute_batch(
+            "CREATE TEMP TABLE unreferenced AS SELECT sha256 FROM contents
+             WHERE NOT EXISTS(SELECT 1 FROM files f WHERE f.sha256=contents.sha256)
+             AND NOT EXISTS(SELECT 1 FROM chat_messages m WHERE m.sha256=contents.sha256);
+             CREATE TEMP TABLE garbage(sha256 TEXT PRIMARY KEY);",
+        ).map_err(sql)?;
+        loop {
+            self.check_running()?;
+            let selected = self.db.execute(
+                "INSERT INTO garbage SELECT sha256 FROM unreferenced LIMIT ?",
+                [GARBAGE_SLICE],
+            ).map_err(sql)?;
+            if selected == 0 {
+                return Ok(());
+            }
+            self.db.execute_batch(
+                "CREATE TEMP TABLE garbage_ids AS SELECT id FROM chunks WHERE sha256 IN (SELECT sha256 FROM garbage);
+                 DELETE FROM chunk_text WHERE rowid IN (SELECT id FROM garbage_ids);
+                 DELETE FROM vectors WHERE chunk_id IN (SELECT id FROM garbage_ids);
+                 DELETE FROM embedding_tries WHERE chunk_id IN (SELECT id FROM garbage_ids);
+                 DELETE FROM chunks WHERE id IN (SELECT id FROM garbage_ids);
+                 DELETE FROM contents WHERE sha256 IN (SELECT sha256 FROM garbage);
+                 DELETE FROM unreferenced WHERE sha256 IN (SELECT sha256 FROM garbage);
+                 DROP TABLE garbage_ids;
+                 DELETE FROM garbage;",
+            ).map_err(sql)?;
+            self.next_slice()?;
+        }
     }
 }
 
@@ -516,11 +574,10 @@ pub(super) fn refresh_watching(
     if mode(&scope)? != "on" {
         return Err(invalid("Smart Search is paused."));
     }
-    let mut db = open_db(&scope, state, true)?.unwrap();
-    let tx = db
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(sql)?;
-    tx.execute_batch("CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY); CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);").map_err(sql)?;
+    let db = open_db(&scope, state, true)?
+        .ok_or_else(|| invalid("Missing Smart Search index."))?;
+    db.execute_batch("CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY); CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);").map_err(sql)?;
+    let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate).map_err(sql)?;
     let pictures = preferences(scope._state_lease.as_ref().unwrap())?
         .get(&scope.id)
         .is_none_or(|v| v["pictures"] != false);
@@ -541,11 +598,17 @@ pub(super) fn refresh_watching(
         [picture_reading],
     )
     .map_err(sql)?;
+    tx.execute(
+        "INSERT OR REPLACE INTO meta VALUES ('walk',?),('passFinished','')",
+        [r#"{"complete":false,"stoppedBy":null,"excluded":{}}"#],
+    )
+    .map_err(sql)?;
     let mut sync = Sync {
         monitor,
         cancelled,
         pictures,
-        db: &tx,
+        db: &db,
+        transaction: Some(tx),
         policy: Policy::new(&scope)?,
         now: date(SystemTime::now()),
         visited: 0,
@@ -556,33 +619,84 @@ pub(super) fn refresh_watching(
     sync.walk(&scope.root, Path::new(""), &mut Vec::new(), 0)?;
     sync.chats()?;
     if sync.complete {
-        tx.execute_batch("DELETE FROM files WHERE path NOT IN (SELECT path FROM seen_files)")
+        db.execute_batch("DELETE FROM files WHERE path NOT IN (SELECT path FROM seen_files)")
             .map_err(sql)?;
     }
-    // Only unreferenced sources are collected. Unchanged chunks keep their rowids and vectors.
-    tx.execute_batch("CREATE TEMP TABLE unreferenced AS SELECT sha256 FROM contents WHERE NOT EXISTS(SELECT 1 FROM files f WHERE f.sha256=contents.sha256) AND NOT EXISTS(SELECT 1 FROM chat_messages m WHERE m.sha256=contents.sha256); CREATE TEMP TABLE unreferenced_ids AS SELECT id FROM chunks WHERE sha256 IN (SELECT sha256 FROM unreferenced); DELETE FROM chunk_text WHERE rowid IN (SELECT id FROM unreferenced_ids); DELETE FROM vectors WHERE chunk_id IN (SELECT id FROM unreferenced_ids); DELETE FROM embedding_tries WHERE chunk_id IN (SELECT id FROM unreferenced_ids); DELETE FROM chunks WHERE id IN (SELECT id FROM unreferenced_ids); DELETE FROM contents WHERE sha256 IN (SELECT sha256 FROM unreferenced);").map_err(sql)?;
+    sync.next_slice()?;
+    sync.collect_unreferenced()?;
     let walk = json!({"complete":sync.complete,"stoppedBy":if sync.complete{None}else{Some("bound-or-unreadable")},"excluded":{}});
     for (key, value) in [
         ("walk", walk.to_string()),
-        ("lastSyncAt", sync.now),
+        ("lastSyncAt", sync.now.clone()),
         ("chatsComplete", sync.chats_complete.to_string()),
         ("changeToken", uuid::Uuid::new_v4().to_string()),
         ("passFinished", String::new()),
     ] {
-        tx.execute(
+        db.execute(
             "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
             params![key, value],
         )
         .map_err(sql)?;
     }
-    let more = semantic::index_pending(&tx, cancelled)?;
-    if cancelled() || mode(&scope)? != "on" {
-        return Err(invalid(
-            "Smart Search stopped before this refresh finished.",
-        ));
-    }
-    scope.verify_root()?;
-    tx.commit().map_err(sql)?;
-    drop(db);
+    // Committed text can be searched while the embedding helper runs.
+    sync.next_slice()?;
+    let more = semantic::index_pending(&db, cancelled)?;
+    sync.commit()?;
     Ok((status(&scope, state)?, more))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn stopped_first_refresh_keeps_committed_content_and_resumes() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let state = temp.path().join("profile");
+        let root = temp.path().join("Project");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        for n in 0..(CONTENT_SLICE + 55) {
+            std::fs::write(root.join(format!("note-{n}.txt")), format!("parakeet {n}"))?;
+        }
+        let checks = Cell::new(0usize);
+        let cancel = || {
+            let count = checks.get() + 1;
+            checks.set(count);
+            count.is_multiple_of(20)
+                && smart_search_status(&state, &folder).is_ok_and(|status| {
+                    status.files == Some(CONTENT_SLICE) && status.indexing_now
+                })
+        };
+        let result = refresh_watching(&state, &folder, &mut |_| {}, &cancel);
+        assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::Interrupted));
+        let partial = smart_search_status(&state, &folder)?;
+        assert_eq!(partial.files, Some(CONTENT_SLICE));
+        assert_eq!(partial.last_sync_at, None);
+        let scope = Scope::new(&state, &folder, false)?;
+        let db = open_db(&scope, &state, false)?.expect("committed index");
+        let saved: (String, String) = db.query_row(
+            "SELECT path,indexed_at FROM files ORDER BY path LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).map_err(sql)?;
+        drop(db);
+        drop(scope);
+        std::thread::sleep(Duration::from_millis(10));
+        let finished = refresh_smart_search(&state, &folder)?;
+        assert_eq!(finished.files, Some(CONTENT_SLICE + 55));
+        assert_eq!(finished.pending, Some(0));
+        assert_ne!(finished.last_sync_at.as_deref(), Some(saved.1.as_str()));
+        let scope = Scope::new(&state, &folder, false)?;
+        let db = open_db(&scope, &state, false)?.expect("completed index");
+        let indexed_at: String = db.query_row(
+            "SELECT indexed_at FROM files WHERE path=?",
+            [&saved.0],
+            |row| row.get(0),
+        ).map_err(sql)?;
+        assert_eq!(indexed_at, saved.1);
+        Ok(())
+    }
 }
