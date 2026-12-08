@@ -1,10 +1,12 @@
 mod chat_menu;
+mod labels;
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
 use amplefile_platform::OpenTarget;
 use gpui::{EventEmitter, Subscription, div, svg};
+use gpui_component::tooltip::Tooltip;
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
@@ -836,17 +838,40 @@ impl Render for FileTabs {
                 .flex_shrink_0();
             use crate::semantics::Description;
             use accesskit::Role;
+            let paths: Vec<_> = self
+                .tabs
+                .iter()
+                .map(|tab| {
+                    let special = tab
+                        .view
+                        .as_ref()
+                        .map_or_else(|| tab.saved.special(), |view| view.read(cx).special);
+                    special.is_none().then(|| tab.path(cx))
+                })
+                .collect();
+            let names: Vec<_> = self
+                .tabs
+                .iter()
+                .zip(&paths)
+                .map(|(tab, path)| {
+                    tab.view.as_ref().map_or_else(
+                        || {
+                            tab.saved.special().map_or_else(
+                                || {
+                                    path.as_ref()
+                                        .map_or_else(String::new, |path| places::folder_name(path))
+                                },
+                                |place| place.name().into(),
+                            )
+                        },
+                        |view| view.read(cx).place_name(),
+                    )
+                })
+                .collect();
             for (i, tab) in self.tabs.iter().enumerate() {
                 let tab_id = tab.id;
-                let name = tab.view.as_ref().map_or_else(
-                    || {
-                        tab.saved.special().map_or_else(
-                            || places::folder_name(&tab.path(cx)),
-                            |place| place.name().into(),
-                        )
-                    },
-                    |view| view.read(cx).place_name(),
-                );
+                let name = labels::tab_label(i, &names, &paths);
+                let tooltip = paths[i].as_ref().map(|path| path.display().to_string());
                 let selected = i == self.active;
                 let close =
                     Description::new(("close-tab-control", tab_id), Role::Button, "Close Tab")
@@ -876,6 +901,9 @@ impl Render for FileTabs {
                     .flex_1()
                     .h(px(26.))
                     .rounded_md()
+                    .when_some(tooltip.clone(), |tab, text| {
+                        tab.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+                    })
                     .map(|d| {
                         if selected {
                             d.filled_feedback(rgb(Color::Button))
@@ -923,7 +951,12 @@ impl Render for FileTabs {
                     );
                 strip = strip.child(
                     Description::new(("folder-tab-control", tab_id), Role::Tab, name)
-                        .properties(|node| node.set_selected(selected))
+                        .properties(|node| {
+                            node.set_selected(selected);
+                            if let Some(path) = tooltip {
+                                node.set_description(path);
+                            }
+                        })
                         .press(
                             tab,
                             cx.listener(move |this, _, w, cx| {
