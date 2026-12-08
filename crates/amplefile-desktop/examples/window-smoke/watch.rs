@@ -139,18 +139,27 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "both windows reflect external creation and preserve selected file",
     )?;
     capture(&second, evidence, "external-create.png")?;
+    let wait_for_size = |bytes| {
+        let size = if bytes < 1024 {
+            format!("Size, {bytes} B")
+        } else {
+            format!("Size, {:.1} KB", bytes as f64 / 1024.)
+        };
+        wait_until(
+            || {
+                atspi::flat(&accessibility.bus).is_ok_and(|items| {
+                    items.into_iter().filter(|item| item.name == size).count() == 2
+                })
+            },
+            &format!("both selected file inspectors show {size}"),
+        )
+    };
     let initial_bytes = fs::metadata(&path)?.len();
-    atspi::wait_for(
-        &accessibility.bus,
-        &format!("Sample.png, {initial_bytes} B"),
-    )?;
+    wait_for_size(initial_bytes)?;
     image::RgbImage::from_pixel(190, 165, image::Rgb([51u8, 190, 104])).save(&path)?;
     let updated_bytes = fs::metadata(&path)?.len();
     assert_ne!(initial_bytes, updated_bytes);
-    atspi::wait_for(
-        &accessibility.bus,
-        &format!("Sample.png, {updated_bytes} B"),
-    )?;
+    wait_for_size(updated_bytes)?;
     xd(&["key", "space"])?;
     wait_until(
         || preview_color(&second, [51, 190, 104]),
