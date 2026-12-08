@@ -1743,10 +1743,6 @@ fn background_jobs_suite() {
             "A background job's command can be at most 1024 KiB; this one is 1025 KiB.{suffix}"
         )
     );
-    let op=Op::JobStart{task,command:"test -t 0 || exit 1; printf 'ready for answer\n'; read -r reply; printf 'got %s\n' \"$reply\"; printf done > made-by-job.txt".into(),name:Some("Interactive fixture".into()),cwd:None,timeout:Some(8),interactive:true,service:false};
-    let receipt = Uuid::new_v4();
-    let first = e.operate(receipt, owner, op.clone()).unwrap();
-    assert_eq!(first["job"]["surface"], "cli");
     let tool = e
         .harness_tool(
             task,
@@ -1768,7 +1764,12 @@ fn background_jobs_suite() {
         .find(|job| job["command"] == "printf 'Tool job finished\n'")
         .unwrap();
     assert_eq!(tool_job["surface"], "tool");
-    assert_eq!(tool_job["state"], "succeeded", "{tool}");
+    assert_eq!(tool_job["state"], "exited", "{tool}");
+    assert_eq!(tool_job["exitCode"], 0, "{tool}");
+    let op=Op::JobStart{task,command:"test -t 0 || exit 1; printf 'ready for answer\n'; read -r reply; printf 'got %s\n' \"$reply\"; printf done > made-by-job.txt".into(),name:Some("Interactive fixture".into()),cwd:None,timeout:Some(8),interactive:true,service:false};
+    let receipt = Uuid::new_v4();
+    let first = e.operate(receipt, owner, op.clone()).unwrap();
+    assert_eq!(first["job"]["surface"], "cli");
     let job = first["job"]["jobId"].as_str().unwrap().to_owned();
     let mut observer = request(&cwd, Harness::Codex, "wait");
     observer.chat_id = "job-observer".into();
