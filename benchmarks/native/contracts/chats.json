@@ -2,27 +2,29 @@
   "compatible": true,
   "failed": [],
   "failedCount": 0,
-  "nativeCliSha256": "7c18e3ad983615acdbee0df257be7701d500ba300c19eba35f74075a932811bc",
-  "nativeEvidenceSha256": "5feff9a80ecfb6bb3154bc1782d91fba7b0fdd50038dcd6b04eba58f146463f1",
-  "passed": [
-    "abort-idle",
-    "archive-archived",
+  "nativeCliSha256": "192548bda102f85c5d8bd40b0118fab698c77556b8c7750c820b42b7a1d27223",
+  "nativeEvidenceSha256": "33b9c6193d1cc5367a9c245886244d9d910ffe7e6c7ba383bfd497051a6017a8",
+  "ownerDecisionCount": 7,
+  "ownerDecisions": [
     "chat-archive",
     "chat-copy",
     "chat-create",
     "chat-rename",
-    "chat-result",
-    "chat-snooze",
     "chat-status",
+    "removed-snooze",
+    "resume-archived"
+  ],
+  "passed": [
+    "abort-idle",
+    "archive-archived",
+    "chat-result",
     "chats-list",
     "register",
     "resume-active",
-    "resume-archived",
-    "resume-snoozed",
     "unregister"
   ],
-  "passedCount": 15,
-  "releaseEvidenceSha256": "da2b049e95576a8d7dc01ca14f87aed69637460952d0eb7d350ae836aabd467b",
+  "passedCount": 7,
+  "releaseEvidenceSha256": "bfcf7e2ba5c8b3c7479ec84b25e2dc47a0bec42486fddc0f458fd8059c6cc1ec",
   "releasedCliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
   "scenario": "CLI-02 Chat lifecycle and independent copy"
 }

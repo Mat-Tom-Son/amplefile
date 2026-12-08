@@ -385,6 +385,8 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
         ("help-request-id", &["help", "request-id"]),
         ("help-files-unknown", &["help", "files", "unknown"]),
         ("provider-set", &["provider", "set"]),
+        ("removed-chat-list", &["chat", "list"]),
+        ("removed-harness-probe", &["harness", "probe"]),
         ("unknown-command", &["nonsense", "argument"]),
         ("unknown-option", &["files", "mkdir", "--strange"]),
         ("unexpected-positional", &["files", "mkdir", "strange"]),
@@ -623,15 +625,28 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
             // Keep the normalized text so the comparator can point to the first edit.
             record["helpText"] = help.into();
         }
-        if *name == "provider-set" {
+        if matches!(
+            *name,
+            "provider-set" | "removed-chat-list" | "removed-harness-probe"
+        ) {
             let human = app.command(&app.cli).args(*args).output()?;
             ensure(
                 human.status.code() == Some(2) && human.stdout.is_empty(),
                 "The unavailable setup command must exit 2 on stderr.",
             )?;
-            record["humanText"] = String::from_utf8(human.stderr)?
-                .replace("amplefile-native", "amplefile")
-                .into();
+            let terminal =
+                String::from_utf8(human.stderr)?.replace("amplefile-native", "amplefile");
+            let expected = format!(
+                "Unknown command: {}\nRun 'amplefile help' for usage.",
+                args.join(" ")
+            );
+            ensure(
+                record["errorMessage"] == expected
+                    && terminal == format!("{expected}\n")
+                    && reply.get("receiptId").is_none(),
+                &format!("Unexpected refusal for {name}: {record}"),
+            )?;
+            record["humanText"] = terminal.into();
         }
         if matches!(*name, "report-empty-file" | "report-missing-file") {
             ensure(

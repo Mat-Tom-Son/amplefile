@@ -1649,6 +1649,62 @@
       "ok": true,
       "stream": "stdout"
     },
+    "removed-chat-list": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Unknown command: chat list\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "humanText": "Unknown command: chat list\nRun 'amplefile help' for usage.\n",
+      "ok": false,
+      "stream": "stderr"
+    },
+    "removed-harness-probe": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Unknown command: harness probe\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "humanText": "Unknown command: harness probe\nRun 'amplefile help' for usage.\n",
+      "ok": false,
+      "stream": "stderr"
+    },
     "report-empty-file": {
       "command": null,
       "envelope": {

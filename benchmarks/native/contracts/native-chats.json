@@ -113,9 +113,6 @@
         "data.conversation.id": [
           "string"
         ],
-        "data.conversation.snoozedUntil": [
-          "null"
-        ],
         "data.conversation.title": [
           "string"
         ],
@@ -126,9 +123,6 @@
           "object"
         ],
         "data.priorLifecycle.archivedAt": [
-          "null"
-        ],
-        "data.priorLifecycle.snoozedUntil": [
           "null"
         ]
       },
@@ -177,9 +171,6 @@
         ],
         "data.conversation.id": [
           "string"
-        ],
-        "data.conversation.snoozedUntil": [
-          "null"
         ],
         "data.conversation.title": [
           "string"
@@ -240,9 +231,6 @@
         "data.conversation.id": [
           "string"
         ],
-        "data.conversation.snoozedUntil": [
-          "null"
-        ],
         "data.conversation.title": [
           "string"
         ],
@@ -295,9 +283,6 @@
         ],
         "data.conversation.id": [
           "string"
-        ],
-        "data.conversation.snoozedUntil": [
-          "null"
         ],
         "data.conversation.title": [
           "string"
@@ -362,71 +347,6 @@
       "ok": true,
       "stream": "stdout"
     },
-    "chat-snooze": {
-      "command": "chat.snooze",
-      "envelope": {
-        "command": [
-          "string"
-        ],
-        "ok": [
-          "boolean"
-        ],
-        "receiptId": [
-          "string"
-        ]
-      },
-      "errorCode": null,
-      "exitCode": 0,
-      "fields": {
-        "data": [
-          "object"
-        ],
-        "data.connectedFolder": [
-          "object"
-        ],
-        "data.connectedFolder.connectedFolderRoot": [
-          "string"
-        ],
-        "data.connectedFolder.id": [
-          "string"
-        ],
-        "data.connectedFolder.name": [
-          "string"
-        ],
-        "data.conversation": [
-          "object"
-        ],
-        "data.conversation.archivedAt": [
-          "null"
-        ],
-        "data.conversation.createdAt": [
-          "string"
-        ],
-        "data.conversation.id": [
-          "string"
-        ],
-        "data.conversation.snoozedUntil": [
-          "string"
-        ],
-        "data.conversation.title": [
-          "string"
-        ],
-        "data.conversation.updatedAt": [
-          "string"
-        ],
-        "data.priorLifecycle": [
-          "object"
-        ],
-        "data.priorLifecycle.archivedAt": [
-          "null"
-        ],
-        "data.priorLifecycle.snoozedUntil": [
-          "null"
-        ]
-      },
-      "ok": true,
-      "stream": "stdout"
-    },
     "chat-status": {
       "command": "chat.status",
       "envelope": {
@@ -469,9 +389,6 @@
         ],
         "data.conversation.id": [
           "string"
-        ],
-        "data.conversation.snoozedUntil": [
-          "null"
         ],
         "data.conversation.title": [
           "string"
@@ -559,6 +476,33 @@
       "ok": true,
       "stream": "stdout"
     },
+    "removed-snooze": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Unknown command: chat snooze\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
     "resume-active": {
       "command": null,
       "envelope": {
@@ -631,9 +575,6 @@
         "data.conversation.id": [
           "string"
         ],
-        "data.conversation.snoozedUntil": [
-          "null"
-        ],
         "data.conversation.title": [
           "string"
         ],
@@ -644,74 +585,6 @@
           "object"
         ],
         "data.priorLifecycle.archivedAt": [
-          "string"
-        ],
-        "data.priorLifecycle.snoozedUntil": [
-          "null"
-        ]
-      },
-      "ok": true,
-      "stream": "stdout"
-    },
-    "resume-snoozed": {
-      "command": "chat.resume",
-      "envelope": {
-        "command": [
-          "string"
-        ],
-        "ok": [
-          "boolean"
-        ],
-        "receiptId": [
-          "string"
-        ]
-      },
-      "errorCode": null,
-      "exitCode": 0,
-      "fields": {
-        "data": [
-          "object"
-        ],
-        "data.connectedFolder": [
-          "object"
-        ],
-        "data.connectedFolder.connectedFolderRoot": [
-          "string"
-        ],
-        "data.connectedFolder.id": [
-          "string"
-        ],
-        "data.connectedFolder.name": [
-          "string"
-        ],
-        "data.conversation": [
-          "object"
-        ],
-        "data.conversation.archivedAt": [
-          "null"
-        ],
-        "data.conversation.createdAt": [
-          "string"
-        ],
-        "data.conversation.id": [
-          "string"
-        ],
-        "data.conversation.snoozedUntil": [
-          "null"
-        ],
-        "data.conversation.title": [
-          "string"
-        ],
-        "data.conversation.updatedAt": [
-          "string"
-        ],
-        "data.priorLifecycle": [
-          "object"
-        ],
-        "data.priorLifecycle.archivedAt": [
-          "null"
-        ],
-        "data.priorLifecycle.snoozedUntil": [
           "string"
         ]
       },
@@ -763,7 +636,7 @@
       "stream": "stdout"
     }
   },
-  "cliSha256": "7c18e3ad983615acdbee0df257be7701d500ba300c19eba35f74075a932811bc",
+  "cliSha256": "192548bda102f85c5d8bd40b0118fab698c77556b8c7750c820b42b7a1d27223",
   "scenario": "CLI-02 Chat lifecycle and independent copy",
   "variant": "native"
 }

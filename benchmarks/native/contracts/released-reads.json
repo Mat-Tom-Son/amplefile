@@ -51,84 +51,6 @@
         "data.receipts": [
           "array"
         ],
-        "data.receipts[]": [
-          "object"
-        ],
-        "data.receipts[].at": [
-          "string"
-        ],
-        "data.receipts[].automationId": [
-          "string"
-        ],
-        "data.receipts[].cause": [
-          "object"
-        ],
-        "data.receipts[].cause.kind": [
-          "string"
-        ],
-        "data.receipts[].cause.requestId": [
-          "string"
-        ],
-        "data.receipts[].cause.surface": [
-          "string"
-        ],
-        "data.receipts[].copiedPaths": [
-          "array"
-        ],
-        "data.receipts[].copiedPaths[]": [
-          "string"
-        ],
-        "data.receipts[].detail": [
-          "string"
-        ],
-        "data.receipts[].digest": [
-          "string"
-        ],
-        "data.receipts[].fileCount": [
-          "number"
-        ],
-        "data.receipts[].fromConnectedFolderId": [
-          "string"
-        ],
-        "data.receipts[].hopId": [
-          "string"
-        ],
-        "data.receipts[].hopKind": [
-          "string"
-        ],
-        "data.receipts[].outcome": [
-          "string"
-        ],
-        "data.receipts[].requestId": [
-          "string"
-        ],
-        "data.receipts[].restorePointId": [
-          "string"
-        ],
-        "data.receipts[].runId": [
-          "string"
-        ],
-        "data.receipts[].scope": [
-          "string"
-        ],
-        "data.receipts[].sourcePaths": [
-          "array"
-        ],
-        "data.receipts[].sourcePaths[]": [
-          "string"
-        ],
-        "data.receipts[].surface": [
-          "string"
-        ],
-        "data.receipts[].title": [
-          "string"
-        ],
-        "data.receipts[].toConnectedFolderId": [
-          "string"
-        ],
-        "data.receipts[].totalBytes": [
-          "number"
-        ],
         "data.truncated": [
           "boolean"
         ]
@@ -1032,9 +954,6 @@
         "data.changes[].ref": [
           "object"
         ],
-        "data.changes[].ref.automationId": [
-          "string"
-        ],
         "data.changes[].ref.checkpointId": [
           "string"
         ],
@@ -1042,9 +961,6 @@
           "string"
         ],
         "data.changes[].ref.requestId": [
-          "string"
-        ],
-        "data.changes[].ref.runId": [
           "string"
         ],
         "data.changes[].ref.taskId": [
