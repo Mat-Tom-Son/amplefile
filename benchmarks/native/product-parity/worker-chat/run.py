@@ -190,6 +190,10 @@ def main():
             def native_bounds(node):
                 return node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
 
+            def native_box(node):
+                bounds = native_bounds(node)
+                return (bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height)
+
             def composer_height():
                 composer = native_control("Message Worker", Atspi.Role.ENTRY)
                 return native_bounds(composer).height if composer else None
@@ -365,10 +369,8 @@ def main():
             running_chat = native_button("Workshop Plan — Workshop · Working")
             capture("working-in-background")
             assert display.client("Research"), "The Worker must be running behind another folder"
-            bounds = native_bounds(running_chat)
             working = lambda rgb: rgb[2] > rgb[0] + 25 and rgb[1] > rgb[0] + 12
-            assert ink("working-in-background",
-                       (bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height), working) > 35
+            assert ink("working-in-background", native_box(running_chat), working) > 35
             checks["backgroundWorking"] = True
             assert running_chat.get_action_iface().do_action(0)
             time.sleep(.4)
@@ -457,6 +459,7 @@ def main():
 
             display.click(1050, 730)
             display.type("draft through quit")
+            chat_box = native_box(native_button("Workshop Plan — Workshop", chat_status=True))
             assert native_button("Hide Chats").get_action_iface().do_action(0)
             until(lambda: (state / "native-window/chats-folded.json").exists(), "the Chats disclosure")
             assert json.loads((state / "native-window/chats-folded.json").read_text()) is True
@@ -464,10 +467,12 @@ def main():
             child = launch()
             until(token.exists, "the restarted interactive host")
             focus()
-            time.sleep(1)
-            capture("folded-after-quit", ready=lambda: ink("folded-after-quit", (26, 408, 65, 433)) > 10)
-            assert ink("folded-after-quit", (46, 441, 140, 477)) == 0, "Folded rows returned after Quit"
-            assert native_button("Show Chats").get_action_iface().do_action(0)
+            folded = native_button("Show Chats")
+            heading_box = native_box(folded)
+            capture("folded-after-quit", ready=lambda: ink("folded-after-quit", heading_box) > 10)
+            assert ink("folded-after-quit", chat_box) == 0, "Folded rows returned after Quit"
+            assert not native_control("Workshop Plan — Workshop", Atspi.Role.PUSH_BUTTON, chat_status=True)
+            assert folded.get_action_iface().do_action(0)
             until(lambda: json.loads((state / "native-window/chats-folded.json").read_text()) is False,
                   "the reopened Chats disclosure")
             open_workshop_chat()
