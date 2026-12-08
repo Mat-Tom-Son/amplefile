@@ -2398,6 +2398,12 @@ fn automation_suite() {
         .filter(|r| r["scope"] == "hop" && r["outcome"] == "succeeded")
         .collect::<Vec<_>>();
     assert_eq!(hops.len(), 3);
+    for hop in hops.iter().filter(|hop| matches!(hop["hopKind"].as_str(), Some("chat" | "agent"))) {
+        let request = e.request(hop["taskId"].as_str().unwrap()).unwrap();
+        assert_eq!(request["record"]["kind"], "automation");
+        assert_eq!(request["record"]["surface"], "system");
+        assert_eq!(request["record"]["owner"]["conversationId"], hop["conversationId"]);
+    }
     let chat = hops[0]["conversationId"].as_str().unwrap();
     let messages = amplefile_core::read_chat(&one, chat).unwrap();
     assert_eq!(

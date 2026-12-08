@@ -523,9 +523,7 @@ impl Graph {
         }
         let rid = match admission {
             Admission::Compact => return Err(invalid("Compaction has a separate kernel task.")),
-            Admission::Root {
-                parent, surface, ..
-            } => {
+            Admission::Root { parent, surface, automation_title, .. } => {
                 if !matches!(
                     *surface,
                     "cli" | "popover" | "main-window" | "renderer" | "system"
@@ -573,7 +571,13 @@ impl Graph {
                 }
                 store::atomic(&self.owners.join(&rid), b"")?;
                 let projection = crate::limits::request_projection(&record.request.prompt);
-                c.records.push(json!({"schema":"amplefile.request.v1","requestId":rid,"kind":if record.is_agent{"agent"}else if *surface=="cli"{"cli"}else{"connected-folder"},"rootId":root,"parentRequestId":parent_id,"parentTaskId":parent,"depth":depth,"owner":owner,"surface":surface,"createdAt":at,"updatedAt":at,"settledAt":null,"deadline":null,"state":"working","turns":[turn],"childRequestIds":[],"questionIds":[],"results":[],"usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},"continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,"stopRequestedAt":null,"limitHit":null,"reconciledAt":null,"remote":null,"assignment":projection,"content":projection,"attachments":record.attachments.iter().map(|a|a.reference()).collect::<Vec<_>>(),"actions":[],"continuedFromTaskId":null}));
+                let kind = match (automation_title, record.is_agent, *surface) {
+                    (Some(_), _, _) => "automation",
+                    (_, true, _) => "agent",
+                    (_, false, "cli") => "cli",
+                    _ => "connected-folder",
+                };
+                c.records.push(json!({"schema":"amplefile.request.v1","requestId":rid,"kind":kind,"rootId":root,"parentRequestId":parent_id,"parentTaskId":parent,"depth":depth,"owner":owner,"surface":surface,"createdAt":at,"updatedAt":at,"settledAt":null,"deadline":null,"state":"working","turns":[turn],"childRequestIds":[],"questionIds":[],"results":[],"usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},"continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,"stopRequestedAt":null,"limitHit":null,"reconciledAt":null,"remote":null,"assignment":projection,"content":projection,"attachments":record.attachments.iter().map(|a|a.reference()).collect::<Vec<_>>(),"actions":[],"continuedFromTaskId":null}));
                 rid
             }
             Admission::Delivery(batch) => {

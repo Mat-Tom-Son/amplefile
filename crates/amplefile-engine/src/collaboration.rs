@@ -77,7 +77,8 @@ impl Engine {
         let mut state = lock(&self.inner.state);
         let mut graph = lock(&self.inner.graph);
         let r = graph.show(task)?;
-        if r["record"]["owner"].get("connectedFolderId").is_some() || r["record"]["kind"] != "agent"
+        if r["record"]["owner"].get("connectedFolderId").is_some()
+            || !matches!(r["record"]["kind"].as_str(), Some("agent" | "automation"))
         {
             return Err(invalid("This task belongs to a Worker."));
         }
