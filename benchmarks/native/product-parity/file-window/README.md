@@ -243,7 +243,7 @@ The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 | Closed | 035 | The window driver groups three files, types into the Rename dialog and confirms that the renamed folder contains all three originals. Host tests cover grouping, partial rollback, and the one-step inverse. Recovery after an Engine crash still needs a durable grouping intent. |
 | Closed | 055 | The AT-SPI window driver asserts both checkbox states and toggles the command through View. |
 | Closed | 059–060, 105 | The window driver checks the empty wording, the fixed result columns, name filtering, and Return to a recording default opener both with and without Search. |
-| Partial | 083 | The View command entered and exited full screen in X11. The F11 exit check did not pass, and whole-window Zoom remains open. |
+| Partial | 083 | Unmodified F11 entered and exited full screen in both 0.4.1 and the merged preview under X11. Whole-window zoom remains open. [X11 checks and measured release zoom](filewin4-view.json) |
 | Closed | 093–094, 098–100, 104, 106–107 | Search assertions cover the count states, result headers, promotion of duplicate text hits, the 10,000-result pause, resumption to 10,003, nested-folder wording and scope, empty results, and exclusion of Chats from ordinary matches. |
 | Closed | 097 | Stop keeps published Best Matches and cancels outstanding ranked work, as in 0.4.1. The deterministic test delivers an old reply after Stop and again after Keep Searching has retried that folder. Only the new reply changes Best Matches. |
 | Closed | 103 | The AT-SPI journey clicks the named Worker row from plain-folder Search and presses Return in Connected Folder Search. Each creates a Chat in the intended Connected Folder. Commit `bbc5032f`. |
@@ -260,3 +260,18 @@ The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 | Open | 074–075 | New Window offset and window title. |
 | Closed | 089–092, 111 | The window drivers exercise the retired Linux key aliases, the two Escape steps, clipboard movement after the first Escape, and cut dimming in two windows. |
 | Open | 109, 114, 117 | Trash coverage, PDF Preview and thumbnail caching. |
+
+### View zoom
+
+In 0.4.1, **Zoom In** enlarged the sidebar and the other file-window content
+while the client stayed 1280×800. The content boundary beside the sidebar
+moved from x=228 to x=250. GPUI 0.2.2 exposes the display scale as a getter.
+`Window::set_rem_size` changes rem units. The file window also uses fixed
+logical pixels for control sizes, list rows and panel widths. Resizing the
+window changes its bounds. Matching **Actual Size**, **Zoom In** and **Zoom
+Out** requires a per-window logical scale applied to layout, painting, pointer
+coordinates and accessibility bounds together.
+
+The [F11 driver](fullscreen-x11.py) sends the raw X11 keycode and checks the
+window manager's fullscreen state in both directions. Name-based key
+synthesis added Alt to F11 on the isolated Xvfb keymap.
