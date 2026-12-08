@@ -138,6 +138,9 @@ fn relative(path: &Path) -> io::Result<&str> {
 mod chat_file_links;
 pub use chat_file_links::resolve_chat_file_links;
 
+#[path = "history_retention.rs"]
+mod retention;
+
 #[path = "search.rs"]
 mod search;
 pub use search::{
@@ -858,12 +861,12 @@ fn persist(
             false,
         )?;
     }
-    atomic_json(
-        &ensure_dir_at(history, "checkpoints")?,
-        &format!("{}.json", summary.checkpoint_id),
-        &cp,
-        false,
-    )?;
+    let dir = ensure_dir_at(history, "checkpoints")?;
+    let name = format!("{}.json", summary.checkpoint_id);
+    atomic_json(&dir, &name, &cp, false)?;
+    if let Err(error) = retention::prune(history, &dir, &name) {
+        eprintln!("AmpleFile could not prune History: {error}");
+    }
     Ok(SavedCheckpoint {
         checkpoint: summary,
         created: true,

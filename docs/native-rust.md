@@ -94,7 +94,7 @@ Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. 
 
 For an indexed file, **Related** in Info shows matching files from that Connected Folder. Selecting a result opens its folder and selects the file. **History** shows the newest 50 checkpoints for the folder and versions for a selected file. A Connected Folder file’s **Version History** menu entry opens its saved versions. Compare a saved version with the current file or another saved version, inspect the line changes, or open Technical Details. Saved Text, Current Text, and Raw Difference scroll in their own views. Escape and Alt+Left return from Compare to the version list. Version History, Compare, and Restore publish their controls to the window’s accessibility tree. Restoring from that dialog confirms first, then offers Undo. After a Worker changes files, its receipt can reveal them. **Done** clears the receipt and the markers on affected files and folders. [Inspector checks](../benchmarks/native/product-parity/inspector/checks.json) · [Panel parity checks](../benchmarks/native/product-parity/panel/README.md)
 
-History records filenames it cannot safely restore in the checkpoint's skipped list and continues capturing the rest of the folder.
+History records filenames it cannot safely restore in the checkpoint's skipped list and continues capturing the rest of the folder. It keeps 100 checkpoints per Connected Folder by default, controlled by `AMPLEFILE_HISTORY_MAX_CHECKPOINTS` (2–500), and collects objects the retained checkpoints no longer reference.
 
 ## Source map
 

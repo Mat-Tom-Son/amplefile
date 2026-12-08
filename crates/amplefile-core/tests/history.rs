@@ -51,6 +51,54 @@ fn turn_checkpoints_keep_ordinary_versions_when_names_cannot_be_restored() -> io
 }
 
 #[test]
+fn history_retention_loses_only_unreferenced_objects() -> io::Result<()> {
+    if let Ok(bound) = std::env::var("AMPLEFILE_RETENTION_TEST_EXPECTED") {
+        let bound: usize = bound.parse().unwrap();
+        let tmp = tempdir()?;
+        let root = tmp.path().join("Contents");
+        let state = tmp.path().join("state");
+        fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        fs::write(root.join("shared.txt"), b"shared by every checkpoint")?;
+        fs::write(root.join("notes.txt"), b"first version")?;
+        let first = save_checkpoint(&state, &folder, None)?.checkpoint.checkpoint_id;
+        let first_hash = list_file_versions(&state, &folder, Path::new("notes.txt"))?.remove(0).hash_sha256;
+        let shared_hash = list_file_versions(&state, &folder, Path::new("shared.txt"))?.remove(0).hash_sha256;
+        let dir = fs::read_dir(state.join("state/connected-folders"))?.next().unwrap()?.path();
+        let history = dir.join("history");
+        let object = |hash: &str| history.join("objects").join(&hash[..2]).join(&hash[2..]);
+        assert!(object(&first_hash).is_file());
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        for n in 1..=bound {
+            fs::write(root.join("notes.txt"), format!("notes {n}"))?;
+            assert!(save_checkpoint(&state, &folder, None)?.created);
+        }
+        assert_eq!(fs::read_dir(history.join("checkpoints"))?.count(), bound);
+        assert!(!history.join("checkpoints").join(format!("{first}.json")).exists());
+        assert!(!object(&first_hash).exists());
+        assert_eq!(fs::read(object(&shared_hash))?, b"shared by every checkpoint");
+    } else {
+        for (bound, value) in [(100, None), (2, Some("2.9"))] {
+            let mut cmd = std::process::Command::new(std::env::current_exe()?);
+            cmd.args(["--exact", "history_retention_loses_only_unreferenced_objects", "--nocapture"])
+                .env("AMPLEFILE_RETENTION_TEST_EXPECTED", bound.to_string())
+                .env_remove("AMPLEFILE_HISTORY_MAX_CHECKPOINTS");
+            if let Some(value) = value {
+                cmd.env("AMPLEFILE_HISTORY_MAX_CHECKPOINTS", value);
+            }
+            let result = cmd.output()?;
+            assert!(
+                result.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn save_and_restore_writes_release_objects_and_keeps_the_displaced_version() -> io::Result<()> {
     let tmp = tempdir()?;
     let root = tmp.path().join("Contents");
