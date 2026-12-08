@@ -144,7 +144,7 @@ In **Settings → Automations**, select a Connected Folder to filter its Automat
 If a step's request needs an answer, the run ends at that step. The question stays in its Chat, and answering it continues the request without replaying later steps.
 The Automation's title and unattended instructions reach the harness as turn context. The Chat saves the step's message, and the request records that an Automation started it.
 Automation Chat steps use their Worker's before- and after-turn History checkpoints.
-A created-files handoff copies the saved after-turn bytes and refuses the hop when History skipped a matching file or a directory that could contain one.
+A created-files handoff uses checkpoints of the whole source Connected Folder. It copies the saved after-turn bytes and refuses the hop when History skipped a matching file or a directory that could contain one. A Files step with explicit paths or a tree uses the selected live source.
 Later steps are recorded as skipped when a step fails or the run stops.
 A partial result marks the Automation run as Partly Done. The Worker's report summary appears with the step.
 A manual run requested while the same Automation is active records its own skipped run.
@@ -159,6 +159,7 @@ A folder watch that opts into catch-up records whether the gap came from sleep, 
 When another Automation is ready to run before that first scan, AmpleFile takes the baseline before its first step.
 Settings and the CLI show the current folder-watch state or next scheduled time.
 A rename, move, or removal attributed to a run records the file identity that left. An unrelated arrival at that vacated name can start a follow-up.
+An unrelated run's admission leaves the file identities already attributed to the current observation intact.
 On Linux, a logind sleep notification interrupts active Automation runs and holds admissions. After launch or wake, eligible missed slots run with a resume cause and the release’s deterministic catch-up delay.
 Removing a Connected Folder reserves it, stops the Automations that reference it, and waits for their running hops to drain before removing the registration or moving a managed folder. Other unfinished requests still prevent removal. Enabled Automations that referenced the removed folder become suspended.
 
@@ -170,7 +171,7 @@ Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. 
 
 For an indexed file, **Related** in Info shows matching files from that Connected Folder. Selecting a result opens its folder and selects the file. **History** shows the newest 50 checkpoints for the folder and versions for a selected file. A Connected Folder file’s **Version History** menu entry opens its saved versions. Compare a saved version with the current file or another saved version, inspect the line changes, or open Technical Details. Saved Text, Current Text, and Raw Difference scroll in their own views. Escape and Alt+Left return from Compare to the version list. Version History, Compare, and Restore publish their controls to the window’s accessibility tree. Restoring from that dialog confirms first, then offers Undo. After a Worker changes files, its receipt can reveal them. **Done** clears the receipt and the markers on affected files and folders. [Inspector checks](../benchmarks/native/product-parity/inspector/checks.json) · [Panel parity checks](../benchmarks/native/product-parity/panel/README.md)
 
-History records filenames it cannot safely restore in the checkpoint's skipped list and continues capturing the rest of the folder. It keeps 100 checkpoints per Connected Folder by default, controlled by `AMPLEFILE_HISTORY_MAX_CHECKPOINTS` (2–500), and collects objects the retained checkpoints no longer reference. A readable damaged checkpoint still protects the object hashes it names. An unreadable checkpoint pauses pruning and collection.
+History records filenames it cannot safely restore in the checkpoint's skipped list and continues capturing the rest of the folder. It keeps 100 checkpoints per Connected Folder by default, controlled by `AMPLEFILE_HISTORY_MAX_CHECKPOINTS` (2–500), and collects objects the retained checkpoints no longer reference. A readable damaged checkpoint still protects the object hashes it names. An unreadable checkpoint counts toward the retention window and pauses object collection while it remains in that window. Manifests past the window are still pruned.
 
 ## Source map
 
