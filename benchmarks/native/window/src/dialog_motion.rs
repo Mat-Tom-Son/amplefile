@@ -91,19 +91,19 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
     if backdrop()? != delete.last().unwrap().1 {
         return Err("outside click dismissed destructive confirmation".into());
     }
-    // Trap forward and backward traversal. From the frame with two buttons,
-    // three Tabs wrap to Cancel. Enter must activate that focused button.
+    // The destructive confirmation initially focuses Cancel. Verify both
+    // directions wrap inside the dialog before accepting focused Cancel.
     if reduced {
-        xd(&[
-            "key",
-            "--delay",
-            "100",
-            "Tab",
-            "Tab",
-            "Tab",
-            "shift+Tab",
-            "Tab",
-        ])?;
+        control("--focused", "push button", "Cancel")?;
+        for (key, focused) in [
+            ("Tab", "Delete"),
+            ("Tab", "Cancel"),
+            ("shift+Tab", "Delete"),
+            ("shift+Tab", "Cancel"),
+        ] {
+            xd(&["key", key])?;
+            control("--focused", "push button", focused)?;
+        }
     }
     let (x, y) = d.control_center(id, "push button", "Cancel")?;
     let cancel = watch(backdrop, || {
@@ -113,9 +113,9 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
             d.click(id, x, y)
         }
     })?;
-    if cancel.len() != 2
-        || cancel.last().unwrap().1 != bare_window
-        || fs::read(log)? != renamed_chat
+    let still_present = fs::read(log)
+        .map_err(|error| format!("Read Chat after Cancel at {}: {error}", log.display()))?;
+    if cancel.len() != 2 || cancel.last().unwrap().1 != bare_window || still_present != renamed_chat
     {
         return Err(format!(
             "Cancel failed to return to the unchanged chat: {}",
