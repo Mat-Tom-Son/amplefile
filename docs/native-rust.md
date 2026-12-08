@@ -48,20 +48,24 @@ Click a segment in the path bar to copy its absolute path. Double-click a folder
 Native controls publish role, name, state, focus and activation with their
 GPUI elements. The file window collects those descriptions from the painted
 controls. The guided tour, Version History, Info and History content, Worker
-and AmpleFile Agent Chats, model and Context controls, and operation notices
-use that collection. Customize uses the file window's dialog collection.
+and AmpleFile Agent Chats, and model and Context controls use that
+collection. The root announces window errors and operation failures
+assertively and other operation notices politely, including during Search,
+in Trash and Recents, and in the AmpleFile Agent. Customize uses the file
+window's dialog collection.
 Settings keeps its page publisher for controls that still use its
 projection. Its painted model selectors, Limits, File Manager rows,
 Automation actions and notices join the same Settings page tree.
 
 The front modal exposes its own controls and focus. File-window menus and
-the chooser publish command rows, disabled and checked states, and the
-focused item. The arrow keys, Home and End move between enabled commands.
+the chooser publish command rows, disabled states, checkboxes for toggles,
+radio items for choices, and the focused item. The arrow keys, Home and End
+move between enabled commands.
 Escape returns focus to the trigger. AccessKit carries popup and expansion
 properties that its pinned Linux adapter does not currently send to AT-SPI.
 
-The file window and chooser reuse their trees across unchanged paints and
-send AccessKit the nodes whose semantics changed. AT-SPI scrolling moves
+The file window compares its collected tree with the previous frame and
+sends AccessKit the nodes whose semantics changed. AT-SPI scrolling moves
 the file viewport while keeping the current selection. Icon view groups
 its visible file cells by row.
 

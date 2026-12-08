@@ -32,6 +32,12 @@ uses a disposable Trash and cancels both permanent-deletion confirmations.
 It also compares, restores and undoes a saved file version through the
 Version History dialog.
 
+The drive walk also starts a held Worker turn on the mounted volume. The
+Engine refuses Eject while the Worker runs, and Eject succeeds after the
+turn ends. The window walk checks the polite announcement from removing
+a sidebar entry during Search. The dialog walk checks the assertive
+announcement when the Trash changes after Empty Trash is reviewed.
+
 ```sh
 cargo build --locked --offline -j 3 --bins -p amplefile-desktop -p amplefile-cli -p amplefile-host
 export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json

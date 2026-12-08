@@ -20,9 +20,9 @@ Numeric IDs have the `FE-SET-` prefix.
 | --- | --- | --- |
 | 062, 124 | Closed | The chooser walk discovers Places buttons and the file grid, verifies the Connected Folder eligibility and recency rules, exercises both dropdowns, and checks selection and the returned URI. Escape and obsolete row actions leave the request pending. |
 | 115 | Closed | The window walk invokes New Tab, checks selected and inactive tabs, activates an inactive tab, and closes the active tab through its Close Tab button. |
-| 116 | Closed | The Drives walk invokes Mount and Eject through AT-SPI against a removable-volume fixture at the OS command boundary. |
+| 116 | Closed | The Drives walk invokes Mount and Eject through AT-SPI against a removable-volume fixture at the OS command boundary. It also verifies the Engine refuses Eject while a Worker on that volume runs. |
 | 118 | Partial | The Action button opens its accessible menu. AccessKit stores `HasPopup::Menu`. The pinned Unix adapter omits that AT-SPI state, so the button also describes the menu. |
-| 119 | Closed | The window and dialog walks verify first-item focus, arrow travel, checked choices, submenu navigation and Escape focus restoration. |
+| 119 | Closed | The window and dialog walks verify first-item focus, arrow travel, independent checkboxes, radio choices, separators, submenu navigation and Escape focus restoration. |
 | 121 | Closed | The window walk finds File, Edit, View, and Help, invokes File and Edit commands, and finds Minimize, Maximize, and Close. The 0.4.1 Linux menu template uses Help. |
 | 122 | Closed | The window walk checks the named conflict dialog, default focus, and Apply to all checkbox, then invokes Keep Both and compares all four files. |
 | 125 | Closed | The window walk enters a search, locates a result by role and name, selects it through AT-SPI, reads its measured size in Info, and opens the focused result with Return. |
@@ -73,7 +73,7 @@ Numeric IDs have the `FE-SET-` prefix.
 | 151, 152 | Partial | The dialog walk checks the selected fixture model, Context details and Compact Chat. The fixture supplies no reasoning levels. The Unix adapter omits the expanded state. |
 | 157 | Closed | The dialog walk enters Settings through the selected tab and finds the page's tab panel. |
 | 158 | Partial | The dialog walk verifies that Limits reveals the existing labels and values. Verify expansion as an AT-SPI state. |
-| 160 | Closed | Errors use an alert role or assertive live priority. The Settings walk finds the inline File Reveal failure as a notification and the successful retry as a separate status. |
+| 160 | Closed | The window root publishes alerts and notices for the listing, Search, Trash, Recents and the Agent. The window and dialog walks verify the priority of the AT-SPI announcement events for a sidebar removal during Search and a failed Empty Trash request. Settings also verifies an inline alert and a distinct success status. |
 | 161 | Partial | The Go to Folder walk checks the focused combobox, arrow-selected suggestion and its AT-SPI action. Verification of expanded state and active-suggestion announcements remains open. |
 
 ## File-window integration verification
@@ -176,3 +176,23 @@ compares a CLI-created checkpoint, reads technical details, restores it,
 and undoes the restore, checking the file contents. The window walk also
 opens a saved Agent Chat through the Agent's own Chats search before
 invoking New Chat. [Runner and prerequisites](README.md)
+
+## Settings3 merge review
+
+The integration at `5a3aecf6` merges `22f6c491`. The application menu
+retains live View choices and Open Recent, Search retains stable result
+identity and its keyboard handlers, the sidebar uses its cached index, and
+Chat tab menus still load their summary asynchronously. All use the
+component-owned popup renderer. The full desktop suite exercises the
+release-derived item menu contract and the popup focus model.
+
+The History panel's `Undo Restore` toast and Version History's `Undo`
+button are exercised separately. The dialog walk compares the restored
+and undone bytes for each.
+
+The file-navigation journey passed, including the release-derived menus,
+sidebar changes, cross-folder Search, file grouping and undo, and
+permission-denied recovery. This workstation lacks the Openbox,
+xdotool and Tesseract command-line executables. The journey ran in an
+isolated Xvfb session using local adapters for the installed XTest and
+Tesseract libraries.
