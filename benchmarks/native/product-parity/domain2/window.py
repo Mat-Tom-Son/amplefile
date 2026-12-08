@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -27,14 +28,14 @@ def type_name(text):
     keys(*(symbols.get(char, char) for char in text))
 
 
-def click(x, y):
+def click(x, y, which=1):
     motion(display, 0, x, y, 0)
     sync(display, 0)
     time.sleep(0.08)
-    button(display, 1, 1, 0)
+    button(display, which, 1, 0)
     sync(display, 0)
     time.sleep(0.08)
-    button(display, 1, 0, 0)
+    button(display, which, 0, 0)
     sync(display, 0)
     time.sleep(0.15)
 
@@ -263,6 +264,25 @@ def run(work, bins, action):
                            env=env, check=True, timeout=10)
             win = wait_window("Projects")
             front(win)
+            if action == "disconnect":
+                click(1063, 67)
+                shutil.rmtree(folder / ".amplefile")
+                click(94, 242, 3)
+                time.sleep(0.4)
+                click(150, 402)
+                time.sleep(0.4)
+                subprocess.run(["import", "-window", "root", work / "disconnect-confirmation.png"],
+                               check=True)
+                click(783, 440)
+                wait_for(lambda: any(row.get("command") == "connected-folders.unregister"
+                                     and row.get("connectedFolderId") == scope
+                                     and row.get("outcome") == "ok"
+                                     for row in saved_acts(profile)), "the Disconnect receipt")
+                assert cli("connected-folders", "list")["connectedFolders"] == []
+                assert not (folder / ".amplefile").exists()
+                assert source.read_text() == "Original project notes.\n"
+                print(json.dumps({"disconnected": True, "contentPreserved": True}))
+                return
             if action == "templates":
                 click(1063, 67)
                 subprocess.run(["import", "-window", "root", work / "recommendations-before.png"],
