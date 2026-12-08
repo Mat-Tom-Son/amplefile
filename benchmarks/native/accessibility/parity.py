@@ -399,6 +399,7 @@ def file_window(exe, folder, scratch):
 
             activate(named("Search", "button"))
             search = named(f"Search {folder.name}", "entry")
+            named("All Connected Folders", "toggle button")
             assert search.queryEditableText().setTextContents("Parity note")
             results = named("Search results", "list box")
             hit = named("Parity note.txt", "list item", results, description="Parity note.txt")
@@ -414,7 +415,7 @@ def file_window(exe, folder, scratch):
             eventually("source folder selected", lambda: selected(source_folder))
             key("F10", "Shift_L")
             item_menu = named("Context Menu", "menu")
-            named("Open", "menu item", item_menu)
+            named("Open Folder", "menu item", item_menu)
             assert not {"Attach to Chat", "Add Files Here…"}.intersection(node.name for node in tree(item_menu))
             key("Escape")
             eventually("context menu dismissed", lambda: not any(n.name == "Context Menu" for n in tree()))
@@ -479,8 +480,13 @@ def file_window(exe, folder, scratch):
             eventually("Chat Title focused", lambda: focused(title))
             assert title.queryEditableText().setTextContents("Updated Plan")
             activate(named("Rename", "button", rename))
-            named(f"Updated Plan — {folder.name}", "button")
-            print("Chat rename dialog exposed its focused title and accepted the update")
+            activate(named(f"Updated Plan — {folder.name}", "button"))
+            named("Plan the project", "paragraph")
+            composer = named("Message Worker", "entry")
+            assert composer.queryEditableText().setTextContents("A disposable Worker draft")
+            eventually("Worker composer accepted editable text",
+                       lambda: value(composer) == "A disposable Worker draft")
+            print("Chat rename, transcript, and Worker composer passed")
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
@@ -508,6 +514,21 @@ def dialogs(exe, folder, scratch):
             assert all(node.name != "Settings" for node in tree())
             key("Escape")
             named("Settings", "button", named("Sidebar", "landmark"))
+            tabs = named("Panel", "page tab list")
+            info = named("Info", "page tab", tabs)
+            history = named("History", "page tab", tabs)
+            assert selected(info)
+            activate(history)
+            eventually("History tab selected", lambda: selected(history))
+            activate(info)
+            eventually("Info tab selected", lambda: selected(info))
+            separator = named("Resize the sidebar", "separator")
+            initial_width = separator.queryValue().currentValue
+            separator.queryValue().currentValue = initial_width + 8
+            eventually("Sidebar width changed through AT-SPI",
+                       lambda: separator.queryValue().currentValue == initial_width + 8)
+            separator.queryValue().currentValue = initial_width
+            eventually("Sidebar width restored", lambda: separator.queryValue().currentValue == initial_width)
             view = named("View", "panel")
             icons = named("Icons", "toggle button", view)
             listing = named("List", "toggle button", view)
@@ -540,6 +561,14 @@ def dialogs(exe, folder, scratch):
                 named(section, "panel", sidebar)
             assert selected(named(folder.name, "button", sidebar))
             trash_button = named("Trash", "button", sidebar)
+            recent_file = folder / "Recently edited.txt"
+            recent_file.write_text("Recent disposable file.\n")
+            activate(named("Recents", "button", sidebar))
+            recents = named("Recent files", "list box")
+            recent_row = named(recent_file.name, "list item", recents)
+            assert str(folder) in recent_row.description, recent_row.description
+            activate(recent_row)
+            eventually("Recents row selected through AT-SPI", lambda: selected(recent_row))
             activate(trash_button)
             eventually("only the current sidebar place is selected", lambda:
                        [n.name for n in walk(sidebar) if selected(n)] == ["Trash"])
@@ -898,7 +927,32 @@ def chooser_keys(exe, folder, scratch):
         assert code == 0 and out["uris"] == [(folder / "Conflict destination").as_uri()]
         assert backend.wait(timeout=8) == 0
 
-    print("Chooser list, filter, path and folder shortcuts passed through AT-SPI keyboard events")
+    many = folder / "Scrollable items"
+    many.mkdir()
+    for index in range(80):
+        (many / f"Item {index:02d}.txt").touch()
+    with chooser_backend(exe, scratch) as backend:
+        reply = ask_portal({
+            "current_folder": GLib.Variant("ay", os.fsencode(many) + b"\x00"),
+        })
+        focus_window("Choose a File")
+        items = named("Folder contents", "table")
+        assert items.queryComponent().grabFocus()
+        eventually("virtualized grid received focus", lambda: focused(items))
+        key("End")
+        last = named("Item 79.txt", "table row", items)
+        eventually("End exposed the bottom row as the active descendant",
+                   lambda: selected(last) and focused(last))
+        key("Home")
+        first = named("Item 00.txt", "table row", items)
+        eventually("Home exposed the top row as the active descendant",
+                   lambda: selected(first) and focused(first))
+        activate(named("Open", "button"))
+        code, result = eventually("selected first virtual row through the portal", reply)[0]
+        assert code == 0 and result["uris"] == [(many / "Item 00.txt").as_uri()]
+        assert backend.wait(timeout=8) == 0
+
+    print("Chooser list, filter, path, folder shortcuts and virtualized scrolling passed")
 
 
 def caret_idle(exe, folder, scratch, chooser_only=False):
