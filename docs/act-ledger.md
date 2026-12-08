@@ -280,8 +280,8 @@ ownership changes.
 
 #### Moves between places
 
-The window accepts **New Folder with Selection** as `files.group-selection` on the
-`main-window` surface. It checks that the selected entries are eligible siblings
+The window handles **New Folder with Selection** as an ordinary file-window
+operation. It checks that the selected entries are eligible siblings
 before creating the folder, then uses the reviewed transfer path. Inside a
 Connected Folder it checks for unfinished work before the safety checkpoint
 and reserves the folder through creation and placement. The IPC result
@@ -366,7 +366,9 @@ and receipts; an item whose name is taken by now in the folder it came
 from, or that is no longer where the move put it, is left out and named. A
 move is refused with the code `busy` only while work is still going on,
 which is the one refusal a caller should try again later. A move between
-two plain folders touches no Connected Folder and is not journaled.
+two plain folders and ordinary window copies leave the act journals unchanged.
+System Trash listing, Put Back, Delete Immediately, and Empty Trash are
+file-window operations outside the ledger.
 
 ### Recently Deleted
 

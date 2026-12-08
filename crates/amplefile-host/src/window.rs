@@ -100,38 +100,50 @@ pub enum WindowAction {
     },
 }
 impl WindowAction {
-    pub(crate) fn name(&self) -> &'static str {
-        match self {
-            Self::ReverseFileChange { .. } => "files.reverse-change",
-            Self::RestoreHistory { path: Some(_), .. } => "history.restore-file",
-            Self::RestoreHistory { path: None, .. } => "history.restore",
-            Self::SetSmartSearchMaster { .. } => "search.settings",
-            Self::ConfigureSmartSearch { .. } => "search.configure",
-            Self::WorkerChanges { .. } => "history.worker-changes",
-            Self::UndoWorkerChanges { .. } => "history.undo-worker-changes",
-            Self::Compress { .. } => "files.compress",
-            Self::ReviewExtract { .. } => "files.review-extract",
-            Self::Extract { .. } => "files.extract",
-            Self::StopOperation { .. } => "files.stop-operation",
-            Self::EjectDrive { .. } => "drives.eject",
-            Self::Create {
-                directory: true, ..
-            } => "files.mkdir",
-            Self::Create {
-                directory: false, ..
-            } => "files.create",
-            Self::NewFolderWithSelection { .. } => "files.group-selection",
-            Self::Rename { .. } => "files.rename",
-            Self::ReviewTransfer { .. } => "files.review-transfer",
-            Self::ResolveTransfer { cut: true, .. } | Self::Paste { cut: true, .. } => "files.move",
-            Self::ResolveTransfer { cut: false, .. } | Self::Paste { cut: false, .. } => {
-                "files.copy"
-            }
-            Self::Trash { .. } => "files.trash",
-            Self::ListTrash => "trash.list",
-            Self::EmptyTrash { .. } => "trash.empty",
-            Self::DeleteTrashItems { .. } => "trash.delete-immediately",
-            Self::PutBack { .. } => "trash.put-back",
+    fn changes_files(&self) -> bool {
+        matches!(
+            self,
+            Self::ReverseFileChange { .. }
+                | Self::RestoreHistory { .. }
+                | Self::UndoWorkerChanges { .. }
+                | Self::Compress { .. }
+                | Self::Extract { .. }
+                | Self::EmptyTrash { .. }
+                | Self::DeleteTrashItems { .. }
+                | Self::PutBack { .. }
+                | Self::Create { .. }
+                | Self::NewFolderWithSelection { .. }
+                | Self::Rename { .. }
+                | Self::ResolveTransfer { .. }
+                | Self::Paste { .. }
+                | Self::Trash { .. }
+        )
+    }
+}
+
+#[derive(Default)]
+pub(super) struct WindowRequests {
+    seen: std::collections::HashSet<uuid::Uuid>,
+    recent: std::collections::VecDeque<uuid::Uuid>,
+}
+
+impl WindowRequests {
+    fn begin(&mut self, id: uuid::Uuid) -> io::Result<()> {
+        if !self.seen.insert(id) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "This window request was already handled.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self, id: uuid::Uuid) {
+        self.recent.push_back(id);
+        if self.recent.len() > 4096
+            && let Some(oldest) = self.recent.pop_front()
+        {
+            self.seen.remove(&oldest);
         }
     }
 }
@@ -356,6 +368,25 @@ impl Server {
         }
         Ok(result)
     }
+    pub(super) fn dispatch_window_action(
+        &self,
+        id: uuid::Uuid,
+        action: WindowAction,
+    ) -> io::Result<Value> {
+        if !action.changes_files() {
+            return self.window_action(id, action);
+        }
+        let lock = || {
+            self.window_requests
+                .lock()
+                .map_err(|_| io::Error::other("File operations unavailable"))
+        };
+        lock()?.begin(id)?;
+        let result = self.window_action(id, action);
+        lock()?.finish(id);
+        result
+    }
+
     pub(crate) fn window_action(
         &self,
         receipt: uuid::Uuid,

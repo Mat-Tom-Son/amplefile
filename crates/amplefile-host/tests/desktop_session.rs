@@ -1631,7 +1631,7 @@ fn trash_stop_preserves_the_unfinished_items_and_reports_the_partial_result() ->
     assert_eq!(fs::read(files.join(&names[2]))?, b"keep me");
     assert!(!directory.exists() && !files.join(&names[0]).exists());
     assert!(window.file_operation_status(id)?.is_none());
-    assert_eq!(cli.receipt(Uuid::new_v4(), id)?["state"], "ok");
+    assert_eq!(cli.receipt(Uuid::new_v4(), id)?["state"], "not_found");
     window.shutdown()?;
     assert!(session.child.wait()?.success());
     Ok(())
@@ -1678,7 +1678,7 @@ fn transfer_stop_during_publication_keeps_the_move_and_settles_its_receipt() -> 
     let held = fs::File::open(history)?;
     flock(&held, FlockOperation::LockExclusive)?;
     let id = Uuid::new_v4();
-    let result = thread::scope(|scope| -> io::Result<Value> {
+    let result = thread::scope(|scope| -> io::Result<(Value, Value)> {
         let job = scope.spawn(|| window.window_action_with_id(id, action));
         let observed = (|| -> io::Result<_> {
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -1686,7 +1686,12 @@ fn transfer_stop_during_publication_keeps_the_move_and_settles_its_receipt() -> 
                 if let Some(status) = window.file_operation_status(id)?
                     && status.stage == "finishing"
                 {
-                    let accepted = cli.receipt(Uuid::new_v4(), id)?;
+                    let rows = fs::read_to_string(profile.join("cli/receipts/act.jsonl"))?;
+                    let accepted: Value = rows
+                        .lines()
+                        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                        .find(|row| row["command"] == "files.move" && row["outcome"] == "accepted")
+                        .expect("per-item departure receipt");
                     let staged = !source.exists() && fs::read(&target)? == b"original";
                     let stop =
                         window.window_action(WindowAction::StopOperation { operation: id })?;
@@ -1702,10 +1707,11 @@ fn transfer_stop_during_publication_keeps_the_move_and_settles_its_receipt() -> 
         let (staged, done, accepted, stop) = observed?;
         assert!(staged);
         assert_eq!(done, 1);
-        assert_eq!(accepted["state"], "accepted");
+        assert_eq!(accepted["outcome"], "accepted");
         assert_eq!(stop["stopping"], false);
-        job.join().expect("move thread panicked")
+        Ok((job.join().expect("move thread panicked")?, accepted))
     })?;
+    let (result, accepted) = result;
     assert_eq!(result["partial"], false);
     assert!(result["failed"].is_null() && result["stopped"].is_null());
     assert_eq!(result["moves"], json!([{"from":source,"to":target}]));
@@ -1717,8 +1723,8 @@ fn transfer_stop_during_publication_keeps_the_move_and_settles_its_receipt() -> 
             .next()
             .is_none()
     );
-    let receipt = cli.receipt(Uuid::new_v4(), id)?;
-    assert_eq!(receipt["requestId"], id.to_string());
+    assert_eq!(cli.receipt(Uuid::new_v4(), id)?["state"], "not_found");
+    let receipt = cli.receipt(Uuid::new_v4(), accepted["requestId"].as_str().unwrap())?;
     assert_eq!(receipt["command"], "files.move");
     assert_eq!(receipt["state"], "ok");
     assert!(window.file_operation_status(id)?.is_none());
@@ -1758,7 +1764,7 @@ fn receipt_lookup_normalizes_a_target_sent_directly_to_the_host() -> io::Result<
 }
 
 #[test]
-fn window_archives_are_receipted_and_cancellable_while_streaming() -> io::Result<()> {
+fn window_archives_are_cancellable_while_streaming() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let state = temp.path().join("state");
     let home = temp.path().join("home");
@@ -1773,9 +1779,7 @@ fn window_archives_are_receipted_and_cancellable_while_streaming() -> io::Result
     })?;
     let archive = doc.join("note.md.zip");
     assert_eq!(copied["path"], archive.to_str().unwrap());
-    let receipt: Uuid = serde_json::from_value(copied["receiptId"].clone())?;
-    let saved = cli.receipt(Uuid::new_v4(), receipt)?;
-    assert_eq!(saved["state"], "ok", "{saved}");
+    assert!(copied.get("receiptId").is_none());
     let review = window.window_action(WindowAction::ReviewExtract {
         path: archive.clone(),
     })?;
@@ -1853,7 +1857,7 @@ fn window_search_settings_write_the_released_marker_and_resume_its_index() -> io
 
 #[test]
 #[cfg(target_os = "linux")]
-fn grouping_siblings_is_one_receipted_change_with_undo_and_redo() -> io::Result<()> {
+fn grouping_siblings_is_one_window_change_with_undo_and_redo() -> io::Result<()> {
     let tmp = tempfile::tempdir()?;
     let home = tmp.path().join("home");
     let state = tmp.path().join("state");
@@ -1893,7 +1897,7 @@ fn grouping_siblings_is_one_receipted_change_with_undo_and_redo() -> io::Result<
         fs::remove_dir(&group)?;
         let id = Uuid::new_v4();
         let created = win.window_action_with_id(id, request.clone())?;
-        assert_eq!(created["receiptId"], serde_json::json!(id));
+        assert!(created.get("receiptId").is_none());
         assert_eq!(created["path"], serde_json::json!(group));
         assert_eq!(created["moves"].as_array().unwrap().len(), 2);
         assert_eq!(
@@ -2814,5 +2818,53 @@ fn nested_connect_refuses_hidden_and_owned_locations_in_the_parent_window() -> i
     let registered = window.register_nested(Uuid::new_v4(), folder.id, &parent.join("New"))?;
     assert_eq!(registered["name"], "New");
     assert!(!child.join("Inside/.amplefile").exists());
+    Ok(())
+}
+
+#[test]
+fn plain_copy_and_system_trash_actions_leave_the_act_journals_untouched() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let from = home.join("First");
+    let to = home.join("Second");
+    fs::create_dir_all(&from)?;
+    fs::create_dir(&to)?;
+    let source = from.join("file");
+    fs::write(&source, b"contents")?;
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+    let journals = || {
+        ["act.jsonl", "act-reads.jsonl"]
+            .map(|file| fs::read(state.join("cli/receipts").join(file)).unwrap_or_default())
+    };
+    let initial = journals();
+    window.window_action(WindowAction::ReviewTransfer {
+        sources: vec![source.clone()],
+        destination: to.clone(),
+        cut: false,
+    })?;
+    let copy = window.window_action(WindowAction::Paste {
+        sources: vec![source],
+        destination: to.clone(),
+        cut: false,
+    })?;
+    assert!(copy.get("receiptId").is_none());
+    let copied = to.join("file");
+    assert_eq!(fs::read(&copied)?, b"contents");
+    window.window_action(WindowAction::ListTrash)?;
+    #[cfg(target_os = "linux")]
+    {
+        let removed = window.window_action(WindowAction::Trash {
+            paths: vec![copied.clone()],
+        })?;
+        assert!(!copied.exists());
+        let id = removed["recoveries"][0]["trashId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        window.window_action(WindowAction::PutBack { id })?;
+        assert_eq!(fs::read(&copied)?, b"contents");
+    }
+    assert_eq!(journals(), initial);
     Ok(())
 }
