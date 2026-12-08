@@ -607,7 +607,6 @@ impl Staged {
             let policy = CopyPolicy {
                 source_owner: src.scope.as_ref(),
                 allow_top_link: true,
-                omit_reserved: true,
                 preserve_whole_tree: false,
                 destination: (crate::portable::device(&pin), pin.st_ino),
             };

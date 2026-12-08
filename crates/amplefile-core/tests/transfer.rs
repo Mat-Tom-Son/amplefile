@@ -154,6 +154,41 @@ fn conflict_review_choices_and_nested_merge_match_the_file_manager() -> io::Resu
     Ok(())
 }
 #[test]
+fn window_copy_keeps_project_configuration_without_copying_portable_identity() -> io::Result<()> {
+    use amplefile_core::{ConflictPolicy, execute_transfer, review_transfer};
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let project = temp.path().join("Project");
+    let destination = temp.path().join("Destination");
+    fs::create_dir(&state)?;
+    fs::create_dir(&destination)?;
+    for (path, bytes) in [
+        (".pi/settings.json", "harness settings"),
+        ("sub/.work-fold/config", "project settings"),
+        ("sub/.AmpleFile/connected-folder.json", "portable identity"),
+    ] {
+        let file = project.join(path);
+        fs::create_dir_all(file.parent().unwrap())?;
+        fs::write(file, bytes)?;
+    }
+    let review = review_transfer(&state, &[project.clone()], &destination, false)?;
+    let result = execute_transfer(
+        &state,
+        &review,
+        &ConflictPolicy::default(),
+        "copy",
+        |_, _, _| panic!("an ordinary copy does not use Trash"),
+    )?;
+    assert!(!result.partial, "{:?}", result.failed);
+    let copied = destination.join("Project");
+    assert_eq!(fs::read(copied.join(".pi/settings.json"))?, b"harness settings");
+    assert_eq!(fs::read(copied.join("sub/.work-fold/config"))?, b"project settings");
+    assert!(!copied.join("sub/.AmpleFile").exists());
+    assert!(project.join("sub/.AmpleFile/connected-folder.json").is_file());
+    Ok(())
+}
+
+#[test]
 fn changed_collision_refuses_and_failed_plain_disposal_puts_back_the_moved_source() -> io::Result<()>
 {
     use amplefile_core::{ConflictChoice, ConflictPolicy, execute_transfer, review_transfer};
