@@ -57,6 +57,7 @@ impl AssetSource for Assets {
             "plus" => include_bytes!("../assets/plus.svg"),
             "refresh" => include_bytes!("../assets/refresh.svg"),
             "search" => include_bytes!("../assets/search.svg"),
+            "sparkle" => include_bytes!("../assets/sparkle.svg"),
             "settings" => include_bytes!("../assets/settings.svg"),
             "trash" => include_bytes!("../assets/trash.svg"),
             "send" => include_bytes!("../assets/send.svg"),

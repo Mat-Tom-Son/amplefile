@@ -100,9 +100,11 @@ use gpui::{
 use gpui::{Menu, MenuItem};
 use gpui_component::Root;
 use std::{
+    cell::RefCell,
     collections::{BTreeSet, HashMap},
     env,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 use uuid::Uuid;
 
@@ -155,7 +157,7 @@ struct FileManager {
     sidebar_location: Option<PathBuf>,
     state: PathBuf,
     path: PathBuf,
-    window_origin: PathBuf,
+    active_connected_folder: Rc<RefCell<Option<String>>>,
     folder: Option<ConnectedFolder>,
     extras: folder_panel::FolderPanel,
     folders: Vec<ConnectedFolder>,
@@ -245,7 +247,7 @@ impl FileManager {
             panes: panes::Panes::new(&state, cx),
             extras: folder_panel::FolderPanel::new(&state),
             state,
-            window_origin: path.clone(),
+            active_connected_folder: Default::default(),
             path,
             folder: None,
             folders: Vec::new(),
@@ -426,6 +428,7 @@ impl FileManager {
                         }
                         this.extras.setup_offer = snapshot.setup_offer;
                         this.folder = snapshot.folder;
+                        this.remember_connected_folder();
                         if this.front_tab && !this.agent {
                             window.set_window_title(&format!("{} — AmpleFile", this.place_name()));
                         }
@@ -483,9 +486,10 @@ impl FileManager {
                                 this.restore_folder_composer(window, cx);
                             }
                         }
-                        this.finish_worker_search(window, cx);
+                        this.finish_worker_search(ticket, window, cx);
                     }
                     Err(error) => {
+                        this.search.cancel_worker_search();
                         this.entries.clear();
                         this.stash_draft(cx);
                         this.folder = None;

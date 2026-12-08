@@ -379,7 +379,7 @@ impl FileManager {
                 body.child(Description::new("ask-to-find", Role::Button, label.clone()).press(
                     row().id("ask-search-worker").mx(px(8.)).mb(px(5.)).px(px(8.))
                         .h(px(34.)).gap(px(8.)).rounded_md().control_feedback()
-                        .child(icon("search", 16., BLUE))
+                        .child(icon("sparkle", 16., BLUE))
                         .child(div().flex_1().min_w_0().truncate().child(label))
                         .child(caption("Return").flex_shrink_0()),
                     cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),

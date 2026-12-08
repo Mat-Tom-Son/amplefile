@@ -571,46 +571,84 @@ def folder_activity(exe, folder, scratch):
 
 
 def search_worker(exe, folder, scratch):
+    child, _ = seed_nested_folders(folder, scratch)
     commands = scratch / "commands"
     commands.mkdir()
     (commands / "pi").symlink_to(ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py")
     os.environ["PATH"] = f"{commands}:{os.environ['PATH']}"
     os.environ["AMPLEFILE_DISABLE_LOGIN_SHELL_ENV"] = "1"
-    scope = ("--connected-folder", folder.name)
-    query = "a silver lighthouse"
-    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
-        try:
-            focus_window("AmpleFile", (1100, 740))
-            choose_fixture_worker(exe, scope)
-            sidebar = named("Sidebar", "landmark")
-            activate(named("home", "button", named("Standard Folders", "panel", sidebar)))
-            named("home contents", "list box")
-            activate(named("Search", "button"))
-            search = named("Search home", "entry")
-            assert search.queryEditableText().setTextContents(query)
+    home = scratch / "home"
+
+    def set_query(place, query, scope_all):
+        activate(named("Search", "button"))
+        search = named(f"Search {place}", "entry")
+        activate(named(f"“{place}”", "toggle button"))
+        assert search.queryEditableText().setTextContents(query)
+        if scope_all:
             named(f"No names or text match “{query}”", "status bar")
             assert not any(n.name.startswith("Ask the") for n in tree())
             activate(named("All Connected Folders", "toggle button"))
-            ask = named(f"Ask the {folder.name} Worker to find “{query}”", "button")
-            activate(ask)
-            named(f"{folder.name} contents", "list box")
-            transcripts = folder / ".amplefile/conversations"
-            prompt = f"Find this for me: “{query}”."
-            def matches_prompt():
-                return sum(path.read_text().count(prompt) for path in transcripts.glob("*.jsonl"))
-            eventually("the fallback Worker received the query", lambda: matches_prompt() == 1)
 
-            activate(named("Search", "button"))
+    def prompts(target, query):
+        transcripts = target / ".amplefile/conversations"
+        prompt = f"Find this for me: “{query}”."
+        return sum(path.read_text().count(prompt) for path in transcripts.glob("*.jsonl"))
+
+    with process(exe, str(home), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            for target in (folder, child):
+                choose_fixture_worker(exe, ("--connected-folder", target.name))
+            sidebar = named("Sidebar", "landmark")
+            standard = named("Standard Folders", "panel", sidebar)
+            connected = named("Connected Folders", "panel", sidebar)
+
+            query = "a silver lighthouse"
+            set_query("home", query, True)
+            activate(named(f"Ask the {folder.name} Worker to find “{query}”", "button"))
+            named(f"{folder.name} contents", "list box")
+            eventually("the first Connected Folder received the fallback query", lambda: prompts(folder, query) == 1)
+
             query = "a blue lighthouse"
-            search = named(f"Search {folder.name}", "entry")
-            assert search.queryEditableText().setTextContents(query)
+            set_query(folder.name, query, False)
             named(f"Ask the Worker to find “{query}”", "button")
             key("Return")
-            prompt = f"Find this for me: “{query}”."
-            eventually("Return sent the query once to the Worker", lambda: matches_prompt() == 1)
+            eventually("Return sent the query once to the current Worker", lambda: prompts(folder, query) == 1)
+
+            activate(named(f"Show Connected Folders inside {folder.name}", "button", connected))
+            activate(named(child.name, "button", connected))
+            named(f"{child.name} contents", "list box")
+            activate(named("home", "button", standard))
+            named("home contents", "list box")
+
+            query = "a red lighthouse"
+            set_query("home", query, True)
+            activate(named(f"Ask the {child.name} Worker to find “{query}”", "button"))
+            named(f"{child.name} contents", "list box")
+            eventually("the last shown Connected Folder received the query", lambda: prompts(child, query) == 1)
+            assert prompts(folder, query) == 0
+
+            activate(named("home", "button", standard))
+            named("home contents", "list box")
+            query = "a lighthouse while unavailable"
+            set_query("home", query, True)
+            ask = named(f"Ask the {child.name} Worker to find “{query}”", "button")
+            moved = child.with_name("Temporarily Unavailable")
+            child.rename(moved)
+            try:
+                activate(ask)
+                try_again = named("Try Again", "button")
+            finally:
+                moved.rename(child)
+            activate(try_again)
+            named(f"{child.name} contents", "list box")
+            until = time.monotonic() + 1
+            while time.monotonic() < until:
+                assert prompts(child, query) == 0
+                time.sleep(.08)
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=False)
-    print("Search sent a plain-folder fallback and a Connected Folder query to the intended Worker")
+    print("Search used the first and last shown Connected Folders, routed Return, and retired a failed request")
 
 
 def notice_cards(exe, folder, scratch):

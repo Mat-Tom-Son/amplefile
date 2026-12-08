@@ -43,6 +43,27 @@ mod tests {
     }
 
     #[test]
+    fn a_queued_worker_search_only_dispatches_for_the_original_front_tab_load() {
+        for (revision, folder, front, dispatches) in [
+            (11, Some("target"), true, true),
+            (11, None, true, false),
+            (11, Some("other"), true, false),
+            (12, Some("target"), true, false),
+            (11, Some("target"), false, false),
+        ] {
+            let request = PendingWorkerSearch {
+                revision: 11,
+                folder: "target".into(),
+                prompt: "Find this for me".into(),
+            };
+            assert_eq!(
+                request.into_prompt(revision, folder, front).as_deref(),
+                dispatches.then_some("Find this for me")
+            );
+        }
+    }
+
+    #[test]
     fn stop_keeps_published_best_matches_and_rejects_a_late_ranked_reply() -> io::Result<()> {
         let fixture = tempfile::tempdir()?;
         let state = fixture.path().join("state");
@@ -446,7 +467,20 @@ pub struct FileSearch {
     results_focus: FocusHandle,
     limited: bool,
     work: SearchWork,
-    pending_worker_search: Option<(String, String)>,
+    pending_worker_search: Option<PendingWorkerSearch>,
+}
+
+struct PendingWorkerSearch {
+    revision: u64,
+    folder: String,
+    prompt: String,
+}
+
+impl PendingWorkerSearch {
+    fn into_prompt(self, revision: u64, folder: Option<&str>, front: bool) -> Option<String> {
+        (front && self.revision == revision && folder == Some(self.folder.as_str()))
+            .then_some(self.prompt)
+    }
 }
 
 #[derive(Default)]
@@ -511,6 +545,10 @@ struct Ranking {
 }
 
 impl FileSearch {
+    pub(super) fn cancel_worker_search(&mut self) {
+        self.pending_worker_search = None;
+    }
+
     pub fn new(w: &mut Window, cx: &mut Context<FileManager>) -> Self {
         let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search Names and File Text"));
         cx.subscribe_in(&input, w, |this, _, e, _, cx| {
@@ -542,7 +580,7 @@ impl FileSearch {
         self.stopped = false;
         self.limited = false;
         self.ordinary = OrdinaryResults::default();
-        self.pending_worker_search = None;
+        self.cancel_worker_search();
         self.pages = Default::default();
         self.chosen = None;
         if self.input.read(cx).text().len() > 0 {
@@ -701,6 +739,16 @@ impl FileManager {
         }
     }
 
+    pub(super) fn remember_connected_folder(&self) {
+        if self.front_tab
+            && self.special.is_none()
+            && let Some(folder) = &self.folder
+        {
+            self.active_connected_folder
+                .replace(Some(folder.id.clone()));
+        }
+    }
+
     fn worker_for_search(&self) -> Option<&ConnectedFolder> {
         if self.special.is_some() {
             return None;
@@ -709,10 +757,11 @@ impl FileManager {
             if self.search.scope != Scope::AllConnectedFolders {
                 return None;
             }
+            let active = self.active_connected_folder.borrow();
             self.folders
                 .iter()
-                .filter(|folder| self.window_origin.starts_with(&folder.root))
-                .max_by_key(|folder| folder.root.components().count())
+                .find(|folder| Some(&folder.id) == active.as_ref())
+                .or_else(|| self.folders.first())
         })
     }
 
@@ -750,17 +799,33 @@ impl FileManager {
         {
             self.start_worker_search(prompt, w, cx);
         } else {
-            self.go(root, w, cx);
-            self.search.pending_worker_search = Some((folder_id, prompt));
+            if self.path == root && self.special.is_none() {
+                if !self.loading {
+                    self.load(w, cx);
+                }
+            } else {
+                self.go(root, w, cx);
+            }
+            self.search.pending_worker_search = Some(PendingWorkerSearch {
+                revision: self.revision,
+                folder: folder_id,
+                prompt,
+            });
         }
     }
 
-    pub(super) fn finish_worker_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some((folder_id, prompt)) = self.search.pending_worker_search.take()
-            && self
-                .folder
-                .as_ref()
-                .is_some_and(|folder| folder.id == folder_id)
+    pub(super) fn finish_worker_search(
+        &mut self,
+        revision: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(pending) = self.search.pending_worker_search.take()
+            && let Some(prompt) = pending.into_prompt(
+                revision,
+                self.folder.as_ref().map(|folder| folder.id.as_str()),
+                self.front_tab,
+            )
         {
             self.start_worker_search(prompt, w, cx);
         }
