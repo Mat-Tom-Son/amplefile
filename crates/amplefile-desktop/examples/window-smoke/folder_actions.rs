@@ -9,6 +9,7 @@ use std::os::unix::fs::MetadataExt;
 use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
 
 pub fn scenario(ev: &Path) -> Result<()> {
+    let accessibility = atspi::Session::start()?;
     let state = ev.join("state");
     let home = ev.join("home");
     fs::create_dir(&home)?;
@@ -81,9 +82,9 @@ pub fn scenario(ev: &Path) -> Result<()> {
     };
     let actions = || xd(&["mousemove", "--window", &id, "822", "61", "click", "1"]);
     let click = |words: &[&str]| click_label(&id, ev, words, None);
-    let confirm = |question: &[&str], answer: &str| -> Result<()> {
-        label_position(&id, ev, question, Some((380, 100, 905, 205)))?;
-        click_label_in(&id, ev, &[answer], None, Some((375, 200, 910, 330)), "1")
+    let confirm = |question: &str, answer: &str| -> Result<()> {
+        accessibility.find(atspi::Role::Dialog, question)?;
+        accessibility.activate(atspi::Role::Button, answer)
     };
     let has =
         |id: &str| Registry::load(&state).is_ok_and(|r| r.folders().iter().any(|f| f.id == id));
@@ -100,7 +101,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     xd(&["windowfocus", &id])?;
     sidebar(&["Field", "Notes"], "3")?;
     click(&["Disconnect"])?;
-    confirm(&["Disconnect", "Field", "Notes?"], "Cancel")?;
+    confirm("Disconnect Field Notes?", "Cancel")?;
     assert!(has(&linked.id));
     assert_eq!(
         fs::read(linked.root.join("kept.txt"))?,
@@ -115,14 +116,18 @@ pub fn scenario(ev: &Path) -> Result<()> {
             chat_id: "chat-folder-busy".into(),
             cwd: linked.root.clone(),
             harness: Harness::ClaudeCode,
-            prompt: "Echo this test message".into(),
+            prompt: "Wait across closed windows. Crash continuity.".into(),
             model: Some("smoke-model".into()),
         },
         &linked.id,
     )?;
+    wait_until(
+        || home.join("turn-started").is_file(),
+        "running linked Worker",
+    )?;
     sidebar(&["Field", "Notes"], "3")?;
     click(&["Disconnect"])?;
-    confirm(&["Disconnect", "Field", "Notes?"], "Disconnect")?;
+    confirm("Disconnect Field Notes?", "Disconnect")?;
     label_position(&id, ev, &["unfinished", "work"], None)?;
     assert!(has(&linked.id));
     host.stop(task)?;
@@ -133,9 +138,10 @@ pub fn scenario(ev: &Path) -> Result<()> {
         },
         "Worker stopped",
     )?;
+    fs::remove_file(home.join("turn-started"))?;
     sidebar(&["Field", "Notes"], "3")?;
     click(&["Disconnect"])?;
-    confirm(&["Disconnect", "Field", "Notes?"], "Disconnect")?;
+    confirm("Disconnect Field Notes?", "Disconnect")?;
     wait_until(|| !has(&linked.id), "linked registration removed")?;
     title("Studio")?;
     assert!(read_appearance(&state, &linked.id)?.is_null());
@@ -163,7 +169,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     xd(&["windowfocus", &id])?;
     actions()?;
     click(&["Delete", "Connected", "Folder"])?;
-    confirm(&["Delete", "Studio?"], "Cancel")?;
+    confirm("Delete Studio?", "Cancel")?;
     assert!(has(&managed.id) && managed.root.join("score.txt").is_file());
     let task = Uuid::new_v4();
     host.start_worker(
@@ -183,7 +189,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
     actions()?;
     click(&["Delete", "Connected", "Folder"])?;
-    confirm(&["Delete", "Studio?"], "Delete")?;
+    confirm("Delete Studio?", "Delete")?;
     label_position(&id, ev, &["unfinished", "work"], None)?;
     assert!(has(&managed.id) && managed.root.join("score.txt").is_file());
     assert!(list_recently_deleted(&state)?.entries.is_empty());
@@ -212,7 +218,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     ])?;
     click(&["Delete", "Connected", "Folder"])?;
     label_position(&id, ev, &["Recently", "Deleted,"], None)?;
-    confirm(&["Delete", "Studio?"], "Delete")?;
+    confirm("Delete Studio?", "Delete")?;
     wait_until(|| !has(&managed.id), "managed registration removed")?;
     title("home")?;
     xd(&["key", "ctrl+Tab"])?;
@@ -224,20 +230,11 @@ pub fn scenario(ev: &Path) -> Result<()> {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0]["connectedFolderId"], managed.id);
     xd(&["windowfocus", &id, "key", "ctrl+comma"])?;
-    wait_until(|| visible("^Settings").is_some(), "Settings window")?;
-    let settings = visible("^Settings").unwrap();
-    xd(&["windowfocus", &settings])?;
-    click_label_in(
-        &settings,
-        ev,
-        &["Recently", "Deleted"],
-        None,
-        Some((0, 25, 230, 725)),
-        "1",
-    )?;
-    label_position(&settings, ev, &["Restore"], None)?;
-    capture(&settings, ev, "recently-deleted.png")?;
-    click_label(&settings, ev, &["Restore"], None)?;
+    accessibility.find(atspi::Role::Button, "Close Settings")?;
+    accessibility.activate(atspi::Role::PageTab, "Recently Deleted")?;
+    accessibility.find(atspi::Role::Button, "Restore Studio")?;
+    capture(&id, ev, "recently-deleted.png")?;
+    accessibility.activate(atspi::Role::Button, "Restore Studio")?;
     wait_until(|| has(&managed.id), "restored managed registration")?;
     assert_eq!(
         fs::read(managed.root.join("score.txt"))?,
@@ -253,7 +250,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
             .any(|c| c.checkpoint_id == checkpoint.checkpoint.checkpoint_id)
     );
     assert!(list_recently_deleted(&state)?.entries.is_empty());
-    close_aux_window(&settings)?;
+    accessibility.activate(atspi::Role::Button, "Close Settings")?;
     xd(&["windowfocus", &id])?;
     sidebar(&["Studio"], "1")?;
     title("Studio")?;
