@@ -35,6 +35,13 @@ and scheduled runs check all pins before the first step. The store leaves
 out individual declarations using a retired Check step, settled trigger, or
 findings placeholder and loads the remaining declarations normally.
 
+
+The Rust preview runs Automations in its Engine while its preview session is
+open, including after the last file window closes. The wake-specific behavior
+below describes the Electron release. The preview uses periodic Engine checks
+and has no Linux suspend or resume notification wired to its folder observer.
+[Preview lifecycle](native-rust.md#build-and-open-a-folder)
+
 ## The rule this design enforces
 
 Connected Folder Chat transcripts are portable: `.amplefile/conversations/`

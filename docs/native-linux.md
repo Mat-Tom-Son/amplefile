@@ -1,0 +1,28 @@
+# Build and install the Linux preview
+
+The Rust preview uses GPUI, the AmpleFile Engine and a local shell CLI. Its package is `amplefile-native-local`, its app id is `com.amplefile.desktop.rust-development`, and its normal profile is `AmpleFile Rust Development` under `XDG_CONFIG_HOME` or `~/.config`. The installed CLI is `/usr/bin/amplefile-native`. The Linux release keeps its own package, desktop id, settings, credential entries and command.
+
+## Build
+
+Use Git, Cargo, an edition-2024 Rust toolchain that can build the locked dependencies, and a C toolchain. On Fedora install development libraries for Fontconfig, FreeType, xkbcommon, xkbcommon-x11, Xcursor, Xfixes and Xrandr. The desktop needs a working Vulkan stack and a Wayland or X11 session. See the [native build commands](native-rust.md#build-a-complete-local-fedora-bundle) to include the helpers and pinned model for OCR and Smart Search.
+
+```sh
+cargo build --locked --workspace -j 3
+cargo check --workspace --all-targets --locked --offline -j 3
+```
+
+For testing, set `AMPLEFILE_DESKTOP_STATE_DIR` to your disposable profile. Use an isolated home, XDG directories and session bus for integration changes. [Contributing](../CONTRIBUTING.md#first-run)
+
+## Package and install
+
+The local package tools take a bundle produced by `local_candidate`. `local_rpm` writes the Fedora RPM. `local_linux_package` creates a DEB or AppImage using the tools documented with the package checks. Keep a local build's complete bundle and companion helpers together. [Build and package verification](../benchmarks/native/packages/README.md)
+
+Install a local RPM on a machine or package-test root you intend to use for the preview. On a Fedora desktop, open **AmpleFile Rust Development** from the launcher. Launch an AppImage from a stable path and use **Settings → Command Line** to add its preview command to Terminal. Settings → File Manager offers the preview's desktop integrations. Package installation leaves existing folder defaults and the released launcher in place.
+
+Uninstall the preview with the package manager that installed it, or remove the AppImage after turning off its integrations and removing its Terminal link in Settings. Application state and ordinary Connected Folder files remain on disk.
+
+## Compare with Linux 0.4.1
+
+Use a fresh profile for each app. Launch the installed release only in an isolated D-Bus and Xvfb session with separate home, config, data, cache and application-state directories. Record the exact inputs, build and results. The [CLI contract grader](../benchmarks/native/contracts/README.md) checks paired behavior and [window measurements](../benchmarks/native/window/README.md) record visible evidence.
+
+The preview package commands create local artifacts. The signed Linux release and its upgrade path are separate from preview development packaging. A local preview verification does not publish a release or promote the preview to the release's identity.

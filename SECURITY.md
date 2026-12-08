@@ -12,7 +12,31 @@ If a secret was exposed, revoke or rotate it with its provider first. Never past
 
 AmpleFile is an early-stage project. Security fixes target the current public release and the `main` branch. Upgrade to the newest release when a fix is published; older releases may not receive a backport.
 
-## Security boundaries
+
+## Rust preview on Linux
+
+The GPUI process and Engine share machine-local state in the preview profile.
+The Engine accepts framed requests over a private Unix-domain socket. The
+desktop and CLI hold separate random session tokens in owner-only profile
+files. The CLI token is restricted to its command allowlist. Receipted acts
+validate selection, request identity and domain policy before effects. This
+IPC is same-user coordination. Processes with the same account's filesystem
+access can read the preview's state.
+
+The preview keeps image-provider keys under its own service in the system
+password store. Linux uses Secret Service, with a KWallet path on supported
+sessions. Settings handles key setup. Neither the CLI nor a Worker tool can
+enter those keys.
+
+When enabled, the preview's FileManager1-compatible service accepts file URIs
+from the user's D-Bus session and may show the files in a window. It uses
+`com.amplefile.desktop.rust-development.FileManager1` and carries no file
+contents back to the caller. Its file chooser backend accepts requests from
+the desktop portal frontend under a separate preview service name. Enabling
+either service is an explicit desktop setting.
+[Native Linux integration](docs/native-linux.md)
+
+## Electron release security boundaries
 
 AmpleFile is local first, but local does not mean that every action is sandboxed:
 
