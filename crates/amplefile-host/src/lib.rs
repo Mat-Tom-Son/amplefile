@@ -728,7 +728,7 @@ impl Server {
                 amplefile_engine::generated_image_placement(&self.root,registry.select(&folder)?,&picture)
             })()),
             Command::WorkerChatActivity => Response::from_result(Ok(self.engine.worker_chat_activity())),
-            Command::ChatWork { folder, chat } => Response::from_result(self.engine.chat_work(&folder, &chat)),
+            Command::ChatWork { folder, chat } => Response::from_result(self.chat_work(&folder, &chat)),
             Command::ContinueChatWork { id, folder, chat, request } => {
                 self.perform(id, "chat.continue", Surface::MainWindow, || {
                     let _reservation = self.work_fence.read()

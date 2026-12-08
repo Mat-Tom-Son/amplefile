@@ -1,6 +1,6 @@
 use super::*;
 use crate::{appearance::rgb, controls::Button, views::caption};
-use amplefile_engine::WorkFile;
+use amplefile_engine::{WorkFile, WorkPlacement};
 use amplefile_host::HostClient;
 use gpui::{Div, Stateful, div};
 use gpui_component::Disableable;
@@ -38,6 +38,7 @@ impl FileManager {
             && work.checklist.is_empty()
             && work.children.is_empty()
             && work.files.is_empty()
+            && work.placements.is_empty()
             && summary.is_none()
         {
             return None;
@@ -95,22 +96,26 @@ impl FileManager {
                 caption(format!("{mark}  {}", item.text))
             }));
         if !work.children.is_empty() {
-            let label = if work.children.len() == 1 {
-                "Work Across Another Worker".into()
+            if self.agent {
+                card = card.child(caption("Delegated Work"));
             } else {
-                format!("Work Across {} Workers", work.children.len())
-            };
-            card = card.child(
-                Button::new("cross-worker-details")
-                    .compact()
-                    .ghost()
-                    .label(label)
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        v.chat.questions.show_children = !v.chat.questions.show_children;
-                        cx.notify();
-                    })),
-            );
-            if self.chat.questions.show_children {
+                let label = if work.children.len() == 1 {
+                    "Work Across Another Worker".into()
+                } else {
+                    format!("Work Across {} Workers", work.children.len())
+                };
+                card = card.child(
+                    Button::new("cross-worker-details")
+                        .compact()
+                        .ghost()
+                        .label(label)
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            v.chat.questions.show_children = !v.chat.questions.show_children;
+                            cx.notify();
+                        })),
+                );
+            }
+            if self.agent || self.chat.questions.show_children {
                 card = card.children(
                     work.children
                         .iter()
@@ -120,6 +125,29 @@ impl FileManager {
         }
         if let Some(summary) = summary {
             card = card.child(div().child(summary.clone()));
+        }
+        if self.agent && (!work.placements.is_empty() || !work.files.is_empty()) {
+            card = card.child(caption("Files and Connected Folders")).children(
+                work.placements.iter().map(|item| {
+                    caption(match item {
+                        WorkPlacement::Copied { name, destination } => {
+                            format!("Copied {name} to {destination}")
+                        }
+                        WorkPlacement::Connected {
+                            name: Some(name),
+                            destination,
+                        } => format!("Connected {name} as {destination}"),
+                        WorkPlacement::Connected {
+                            name: None,
+                            destination,
+                        } => format!("Connected {destination}"),
+                        WorkPlacement::Created(name) => format!("Created {name}"),
+                        WorkPlacement::Unrecorded(name) => {
+                            format!("{name} · No recorded placement")
+                        }
+                    })
+                }),
+            );
         }
         card = card.children(work.files.iter().cloned().enumerate().map(|(index, file)| {
             let name = Path::new(&file.path)

@@ -63,7 +63,7 @@ mod recorded_turn;
 mod retention;
 pub use interactions::{Interaction, InteractionOption, InteractionQuestion, ToolActivity};
 mod requests;
-pub use requests::{ChatWork, WorkFile, WorkerChatActivity};
+pub use requests::{ChatWork, WorkFile, WorkPlacement, WorkerChatActivity};
 mod store;
 mod tool_catalog;
 mod tool_server;
