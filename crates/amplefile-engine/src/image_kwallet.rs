@@ -251,11 +251,17 @@ pub(super) fn seed_test_wallet() -> zbus::Result<()> {
 mod tests {
     use super::*;
     use base64::{Engine as _, engine::general_purpose::STANDARD};
-    use std::{fs, path::PathBuf, process::Command};
+    use std::{
+        fs,
+        path::PathBuf,
+        process::Command,
+        sync::{Mutex, mpsc},
+    };
 
     struct FixtureWallet {
         chromium_entry: bool,
         preview: Option<std::collections::HashMap<String, String>>,
+        delayed_read: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
     }
 
     #[zbus::interface(name = "org.kde.KWallet")]
@@ -296,6 +302,10 @@ mod tests {
                 return String::new();
             }
             if application == PREVIEW {
+                if let Some((started, release)) = self.delayed_read.lock().unwrap().take() {
+                    started.send(()).unwrap();
+                    release.recv_timeout(Duration::from_secs(8)).unwrap();
+                }
                 return self
                     .preview
                     .as_ref()
@@ -354,12 +364,20 @@ mod tests {
 
     #[test]
     fn kwallet_dbus_uses_the_documented_contract_for_all_versions() -> io::Result<()> {
-        let scratch = tempfile::tempdir()?;
+        let scratch = tempfile::Builder::new()
+            .prefix("amplefile-image-keyring-")
+            .tempdir_in("/tmp")?;
+        let home = scratch.path().join("home");
+        fs::create_dir(&home)?;
         // Only the fixture below can claim a wallet name on this bus.
         let config = scratch.path().join("session.conf");
+        let socket = scratch.path().join("session");
         fs::write(
             &config,
-            r#"<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>"#,
+            format!(
+                r#"<busconfig><type>session</type><listen>unix:path={}</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>"#,
+                socket.display()
+            ),
         )?;
         for (index, _) in WALLETS.iter().enumerate() {
             let state = scratch.path().join(format!("copy-{index}"));
@@ -373,10 +391,10 @@ mod tests {
                     "image_keyring::kwallet::tests::private_wallet_bus",
                     "--ignored",
                 ])
-                .env("HOME", scratch.path())
+                .env("HOME", &home)
                 .env("XDG_CONFIG_HOME", scratch.path().join("config"))
                 .env("XDG_DATA_HOME", scratch.path().join("data"))
-                .env("AMPLEFILE_PRIVATE_KWALLET_TEST", scratch.path())
+                .env("AMPLEFILE_KEYRING_TEST_DIR", scratch.path())
                 .env("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS", &state)
                 .env("AMPLEFILE_TEST_KWALLET_INDEX", index.to_string())
                 .output()?;
@@ -393,11 +411,8 @@ mod tests {
     #[test]
     #[ignore = "started by kwallet_dbus_uses_the_documented_contract_for_all_versions"]
     fn private_wallet_bus() {
-        let scratch = PathBuf::from(std::env::var_os("AMPLEFILE_PRIVATE_KWALLET_TEST").unwrap());
-        assert_eq!(
-            std::env::var_os("HOME").as_deref(),
-            Some(scratch.as_os_str())
-        );
+        let address = private_test_bus();
+        let scratch = PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
         let index: usize = std::env::var("AMPLEFILE_TEST_KWALLET_INDEX")
             .unwrap()
             .parse()
@@ -413,7 +428,9 @@ mod tests {
                 .unwrap(),
         );
         fs::write(secure.join("google.bin"), record).unwrap();
-        let service = Builder::session()
+        let (started, reading) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let service = Builder::address(address)
             .unwrap()
             .name(name)
             .unwrap()
@@ -422,6 +439,7 @@ mod tests {
                 FixtureWallet {
                     chromium_entry: index != 0,
                     preview: None,
+                    delayed_read: Mutex::new(Some((started, resume))),
                 },
             )
             .unwrap()
@@ -444,10 +462,21 @@ mod tests {
         // Reopen the same state with no Secret Service or in-memory credentials.
         let engine =
             crate::Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
+        let picture = engine.clone();
+        let key = std::thread::spawn(move || picture.key_for_picture("openai"));
+        reading.recv_timeout(Duration::from_secs(5)).unwrap();
+        let settings = engine.clone();
+        let (status, receive) = mpsc::channel();
+        let poll = std::thread::spawn(move || status.send(settings.image_settings()));
+        let ready = receive.recv_timeout(Duration::from_secs(3));
+        release.send(()).unwrap();
+        poll.join().unwrap().unwrap();
         assert_eq!(
-            engine.key_for_picture("openai").unwrap().unwrap().as_str(),
-            "preview-only-fixture-key"
+            ready.unwrap().unwrap()["automatic"]["id"],
+            "gemini-3.1-flash-image"
         );
+        let key = key.join().unwrap().unwrap().unwrap();
+        crate::image_provider::tests::picture_with_wallet_key(&key, "preview-only-fixture-key");
         assert_eq!(
             engine.key_for_picture("google").unwrap().unwrap().as_str(),
             "af-synthetic-release-key"

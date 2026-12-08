@@ -75,7 +75,6 @@ impl Engine {
             .model_catalog(false)
             .iter()
             .any(|h| h.status.harness == Harness::Codex && h.ready());
-        let _write = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
         let mut providers = Vec::new();
         let mut models = Vec::new();
@@ -154,22 +153,28 @@ impl Engine {
         &self,
         provider: &str,
     ) -> io::Result<Option<zeroize::Zeroizing<String>>> {
-        let mut fallback = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
-        if let Some(key) = fallback.get(provider) {
-            return Ok(Some(key.clone()));
-        }
         if image_keyring::slot(state, provider)?.is_some() {
             return image_keyring::get(state, provider);
         }
-        let key = crate::image_key_migration::read(state, provider)?;
-        if let Some(key) = &key
+        if let Some(key) = lock(&self.inner.image_keys).get(provider).cloned() {
+            return Ok(Some(key));
+        }
+        let imported = crate::image_key_migration::read(state, provider);
+        let mut fallback = lock(&self.inner.image_keys);
+        // Settings may have replaced or removed the key during the wallet read.
+        if image_keyring::slot(state, provider)?.is_some() {
+            drop(fallback);
+            return image_keyring::get(state, provider);
+        }
+        let imported = imported?;
+        if let Some(key) = &imported
             && save_migrated_key(state, provider, key).is_err()
         {
             // An unavailable secret store need not discard the already unlocked key.
             fallback.insert(provider.to_owned(), key.clone());
         }
-        Ok(key)
+        Ok(imported)
     }
 
     pub fn set_image_provider_key(&self, provider: &str, key: Option<&str>) -> io::Result<()> {
@@ -383,7 +388,7 @@ async fn generate_http(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::{
         io::{BufRead, BufReader, Read, Write},
@@ -428,6 +433,28 @@ mod tests {
             write!(reader.get_mut(),"HTTP/1.1 {status} Fixture\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{content}",content.len()).unwrap();
         });
         (endpoint, handle)
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn picture_with_wallet_key(key: &str, expected_key: &'static str) {
+        let raw = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=").unwrap();
+        let (endpoint, server) = serve(
+            "openai",
+            200,
+            json!({"data":[{"b64_json":STANDARD.encode(&raw)}]}),
+            expected_key,
+        );
+        let output = generate(
+            &endpoint,
+            "openai",
+            "gpt-image-2",
+            "synthetic drawing",
+            "wide",
+            key,
+            None,
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(output, raw);
     }
     #[test]
     fn provider_protocols_check_headers_shape_size_and_do_not_echo_key() {
