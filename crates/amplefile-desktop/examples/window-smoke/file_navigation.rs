@@ -398,7 +398,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "one Undo returned the files and removed the grouping folder",
     )?;
 
-    at(plain, "1")?;
+    click_row(&["Plain.txt"], list, "1")?;
     xd(&["key", "ctrl+c"])?;
     let drop_zone = docs.join("Drop Zone");
     fs::create_dir(&drop_zone)?;
@@ -453,23 +453,22 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     title("Drop Zone")?;
     label_position(&id, evidence, &["Drop", "Zone"], sidebar)?;
     fs::create_dir(drop_zone.join("Keyboard Target"))?;
-    fs::write(drop_zone.join(".HiddenFixture.txt"), "a hidden file")?;
+    fs::write(drop_zone.join(".Hidden Fixture.txt"), "a hidden file")?;
     xd(&["key", "ctrl+h", "ctrl+t"])?;
-    label_position(&id, evidence, &["HiddenFixture.txt"], list)?;
+    label_position(&id, evidence, &["Fixture.txt"], list)?;
     assert_eq!(
         fs::read_to_string(prefs.join("show-hidden-files.json"))?.trim(),
         "true"
     );
     xd(&["key", "ctrl+f"])?;
     xd(&["type", "Keyboard Target"])?;
-    label_position(
-        &id,
-        evidence,
-        &["Keyboard", "Target"],
-        Some((230, 130, 920, 650)),
-    )?;
-    xd(&["key", "ctrl+f", "Down"])?;
-    label_position(&id, evidence, &["1", "of", "1", "selected"], None)?;
+    let search_rows = Some((230, 203, 920, 650));
+    label_position(&id, evidence, &["Keyboard", "Target"], search_rows)?;
+    xd(&["key", "ctrl+f"])?;
+    label_position(&id, evidence, &["Keyboard", "Target"], search_rows)?;
+    xd(&["key", "Down"])?;
+    label_position(&id, evidence, &["selected"], Some((745, 741, 955, 794)))?;
+    click_row(&["Keyboard", "Target"], search_rows, "1")?;
     title("Drop Zone")?;
     xd(&["key", "Return"])?;
     title("Keyboard Target")?;

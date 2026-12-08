@@ -7,7 +7,7 @@ use crate::views::{ACTIVE, BLUE, CONTROL, MUTED, button, caption, column, glyph,
 use accesskit::{Live, Role};
 use amplefile_core::{SearchOptions, SearchPage};
 use gpui::{Div, FontWeight, SharedString, Task, div, uniform_list};
-use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveUp};
 use std::{collections::VecDeque, io, time::Duration};
 
 const RESULTS_PER_RUN: usize = 10_000;
@@ -404,6 +404,24 @@ impl FileManager {
         );
         let mut body = column()
             .key_context("SearchFiles")
+            .capture_action(cx.listener(|s, _: &MoveDown, w, cx| {
+                s.choose_search_result(true, w, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|s, _: &MoveUp, w, cx| {
+                s.choose_search_result(false, w, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|s, enter: &Enter, w, cx| {
+                if !enter.secondary {
+                    s.open_chosen_hit(w, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|s, _: &Escape, w, cx| {
+                s.toggle_search(w, cx);
+                cx.stop_propagation();
+            }))
             .on_action(cx.listener(|s, _: &NextMatch, w, cx| {
                 s.choose_search_result(true, w, cx);
                 cx.stop_propagation();
@@ -413,10 +431,8 @@ impl FileManager {
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(|s, _: &OpenMatch, w, cx| {
-                if let Some(target) = s.search.chosen.as_ref().map(|hit| hit.target.clone()) {
-                    s.open_search_result(target, w, cx);
-                    cx.stop_propagation();
-                }
+                s.open_chosen_hit(w, cx);
+                cx.stop_propagation();
             }))
             .flex_1()
             .min_h_0()
@@ -704,6 +720,12 @@ impl FileManager {
             self.show_history(cx);
         }
         cx.notify();
+    }
+
+    fn open_chosen_hit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(target) = self.search.chosen.as_ref().map(|hit| hit.target.clone()) {
+            self.open_search_result(target, w, cx);
+        }
     }
 
     pub(super) fn open_search_result(
