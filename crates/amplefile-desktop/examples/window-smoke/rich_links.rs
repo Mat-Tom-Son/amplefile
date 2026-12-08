@@ -69,10 +69,31 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .spawn()?,
         state.clone(),
     );
-    tour::press_control(&bus, title)?;
-    let w = xd(&["search", "--onlyvisible", "--name", "AmpleFile$"])?;
-    let w = w.lines().last().ok_or("Missing file window")?;
-    xd(&["windowsize", w, "1280", "800", "windowfocus", w])?;
+    let mut window = String::new();
+    wait_until(
+        || {
+            window = xd(&[
+                "search",
+                "--onlyvisible",
+                "--name",
+                "^Link Workshop — AmpleFile$",
+            ])
+            .unwrap_or_default();
+            !window.is_empty()
+        },
+        "the Link Workshop file window",
+    )?;
+    let w = window.as_str();
+    xd(&[
+        "windowsize",
+        w,
+        "1280",
+        "800",
+        "windowactivate",
+        "--sync",
+        w,
+    ])?;
+    tour::press_control(&bus, "Project Ledger — Link Workshop")?;
     let panel = Some((960, 120, 1277, 691));
     let locate = |word: &str| label_position(w, evidence, &[word], panel);
     let click = |label: &str| click_label_in(w, evidence, &[label], None, panel, "1");

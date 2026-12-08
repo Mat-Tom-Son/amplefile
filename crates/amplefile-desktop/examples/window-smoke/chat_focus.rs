@@ -158,7 +158,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "native file window",
     )?;
     xd(&["windowactivate", "--sync", &win])?;
-    tour::press_control(&bus, "First Workshop Chat")?;
+    tour::press_control(&bus, "First Workshop Chat — Focus Workshop")?;
     atspi::wait_for(&bus, "Back to Info")?;
     let (x, y) = label_position(&win, evidence, &["Second", "Workshop", "Chat"], None)?;
     let pid = engine.0.id().to_string();
@@ -188,7 +188,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "ctrl+l",
     ])?;
     xd(&["type", "Shortcut sends once"])?;
-    atspi::wait_for(&bus, "Send")?;
+    atspi::wait_for(&bus, "Send Message")?;
     let crop = evidence.join("typed-crop.png");
     wait_until(
         || {
@@ -279,7 +279,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     tour::press_control(&bus, "Back to Info")?;
     tour::press_control(&bus, "History")?;
-    tour::press_control(&bus, "Second Workshop Chat")?;
+    tour::press_control(&bus, "Second Workshop Chat — Focus Workshop")?;
     atspi::wait_for(&bus, "Back to History")?;
     assert!(
         !atspi::flat(&bus)?
@@ -293,7 +293,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "Wait across closed windows during Back",
     ])?;
     xd(&["key", "Return"])?;
-    atspi::wait_for(&bus, "Stop")?;
+    atspi::wait_for(&bus, "Stop Worker")?;
     tour::press_control(&bus, "Back to History")?;
     atspi::wait_for(&bus, "History")?;
     assert!(client.list(Some(target))?.iter().any(|t| t.request.prompt

@@ -90,7 +90,22 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         state.clone(),
     );
     let press = |label: &str| tour::press_control(&bus, label);
-    press("Estimate Review")?;
+    let mut window = String::new();
+    wait_until(
+        || {
+            window = xd(&[
+                "search",
+                "--onlyvisible",
+                "--name",
+                "^Estimates — AmpleFile$",
+            ])
+            .unwrap_or_default();
+            !window.is_empty()
+        },
+        "the Estimates file window",
+    )?;
+    xd(&["windowactivate", "--sync", &window])?;
+    press("Estimate Review — Estimates")?;
     let task = Uuid::new_v4();
     host.start_worker(
         TurnRequest {
@@ -141,7 +156,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     assert!(
         !atspi::flat(&bus)?
             .iter()
-            .any(|n| n.name == "Message Worker" || n.name == "Send")
+            .any(|n| n.name == "Message Worker" || n.name == "Send Message")
     );
     let win = xd(&["getactivewindow"])?.trim().to_owned();
     capture(&win, evidence, "child-question.png")?;
