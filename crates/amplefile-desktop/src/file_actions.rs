@@ -376,14 +376,7 @@ impl FileManager {
         .on_action(cx.listener(|v, _: &UndoFile, w, cx| v.reverse_file_change(false, w, cx)))
         .on_action(cx.listener(|v, _: &RedoFile, w, cx| v.reverse_file_change(true, w, cx)))
         .on_action(cx.listener(|this, _: &NewFolder, w, cx| {
-            this.name(
-                NameAction::Create {
-                    parent: this.path.clone(),
-                    dir: true,
-                },
-                w,
-                cx,
-            )
+            this.new_folder_here(w, cx)
         }))
         .on_action(cx.listener(|this, _: &NewFile, w, cx| {
             this.name(

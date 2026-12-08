@@ -844,7 +844,8 @@ impl FileManager {
         }
         let target = file.path.clone();
         let view = cx.weak_entity();
-        out.context_menu(move |menu, w, cx| {
+        out.on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .context_menu(move |menu, w, cx| {
             super::commands::entry_menu(menu, view.clone(), target.clone(), folder, w, cx)
         })
         .into_any_element()
@@ -903,19 +904,26 @@ impl FileManager {
             .min_h_0()
             .px(px(8.));
         if self.special.is_none() {
-            list = crate::transfers::destination(list, self.path.clone(), cx);
+            list = crate::transfers::destination(list, self.path.clone(), cx)
+                .on_mouse_down(gpui::MouseButton::Right, cx.listener(|this, event: &gpui::MouseDownEvent, w, cx| {
+                    this.open_background_menu(event.position, w, cx);
+                }));
         }
         if self.entries.is_empty() {
-            list = list.child(
-                caption(if self.loading {
-                    "Loading…"
-                } else if self.error.is_some() {
-                    "Folder unavailable"
-                } else {
-                    "This folder is empty"
-                })
-                .m_auto(),
-            );
+            let message = if self.loading {
+                "Loading…"
+            } else if self.error.is_some() {
+                "Folder unavailable"
+            } else {
+                "This folder is empty."
+            };
+            list = list.child(column().m_auto().items_center().gap_2().child(caption(message))
+                .when(!self.loading && self.error.is_none() && self.special.is_none(), |empty| {
+                    empty.child(text_button("empty-new-folder", "New Folder…").on_click(cx.listener(
+                        |this, _, w, cx| this.new_folder_here(w, cx),
+                    )))
+                }));
+
         } else {
             list = list.child(
                 uniform_list(
@@ -2020,6 +2028,7 @@ impl Render for FileManager {
             .children(panel)
             .child(self.divider(panes::Pane::Sidebar, window, cx))
             .when(self.panel, |d| d.child(self.divider(panes::Pane::Inspector, window, cx)))
+            .children(if self.special.is_none() && !self.search.open { self.background_menu.render() } else { None })
             .children(self.drag_surface(cx))
             .children(preview)
             .children(tour)

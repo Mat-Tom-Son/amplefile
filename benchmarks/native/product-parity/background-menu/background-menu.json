@@ -1,0 +1,9 @@
+{
+  "standardFolderMenu": true,
+  "ordinaryFolderMenu": true,
+  "connectedFolderMenu": true,
+  "entryGetInfo": true,
+  "emptyStateCreatesFolder": true,
+  "pasteHereCopiedTheFile": true,
+  "addFilesHereCopiedTheFile": true
+}

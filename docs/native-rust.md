@@ -40,6 +40,8 @@ Drag the sidebar or panel edge to resize it. Double-click restores its default w
 
 In the bottom path bar, click a segment to copy its absolute path. Double-click a folder to open it, or use its context menu to open it in a new tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) accepts folder and file paths. Tab completes a suggested path. Enter opens a folder or reveals a file.
 
+Right-click the folder background to open a terminal, copy the folder path, show Info, create a folder, add or paste files, refresh, or connect the folder. **Paste Here** appears when the file clipboard holds a selection. An empty folder also offers **New Folder…** beside its empty-state message.
+
 On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected files with the chosen application.
 
 An open Worker Chat shows its title, conversation and Reply field. Back returns to the Info or History view it opened from. Its accepted Worker turn keeps running. The folder message box starts a separate Chat and keeps its own draft while a Chat is open. Choose the Chat title to switch to another Chat in the same Connected Folder.

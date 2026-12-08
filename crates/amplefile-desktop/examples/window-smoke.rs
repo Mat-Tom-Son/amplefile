@@ -7,6 +7,9 @@ mod folder_actions;
 #[path = "window-smoke/open_with.rs"]
 mod open_with;
 #[cfg(target_os = "linux")]
+#[path = "window-smoke/background_menu.rs"]
+mod background_menu;
+#[cfg(target_os = "linux")]
 #[path = "window-smoke/rich_links.rs"]
 mod rich_links;
 #[cfg(target_os="linux")]
@@ -1208,6 +1211,10 @@ fn main() -> Result<()> {
     }
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--background-menu-display")) {
+        return background_menu::scenario(&PathBuf::from(args.next().ok_or("Missing background menu evidence directory")?));
+    }
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--open-with-display")) {
         return open_with::scenario(&PathBuf::from(args.next().ok_or("Missing Open With evidence directory")?));

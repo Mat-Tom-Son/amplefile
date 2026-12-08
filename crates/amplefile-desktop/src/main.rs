@@ -11,6 +11,7 @@ mod dialog;
 mod chat_pictures;
 mod chat_updates;
 mod commands;
+mod background_menu;
 #[cfg(target_os = "linux")]
 mod open_with;
 mod controls;
@@ -122,6 +123,7 @@ struct FileManager {
     entries: Vec<FileEntry>,
     drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
+    background_menu: background_menu::BackgroundMenu,
     reveal_on_load: Option<PathBuf>,
     cursor: Option<usize>,
     anchor: Option<usize>,
@@ -197,6 +199,7 @@ impl FileManager {
             entries: Vec::new(),
             drive_space: None,
             selected: BTreeSet::new(),
+            background_menu: Default::default(),
             reveal_on_load: None,
             cursor: None,
             anchor: None,
@@ -265,6 +268,7 @@ impl FileManager {
     }
 
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.background_menu = Default::default();
         self.watch_folder(false, window, cx);
         self.refresh_drives(false, cx);
         if self.is_trash() {

@@ -7,7 +7,7 @@ use zbus::{
     zvariant::{OwnedObjectPath, Value as Variant},
 };
 
-struct Picker(String);
+pub(super) struct Picker(pub String);
 
 #[zbus::interface(name = "org.freedesktop.portal.FileChooser")]
 impl Picker {

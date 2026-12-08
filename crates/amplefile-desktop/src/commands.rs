@@ -74,6 +74,9 @@ impl FileManager {
             }
         }
     }
+    pub(super) fn terminal_here(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.place_action(PlaceAction::Terminal, path, window, cx);
+    }
     pub fn bind_places(&self, ui: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         if self.is_trash() {
             return ui;
@@ -143,15 +146,22 @@ pub fn entry_menu(
     path: PathBuf,
     folder: bool,
     _window: &mut Window,
-    _cx: &mut Context<PopupMenu>,
+    cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
+    let Some(owner) = view.upgrade() else { return menu };
+    let menu = menu.action_context(owner.read(cx).focus.clone());
     let menu = place_menu(menu, view.clone(), path.clone(), folder);
     #[cfg(target_os = "linux")]
     let menu = if folder {
         menu
     } else {
-        super::open_with::submenu(menu, view.clone(), path.clone(), _window, _cx)
+        super::open_with::submenu(menu, view.clone(), path.clone(), _window, cx)
     };
+    let info = view.clone();
+    let info_path = path.clone();
+    let menu = menu.item(PopupMenuItem::new("Get Info").action(Box::new(GetInfo)).on_click(move |_, w, cx| {
+        let _ = info.update(cx, |this, cx| this.menu_info(Some(&info_path), w, cx));
+    }));
     let mut menu = menu.separator();
     for (label, action) in [
         ("Copy", 0),

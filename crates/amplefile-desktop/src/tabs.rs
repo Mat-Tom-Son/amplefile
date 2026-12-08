@@ -283,6 +283,7 @@ impl FileTabs {
                     if m.front_tab != (i == index) {
                         m.front_tab = i == index;
                         if !m.front_tab {
+                            m.background_menu = Default::default();
                             m.extras.suggestion_read = None;
                         }
                         m.watch_folder(true, window, cx);
