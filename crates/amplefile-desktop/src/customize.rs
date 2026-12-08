@@ -56,6 +56,8 @@ struct Customize {
     instructions_save: FieldSave,
     instructions_error: Option<String>,
     close_after_save: bool,
+    next_folder: Option<(ConnectedFolder, PathBuf, bool)>,
+    role_saving: bool,
     models: worker::Models,
 }
 
@@ -114,7 +116,14 @@ pub(super) fn observe(w: &Window, cx: &mut Context<FileManager>) {
 
 impl Customize {
     fn escape(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.name.read(cx).focus_handle(cx).is_focused(w) && self.name_save != FieldSave::Saving
+        if self
+            .role_draft
+            .as_ref()
+            .is_some_and(|draft| draft.has_focused_field(w, cx))
+        {
+            self.cancel_role_edit(w, cx);
+        } else if self.name.read(cx).focus_handle(cx).is_focused(w)
+            && self.name_save != FieldSave::Saving
         {
             self.name_error = None;
             self.name.update(cx, |input, cx| {
@@ -140,33 +149,53 @@ impl Customize {
 
     fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.request_close(w, cx) {
-            crate::dialog::close_owned(cx.entity_id(), w, cx);
+            self.close_dialog(w, cx);
         }
+    }
+
+    fn close_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        crate::dialog::close_owned(cx.entity_id(), w, cx);
+        if let Some((folder, state, search_first)) = self.next_folder.take() {
+            w.defer(cx, move |w, cx| show(folder, state, search_first, w, cx));
+        }
+    }
+
+    fn saving(&self) -> bool {
+        self.busy
+            || self.search_saving
+            || self.models.saving
+            || self.name_save == FieldSave::Saving
+            || self.instructions_save == FieldSave::Saving
     }
 
     fn request_close(&mut self, w: &Window, cx: &mut Context<Self>) -> bool {
         self.save_name(w, cx);
         self.save_instructions(w, cx);
-        if self.busy || self.search_saving || self.models.saving {
-            return false;
-        }
-        if self.name_save == FieldSave::Saving || self.instructions_save == FieldSave::Saving {
+        if self.saving() {
             self.close_after_save = true;
             return false;
         }
-        self.name_error.is_none() && self.instructions_error.is_none()
+        let valid = self.name_error.is_none() && self.instructions_error.is_none();
+        if !valid {
+            self.next_folder = None;
+        }
+        valid
     }
 
     fn close_if_saved(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.close_after_save
-            && self.name_save != FieldSave::Saving
-            && self.instructions_save != FieldSave::Saving
-        {
+        if self.close_after_save && !self.saving() {
             self.close_after_save = false;
             if self.name_error.is_none() && self.instructions_error.is_none() {
-                crate::dialog::close_owned(cx.entity_id(), w, cx);
+                self.close_dialog(w, cx);
+            } else {
+                self.next_folder = None;
             }
         }
+    }
+
+    fn cancel_pending_close(&mut self) {
+        self.close_after_save = false;
+        self.next_folder = None;
     }
 
     fn save_name(&mut self, w: &Window, cx: &mut Context<Self>) {
@@ -269,8 +298,12 @@ impl Customize {
                             style: Some(this.folder_style()),
                         });
                     }
-                    Err(e) => this.notice = Some(e.to_string()),
+                    Err(e) => {
+                        this.cancel_pending_close();
+                        this.notice = Some(e.to_string());
+                    }
                 }
+                this.close_if_saved(w, cx);
                 cx.notify()
             });
         })
@@ -361,6 +394,7 @@ impl Customize {
                     Err(e) => this.notice = Some(e.to_string()),
                 }
                 this.busy = false;
+                this.close_if_saved(w, cx);
                 cx.notify()
             });
         })
@@ -405,6 +439,7 @@ impl Customize {
             fields,
         };
         self.busy = true;
+        self.role_saving = true;
         self.notice = None;
         let id = self.folder.id.clone();
         let state = self.state.clone();
@@ -418,13 +453,18 @@ impl Customize {
             let result = save.await;
             let _ = this.update_in(cx, |this, w, cx| {
                 this.busy = false;
+                this.role_saving = false;
                 match result {
                     Ok(fields) => {
                         this.role_draft = None;
                         this.show_role(Ok(fields), w, cx);
                     }
-                    Err(error) => this.notice = Some(error.to_string()),
+                    Err(error) => {
+                        this.cancel_pending_close();
+                        this.notice = Some(error.to_string());
+                    }
                 }
+                this.close_if_saved(w, cx);
                 cx.notify()
             });
         })
@@ -438,7 +478,6 @@ impl Render for Customize {
             .id("customize")
             .key_context("FileDialog")
             .track_focus(&self.focus)
-            .on_action(cx.listener(|view, _: &crate::tabs::CloseTab, w, cx| view.close(w, cx)))
             .on_action(cx.listener(|view, _: &crate::dialog::Dismiss, w, cx| {
                 cx.stop_propagation();
                 view.escape(w, cx);
@@ -507,7 +546,7 @@ impl Render for Customize {
                 w.refresh();
             });
         }
-        body = body.child(self.worker_section(cx));
+        body = body.child(self.worker_section(w, cx));
         body = body.child(self.role_section(cx));
         let frame = frame.children(self.notice.clone());
         frame.child(body.child(self.search_section(cx)))
@@ -550,9 +589,14 @@ fn show(folder: ConnectedFolder, state: PathBuf, search_first: bool, w: &mut Win
         .and_then(gpui::WeakEntity::upgrade);
     if let Some(view) = existing {
         view.update(cx, |current, cx| {
-            if current.folder.id == folder.id && search_first {
-                current.search_first = true;
-                cx.notify();
+            if current.folder.id == folder.id && current.state == state {
+                if search_first {
+                    current.search_first = true;
+                    cx.notify();
+                }
+            } else {
+                current.next_folder = Some((folder, state, search_first));
+                current.close(w, cx);
             }
         });
         return;
@@ -615,6 +659,8 @@ fn show(folder: ConnectedFolder, state: PathBuf, search_first: bool, w: &mut Win
             instructions_save: FieldSave::Pristine,
             instructions_error: None,
             close_after_save: false,
+            next_folder: None,
+            role_saving: false,
             models: worker::Models::new(w, cx),
         };
         cx.observe_global::<crate::smart_search::SearchPreferencesChanged>(
@@ -641,18 +687,27 @@ fn show(folder: ConnectedFolder, state: PathBuf, search_first: bool, w: &mut Win
         view
     });
     let owner = view.entity_id();
+    let focus = view.read(cx).focus.clone();
     let closing = view.downgrade();
     let weak = closing.clone();
     let dialog = crate::dialog::FileDialog::new("Customize Connected Folder", move || view.clone())
         .surface(560., 680.)
         .owned_by(owner)
+        .initial_focus(focus)
+        .close_with_tab_shortcut()
         .on_dismiss(move |w, cx| {
             closing
                 .update(cx, |view, cx| view.request_close(w, cx))
                 .unwrap_or(true)
         })
         .on_close(move |cx| {
-            cx.global_mut::<Dialogs>().0.remove(&window_id);
+            let dialogs = &mut cx.global_mut::<Dialogs>().0;
+            if dialogs
+                .get(&window_id)
+                .is_some_and(|view| view.entity_id() == owner)
+            {
+                dialogs.remove(&window_id);
+            }
         });
     cx.default_global::<Dialogs>();
     cx.global_mut::<Dialogs>().0.insert(window_id, weak);

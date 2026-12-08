@@ -41,6 +41,8 @@ pub struct FileDialog {
     owner: Option<EntityId>,
     content: Box<dyn Fn() -> AnyElement>,
     input: Option<Entity<InputState>>,
+    initial_focus: Option<FocusHandle>,
+    close_with_tab_shortcut: bool,
     confirm: Option<(SharedString, ButtonVariant, AcceptFn)>,
     confirm_enabled: Option<Rc<dyn Fn(&App) -> bool>>,
     title_close: bool,
@@ -65,6 +67,8 @@ impl FileDialog {
             owner: None,
             content: Box::new(move || content().into_any_element()),
             input: None,
+            initial_focus: None,
+            close_with_tab_shortcut: false,
             confirm: None,
             confirm_enabled: None,
             title_close: false,
@@ -115,6 +119,16 @@ impl FileDialog {
     pub fn select_input(mut self, input: Entity<InputState>) -> Self {
         self.input = Some(input);
         self.title_close = true;
+        self
+    }
+
+    pub fn initial_focus(mut self, focus: FocusHandle) -> Self {
+        self.initial_focus = Some(focus);
+        self
+    }
+
+    pub fn close_with_tab_shortcut(mut self) -> Self {
+        self.close_with_tab_shortcut = true;
         self
     }
 
@@ -438,6 +452,21 @@ impl Render for DialogLayer {
         for (i, entry) in self.stack.iter_mut().enumerate() {
             let focused = entry.focus.clone();
             if i == last
+                && let Some(initial) = entry.dialog.initial_focus.take()
+            {
+                let layer = cx.weak_entity();
+                let scope = focused.clone();
+                w.on_next_frame(move |w, cx| {
+                    if scope.is_focused(w)
+                        && layer
+                            .upgrade()
+                            .is_some_and(|layer| layer.read(cx).is_top(&scope))
+                    {
+                        initial.focus(w);
+                    }
+                });
+            }
+            if i == last
                 && let Some(input) = entry.dialog.input.take()
             {
                 // The input's action handlers exist after its first rendered frame.
@@ -548,6 +577,12 @@ impl Render for DialogLayer {
                     s.back(w, cx);
                     cx.stop_propagation();
                 }));
+            if dialog.close_with_tab_shortcut {
+                card = card.on_action(cx.listener(|s, _: &crate::tabs::CloseTab, w, cx| {
+                    s.dismiss(w, cx);
+                    cx.stop_propagation();
+                }));
+            }
             card = if dialog.surface.is_some() {
                 card.child((dialog.content)())
             } else {

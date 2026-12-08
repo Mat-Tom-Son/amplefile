@@ -62,7 +62,12 @@ impl Customize {
         .detach();
     }
 
-    fn choose_worker_model(&mut self, choice: Option<ModelChoice>, cx: &mut Context<Self>) {
+    fn choose_worker_model(
+        &mut self,
+        choice: Option<ModelChoice>,
+        window: gpui::AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
         if self.models.loading || self.models.saving {
             return;
         }
@@ -75,16 +80,22 @@ impl Customize {
         });
         cx.spawn(async move |view, cx| {
             let result = work.await;
-            let _ = view.update(cx, |view, cx| {
-                view.models.saving = false;
-                match result {
-                    Ok(()) => {
-                        models::changed(cx);
-                        view.read_models(cx);
+            let _ = window.update(cx, |_, w, cx| {
+                let _ = view.update(cx, |view, cx| {
+                    view.models.saving = false;
+                    match result {
+                        Ok(()) => {
+                            models::changed(cx);
+                            view.read_models(cx);
+                        }
+                        Err(error) => {
+                            view.cancel_pending_close();
+                            view.models.error = Some(error.to_string());
+                        }
                     }
-                    Err(error) => view.models.error = Some(error.to_string()),
-                }
-                cx.notify();
+                    view.close_if_saved(w, cx);
+                    cx.notify();
+                });
             });
         })
         .detach();
@@ -132,7 +143,7 @@ impl Customize {
         cx.notify();
     }
 
-    pub(super) fn worker_section(&self, cx: &Context<Self>) -> gpui::Div {
+    pub(super) fn worker_section(&self, w: &Window, cx: &Context<Self>) -> gpui::Div {
         let picker = &self.models;
         let label = if picker.loading {
             "Loading Models…".into()
@@ -177,6 +188,7 @@ impl Customize {
                 )
             }));
         if picker.open {
+            let window = w.window_handle();
             section = section
                 .child(crate::semantics::input(
                     "search-worker-models",
@@ -189,7 +201,7 @@ impl Customize {
                     &picker.catalog,
                     picker.choice.as_ref(),
                     &picker.filter.read(cx).value().to_lowercase(),
-                    |view, choice, cx| view.choose_worker_model(Some(choice), cx),
+                    move |view, choice, cx| view.choose_worker_model(Some(choice), window, cx),
                     cx,
                 ))
                 .when(picker.overridden, |section| {
@@ -198,9 +210,9 @@ impl Customize {
                             .label("Use Default")
                             .accessible()
                             .compact()
-                            .on_click(
-                                cx.listener(|view, _, _, cx| view.choose_worker_model(None, cx)),
-                            ),
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.choose_worker_model(None, window, cx)
+                            })),
                     )
                 });
         }

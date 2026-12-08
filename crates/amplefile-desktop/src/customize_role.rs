@@ -67,6 +67,12 @@ impl Draft {
             accepts: Some(values(2)),
         }
     }
+
+    pub(super) fn has_focused_field(&self, w: &Window, cx: &App) -> bool {
+        std::iter::once(&self.purpose)
+            .chain(self.entries.iter().flatten())
+            .any(|input| input.read(cx).focus_handle(cx).is_focused(w))
+    }
 }
 
 pub(super) fn info_note(id: &'static str, label: &'static str, text: &'static str) -> Button {
@@ -80,6 +86,15 @@ pub(super) fn info_note(id: &'static str, label: &'static str, text: &'static st
 }
 
 impl Customize {
+    pub(super) fn cancel_role_edit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.busy {
+            self.focus.focus(w);
+            self.role_draft = None;
+            self.notice = None;
+            cx.notify();
+        }
+    }
+
     pub(super) fn role_section(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let mut content = column().gap(px(8.)).child(
             row()
@@ -119,11 +134,7 @@ impl Customize {
                 ));
             for (index, label) in LISTS.into_iter().enumerate() {
                 let entries = &draft.entries[index];
-                content =
-                    content.child(row().justify_between().child(label).child(caption(format!(
-                        "{} of {LIST_LIMIT} · {ENTRY_LIMIT} characters each",
-                        entries.len()
-                    ))));
+                content = content.child(label);
                 for (i, input) in entries.iter().enumerate() {
                     content = content.child(
                         row()
@@ -186,17 +197,15 @@ impl Customize {
                             .compact()
                             .accessible()
                             .disabled(self.busy)
-                            .on_click(cx.listener(|v, _, _, cx| {
-                                if !v.busy {
-                                    v.role_draft = None;
-                                    v.notice = None;
-                                    cx.notify();
-                                }
-                            })),
+                            .on_click(cx.listener(|v, _, w, cx| v.cancel_role_edit(w, cx))),
                     )
                     .child(
                         Button::new("save-role")
-                            .label("Save Role")
+                            .label(if self.role_saving {
+                                "Saving…"
+                            } else {
+                                "Save"
+                            })
                             .compact()
                             .primary()
                             .accessible()

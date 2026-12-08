@@ -119,6 +119,7 @@ impl Customize {
         &mut self,
         mode: Option<SmartSearchMode>,
         pictures: Option<bool>,
+        w: &Window,
         cx: &mut Context<Self>,
     ) {
         if self.search_saving {
@@ -134,27 +135,30 @@ impl Customize {
                 pictures,
             })
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(w, async move |this, cx| {
             let result = work.await;
-            let _ = this.update(cx, |s, cx| {
+            let _ = this.update_in(cx, |s, w, cx| {
                 s.search_saving = false;
                 s.search_error = result.as_ref().err().map(ToString::to_string);
+                if result.is_ok() {
+                    crate::smart_search::changed(cx);
+                } else {
+                    s.cancel_pending_close();
+                }
+                s.close_if_saved(w, cx);
                 cx.notify();
             });
-            if result.is_ok() {
-                let _ = cx.update(crate::smart_search::changed);
-            }
         })
         .detach();
         cx.notify();
     }
-    pub(super) fn toggle_search(&mut self, pictures: bool, cx: &mut Context<Self>) {
+    pub(super) fn toggle_search(&mut self, pictures: bool, w: &Window, cx: &mut Context<Self>) {
         let Some(status) = self.search.as_ref().filter(|s| s.master_enabled) else {
             return;
         };
         if pictures {
             if status.enabled {
-                self.change_search(None, Some(!status.pictures), cx);
+                self.change_search(None, Some(!status.pictures), w, cx);
             }
         } else {
             self.change_search(
@@ -164,6 +168,7 @@ impl Customize {
                     SmartSearchMode::On
                 }),
                 None,
+                w,
                 cx,
             );
         }
@@ -188,7 +193,7 @@ impl Customize {
                             "folder-index",
                             enabled,
                             self.search_saving,
-                            cx.listener(move |s, _, _, cx| s.toggle_search(false, cx)),
+                            cx.listener(move |s, _, w, cx| s.toggle_search(false, w, cx)),
                         )),
                 );
             if enabled {
@@ -203,7 +208,7 @@ impl Customize {
                                 "folder-pictures",
                                 pictures,
                                 self.search_saving,
-                                cx.listener(move |s, _, _, cx| s.toggle_search(true, cx)),
+                                cx.listener(move |s, _, w, cx| s.toggle_search(true, w, cx)),
                             )),
                     )
                     .child(
@@ -247,8 +252,8 @@ impl Customize {
                         .accessible()
                         .compact()
                         .disabled(self.search_saving)
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.change_search(Some(mode), None, cx)
+                        .on_click(cx.listener(move |view, _, w, cx| {
+                            view.change_search(Some(mode), None, w, cx)
                         }))
                 })),
         );
