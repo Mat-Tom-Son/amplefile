@@ -1848,6 +1848,46 @@ def caret_idle(exe, folder, scratch, chooser_only=False):
         assert backend.wait(timeout=8) == 0
 
 
+@contextmanager
+def private_accessibility():
+    session = Gio.bus_get_sync(Gio.BusType.SESSION)
+    with process("dbus-daemon", "--session", "--nofork", "--print-address=1",
+                 stdout=subprocess.PIPE, text=True) as bus:
+        address = bus.stdout.readline().strip()
+        assert address
+        previous = os.environ.get("AT_SPI_BUS_ADDRESS")
+        os.environ["AT_SPI_BUS_ADDRESS"] = address
+        try:
+            with process("/usr/libexec/at-spi2-registryd"), process(
+                "/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1",
+            ):
+                registry = Gio.DBusConnection.new_for_address_sync(
+                    address,
+                    Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+                    None, None,
+                )
+                try:
+                    eventually("AT-SPI registry owns its private bus name", lambda: registry.call_sync(
+                        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                        "NameHasOwner", GLib.Variant("(s)", ("org.a11y.atspi.Registry",)), None,
+                        Gio.DBusCallFlags.NONE, 1000, None,
+                    ).unpack()[0])
+                finally:
+                    registry.close_sync(None)
+                eventually("accessibility enabled on the session bus", lambda: session.call_sync(
+                    "org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties",
+                    "Get", GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled")),
+                    None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
+                ).unpack()[0])
+                at.Registry.getDesktop(0)
+                yield
+        finally:
+            if previous is None:
+                os.environ.pop("AT_SPI_BUS_ADDRESS", None)
+            else:
+                os.environ["AT_SPI_BUS_ADDRESS"] = previous
+
+
 def isolated(mode, exe):
     assert os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"), \
         "Run in a dedicated Xvfb and D-Bus session"
@@ -1873,62 +1913,37 @@ def isolated(mode, exe):
         home = scratch / "home"
         folder = home / "Accessibility Folder"
         seed(folder, scratch / "state")
-        with process("dbus-daemon", "--session", "--nofork", "--print-address=1",
-                     stdout=subprocess.PIPE, text=True) as bus:
-            os.environ["AT_SPI_BUS_ADDRESS"] = bus.stdout.readline().strip()
-            assert os.environ["AT_SPI_BUS_ADDRESS"]
-            portal = portal_frontend()
-            with process("/usr/libexec/at-spi2-registryd"), process(
-                "/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1",
-            ):
-                registry = Gio.DBusConnection.new_for_address_sync(
-                    os.environ["AT_SPI_BUS_ADDRESS"],
-                    Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
-                    None, None,
-                )
-                try:
-                    eventually("AT-SPI registry owns its private bus name", lambda: registry.call_sync(
-                        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-                        "NameHasOwner", GLib.Variant("(s)", ("org.a11y.atspi.Registry",)), None,
-                        Gio.DBusCallFlags.NONE, 1000, None,
-                    ).unpack()[0])
-                finally:
-                    registry.close_sync(None)
-                eventually("accessibility enabled on the session bus", lambda: portal.call_sync(
-                    "org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties",
-                    "Get", GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled")),
-                    None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
-                ).unpack()[0])
-                at.Registry.getDesktop(0)
-                try:
-                    if mode == "window":
-                        file_window(exe, folder, scratch)
-                    elif mode == "chats-filter":
-                        chats_filter(exe, folder, scratch)
-                    elif mode == "settings-controls":
-                        settings_controls(exe, folder, scratch)
-                    elif mode == "drives":
-                        drives(exe, folder, scratch)
-                    elif mode == "chooser":
-                        chooser(exe, folder, scratch)
-                    elif mode == "dialogs":
-                        dialogs(exe, folder, scratch)
-                    elif mode == "domain-controls":
-                        domain_controls(exe, folder, scratch)
-                    elif mode == "chooser-keys":
-                        chooser_keys(exe, folder, scratch)
-                    elif mode == "request-work":
-                        request_work(exe, scratch)
-                    elif mode in ("caret-idle", "caret-idle-chooser"):
-                        caret_idle(exe, folder, scratch, chooser_only=mode == "caret-idle-chooser")
-                    else:
-                        raise ValueError(mode)
-                except Exception:
-                    for log in ("desktop.log", "picker.log", "request-work/desktop.log", "request-work/latest.txt"):
-                        file = scratch / log
-                        if file.exists():
-                            print(file.read_text(), file=sys.stderr)
-                    raise
+        portal_frontend()
+        with private_accessibility():
+            try:
+                if mode == "window":
+                    file_window(exe, folder, scratch)
+                elif mode == "chats-filter":
+                    chats_filter(exe, folder, scratch)
+                elif mode == "settings-controls":
+                    settings_controls(exe, folder, scratch)
+                elif mode == "drives":
+                    drives(exe, folder, scratch)
+                elif mode == "chooser":
+                    chooser(exe, folder, scratch)
+                elif mode == "dialogs":
+                    dialogs(exe, folder, scratch)
+                elif mode == "domain-controls":
+                    domain_controls(exe, folder, scratch)
+                elif mode == "chooser-keys":
+                    chooser_keys(exe, folder, scratch)
+                elif mode == "request-work":
+                    request_work(exe, scratch)
+                elif mode in ("caret-idle", "caret-idle-chooser"):
+                    caret_idle(exe, folder, scratch, chooser_only=mode == "caret-idle-chooser")
+                else:
+                    raise ValueError(mode)
+            except Exception:
+                for log in ("desktop.log", "picker.log", "request-work/desktop.log", "request-work/latest.txt"):
+                    file = scratch / log
+                    if file.exists():
+                        print(file.read_text(), file=sys.stderr)
+                raise
 
 
 if __name__ == "__main__":

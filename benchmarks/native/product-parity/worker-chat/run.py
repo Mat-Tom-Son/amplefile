@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import runpy
 from pathlib import Path
 import shutil
 import signal
@@ -53,6 +54,16 @@ def main():
         return False
 
     assert private_display(), "Use a private Xvfb display"
+    if options.side == "release":
+        run(options)
+        return
+
+    accessibility = runpy.run_path(str(HERE.parents[1] / "accessibility/parity.py"))
+    with accessibility["private_accessibility"]():
+        run(options, accessibility["named"])
+
+
+def run(options, accessible=None):
     output = options.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix=f"{options.side}.", dir=output))
@@ -73,6 +84,7 @@ def main():
                PI_CODING_AGENT_DIR=str(scratch / "pi"), PYTHONDONTWRITEBYTECODE="1")
     env.pop("WAYLAND_DISPLAY", None)
     if not release:
+        env["NO_AT_BRIDGE"] = "0"
         shutil.copy(HERE / "pi-fixture.py", scratch / "bin/pi")
         (scratch / "bin/pi").chmod(0o700)
         (state / "native-window").mkdir()
@@ -684,7 +696,9 @@ def main():
                               for row in lines(copied)), "Rename from the sidebar Chat menu")
             display.click(76, 492, button=3)
             display.click(110, 566)
+            accessible("Delete “renamed copy”?", "dialog")
             capture("sidebar-chat-delete")
+            checks["sidebarDeleteShowsRenamedTitle"] = True
             display.key("Tab", "Return")
             until(lambda: not copied.exists() and not copy_draft.exists(), "deleting the sidebar Chat and its draft")
             checks["sidebarRenameAndDeleteDraft"] = True

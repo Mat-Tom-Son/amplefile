@@ -91,7 +91,7 @@ pub(super) fn sidebar_menu(
 ) -> PopupMenu {
     menu.entry(rename_item(owner.clone(), &folder, &chat))
         .entry(archive_item(owner.clone(), &folder, &chat))
-        .entry(delete_item("Delete…", owner, folder, chat))
+        .entry(delete_item("Delete…", owner, folder, chat.id))
 }
 
 pub(super) fn tab_menu(
@@ -111,7 +111,7 @@ pub(super) fn tab_menu(
         .separator();
 
     menu.entry(archive_item(owner.clone(), &folder, &chat))
-        .entry(delete_item("Delete Chat", owner, folder, chat))
+        .entry(delete_item("Delete Chat", owner, folder, chat.id))
 }
 
 fn archive_item(
@@ -139,33 +139,63 @@ fn delete_item(
     label: &'static str,
     owner: WeakEntity<FileManager>,
     folder: ConnectedFolder,
-    chat: ChatSummary,
+    chat: String,
 ) -> PopupMenuItem {
     PopupMenuItem::new(label).on_click(move |_, w, cx| {
-        let title = format!("Delete “{}”?", chat.title);
-        let body = format!(
-            "This Chat from {} goes to Recently Deleted, where you can restore it.",
-            folder.name
-        );
-        let view = owner.clone();
-        let scope = folder.id.clone();
-        let chat = chat.id.clone();
-        crate::dialog::FileDialog::message(title, body)
-            .confirm("Delete", ButtonVariant::Danger, move |w, cx| {
-                let _ = view.update(cx, |v, cx| {
-                    v.apply_chat_edit(
-                        scope.clone(),
-                        ChatEdit::Delete(chat.clone()),
-                        w.window_handle(),
-                        cx,
-                    )
-                });
-                true
-            })
-            .show(w, cx);
+        let folder = folder.clone();
+        let chat = chat.clone();
+        let _ = owner.update(cx, |view, cx| view.confirm_chat_delete(folder, chat, w, cx));
     })
 }
 impl FileManager {
+    fn confirm_chat_delete(
+        &self,
+        folder: ConnectedFolder,
+        chat: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = folder.root;
+        let id = chat.clone();
+        // A completed Rename can reach the transcript before the menus refresh.
+        let read = cx
+            .background_executor()
+            .spawn(async move { amplefile_core::chat_summary(&root, &id) });
+        cx.spawn_in(window, async move |owner, cx| {
+            let summary = read.await;
+            let _ = owner.update_in(cx, |view, w, cx| {
+                let summary = match summary {
+                    Ok(summary) => summary,
+                    Err(error) => {
+                        view.operation_notice = Some(OperationNotice::Error(error.to_string()));
+                        cx.notify();
+                        return;
+                    }
+                };
+                let title = format!("Delete “{}”?", summary.title);
+                let body = format!(
+                    "This Chat from {} goes to Recently Deleted, where you can restore it.",
+                    folder.name
+                );
+                let owner = cx.weak_entity();
+                crate::dialog::FileDialog::message(title, body)
+                    .confirm("Delete", ButtonVariant::Danger, move |w, cx| {
+                        let _ = owner.update(cx, |view, cx| {
+                            view.apply_chat_edit(
+                                folder.id.clone(),
+                                ChatEdit::Delete(chat.clone()),
+                                w.window_handle(),
+                                cx,
+                            );
+                        });
+                        true
+                    })
+                    .show(w, cx);
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn chat_archived(&self) -> bool {
         if self.agent || self.chat.tab != crate::chat::PanelTab::Chat {
             return false;
