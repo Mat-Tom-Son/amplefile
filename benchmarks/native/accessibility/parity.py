@@ -1519,8 +1519,15 @@ def dialogs(exe, folder, scratch):
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict"))
             completions = named("Completions", "list box", path_dialog)
             named("Conflict source", "list item", completions)
-            eventually("Go to Folder hides the Settings control", lambda:
-                       all(node.name != "Settings" for node in tree(window)))
+
+            def go_to_folder_is_modal():
+                # Read the whole snapshot in one attempt. If a node is retired
+                # while the completion list updates, eventually retries it.
+                controls = [(node.getRoleName(), node.name) for node in tree(window)]
+                return ("dialog", "Go to Folder") in controls and all(
+                    name != "Settings" for _, name in controls)
+
+            eventually("Go to Folder hides the Settings control", go_to_folder_is_modal)
 
             def active_completion():
                 options = [n for n in tree(completions) if n.getRoleName() == "list item"]
