@@ -235,9 +235,30 @@ try:
     proposal_dir=base/"state/management";proposal_dir.mkdir(exist_ok=True)
     proposal={"kind":"amplefile.automation-proposal","version":6,"name":"Private review","createdAt":"2025-01-01T00:00:00.000Z","createdBy":"human","automation":{"title":"Run private review","trigger":{"kind":"manual"},"steps":[{"kind":"agent","id":"review","message":"Read private fixture."}]}}
     proposal_file=proposal_dir/"private.amplefile-automation.json";proposal_file.write_text(json.dumps(proposal))
-    tab("Automations");press("Turn On Proposal, Run private review");on("Turn Off Run private review");press("Turn Off Run private review");on("Delete Run private review")
+    tab("Automations")
+    on("Ready to Turn On")
+    press("Turn On")
+    eventually(lambda: node("Run private review", Atspi.Role.LIST_ITEM), "the enabled proposal in Automations")
+    automation_actions = ("Automation actions", Atspi.Role.PANEL)
+    press("Turn Off", scope=automation_actions)
+    eventually(lambda: node("Delete", Atspi.Role.PUSH_BUTTON, scope=automation_actions),
+               "disabled Automation offers Delete")
     passed("AmpleFile Agent proposal appeared in Settings, enabled with its pinned digest, and turned off")
-    press("Limits");on("Follow-up turns");capture(dialog,"automations");press("Follow-up turns");passed("Limits disclosure and follow-up switch acted through native Settings")
+    press("Limits")
+    continuation = "Continue requests when handed-out work or background jobs finish"
+
+    def continuations_are(enabled):
+        switch = node(continuation, Atspi.Role.TOGGLE_BUTTON)
+        if switch is None:
+            return False
+        switch.clear_cache_single()
+        return switch.get_state_set().contains(Atspi.StateType.PRESSED) == enabled
+
+    eventually(lambda: continuations_are(True), "continuations enabled inside Limits")
+    capture(dialog,"automations")
+    press(continuation)
+    eventually(lambda: continuations_are(False), "continuations disabled through the switch")
+    passed("Limits disclosure and follow-up switch acted through native Settings")
     tab("Computer Control");press("Check Accessibility");capture(dialog,"computer-control");passed("Computer Control checked the private desktop accessibility bus")
     apps=base/"data/applications"; apps.mkdir(exist_ok=True)
     (apps/"com.amplefile.desktop.rust-development.desktop").write_text("[Desktop Entry]\nType=Application\nName=Disposable AmpleFile\nExec=/bin/true\nMimeType=inode/directory;\n")
