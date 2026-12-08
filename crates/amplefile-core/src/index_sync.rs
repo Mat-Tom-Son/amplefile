@@ -728,7 +728,23 @@ impl Sync<'_, '_> {
             self.start_slice()?;
         }
         let ms = info.mtime() as f64 * 1000. + info.mtime_nsec() as f64 / 1e6;
-        self.db.execute("INSERT INTO files(path,size,mtime_ms,identity,sha256,status,indexed_at,reason,reader_version,reader_tries) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,mtime_ms=excluded.mtime_ms,identity=excluded.identity,sha256=excluded.sha256,status=excluded.status,indexed_at=excluded.indexed_at,in_progress=0,unfinished_reads=0,reason=excluded.reason,reader_version=excluded.reader_version,reader_tries=excluded.reader_tries",params![path,info.len() as i64,ms,id,key,status,self.now,reason,READER_VERSION,tries]).map_err(sql)?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO files(path,size,mtime_ms,identity,sha256,status,indexed_at,reason,reader_version,reader_tries)
+                 VALUES(?,?,?,?,?,?,?,?,?,?)
+                 ON CONFLICT(path) DO UPDATE SET
+                    size=excluded.size, mtime_ms=excluded.mtime_ms, identity=excluded.identity,
+                    sha256=excluded.sha256, status=excluded.status, indexed_at=excluded.indexed_at,
+                    in_progress=0, unfinished_reads=0, reason=excluded.reason,
+                    reader_version=excluded.reader_version, reader_tries=excluded.reader_tries",
+            )
+            .and_then(|mut stmt| {
+                stmt.execute(params![
+                    path, info.len() as i64, ms, id, key, status, self.now, reason,
+                    READER_VERSION, tries
+                ])
+            })
+            .map_err(sql)?;
         Ok(())
     }
     fn chats(&mut self) -> io::Result<()> {
@@ -1029,9 +1045,14 @@ fn run_pass(
     progress: &mut progress::Pass<'_>,
 ) -> io::Result<bool> {
     let db = open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
+    // The bundled SQLite defaults to an in-memory temp database. Allow the
+    // enumerated file list to spill and bound its cached pages independently
+    // of the durable index.
+    db.pragma_update(None, "temp_store", "FILE").map_err(sql)?;
     db.execute_batch(
         "CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY, identity TEXT, size INTEGER, mtime REAL, tries INTEGER);
-         CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);"
+         CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);
+         PRAGMA temp.cache_size = -2048;"
     ).map_err(sql)?;
     let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate).map_err(sql)?;
     let pictures = !scope.agent_chats
