@@ -216,26 +216,6 @@ impl Paths {
     fn saved_folder_state(&self) -> io::Result<Option<String>> {
         Ok(text(&self.folder_state())?.or(text(&self.profile.join("file-manager-integration.json"))?))
     }
-    pub fn system_file_manager(&self) -> Option<String> {
-        self.data_dirs.iter().find_map(|dir| {
-            let services = dir.join("dbus-1/services");
-            if let Ok(Some(service)) = text(&services.join("org.freedesktop.FileManager1.service"))
-                && let Some(name) = super::service_program(&service)
-            {
-                return Some(name);
-            }
-            let paths = fs::read_dir(services).ok()?;
-            paths
-                .flatten()
-                .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "service"))
-                .find_map(|entry| {
-                    let service = text(&entry.path()).ok()??;
-                    (setting(&service, "D-BUS Service", "Name") == Some(super::NAME))
-                        .then(|| super::service_program(&service))
-                        .flatten()
-                })
-        })
-    }
     pub fn handler_name(&self, id: &str) -> Option<String> {
         if !super::desktop_entry::valid_id(id) {
             return None;

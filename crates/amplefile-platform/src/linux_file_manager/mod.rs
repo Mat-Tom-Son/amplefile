@@ -31,7 +31,6 @@ pub enum Setting {
 pub struct Status {
     pub show_files: bool,
     pub show_files_state: String,
-    pub show_files_other: Option<String>,
     pub open_folders: bool,
     pub open_folders_available: bool,
     pub folder_handler: Option<String>,
@@ -119,7 +118,6 @@ impl LinuxFileManager {
         let owned = activation
             .as_deref()
             .is_some_and(|body| body.starts_with(MARK));
-        let other = self.0.paths.system_file_manager();
         let show_files_state = if on {
             match self.connect() {
                 Err(e) => format!("Unavailable: {e}"),
@@ -156,7 +154,6 @@ impl LinuxFileManager {
         Ok(Status {
             show_files: on,
             show_files_state,
-            show_files_other: other,
             open_folders,
             open_folders_available: open_folders || self.0.paths.can_set_folder_default(handler.as_deref())?,
             folder_handler_name,
@@ -195,25 +192,4 @@ impl LinuxFileManager {
         }
         self.status()
     }
-}
-
-fn service_program(body: &str) -> Option<String> {
-    let exec = config::setting(body, "D-BUS Service", "Exec")?;
-    let program = match exec.chars().next() {
-        Some(quote @ ('\'' | '"')) => exec[1..].split_once(quote)?.0,
-        _ => exec.split_ascii_whitespace().next()?,
-    };
-    let name = Path::new(program).file_name()?.to_str()?;
-    Some(
-        match name {
-            "nautilus" => "Files",
-            "dolphin" => "Dolphin",
-            "thunar" => "Thunar",
-            "nemo" => "Nemo",
-            "pcmanfm" => "PCManFM",
-            "caja" => "Caja",
-            name => name,
-        }
-        .to_owned(),
-    )
 }
