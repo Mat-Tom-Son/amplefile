@@ -95,6 +95,7 @@ mod tests {
             mode: "paused".into(),
             pictures: false,
             indexing_now: true,
+            progress: None,
             files: Some(12),
             pending: Some(4),
             ranking: "words".into(),

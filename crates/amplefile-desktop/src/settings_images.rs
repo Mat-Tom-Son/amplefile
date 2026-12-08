@@ -6,15 +6,19 @@ pub(super) struct Controls {
     pub(super) editing: Option<String>,
     pub(super) saving: bool,
     pub(super) revealed: bool,
-    configured_on_edit: bool,
+    revision_on_edit: Option<String>,
+    removing: bool,
+    conflict: bool,
     feedback: Option<(String, String)>,
 }
 
-fn configured(data: &Value, id: &str) -> bool {
-    data["providers"].as_array().is_some_and(|rows| {
-        rows.iter()
-            .any(|provider| provider["id"] == id && provider["configured"] == true)
-    })
+fn revision<'a>(data: &'a Value, id: &str) -> Option<&'a str> {
+    data["providers"]
+        .as_array()?
+        .iter()
+        .find(|provider| provider["id"] == id)?
+        .get("revision")?
+        .as_str()
 }
 
 impl Controls {
@@ -35,7 +39,9 @@ impl Controls {
             editing: None,
             saving: false,
             revealed: false,
-            configured_on_edit: false,
+            revision_on_edit: None,
+            removing: false,
+            conflict: false,
             feedback: None,
         }
     }
@@ -58,9 +64,11 @@ impl Settings {
         }
         self.images.revealed = false;
         self.images.feedback = None;
-        self.images.configured_on_edit = provider
+        self.images.conflict = false;
+        self.images.revision_on_edit = provider
             .as_deref()
-            .is_some_and(|id| configured(&self.data, id));
+            .and_then(|id| revision(&self.data, id))
+            .map(str::to_owned);
         self.images.key.update(cx, |field, cx| {
             field.set_value("", w, cx);
             field.set_masked(true, w, cx);
@@ -94,10 +102,14 @@ impl Settings {
         if self.busy
             || self.images.saving
             || self.images.editing.as_ref() != Some(&provider)
-            || configured(&self.data, &provider) != self.images.configured_on_edit
+            || self.images.conflict
+            || revision(&self.data, &provider) != self.images.revision_on_edit.as_deref()
         {
             return;
         }
+        let Some(revision) = self.images.revision_on_edit.clone() else {
+            return;
+        };
         let key = if remove {
             None
         } else {
@@ -108,20 +120,21 @@ impl Settings {
             Some(entered)
         };
         self.images.saving = true;
+        self.images.removing = remove;
         self.images.feedback = None;
         let state = self.state.clone();
         let id = provider.clone();
         let save = cx.background_executor().spawn(async move {
             let host = HostClient::connect(&state)?;
-            host.set_image_provider_key(id, key)?;
-            Ok::<_, std::io::Error>(read(&host))
+            let applied = host.change_image_provider_key(id, key, revision)?;
+            Ok::<_, std::io::Error>((applied, read(&host)))
         });
         cx.spawn_in(w, async move |view, w| {
             let result = save.await;
             let _ = view.update_in(w, |s, w, cx| {
                 s.images.saving = false;
                 match result {
-                    Ok(data) => {
+                    Ok((true, data)) => {
                         s.edit_image_key(None, w, cx);
                         if s.page == Page::Providers || s.page == Page::Models {
                             s.data = data;
@@ -129,12 +142,18 @@ impl Settings {
                         s.images.feedback = Some((
                             provider,
                             if remove {
-                                "API key removed."
+                                "API key removed"
                             } else {
-                                "API key saved."
+                                "API key saved"
                             }
                             .into(),
                         ));
+                    }
+                    Ok((false, data)) => {
+                        if data["providers"].is_array() && s.page == Page::Providers {
+                            s.data = data;
+                        }
+                        s.images.conflict = true;
                     }
                     Err(e) => s.images.feedback = Some((provider, e.to_string())),
                 }
@@ -167,11 +186,48 @@ impl Settings {
                     .text_size(px(crate::appearance::text_size() - 1.)),
             );
         if let Some(error) = self.data["error"].as_str() {
-            return section.child(note(error.to_owned()));
+            return section.child(note(error.to_owned())).child(
+                row().child(
+                    Button::new("retry-image-providers")
+                        .label("Try Again")
+                        .accessible()
+                        .disabled(self.busy)
+                        .on_click(cx.listener(|s, _, _, cx| s.load(Page::Providers, true, cx))),
+                ),
+            );
         }
         let Some(providers) = self.data["providers"].as_array() else {
             return section.child(note("Loading Image Providers…"));
         };
+        if providers
+            .iter()
+            .any(|provider| provider["requiresReentry"] == true)
+        {
+            section = section.child(note(
+                "Saved API keys could not be read. Add your keys again.",
+            ));
+        }
+        let changed = self.images.conflict
+            || self.images.editing.as_deref().is_some_and(|id| {
+                revision(&self.data, id) != self.images.revision_on_edit.as_deref()
+            });
+        if changed {
+            section = section.child(
+                row()
+                    .child(note("Image keys changed in another window."))
+                    .child(
+                        Button::new("reload-image-key")
+                            .compact()
+                            .label("Reload")
+                            .accessible()
+                            .disabled(self.busy || self.images.saving)
+                            .on_click(cx.listener(|s, _, w, cx| {
+                                s.edit_image_key(None, w, cx);
+                                s.load(Page::Providers, true, cx);
+                            })),
+                    ),
+            );
+        }
         let mut list = settings_card().overflow_hidden();
         for (i, provider) in providers.iter().enumerate() {
             let (Some(id), Some(name)) = (provider["id"].as_str(), provider["name"].as_str())
@@ -205,32 +261,16 @@ impl Settings {
             }
             let mut provider_row = harness_setup::provider_row(
                 name.to_owned(),
-                &format!(
-                    "Makes pictures with {} {name} API key.",
-                    if id == "openai" { "an" } else { "a" }
-                ),
+                &match id.as_str() {
+                    "google" => "Makes pictures with a Google API key.".into(),
+                    "openai" => "Makes pictures with an OpenAI API key.".into(),
+                    _ => format!("Makes pictures with a {name} API key."),
+                },
                 status.to_owned(),
                 saved,
                 actions,
             );
             if editing {
-                let changed = saved != self.images.configured_on_edit;
-                if changed {
-                    let provider = id.clone();
-                    provider_row = provider_row.child(
-                        row()
-                            .child(note("Image keys changed in another window."))
-                            .child(
-                                Button::new(("reload-image-key", i))
-                                    .compact()
-                                    .label("Reload")
-                                    .on_click(cx.listener(move |s, _, w, cx| {
-                                        s.edit_image_key(Some(provider.clone()), w, cx);
-                                        s.load(Page::Providers, true, cx);
-                                    })),
-                            ),
-                    );
-                }
                 provider_row = provider_row
                     .child(
                         note(if saved { "New API Key" } else { "API Key" })
@@ -265,7 +305,11 @@ impl Settings {
                     buttons = buttons.child(
                         Button::new(("image-key-remove", i))
                             .compact()
-                            .label("Remove Key")
+                            .label(if self.images.saving && self.images.removing {
+                                "Removing…"
+                            } else {
+                                "Remove Key"
+                            })
                             .disabled(disabled || changed)
                             .on_click(cx.listener(move |s, _, w, cx| {
                                 s.save_image_key(id.clone(), true, w, cx)
@@ -286,7 +330,11 @@ impl Settings {
                             Button::new(("image-key-save", i))
                                 .compact()
                                 .primary()
-                                .label("Save Key")
+                                .label(if self.images.saving && !self.images.removing {
+                                    "Saving…"
+                                } else {
+                                    "Save Key"
+                                })
                                 .disabled(
                                     disabled
                                         || changed
@@ -401,7 +449,7 @@ impl Settings {
             panel = panel.child(note(error.to_owned()));
         }
         if self.data["selectedAvailable"] == false && !self.data["selected"].is_null() {
-            panel = panel.child(note("The saved image model is unavailable."));
+            panel = panel.child(note("Automatic is in use until the selected image model is available again."));
         }
         panel
     }

@@ -64,10 +64,11 @@ pub use checkpoint::{
 };
 
 pub use checkpoint::{
-    AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, RecallGroup, RecallHit,
-    RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus, folder_suggestion_context,
-    refresh_smart_search, related_files, set_smart_search_enabled, smart_search,
-    smart_search_attention, smart_search_everywhere, smart_search_scoped, smart_search_status,
+    AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase, IndexProgress,
+    RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus,
+    folder_suggestion_context, refresh_smart_search, related_files, set_smart_search_enabled,
+    smart_search, smart_search_attention, smart_search_everywhere, smart_search_scoped,
+    smart_search_status,
 };
 
 mod instructions;

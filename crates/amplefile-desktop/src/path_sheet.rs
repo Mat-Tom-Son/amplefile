@@ -317,7 +317,9 @@ impl Render for PathSheet {
                             "Folder or file path",
                             &self.input,
                             cx,
-                            Input::new(&self.input).w_full(),
+                            Input::new(&self.input)
+                                .bg(crate::appearance::rgb(Color::Field))
+                                .w_full(),
                         )
                         .properties(|node| {
                             node.set_role(Role::EditableComboBox);

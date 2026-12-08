@@ -205,3 +205,86 @@ fn desktop_sources_take_literal_colors_from_the_theme() {
         violations.join("\n")
     );
 }
+
+#[test]
+fn file_window_and_settings_colors_follow_the_release_in_each_palette() {
+    // Expected colors come from the released application-appearance.ts grounds
+    // and file-manager-tokens.css, including the dark sRGB mixes.
+    let release: Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/linux-0.4.1-palettes.json"
+    ))
+    .unwrap();
+    for (name, palette) in [
+        ("original", Palette::Original),
+        ("paper", Palette::Paper),
+        ("neutral", Palette::Neutral),
+        ("slate", Palette::Slate),
+        ("ink", Palette::Ink),
+    ] {
+        let prefs = Appearance {
+            palette,
+            ..Appearance::default()
+        };
+        for (mode, light) in [("light", true), ("dark", false)] {
+            // GNOME's green device accent must leave file selection blue.
+            let device = Device {
+                accent: Some(0x358448),
+                ..Device::default()
+            };
+            let colors = Colors::new(prefs, light, device);
+            for (key, role) in [
+                ("window", Color::Window),
+                ("sidebar", Color::Sidebar),
+                ("panel", Color::Panel),
+                ("card", Color::Card),
+                ("field", Color::Field),
+                ("text", Color::Text),
+                ("textMuted", Color::TextMuted),
+                ("textSubtle", Color::TextSubtle),
+                ("stripe", Color::Stripe),
+                ("button", Color::Button),
+                ("buttonHover", Color::ButtonHover),
+                ("chrome", Color::Chrome),
+                ("chromeBorder", Color::ChromeBorder),
+            ] {
+                let fill = resolve(role, prefs, device, colors);
+                assert_eq!(
+                    format!("#{:06x}", u32::from(fill) >> 8),
+                    release[name][mode][key],
+                    "{name} {mode} {key}"
+                );
+            }
+            assert_eq!(active_selection(prefs, colors), 0x0a64d6);
+        }
+    }
+}
+
+#[test]
+fn high_contrast_strengthens_field_edges_independently_of_card_edges() {
+    let prefs = Appearance::default();
+    let device = Device {
+        contrast: true,
+        ..Device::default()
+    };
+    for light in [true, false] {
+        let colors = Colors::new(prefs, light, device);
+        assert_eq!(
+            resolve(Color::TextMuted, prefs, device, colors),
+            resolve(Color::Text, prefs, device, colors)
+        );
+        assert_eq!(resolve(Color::Border, prefs, device, colors).a, 0.32);
+        assert_eq!(resolve(Color::CardBorder, prefs, device, colors).a, 0.32);
+        assert_eq!(resolve(Color::FieldBorder, prefs, device, colors).a, 0.50);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn gnome_font_name_keeps_the_family_and_ignores_gsettings_point_size() {
+    assert_eq!(
+        gnome_font_family("'Adwaita Sans 11'\n"),
+        Some("Adwaita Sans")
+    );
+    assert_eq!(gnome_font_family("'Inter 12.5'"), Some("Inter"));
+    assert_eq!(gnome_font_family("No such schema"), None);
+}

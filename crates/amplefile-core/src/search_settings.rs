@@ -45,6 +45,10 @@ fn erase(record: &OwnedFd) -> io::Result<()> {
     }
     let lease = lock(record, "index-refresh.lock")?;
     fs::flock(&lease, FlockOperation::LockExclusive)?;
+    match fs::unlinkat(record, progress::SNAPSHOT, AtFlags::empty()) {
+        Ok(()) | Err(rustix::io::Errno::NOENT) => {}
+        Err(error) => return Err(error.into()),
+    }
     let before = fs::fstat(&index)?;
     let check = || -> io::Result<()> {
         let st = fs::statat(record, "index", AtFlags::SYMLINK_NOFOLLOW)?;

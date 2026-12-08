@@ -265,14 +265,7 @@ pub fn render(
     block = block.child(card);
     block
 }
-pub(super) fn observe(
-    settings: &crate::settings::Settings,
-    version: u64,
-    cx: &mut Context<crate::settings::Settings>,
-) {
-    if settings.data.is_object() {
-        return;
-    }
+pub(super) fn observe(version: u64, cx: &mut Context<crate::settings::Settings>) {
     let Ok(manager) = service(cx) else { return };
     cx.spawn(async move |this, cx| {
         loop {

@@ -13,7 +13,9 @@ The native [appearance module](../crates/amplefile-desktop/src/appearance.rs) an
 [theme tokens](../crates/amplefile-desktop/src/appearance/theme.rs) resolve the
 window, sidebar, panel, card, text, border, and button colors. Settings and the modal dialogs take their colors from the same roles. Original uses a
 white window and light gray sidebar in Light and a charcoal window and lighter
-sidebar in Dark. A focused file selection uses `#0a64d6` with white text at
+sidebar in Dark. The Linux title bar takes the application palette's surface,
+text, and outline. File and Settings content use the file-manager palette
+mapping, including the dark card and button mixes. A focused file selection uses `#0a64d6` with white text at
 the default accent setting. Selection has a gray treatment when the listing
 loses focus.
 
@@ -37,8 +39,9 @@ file-type artwork comes from vscode-icons and Connected Folder symbols come
 from Fluent System Icons. About → Icon Credits lists the projects and licenses.
 
 The [shared controls](../crates/amplefile-desktop/src/controls.rs) provide
-hover and press feedback, and a draggable hover scrollbar used by the file
-listing, Settings, and Chat transcripts. Unselected shared toolbar icon
+hover and press feedback. The file listing and Settings share a 10px overlay
+scrollbar with a 42px minimum thumb. It appears near the edge, during
+scrolling, and while its content has focus. Unselected shared toolbar icon
 buttons are flat at rest. Text actions keep a visible shape. The Linux title
 bar reads the desktop's window-control order.
 

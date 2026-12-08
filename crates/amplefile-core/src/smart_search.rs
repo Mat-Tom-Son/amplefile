@@ -11,8 +11,8 @@ mod reader;
 #[path = "semantic.rs"]
 mod semantic;
 pub use rank::{
-    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, smart_search,
-    related_files, smart_search_everywhere, smart_search_scoped,
+    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, related_files,
+    smart_search, smart_search_everywhere, smart_search_scoped,
 };
 #[path = "search_settings.rs"]
 mod settings;
@@ -20,6 +20,9 @@ pub use settings::{set_smart_search_master, smart_search_master_enabled};
 #[path = "index_attention.rs"]
 mod attention;
 pub use attention::{INDEX_ATTENTION_PAGE_SIZE, IndexAttention, smart_search_attention};
+#[path = "index_progress.rs"]
+mod progress;
+pub use progress::{IndexPhase, IndexProgress};
 const SCHEMA: &str = include_str!("index_schema.sql");
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -42,6 +45,8 @@ pub struct SmartSearchStatus {
     pub attention: usize,
     #[serde(skip)]
     pub unread_files: usize,
+    #[serde(skip)]
+    pub progress: Option<IndexProgress>,
 }
 
 fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
@@ -248,12 +253,16 @@ fn refresh_in_progress(scope: &Scope) -> io::Result<bool> {
 
 fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
     let mode = mode(scope)?;
+    let indexing_now = mode == "on" && refresh_in_progress(scope)?;
     let mut result = SmartSearchStatus {
         master_enabled: settings::enabled_at(scope._state_lease.as_ref().unwrap())?,
         pictures: preferences(scope._state_lease.as_ref().unwrap())?
             .get(&scope.id)
             .is_none_or(|v| v["pictures"] != false),
-        indexing_now: mode == "on" && refresh_in_progress(scope)?,
+        indexing_now,
+        progress: (mode == "on")
+            .then(|| progress::read(scope, indexing_now))
+            .flatten(),
         enabled: mode != "off",
         mode,
         ranking: "lexical".into(),

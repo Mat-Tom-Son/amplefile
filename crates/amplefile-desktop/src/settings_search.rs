@@ -2,8 +2,8 @@
 use super::*;
 use crate::controls::Button;
 use amplefile_core::{
-    INDEX_ATTENTION_PAGE_SIZE, IndexAttention, Registry, SmartSearchMode, smart_search_attention,
-    smart_search_master_enabled, smart_search_status,
+    INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase, IndexProgress, Registry,
+    SmartSearchMode, smart_search_attention, smart_search_master_enabled, smart_search_status,
 };
 use amplefile_host::WindowAction;
 use gpui::SharedString;
@@ -15,7 +15,10 @@ pub fn read(state: &Path) -> io::Result<Value> {
     let enabled = smart_search_master_enabled(state)?;
     let mut rows = vec![];
     if enabled {
-        let registry = Registry::load(state)?;
+        let registry = match Registry::load(state) {
+            Ok(registry) => registry,
+            Err(error) => return Ok(json!({"enabled":enabled, "foldersError":error.to_string()})),
+        };
         for folder in registry.folders() {
             let mut row = json!({"id":folder.id,"name":folder.name});
             match smart_search_status(state, folder) {
@@ -23,8 +26,11 @@ pub fn read(state: &Path) -> io::Result<Value> {
                     row["indexing"] = json!(status.indexing_now);
                     row["active"] = json!(
                         status.indexing_now
-                            || (status.mode == "on" && status.last_sync_at.is_none())
+                            || (status.mode == "on"
+                                && status.last_sync_at.is_none()
+                                && status.progress.is_none())
                     );
+                    row["progress"] = json!(status.progress);
                     row["status"] = json!(status);
                 }
                 Err(e) => row["error"] = json!(e.to_string()),
@@ -176,24 +182,104 @@ fn folders(data: &Value) -> impl Iterator<Item = &Value> {
         .flatten()
         .filter(|f| f["error"].is_string() || f["status"]["enabled"] == true)
 }
-fn summary(folder: &Value) -> &'static str {
+fn summary(folder: &Value, progress: Option<&IndexProgress>) -> &'static str {
     let status = &folder["status"];
     if status["mode"] == "paused" {
-        "Paused"
-    } else if folder["indexing"] == true {
-        if status["lastSyncAt"].is_null() {
-            "Reading Files"
-        } else {
-            "Checking for Changes"
-        }
-    } else if status["lastSyncAt"].is_null() {
-        "Waiting to Start"
-    } else if status["pending"].as_u64().is_some_and(|n| n > 0) {
-        "Some Files Are Waiting"
-    } else {
-        "Search Is Up to Date"
+        return "Paused";
+    }
+    match progress.map(|progress| progress.phase) {
+        Some(IndexPhase::Checking) => "Checking for Changes",
+        Some(IndexPhase::ReadingFiles) => "Reading Files",
+        Some(IndexPhase::ReadingChats) => "Reading Chats",
+        Some(IndexPhase::Meaning) => "Getting Ready for Smart Search",
+        Some(IndexPhase::Failed) => "Search Couldn’t Open",
+        None if status["lastSyncAt"].is_null() => "Waiting to Start",
+        None if status["pending"].as_u64().is_some_and(|n| n > 0) => "Some Files Are Waiting",
+        None => "Search Is Up to Date",
     }
 }
+
+fn grouped_count(count: u64) -> String {
+    let number = count.to_string();
+    let mut grouped = String::with_capacity(number.len() + number.len() / 3);
+    for (i, digit) in number.chars().enumerate() {
+        if i > 0 && (number.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+fn progress_text(progress: &IndexProgress) -> Option<String> {
+    match progress.phase {
+        IndexPhase::ReadingFiles => progress.total.map(|total| {
+            format!(
+                "{} of {}",
+                grouped_count(progress.done as u64),
+                grouped_count(total as u64)
+            )
+        }),
+        IndexPhase::Meaning => progress.seconds_left.map(|seconds| match seconds {
+            0..=59 => "Less Than a Minute Left".into(),
+            60 => "About a Minute Left".into(),
+            _ => format!("About {} Minutes Left", grouped_count(seconds.div_ceil(60))),
+        }),
+        _ => None,
+    }
+}
+
+fn progress_bar(id: String, label: String, progress: IndexProgress) -> impl IntoElement {
+    use gpui::AnimationExt;
+
+    let fraction = progress
+        .total
+        .filter(|&total| total > progress.done)
+        .map(|total| progress.done as f32 / total as f32);
+    let description = crate::semantics::Description::new(
+        SharedString::from(format!("search-progress-{id}")),
+        accesskit::Role::ProgressIndicator,
+        label,
+    )
+    .properties(|node| {
+        if let Some(fraction) = fraction {
+            node.set_min_numeric_value(0.);
+            node.set_max_numeric_value(100.);
+            node.set_numeric_value(f64::from(fraction) * 100.);
+        }
+        if let Some(text) = progress_text(&progress) {
+            node.set_value(text);
+        }
+    });
+    let fill = div()
+        .h_full()
+        .rounded_full()
+        .bg(rgb(crate::appearance::theme::Color::ActiveSelection));
+    let fill = match fraction {
+        Some(fraction) => fill.w(gpui::relative(fraction)).into_any_element(),
+        None if crate::appearance::reduce_motion() => {
+            fill.w(gpui::relative(0.3)).into_any_element()
+        }
+        None => fill
+            .w(gpui::relative(0.3))
+            .relative()
+            .with_animation(
+                SharedString::from(format!("search-progress-motion-{id}")),
+                gpui::Animation::new(std::time::Duration::from_millis(1600)).repeat(),
+                |fill, time| fill.left(gpui::relative(0.7 * (1. - (2. * time - 1.).abs()))),
+            )
+            .into_any_element(),
+    };
+    description.wrap(
+        div()
+            .w_full()
+            .h(px(6.))
+            .rounded_full()
+            .bg(rgb(crate::appearance::theme::Color::Border))
+            .child(fill),
+    )
+}
+
 fn has_work(folder: &Value) -> bool {
     folder["active"] == true
 }
@@ -224,15 +310,18 @@ fn detail(status: &Value) -> String {
 }
 
 pub(super) fn observe_work(settings: &Settings, cx: &mut Context<Settings>) {
-    if !folders(&settings.data).any(has_work) {
+    if folders(&settings.data).next().is_none() {
         return;
     }
     let version = settings.version;
     let state = settings.state.clone();
     cx.spawn(async move |this, cx| {
         loop {
+            let Ok(active) = this.read_with(cx, |s, _| folders(&s.data).any(has_work)) else {
+                break;
+            };
             cx.background_executor()
-                .timer(std::time::Duration::from_secs(5))
+                .timer(std::time::Duration::from_secs(if active { 1 } else { 5 }))
                 .await;
             if !this
                 .read_with(cx, |s, _| {
@@ -254,15 +343,15 @@ pub(super) fn observe_work(settings: &Settings, cx: &mut Context<Settings>) {
                     }
                     match result {
                         Ok(data) => {
-                            let active = folders(&data).any(has_work);
+                            let keep = folders(&data).next().is_some();
                             if s.data != data {
                                 s.data = data;
                                 cx.notify();
                             }
-                            active
+                            keep
                         }
                         Err(error) => {
-                            s.error = Some(error.to_string());
+                            s.error = Some(format!("Couldn’t read Search settings. {error}"));
                             s.read_failed = true;
                             cx.notify();
                             false
@@ -304,6 +393,7 @@ pub(super) struct FolderRow {
     pub name: String,
     pub status: String,
     pub details: Option<String>,
+    progress: Option<IndexProgress>,
     pub notes: Vec<String>,
     pub files: Vec<(String, String, Action)>,
     pub actions: Vec<(&'static str, Action)>,
@@ -319,16 +409,23 @@ pub(super) fn folder_rows(settings: &Settings) -> impl Iterator<Item = FolderRow
                 name,
                 status: "Search Couldn’t Open".into(),
                 details: Some(error.to_owned()),
+                progress: None,
                 notes: Vec::new(),
                 files: Vec::new(),
                 actions: vec![("Try Again", Action::Refresh)],
             });
         }
         let status = &f["status"];
+        let progress: Option<IndexProgress> = serde_json::from_value(f["progress"].clone()).ok();
         let expanded = settings.search_details.contains(id);
         let mut actions = Vec::new();
         if status["mode"] == "paused" {
             actions.push(("Resume", Action::Resume(vec![id.into()])));
+        } else if progress
+            .as_ref()
+            .is_some_and(|work| work.phase == IndexPhase::Failed)
+        {
+            actions.push(("Try Again", Action::Resume(vec![id.into()])));
         } else if has_work(f) {
             actions.push(("Pause", Action::Pause(vec![id.into()])));
         }
@@ -423,7 +520,8 @@ pub(super) fn folder_rows(settings: &Settings) -> impl Iterator<Item = FolderRow
         Some(FolderRow {
             id: id.into(),
             name,
-            status: summary(f).into(),
+            status: summary(f, progress.as_ref()).into(),
+            progress: progress.filter(|work| work.phase != IndexPhase::Failed),
             details: expanded.then(|| detail(status)),
             notes,
             files,
@@ -484,25 +582,51 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
         }));
     let mut body = col().gap(px(18.)).child(card);
     if enabled {
+        if let Some(error) = settings.data["foldersError"].as_str() {
+            return body
+                .child(
+                    crate::semantics::Description::new(
+                        "search-folders-error",
+                        accesskit::Role::Alert,
+                        error,
+                    )
+                    .wrap(
+                        note(error.to_owned())
+                            .text_color(rgb(crate::appearance::theme::Color::DangerText)),
+                    ),
+                )
+                .child(
+                    row().child(
+                        Button::new("retry-search-folders")
+                            .label("Try Again")
+                            .accessible()
+                            .disabled(settings.busy)
+                            .on_click(cx.listener(|s, _, _, cx| s.load(Page::Search, false, cx))),
+                    ),
+                );
+        }
         let actions = page_actions(settings);
         if folders(&settings.data).next().is_none() {
             return body.child(note(
                 "Turn on Smart Search in a Connected Folder’s Info tab.",
             ));
         }
-        body = body.child(
-            row()
-                .justify_between()
-                .flex_wrap()
-                .child(settings_heading("Connected Folders"))
-                .child(buttons("index-toolbar", actions, settings, cx)),
-        );
+        if !actions.is_empty() {
+            body = body.child(buttons("index-toolbar", actions, settings, cx));
+        }
         for (index, folder) in folder_rows(settings).enumerate() {
             let mut card = settings_card()
                 .p(px(14.))
                 .gap(px(6.))
                 .child(settings_heading(folder.name))
-                .child(note(folder.status));
+                .child(note(folder.status.clone()));
+            if let Some(progress) = folder.progress {
+                let text = progress_text(&progress);
+                card = card.child(progress_bar(folder.id.clone(), folder.status, progress));
+                if let Some(text) = text {
+                    card = card.child(note(text));
+                }
+            }
             if let Some(details) = folder.details {
                 card = card.child(note(details));
             }
@@ -532,4 +656,32 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
         }
     }
     body
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_formats_progress_for_the_phase_that_can_use_it() {
+        let mut progress = IndexProgress {
+            phase: IndexPhase::ReadingFiles,
+            done: 999,
+            total: Some(1200),
+            seconds_left: Some(85),
+        };
+        assert_eq!(progress_text(&progress).as_deref(), Some("999 of 1,200"));
+        progress.phase = IndexPhase::ReadingChats;
+        assert_eq!(progress_text(&progress), None);
+        progress.phase = IndexPhase::Meaning;
+        for (seconds, expected) in [
+            (None, None),
+            (Some(59), Some("Less Than a Minute Left")),
+            (Some(60), Some("About a Minute Left")),
+            (Some(61), Some("About 2 Minutes Left")),
+        ] {
+            progress.seconds_left = seconds;
+            assert_eq!(progress_text(&progress).as_deref(), expected);
+        }
+    }
 }
