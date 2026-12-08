@@ -561,7 +561,14 @@ impl Sink<'_> {
         })
     }
     pub fn codex_image(&self, id: &str, item: &Value) -> io::Result<()> {
-        let image = crate::generated_image::from_codex(&self.engine.inner.store.base, item)?;
+        let base = &self.engine.inner.store.base;
+        let bytes = crate::generated_image::codex_bytes(base, item)?;
+        let record = self.engine.get(self.id)?;
+        let image = if record.is_agent && record.picture_child {
+            crate::generated_image::temporary_picture(&bytes, "Picture")?
+        } else {
+            crate::generated_image::save(base, &bytes, "Picture")?
+        };
         self.engine.update(self.id, true, |r| {
             if let Some(t) = r.tools.iter_mut().find(|t| t.id == id) {
                 t.image = Some(image);

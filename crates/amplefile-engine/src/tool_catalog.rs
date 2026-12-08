@@ -133,7 +133,11 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
         ),
         tool(
             "generate_image",
-            "Make a new picture from a description: illustrations, banners, backgrounds, and any other image the person asks for. It shows in the Chat, where the person can copy it or add it to the folder; give a path only to save it in the folder yourself.",
+            if worker {
+                "Make a new picture from a description: illustrations, banners, backgrounds, and any other image the person asks for. It shows in the Chat, where the person can copy it or add it to the folder; give a path only to save it in the folder yourself."
+            } else {
+                "Make a new picture from a description: illustrations, banners, backgrounds, and any other image the person asks for. The result gives the picture's file; give a path to save it in the folder instead."
+            },
             json!({
                 "prompt":{"type":"string","minLength":1,"maxLength":32000,"description":"A full description of the picture: subject, composition, style, mood, colors, and any text it must show."},
                 "path":{"type":"string","minLength":1,"maxLength":1024,"description":"Only to save it in this folder: a path relative to the folder, for example Images/garden.png. Leave it out to show the picture in the Chat without adding a file."},

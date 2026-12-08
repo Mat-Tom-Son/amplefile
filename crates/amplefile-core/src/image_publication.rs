@@ -62,6 +62,30 @@ fn check_path(path: &Path) -> io::Result<()> {
     crate::validate_picture_git_path(path)
 }
 
+fn management_scope(state: &Path) -> io::Result<Scope> {
+    let lease = crate::portable::root_dir_no_link(state)?;
+    fs::flock(&lease, FlockOperation::LockShared)?;
+    let root = child_dir(&lease, "management")?;
+    let path = state.join("management");
+    let raw = registry_data(state)?.1;
+    let nested = raw.connected_folders.iter()
+        .filter_map(|folder| folder.root.strip_prefix(&path).ok().map(Path::to_owned))
+        .collect();
+    let nested_ids = raw.connected_folders.iter().filter_map(|folder| {
+        let meta = std::fs::metadata(&folder.root).ok()?;
+        Some((meta.dev(), meta.ino()))
+    }).collect();
+    Ok(Scope {
+        _state_lease: Some(lease),
+        root,
+        nested,
+        nested_ids,
+        id: String::new(),
+        path,
+        folder_state: None,
+    })
+}
+
 impl ImagePublication {
     pub fn prepare(
         state: &Path,
@@ -69,11 +93,20 @@ impl ImagePublication {
         requested: &Path,
         replace_named_image: bool,
     ) -> io::Result<Self> {
+        Self::prepare_in(&Scope::new(state, folder, false)?, requested, replace_named_image)
+    }
+
+    /// The AmpleFile Agent saves only in its own profile's management folder.
+    pub fn prepare_agent(state: &Path, requested: &Path, replace_named_image: bool) -> io::Result<Self> {
+        Self::prepare_in(&management_scope(state)?, requested, replace_named_image)
+    }
+
+    fn prepare_in(scope: &Scope, requested: &Path, replace_named_image: bool) -> io::Result<Self> {
         check_path(requested)?;
         let parent = requested.parent().ok_or_else(changed)?;
-        let scope = Scope::new(state, folder, false)?;
         scope.contains(requested)?;
-        let (dir, ancestor) = deepest_existing(&scope, parent)?;
+        scope.assert_own_dir(&scope.root)?;
+        let (dir, ancestor) = deepest_existing(scope, parent)?;
         let original = if replace_named_image && ancestor == parent {
             ordinary_file(
                 &dir,
@@ -102,6 +135,30 @@ impl ImagePublication {
         bytes: &[u8],
         ready: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<()> {
+        let scope = Scope::new(state, folder, true)?;
+        let history = scope.history(true)?.ok_or_else(changed)?;
+        fs::flock(&history, FlockOperation::LockExclusive)?;
+        self.publish_in(&scope, Some(&folder.id), path, bytes, ready)
+    }
+
+    pub fn publish_agent(
+        self,
+        state: &Path,
+        path: &Path,
+        bytes: &[u8],
+        ready: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.publish_in(&management_scope(state)?, None, path, bytes, ready)
+    }
+
+    fn publish_in(
+        self,
+        scope: &Scope,
+        connected_folder: Option<&str>,
+        path: &Path,
+        bytes: &[u8],
+        ready: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
         check_path(path)?;
         let parent = path.parent().ok_or_else(changed)?;
         if Some(parent) != self.requested.parent() {
@@ -111,11 +168,9 @@ impl ImagePublication {
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or_else(changed)?;
-        let scope = Scope::new(state, folder, true)?;
-        let history = scope.history(true)?.ok_or_else(changed)?;
-        fs::flock(&history, FlockOperation::LockExclusive)?;
+        scope.assert_own_dir(&scope.root)?;
         let check_location = || {
-            let (dir, ancestor) = deepest_existing(&scope, &self.ancestor)?;
+            let (dir, ancestor) = deepest_existing(scope, &self.ancestor)?;
             if directory_id(&scope.root)? != self.root
                 || ancestor != self.ancestor
                 || directory_id(&dir)? != self.directory
@@ -125,7 +180,7 @@ impl ImagePublication {
             Ok(())
         };
         check_location()?;
-        let (dir, mut parents) = target_folder(&scope, parent)?;
+        let (dir, mut parents) = target_folder(scope, parent)?;
         let original = self.original.filter(|_| path == self.requested);
         let check_original = |expected: &fs::Stat| {
             if ordinary_file(&dir, name)?
@@ -156,7 +211,17 @@ impl ImagePublication {
             })?;
         }
         output.sync_all()?;
-        check_parent(&scope, &dir, path, &folder.id)?;
+        if let Some(id) = connected_folder {
+            check_parent(scope, &dir, path, id)?;
+        } else {
+            let current_root = crate::portable::root_dir_no_link(&scope.path)?;
+            let (current_parent, _) = scope.parent(path)?;
+            if directory_id(&current_root)? != self.root
+                || directory_id(&current_parent)? != directory_id(&dir)?
+            {
+                return Err(changed());
+            }
+        }
         check_location()?;
         ready()?;
         if let Some(expected) = &original {
