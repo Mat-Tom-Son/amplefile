@@ -37,6 +37,7 @@ pub struct ChatQueue {
     pub version: QueueVersion,
     pub draft: Option<QueuedMessage>,
     pub held: bool,
+    pub sending: bool,
     pub error: Option<String>,
 }
 
@@ -147,6 +148,12 @@ impl Server {
                 conflict: true,
             });
         }
+        if current.sending {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "The queued message is being sent.",
+            ));
+        }
         let mut taken = None;
         let mut waiter = None;
         if let Some((after, draft)) = draft {
@@ -234,10 +241,10 @@ impl Server {
             let Some(current) = queues.rows.get_mut(&key) else {
                 return;
             };
-            if current.draft.is_none() {
+            let Some(draft) = current.draft.as_ref() else {
                 queues.waiters.remove(&key);
                 return;
-            }
+            };
             if let Ok(Some(record)) = &settled
                 && record.status != TurnStatus::Stopped
                 && let Some(active) = self.engine.running_worker_chat(&key.0, &key.1)
@@ -247,40 +254,30 @@ impl Server {
                 continue;
             }
 
+            let draft = draft.clone();
             current.version.revision += 1;
-            let revision = current.version.revision;
-            let send = match settled {
-                Ok(Some(record)) if record.status == TurnStatus::Stopped => {
-                    current.held = true;
-                    None
-                }
-                Ok(Some(_)) => current.draft.take(),
-                Err(error) => {
-                    current.error = Some(error.to_string());
-                    None
-                }
-                Ok(None) => None,
-            };
-            queues.waiters.remove(&key);
-            drop(queues);
-            self.queue_changed();
-            let Some(draft) = send else {
-                return;
-            };
-            let result = self.send_follow_up(&key.0, &key.1, &draft);
-            if matches!(result, FollowUp::Sent) {
+            match settled {
+                Ok(Some(record)) => current.held = record.status == TurnStatus::Stopped,
+                Err(error) => current.error = Some(error.to_string()),
+                Ok(None) => continue,
+            }
+            if current.held || current.error.is_some() {
+                queues.waiters.remove(&key);
+                self.queue_changed();
                 return;
             }
+            current.sending = true;
+            drop(queues);
+            self.queue_changed();
+
+            let result = self.send_follow_up(&key.0, &key.1, &draft);
             let Ok(mut queues) = self.chat_queues.lock() else {
                 return;
             };
             let Some(current) = queues.rows.get_mut(&key) else {
                 return;
             };
-            if current.version.revision != revision {
-                return;
-            }
-            current.draft = Some(draft);
+            current.sending = false;
             current.version.revision += 1;
             match result {
                 FollowUp::WaitFor(active) => {
@@ -290,10 +287,16 @@ impl Server {
                 }
                 FollowUp::Failed(message) => {
                     current.error = Some(message);
+                    queues.waiters.remove(&key);
                     self.queue_changed();
                     return;
                 }
-                FollowUp::Sent => return,
+                FollowUp::Sent => {
+                    current.draft = None;
+                    queues.waiters.remove(&key);
+                    self.queue_changed();
+                    return;
+                }
             }
         }
     }

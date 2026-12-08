@@ -186,15 +186,25 @@ fn follow_up_waits_through_a_competing_admission_and_sends_once() -> io::Result<
         profile.peer.join("catalog-entered").is_file().then_some(())
     })?;
     let second = profile.start(host, &folder)?;
+    let dispatching = host.chat_queue(&folder, CHAT)?;
+    assert!(dispatching.sending);
+    assert_eq!(dispatching.draft.as_ref().unwrap().content, follow_up);
+    assert_eq!(
+        host.edit_chat_queue(&folder, CHAT, dispatching.version, None)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::WouldBlock,
+    );
     fs::remove_file(&barrier)?;
 
     until("the queue following the admitted turn", || {
         let queue = host.chat_queue(&folder, CHAT).unwrap();
-        queue
-            .draft
-            .as_ref()
-            .is_some_and(|draft| draft.content == follow_up)
-            .then_some(queue)
+        (!queue.sending
+            && queue
+                .draft
+                .as_ref()
+                .is_some_and(|draft| draft.content == follow_up))
+        .then_some(queue)
     })
     .map(|queue| assert!(queue.error.is_none() && !queue.held))?;
     assert_eq!(host.get(second.request.id)?.status, TurnStatus::Running);

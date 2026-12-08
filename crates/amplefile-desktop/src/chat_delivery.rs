@@ -39,7 +39,7 @@ impl Delivery {
     }
 
     fn pending(&self) -> bool {
-        self.editing || self.steering
+        self.editing || self.steering || self.queue.sending
     }
 
     fn refresh(&mut self, snapshot: ChatQueue) -> bool {
@@ -288,7 +288,7 @@ impl FileManager {
         window: gpui::AnyWindowHandle,
         cx: &mut Context<Self>,
     ) {
-        if self.chat.delivery.editing {
+        if self.chat.delivery.editing || self.chat.delivery.queue.sending {
             return;
         }
         let Some((_, scope)) = self.chat_context() else {
@@ -518,7 +518,7 @@ impl Delivery {
                         .label("Edit")
                         .compact()
                         .tooltip("Return to Message Box")
-                        .disabled(self.editing)
+                        .disabled(self.editing || self.queue.sending)
                         .on_click(cx.listener(|v, _, w, cx| v.edit_queued_message(w, cx))),
                 ),
         )
