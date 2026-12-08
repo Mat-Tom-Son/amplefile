@@ -186,7 +186,7 @@ pub(crate) fn retire(lease: &OwnedFd, id: &str) -> io::Result<()> {
     let mut data = loaded(lease)?;
     let changed = data["customizations"]
         .as_object_mut()
-        .unwrap()
+        .ok_or_else(|| invalid("Invalid appearance file."))?
         .remove(id)
         .is_some();
     let backup = optional(json_at::<Value>(

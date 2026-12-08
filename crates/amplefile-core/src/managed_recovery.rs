@@ -481,7 +481,7 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
         if existing.is_none() {
             raw["connectedFolders"]
                 .as_array_mut()
-                .unwrap()
+                .ok_or_else(|| invalid("Invalid Connected Folder registry."))?
                 .push(json!(f));
             atomic_json(lease, REGISTRY, &raw, true)?;
         }
@@ -512,7 +512,12 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
             transfer(&archive, &key, &entry, "state", identity)?;
             m["stateDir"] = json!(true);
         }
-        crate::appearance::retire(lease, &f.id)?;
+        if let Err(error) = crate::appearance::retire(lease, &f.id) {
+            eprintln!(
+                "AmpleFile could not retire the appearance of {}: {error}",
+                f.name
+            );
+        }
         m["complete"] = json!(true);
         if let Some(retained) = &change.retained {
             m["note"] = json!(&retained.note);
@@ -521,7 +526,7 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
         if existing.is_some() {
             raw["connectedFolders"]
                 .as_array_mut()
-                .unwrap()
+                .ok_or_else(|| invalid("Invalid Connected Folder registry."))?
                 .retain(|r| r["id"] != f.id);
             atomic_json(lease, REGISTRY, &raw, true)?;
         }
@@ -732,7 +737,9 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         ));
     }
     let payload = child_dir(&dir, "payload")?;
-    let source = m["payload"]["name"].as_str().unwrap();
+    let source = m["payload"]["name"]
+        .as_str()
+        .ok_or_else(|| invalid("Invalid managed folder payload name."))?;
     let archive = child_dir(&payload, source)?;
     let identity = identity_from(json_at(
         &child_dir(&archive, ".amplefile")?,
@@ -760,7 +767,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
                     Err(rustix::io::Errno::NOENT)
                 )
             };
-            absent(&parent, p.file_name().unwrap().to_str().unwrap())
+            leaf(p).is_ok_and(|name| absent(&parent, name))
                 && absent(&bucket, &state_key(p))
                 && !registry.connected_folders.iter().any(|r| r.root == *p)
         })
