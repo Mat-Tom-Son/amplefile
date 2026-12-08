@@ -44,6 +44,13 @@ pub(super) fn rotate(live: &Path) -> io::Result<()> {
 }
 
 static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}]").unwrap());
+pub(super) fn scrub_detail(value: &str) -> String {
+    let mut units = 0;
+    CONTROL.replace_all(value, "�").chars().take_while(|c| {
+        units += c.len_utf16();
+        units <= 2000
+    }).collect()
+}
 pub(super) fn text(v: &Value) -> Option<&str> {
     v.as_str()
         .filter(|s| !s.is_empty() && s.encode_utf16().count() <= 4096 && !CONTROL.is_match(s))

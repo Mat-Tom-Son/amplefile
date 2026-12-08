@@ -2462,6 +2462,34 @@ fn automation_suite() {
     assert!(failure["detail"].as_str().unwrap().contains("pre-turn checkpoint skipped 1 file(s) matching this handoff (first: unrecorded.txt)"));
     assert_eq!(fs::read_dir(two.join("Inbox")).unwrap().count(), 1);
     fs::remove_file(one.join("unrecorded.txt")).unwrap();
+    let partial_id = "automation-partial01";
+    let mut partial = decl.clone();
+    partial["id"] = partial_id.into();
+    partial["steps"] = json!([{"kind":"chat","id":"write","connectedFolder":a.id,"message":"finish on signal partial"}]);
+    let pinned = amplefile_engine::Automations::declaration(partial.clone()).unwrap();
+    svc.enable(Uuid::new_v4(), "cli", partial, pinned["digest"].as_str().unwrap()).unwrap();
+    let active = svc.run(Uuid::new_v4(), "cli", partial_id).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    let turn = loop {
+        if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
+            turn.request.prompt == "finish on signal partial" && turn.reply == "Hel"
+        }) { break turn }
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(15));
+    };
+    let summary = "Saved the draft. The reference file was unavailable.";
+    e.report(Uuid::new_v4(), Some(&a.id), turn.request.id, json!({
+        "outcome":"partial","summary":summary
+    })).unwrap();
+    let signal = one.join("finish-turn");
+    fs::write(&signal, "settle this turn").unwrap();
+    let run = settled(&svc, active["runId"].as_str().unwrap());
+    assert_eq!(run["outcome"], "succeeded");
+    assert_eq!(run["partial"], true);
+    let history = svc.settings_history(partial_id).unwrap();
+    assert_eq!(history["runs"][0]["hops"][0]["detail"], summary);
+    assert_eq!(history["runs"][0]["partial"], true);
+    fs::remove_file(&signal).unwrap();
     let waiting_id = "automation-waiting01";
     let mut waiting = decl.clone();
     waiting["id"] = waiting_id.into();

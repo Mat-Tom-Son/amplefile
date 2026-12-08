@@ -2,7 +2,7 @@
 //! receipt before its effect; interrupted runs can only be started again by a
 //! new act. Folder, Chat and History work uses the same domain services as CLI.
 use crate::{
-    Engine, Harness, ModelChoice, TurnRequest, TurnStatus, Uuid,
+    Engine, Harness, ModelChoice, TurnRequest, Uuid,
     automation_declaration::{check_at_horizon, digest, field, normalize},
     automation_watch::{self, Snapshot},
     invalid, lock, now, store,
@@ -684,11 +684,12 @@ impl Automations {
         }
         Ok(accepted)
     }
-    fn execute(&self, ctx: &Value, row: &Value, cancel: &AtomicBool) -> io::Result<()> {
+    fn execute(&self, ctx: &Value, row: &Value, cancel: &AtomicBool) -> io::Result<bool> {
         let run = field(ctx, "runId")?;
         let id = field(ctx, "automationId")?;
         let mut created = BTreeMap::new();
         let mut failure: Option<(String, io::Error)> = None;
+        let mut partial = false;
         for step in row["declaration"]["steps"].as_array().unwrap() {
             let mut hop = json!({"scope":"hop","outcome":"accepted","automationId":id,"runId":run,"hopId":step["id"],"hopKind":step["kind"],"digest":row["digest"]});
             if cancel.load(Ordering::Acquire) || failure.is_some() {
@@ -717,7 +718,10 @@ impl Automations {
             self.append(hop.clone())?;
             let result = self.step(ctx, step, &mut created, cancel, &mut hop);
             match &result {
-                Ok(()) => hop["outcome"] = "succeeded".into(),
+                Ok(()) => {
+                    hop["outcome"] = "succeeded".into();
+                    partial |= hop["partial"] == true;
+                }
                 Err(e) => {
                     hop["outcome"] = if cancel.load(Ordering::Acquire) {
                         "stopped"
@@ -733,7 +737,7 @@ impl Automations {
                 failure = Some((field(step, "id")?.to_owned(), error));
             }
         }
-        failure.map_or(Ok(()), |(_, error)| Err(error))
+        failure.map_or(Ok(partial), |(_, error)| Err(error))
     }
     fn step(
         &self,
@@ -903,23 +907,33 @@ impl Automations {
                             }
                             _ => {}
                         }
-                        if turn.status != TurnStatus::Succeeded
-                            || matches!(
-                                state["record"]["state"].as_str(),
-                                Some("failed" | "stopped")
-                            )
-                        {
-                            return Err(io::Error::other(turn.error.unwrap_or_else(|| {
-                                "The Automation Chat did not succeed.".into()
-                            })));
-                        }
-                        if state["record"]["state"] == "partial" {
-                            hop["partial"] = true.into()
-                        }
-                        let first = turn.file_changes;
                         let latest = state["record"]["turns"].as_array()
                             .and_then(|turns| turns.last())
-                            .and_then(|turn| turn["taskId"].as_str())
+                            .ok_or_else(|| io::Error::other("AmpleFile lost track of this request."))?;
+                        let outcome = match state["record"]["state"].as_str() {
+                            Some("done") => "succeeded",
+                            Some("partial") => "partial",
+                            _ => "failed",
+                        };
+                        let summary = state["results"].as_array().into_iter().flatten()
+                            .filter(|report| report["taskId"] == latest["taskId"]).last()
+                            .filter(|report| report["envelope"]["outcome"] == outcome)
+                            .and_then(|report| report["envelope"]["summary"].as_str())
+                            .map(receipt::scrub_detail);
+                        if outcome == "failed" {
+                            let detail = summary.or_else(|| latest["error"].as_str().map(str::to_owned));
+                            return Err(io::Error::other(detail.unwrap_or_else(|| format!(
+                                "The Worker request ended {}.", state["record"]["state"].as_str().unwrap_or("failed")
+                            ))));
+                        }
+                        if let Some(summary) = summary {
+                            hop["detail"] = summary.into();
+                        }
+                        if outcome == "partial" {
+                            hop["partial"] = true.into();
+                        }
+                        let first = turn.file_changes;
+                        let latest = latest["taskId"].as_str()
                             .and_then(|task| task.parse::<Uuid>().ok())
                             .filter(|latest| *latest != task);
                         let last = if let Some(latest) = latest {
@@ -959,7 +973,7 @@ impl Automations {
         amplefile_core::checkpoint_handoff(&self.inner.root, &chat.folder, before, after,
             |path| automation_watch::matches_ext(path, extensions))
     }
-    fn finish(&self, run: &str, mut r: Value, result: io::Result<()>) {
+    fn finish(&self, run: &str, mut r: Value, result: io::Result<bool>) {
         let mut state = lock(&self.inner.state);
         let stop = state
             .active
@@ -976,8 +990,10 @@ impl Automations {
             "succeeded"
         }
         .into();
-        if let Err(e) = result {
-            r["detail"] = e.to_string().into();
+        match result {
+            Err(e) => r["detail"] = e.to_string().into(),
+            Ok(true) if r["outcome"] == "succeeded" => r["partial"] = true.into(),
+            Ok(_) => {}
         }
         let id = r["automationId"].as_str().unwrap_or_default().to_owned();
         let _ = self.append(r);
