@@ -67,6 +67,20 @@ enum FieldSave {
     Saving,
     Saved,
 }
+impl FieldSave {
+    fn status(&self, id: &'static str) -> Option<impl IntoElement> {
+        let label = match self {
+            Self::Saving => "Saving…",
+            Self::Saved => "Saved",
+            Self::Pristine => return None,
+        };
+        Some(
+            crate::semantics::Description::new(id, accesskit::Role::Status, label)
+                .properties(|node| node.set_live(accesskit::Live::Polite))
+                .wrap(crate::views::caption(label)),
+        )
+    }
+}
 
 struct FolderChanged {
     state: PathBuf,
