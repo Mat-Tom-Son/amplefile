@@ -121,14 +121,16 @@ def main():
         gi.require_version("Atspi", "2.0")
         from gi.repository import Atspi, GLib
 
-        def find_accessible(label, actionable=False):
+        def find_accessible(label, actionable=False, role=None, scope=None):
             try:
-                todo = [Atspi.get_desktop(0)]
+                todo = [Atspi.get_desktop(0) if scope is None else scope]
                 visited = 0
                 while todo and visited < 1000:
                     node = todo.pop()
                     visited += 1
-                    if node.get_name() == label and (not actionable or node.get_action_iface() is not None):
+                    if (node.get_name() == label
+                            and (role is None or node.get_role() == role)
+                            and (not actionable or node.get_action_iface() is not None)):
                         return node
                     todo.extend(child for i in range(node.get_child_count())
                                 if (child := node.get_child_at_index(i)) is not None)
@@ -271,20 +273,22 @@ def main():
                 "version": 1, "purpose": "Collect the source documents.",
             }))
             seen = cli_act("agent", "overview")["seen"]
-        if not release and options.ocr:
-            def view_label():
-                capture(main_window, "file-window")
-                return next((word for word in ocr("file-window") if word[0] == "View" and word[2] < 36), None)
-
+        if not release:
             x11.focus(main_window)
-            view = until(view_label, "the visible View menu")
-            click(main_window, view[1], view[2])
+            activate("File")
+            file_menu = until(lambda: find_accessible("File", role=Atspi.Role.MENU), "File menu")
+            until(lambda: find_accessible("Refresh", role=Atspi.Role.MENU_ITEM, scope=file_menu),
+                  "Refresh in the File menu")
+            x11.key("Escape")
+            activate("View")
+            view = until(lambda: find_accessible("View", role=Atspi.Role.MENU), "View menu")
+            toggle = until(
+                lambda: find_accessible("Toggle AmpleFile Agent", role=Atspi.Role.MENU_ITEM, scope=view),
+                "Toggle AmpleFile Agent in the View menu",
+            )
             capture(main_window, "view-menu", popup=True)
-            menu = ocr("view-menu")
-            toggle = next((word for word in menu if word[0] == "Toggle" and word[2] > 36), None)
-            refresh = next((word for word in menu if word[0] == "Refresh"), None)
-            assert toggle and refresh and toggle[2] < refresh[2], menu
-            click(main_window, toggle[1], toggle[2])
+            assert toggle.get_index_in_parent() == 0, "Toggle AmpleFile Agent is the first View item"
+            assert toggle.get_action_iface().do_action(0)
             via_menu = until(agent_window, "the View menu command opening the Agent")
             x11.focus(via_menu)
             x11.key("Control_L+j")
