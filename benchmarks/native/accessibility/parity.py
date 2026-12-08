@@ -853,6 +853,60 @@ def chooser_keys(exe, folder, scratch):
 
 
 
+def caret_idle(exe, folder, scratch):
+    sampler = os.environ["AMPLEFILE_WINDOW_CPU_SAMPLER"]
+
+    def sample(phase, child, entry, frame, tag):
+        eventually(f"{phase} input focused", lambda: focused(entry))
+        try:
+            rectangle = entry.queryComponent().getExtents(at.DESKTOP_COORDS)
+        except NotImplementedError:
+            rectangle = frame.queryComponent().getExtents(at.DESKTOP_COORDS)
+        x, y, width, height = rectangle
+        assert width > 0 and height > 0
+        crop = f"{width}x{height}+{x}+{y}"
+        time.sleep(0.6)
+        image = subprocess.check_output(["import", "-window", "root", "-crop", crop, "rgb:-"])
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            time.sleep(0.15)
+            if image != subprocess.check_output(["import", "-window", "root", "-crop", crop, "rgb:-"]):
+                break
+        else:
+            raise AssertionError(f"{phase} caret did not change the input's pixels")
+        observation = json.loads(subprocess.check_output(
+            [sampler, "--sample-cpu", str(child.pid), tag, "8"],
+            env={key: value for key, value in os.environ.items() if key != "AMPLEFILE_WINDOW_TRIAL"},
+        ))
+        print(json.dumps({"scenario": phase, "desktop": exe, **observation}), flush=True)
+
+    tag = f"caret-window-{os.getpid()}"
+    os.environ["AMPLEFILE_WINDOW_TRIAL"] = tag
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as app:
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            activate(named("Search", "button"))
+            search = named(f"Search {folder.name}", "entry")
+            sample("File window Search", app, search, named(f"{folder.name} — AmpleFile", "frame"), tag)
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+
+    tag = f"caret-picker-{os.getpid()}"
+    os.environ["AMPLEFILE_WINDOW_TRIAL"] = tag
+    with chooser_backend(exe, scratch) as backend:
+        reply = ask_portal({
+            "current_folder": GLib.Variant("ay", os.fsencode(folder) + b"\x00"),
+            "current_name": GLib.Variant("s", "Save this file.txt"),
+        }, "Save a File", "SaveFile")
+        focus_window("Save a File")
+        filename = named("File name", "entry")
+        key("End")
+        sample("Chooser Save name", backend, filename, named("Save a File — AmpleFile", "frame"), tag)
+        activate(named("Cancel", "button"))
+        assert eventually("chooser cancelled", reply)[0][0] == 1
+        assert backend.wait(timeout=8) == 0
+
+
 def isolated(mode, exe):
     assert os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"), \
         "Run in a dedicated Xvfb and D-Bus session"
@@ -898,6 +952,8 @@ def isolated(mode, exe):
                         dialogs(exe, folder, scratch)
                     elif mode == "chooser-keys":
                         chooser_keys(exe, folder, scratch)
+                    elif mode == "caret-idle":
+                        caret_idle(exe, folder, scratch)
                     else:
                         raise ValueError(mode)
                 except Exception:

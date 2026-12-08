@@ -111,7 +111,29 @@ struct WindowAccessibility {
     actions: HashMap<NodeId, Target>,
     components: super::semantics::ComponentActions,
     pending: Option<TreeUpdate>,
+    updates: super::semantics::Updates,
+    frame: super::semantics::FrameCache,
+    revision: u64,
+    legacy: Option<LegacyState>,
+    legacy_dirty: bool,
+    legacy_suppressed: bool,
+    legacy_inputs: Vec<LegacyInput>,
 }
+
+#[derive(PartialEq)]
+struct LegacyState {
+    view: gpui::EntityId,
+    focus: Option<gpui::FocusHandle>,
+    viewport: gpui::Size<gpui::Pixels>,
+    scroll_top: usize,
+    tour: Option<tour::Step>,
+    history: bool,
+}
+
+type LegacyInput = (
+    WeakEntity<gpui_component::input::InputState>,
+    gpui::SharedString,
+);
 thread_local! {
     static WINDOWS:RefCell<HashMap<WindowId,Weak<RefCell<WindowAccessibility>>>>=RefCell::new(HashMap::new());
 }
@@ -140,6 +162,12 @@ pub(super) fn platform(_window: &Window) -> (Option<Adapter>, async_channel::Rec
 }
 impl Accessibility {
     pub fn new(window: &Window, cx: &mut Context<FileManager>) -> Self {
+        cx.observe_self(|view, cx| {
+            let mut shared = view.accessibility.0.borrow_mut();
+            if shared.target.as_ref().is_some_and(|target| target.entity_id() == cx.entity_id()) {
+                shared.legacy_dirty = true;
+            }
+        }).detach();
         let id = window.window_handle().window_id();
         if let Some(value) = WINDOWS.with(|w| w.borrow().get(&id).and_then(Weak::upgrade)) {
             return Self(value);
@@ -155,6 +183,13 @@ impl Accessibility {
             actions: HashMap::new(),
             components: Default::default(),
             pending: None,
+            updates: Default::default(),
+            frame: Default::default(),
+            revision: 0,
+            legacy: None,
+            legacy_dirty: true,
+            legacy_suppressed: false,
+            legacy_inputs: Vec::new(),
         }));
         WINDOWS.with(|w| {
             let mut w = w.borrow_mut();
@@ -165,6 +200,11 @@ impl Accessibility {
         cx.spawn_in(window, async move |_, cx| {
             while let Ok(event) = recv.recv().await {
                 let Some(shared) = weak.upgrade() else { break };
+                if matches!(event, Event::Activate | Event::Deactivate) {
+                    let mut state = shared.borrow_mut();
+                    state.updates.reset();
+                    state.frame = Default::default();
+                }
                 let settings = shared.borrow().settings.clone();
                 if let Some(settings) = settings {
                     let _ = settings.update_in(cx, |settings, w, cx| {
@@ -179,6 +219,7 @@ impl Accessibility {
                     state.components.clear();
                     state.pending = None;
                     state.bounds.clear();
+                    state.legacy_inputs.clear();
                     continue;
                 }
                 if let Event::Act(req) = &event {
@@ -195,7 +236,10 @@ impl Accessibility {
                     let state = shared.borrow();
                     let cmd = match &event {
                         Event::Activate | Event::Deactivate => None,
-                        Event::Act(req) => state.actions.get(&req.target_node).cloned(),
+                        Event::Act(req) if !state.legacy_suppressed => {
+                            state.actions.get(&req.target_node).cloned()
+                        }
+                        Event::Act(_) => None,
                     };
                     (state.target.clone(), cmd)
                 };
@@ -285,22 +329,42 @@ impl Accessibility {
     pub fn update(&self, view: &FileManager, w: &Window, cx: &Context<FileManager>) {
         let mut shared = self.0.borrow_mut();
         shared.target = Some(cx.weak_entity());
-        if shared.settings.is_some() {
+        if shared.settings.is_some() || !shared.listening {
             return;
         }
+        let state = LegacyState {
+            view: cx.entity_id(),
+            focus: w.focused(cx),
+            viewport: w.viewport_size(),
+            scroll_top: list_top(view),
+            tour: view.visible_tour(),
+            history: crate::dialog::current_history(w, cx).is_some(),
+        };
+        if !shared.legacy_dirty
+            && !shared.needs_layout
+            && shared.pending.is_some()
+            && !state.history
+            && shared.legacy.as_ref() == Some(&state)
+            && shared.legacy_inputs.iter().all(|(input, value)| {
+                input.upgrade().is_some_and(|input| input.read(cx).value() == *value)
+            })
+        {
+            return;
+        }
+        shared.legacy = Some(state);
+        shared.legacy_dirty = false;
+        shared.revision = shared.revision.wrapping_add(1);
         let WindowAccessibility {
             actions,
             bounds,
-            listening,
             needs_layout,
             pending,
+            legacy_inputs,
             ..
         } = &mut *shared;
-        if !*listening {
-            return;
-        }
         *needs_layout = false;
-        let tree = build(view, w, cx, actions, bounds);
+        legacy_inputs.clear();
+        let tree = build(view, w, cx, actions, bounds, legacy_inputs);
         bounds.retain(|id, _| actions.contains_key(id));
         *pending = Some(tree);
     }
@@ -326,15 +390,17 @@ pub(super) fn file_window(body: impl IntoElement) -> impl IntoElement {
             let WindowAccessibility {
                 adapter,
                 pending,
-                actions,
                 components,
+                updates,
+                revision,
+                frame: cache,
+                legacy_suppressed,
                 ..
             } = &mut *shared;
-            if let (Some(adapter), Some(tree)) = (adapter, pending.take()) {
-                if frame.has_modal() {
-                    actions.clear();
-                }
-                publish(adapter, w, || frame.merge(tree, components));
+            if let (Some(adapter), Some(base)) = (adapter, pending.as_ref()) {
+                *legacy_suppressed = frame.has_modal();
+                let tree = cache.update(frame, base, *revision, components);
+                updates.publish_frame(adapter, w, tree);
             }
         });
     })
@@ -362,6 +428,7 @@ pub(super) fn set_settings(
         return;
     }
     shared.settings = settings;
+    shared.frame = Default::default();
     if let Some(target) = shared.target.as_ref().and_then(WeakEntity::upgrade) {
         cx.notify(target.entity_id());
     }
@@ -375,27 +442,36 @@ pub(super) fn settings_publisher(w: &Window) -> Option<Accessibility> {
 
 impl Accessibility {
     pub(super) fn publish_settings(&self, w: &Window, update: impl FnOnce() -> TreeUpdate) {
-        if let Some(adapter) = self.0.borrow_mut().adapter.as_mut() {
-            publish(adapter, w, update);
+        let mut shared = self.0.borrow_mut();
+        let WindowAccessibility { adapter, updates, .. } = &mut *shared;
+        if let Some(adapter) = adapter {
+            updates.publish(adapter, w, update());
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+pub(super) fn x11_bounds(w: &Window) -> Option<accesskit::Rect> {
+    // GPUI's Linux raw-window-handle entry point panics on X11.
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_none() {
+        return None;
+    }
+    let b = w.bounds();
+    let scale = f64::from(w.scale_factor());
+    let x = f64::from(f32::from(b.origin.x)) * scale;
+    let y = f64::from(f32::from(b.origin.y)) * scale;
+    Some(accesskit::Rect::new(
+        x,
+        y,
+        x + f64::from(f32::from(b.size.width)) * scale,
+        y + f64::from(f32::from(b.size.height)) * scale,
+    ))
+}
+
 pub(super) fn publish(adapter: &mut Adapter, w: &Window, update: impl FnOnce() -> TreeUpdate) {
     #[cfg(target_os = "linux")]
     {
-        // GPUI's Linux raw-window-handle entry point panics on X11.
-        // GPUI already exposes the logical bounds used by its renderer.
-        if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some() {
-            let b = w.bounds();
-            let scale = w.scale_factor() as f64;
-            let x = f32::from(b.origin.x) as f64 * scale;
-            let y = f32::from(b.origin.y) as f64 * scale;
-            let rect = accesskit::Rect::new(
-                x,
-                y,
-                x + f32::from(b.size.width) as f64 * scale,
-                y + f32::from(b.size.height) as f64 * scale,
-            );
+        if let Some(rect) = x11_bounds(w) {
             adapter.set_root_window_bounds(rect, rect);
         }
         adapter.update_window_focus_state(w.is_window_active());
@@ -416,6 +492,7 @@ struct Contents<'a> {
     actions: &'a mut HashMap<NodeId, Target>,
     bounds: &'a HashMap<NodeId, accesskit::Rect>,
     focus: NodeId,
+    inputs: &'a mut Vec<LegacyInput>,
 }
 pub(super) fn id(key: impl Hash) -> NodeId {
     let mut hash = DefaultHasher::new();
@@ -497,6 +574,7 @@ impl Contents<'_> {
             &[Action::Focus, Action::SetValue],
         );
         let value = input.read(cx).value();
+        self.inputs.push((input.downgrade(), value.clone()));
         let mut text = Node::new(Role::TextRun);
         text.set_character_lengths(
             value
@@ -514,12 +592,27 @@ impl Contents<'_> {
         self.rows.push((key, node));
     }
 }
+fn list_top(view: &FileManager) -> usize {
+    let scroll = view.scroll.0.borrow();
+    scroll
+        .deferred_scroll_to_item
+        .as_ref()
+        .map(|target| target.item_index)
+        .unwrap_or_else(|| {
+            scroll.last_item_size.map_or(0, |size| {
+                (-f32::from(scroll.base_handle.offset().y) / f32::from(size.item.height).max(1.))
+                    .max(0.) as usize
+            })
+        })
+}
+
 fn build(
     v: &FileManager,
     w: &Window,
     cx: &App,
     actions: &mut HashMap<NodeId, Target>,
     bounds: &HashMap<NodeId, accesskit::Rect>,
+    inputs: &mut Vec<LegacyInput>,
 ) -> TreeUpdate {
     actions.clear();
     let mut t = Contents {
@@ -527,6 +620,7 @@ fn build(
         actions,
         bounds,
         focus: ROOT,
+        inputs,
     };
     let mut root = Node::new(Role::Window);
     root.set_label(if v.agent {
@@ -683,21 +777,7 @@ fn build(
             if v.focus.is_focused(w) {
                 t.focus = list_id;
             }
-            let top = {
-                let scroll = v.scroll.0.borrow();
-                let row = scroll
-                    .deferred_scroll_to_item
-                    .as_ref()
-                    .map(|s| s.item_index)
-                    .unwrap_or_else(|| {
-                        scroll.last_item_size.map_or(0, |s| {
-                            (-f32::from(scroll.base_handle.offset().y)
-                                / f32::from(s.item.height).max(1.))
-                            .max(0.) as usize
-                        })
-                    });
-                row.saturating_mul(cols).min(len)
-            };
+            let top = list_top(v).saturating_mul(cols).min(len);
             let count = ((f32::from(w.bounds().size.height) / 24.).ceil() as usize + 2) * cols;
             let end = top.saturating_add(count).min(len);
             for i in (top..end).chain(

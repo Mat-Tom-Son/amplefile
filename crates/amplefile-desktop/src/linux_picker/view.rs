@@ -61,6 +61,7 @@ impl Dialog {
             .flex_shrink_0()
             .h_full()
             .overflow_y_scroll()
+            .track_scroll(&self.sidebar_scroll)
             .flex()
             .flex_col()
             .gap_5()
@@ -660,6 +661,13 @@ impl Render for Dialog {
                     .and_then(|p| p.file_name()?.to_str())
                     .map(|name| self.replace_confirmation(name, cx)),
             );
-        self.accessibility.wrap(self.request.title.clone(), body)
+        let sidebar = self.sidebar_scroll.clone();
+        let listing = self.scroll.clone();
+        let dropdowns = self.dropdowns.clone();
+        self.accessibility.wrap(body, move || semantics::SurfaceLayout {
+            dropdown_revision: dropdowns.revision(),
+            sidebar_scroll: sidebar.offset(),
+            listing_scroll: listing.0.borrow().base_handle.offset(),
+        })
     }
 }

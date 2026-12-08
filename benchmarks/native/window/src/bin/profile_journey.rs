@@ -190,6 +190,15 @@ fn main() -> Result<()> {
         .skip(1)
         .map(PathBuf::from)
         .collect::<Vec<_>>();
+    if let [mode, pid, tag, seconds] = a.as_slice()
+        && mode == Path::new("--sample-cpu")
+    {
+        let pid = pid.to_string_lossy().parse()?;
+        let seconds = seconds.to_string_lossy().parse()?;
+        let sample = engine::sample_cpu(pid, tag.to_string_lossy().into_owned(), Duration::from_secs(seconds))?;
+        println!("{sample}");
+        return Ok(());
+    }
     let [mode, desktop, cli, profile, output] = a.as_slice() else {
         return Err(
             "Usage: profile_journey native|native-read|release|native-turn|release-turn DESKTOP CLI SEEDED_PROFILE NEW_RECEIPT".into(),

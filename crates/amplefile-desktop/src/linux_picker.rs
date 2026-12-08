@@ -11,7 +11,7 @@ use crate::{appearance, places::Sort, semantics};
 use amplefile_core::{EntryKind, FileEntry};
 use amplefile_platform::linux_file_manager::picker::{self, Event, Mode, Request, Selection};
 use gpui::{
-    Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyDownEvent, ScrollStrategy,
+    Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyDownEvent, ScrollHandle, ScrollStrategy,
     UniformListScrollHandle, Window, WindowBounds, WindowOptions, prelude::*, px, size,
 };
 use gpui_component::{
@@ -92,6 +92,7 @@ struct Dialog {
     sort: Sort,
     descending: bool,
     scroll: UniformListScrollHandle,
+    sidebar_scroll: ScrollHandle,
     filter: usize,
     choices: Vec<String>,
     hidden: bool,
@@ -114,13 +115,16 @@ impl Dialog {
         let name = cx.new(|cx| InputState::new(w, cx).default_value(request.name.clone()));
         let location =
             cx.new(|cx| InputState::new(w, cx).default_value(request.folder.display().to_string()));
+        cx.observe_self(|this, _| this.accessibility.invalidate()).detach();
         cx.subscribe_in(&location, w, |this, _, event, w, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.navigate(
+            match event {
+                InputEvent::PressEnter { .. } => this.navigate(
                     PathBuf::from(this.location.read(cx).value().as_str()),
                     w,
                     cx,
-                );
+                ),
+                InputEvent::Change => cx.notify(),
+                _ => {},
             }
         })
         .detach();
@@ -169,7 +173,7 @@ impl Dialog {
         };
         let mut dialog = Self {
             dropdowns: Default::default(),
-            accessibility: semantics::Surface::new(w, cx),
+            accessibility: semantics::Surface::new(request.title.clone(), w, cx),
             places: places(),
             _parent: parent,
             folder: request.folder.clone(),
@@ -184,6 +188,7 @@ impl Dialog {
             sort: Sort::Name,
             descending: false,
             scroll: Default::default(),
+            sidebar_scroll: ScrollHandle::new(),
             hidden: false,
             name,
             location,

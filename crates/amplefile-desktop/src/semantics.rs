@@ -18,6 +18,88 @@ pub(crate) type Callback = Rc<dyn Fn(&ActionRequest, &mut Window, &mut App)>;
 pub(crate) type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 #[derive(Default)]
+pub(crate) struct Updates {
+    previous: Option<TreeUpdate>,
+    window_active: Option<bool>,
+    #[cfg(target_os = "linux")]
+    window_bounds: Option<accesskit::Rect>,
+}
+
+impl Updates {
+    fn changed_tree(&mut self, tree: TreeUpdate) -> Option<TreeUpdate> {
+        if self.previous.as_ref() == Some(&tree) {
+            return None;
+        }
+        let delta = if let Some(previous) = &self.previous {
+            let previous_nodes: HashMap<_, _> = previous.nodes.iter().map(|(id, node)| (*id, node)).collect();
+            let delta = TreeUpdate {
+                nodes: tree.nodes.iter()
+                    .filter(|(id, node)| previous_nodes.get(id) != Some(&node))
+                    .cloned().collect(),
+                tree: (tree.tree != previous.tree).then(|| tree.tree.clone()).flatten(),
+                tree_id: tree.tree_id,
+                focus: tree.focus,
+            };
+            if delta.nodes.is_empty()
+                && delta.tree.is_none()
+                && previous.focus == delta.focus
+                && previous.tree_id == delta.tree_id
+            {
+                self.previous = Some(tree);
+                return None;
+            }
+            delta
+        } else {
+            tree.clone()
+        };
+        self.previous = Some(tree);
+        Some(delta)
+    }
+
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(crate) fn publish(&mut self, adapter: &mut accessibility::Adapter, w: &Window, tree: TreeUpdate) {
+        self.publish_frame(adapter, w, Some(tree));
+    }
+
+    pub(crate) fn publish_frame(
+        &mut self,
+        adapter: &mut accessibility::Adapter,
+        w: &Window,
+        tree: Option<TreeUpdate>,
+    ) {
+        #[cfg(target_os = "linux")]
+        {
+            let bounds = accessibility::x11_bounds(w);
+            if self.window_bounds != bounds && let Some(bounds) = bounds {
+                adapter.set_root_window_bounds(bounds, bounds);
+            }
+            self.window_bounds = bounds;
+        }
+        let active = w.is_window_active();
+        if self.window_active != Some(active) {
+            self.window_active = Some(active);
+            #[cfg(target_os = "linux")]
+            adapter.update_window_focus_state(active);
+            #[cfg(target_os = "macos")]
+            if let Some(events) = adapter.update_view_focus_state(active) {
+                events.raise()
+            }
+        }
+        if let Some(delta) = tree.and_then(|tree| self.changed_tree(tree)) {
+            #[cfg(target_os = "linux")]
+            adapter.update_if_active(|| delta);
+            #[cfg(target_os = "macos")]
+            if let Some(events) = adapter.update_if_active(|| delta) {
+                events.raise()
+            }
+        }
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct Frame {
     nodes: Vec<(NodeId, Node)>,
     actions: HashMap<NodeId, Callback>,
@@ -25,6 +107,50 @@ pub(crate) struct Frame {
     parent: Option<NodeId>,
     children: HashMap<NodeId, Vec<NodeId>>,
     modal: Option<NodeId>,
+}
+
+#[derive(Default)]
+pub(crate) struct FrameCache {
+    previous: Option<FrameDescription>,
+}
+
+struct FrameDescription {
+    version: u64,
+    nodes: Vec<(NodeId, Node)>,
+    focus: Option<NodeId>,
+    children: HashMap<NodeId, Vec<NodeId>>,
+    modal: Option<NodeId>,
+}
+
+impl FrameCache {
+    pub(crate) fn update(
+        &mut self,
+        mut frame: Frame,
+        base: &TreeUpdate,
+        version: u64,
+        actions: &mut ComponentActions,
+    ) -> Option<TreeUpdate> {
+        if self.previous.as_ref().is_some_and(|previous| {
+            previous.version == version
+                && previous.nodes == frame.nodes
+                && previous.focus == frame.focus
+                && previous.children == frame.children
+                && previous.modal == frame.modal
+        }) {
+            // Refresh captures even when the published roles and states are unchanged.
+            frame.actions.retain(|id, _| actions.contains_key(id));
+            *actions = frame.actions;
+            return None;
+        }
+        self.previous = Some(FrameDescription {
+            version,
+            nodes: frame.nodes.clone(),
+            focus: frame.focus,
+            children: frame.children.clone(),
+            modal: frame.modal,
+        });
+        Some(frame.merge(base.clone(), actions))
+    }
 }
 
 thread_local! {
@@ -84,10 +210,18 @@ impl Frame {
                 update.focus = focus;
             }
         }
+        let available: Option<HashSet<_>> = self
+            .nodes
+            .iter()
+            .any(|(_, node)| node.active_descendant().is_some())
+            .then(|| self.nodes.iter().map(|(key, _)| *key).collect());
         for (key, node) in &mut self.nodes {
             if let Some(children) = self.children.remove(key) {
                 node.set_children(children);
-            } else {
+            }
+            if let Some(active) = node.active_descendant()
+                && !available.as_ref().is_some_and(|ids| ids.contains(&active))
+            {
                 node.clear_active_descendant();
             }
         }
@@ -107,6 +241,46 @@ impl Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchanged_paints_refresh_callbacks_without_rebuilding_or_publishing() {
+        const ITEM: NodeId = NodeId(30);
+        let base = TreeUpdate {
+            nodes: vec![(ROOT, Node::new(Role::Window))],
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: ROOT,
+        };
+        let frame = |label: &'static str, focused: bool| {
+            let mut frame = Frame::default();
+            let mut node = Node::new(Role::Button);
+            node.set_label(label);
+            frame.nodes.push((ITEM, node));
+            frame.children.insert(ROOT, vec![ITEM]);
+            frame.focus = focused.then_some(ITEM);
+            frame.actions.insert(ITEM, Rc::new(move |_, _, _| { let _ = label; }));
+            frame
+        };
+        let mut actions = HashMap::new();
+        let mut cache = FrameCache::default();
+        let mut updates = Updates::default();
+        let initial = cache.update(frame("Open", false), &base, 1, &mut actions).unwrap();
+        assert_eq!(updates.changed_tree(initial).unwrap().nodes.len(), 2);
+        let original = actions[&ITEM].clone();
+        assert!(cache.update(frame("Open", false), &base, 1, &mut actions).is_none());
+        assert!(!Rc::ptr_eq(&actions[&ITEM], &original));
+
+        let changed = cache.update(frame("Open", true), &base, 1, &mut actions).unwrap();
+        let delta = updates.changed_tree(changed).unwrap();
+        assert_eq!(delta.focus, ITEM);
+        assert!(delta.nodes.is_empty());
+
+        let changed = cache.update(frame("Save", true), &base, 1, &mut actions).unwrap();
+        let delta = updates.changed_tree(changed).unwrap();
+        assert_eq!(delta.nodes.len(), 1);
+        assert_eq!(delta.nodes[0].1.label(), Some("Save"));
+        assert!(delta.tree.is_none());
+    }
 
     #[test]
     fn merge_keeps_only_the_front_modal_tree_and_actions() {
@@ -135,11 +309,6 @@ mod tests {
             let update = TreeUpdate {
                 nodes: projected,
                 focus: if legacy { LEGACY } else { ROOT },
-        let available: Option<HashSet<_>> = self
-            .nodes
-            .iter()
-            .any(|(_, node)| node.active_descendant().is_some())
-            .then(|| self.nodes.iter().map(|(key, _)| *key).collect());
                 tree: Some(TreeInfo::new(ROOT)),
                 tree_id: TreeId::ROOT,
             };
@@ -157,10 +326,7 @@ mod tests {
                     frame.actions.insert(CONFIRM, Rc::new(|_, _, _| {}));
                 }
                 frame.children.insert(MODAL, children);
-            }
-            if let Some(active) = node.active_descendant()
-                && !available.as_ref().is_some_and(|ids| ids.contains(&active))
-            {
+            } else {
                 frame.children.insert(ROOT, vec![BACKGROUND]);
             }
             frame.nodes.push((BACKGROUND, Node::new(Role::Button)));
@@ -198,15 +364,49 @@ pub(crate) struct Surface {
     adapter: RefCell<Option<accessibility::Adapter>>,
     listening: std::cell::Cell<bool>,
     actions: RefCell<HashMap<NodeId, Callback>>,
+    updates: RefCell<Updates>,
+    frame: RefCell<FrameCache>,
+    base: TreeUpdate,
+    revision: std::cell::Cell<u64>,
+    captured: RefCell<Option<SurfaceState>>,
+}
+
+#[derive(PartialEq)]
+struct SurfaceState {
+    revision: u64,
+    focus: Option<FocusHandle>,
+    scale: f32,
+    text_size: f32,
+    viewport: gpui::Size<Pixels>,
+    layout: SurfaceLayout,
+}
+
+#[derive(PartialEq)]
+pub(crate) struct SurfaceLayout {
+    pub(crate) dropdown_revision: u64,
+    pub(crate) sidebar_scroll: gpui::Point<Pixels>,
+    pub(crate) listing_scroll: gpui::Point<Pixels>,
 }
 
 impl Surface {
-    pub(crate) fn new<V: 'static>(w: &Window, cx: &mut Context<V>) -> Rc<Self> {
+    pub(crate) fn new<V: 'static>(title: String, w: &Window, cx: &mut Context<V>) -> Rc<Self> {
         let (adapter, events) = accessibility::platform(w);
+        let mut root = Node::new(Role::Window);
+        root.set_label(title);
         let value = Rc::new(Self {
             adapter: RefCell::new(adapter),
             listening: Default::default(),
             actions: RefCell::default(),
+            updates: RefCell::default(),
+            frame: RefCell::default(),
+            base: TreeUpdate {
+                nodes: vec![(ROOT, root)],
+                tree: Some(TreeInfo::new(ROOT)),
+                tree_id: TreeId::ROOT,
+                focus: ROOT,
+            },
+            revision: Default::default(),
+            captured: Default::default(),
         });
         let state = Rc::downgrade(&value);
         cx.spawn_in(w, async move |view, cx| {
@@ -217,6 +417,9 @@ impl Surface {
                         // Activation can arrive while GPUI is still registering
                         // the new window. Its first paint reads this flag.
                         state.listening.set(true);
+                        state.updates.borrow_mut().reset();
+                        *state.frame.borrow_mut() = FrameCache::default();
+                        state.captured.borrow_mut().take();
                         let _ = view.update_in(cx, |_, w, cx| {
                             cx.notify();
                             w.refresh();
@@ -225,6 +428,7 @@ impl Surface {
                     Event::Deactivate => {
                         state.listening.set(false);
                         state.actions.borrow_mut().clear();
+                        state.updates.borrow_mut().reset();
                     }
                     Event::Act(req) => {
                         let action = dispatch(&state.actions.borrow(), &req);
@@ -239,31 +443,51 @@ impl Surface {
         value
     }
 
-    pub(crate) fn wrap(self: &Rc<Self>, title: String, body: impl IntoElement) -> impl IntoElement {
+    pub(crate) fn invalidate(&self) {
+        self.revision.set(self.revision.get().wrapping_add(1));
+    }
+
+    pub(crate) fn wrap(
+        self: &Rc<Self>,
+        body: impl IntoElement,
+        layout: impl Fn() -> SurfaceLayout + 'static,
+    ) -> impl IntoElement {
         let this = self.clone();
         WindowElement::new(body, move |body, w, cx| {
             if !this.listening.get() {
                 body.paint(w, cx);
                 return;
             }
-            Frame::begin(w);
+            let snapshot = SurfaceState {
+                revision: this.revision.get(),
+                focus: w.focused(cx),
+                scale: w.scale_factor(),
+                text_size: crate::appearance::text_size(),
+                viewport: w.viewport_size(),
+                layout: layout(),
+            };
+            let capture = this.captured.borrow().as_ref() != Some(&snapshot);
+            if capture {
+                *this.captured.borrow_mut() = Some(snapshot);
+                Frame::begin(w);
+            }
             body.paint(w, cx);
-            let title = title.clone();
             let this = this.clone();
             w.defer(cx, move |w, _| {
-                let Some(frame) = Frame::end(w) else { return };
                 if let Some(adapter) = this.adapter.borrow_mut().as_mut() {
-                    accessibility::publish(adapter, w, || {
-                        let mut root = Node::new(Role::Window);
-                        root.set_label(title);
-                        let update = TreeUpdate {
-                            nodes: vec![(ROOT, root)],
-                            tree: Some(TreeInfo::new(ROOT)),
-                            tree_id: TreeId::ROOT,
-                            focus: ROOT,
-                        };
-                        frame.merge(update, &mut this.actions.borrow_mut())
-                    });
+                    let tree = if capture {
+                        Frame::end(w).and_then(|frame| {
+                            this.frame.borrow_mut().update(
+                                frame,
+                                &this.base,
+                                0,
+                                &mut this.actions.borrow_mut(),
+                            )
+                        })
+                    } else {
+                        None
+                    };
+                    this.updates.borrow_mut().publish_frame(adapter, w, tree);
                 }
             });
         })
@@ -348,6 +572,14 @@ impl Description {
         self
     }
 
+    pub(crate) fn actions(mut self, actions: &[Action], handle: Callback) -> Self {
+        for &action in actions {
+            self.node.add_action(action);
+        }
+        self.callback = Some(handle);
+        self
+    }
+
     pub(crate) fn geometry(
         mut self,
         bounds: impl Fn() -> Option<Bounds<Pixels>> + 'static,
@@ -409,14 +641,6 @@ impl gpui::RenderOnce for Press {
             .clone();
         let handler = self.handler.clone();
         self.description
-    pub(crate) fn actions(mut self, actions: &[Action], handle: Callback) -> Self {
-        for &action in actions {
-            self.node.add_action(action);
-        }
-        self.callback = Some(handle);
-        self
-    }
-
             .focused_with(focus.clone())
             .click(self.handler)
             .wrap(
@@ -470,6 +694,11 @@ pub(crate) struct SemanticElement {
     element: AnyElement,
 }
 impl SemanticElement {
+    pub(crate) fn properties(mut self, configure: impl FnOnce(&mut Node)) -> Self {
+        configure(&mut self.description.node);
+        self
+    }
+
     fn with_text(self, text: String) -> Self {
         let mut this = self;
         this.description.node.set_value(text);
@@ -536,21 +765,13 @@ impl Element for SemanticElement {
         w: &mut Window,
         cx: &mut App,
     ) {
-    pub(crate) fn properties(mut self, configure: impl FnOnce(&mut Node)) -> Self {
-        configure(&mut self.description.node);
-        self
-    }
-
-        let key = self
-            .description
-            .node_id
-            .unwrap_or_else(|| accessibility::id(("component", id)));
         let window = w.window_handle().window_id();
         let parent = FRAMES.with(|state| {
             let mut state = state.borrow_mut();
             let frame = state.get_mut(&window)?;
-            let parent = frame.parent.replace(key);
             let desc = &self.description;
+            let key = desc.node_id.unwrap_or_else(|| accessibility::id(("component", id)));
+            let parent = frame.parent.replace(key);
             if let Some((group, first)) = &desc.menu {
                 if !frame.children.contains_key(&group.id) {
                     let mut menu = Node::new(Role::Menu);
@@ -628,14 +849,16 @@ impl Element for SemanticElement {
                 frame.nodes.push((text_id, text));
             }
             frame.nodes.push((key, node));
-            parent
+            Some(parent)
         });
         self.element.paint(w, cx);
-        FRAMES.with(|state| {
-            if let Some(frame) = state.borrow_mut().get_mut(&window) {
-                frame.parent = parent;
-            }
-        });
+        if let Some(parent) = parent {
+            FRAMES.with(|state| {
+                if let Some(frame) = state.borrow_mut().get_mut(&window) {
+                    frame.parent = parent;
+                }
+            });
+        }
     }
 }
 

@@ -207,11 +207,26 @@ struct OpenMenu {
 
 /// Coordinates dropdown dismissal within a window that has its own Escape action.
 #[derive(Clone, Default)]
-pub(crate) struct Dropdowns(Rc<RefCell<Option<WeakEntity<OpenMenu>>>>);
+pub(crate) struct Dropdowns(Rc<RefCell<DropdownState>>);
+
+#[derive(Default)]
+struct DropdownState {
+    active: Option<WeakEntity<OpenMenu>>,
+    revision: u64,
+}
 
 impl Dropdowns {
+    pub(crate) fn revision(&self) -> u64 {
+        self.0.borrow().revision
+    }
+
+    fn changed(&self) {
+        let mut state = self.0.borrow_mut();
+        state.revision = state.revision.wrapping_add(1);
+    }
+
     pub(crate) fn dismiss(&self, cx: &mut App) -> bool {
-        let state = self.0.borrow_mut().take().and_then(|state| state.upgrade());
+        let state = self.0.borrow_mut().active.take().and_then(|state| state.upgrade());
         let Some(popup) = state.and_then(|state| state.read(cx).popup.clone()) else {
             return false;
         };
@@ -325,12 +340,16 @@ impl RenderOnce for MenuButton {
                     state.dismissal = None;
                     cx.notify();
                 });
+                if let Some(dropdowns) = &self.dropdowns {
+                    dropdowns.changed();
+                }
                 focus.focus(w);
                 return;
             }
             if let Some(dropdowns) = &self.dropdowns {
                 dropdowns.dismiss(cx);
-                *dropdowns.0.borrow_mut() = Some(state.downgrade());
+                dropdowns.0.borrow_mut().active = Some(state.downgrade());
+                dropdowns.changed();
             }
             let previous = focus.clone();
             let commands = self.command_focus.clone();
@@ -350,6 +369,7 @@ impl RenderOnce for MenuButton {
                 let state = state.downgrade();
                 let focus = focus.clone();
                 let commands = self.command_focus.clone();
+                let dropdowns = self.dropdowns.clone();
                 move |menu, _: &DismissEvent, w, cx| {
                     if menu.focus_handle(cx).is_focused(w) || commands.is_focused(w) {
                         focus.focus(w);
@@ -359,6 +379,9 @@ impl RenderOnce for MenuButton {
                         state.dismissal = None;
                         cx.notify();
                     });
+                    if let Some(dropdowns) = &dropdowns {
+                        dropdowns.changed();
+                    }
                 }
             });
             menu.focus_handle(cx).focus(w);
