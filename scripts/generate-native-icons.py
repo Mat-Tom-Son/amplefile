@@ -43,7 +43,7 @@ def file_icons():
         for rule, kind in re.findall(r'\[/(.+)/,\s*"([^"]+)"\]', text):
             patterns.append([full, rule.replace(r"\/", "/"), kinds[kind].removeprefix("vs:")])
     sections["patterns"] = patterns
-    save("file-icon-map.json", sections)
+    (ASSETS / "file-icon-map.json").write_text(json.dumps(sections, ensure_ascii=False, indent=2) + "\n")
 
     data = (SOURCE / "file-icons-data.ts").read_text().split(" = {\n", 1)[1].rsplit("};", 1)[0]
     assets = {}
@@ -81,7 +81,8 @@ def folder_icons(package):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("fluent_package", type=Path, help="The @fluentui/react-icons tarball from package-lock.json")
+    parser.add_argument("fluent_package", type=Path, nargs="?", help="The @fluentui/react-icons tarball from package-lock.json")
     args = parser.parse_args()
-    folder_icons(args.fluent_package)
+    if args.fluent_package is not None:
+        folder_icons(args.fluent_package)
     file_icons()

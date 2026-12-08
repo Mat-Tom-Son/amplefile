@@ -120,7 +120,7 @@ pub(super) struct FileIcon {
 
 impl FileIcon {
     fn resolve(path: &Path) -> Self {
-        let path = path.to_string_lossy().replace('\\\\', "/").to_lowercase();
+        let path = path.to_string_lossy().replace('\\', "/").to_lowercase();
         let icon = icon_for(&path);
         let light = format!("{icon}-light.svg");
         Self {
