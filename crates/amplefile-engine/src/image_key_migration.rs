@@ -6,7 +6,8 @@ use std::{
     ffi::OsStr,
     io::{self, Read},
     num::NonZeroU32,
-    path::Path,
+    path::{Path, PathBuf},
+    sync::Mutex,
 };
 use zeroize::Zeroizing;
 fn format() -> (&'static [u8], NonZeroU32) {
@@ -40,60 +41,103 @@ fn import_requested(state: &Path, selected: Option<&OsStr>) -> bool {
             == Some(state)
 }
 
-fn each(state: &Path, provider: &str) -> io::Result<Vec<Vec<u8>>> {
+// Serializes inspection and quarantine of a separately selected profile copy.
+static INSPECTING: Mutex<()> = Mutex::new(());
+
+fn folder(state: &Path, provider: &str) -> io::Result<Option<PathBuf>> {
     ensure_provider(provider)?;
     let selected = std::env::var_os("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS");
-    if !import_requested(state, selected.as_deref()) {
-        return Ok(Vec::new());
-    }
+    Ok(import_requested(state, selected.as_deref()).then(|| state.join("secure-settings")))
+}
+
+fn each(directory: &Path, provider: &str) -> io::Result<Vec<(PathBuf, Vec<u8>)>> {
     let mut records = vec![];
     for ext in ["bin", "bin.bak"] {
-        let path = state
-            .join("secure-settings")
-            .join(format!("{provider}.{ext}"));
+        let path = directory.join(format!("{provider}.{ext}"));
         match crate::attachments::opened(&path) {
-            Ok(fd) => {
-                let m = fd.metadata()?;
-                if !m.is_file() || m.len() > 16400 {
-                    continue;
-                }
+            Ok(fd) if fd.metadata()?.is_file() => {
                 let mut bytes = Vec::new();
                 fd.take(16401).read_to_end(&mut bytes)?;
-                if bytes.len() <= 16400 {
-                    records.push(bytes)
-                }
+                records.push((path, bytes));
             }
+            Ok(_) => return Err(invalid("Expected an ordinary credential record.")),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
     }
     Ok(records)
 }
-pub(super) fn status(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
-    let records = each(state, provider)?;
-    let ready = records.iter().any(|b| {
-        b.strip_prefix(format().0)
-            .is_some_and(|rest| !rest.is_empty() && rest.len().is_multiple_of(16))
-    });
-    Ok((ready, !ready && !records.is_empty()))
+
+fn inspect(directory: &Path, provider: &str) -> io::Result<(Option<Zeroizing<String>>, bool)> {
+    let records = each(directory, provider)?;
+    if !records.is_empty() {
+        let (header, _) = format();
+        let valid = records
+            .iter()
+            .filter(|(_, record)| record.len() <= 16400)
+            .filter_map(|(_, record)| record.strip_prefix(header))
+            .filter(|cipher| !cipher.is_empty() && cipher.len().is_multiple_of(16))
+            .collect::<Vec<_>>();
+        if !valid.is_empty()
+            && let Some(key) = image_keyring::with_released_password(|pass| decode(pass, &valid))?
+        {
+            return Ok((Some(key), false));
+        }
+        // The OS credential lookup completed. Move only copied records when
+        // neither copy could be decoded. Keep the bytes available for recovery.
+        let id = uuid::Uuid::new_v4();
+        for (path, _) in records {
+            let mut held = path.as_os_str().to_owned();
+            held.push(format!(".unreadable-{id}"));
+            std::fs::rename(path, held)?;
+        }
+        return Ok((None, true));
+    }
+    let names = match std::fs::read_dir(directory) {
+        Ok(names) => names,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((None, false)),
+        Err(error) => return Err(error),
+    };
+    let primary = format!("{provider}.bin.unreadable-");
+    let backup = format!("{provider}.bin.bak.unreadable-");
+    for item in names {
+        let item = item?;
+        let name = item.file_name();
+        if let Some(name) = name.to_str()
+            && (name.starts_with(&primary) || name.starts_with(&backup))
+            && !name.ends_with(".superseded")
+        {
+            return Ok((None, true));
+        }
+    }
+    Ok((None, false))
 }
+
+pub(super) fn status(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
+    let Some(directory) = folder(state, provider)? else {
+        return Ok((false, false));
+    };
+    let _guard = crate::lock(&INSPECTING);
+    match inspect(&directory, provider) {
+        Ok((value, reentry)) => Ok((value.is_some(), reentry)),
+        // A locked wallet must not quarantine records. Keep them available for
+        // a retry when the person next unlocks the credential service.
+        Err(_) if !each(&directory, provider)?.is_empty() => Ok((true, false)),
+        Err(error) => Err(error),
+    }
+}
+
 pub(super) fn read(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
-    let records = each(state, provider)?;
-    if records.is_empty() {
+    let Some(directory) = folder(state, provider)? else {
         return Ok(None);
+    };
+    let _guard = crate::lock(&INSPECTING);
+    let (value, reentry) = inspect(&directory, provider)?;
+    if reentry {
+        Err(unreadable())
+    } else {
+        Ok(value)
     }
-    let (header, _) = format();
-    let valid = records
-        .iter()
-        .filter_map(|record| record.strip_prefix(header))
-        .filter(|cipher| !cipher.is_empty() && cipher.len().is_multiple_of(16))
-        .collect::<Vec<_>>();
-    if valid.is_empty() {
-        return Err(unreadable());
-    }
-    image_keyring::with_released_password(|pass| decode(pass, &valid))?
-        .map(Some)
-        .ok_or_else(unreadable)
 }
 
 fn unreadable() -> io::Error {

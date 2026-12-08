@@ -732,6 +732,29 @@ pub(crate) mod tests {
         engine.set_image_provider_key("google", None).unwrap();
         assert_eq!(fs::read(secure.join("google.bin.bak")).unwrap(), fixture);
         assert!(engine.key_for_picture("google").unwrap().is_none());
+        // A correctly shaped ciphertext with the wrong key requires re-entry.
+        let mut unreadable = b"v11".to_vec();
+        unreadable.extend_from_slice(&[0; 16]);
+        fs::write(secure.join("openai.bin"), &unreadable).unwrap();
+        let status = engine.image_settings().unwrap();
+        assert_eq!(status["providers"][1]["configured"], false);
+        assert_eq!(status["providers"][1]["requiresReentry"], true);
+        assert!(!secure.join("openai.bin").exists());
+        let held = fs::read_dir(&secure)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("openai.bin.unreadable-")
+            })
+            .unwrap();
+        assert_eq!(fs::read(held).unwrap(), unreadable);
+        assert_eq!(
+            engine.image_settings().unwrap()["providers"][1]["requiresReentry"],
+            true
+        );
         let key = format!("af-synthetic-{}", crate::Uuid::new_v4());
         engine.set_image_provider_key("openai", Some(&key)).unwrap();
         assert_eq!(
@@ -744,6 +767,7 @@ pub(crate) mod tests {
         let settings = engine.image_settings().unwrap();
         assert!(!settings.to_string().contains(&key));
         assert_eq!(settings["automatic"]["id"], "gpt-image-2");
+        assert_eq!(settings["providers"][1]["requiresReentry"], false);
         engine
             .set_image_model(Some(ImageModelChoice {
                 provider: "openai".into(),
