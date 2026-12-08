@@ -202,36 +202,38 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         "Choose Amber"
     };
     if accessible {
-        {
-            use zbus::blocking::Proxy;
-            let bus = &accessibility.bus;
-            let prompt = "Your answer to Choose a color for the fixture.";
-            atspi::wait_for(bus, prompt)?;
-            for name in ["Choose Amber", "Choose Indigo", "Send Answer"] {
-                atspi::wait_for(bus, name)?;
-            }
-            let inputs: Vec<_> = atspi::flat(bus)?
-                .into_iter()
-                .filter(|n| n.name == prompt)
-                .collect();
-            assert_eq!(inputs.len(), 2, "One answer field in each window");
-            for item in inputs {
-                let component = Proxy::new(
-                    bus,
-                    item.bus.as_str(),
-                    item.path.as_str(),
-                    "org.a11y.atspi.Component",
-                )?;
-                let focused: bool = component.call("GrabFocus", &())?;
-                if !focused {
-                    return Err("AT-SPI refused focus for the answer input".into());
-                }
-            }
-            xd(&["windowactivate", "--sync", second])?;
-            thread::sleep(Duration::from_millis(125));
-            xd(&["type", "--clearmodifiers", answer])?;
-            xd(&["key", "Return"])?;
+        let bus = &accessibility.bus;
+        let prompt = "Your answer to Choose a color for the fixture.";
+        accessibility.find(atspi::Role::Entry, prompt)?;
+        for name in ["Choose Amber", "Choose Indigo", "Send Answer"] {
+            accessibility.find(atspi::Role::Button, name)?;
         }
+        let inputs: Vec<_> = atspi::flat(bus)?
+            .into_iter()
+            .filter(|item| {
+                item.name == prompt && item.has_role(bus, atspi::Role::Entry).unwrap_or(false)
+            })
+            .collect();
+        assert_eq!(inputs.len(), 2, "One answer field in each window");
+        xd(&["windowactivate", "--sync", second])?;
+        let input = accessibility.find_when(atspi::Role::Entry, prompt, atspi::in_active_window)?;
+        input.grab_focus(bus)?;
+        wait_until(
+            || input.is_focused(bus).unwrap_or(false),
+            "the answer field focused in the second window",
+        )?;
+        xd(&["type", "--clearmodifiers", answer])?;
+        wait_until(
+            || input.text(bus).is_ok_and(|text| text == answer),
+            "the exact free-text answer before Send",
+        )?;
+        accessibility.find_when(atspi::Role::Button, "Send Answer", |button| {
+            const ENABLED: u32 = 1 << 8;
+            let state: Vec<u32> = button.call("GetState", &())?;
+            Ok(state.first().is_some_and(|bits| bits & ENABLED != 0)
+                && atspi::in_active_window(button)?)
+        })?;
+        xd(&["key", "Return"])?;
     } else {
         let (x, y, width, height) = amber;
         xd(&[
