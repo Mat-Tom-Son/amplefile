@@ -154,23 +154,23 @@ impl Settings {
     fn change_sharing(&mut self, action: ComputerControlAction, cx: &mut Context<Self>) {
         self.sharing_action = Some(action);
         self.error = None;
+        // A cancelled Start reply may arrive after another Start. Only the
+        // operation that owns the current page version can update it.
+        self.version += 1;
         let version = self.version;
+        self.observe_computer(version, cx);
         let state = self.state.clone();
-        let stopping = matches!(action, ComputerControlAction::StopSharing);
         let work = cx
             .background_executor()
             .spawn(async move { HostClient::launch(&state)?.computer_control(action) });
         cx.spawn(async move |view, cx| {
             let result = work.await;
             let _ = view.update(cx, |settings, cx| {
-                let current = matches!(
-                    (stopping, settings.sharing_action),
-                    (true, Some(ComputerControlAction::StopSharing))
-                        | (false, Some(ComputerControlAction::StartSharing))
-                );
-                if settings.version != version || !current {
+                if settings.version != version {
                     return;
                 }
+                settings.version += 1;
+                settings.observe_computer(settings.version, cx);
                 settings.sharing_action = None;
                 match result {
                     Ok(data) => settings.data = data,
@@ -183,7 +183,12 @@ impl Settings {
         cx.notify();
     }
     pub(super) fn computer_action_disabled(&self, action: ComputerControlAction) -> bool {
-        !computer_action_enabled(self.busy, self.sharing_action, &self.data["computerSession"], action)
+        !computer_action_enabled(
+            self.busy,
+            self.sharing_action,
+            &self.data["computerSession"],
+            action,
+        )
     }
     pub(super) fn computer(&self, cx: &Context<Self>) -> Div {
         let mut actions = row().flex_wrap().justify_end();
@@ -213,9 +218,19 @@ impl Settings {
         let state = self.state.clone();
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(2))
-                    .await;
+                let Ok(delay) = this.read_with(cx, |settings, _| {
+                    if matches!(
+                        settings.sharing_action,
+                        Some(ComputerControlAction::StartSharing)
+                    ) {
+                        std::time::Duration::from_millis(500)
+                    } else {
+                        std::time::Duration::from_secs(2)
+                    }
+                }) else {
+                    break;
+                };
+                cx.background_executor().timer(delay).await;
                 if !this
                     .read_with(cx, |s, _| {
                         s.version == version && s.page == Page::ComputerControl
