@@ -31,6 +31,7 @@ mod file_clipboard;
 mod file_delete_dialog;
 mod file_icons;
 mod file_jobs;
+mod file_list;
 mod file_menu;
 mod file_menu_popup;
 mod file_undo;
@@ -77,6 +78,7 @@ mod status_item;
 #[cfg(target_os = "linux")]
 mod still_running_notice;
 mod tabs;
+mod toolbar;
 mod tour;
 mod transcript;
 mod transfers;
@@ -84,6 +86,7 @@ mod trash;
 mod version_history;
 mod views;
 mod window_book;
+mod window_notices;
 #[cfg(target_os = "linux")]
 mod window_titlebar;
 
@@ -97,16 +100,18 @@ use gpui::{
 use gpui::{Menu, MenuItem};
 use gpui_component::Root;
 use std::{
+    cell::RefCell,
     collections::{BTreeSet, HashMap},
     env,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 use uuid::Uuid;
 
 use chat::ChatPanel;
 use places::{FolderSnapshot, Sort, ViewMode};
 use recents::{Location, SpecialPlace};
-use views::OperationNotice;
+use window_notices::OperationNotice;
 
 actions!(
     file_manager,
@@ -147,15 +152,17 @@ struct FileManager {
     ready_marker: Option<PathBuf>,
     standard: Vec<(PathBuf, String, &'static str)>,
     sidebar_tree: sidebar::FolderTree,
+    sidebar_activity: sidebar::FolderActivity,
     sidebar_focus: HashMap<String, FocusHandle>,
     sidebar_location: Option<PathBuf>,
     state: PathBuf,
     path: PathBuf,
+    active_connected_folder: Rc<RefCell<Option<String>>>,
     folder: Option<ConnectedFolder>,
     extras: folder_panel::FolderPanel,
     folders: Vec<ConnectedFolder>,
     worker_registry: chat_mentions::WorkerRegistry,
-    entries: Vec<FileEntry>,
+    entries: file_list::Listing,
     entry_icons: file_icons::EntryIcons,
     drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
@@ -165,7 +172,6 @@ struct FileManager {
     cursor: Option<usize>,
     anchor: Option<usize>,
     last_entry_click: Option<PathBuf>,
-    path_copied: Option<gpui::Task<()>>,
     direction: Vec<Location>,
     forward: Vec<Location>,
     special: Option<SpecialPlace>,
@@ -181,12 +187,13 @@ struct FileManager {
     folder_unavailable: bool,
     error: Option<String>,
     operation_notice: Option<OperationNotice>,
+    notices: window_notices::Notices,
     front_tab: bool,
     file_watch: Option<folder_watch::FileWatch>,
     item_info: item_info::SelectedInfo,
     inspector_focus: [FocusHandle; 2],
     hidden: bool,
-    type_select: views::TypeSelect,
+    type_select: file_list::TypeSelect,
     mode: ViewMode,
     sort: Sort,
     descending: bool,
@@ -233,16 +240,18 @@ impl FileManager {
             ready_marker: None,
             standard: standard_folders(),
             sidebar_tree: Default::default(),
+            sidebar_activity: Default::default(),
             sidebar_focus: HashMap::new(),
             sidebar_location: None,
             panes: panes::Panes::new(&state, cx),
             extras: folder_panel::FolderPanel::new(&state),
             state,
+            active_connected_folder: Default::default(),
             path,
             folder: None,
             folders: Vec::new(),
             worker_registry: Default::default(),
-            entries: Vec::new(),
+            entries: Default::default(),
             entry_icons: Default::default(),
             drive_space: None,
             selected: BTreeSet::new(),
@@ -252,7 +261,6 @@ impl FileManager {
             cursor: None,
             anchor: None,
             last_entry_click: None,
-            path_copied: None,
             direction: Vec::new(),
             special: None,
             trash: Default::default(),
@@ -268,6 +276,7 @@ impl FileManager {
             folder_unavailable: false,
             error: None,
             operation_notice: None,
+            notices: Default::default(),
             front_tab: !agent,
             file_watch: None,
             item_info: Default::default(),
@@ -391,7 +400,8 @@ impl FileManager {
                 .view
                 .sort
                 .apply(&mut snapshot.entries, snapshot.view.descending);
-            Ok::<_, std::io::Error>(snapshot)
+            let entries = file_list::Listing::new(std::mem::take(&mut snapshot.entries));
+            Ok::<_, std::io::Error>((snapshot, entries))
         });
         cx.spawn_in(window, async move |this, window| {
             let result = read.await;
@@ -402,7 +412,7 @@ impl FileManager {
                 this.loading = false;
                 this.folder_unavailable = result.is_err();
                 match result {
-                    Ok(snapshot) => {
+                    Ok((snapshot, entries)) => {
                         let previous = this.folder.as_ref().map(|f| &f.id);
                         if previous != snapshot.folder.as_ref().map(|f| &f.id) {
                             #[cfg(target_os = "linux")]
@@ -416,6 +426,7 @@ impl FileManager {
                         }
                         this.extras.setup_offer = snapshot.setup_offer;
                         this.folder = snapshot.folder;
+                        this.remember_connected_folder();
                         if this.front_tab && !this.agent {
                             window.set_window_title(&format!("{} — AmpleFile", this.place_name()));
                         }
@@ -431,27 +442,18 @@ impl FileManager {
                             .input
                             .update(cx, |s, cx| s.set_placeholder(hint, window, cx));
                         this.entry_icons.clear();
-                        this.entries = snapshot.entries;
+                        this.entries = entries;
                         this.mode = snapshot.view.mode;
                         this.sort = snapshot.view.sort;
                         this.descending = snapshot.view.descending;
                         this.chat.chats = snapshot.chats;
-                        this.error = snapshot.warning;
-                        this.refresh_item_info(cx);
-                        if !this.selected.is_empty() {
-                            this.selected = this
-                                .entries
-                                .iter()
-                                .filter(|e| this.selected.contains(&e.path))
-                                .map(|e| e.path.clone())
-                                .collect();
+                        this.report_folder_warning(snapshot.warning, cx);
+                        if this.restoring.is_some() {
+                            this.restore_tab(window, cx);
+                        } else {
+                            this.reconcile_listing_selection();
+                            this.refresh_item_info(cx);
                         }
-                        this.cursor = this
-                            .entries
-                            .iter()
-                            .position(|entry| this.selected.contains(&entry.path));
-                        this.anchor = this.cursor;
-                        this.restore_tab(window, cx);
                         if this.chat.return_to_history
                             && this.chat.tab == chat::PanelTab::Info
                             && this.folder.is_some()
@@ -459,7 +461,7 @@ impl FileManager {
                             this.show_history(cx);
                         }
                         if let Some(item) = this.reveal_on_load.take()
-                            && let Some(index) = this.entries.iter().position(|e| e.path == item)
+                            && let Some(index) = this.entries.index(&item)
                         {
                             this.select(index, false, false, window, cx);
                             this.tour.focus_after_reveal(window);
@@ -482,8 +484,11 @@ impl FileManager {
                                 this.restore_folder_composer(window, cx);
                             }
                         }
+                        this.finish_worker_search(ticket, window, cx);
                     }
                     Err(error) => {
+                        this.search.cancel_worker_search();
+                        this.clear_folder_warning();
                         this.entries.clear();
                         this.stash_draft(cx);
                         this.folder = None;
@@ -525,6 +530,7 @@ impl FileManager {
             self.focus.focus(window);
         }
         self.operation_notice = None;
+        self.clear_folder_warning();
         self.path = path;
         cx.emit(tabs::TabEvent::Navigated);
         self.folder = None;
@@ -610,81 +616,6 @@ impl FileManager {
         .detach();
         cx.notify()
     }
-    fn select(
-        &mut self,
-        index: usize,
-        extend: bool,
-        toggle: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.is_trash() {
-            self.select_trash(index, extend, toggle, window, cx);
-            return;
-        }
-        let Some(entry) = self.entries.get(index) else {
-            return;
-        };
-        self.focus.focus(window);
-        if extend {
-            let anchor = self.anchor.unwrap_or(index).min(self.entries.len() - 1);
-            if !toggle {
-                self.selected.clear();
-            }
-            for e in &self.entries[index.min(anchor)..=index.max(anchor)] {
-                self.selected.insert(e.path.clone());
-            }
-        } else if toggle {
-            if !self.selected.remove(&entry.path) {
-                self.selected.insert(entry.path.clone());
-            }
-            self.anchor = Some(index);
-        } else {
-            self.selected.clear();
-            self.selected.insert(entry.path.clone());
-            self.anchor = Some(index);
-        }
-        let old = self.cursor;
-        self.cursor = Some(index);
-        if self.chat.tab == chat::PanelTab::History {
-            self.show_history(cx);
-        }
-        self.refresh_item_info(cx);
-        let columns = self.columns(window);
-        self.scroll.scroll_to_item(
-            index / columns,
-            if old.is_some_and(|v| index < v) {
-                ScrollStrategy::Top
-            } else {
-                ScrollStrategy::Bottom
-            },
-        );
-        cx.notify();
-    }
-    fn step(&mut self, delta: isize, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_trash() {
-            let next = self.trash.next(delta);
-            self.select_trash(next, extend, false, window, cx);
-            return;
-        }
-        self.step_entries(delta * self.columns(window) as isize, extend, window, cx);
-    }
-    fn step_entries(
-        &mut self,
-        delta: isize,
-        extend: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.entries.is_empty() {
-            return;
-        }
-        let last = self.entries.len() - 1;
-        let next = self.cursor.map_or(if delta < 0 { last } else { 0 }, |i| {
-            i.saturating_add_signed(delta).min(last)
-        });
-        self.select(next, extend, false, window, cx)
-    }
     fn open_entry(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(e) = self.entries.get(index) else {
             return;
@@ -700,10 +631,7 @@ impl FileManager {
         self.sort = sort;
         self.save_view(cx);
         self.load(window, cx);
-        self.cursor = self
-            .entries
-            .iter()
-            .position(|entry| self.selected.contains(&entry.path));
+        self.cursor = self.first_selected_row();
         self.anchor = self.cursor;
         cx.notify()
     }

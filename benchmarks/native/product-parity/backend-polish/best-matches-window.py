@@ -41,9 +41,12 @@ def rows():
     node = next((n for n in at["tree"]() if n.name == "Search results"), None)
     if node is None:
         return None
-    names = [row.name for row in at["tree"](node)]
-    ranked = [name for name in names if name and re.fullmatch(r"note-\d\d\.txt", name)]
-    ordinary = [name for name in names if name and re.search(r"note-\d\d\.txt · 1", name)]
+    matches = [
+        (row.name, row.description or "") for row in at["tree"](node)
+        if row.getRoleName() == "list item" and re.fullmatch(r"note-\d\d\.txt", row.name or "")
+    ]
+    ranked = [name for name, detail in matches if detail.startswith("Line 1 · ")]
+    ordinary = [name for name, detail in matches if detail.startswith("Kingfisher report section ")]
     return (ranked, ordinary) if len(ranked) >= 8 and ordinary else None
 
 with at["process"]("dbus-daemon", "--session", "--nofork", "--print-address=1",

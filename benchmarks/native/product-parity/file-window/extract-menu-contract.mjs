@@ -135,3 +135,18 @@ const tabs = [[false, false], [true, false], [true, true]].map(([hasOthers, hasR
   hasOthers, hasRight, expected: tabMenu({ tab: { hasOthers, hasRight, canReopen: false } }),
 }));
 writeFileSync(new URL("tab-menu-contract.json", import.meta.url), JSON.stringify(tabs, null, 2) + "\n");
+
+// A mounted drive uses the same released place-navigation menu as a folder
+// segment. Check that the drive row still routes its context menu there.
+if (!fileWindow.includes("onPlaceTabMenu={menus.openPlaceTabMenu}") ||
+    !read(view + "FileManagerSidebar.tsx").includes("openProps={(row) => newTabProps(row.location,") ||
+    !openContext.includes('openInNewTab: true, openInNewWindow: typeof target !== "string"')) {
+  throw new Error("Check the release drive navigation menu entry point");
+}
+const placeItems = functionSource(
+  read("desktop/src/connected-folder-context-menu.ts").replace(/^export /gm, ""),
+  "nativeConnectedFolderMenuItems",
+);
+const placeMenu = runInNewContext(stripTypeScriptTypes(placeItems) + "\nnativeConnectedFolderMenuItems");
+const drive = placeMenu({ actions: { manage: false, openInNewTab: true, openInNewWindow: true } }, "linux");
+writeFileSync(new URL("drive-menu-contract.json", import.meta.url), JSON.stringify(drive.map(item => item.label), null, 2) + "\n");

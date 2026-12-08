@@ -461,6 +461,397 @@ def seed(folder, state):
 
 
 
+def seed_nested_folders(folder, scratch):
+    child = folder / "Nested Project"
+    deep = child / "Project Notes"
+    deep.mkdir(parents=True)
+    (deep / "Meeting notes.txt").touch()
+    registry = scratch / "state/connected-folder-registry.json"
+    registered = json.loads(registry.read_text())
+    original = registered["connectedFolders"][0]
+    for number, path in enumerate((child, deep), 2):
+        item = dict(original, id=f"space-{number:016x}", name=path.name,
+                    connectedFolderRoot=str(path))
+        registered["connectedFolders"].append(item)
+        (path / ".amplefile").mkdir()
+        identity = {k: v for k, v in item.items() if k not in ("connectedFolderRoot", "location")}
+        (path / ".amplefile/connected-folder.json").write_text(json.dumps(identity))
+    registry.write_text(json.dumps(registered))
+    return child, deep
+
+
+def nested_folders(exe, folder, scratch):
+    child, deep = seed_nested_folders(folder, scratch)
+
+    def places():
+        return named("Connected Folders", "panel", named("Sidebar", "landmark"))
+
+    def disclosure(path, expanded, scope):
+        verb = "Hide" if expanded else "Show"
+        return named(f"{verb} Connected Folders inside {path.name}", "button", scope)
+
+    def hidden(path, scope):
+        return not any(n.name == path.name and n.getRoleName() == "button" for n in tree(scope))
+
+    log = scratch / "desktop.log"
+    for relaunch in (False, True):
+        with process(exe, str(folder), stderr=log.open("a")) as desktop:
+            try:
+                focus_window("AmpleFile", (1100, 740))
+                scope = places()
+                caret = disclosure(folder, False, scope)
+                assert hidden(child, scope) and hidden(deep, scope)
+                if relaunch:
+                    subprocess.run([exe, str(deep)], check=True, timeout=8)
+                    named("Meeting notes.txt", "list item")
+                    named(deep.name, "button", scope)
+                    disclosure(folder, True, scope)
+                    disclosure(child, True, scope)
+                    continue
+                activate(caret)
+                named(child.name, "button", scope)
+                activate(disclosure(child, False, scope))
+                named(deep.name, "button", scope)
+                activate(disclosure(child, True, scope))
+                eventually("collapsed child hides Grandchild", lambda: hidden(deep, scope))
+                activate(disclosure(folder, True, scope))
+                eventually("collapsed parent hides both descendants", lambda:
+                           hidden(child, scope) and hidden(deep, scope))
+                parent = named(folder.name, "button", scope)
+                assert parent.queryComponent().grabFocus()
+                eventually("the Connected Folder row has keyboard focus", lambda: focused(parent))
+                key("Right")
+                named(child.name, "button", scope)
+                assert hidden(deep, scope)
+                key("Left")
+                eventually("Left folds the focused parent row", lambda: hidden(child, scope))
+            finally:
+                subprocess.run([exe, "--quit"], timeout=8, check=False)
+                desktop.wait(timeout=8)
+    print("Nested folder disclosure survived Quit and reopened both ancestors on navigation")
+
+
+def choose_fixture_worker(exe, scope):
+    def choose():
+        try:
+            cli(exe, "connected-folders", "worker", "model", *scope,
+                "--provider", "pi", "--model", "fixture/chat-fixture")
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 6:
+                raise
+            raise RuntimeError(error.stderr.decode(errors="replace")) from error
+        return True
+    eventually("Engine accepts the local Worker model", choose, timeout=20)
+
+
+def folder_activity(exe, folder, scratch):
+    child, _ = seed_nested_folders(folder, scratch)
+    commands = scratch / "commands"
+    commands.mkdir()
+    peer = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
+    (commands / "pi").symlink_to(peer)
+    os.environ["PATH"] = f"{commands}:{os.environ['PATH']}"
+    os.environ["AMPLEFILE_DISABLE_LOGIN_SHELL_ENV"] = "1"
+    os.environ["AMPLEFILE_WORK_JOURNEY"] = "1"
+    gates = scratch / "home/peer"
+    gates.mkdir()
+    release = gates / f"{child.name}-release"
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as desktop:
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            places = named("Connected Folders", "panel", named("Sidebar", "landmark"))
+            parent = named(folder.name, "button", places)
+            assert not parent.description
+            scope = ("--connected-folder", child.name)
+            choose_fixture_worker(exe, scope)
+            task = cli(exe, "chat", "send", *scope, "--new", "--message", "Check the folder.")["data"]["taskId"]
+            eventually("the nested Worker started", (gates / f"{child.name}-entered").is_file)
+            running = named(folder.name, "button", places, description="Working")
+            x, y, width, height = running.queryComponent().getExtents(at.DESKTOP_COORDS)
+            capture = ["import", "-window", "root", "-crop",
+                       f"16x10+{x + width - 26}+{y + (height - 10) // 2}", "-depth", "8", "rgb:-"]
+            first = subprocess.check_output(capture)
+            eventually("the painted Worker dot pulses", lambda: subprocess.check_output(capture) != first)
+            if sample_path := os.environ.get("AMPLEFILE_ACTIVITY_CPU_SAMPLE"):
+                def cpu_seconds():
+                    fields = Path(f"/proc/{desktop.pid}/stat").read_text().rsplit(")", 1)[1].split()
+                    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+                # Leave the Worker parked at its fixture gate, with zero input or screenshots.
+                time.sleep(.8)
+                load = Path("/proc/loadavg").read_text().strip()
+                start = time.monotonic()
+                before = cpu_seconds()
+                time.sleep(6)
+                elapsed = time.monotonic() - start
+                used = cpu_seconds() - before
+                assert not release.exists()
+                Path(sample_path).write_text(json.dumps({
+                    "elapsedSeconds": elapsed, "desktopCpuSeconds": used,
+                    "desktopCpuPercent": 100 * used / elapsed, "oneMinuteLoad": float(load.split()[0]),
+                }) + "\n")
+            release.touch()
+            cli(exe, "chat", "wait", *scope, "--task", task, "--timeout", "10")
+            named(folder.name, "button", places, description="New Reply")
+            pixels = subprocess.check_output(capture)
+            assert bytes.fromhex("318568") in [pixels[i:i+3] for i in range(0, len(pixels), 3)]
+            activate(named(f"Show Connected Folders inside {folder.name}", "button", places))
+            named(child.name, "button", places, description="New Reply")
+            named(folder.name, "button", places, description="")
+        finally:
+            release.touch()
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("Collapsed parent relayed the nested Worker's pulse and unread reply")
+
+
+def search_worker(exe, folder, scratch):
+    child, _ = seed_nested_folders(folder, scratch)
+    commands = scratch / "commands"
+    commands.mkdir()
+    (commands / "pi").symlink_to(ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py")
+    os.environ["PATH"] = f"{commands}:{os.environ['PATH']}"
+    os.environ["AMPLEFILE_DISABLE_LOGIN_SHELL_ENV"] = "1"
+    home = scratch / "home"
+
+    def set_query(place, query, scope_all):
+        activate(named("Search", "button"))
+        search = named(f"Search {place}", "entry")
+        activate(named(f"“{place}”", "toggle button"))
+        assert search.queryEditableText().setTextContents(query)
+        if scope_all:
+            named(f"No names or text match “{query}”", "status bar")
+            assert not any(n.name.startswith("Ask the") for n in tree())
+            activate(named("All Connected Folders", "toggle button"))
+
+    def prompts(target, query):
+        transcripts = target / ".amplefile/conversations"
+        prompt = f"Find this for me: “{query}”."
+        return sum(path.read_text().count(prompt) for path in transcripts.glob("*.jsonl"))
+
+    with process(exe, str(home), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            for target in (folder, child):
+                choose_fixture_worker(exe, ("--connected-folder", target.name))
+            sidebar = named("Sidebar", "landmark")
+            standard = named("Standard Folders", "panel", sidebar)
+            connected = named("Connected Folders", "panel", sidebar)
+
+            query = "a silver lighthouse"
+            set_query("home", query, True)
+            activate(named(f"Ask the {folder.name} Worker to find “{query}”", "button"))
+            named(f"{folder.name} contents", "list box")
+            eventually("the first Connected Folder received the fallback query", lambda: prompts(folder, query) == 1)
+
+            query = "a blue lighthouse"
+            set_query(folder.name, query, False)
+            named(f"Ask the Worker to find “{query}”", "button")
+            key("Return")
+            eventually("Return sent the query once to the current Worker", lambda: prompts(folder, query) == 1)
+
+            activate(named(f"Show Connected Folders inside {folder.name}", "button", connected))
+            activate(named(child.name, "button", connected))
+            named(f"{child.name} contents", "list box")
+            activate(named("home", "button", standard))
+            named("home contents", "list box")
+
+            query = "a red lighthouse"
+            set_query("home", query, True)
+            activate(named(f"Ask the {child.name} Worker to find “{query}”", "button"))
+            named(f"{child.name} contents", "list box")
+            eventually("the last shown Connected Folder received the query", lambda: prompts(child, query) == 1)
+            assert prompts(folder, query) == 0
+
+            activate(named("home", "button", standard))
+            named("home contents", "list box")
+            query = "a lighthouse while unavailable"
+            set_query("home", query, True)
+            ask = named(f"Ask the {child.name} Worker to find “{query}”", "button")
+            moved = child.with_name("Temporarily Unavailable")
+            child.rename(moved)
+            try:
+                activate(ask)
+                try_again = named("Try Again", "button")
+            finally:
+                moved.rename(child)
+            activate(try_again)
+            named(f"{child.name} contents", "list box")
+            until = time.monotonic() + 1
+            while time.monotonic() < until:
+                assert prompts(child, query) == 0
+                time.sleep(.08)
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("Search used the first and last shown Connected Folders, routed Return, and retired a failed request")
+
+
+def notice_cards(exe, folder, scratch):
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            listing = named(f"{folder.name} contents", "list box")
+            message = "Copy files or folders before pasting."
+            with announcements() as heard:
+                key("v", "Control_L")
+                notice = named(message, "notification")
+                heard(message, 2)
+            notice_geometry(notice, listing, named(f"{folder.name} — AmpleFile", "frame"))
+            eventually("the error card paints its red inset",
+                       lambda: notice_color_count(notice, 0, 4, "red") >= 8)
+            activate(named("Dismiss Notification", "button", notice))
+            eventually("the dismissed paste error disappears", lambda:
+                       not any(n.name == message for n in tree()), timeout=3)
+            assert not any(n.name == "Dismiss Notification" for n in tree())
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("A failed paste showed a visible, assertive card with Dismiss Notification")
+
+
+def notice_geometry(notice, listing, frame):
+    x, y, width, height = notice.queryComponent().getExtents(at.DESKTOP_COORDS)
+    list_x, _, list_width, _ = listing.queryComponent().getExtents(at.DESKTOP_COORDS)
+    _, frame_y, _, frame_height = frame.queryComponent().getExtents(at.DESKTOP_COORDS)
+    assert 120 <= width <= min(560, list_width) and height >= 44, (width, height)
+    assert abs((x + width / 2) - (list_x + list_width / 2)) <= 3, (x, width, list_x, list_width)
+    assert abs((frame_y + frame_height) - (y + height) - 40) <= 2, (y, height, frame_height)
+
+
+def notice_color_count(notice, offset, width, channel):
+    x, y, _, height = notice.queryComponent().getExtents(at.DESKTOP_COORDS)
+    rgb = subprocess.check_output(["import", "-window", "root", "-crop",
+                                   f"{width}x8+{x + offset}+{y + height // 2 - 4}",
+                                   "-depth", "8", "rgb:-"], timeout=5)
+    pixels = zip(rgb[::3], rgb[1::3], rgb[2::3])
+    if channel == "red":
+        return sum(r > g + 35 and r > b + 25 for r, g, b in pixels)
+    return sum(g > r + 25 and g > b + 12 for r, g, b in pixels)
+
+
+def copy_notice(folder):
+    listing = named(f"{folder.name} contents", "list box")
+    pointer(named("Parity note.txt", "list item", listing), "b3c")
+    activate(named("Copy File Path", "menu item", named("Context Menu", "menu")))
+    return listing
+
+
+def ordinary_notice(exe, folder, scratch):
+    added = scratch / "home/Removable Sidebar Folder"
+    added.mkdir()
+    (scratch / "state/native-window/sidebar-folders.json").write_text(json.dumps([str(added)]))
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            listing = named(f"{folder.name} contents", "list box")
+            frame = named(f"{folder.name} — AmpleFile", "frame")
+            places = named("Standard Folders", "panel", named("Sidebar", "landmark"))
+            pointer(named(added.name, "button", places), "b3c")
+            with announcements() as heard:
+                activate(named("Remove from Sidebar", "menu item", named("Context Menu", "menu")))
+                message = f"{added.name} was removed from the sidebar. The folder is still on your computer."
+                notice = named(message, "status bar")
+                heard(message, 1)
+            notice_geometry(notice, listing, frame)
+            assert notice_color_count(notice, 0, 4, "red") == 0
+            assert added.is_dir()
+            with announcements() as heard:
+                copy_notice(folder)
+                success = named("Path copied", "status bar")
+                heard("Path copied", 1)
+            notice_geometry(success, listing, frame)
+            eventually("Path copied paints a green success mark",
+                       lambda: notice_color_count(success, 12, 20, "green") >= 8)
+            ordinary = named(message, "status bar")
+            assert ordinary.queryComponent().getExtents(at.DESKTOP_COORDS)[1] < (
+                success.queryComponent().getExtents(at.DESKTOP_COORDS)[1])
+            activate(named("Dismiss Notification", "button", ordinary))
+            named("Path copied", "status bar")
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("An ordinary notice and the Path copied success shared the centered, polite card")
+
+
+def notice_timeout(exe, folder, scratch):
+    import hashlib
+    settings = scratch / "state/native-window/views"
+    settings.mkdir()
+    key_hash = hashlib.sha256(b"space-0000000000000001\0").hexdigest()
+    (settings / f"{key_hash}.json").write_text("malformed")
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            listing = named(f"{folder.name} contents", "list box")
+            warning = eventually("folder preference warning", lambda: next(
+                (node for node in tree() if node.getRoleName() == "notification"
+                 and "line 1 column" in node.name), None))
+            message = warning.name
+            activate(named("Dismiss Notification", "button", warning))
+            key("r", "Control_L")
+            named("Parity note.txt", "list item", listing)
+            # Wait long enough for the asynchronous reload and subsequent expiry to be distinguishable.
+            until = time.monotonic() + .8
+            while time.monotonic() < until:
+                assert not any(node.name == message for node in tree())
+                time.sleep(.08)
+
+            copy_notice(folder)
+            notice = named("Path copied", "status bar")
+            pointer(notice, "abs")
+            time.sleep(5)
+            named("Path copied", "status bar")
+            pointer(listing, "abs")
+            eventually("the unhovered notice expires", lambda:
+                       not any(node.name == "Path copied" for node in tree()), timeout=6)
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("The folder warning stayed dismissed across reload, and the hovered notice expired after leaving")
+
+
+def trash_show(exe, folder, scratch):
+    origin = scratch / "home/Trash Test"
+    origin.mkdir()
+    item = origin / "Restore this file.txt"
+    item.write_text("A disposable Trash fixture.\n")
+    subprocess.run(["gio", "trash", str(item)], check=True, timeout=8)
+    assert not item.exists()
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            activate(named("Trash", "button", named("Sidebar", "landmark")))
+            listing = named("Trash contents", "list box")
+            activate(named(item.name, "list item", listing))
+            activate(named("Put Back", "button"))
+            notice = named(f"Put back “{item.name}”.", "status bar")
+            activate(named("Show", "button", notice))
+            listing = named(f"{origin.name} contents", "list box")
+            restored = named(item.name, "list item", listing)
+            eventually("Show reveals and selects the restored original", lambda: selected(restored))
+            assert item.read_text() == "A disposable Trash fixture.\n"
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("Trash Put Back offered Show and selected the restored file at its original path")
+
+
+def drive_menu(exe, folder, scratch):
+    fixture = ROOT / "benchmarks/native/product-parity/file-window/drive-menu-contract.json"
+    expected = json.loads(fixture.read_text())
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            group = named("Drives", "panel", named("Sidebar", "landmark"))
+            drive = named("File System", "button", group)
+            pointer(drive, "b3c")
+            menu = named("Context Menu", "menu")
+            items = [n for n in tree(menu) if n.getRoleName() == "menu item"]
+            assert [n.name for n in items] == expected
+            assert all(n.getState().contains(at.STATE_SENSITIVE) for n in items)
+            activate(items[0])
+            named("File System contents", "list box")
+            tabs = named("Folder Tabs", "page tab list")
+            assert len([n for n in tree(tabs) if n.getRoleName() == "page tab"]) == 2
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("Drive menu matches the released command order and opens the selected drive in a new tab")
+
+
 def drives(exe, folder, scratch):
     # Replace utilities only inside the app and Engine's mount namespace.
     # The product still enumerates, resolves, mounts, and ejects through the
@@ -1277,6 +1668,20 @@ def dialogs(exe, folder, scratch):
             activate(named("Cancel", "button", delete))
             first = trash / "files" / "Private discard.txt"
             assert first.is_file()
+            # Delete Immediately is tied to the selected identity. Empty Trash
+            # uses the current system-wide Trash as of confirmation.
+            activate(named("Delete Immediately…", "button"))
+            confirm = named("Delete “Private discard.txt” Immediately?", "dialog")
+            replacement = first.with_name("replacement")
+            replacement.write_text("A different item at the same path.\n")
+            replacement.replace(first)
+            with announcements() as heard:
+                activate(named("Delete Immediately", "button", confirm))
+                message = "Nothing was deleted. Already gone: 1 item."
+                named(message, "status bar")
+                heard(message, 1)
+            assert first.read_text() == "A different item at the same path.\n"
+            print("Trash preserved a replacement and announced the selected deletion result through AT-SPI")
             # The Engine snapshots Trash at execution, including items that arrived after review.
             activate(named("Empty Trash…", "button"))
             confirm = named("Empty the Trash?", "dialog")
@@ -2245,6 +2650,22 @@ def isolated(mode, exe):
                     settings_controls(exe, folder, scratch)
                 elif mode == "app-updates":
                     app_updates(exe, folder, scratch)
+                elif mode == "nested-folders":
+                    nested_folders(exe, folder, scratch)
+                elif mode == "folder-activity":
+                    folder_activity(exe, folder, scratch)
+                elif mode == "search-worker":
+                    search_worker(exe, folder, scratch)
+                elif mode == "notice-cards":
+                    notice_cards(exe, folder, scratch)
+                elif mode == "ordinary-notice":
+                    ordinary_notice(exe, folder, scratch)
+                elif mode == "notice-timeout":
+                    notice_timeout(exe, folder, scratch)
+                elif mode == "trash-show":
+                    trash_show(exe, folder, scratch)
+                elif mode == "drive-menu":
+                    drive_menu(exe, folder, scratch)
                 elif mode == "drives":
                     drives(exe, folder, scratch)
                 elif mode == "chooser":

@@ -31,10 +31,11 @@ walk() {
 
 case "$mode" in
     all)
-        for journey in drives window dialogs chooser chooser-keys settings-controls chats-filter app-updates; do
+        for journey in drives window dialogs chooser chooser-keys settings-controls chats-filter app-updates \
+            nested-folders folder-activity search-worker notice-cards ordinary-notice notice-timeout trash-show drive-menu; do
             walk "$journey"
         done
         ;;
-    drives|window|dialogs|chooser|chooser-keys|settings-controls|chats-filter|app-updates|request-work|domain-controls|caret-idle|caret-idle-chooser) walk "$mode" ;;
+    drives|window|dialogs|chooser|chooser-keys|settings-controls|chats-filter|app-updates|request-work|domain-controls|caret-idle|caret-idle-chooser|nested-folders|folder-activity|search-worker|notice-cards|ordinary-notice|notice-timeout|trash-show|drive-menu) walk "$mode" ;;
     *) echo "Unknown accessibility journey: $mode" >&2; exit 2 ;;
 esac

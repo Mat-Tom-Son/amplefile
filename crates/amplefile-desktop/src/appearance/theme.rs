@@ -63,6 +63,8 @@ pub const QUOTE_BORDER: u32 = 0x487ca7;
 pub const PROSE_RULE: u32 = 0x424247;
 pub const DARK_WARNING_TEXT: u32 = 0xe7a43c;
 pub const LIGHT_WARNING_TEXT: u32 = 0x875500;
+pub const SIDEBAR_WORKING_DOT: u32 = 0x5794bd;
+pub const SIDEBAR_UNREAD_REPLY_DOT: u32 = 0x318568;
 const LIGHT_ATTENTION: u32 = 0x9a6a00;
 const DARK_ATTENTION: u32 = 0xf6b516;
 
