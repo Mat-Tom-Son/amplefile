@@ -203,6 +203,7 @@ impl FileDialog {
                     previous,
                     origin,
                     entrance: DialogEntrance::new(),
+                    backdrop_opacity: 0.,
                     focus_cancel,
                 });
                 notify_file_view(w, cx);
@@ -218,6 +219,7 @@ struct Entry {
     previous: Option<FocusHandle>,
     origin: Option<FocusHandle>,
     entrance: DialogEntrance,
+    backdrop_opacity: f32,
     focus_cancel: bool,
 }
 
@@ -373,13 +375,12 @@ impl DialogLayer {
     }
 
     fn pop(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(mut entry) = self.stack.pop() {
+        if let Some(entry) = self.stack.pop() {
             if self.stack.is_empty()
                 && entry.dialog.sheet_top.is_none()
                 && !crate::appearance::reduce_motion()
             {
-                let (shade, _) = entry.entrance.sample(w);
-                self.backdrop_exit = Some((Instant::now(), shade));
+                self.backdrop_exit = Some((Instant::now(), entry.backdrop_opacity));
             }
             // A context menu's focus handle might already have left the tree.
             // Restore a surviving child, or the owning tab / parent dialog.
@@ -492,6 +493,7 @@ impl Render for DialogLayer {
             }
             let dialog = &entry.dialog;
             let (shade, fraction) = entry.entrance.sample(w);
+            entry.backdrop_opacity = shade;
             let dismissible = dialog.confirm.is_none();
             let backdrop = div()
                 .id(("dialog-backdrop", i))
