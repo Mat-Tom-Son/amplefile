@@ -308,7 +308,7 @@ impl Engine {
                     job,
                     offset: None,
                     limit: None,
-                    wait: Some(arguments["wait"].as_u64().unwrap_or(3)),
+                    wait: Some(arguments["wait"].as_f64().unwrap_or(3.0)),
                     until: until.map(str::to_owned),
                     task: Some(task),
                 },
