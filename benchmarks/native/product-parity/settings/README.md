@@ -318,3 +318,13 @@ missing created folder and a connection refusal. It asserts the four
 released sentences. It also connects a fresh folder and holds the tour
 through the suggestion debounce. The Pi fixture receives its first
 suggestion prompt after Skip. [AT-SPI runner](../../accessibility/run-parity.sh)
+
+The qualified desktop SHA-256 is
+`8add58ea4cee677ab50a4d7892ea9a880bed113c62f3565b03e7a9696bb50644`.
+The workspace all-target check passed. The Desktop suite passed 89 tests
+with its existing timing comparison ignored. The adapter passed seven
+tests. All 21 AT-SPI journeys passed across the aggregate run and focused
+reruns. The aggregate reported keyboard delivery failures in `dialogs`
+and `chooser-keys`. Both passed after restoring the registry's key and
+modifier delivery. The native Settings run also passed after waiting for
+the Delete backdrop fade to finish before looking for Rename.
