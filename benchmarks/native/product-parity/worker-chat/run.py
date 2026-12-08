@@ -625,26 +625,35 @@ def main():
                 return None
 
             failed_turn = until(failed_turn, "the failed reply")
-            assert "401" in failed_turn["error"]
-            time.sleep(.4)
+            assert failed_turn["error"] == (
+                "The model provider rejected the harness’s sign-in (HTTP 401). "
+                "Check the AI agent app in Settings → AI Providers, then try again."
+            )
+            until(lambda: native_control("Sign In Needed", Atspi.Role.HEADING), "the sign-in recovery card")
+            recover = native_button("Open AI Providers")
             capture("failed-reply")
-            assert ink_bands("failed-reply", (1000, 612, 1205, 670)) == 2
             file_window = display.client("Workshop")
-            display.click(1070, 656)
-            time.sleep(.6)
+
+            def selected_providers():
+                providers = native_control("AI Providers", Atspi.Role.PAGE_TAB)
+                if providers:
+                    providers.clear_cache_single()
+                    return providers.get_state_set().contains(Atspi.StateType.SELECTED)
+
+            assert recover.get_action_iface().do_action(0)
+            until(selected_providers, "AI Providers selected through the recovery button")
             capture("recovered-providers")
             assert display.client("Workshop") == file_window
-            pane_heading = (420, 84, 720, 128)
-            recovered = frame("recovered-providers").crop(pane_heading).tobytes()
-            assert recovered != frame("failed-reply").crop(pane_heading).tobytes()
-            display.key("Escape")
+            assert native_button("Close Settings").get_action_iface().do_action(0)
+            until(lambda: not native_control("Close Settings", Atspi.Role.PUSH_BUTTON), "Settings closed")
             display.key("Control_L+comma")
-            time.sleep(.35)
-            display.click(284, 161)
-            time.sleep(.6)
+            provider_tab = until(lambda: native_control("AI Providers", Atspi.Role.PAGE_TAB), "the AI Providers tab")
+            assert provider_tab.get_action_iface().do_action(0)
+            until(selected_providers, "AI Providers selected through Settings navigation")
             capture("providers-from-settings")
-            assert recovered == frame("providers-from-settings").crop(pane_heading).tobytes()
-            display.key("Escape")
+            assert display.client("Workshop") == file_window
+            assert native_button("Close Settings").get_action_iface().do_action(0)
+            until(lambda: not native_control("Close Settings", Atspi.Role.PUSH_BUTTON), "Settings closed again")
             checks["failedReplyRecoveryAction"] = True
 
             old_version = queue()["version"]
