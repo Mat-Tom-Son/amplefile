@@ -217,7 +217,7 @@ pub use entries::{
     copy_from_connected_folder, copy_to_plain, create_entry, move_entry, move_path, rename_entry,
 };
 pub(crate) use entries::{
-    Stage, discard_duplicate_with_verification, fingerprint, prepare_verified_copy,
+    Stage, VerifiedPair, discard_duplicate_with_verification, fingerprint, prepare_verified_copy,
 };
 pub use entries::{entry_tree_stamp, move_back};
 

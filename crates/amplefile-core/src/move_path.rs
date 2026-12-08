@@ -111,7 +111,7 @@ fn flags(dir: &OwnedFd, n: &CStr, s: &fs::Stat) -> io::Result<u64> {
         }
     }
 }
-fn file_hash(dir: &OwnedFd, name: &CStr) -> io::Result<String> {
+fn file_hash(dir: &OwnedFd, name: &CStr, expected: &fs::Stat) -> io::Result<String> {
     let mut f = File::from(fs::openat(
         dir,
         name,
@@ -119,7 +119,7 @@ fn file_hash(dir: &OwnedFd, name: &CStr) -> io::Result<String> {
         Mode::empty(),
     )?);
     let m = f.metadata()?;
-    if !m.is_file() {
+    if !m.is_file() || !same_stamp(expected, &fs::fstat(&f)?) {
         return Err(invalid("The transfer source changed."));
     }
     let hash = sha(&mut f)?;
@@ -134,8 +134,33 @@ struct Pair<'a> {
     dst: &'a OwnedFd,
     d: &'a CStr,
 }
+
+pub(crate) struct VerifiedPair {
+    source: fs::Stat,
+    destination: fs::Stat,
+    children: Vec<(CString, VerifiedPair)>,
+}
+
+fn same_inode(expected: &fs::Stat, current: &fs::Stat) -> bool {
+    expected.st_dev == current.st_dev
+        && expected.st_ino == current.st_ino
+        && expected.st_mode == current.st_mode
+}
+
+fn same_stamp(expected: &fs::Stat, current: &fs::Stat) -> bool {
+    same_inode(expected, current)
+        && expected.st_size == current.st_size
+        && expected.st_mtime == current.st_mtime
+        && expected.st_mtime_nsec == current.st_mtime_nsec
+        && expected.st_ctime == current.st_ctime
+        && expected.st_ctime_nsec == current.st_ctime_nsec
+        && expected.st_uid == current.st_uid
+        && expected.st_gid == current.st_gid
+        && expected.st_nlink == current.st_nlink
+}
+
 impl Pair<'_> {
-    fn verify(&self, depth: usize) -> io::Result<DiskType> {
+    fn verify(&self, depth: usize) -> io::Result<VerifiedPair> {
         if depth > 256 {
             return Err(invalid(
                 "This tree is too deep to verify a cross-disk move.",
@@ -167,9 +192,16 @@ impl Pair<'_> {
                 "The copy does not preserve every original attribute and flag.",
             ));
         }
+        let mut verified = VerifiedPair {
+            source: a,
+            destination: b,
+            children: Vec::new(),
+        };
         match ty {
             DiskType::RegularFile => {
-                if file_hash(self.src, self.s)? != file_hash(self.dst, self.d)? {
+                if file_hash(self.src, self.s, &verified.source)?
+                    != file_hash(self.dst, self.d, &verified.destination)?
+                {
                     return Err(invalid(
                         "The original and the copy contain different bytes.",
                     ));
@@ -185,6 +217,11 @@ impl Pair<'_> {
             DiskType::Directory => {
                 let left = real_child(self.src, self.s)?;
                 let right = real_child(self.dst, self.d)?;
+                if !same_stamp(&verified.source, &fs::fstat(&left)?)
+                    || !same_stamp(&verified.destination, &fs::fstat(&right)?)
+                {
+                    return Err(invalid("A folder changed during verification."));
+                }
                 if !crate::portable::same_mount(self.src, &left)?
                     || !crate::portable::same_mount(self.dst, &right)?
                 {
@@ -199,13 +236,14 @@ impl Pair<'_> {
                     ));
                 }
                 for name in children {
-                    Pair {
+                    let child = Pair {
                         src: &left,
                         s: &name,
                         dst: &right,
                         d: &name,
                     }
                     .verify(depth + 1)?;
+                    verified.children.push((name, child));
                 }
             }
             _ => {
@@ -214,55 +252,66 @@ impl Pair<'_> {
                 ));
             }
         }
-        Ok(ty)
+        self.check_stamps(&verified)?;
+        Ok(verified)
     }
+
+    fn check_stamps(&self, verified: &VerifiedPair) -> io::Result<()> {
+        let destination = fs::statat(self.dst, self.d, AtFlags::SYMLINK_NOFOLLOW)?;
+        let source = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
+        if !same_stamp(&verified.destination, &destination)
+            || !same_stamp(&verified.source, &source)
+        {
+            return Err(invalid(
+                "The source or destination changed after verification.",
+            ));
+        }
+        Ok(())
+    }
+
     fn remove_checked(
         &self,
+        verified: &VerifiedPair,
         removed: &mut usize,
-        depth: usize,
         after_unlink: &impl Fn(usize) -> io::Result<()>,
     ) -> io::Result<()> {
-        let st = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
-        let ty = DiskType::from_raw_mode(st.st_mode);
-        if ty == DiskType::Directory {
-            if depth > 256 {
-                return Err(invalid("The tree changed while moving."));
-            }
+        self.check_stamps(verified)?;
+        let folder = DiskType::from_raw_mode(verified.source.st_mode) == DiskType::Directory;
+        if folder {
             let dir = real_child(self.src, self.s)?;
             let right = real_child(self.dst, self.d)?;
-            if !crate::portable::same_mount(self.src, &dir)?
+            if !same_stamp(&verified.source, &fs::fstat(&dir)?)
+                || !same_stamp(&verified.destination, &fs::fstat(&right)?)
+                || !crate::portable::same_mount(self.src, &dir)?
                 || !crate::portable::same_mount(self.dst, &right)?
             {
                 return Err(invalid("A new mount prevented source removal."));
             }
-            let left = names(&dir)?;
-            if left != names(&right)? {
-                return Err(invalid("The source or destination changed before removal."));
-            }
-            for n in left {
+            for (name, child) in &verified.children {
                 Pair {
                     src: &dir,
-                    s: &n,
+                    s: name,
                     dst: &right,
-                    d: &n,
+                    d: name,
                 }
-                .remove_checked(removed, depth + 1, after_unlink)?;
+                .remove_checked(child, removed, after_unlink)?;
             }
-        } else {
-            self.verify(depth)?;
-        }
-        let current = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
-        if current.st_ino != st.st_ino
-            || current.st_dev != st.st_dev
-            || (ty != DiskType::Directory
-                && (current.st_ctime != st.st_ctime || current.st_ctime_nsec != st.st_ctime_nsec))
-        {
-            return Err(invalid("A changed source was preserved."));
+            // Unlinking children changes the source directory's timestamps.
+            // Keep checking its identity and the unchanged destination.
+            let destination = fs::statat(self.dst, self.d, AtFlags::SYMLINK_NOFOLLOW)?;
+            let source = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
+            if !same_inode(&verified.source, &source)
+                || !same_stamp(&verified.destination, &destination)
+            {
+                return Err(invalid(
+                    "The source or destination folder changed during removal.",
+                ));
+            }
         }
         fs::unlinkat(
             self.src,
             self.s,
-            if ty == DiskType::Directory {
+            if folder {
                 AtFlags::REMOVEDIR
             } else {
                 AtFlags::empty()
@@ -359,9 +408,9 @@ pub(super) fn move_witnessed(
             dst,
             d,
         };
-        pair.verify(0)?;
+        let verified = pair.verify(0)?;
         check_locations()?;
-        pair.remove_checked(&mut removed, 0, &|_| Ok(()))?;
+        pair.remove_checked(&verified, &mut removed, &|_| Ok(()))?;
         Ok(())
     };
     let result = match cross() {
@@ -550,7 +599,7 @@ pub(crate) fn discard_duplicate_with_verification(
     name: &CStr,
     original: &OwnedFd,
     original_name: &CStr,
-    verify_tree: impl FnOnce(&dyn Fn() -> io::Result<()>) -> io::Result<()>,
+    verify_tree: impl FnOnce(&dyn Fn() -> io::Result<VerifiedPair>) -> io::Result<VerifiedPair>,
     check: impl Fn() -> io::Result<()>,
     after_unlink: impl Fn(usize) -> io::Result<()>,
 ) -> io::Result<()> {
@@ -560,9 +609,9 @@ pub(crate) fn discard_duplicate_with_verification(
         dst: original,
         d: original_name,
     };
-    verify_tree(&|| pair.verify(0).map(|_| ()))?;
+    let verified = verify_tree(&|| pair.verify(0))?;
     check()?;
-    pair.remove_checked(&mut 0, 0, &after_unlink)?;
+    pair.remove_checked(&verified, &mut 0, &after_unlink)?;
     fs::fsync(copy)?;
     Ok(())
 }

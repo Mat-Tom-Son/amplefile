@@ -399,6 +399,58 @@ fn release_verifies_without_application_locks_and_rechecks_the_published_copy() 
     );
 }
 
+#[test]
+fn release_preserves_a_later_file_if_either_verified_inode_is_replaced() {
+    let Some((state, _)) =
+        child("release_preserves_a_later_file_if_either_verified_inode_is_replaced")
+    else {
+        return;
+    };
+    disk::create_dir(&state).unwrap();
+    for (title, change_copy) in [("Source Edit", false), ("Copy Edit", true)] {
+        let folder = create_managed_folder(&state, title).unwrap();
+        disk::write(folder.root.join("!first"), b"first").unwrap();
+        disk::write(folder.root.join("second"), b"second").unwrap();
+        let state_for_fault = state.clone();
+        let root = folder.root.clone();
+        let mut fired = false;
+        FAULT.with_borrow_mut(|hook| {
+            *hook = Some(Box::new(move |step| {
+                if step != Step::Discarded || fired {
+                    return Ok(());
+                }
+                fired = true;
+                let change =
+                    json_at::<Change>(&root_dir_no_link(&state_for_fault)?, INTENT, 128 * 1024)?;
+                let path = if change_copy {
+                    state_for_fault
+                        .join("recently-deleted/entries")
+                        .join(&change.entry)
+                        .join("payload")
+                        .join(&change.leaf)
+                } else {
+                    root.parent()
+                        .unwrap()
+                        .join(format!(".amplefile-{}", change.entry))
+                };
+                let victim = path.join("second");
+                let replacement = path.join("replacement");
+                disk::write(&replacement, b"second")?;
+                let metadata = disk::metadata(&victim)?;
+                disk::set_permissions(&replacement, metadata.permissions())?;
+                disk::File::open(&replacement)?
+                    .set_times(disk::FileTimes::new().set_modified(metadata.modified()?))?;
+                disk::rename(replacement, victim)
+            }));
+        });
+        let result = delete_managed_folder(&state, &folder, "fixture").unwrap();
+        FAULT.with_borrow_mut(|hook| *hook = None);
+        assert_eq!(result["partlyRemoved"], true, "{title}: {result}");
+        assert_eq!(result["retainedOriginal"], json!(folder.root));
+        assert_eq!(disk::read(folder.root.join("second")).unwrap(), b"second");
+    }
+}
+
 fn abandoned_stage(name: &str, restore: bool) {
     let Some((state, linked)) = child(name) else {
         return;

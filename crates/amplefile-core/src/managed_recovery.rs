@@ -4,7 +4,8 @@
 use crate::{
     ConnectedFolder, FolderLocation,
     checkpoint::{
-        Stage, clear_stage, discard_duplicate_with_verification, fingerprint, prepare_verified_copy,
+        Stage, VerifiedPair, clear_stage, discard_duplicate_with_verification, fingerprint,
+        prepare_verified_copy,
     },
     connect::state_key,
     portable::*,
@@ -46,7 +47,10 @@ struct TransferLocks<'a> {
 impl TransferLocks<'_> {
     // The per-transfer lease still pins the intent. Drop shared application
     // locks only for verification, then take them in their normal order.
-    fn without_application_locks(&self, verify: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    fn without_application_locks<T>(
+        &self,
+        verify: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
         fs::flock(self.store, FlockOperation::Unlock)?;
         let result = fs::flock(self.registry, FlockOperation::Unlock)
             .map_err(io::Error::from)
@@ -215,7 +219,7 @@ fn transfer_folder(
     workspace: &OwnedFd,
     change: &Change,
     source_parent: &Path,
-    verify_release: impl FnOnce(&dyn Fn() -> io::Result<()>) -> io::Result<()>,
+    verify_release: impl FnOnce(&dyn Fn() -> io::Result<VerifiedPair>) -> io::Result<VerifiedPair>,
     recheck_scope: impl Fn() -> io::Result<()>,
 ) -> io::Result<Option<Retained>> {
     let Some(copy) = &change.cross else {
@@ -575,8 +579,9 @@ fn finish(
                 "AmpleFile is verifying a Connected Folder transfer.",
             )?;
             locks.without_application_locks(|| {
-                verify()?;
-                step(Step::VerifiedRelease)
+                let verified = verify()?;
+                step(Step::VerifiedRelease)?;
+                Ok(verified)
             })
         },
         || registered(state, change).map(|_| ()),
