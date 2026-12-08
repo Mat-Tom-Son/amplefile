@@ -637,7 +637,8 @@ mod tests {
         assert_eq!(
             image_keyring::get(&engine.inner.store.base, "google")
                 .unwrap()
-                .as_deref().map(String::as_str),
+                .as_deref()
+                .map(String::as_str),
             Some("af-synthetic-release-key")
         );
         let key = engine.key_for_picture("google").unwrap().unwrap();
@@ -669,7 +670,8 @@ mod tests {
         assert_eq!(
             image_keyring::get(&engine.inner.store.base, "openai")
                 .unwrap()
-                .as_deref().map(String::as_str),
+                .as_deref()
+                .map(String::as_str),
             Some(key.as_str())
         );
         let settings = engine.image_settings().unwrap();

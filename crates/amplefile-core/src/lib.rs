@@ -12,7 +12,9 @@ pub use chats::{
     ChatLifecycle, ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_title,
     append_chat_message_pinned, chat_summary, list_chats, read_chat, valid_chat_id,
 };
-pub use folder::{EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry, validate_picture_git_path};
+pub use folder::{
+    EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry, validate_picture_git_path,
+};
 pub use history::{CheckpointSummary, list_checkpoints, list_recent_checkpoints};
 pub use registry::{
     ConnectedFolder, FolderIdentity, FolderLocation, Registry, read_identity, read_role_purpose,

@@ -53,7 +53,8 @@ pub fn catalog() -> &'static [Value] {
     #[cfg(target_os = "macos")]
     {
         static MAC: LazyLock<Vec<Value>> = LazyLock::new(|| {
-            serde_json::from_str(include_str!("catalog-mac.json")).expect("compiled Mac tool schemas")
+            serde_json::from_str(include_str!("catalog-mac.json"))
+                .expect("compiled Mac tool schemas")
         });
         &MAC
     }

@@ -90,8 +90,14 @@ pub fn path_reserved(path: &Path) -> bool {
 }
 
 pub fn validate_picture_git_path(path: &Path) -> io::Result<()> {
-    if path.components().any(|part| part.as_os_str().eq_ignore_ascii_case(".git")) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Choose an image path outside hidden Git folders."));
+    if path
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Choose an image path outside hidden Git folders.",
+        ));
     }
     Ok(())
 }
