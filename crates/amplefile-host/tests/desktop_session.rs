@@ -282,6 +282,55 @@ fn startup_settles_released_requests_and_allows_deleting_their_chats() -> io::Re
 }
 
 #[test]
+fn window_delete_records_one_recoverable_receipt_per_selected_row() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    let folder = amplefile_core::Registry::connect(&state, &root)?;
+    let ordinary = root.join("notes.txt");
+    let link = root.join("note-link");
+    fs::write(&ordinary, "original notes")?;
+    std::os::unix::fs::symlink("notes.txt", &link)?;
+    let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
+
+    let batch = Uuid::new_v4();
+    let action = WindowAction::Trash { paths: vec![ordinary.clone(), link.clone()] };
+    let result = window.window_action_with_id(batch, action.clone())?;
+    assert_eq!(result["partial"], false);
+    let rows = result["recoveries"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let report = |row: &Value| -> io::Result<Value> {
+        let id = row["receiptId"].as_str().unwrap();
+        let read = cli.receipt(Uuid::new_v4(), id)?;
+        assert_eq!(read["state"], "ok");
+        assert_eq!(read["command"], "files.delete");
+        assert_eq!(read["receipt"]["surface"], "main-window");
+        assert_eq!(read["receipt"]["connectedFolderId"], folder.id);
+        assert_eq!(read["receipt"]["checkpointId"], row["safetyCheckpointId"]);
+        Ok(read["receipt"]["undoRef"].clone())
+    };
+    assert_ne!(rows[0]["receiptId"], rows[1]["receiptId"]);
+    assert_eq!(report(&rows[0])?, serde_json::json!({
+        "kind":"safety-checkpoint","value":rows[0]["safetyCheckpointId"]
+    }));
+    assert_eq!(report(&rows[1])?, serde_json::json!({
+        "kind":"recently-deleted-entry","value":rows[1]["recovery"]["entryId"]
+    }));
+    let records = amplefile_core::list_recently_deleted(&state)?;
+    assert_eq!(records.entries.len(), 1);
+    assert_eq!(records.entries[0]["receiptId"], rows[1]["receiptId"]);
+    assert!(!ordinary.exists());
+    assert!(!link.is_symlink());
+
+    fs::write(&ordinary, "a new occupant")?;
+    assert!(window.window_action_with_id(batch, action).is_err());
+    assert_eq!(fs::read_to_string(&ordinary)?, "a new occupant");
+    Ok(())
+}
+
+#[test]
 fn startup_recovers_a_released_managed_folder_claim() -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let scratch = tempfile::tempdir()?;
