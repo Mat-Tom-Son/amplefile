@@ -438,8 +438,9 @@ impl Customize {
 }
 impl Render for Customize {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::semantics::{self, Description};
+        use accesskit::Role;
         use gpui_component::Disableable as _;
-        self.access.update(self, w, cx);
         let frame = div()
             .id("customize")
             .key_context("FileDialog")
@@ -474,7 +475,8 @@ impl Render for Customize {
             )
             .child(self.identity(cx));
         if !self.loaded {
-            return frame.child(self.notice.clone().unwrap_or_else(|| "Loading…".into()));
+            let frame = frame.child(self.notice.clone().unwrap_or_else(|| "Loading…".into()));
+            return self.access.wrap(self, frame, w, cx);
         }
         let mut body = div()
             .id("customize-sections")
@@ -495,30 +497,55 @@ impl Render for Customize {
                 w.refresh();
             });
         }
-        body = body
-            .child(self.worker_section(cx))
+        body = body.child(self.worker_section(cx));
+        let mut role = div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
             .child(div().font_weight(FontWeight::SEMIBOLD).child("Role"));
         if let Some(error) = &self.role_error {
-            body = body.child(format!("Couldn’t load Role. {error}")).child(
-                Button::new("retry-role")
-                    .label("Try Again")
-                    .on_click(cx.listener(|view, _, w, cx| view.retry_role(w, cx))),
-            );
+            let message = format!("Couldn’t load Role. {error}");
+            role = role
+                .child(Description::new("role-error", Role::Alert, message.clone()).wrap(message))
+                .child(
+                    Button::new("retry-role")
+                        .label("Try Again")
+                        .accessible()
+                        .on_click(cx.listener(|view, _, w, cx| view.retry_role(w, cx))),
+                );
         } else {
             for (i, label) in INPUT_LABELS[..4].iter().enumerate() {
-                body = body
-                    .child(*label)
-                    .child(Input::new(&self.inputs[i]).w_full().disabled(self.busy));
+                role = role.child(*label).child(
+                    semantics::input(
+                        ("role-field", i),
+                        *label,
+                        &self.inputs[i],
+                        cx,
+                        Input::new(&self.inputs[i]).w_full().disabled(self.busy),
+                    )
+                    .properties(|node| {
+                        if self.busy {
+                            node.set_disabled()
+                        }
+                    }),
+                );
             }
-            body = body.child(
+            role = role.child(
                 Button::new("save-role")
                     .label("Save Role")
+                    .accessible()
                     .disabled(self.busy)
                     .on_click(cx.listener(|view, _, w, cx| view.save_role(w, cx))),
             );
         }
+        body = body.child(Description::new("role-editor", Role::Group, "Role").wrap(role));
         let frame = frame.children(self.notice.clone());
-        frame.child(body.child(self.search_section(cx)))
+        self.access.wrap(
+            self,
+            frame.child(body.child(self.search_section(cx))),
+            w,
+            cx,
+        )
     }
 }
 pub fn open(folder: ConnectedFolder, state: PathBuf, cx: &mut App) {

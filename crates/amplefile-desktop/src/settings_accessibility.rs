@@ -70,11 +70,6 @@ enum Control {
     AutomationToggle(String, bool),
     AutomationRun(String, bool),
     AutomationDelete(String, String),
-    Retention,
-    SaveRetention,
-    RestoreItem(String),
-    RetryManagedTransfer(String),
-    DeleteItem(String),
     InstallCommand(Option<String>),
     RemoveCommand(Option<String>),
     ShowSkill,
@@ -86,7 +81,6 @@ enum Control {
 impl Control {
     fn input<'a>(&self, s: &'a Settings) -> Option<&'a Entity<InputState>> {
         match self {
-            Self::Retention => Some(&s.retention_field),
             Self::Filter => Some(&s.filter),
             Self::Code(h) => s.setup.codes.get(h),
             Self::ImageKey(_) => Some(&s.images.key),
@@ -115,7 +109,7 @@ impl Control {
             return;
         }
         match self {
-            Self::Retention | Self::CopyNotice(_) => (),
+            Self::CopyNotice(_) => (),
             Self::Close => crate::dialog::close(w, cx),
             Self::Page(p) => s.select_page(p, w, cx),
             Self::TakeTour => s.take_tour(w, cx),
@@ -249,10 +243,6 @@ impl Control {
             }
             Self::AutomationRun(id, stop) => s.run_or_stop(id, stop, cx),
             Self::AutomationDelete(id, name) => s.confirm_delete_automation(id, name, w, cx),
-            Self::SaveRetention => s.save_retention(cx),
-            Self::RestoreItem(id) => s.act(ManagementAct::RestoreRecentlyDeleted { id }, cx),
-            Self::RetryManagedTransfer(id) => s.act(ManagementAct::RetryManagedTransfer { id }, cx),
-            Self::DeleteItem(id) => s.confirm_deleted_item(id, w, cx),
             Self::InstallCommand(target) => s.act(
                 ManagementAct::InstallCommandLine {
                     targets: target.into_iter().collect(),
@@ -340,7 +330,7 @@ impl SettingsTree {
     }
     pub(super) fn update(&self, s: &Settings, w: &Window, cx: &App) {
         if let Some(adapter) = platform::settings_publisher(w) {
-            adapter.publish_settings(w, || {
+            adapter.prepare_settings(|| {
                 let mut actions = self.actions.borrow_mut();
                 actions.clear();
                 let root = NodeId(1);
@@ -1107,55 +1097,6 @@ impl SettingsTree {
                                 Control::FileManagerSetting(i, !enabled),
                                 Some(enabled),
                             );
-                        }
-                    }
-                    Page::RecentlyDeleted if s.data.is_object() => {
-                        add(
-                            "Keep Deleted Items".into(),
-                            Role::TextInput,
-                            Control::Retention,
-                            None,
-                        );
-                        add(
-                            "Save Retention".into(),
-                            Role::Button,
-                            Control::SaveRetention,
-                            None,
-                        );
-                        for item in s.data["entries"].as_array().into_iter().flatten() {
-                            if let (Some(id), Some(name)) =
-                                (item["id"].as_str(), item["name"].as_str())
-                            {
-                                add(
-                                    name.to_string(),
-                                    Role::Label,
-                                    Control::CopyNotice(id.into()),
-                                    None,
-                                );
-                                if item["managedTransferRetry"] == true {
-                                    add(
-                                        format!("Try Again · {name}"),
-                                        Role::Button,
-                                        Control::RetryManagedTransfer(id.into()),
-                                        None,
-                                    );
-                                } else if item["restorable"] == "in-place" {
-                                    add(
-                                        format!("Restore {name}"),
-                                        Role::Button,
-                                        Control::RestoreItem(id.into()),
-                                        None,
-                                    );
-                                }
-                                if item["held"].is_null() {
-                                    add(
-                                        format!("Delete {name} Now"),
-                                        Role::Button,
-                                        Control::DeleteItem(id.into()),
-                                        None,
-                                    );
-                                }
-                            }
                         }
                     }
                     Page::Search => {

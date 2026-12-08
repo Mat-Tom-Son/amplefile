@@ -215,7 +215,7 @@ def window_deletions(cli, work, profile, folder, scope, start_worker):
     time.sleep(0.4)
     subprocess.run(["import", "-window", "root", work / "delete-confirmation.png"], check=True)
     assert len(cli("recently-deleted", "list")["entries"]) == 1
-    click(638, 434)
+    keys("Tab", "Return")
     wait_for(lambda: not cli("recently-deleted", "list")["entries"], "the confirmed permanent deletion")
     deletion = [row for row in saved_acts(profile) if row["command"].startswith("recently-deleted.")
                 and row["outcome"] == "ok"]

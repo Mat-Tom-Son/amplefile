@@ -91,15 +91,6 @@ impl Updates {
         *self = Self::default();
     }
 
-    pub(crate) fn publish(
-        &mut self,
-        adapter: &mut accessibility::Adapter,
-        w: &Window,
-        tree: TreeUpdate,
-    ) {
-        self.publish_frame(adapter, w, Some(tree));
-    }
-
     pub(crate) fn publish_frame(
         &mut self,
         adapter: &mut accessibility::Adapter,

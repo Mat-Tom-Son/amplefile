@@ -1,4 +1,6 @@
 use super::*;
+use crate::semantics::{self, Description};
+use accesskit::Role;
 use chrono::{DateTime, Local};
 fn date(value: &Value, pattern: &str) -> String {
     value
@@ -129,16 +131,17 @@ impl Settings {
             row()
                 .flex_wrap()
                 .child("Keep Deleted Items")
-                .child(
-                    div()
-                        .relative()
-                        .w(px(52.))
-                        .child(Input::new(&self.retention_field))
-                        .child(self.access.input_bounds(&self.retention_field, cx)),
-                )
+                .child(div().w(px(52.)).child(semantics::input(
+                    "deleted-retention",
+                    "Keep Deleted Items",
+                    &self.retention_field,
+                    cx,
+                    Input::new(&self.retention_field),
+                )))
                 .child("days")
                 .child(
                     settings_action("save-retention", "Save")
+                        .accessible_as(Role::Button, "Save Retention")
                         .min_w(px(44.))
                         .disabled(self.busy || !changed)
                         .on_click(cx.listener(|s, _, _, cx| s.save_retention(cx))),
@@ -164,13 +167,14 @@ impl Settings {
                 continue;
             };
             let name = e["name"].as_str().unwrap_or(&id).to_owned();
-            let mut actions = row().child(div().flex_1().truncate().child(name));
+            let mut actions = row().child(div().flex_1().truncate().child(name.clone()));
             if e["managedTransferRetry"] == true {
                 let key = id.clone();
                 actions = actions.child(
                     Button::new(("retry-transfer", i))
                         .compact()
                         .label("Try Again")
+                        .accessible_as(Role::Button, format!("Try Again · {name}"))
                         .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.act(ManagementAct::RetryManagedTransfer { id: key.clone() }, cx);
@@ -182,6 +186,7 @@ impl Settings {
                     Button::new(("restore", i))
                         .compact()
                         .label("Restore")
+                        .accessible_as(Role::Button, format!("Restore {name}"))
                         .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.act(
@@ -195,16 +200,25 @@ impl Settings {
                 Button::new(("delete-now", i))
                     .compact()
                     .label("Delete Now")
+                    .accessible_as(Role::Button, format!("Delete {name} Now"))
                     .disabled(self.busy || !e["held"].is_null())
                     .on_click(
                         cx.listener(move |s, _, w, cx| s.confirm_deleted_item(id.clone(), w, cx)),
                     ),
             );
             let mut panel = col().mt_2().gap_1().child(actions);
-            for detail in details(e) {
-                panel = panel.child(note(detail));
+            for (index, detail) in details(e).into_iter().enumerate() {
+                panel = panel.child(semantics::text(
+                    (
+                        gpui::ElementId::from(("deleted-detail", i)),
+                        index.to_string(),
+                    ),
+                    detail.clone(),
+                    note(detail),
+                ));
             }
-            body = body.child(panel);
+            body =
+                body.child(Description::new(("deleted-entry", i), Role::Group, name).wrap(panel));
         }
         body
     }
@@ -239,21 +253,22 @@ impl Settings {
             return;
         };
         let name = item["name"].as_str().unwrap_or(id.as_str());
-        let choice = w.prompt(
-            gpui::PromptLevel::Critical,
-            &format!("Delete “{name}” for Good?"),
-            Some("This permanently removes the item from Recently Deleted. This cannot be undone."),
-            &["Cancel", "Delete Now"],
-            cx,
-        );
-        cx.spawn_in(w, async move |view, cx| {
-            if choice.await == Ok(1) {
+        let view = cx.weak_entity();
+        crate::dialog::FileDialog::new(
+            format!("Delete “{name}” for Good?"),
+            || "This permanently removes the item from Recently Deleted. This cannot be undone.",
+        )
+        .confirm(
+            "Delete Now",
+            gpui_component::button::ButtonVariant::Danger,
+            move |_, cx| {
                 let _ = view.update(cx, |view, cx| {
-                    view.act(ManagementAct::DeleteRecentlyDeleted { id }, cx);
+                    view.act(ManagementAct::DeleteRecentlyDeleted { id: id.clone() }, cx);
                 });
-            }
-        })
-        .detach();
+                true
+            },
+        )
+        .show(w, cx);
     }
 }
 
