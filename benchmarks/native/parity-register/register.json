@@ -8400,8 +8400,12 @@
       },
       "closeWhen": "With no keys and Codex signed out, generate_image returns the 'No picture maker is set up...' text.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "be844a11",
+        "note": "Signed-out Codex picture refusal"
+      }
     },
     {
       "id": "BE-ENG-051",

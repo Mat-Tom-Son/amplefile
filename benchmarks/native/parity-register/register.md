@@ -11,14 +11,14 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 | FE-WIN | 0 | 4 | 38 | 62 | 104 |
 | FE-PANEL | 0 | 9 | 27 | 57 | 93 |
 | FE-SET | 0 | 13 | 37 | 49 | 99 |
-| BE-ENG | 0 | 3 | 21 | 14 | 38 |
+| BE-ENG | 0 | 3 | 20 | 14 | 37 |
 | BE-DOM | 0 | 14 | 52 | 63 | 129 |
 | BE-PLAT | 0 | 18 | 53 | 67 | 138 |
-| **All** | **0** | **61** | **228** | **312** | **601** |
+| **All** | **0** | **61** | **227** | **312** | **600** |
 
-Kinds: different 285, missing 205, rust-only 56, partial 38, doc 16, scope-cut 1.
+Kinds: different 284, missing 205, rust-only 56, partial 38, doc 16, scope-cut 1.
 
-**Progress:** 246 closed and 11 blocked; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 247 closed and 11 blocked; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -201,7 +201,6 @@ Kinds: different 285, missing 205, rust-only 56, partial 38, doc 16, scope-cut 1
 | BE-ENG-029 | Instructions and context | missing | Workers are not taught to save lasting preferences to Worker instructions | 'Remember what lasts': when the person states a lasting preference, the Worker saves one line with 'connected-folders worker instructions --append' and says what it saved. | No such guidance, so Workers do not grow their own Worker instructions. | After 'from now on use metric units', a Worker appends that line to its Worker instructions. |
 | BE-ENG-041 | Stop and steering | different | Steering a Copilot turn is refused | Steering dispatches steer_active to the Engine for the running run, whichever harness runs it; it refuses only while the harness is starting or after the turn settled. | Live steering works only for Claude Code, Codex, Pi and Antigravity 1.5 or newer. Copilot gets 'This harness does not expose acknowledged live steering.' | A steering message sent to a running Copilot turn reaches it. |
 | BE-ENG-043 | Install and setup | different | Updating Claude Code opens a terminal | Claude Code updates go through the Engine's provider update, with Waiting, Working and Failed shown in Settings. | Unless an external installer handles it, Update for Claude Code opens a terminal running 'claude update'. | Updating Claude Code from Settings shows progress there, as in 0.4.1. |
-| BE-ENG-050 | Image generation | different | Refusals for a missing or unavailable picture maker are collapsed into one generic message | Three separate messages. With no key and Codex not Ready: 'No picture maker is set up. If you have a picture tool of your own, make the picture with that. Otherwise tell the person that pictures need Codex signed in ... or an OpenAI or Google API key ...'. For a named model: '<id> (<provider>) is not an available image model. Leave the model out...'. For Codex: 'Codex is not ready to make pictures. Leave the model out to use another...' | Every case gives 'Choose a ready image model or add its provider key in Settings → AI Providers.' The fallback to the agent's own tool is not mentioned. | With no keys and Codex signed out, generate_image returns the 'No picture maker is set up...' text. |
 | BE-ENG-051 | Image generation | different | The AmpleFile Agent cannot save a picture to a path, and its pictures go to the Chat store | The AmpleFile Agent's tool has no image store. Its description says 'The result gives the picture's file; give a path to save it in the folder instead.' An unsaved picture goes to temporary space (tmpdir/amplefile-images/<uuid>), and a path saves the picture relative to the session's folder. | The agent and Workers share one description and the generated-images store. A path from a turn with no Connected Folder is refused: 'Save pictures into a Connected Folder through its Worker.' | The agent's generate_image matches 0.4.1 for description, storage and path saving. |
 | BE-ENG-059 | Computer Control | different | No shared screen is listed when application accessibility roots fail | If listing native roots throws and a shared screen exists, find_roots still returns the shared screen with 'Application accessibility roots are unavailable. The explicitly shared screen remains available as a visual target.' | The native find runs first and its error propagates through `?` before the shared-screen row is merged in. With AT-SPI unavailable, an unfiltered find_roots fails even while sharing is active. | With the AT-SPI bus unavailable and sharing active, an unfiltered find_roots returns the shared_screen root. |
 | BE-ENG-060 | Computer Control | missing | No change diff and no ref stability across observations | stabilizeRefs keeps an element's @e ref across observations of the same window. act_ui and wait_for return 'Changes (n, old → new)' as a diff, or a full view with its reason. | @e refs are renumbered by index on every observation, and act_ui returns a full semantic re-observation with no diff. | After act_ui, an unchanged element keeps its @e ref and the result names what changed. |
@@ -745,6 +744,7 @@ Kinds: different 285, missing 205, rust-only 56, partial 38, doc 16, scope-cut 1
 | BE-ENG-047 | P2 | The Codex picture child is a different kind of child | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-048 | P2 | The Codex child's assignment drops 0.4.1's rules | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-049 | P2 | Provider errors lose their recovery instructions and the model name | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
+| BE-ENG-050 | P2 | Refusals for a missing or unavailable picture maker are collapsed into one generic message | closed | be844a11 | Signed-out Codex picture refusal |
 | BE-ENG-052 | P2 | A save path inside .git is not refused | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-053 | P2 | Rebuild adds provider timeouts and size limits that 0.4.1 does not have | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-054 | P2 | A malformed image-model.json breaks every picture | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |

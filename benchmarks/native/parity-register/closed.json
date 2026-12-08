@@ -1041,5 +1041,9 @@
     "merge": "847924a9",
     "status": "blocked",
     "note": "Browser tools: declared scope cut"
+  },
+  "BE-ENG-050": {
+    "merge": "be844a11",
+    "note": "Signed-out Codex picture refusal"
   }
 }
