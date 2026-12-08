@@ -769,7 +769,7 @@ fn main() {
         cx.bind_keys([
             KeyBinding::new(&format!("{cmd}-n"), NewWindow, None),
             KeyBinding::new(&format!("{cmd}-shift-a"), agent::OpenAgent, None),
-            KeyBinding::new(&format!("{cmd}-j"), agent::OpenAgent, None),
+            KeyBinding::new(&format!("{cmd}-j"), agent::ToggleAgent, None),
             KeyBinding::new("shift-enter", gpui_component::input::Enter {secondary:true}, Some("AgentComposer")),
             KeyBinding::new(&format!("{cmd}-o"), ConnectExistingFolder, None),
             KeyBinding::new(&format!("{cmd}-r"), Refresh, None),
@@ -913,6 +913,8 @@ fn main() {
         });
         let agent_state = state.clone();
         cx.on_action(move |_: &agent::OpenAgent, cx| agent::open(agent_state.clone(), cx));
+        let agent_state = state.clone();
+        cx.on_action(move |_: &agent::ToggleAgent, cx| agent::toggle(agent_state.clone(), cx));
         let new_path = home.clone();
         cx.on_action(move |_: &NewWindow, cx| window_book::new(new_path.clone(), cx));
         let quit_state = state.clone();

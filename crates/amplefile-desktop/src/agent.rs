@@ -2,9 +2,39 @@ use super::*;
 use amplefile_host::HostClient;
 use gpui::Global;
 pub const SCOPE: &str = "amplefile-agent";
-actions!(management, [OpenAgent]);
+actions!(management, [OpenAgent, ToggleAgent]);
 struct AgentHandle(gpui::AnyWindowHandle, gpui::WeakEntity<FileManager>);
 impl Global for AgentHandle {}
+
+#[derive(Default)]
+struct AgentDrafts(HashMap<(String, String), crate::attachments::Draft>);
+impl Global for AgentDrafts {}
+
+pub(super) fn dismiss(origin: gpui::AnyWindowHandle, cx: &mut App) -> bool {
+    let Some((handle, view)) = cx.try_global::<AgentHandle>()
+        .filter(|h| h.0 == origin).map(|h| (h.0, h.1.clone()))
+    else {
+        return false;
+    };
+    handle.update(cx, |_, w, cx| {
+        if let Ok(drafts) = view.update(cx, |agent, cx| {
+            agent.stash_draft(cx);
+            std::mem::take(&mut agent.drafts)
+        }) {
+            cx.set_global(AgentDrafts(drafts));
+        }
+        w.remove_window();
+    }).is_ok()
+}
+
+pub(super) fn toggle(state: PathBuf, cx: &mut App) {
+    let current = cx.try_global::<AgentHandle>().map(|h| h.0);
+    cx.defer(move |cx| {
+        if !current.is_some_and(|handle| dismiss(handle, cx)) {
+            open(state, cx);
+        }
+    });
+}
 pub fn open(state: PathBuf, cx: &mut App) {
     open_at(state, None, cx)
 }
@@ -44,6 +74,8 @@ pub fn open_at(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
     };
     if let Err(e) = cx.open_window(options, move |w, cx| {
         let view = cx.new(|cx| FileManager::surface(state.join("management"), state, true, w, cx));
+        let drafts = std::mem::take(&mut cx.default_global::<AgentDrafts>().0);
+        view.update(cx, |view, _| view.drafts = drafts);
         cx.set_global(AgentHandle(w.window_handle(), view.downgrade()));
         cx.new(|cx| Root::new(view, w, cx))
     }) {
@@ -184,6 +216,7 @@ impl FileManager {
             s.set_placeholder("Message the AmpleFile Agent", w, cx)
         });
         let state = self.state.clone();
+        let retained: BTreeSet<_> = self.drafts.keys().map(|(_, id)| id.clone()).collect();
         let work = cx.background_executor().spawn(async move {
             let client = HostClient::launch(&state)?;
             let records = client.list_agent()?;
@@ -195,7 +228,7 @@ impl FileManager {
                 .max_by_key(|r| r.started_at_ms)
                 .map(|r| r.request.chat_id.clone());
             let id = saved
-                .filter(|id| chats.iter().any(|c| &c.id == id))
+                .filter(|id| retained.contains(id) || chats.iter().any(|c| &c.id == id))
                 .or(latest)
                 .or_else(|| chats.first().map(|c| c.id.clone()))
                 .unwrap_or_else(|| format!("conversation-{}", Uuid::new_v4()));

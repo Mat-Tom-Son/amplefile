@@ -81,7 +81,7 @@ pub(super) fn bindings(cx: &App) -> Vec<(&'static str, &'static str, String)> {
         (
             "AmpleFile",
             "Show or hide the AmpleFile Agent.",
-            &agent::OpenAgent,
+            &agent::ToggleAgent,
         ),
         ("AmpleFile", "Open Settings.", &settings::OpenSettings),
         ("AmpleFile", "Open Shortcut Keys.", &settings::ShowShortcuts),

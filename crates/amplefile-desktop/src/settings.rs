@@ -559,12 +559,18 @@ pub fn open_destination(
                 .unwrap_or(false)
         });
         if let Some(window) = requesting_file_window.or_else(|| crate::window_book::ensure_front_window(cx)) {
-            let _ = window.update(cx, |_, w, cx| {
+            let opened = window.update(cx, |_, w, cx| {
                 if crate::dialog::can_show(w, cx) {
                     w.activate_window();
                     open_in(state, folder, page, model_scope, w, cx);
+                    true
+                } else {
+                    false
                 }
-            });
+            }).unwrap_or(false);
+            if opened && let Some(origin) = active.filter(|origin| *origin != window) {
+                crate::agent::dismiss(origin, cx);
+            }
         }
     });
 }
