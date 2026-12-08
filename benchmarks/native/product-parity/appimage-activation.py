@@ -140,15 +140,21 @@ def verify_activation(image, folder, bus):
 
 
 def main():
-    if sys.argv[1] == "--private":
-        verify(Path(sys.argv[2]), Path(sys.argv[3]))
+    if len(sys.argv) == 4 and sys.argv[1] == "--private":
+        scratch = Path(sys.argv[3]).resolve(strict=True)
+        for key in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
+                    "XDG_RUNTIME_DIR", "AMPLEFILE_DESKTOP_STATE_DIR"):
+            assert Path(os.environ[key]).resolve().is_relative_to(scratch), key
+        verify(Path(sys.argv[2]), scratch)
         return
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: appimage-activation.py APPIMAGE")
     image = Path(sys.argv[1]).resolve(strict=True)
     target = HERE.parents[2] / "target"
     with tempfile.TemporaryDirectory(prefix="appimage-activation-", dir=target) as tmp:
         scratch = Path(tmp)
         env = {key: value for key, value in os.environ.items()
-               if key in ("PATH", "LANG", "LC_ALL", "VK_DRIVER_FILES", "FUSERMOUNT_PROG", "APPIMAGE_EXTRACT_AND_RUN")}
+               if key in ("PATH", "LANG", "LC_ALL", "VK_DRIVER_FILES", "LP_NUM_THREADS", "FUSERMOUNT_PROG", "APPIMAGE_EXTRACT_AND_RUN")}
         for key, leaf in {
             "HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data",
             "XDG_CACHE_HOME": "cache", "XDG_RUNTIME_DIR": "runtime",

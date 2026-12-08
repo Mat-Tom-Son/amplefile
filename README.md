@@ -11,7 +11,9 @@ AmpleFile is a local-first file manager for the ordinary folders you already use
 
 ## Install
 
-The [released AmpleFile](https://github.com/Mat-Tom-Son/amplefile/releases) is available for Apple-silicon Macs and as a Linux prerelease. This branch builds the **AmpleFile Rust Development** preview. On Linux it uses the `amplefile-native-local` package, the `amplefile-native` command, and a separate app profile and desktop identity. You can run it beside the release and choose which app handles folders and file dialogs. The in-app Browser pane is deferred in the Rust preview. [Linux preview build and installation](docs/native-linux.md)
+The [released AmpleFile](https://github.com/Mat-Tom-Son/amplefile/releases) is available for Apple-silicon Macs and as a Linux prerelease. This checkout builds **AmpleFile Rust Development**. The GPUI desktop opens files and folders. A separate Rust Engine owns accepted Worker turns and Automations. The shell CLI connects to that Engine for acts and can read the Connected Folder registry when the desktop is closed.
+
+On Linux, the preview package is `amplefile-native-local`, its desktop app ID is `com.amplefile.desktop.rust-development`, and its installed command is `/usr/bin/amplefile-native`. It runs beside the release with its own profile, credential store entries, desktop registrations and outside-agent Skill. Settings lets you choose which app handles folders and file dialogs. The in-app Browser pane is deferred. [Linux preview build and installation](docs/native-linux.md)
 
 Open a folder and use **Connect This Folder** in Info. **Settings → AI Providers** checks the AI agent apps installed on your computer. Choose a ready model in **Settings → AI Models**. Chats use the account connected to the chosen app. Files stay on your computer and content the Worker uses goes to that AI agent app and its model provider. [Privacy](PRIVACY.md)
 
@@ -31,5 +33,7 @@ mkdir -p target/preview-fixture/folder
 export AMPLEFILE_DESKTOP_STATE_DIR="$PWD/target/preview-fixture/profile"
 target/debug/amplefile-desktop "$PWD/target/preview-fixture/folder"
 ```
+
+The development executable is named `target/debug/amplefile`. Run `target/debug/amplefile help` from the same shell to inspect the installed command syntax. **File → Quit** ends the preview session. Closing the last file window on Linux can leave accepted work running.
 
 [Contributing](CONTRIBUTING.md) covers system libraries, isolated profiles, verification and the legacy release tooling. [Security](SECURITY.md) describes how to report a vulnerability. [MIT license](LICENSE)

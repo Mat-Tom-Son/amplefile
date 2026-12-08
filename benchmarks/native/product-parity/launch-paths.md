@@ -27,6 +27,25 @@ The captures are 1120×760 pixels. The release observation leaves onboarding
 in place. The initial file's name in Info and the path bar confirm its
 selection.
 
+The native journey also reopens the retained session and checks the same
+Engine token. It starts a held Worker, sends SIGTERM to the running file
+window and verifies that the selected file survives, the turn is recorded
+as stopped and the Engine removes its CLI session. Set
+`AMPLEFILE_TEST_LOGIND_INHIBITOR=1` to verify the live Engine's idle/sleep
+inhibitor through `systemd-inhibit --list`. The Fedora run observed the
+inhibitor during the held turn and its release on Quit.
+
+The terminal window driver uses the same private X11 and D-Bus setup, with a
+fresh fixture directory. It opens **File → Open Terminal Here**, captures
+the working directory and literal arguments sent to a fixture terminal,
+then checks the released failure sentence with an executable that has no
+available interpreter.
+
+```sh
+dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' \
+  python3 benchmarks/native/product-parity/terminal-window.py "$bundle/amplefile-desktop" "$fixture"
+```
+
 The grouping fixture opens two files in one folder, then four files across
 two folders. Both runs map one window per folder. The preview uses launch
 arguments and single-instance forwarding and checks the first selection in
