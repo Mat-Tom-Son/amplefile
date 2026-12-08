@@ -1,6 +1,6 @@
 //! Machine-local Appearance and the semantic colors used by each native window.
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
 use std::{
     cell::{Cell, RefCell},
     io,
@@ -28,9 +28,11 @@ impl Colors {
         let ground = p.palette.ground(light);
         let chosen = match p.accent {
             Accent::Hex(v) => v,
-            Accent::System => device
-                .accent
-                .unwrap_or(if light { theme::LIGHT_DEVICE_ACCENT } else { theme::DARK_DEVICE_ACCENT }),
+            Accent::System => device.accent.unwrap_or(if light {
+                theme::LIGHT_DEVICE_ACCENT
+            } else {
+                theme::DARK_DEVICE_ACCENT
+            }),
         };
         let roles = resolve_accent_roles(chosen, ground.surface, light);
         Self {
@@ -187,25 +189,29 @@ pub fn chat_bubble() -> gpui::Rgba {
     tint
 }
 pub fn rgb(role: theme::Color) -> gpui::Rgba {
-    gpui::rgb(token(role))
+    resolve(role, settings(), DEVICE.get(), COLORS.get())
 }
 
-fn token(role: theme::Color) -> u32 {
+fn resolve(role: theme::Color, p: Appearance, device: Device, colors: Colors) -> gpui::Rgba {
     use theme::Color;
-    let p = settings();
-    let d = DEVICE.get();
-    let colors = COLORS.get();
     let g = colors.ground;
     let light = colors.light;
     let original = p.palette == Palette::Original;
-    let contrast = p.contrast == Contrast::More || d.contrast;
+    let contrast = p.contrast == Contrast::More || device.contrast;
     let tokens = if light { theme::LIGHT } else { theme::DARK };
     let fg = if original { tokens.text } else { g.text };
-    let base = if original { tokens.window } else { g.surface };
-    match role {
-        Color::Window => base,
+    let foreground = gpui::rgb(fg);
+    let text_mix = |a| gpui::Rgba { a, ..foreground };
+    let token = match role {
+        Color::Window => {
+            if original {
+                tokens.window
+            } else {
+                g.surface
+            }
+        }
         Color::Text => fg,
-        Color::TextMuted | Color::TextSubtle if contrast => fg,
+        Color::TextMuted if contrast => fg,
         Color::TextMuted => {
             if original {
                 tokens.secondary
@@ -213,6 +219,7 @@ fn token(role: theme::Color) -> u32 {
                 g.muted
             }
         }
+        Color::TextSubtle if contrast => return text_mix(0.82),
         Color::TextSubtle => {
             if original {
                 tokens.tertiary
@@ -220,23 +227,96 @@ fn token(role: theme::Color) -> u32 {
                 g.muted
             }
         }
-        Color::Border if contrast => mix_color(fg, base, 0.32),
-        Color::Border => if original { tokens.border } else { g.border },
-        Color::Panel => if original { tokens.panel } else if light { g.subtle } else { g.canvas },
-        Color::Sidebar | Color::Card | Color::Chrome if !original => {
-            if light { g.canvas } else { g.subtle }
+        Color::Border | Color::CardBorder if contrast => return text_mix(0.32),
+        Color::Border if original => {
+            return theme::tint(light, tokens.line_opacity, tokens.line_opacity);
         }
-        Color::Sidebar => tokens.sidebar,
-        Color::Card => tokens.card,
-        Color::Chrome => tokens.chrome,
-        Color::Stripe => if original { tokens.stripe } else if light { g.subtle } else { mix_color(g.text, g.surface, 0.035) },
-        Color::Button => if original { tokens.button } else { g.hover },
-        Color::ButtonHover => if original { tokens.button_hover } else { g.hover },
-        Color::ScrollbarThumb => if original { tokens.scrollbar_thumb } else { g.hover },
-        Color::AccentText if p.accent != Accent::System || d.accent.is_some() => colors.roles.text,
+        Color::CardBorder if original => {
+            return theme::tint(light, tokens.card_line_opacity, tokens.card_line_opacity);
+        }
+        Color::Border | Color::CardBorder => g.border,
+        Color::FieldBorder if contrast => return text_mix(0.5),
+        Color::FieldBorder if original => return theme::tint(light, 0.14, 0.14),
+        Color::FieldBorder => g.strong,
+        Color::Chrome => g.surface,
+        Color::ChromeText => g.text,
+        Color::ChromeBorder => {
+            if contrast {
+                g.muted
+            } else {
+                g.border
+            }
+        }
+        Color::Panel => {
+            if original {
+                tokens.panel
+            } else if light {
+                g.subtle
+            } else {
+                g.canvas
+            }
+        }
+        Color::Sidebar => {
+            if original {
+                tokens.sidebar
+            } else if light {
+                g.canvas
+            } else {
+                g.subtle
+            }
+        }
+        Color::Field | Color::Card => {
+            if original {
+                tokens.card
+            } else if light {
+                g.surface
+            } else {
+                g.subtle
+            }
+        }
+        Color::Stripe => {
+            if original {
+                tokens.stripe
+            } else if light {
+                g.subtle
+            } else {
+                mix_color(g.text, g.surface, 0.035)
+            }
+        }
+        Color::Button => {
+            if original {
+                tokens.button
+            } else if light {
+                g.surface
+            } else {
+                g.hover
+            }
+        }
+        Color::ButtonHover => {
+            if original {
+                tokens.button_hover
+            } else if light {
+                g.hover
+            } else {
+                mix_color(g.text, g.hover, 0.12)
+            }
+        }
+        Color::ControlSelected => return theme::selected_control(light, original, fg),
+        Color::ScrollbarThumb => {
+            if original {
+                tokens.scrollbar_thumb
+            } else {
+                g.hover
+            }
+        }
+        Color::AccentText if p.accent != Accent::System => colors.roles.text,
         Color::AccentText => tokens.accent_text,
-        Color::ActiveSelection => selection_color(true),
-        Color::SelectedSurface | Color::SelectedOutline | Color::SwitchOn if p.accent != Accent::System => colors.chosen,
+        Color::ActiveSelection => active_selection(p, colors),
+        Color::SelectedSurface | Color::SelectedOutline | Color::SwitchOn
+            if p.accent != Accent::System =>
+        {
+            colors.chosen
+        }
         Color::SelectedSurface => tokens.selected_surface,
         Color::SelectedOutline => tokens.selected_outline,
         Color::SwitchOn => tokens.switch_on,
@@ -267,20 +347,28 @@ fn token(role: theme::Color) -> u32 {
         Color::BrandSignal => theme::BRAND_SIGNAL,
         Color::PreviewWorkshop => theme::PREVIEW_WORKSHOP,
         Color::PreviewGarden => theme::PREVIEW_GARDEN,
+    };
+    gpui::rgb(token)
+}
+fn active_selection(p: Appearance, colors: Colors) -> u32 {
+    if p.accent == Accent::System {
+        theme::ACCENT
+    } else {
+        colors.chosen
     }
 }
 pub fn selection_color(focused: bool) -> u32 {
-    let c = COLORS.get();
+    let p = settings();
+    let colors = COLORS.get();
     if focused {
-        return if settings().accent == Accent::System {
-            theme::ACCENT
-        } else {
-            c.chosen
-        };
+        return active_selection(p, colors);
     }
-    let base = token(theme::Color::Window);
-    let (over, alpha) = if c.light { (0, 0.09) } else { (theme::ON_ACCENT, 0.14) };
-    mix_color(over, base, alpha)
+    let tint = rgb(Color::ControlSelected);
+    mix_color(
+        u32::from(tint) >> 8,
+        u32::from(rgb(Color::Window)) >> 8,
+        f64::from(tint.a),
+    )
 }
 pub fn selection_text() -> u32 {
     if settings().accent == Accent::System {
@@ -406,7 +494,7 @@ fn apply(p: Appearance, cx: &mut App) {
     gpui_component::Theme::change(mode, None, cx);
     let t = gpui_component::Theme::global_mut(cx);
     t.colors.link = rgb(Color::AccentText).into();
-    t.font_family = "Inter".into();
+    t.font_family = interface_family().into();
     t.mono_font_family = code_family().into();
     t.font_size = px(text_size());
     t.colors.background = bg.into();
@@ -414,19 +502,19 @@ fn apply(p: Appearance, cx: &mut App) {
     t.colors.muted_foreground = muted.into();
     t.colors.border = border.into();
     t.colors.muted = rgb(Color::Stripe).into();
-    t.colors.input = if p.palette == Palette::Original {
-        border.into()
-    } else {
-        gpui::rgb(colors.ground.strong).into()
-    };
+    t.colors.input = rgb(Color::FieldBorder).into();
     t.colors.popover = rgb(Color::Stripe).into();
     t.colors.popover_foreground = fg.into();
     t.colors.secondary = rgb(Color::Button).into();
     t.colors.secondary_foreground = fg.into();
     t.colors.secondary_hover = rgb(Color::ButtonHover).into();
-    t.colors.secondary_active = rgb(Color::ButtonHover).blend(gpui::Rgba { a: 0.1, ..fg }).into();
+    t.colors.secondary_active = rgb(Color::ButtonHover)
+        .blend(gpui::Rgba { a: 0.1, ..fg })
+        .into();
     t.colors.primary = gpui::rgb(selection_color(true)).into();
     t.colors.primary_foreground = gpui::rgb(selection_text()).into();
+    t.colors.switch_thumb = gpui::rgb(theme::ON_ACCENT).into();
+    t.colors.switch = rgb(Color::ControlSelected).into();
     t.colors.accent = gpui::rgb(colors.roles.soft).into();
     t.colors.accent_foreground = gpui::rgb(colors.roles.text).into();
     t.colors.ring = gpui::rgb(colors.roles.focus).into();

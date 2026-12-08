@@ -137,7 +137,7 @@ pub(super) fn settings_card() -> Div {
         .w_full()
         .rounded(px(9.))
         .border_1()
-        .border_color(rgb(Color::Border))
+        .border_color(rgb(Color::CardBorder))
         .bg(rgb(Color::Card))
 }
 pub(super) fn settings_action(

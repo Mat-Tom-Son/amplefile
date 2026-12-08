@@ -15,6 +15,12 @@ pub enum Color {
     Sidebar,
     Panel,
     Card,
+    CardBorder,
+    Field,
+    FieldBorder,
+    ChromeBorder,
+    ChromeText,
+    ControlSelected,
     Chrome,
     Stripe,
     Text,
@@ -99,7 +105,7 @@ pub const BRAND_MANILA: u32 = 0xeec165;
 pub const BRAND_SIGNAL: u32 = 0x376ec5;
 pub const PREVIEW_WORKSHOP: u32 = 0xb897d7;
 pub const PREVIEW_GARDEN: u32 = 0x76b39a;
-pub const PREVIEW_SYSTEM_ACCENT: u32 = 0x1976da;
+pub const PREVIEW_SYSTEM_ACCENT: u32 = ACCENT;
 pub const FOLDER_SYMBOL_INK: u32 = 0xb64161;
 pub const FOLDER_SYMBOL_SHADE: u32 = 0x100016;
 
@@ -112,11 +118,11 @@ pub(super) struct Original {
     pub text: u32,
     pub secondary: u32,
     pub tertiary: u32,
-    pub border: u32,
+    pub line_opacity: f32,
+    pub card_line_opacity: f32,
     pub button: u32,
     pub button_hover: u32,
     pub stripe: u32,
-    pub chrome: u32,
     pub scrollbar_thumb: u32,
     pub accent_text: u32,
     pub selected_surface: u32,
@@ -140,11 +146,11 @@ pub(super) const DARK: Original = Original {
     text: 0xf1f1f4,
     secondary: 0xadadb4,
     tertiary: 0xa2a2a9,
-    border: 0x323235,
+    line_opacity: 0.09,
+    card_line_opacity: 0.07,
     button: 0x3c3c41,
     button_hover: 0x47474c,
     stripe: 0x262629,
-    chrome: 0x23292a,
     scrollbar_thumb: 0x515158,
     accent_text: 0x4c9bff,
     selected_surface: 0x3d546b,
@@ -167,11 +173,11 @@ pub(super) const LIGHT: Original = Original {
     text: 0x1d1d1f,
     secondary: 0x5d5d62,
     tertiary: 0x66666c,
-    border: 0xeaeaec,
+    line_opacity: 0.08,
+    card_line_opacity: 0.08,
     button: 0xffffff,
     button_hover: 0xf6f6f8,
     stripe: 0xf6f6f8,
-    chrome: 0xf1f1f4,
     scrollbar_thumb: 0xc7cbd1,
     accent_text: ACCENT,
     selected_surface: 0xc6dcf2,
@@ -186,6 +192,57 @@ pub(super) const LIGHT: Original = Original {
     index_busy: 0xc26a00,
     index_problem: 0xd70015,
 };
+
+pub fn tint(light: bool, light_alpha: f32, dark_alpha: f32) -> Rgba {
+    if light {
+        Rgba {
+            a: light_alpha,
+            ..rgb(0)
+        }
+    } else {
+        Rgba {
+            a: dark_alpha,
+            ..rgb(ON_ACCENT)
+        }
+    }
+}
+
+pub const SCROLLBAR_WIDTH: Pixels = px(10.);
+pub const SCROLLBAR_INSET: Pixels = px(3.);
+pub const SCROLLBAR_MIN_THUMB: Pixels = px(42.);
+pub const SCROLLBAR_NEAR: Pixels = px(24.);
+
+pub fn scrollbar_thumb(light: bool, strong: bool) -> Rgba {
+    match (light, strong) {
+        (true, false) => Rgba {
+            a: 0.36,
+            ..rgb(0x526174)
+        },
+        (true, true) => Rgba {
+            a: 0.58,
+            ..rgb(0x526174)
+        },
+        (false, false) => Rgba {
+            a: 0.42,
+            ..rgb(0x94a3b8)
+        },
+        (false, true) => Rgba {
+            a: 0.64,
+            ..rgb(0xcbd5e1)
+        },
+    }
+}
+
+pub fn selected_control(light: bool, original: bool, foreground: u32) -> Rgba {
+    if original {
+        tint(light, 0.09, 0.14)
+    } else {
+        Rgba {
+            a: 0.11,
+            ..rgb(foreground)
+        }
+    }
+}
 
 pub fn modal_backdrop(light: bool, high_contrast: bool) -> Rgba {
     Rgba {

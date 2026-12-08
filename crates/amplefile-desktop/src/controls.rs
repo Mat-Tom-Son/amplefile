@@ -1,10 +1,12 @@
 //! Pointer feedback for app-drawn commands. Use the resolved surface and text
 //! colors so selection, striping and folder accents survive hover and press.
 mod button;
+mod scrollbar;
 pub(crate) use button::Button;
+pub(crate) use scrollbar::scrollbar;
 
-use crate::appearance::theme::Color;
 use crate::appearance;
+use crate::appearance::theme::Color;
 use gpui::{Div, ElementId, Rgba, SharedString, Stateful, div, prelude::*, px, svg};
 use gpui_component::tooltip::Tooltip;
 
@@ -83,12 +85,6 @@ pub(crate) fn text_button(
         .child(label.into())
 }
 
-pub(crate) fn scrollbar(
-    handle: &(impl gpui_component::scroll::ScrollbarHandle + Clone),
-) -> gpui_component::scroll::Scrollbar {
-    gpui_component::scroll::Scrollbar::vertical(handle)
-        .scrollbar_show(gpui_component::scroll::ScrollbarShow::Hover)
-}
 /// The switch keeps the kit's activation behavior. Under Reduce Motion each
 /// checked state has its own persistent thumb, so it is painted at rest.
 pub(crate) fn toggle_switch(

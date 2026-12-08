@@ -130,7 +130,7 @@ impl Settings {
                     .border_color(gpui::transparent_black())
                     .map(|d| {
                         if selected {
-                            d.filled_feedback(crate::appearance::rgb(Color::ButtonHover))
+                            d.filled_feedback(crate::appearance::rgb(Color::ControlSelected))
                         } else {
                             d.control_feedback()
                         }
@@ -235,7 +235,11 @@ impl Settings {
                     .flex()
                     .flex_col()
                     .child(body)
-                    .child(crate::controls::scrollbar(&self.navigation.body)),
+                    .child(crate::controls::scrollbar(
+                        "settings-scrollbar",
+                        &self.navigation.body,
+                        self.focus.clone(),
+                    )),
             )
     }
     pub(super) fn shortcuts(&self, cx: &App) -> Div {
