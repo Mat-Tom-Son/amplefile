@@ -88,7 +88,14 @@ fn with_wallet<T>(
     application: &str,
     mut operation: impl FnMut(&Proxy<'_>, i32) -> zbus::Result<Option<T>>,
 ) -> io::Result<Option<T>> {
-    let connection = Builder::session()
+    #[cfg(test)]
+    let builder = match std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR") {
+        Some(_) => Builder::address(private_test_bus()),
+        None => Builder::session(),
+    };
+    #[cfg(not(test))]
+    let builder = Builder::session();
+    let connection = builder
         .and_then(|builder| builder.method_timeout(Duration::from_secs(30)).build())
         .map_err(|_| unavailable())?;
     let bus = Proxy::new(
@@ -196,9 +203,10 @@ pub(super) fn private_test_bus() -> zbus::Address {
     let UnixSocket::File(socket) = unix.path() else {
         panic!("Expected a filesystem socket in the keyring driver's directory.");
     };
-    assert_eq!(socket, &scratch.join("session"));
+    let socket = std::path::absolute(socket).expect("Resolve the fixture socket.");
+    assert_eq!(socket, scratch.join("session"));
     assert!(
-        fs::symlink_metadata(socket).is_ok_and(|meta| meta.file_type().is_socket()),
+        fs::symlink_metadata(&socket).is_ok_and(|meta| meta.file_type().is_socket()),
         "The keyring driver's socket must exist."
     );
     address
@@ -251,7 +259,12 @@ pub(super) fn seed_test_wallet() -> zbus::Result<()> {
 mod tests {
     use super::*;
     use base64::{Engine as _, engine::general_purpose::STANDARD};
-    use std::{fs, path::PathBuf, process::Command};
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        path::PathBuf,
+        process::Command,
+    };
 
     struct FixtureWallet {
         chromium_entry: bool,
@@ -354,12 +367,17 @@ mod tests {
 
     #[test]
     fn kwallet_dbus_uses_the_documented_contract_for_all_versions() -> io::Result<()> {
-        let scratch = tempfile::tempdir()?;
+        let scratch = tempfile::Builder::new()
+            .prefix("amplefile-image-keyring-")
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()?;
+        let home = scratch.path().join("home");
+        fs::create_dir(&home)?;
         // Only the fixture below can claim a wallet name on this bus.
         let config = scratch.path().join("session.conf");
         fs::write(
             &config,
-            r#"<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>"#,
+            r#"<busconfig><type>session</type><listen>unix:path=session</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>"#,
         )?;
         for (index, _) in WALLETS.iter().enumerate() {
             let state = scratch.path().join(format!("copy-{index}"));
@@ -373,7 +391,8 @@ mod tests {
                     "image_keyring::kwallet::tests::private_wallet_bus",
                     "--ignored",
                 ])
-                .env("HOME", scratch.path())
+                .current_dir(scratch.path())
+                .env("HOME", &home)
                 .env("XDG_CONFIG_HOME", scratch.path().join("config"))
                 .env("XDG_DATA_HOME", scratch.path().join("data"))
                 .env("AMPLEFILE_PRIVATE_KWALLET_TEST", scratch.path())
@@ -385,6 +404,7 @@ mod tests {
                 "{}{}",
                 String::from_utf8_lossy(&result.stdout),
                 String::from_utf8_lossy(&result.stderr)
+                .env("AMPLEFILE_KEYRING_TEST_DIR", scratch.path())
             );
         }
         Ok(())
@@ -394,10 +414,6 @@ mod tests {
     #[ignore = "started by kwallet_dbus_uses_the_documented_contract_for_all_versions"]
     fn private_wallet_bus() {
         let scratch = PathBuf::from(std::env::var_os("AMPLEFILE_PRIVATE_KWALLET_TEST").unwrap());
-        assert_eq!(
-            std::env::var_os("HOME").as_deref(),
-            Some(scratch.as_os_str())
-        );
         let index: usize = std::env::var("AMPLEFILE_TEST_KWALLET_INDEX")
             .unwrap()
             .parse()
@@ -413,7 +429,7 @@ mod tests {
                 .unwrap(),
         );
         fs::write(secure.join("google.bin"), record).unwrap();
-        let service = Builder::session()
+        let service = Builder::address(private_test_bus())
             .unwrap()
             .name(name)
             .unwrap()
