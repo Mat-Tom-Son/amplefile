@@ -131,7 +131,13 @@ impl Customize {
                 input.set_value(self.instructions.clone(), w, cx)
             });
             self.focus.focus(w);
-        } else if self.request_close(w, cx) {
+        } else {
+            self.close(w, cx);
+        }
+    }
+
+    fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.request_close(w, cx) {
             w.remove_window();
         }
     }
@@ -425,7 +431,7 @@ impl Render for Customize {
             .id("customize")
             .key_context("FileDialog")
             .track_focus(&self.focus)
-            .on_action(cx.listener(|view, _: &crate::tabs::CloseTab, w, cx| view.escape(w, cx)))
+            .on_action(cx.listener(|view, _: &crate::tabs::CloseTab, w, cx| view.close(w, cx)))
             .on_action(cx.listener(|view, _: &crate::dialog::Dismiss, w, cx| view.escape(w, cx)))
             .size_full()
             .flex()
@@ -437,9 +443,21 @@ impl Render for Customize {
             .text_size(px(13.))
             .child(
                 div()
+                    .relative()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(17.))
-                    .child("Customize Connected Folder"),
+                    .child("Customize Connected Folder")
+                    .child(
+                        Button::new("close-customize")
+                            .absolute()
+                            .right_0()
+                            .top_0()
+                            .size(px(22.))
+                            .ghost()
+                            .tooltip("Close Customize Connected Folder")
+                            .label("×")
+                            .on_click(cx.listener(|view, _, w, cx| view.close(w, cx))),
+                    ),
             )
             .child(self.identity(cx));
         if !self.loaded {

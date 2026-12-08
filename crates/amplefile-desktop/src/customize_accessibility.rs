@@ -6,6 +6,7 @@ use std::cell::RefCell;
 
 #[derive(Clone, Copy, Hash)]
 enum Control {
+    Close,
     Index,
     Pictures,
     RetryIndex,
@@ -55,6 +56,7 @@ impl Tree {
                                     });
                                 } else if request.action == Action::Click {
                                     match control {
+                                        Control::Close => s.close(w, cx),
                                         Control::Index => s.toggle_search(false, cx),
                                         Control::Pictures => s.toggle_search(true, cx),
                                         Control::RetryIndex => s.read_search(cx),
@@ -201,7 +203,14 @@ fn input(s: &Customize, control: Control) -> Option<&Entity<InputState>> {
 }
 
 fn controls(s: &Customize) -> Vec<(Control, String, Option<bool>)> {
-    let mut rows = vec![(Control::Name, "Name".into(), None)];
+    let mut rows = vec![
+        (
+            Control::Close,
+            "Close Customize Connected Folder".into(),
+            None,
+        ),
+        (Control::Name, "Name".into(), None),
+    ];
     if !s.loaded {
         return rows;
     }
