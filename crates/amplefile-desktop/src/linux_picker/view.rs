@@ -85,7 +85,7 @@ impl Dialog {
                                 let path = place.path.clone();
                                 Button::new(("place", i))
                                     .label(place.label.clone())
-                                    .accessible_as(Role::ListBoxOption, place.label.clone())
+                                    .accessible()
                                     .ghost()
                                     .compact()
                                     .w_full()
@@ -153,7 +153,7 @@ impl Dialog {
             ("Size", Sort::Size),
             ("Kind", Sort::Kind),
         ];
-        div()
+        let headings = div()
             .flex()
             .items_center()
             .px_3()
@@ -164,11 +164,13 @@ impl Dialog {
                 columns
                     .into_iter()
                     .filter(|(_, key)| !compact || matches!(key, Sort::Name | Sort::Size))
-                    .map(|(label, key)| {
+                    .enumerate()
+                    .map(|(index, (label, key))| {
                         let current = self.sort == key;
                         let descending = self.descending;
                         Description::new(label, Role::ColumnHeader, label)
                             .properties(|node| {
+                                node.set_column_index(index);
                                 if current {
                                     node.set_sort_direction(if descending {
                                         SortDirection::Descending
@@ -196,7 +198,10 @@ impl Dialog {
                                 }),
                             )
                     }),
-            )
+            );
+        Description::new("picker-headings", Role::Row, "Column Headers")
+            .properties(|node| node.set_row_index(0))
+            .wrap(headings)
     }
 
     fn files(&self, compact: bool, cx: &Context<Self>) -> impl IntoElement {
@@ -212,19 +217,22 @@ impl Dialog {
                         let path = entry.path.clone();
                         let click: Click =
                             Rc::new(cx.listener(move |this, event: &gpui::ClickEvent, w, cx| {
-                                let Some(index) = listing::Selection::row_index(&this.entries, &path)
+                                let Some(index) =
+                                    listing::Selection::row_index(&this.entries, &path)
                                 else {
                                     return;
                                 };
                                 let modifiers = event.modifiers();
                                 this.focus.focus(w);
-                                let directory = this.choose(
-                                    index,
-                                    modifiers.shift,
-                                    modifiers.control || modifiers.platform,
-                                    w,
-                                    cx,
-                                ).is_some_and(|entry| entry.kind == EntryKind::Folder);
+                                let directory = this
+                                    .choose(
+                                        index,
+                                        modifiers.shift,
+                                        modifiers.control || modifiers.platform,
+                                        w,
+                                        cx,
+                                    )
+                                    .is_some_and(|entry| entry.kind == EntryKind::Folder);
                                 if event.click_count() > 1 {
                                     if directory {
                                         this.navigate(path.clone(), w, cx);
@@ -237,55 +245,72 @@ impl Dialog {
                         let modified = entry.modified.map(date).unwrap_or_default();
                         let size = entry.size_bytes.map(bytes).unwrap_or_else(|| "--".into());
                         let key = row_id(&entry.path);
-                        Description::new(
-                            ("picker-item", key.0),
-                            Role::ListBoxOption,
-                            entry.name.clone(),
-                        )
-                        .identified_by(key)
-                        .properties(|node| {
-                            node.set_selected(chosen);
-                            node.set_description(format!("{kind}, {modified}, {size}"));
-                            node.set_position_in_set(i + 1);
-                            node.set_size_of_set(this.entries.len());
-                        })
-                        .click(click.clone())
-                        .wrap(
-                            div()
-                                .id(("file", key.0))
-                                .w_full()
-                                .h(px(26.))
-                                .px_3()
-                                .flex()
-                                .items_center()
-                                .rounded_sm()
-                                .when(i % 2 == 1, |d| d.bg(rgb(Color::Stripe)))
-                                .map(|d| {
-                                    if chosen {
-                                        d.filled_feedback(rgb(Color::SelectedOutline))
-                                    } else {
-                                        d.control_feedback()
-                                    }
-                                })
-                                .child(
-                                    column(div(), Sort::Name)
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(entry_glyph(&entry.path, directory, 18.))
-                                        .child(div().truncate().child(entry.name.clone())),
-                                )
-                                .when(!compact, |d| {
-                                    d.child(
-                                        column(div(), Sort::Modified).truncate().child(modified),
-                                    )
-                                })
-                                .child(column(div(), Sort::Size).truncate().child(size))
-                                .when(!compact, |d| {
-                                    d.child(column(div(), Sort::Kind).truncate().child(kind))
-                                })
-                                .on_click(move |event, w, cx| click(event, w, cx)),
-                        )
+                        Description::new(("picker-item", key.0), Role::Row, entry.name.clone())
+                            .identified_by(key)
+                            .properties(|node| {
+                                node.set_selected(chosen);
+                                node.set_row_index(i + 1);
+                                node.set_description(format!("{kind}, {modified}, {size}"));
+                                node.set_position_in_set(i + 1);
+                                node.set_size_of_set(this.entries.len());
+                            })
+                            .click(click.clone())
+                            .wrap(
+                                div()
+                                    .id(("file", key.0))
+                                    .w_full()
+                                    .h(px(26.))
+                                    .px_3()
+                                    .flex()
+                                    .items_center()
+                                    .rounded_sm()
+                                    .when(i % 2 == 1, |d| d.bg(rgb(Color::Stripe)))
+                                    .map(|d| {
+                                        if chosen {
+                                            d.filled_feedback(rgb(Color::SelectedOutline))
+                                        } else {
+                                            d.control_feedback()
+                                        }
+                                    })
+                                    .child(cell(
+                                        "name",
+                                        &entry.name,
+                                        0,
+                                        column(div(), Sort::Name)
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(entry_glyph(&entry.path, directory, 18.))
+                                            .child(div().truncate().child(entry.name.clone())),
+                                    ))
+                                    .when(!compact, |d| {
+                                        d.child(cell(
+                                            "modified",
+                                            &modified,
+                                            1,
+                                            column(div(), Sort::Modified)
+                                                .truncate()
+                                                .child(modified.clone()),
+                                        ))
+                                    })
+                                    .child(cell(
+                                        "size",
+                                        &size,
+                                        if compact { 1 } else { 2 },
+                                        column(div(), Sort::Size).truncate().child(size.clone()),
+                                    ))
+                                    .when(!compact, |d| {
+                                        d.child(cell(
+                                            "kind",
+                                            &kind,
+                                            3,
+                                            column(div(), Sort::Kind)
+                                                .truncate()
+                                                .child(kind.clone()),
+                                        ))
+                                    })
+                                    .on_click(move |event, w, cx| click(event, w, cx)),
+                            )
                     })
                     .collect()
             }),
@@ -298,9 +323,11 @@ impl Dialog {
         } else {
             "Loading…"
         };
-        Description::new("picker-items", Role::ListBox, "Folder contents")
+        Description::new("picker-items", Role::Grid, "Folder contents")
             .focused_with(self.focus.clone())
             .properties(|node| {
+                node.set_row_count(self.entries.len() + 1);
+                node.set_column_count(if compact { 2 } else { 4 });
                 if let Some(name) = &self.selected.cursor {
                     node.set_active_descendant(row_id(&self.folder.join(name)));
                 }
@@ -391,28 +418,31 @@ impl Dialog {
                 .collect();
             let current = self.filter;
             let dialog = cx.weak_entity();
-            actions = actions.child(MenuButton::select(
-                "filter",
-                "File type",
-                label.clone(),
-                self.focus.clone(),
-                move |mut menu, _, _| {
-                    for (index, label) in filters.iter().enumerate() {
-                        let dialog = dialog.clone();
-                        menu = menu.entry(
-                            PopupMenuItem::new(label.clone())
-                                .checked(index == current)
-                                .on_click(move |_, w, cx| {
-                                    let _ = dialog.update(cx, |this, cx| {
-                                        this.filter = index;
-                                        this.list(None, w, cx);
-                                    });
-                                }),
-                        );
-                    }
-                    menu
-                },
-            ).in_dropdowns(&self.dropdowns));
+            actions = actions.child(
+                MenuButton::select(
+                    "filter",
+                    "File type",
+                    label.clone(),
+                    self.focus.clone(),
+                    move |mut menu, _, _| {
+                        for (index, label) in filters.iter().enumerate() {
+                            let dialog = dialog.clone();
+                            menu = menu.entry(
+                                PopupMenuItem::new(label.clone())
+                                    .checked(index == current)
+                                    .on_click(move |_, w, cx| {
+                                        let _ = dialog.update(cx, |this, cx| {
+                                            this.filter = index;
+                                            this.list(None, w, cx);
+                                        });
+                                    }),
+                            );
+                        }
+                        menu
+                    },
+                )
+                .in_dropdowns(&self.dropdowns),
+            );
         }
         for (i, (_, label, items, _)) in self.request.choices.iter().enumerate() {
             if items.is_empty() {
@@ -444,30 +474,33 @@ impl Dialog {
                         .items_center()
                         .gap_2()
                         .child(label.clone())
-                        .child(MenuButton::select(
-                            ("choice", i),
-                            label.clone(),
-                            selected,
-                            self.focus.clone(),
-                            move |mut menu, _, _| {
-                                for (value, title) in &items {
-                                    let dialog = dialog.clone();
-                                    let selected = *value == current;
-                                    let value = value.clone();
-                                    menu = menu.entry(
-                                        PopupMenuItem::new(title.clone())
-                                            .checked(selected)
-                                            .on_click(move |_, _, cx| {
-                                                let _ = dialog.update(cx, |this, cx| {
-                                                    this.choices[i] = value.clone();
-                                                    cx.notify();
-                                                });
-                                            }),
-                                    );
-                                }
-                                menu
-                            },
-                        ).in_dropdowns(&self.dropdowns)),
+                        .child(
+                            MenuButton::select(
+                                ("choice", i),
+                                label.clone(),
+                                selected,
+                                self.focus.clone(),
+                                move |mut menu, _, _| {
+                                    for (value, title) in &items {
+                                        let dialog = dialog.clone();
+                                        let selected = *value == current;
+                                        let value = value.clone();
+                                        menu = menu.entry(
+                                            PopupMenuItem::new(title.clone())
+                                                .checked(selected)
+                                                .on_click(move |_, _, cx| {
+                                                    let _ = dialog.update(cx, |this, cx| {
+                                                        this.choices[i] = value.clone();
+                                                        cx.notify();
+                                                    });
+                                                }),
+                                        );
+                                    }
+                                    menu
+                                },
+                            )
+                            .in_dropdowns(&self.dropdowns),
+                        ),
                 );
             }
         }
@@ -579,6 +612,12 @@ impl Dialog {
                     ),
             )
     }
+}
+
+fn cell(id: &'static str, text: &str, index: usize, element: gpui::Div) -> impl IntoElement {
+    Description::new(id, Role::GridCell, text)
+        .properties(|node| node.set_column_index(index))
+        .wrap(element)
 }
 
 fn column(element: gpui::Div, sort: Sort) -> gpui::Div {
