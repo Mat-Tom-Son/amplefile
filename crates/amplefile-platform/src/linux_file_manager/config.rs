@@ -711,7 +711,7 @@ mod mime_tests {
             FOLDER_MIME
         );
         assert_eq!(
-            mime_with_tools::<()>(missing, missing)
+            mime_with_tools(missing, missing)
                 .unwrap_err()
                 .to_string(),
             MISSING_MIME_TOOLS
