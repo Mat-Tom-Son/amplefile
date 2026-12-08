@@ -253,6 +253,7 @@ mod tests {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use std::{
         fs,
+        os::unix::fs::PermissionsExt,
         path::PathBuf,
         process::Command,
         sync::{Mutex, mpsc},
@@ -367,6 +368,7 @@ mod tests {
         let scratch = tempfile::Builder::new()
             .prefix("amplefile-image-keyring-")
             .tempdir_in("/tmp")?;
+        fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o700))?;
         let home = scratch.path().join("home");
         fs::create_dir(&home)?;
         // Only the fixture below can claim a wallet name on this bus.
