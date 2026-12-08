@@ -343,7 +343,9 @@ impl FileManager {
             self.chat.clear_conversation(w, cx);
             self.chat.tab = tab;
             self.restore_folder_composer(w, cx);
-            self.focus.focus(w);
+            if self.front_tab {
+                self.focus.focus(w);
+            }
         }
         self.chat.tab = tab;
         if tab == PanelTab::History {

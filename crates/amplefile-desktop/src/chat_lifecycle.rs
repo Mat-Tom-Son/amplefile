@@ -300,7 +300,11 @@ impl FileManager {
                         if let Some(id) = result["conversation"]["id"].as_str()
                             && v.folder.as_ref().is_some_and(|f| f.id == folder)
                         {
-                            v.open_chat(id.into(), w, cx);
+                            if v.front_tab {
+                                v.open_chat(id.into(), w, cx);
+                            } else {
+                                v.restore_chat(id.into(), w, cx);
+                            }
                         }
                     }
                     Err(e) => v.operation_notice = Some(e.to_string()),

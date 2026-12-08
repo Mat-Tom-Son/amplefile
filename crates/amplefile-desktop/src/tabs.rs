@@ -1,8 +1,9 @@
+mod chat_menu;
 use super::*;
 use crate::appearance::rgb;
 use crate::controls::ControlFeedback;
 use gpui::{EventEmitter, Subscription, div, svg};
-use gpui_component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
+use gpui_component::menu::ContextMenuExt;
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
@@ -458,79 +459,6 @@ impl FileTabs {
         self.tabs.push(Tab::from(SavedTab::at(&path)));
         self.activate(self.tabs.len() - 1, window, cx)
     }
-    fn shown_chat(
-        &self,
-        index: usize,
-        cx: &App,
-    ) -> Option<(
-        ConnectedFolder,
-        amplefile_core::ChatSummary,
-        gpui::WeakEntity<FileManager>,
-    )> {
-        let tab = self.tabs.get(index)?;
-        let active = self.tabs[self.active].view.as_ref()?;
-        let owner = tab.view.as_ref().unwrap_or(active);
-        let (folder, chat) = if let Some(view) = &tab.view {
-            let view = view.read(cx);
-            let folder = view
-                .folder
-                .as_ref()
-                .filter(|_| view.panel && view.chat.tab == chat::PanelTab::Chat)?;
-            (folder, view.chat.id.as_str())
-        } else {
-            let (folder, chat) = tab
-                .saved
-                .view
-                .chat
-                .as_ref()
-                .filter(|_| tab.saved.view.panel != Some(false))?;
-            let folder = active
-                .read(cx)
-                .folders
-                .iter()
-                .find(|item| item.id == *folder)?;
-            (folder, chat.as_str())
-        };
-        let summary = amplefile_core::chat_summary(&folder.root, chat).ok()?;
-        Some((folder.clone(), summary, owner.downgrade()))
-    }
-
-    fn tab_menu(
-        shown_chat: Option<(
-            ConnectedFolder,
-            amplefile_core::ChatSummary,
-            gpui::WeakEntity<FileManager>,
-        )>,
-        mut menu: PopupMenu,
-        window: &mut Window,
-        cx: &mut Context<PopupMenu>,
-    ) -> PopupMenu {
-        if let Some((folder, summary, owner)) = shown_chat {
-            menu = crate::chat_lifecycle::tab_menu(menu, owner, folder, summary, window, cx)
-                .separator();
-        }
-        menu
-    }
-
-    fn close_group(
-        &mut self,
-        keep: impl Fn(usize) -> bool,
-        next: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut index = 0;
-        self.tabs.retain(|tab| {
-            let keep = keep(index);
-            index += 1;
-            if !keep && let Some(view) = &tab.view {
-                view.read(cx).flush_chat_draft(cx);
-            }
-            keep
-        });
-        self.activate(next, window, cx);
-    }
-
     fn close(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() == 1 {
             self.save(cx);
@@ -616,93 +544,61 @@ impl Render for FileTabs {
                 .text_color(rgb(0xf0f0f2))
                 .flex_shrink_0();
             for (i, tab) in self.tabs.iter().enumerate() {
-                let owner = cx.weak_entity();
-                let close = owner.clone();
-                let others = owner.clone();
-                let right = owner.clone();
-                let has_others = self.tabs.len() > 1;
-                let has_right = i + 1 < self.tabs.len();
+                let menu = self.tab_context_menu(i, cx);
                 strip = strip.child(
                     div()
-                        .id(("activate-tab", i))
+                        .id(("folder-tab", i))
                         .flex()
-                        .items_center()
                         .min_w(px(85.))
                         .max_w(px(205.))
                         .flex_1()
-                        .h(px(26.))
-                        .rounded_md()
-                        .map(|d| {
-                            if i == self.active {
-                                d.filled_feedback(rgb(0x45454b))
-                            } else {
-                                d.control_feedback()
-                            }
-                        })
-                        .on_click(cx.listener(move |this, _, w, cx| this.activate(i, w, cx)))
-                        .child(div().flex_1().min_w_0().pl(px(9.)).truncate().child(
-                            tab.view.as_ref().map_or_else(
-                                || {
-                                    tab.saved.special().map_or_else(
-                                        || places::folder_name(&tab.path(cx)),
-                                        |p| p.name().into(),
-                                    )
-                                },
-                                |v| v.read(cx).place_name(),
-                            ),
-                        ))
                         .child(
                             div()
                                 .id(("close-tab", i))
                                 .flex()
                                 .justify_center()
                                 .items_center()
-                                .size(px(22.))
-                                .rounded_full()
-                                .control_feedback()
-                                .child(svg().path("close").size(px(12.)))
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    cx.stop_propagation();
-                                    this.close(i, w, cx)
-                                })),
-                        )
-                        .context_menu(move |menu, w, cx| {
-                            let chat = owner
-                                .upgrade()
-                                .and_then(|tabs| tabs.read(cx).shown_chat(i, cx));
-                            let menu = Self::tab_menu(chat, menu, w, cx);
-                            let close = close.clone();
-                            let others = others.clone();
-                            let right = right.clone();
-                            menu.item(PopupMenuItem::new("Close Tab").on_click(move |_, w, cx| {
-                                let _ = close.update(cx, |tabs, cx| tabs.close(i, w, cx));
-                            }))
-                            .item(
-                                PopupMenuItem::new("Close Other Tabs")
-                                    .disabled(!has_others)
-                                    .on_click(move |_, w, cx| {
-                                        let _ = others.update(cx, |tabs, cx| {
-                                            tabs.close_group(|index| index == i, 0, w, cx);
-                                        });
-                                    }),
-                            )
-                            .item(
-                                PopupMenuItem::new("Close Tabs to the Right")
-                                    .disabled(!has_right)
-                                    .on_click(move |_, w, cx| {
-                                        let _ = right.update(cx, |tabs, cx| {
-                                            tabs.close_group(
-                                                |index| index <= i,
-                                                tabs.active.min(i),
-                                                w,
-                                                cx,
+                                .w_full()
+                                .h(px(26.))
+                                .rounded_md()
+                                .map(|d| {
+                                    if i == self.active {
+                                        d.filled_feedback(rgb(0x45454b))
+                                    } else {
+                                        d.control_feedback()
+                                    }
+                                })
+                                .on_click(
+                                    cx.listener(move |this, _, w, cx| this.activate(i, w, cx)),
+                                )
+                                .child(div().flex_1().min_w_0().pl(px(9.)).truncate().child(
+                                    tab.view.as_ref().map_or_else(
+                                        || {
+                                            tab.saved.special().map_or_else(
+                                                || places::folder_name(&tab.path(cx)),
+                                                |p| p.name().into(),
                                             )
-                                        });
-                                    }),
-                            )
-                            .separator()
-                            .item(PopupMenuItem::new("Reopen Closed Tab").disabled(true))
-                        }),
+                                        },
+                                        |v| v.read(cx).place_name(),
+                                    ),
+                                ))
+                                .child(
+                                    div()
+                                        .id(("close-tab", i))
+                                        .flex()
+                                        .justify_center()
+                                        .items_center()
+                                        .size(px(22.))
+                                        .rounded_full()
+                                        .control_feedback()
+                                        .child(svg().path("close").size(px(12.)))
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            cx.stop_propagation();
+                                            this.close(i, w, cx)
+                                        })),
+                                )
+                                .context_menu(menu),
+                        ),
                 );
             }
             body = body.child(
