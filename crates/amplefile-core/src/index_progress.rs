@@ -15,7 +15,7 @@ pub enum IndexPhase {
     Failed,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct IndexProgress {
     pub phase: IndexPhase,

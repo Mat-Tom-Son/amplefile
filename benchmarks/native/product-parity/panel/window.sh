@@ -9,12 +9,12 @@ export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
 mkdir -p "$folder" "$AMPLEFILE_DESKTOP_STATE_DIR/native-window"
 printf 'true\n' > "$AMPLEFILE_DESKTOP_STATE_DIR/native-window/tour-done.json"
 
-app= portal= atspi= registry=
+app= portal= atspi= registry= listener=
 cleanup() {
     if [ -n "$app" ]; then
         timeout 5 "$appid" --quit >>"$base/log" 2>&1 || :
     fi
-    for pid in "$app" "$registry" "$atspi" "$portal"; do
+    for pid in "$app" "$registry" "$atspi" "$portal" "$listener"; do
         if [ -n "$pid" ]; then
             kill -TERM "$pid" 2>/dev/null || :
             wait "$pid" 2>/dev/null || :
@@ -38,6 +38,13 @@ if [ "${PANEL_TEST_ATSPI:-}" = 1 ]; then
     gdbus call --session -d org.a11y.Bus -o /org/a11y/bus \
         -m org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null
     sleep .25
+fi
+
+if [[ "$1" == */announce-stage.sh ]]; then
+    mkdir -p "$base/bin"
+    cp "$PANEL_SCRIPT_DIR/../worker-chat/pi-fixture.py" "$base/bin/pi"
+    chmod 700 "$base/bin/pi"
+    export PATH="$base/bin:$PATH" AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1 AMPLEFILE_WORK_JOURNEY=1
 fi
 
 if [ "${PANEL_TEST_CHOOSER:-}" = 1 ]; then

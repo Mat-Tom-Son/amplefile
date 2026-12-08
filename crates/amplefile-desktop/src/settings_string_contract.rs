@@ -46,7 +46,7 @@ fn modules(group: &str) -> &[&str] {
         ],
         "folderAppearance" => &[
             "customize.rs",
-            "customize_accessibility.rs",
+            "customize_role.rs",
             "customize_appearance.rs",
             "customize_icons.rs",
             "customize_search.rs",

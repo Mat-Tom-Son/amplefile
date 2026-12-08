@@ -4,7 +4,7 @@ use crate::{
     views::{caption, styled_glyph},
 };
 use gpui_component::{
-    Disableable as _, Selectable as _,
+    Selectable as _,
     color_picker::{ColorPicker, ColorPickerEvent},
     h_flex,
     menu::{DropdownMenu, PopupMenuItem},
@@ -32,6 +32,14 @@ pub(super) fn color_picker(
 }
 
 impl Customize {
+    pub(super) fn refresh_contrast_warning(&mut self) {
+        let active =
+            self.appearance.get("primary").is_some() || self.appearance.get("color").is_some();
+        let color = self.folder_style().color;
+        self.contrast_warning =
+            active && !amplefile_core::connected_folder_accent_meets_contrast_targets(color);
+    }
+
     pub(super) fn folder_style(&self) -> FolderStyle {
         FolderStyle::from_record(&self.folder.id, &self.appearance)
     }
@@ -52,11 +60,18 @@ impl Customize {
                             FieldSave::Pristine => None,
                         },
                     ))
-                    .child(Input::new(&self.name).disabled(self.name_save == FieldSave::Saving))
+                    .child(crate::semantics::input(
+                        "connected-folder-name",
+                        "Name",
+                        &self.name,
+                        cx,
+                        Input::new(&self.name).disabled(self.name_save == FieldSave::Saving),
+                    ))
                     .children(self.name_error.as_ref().map(|error| {
                         h_flex().gap(px(4.)).child(caption(error.clone())).child(
                             Button::new("retry-folder-name")
                                 .label("Try Again")
+                                .accessible()
                                 .compact()
                                 .on_click(cx.listener(|view, _, w, cx| view.save_name(w, cx))),
                         )
@@ -72,6 +87,7 @@ impl Customize {
         Button::new("appearance-options")
             .compact()
             .label("Appearance Options")
+            .accessible()
             .disabled(self.busy)
             .dropdown_menu(move |menu, _, _| {
                 let (undo_view, reset_view, import_view, export_view) =
@@ -116,6 +132,8 @@ impl Customize {
                         let active = color == current;
                         Button::new(("color", i))
                             .compact()
+                            .accessible_as(accesskit::Role::Button, format!("Use {label} Color"))
+                            .accessible_properties(move |node| node.set_toggled(active.into()))
                             .selected(active)
                             .disabled(self.busy)
                             .child(

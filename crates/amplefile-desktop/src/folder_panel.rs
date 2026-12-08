@@ -50,7 +50,11 @@ pub struct FolderPanel {
     pub pending: Option<(String, String)>,
     pub templates: Vec<Value>,
     pub(super) suggestion_read: Option<crate::folder_suggestions::Reading>,
+    pub(super) tour_suggestions: Option<(String, PathBuf, Vec<String>)>,
     template_scope: Option<String>,
+    template_read: u64,
+    pub(super) templates_loading: bool,
+    pub(super) templates_error: Option<String>,
     pub changing: bool,
     pub templates_collapsed: bool,
     pub worker_configured: Option<bool>,
@@ -241,6 +245,10 @@ impl FileManager {
             return;
         }
         self.extras.template_scope = scope.clone();
+        self.extras.template_read += 1;
+        let ticket = self.extras.template_read;
+        self.extras.templates_loading = scope.is_some();
+        self.extras.templates_error = None;
         self.extras.templates.clear();
         self.extras.changing = false;
         let Some(scope) = scope else { return };
@@ -256,15 +264,20 @@ impl FileManager {
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |this, cx| {
-                if this.extras.template_scope.as_ref() == Some(&scope)
-                    && let Ok(result) = result
-                {
-                    this.extras.templates = result["suggestions"]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default();
-                    cx.notify()
+                if this.extras.template_read != ticket {
+                    return;
                 }
+                this.extras.templates_loading = false;
+                match result {
+                    Ok(result) => {
+                        this.extras.templates = result["suggestions"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default();
+                    }
+                    Err(error) => this.extras.templates_error = Some(error.to_string()),
+                }
+                cx.notify();
             });
         })
         .detach()

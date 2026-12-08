@@ -8,6 +8,7 @@ use std::{io, time::Duration};
 
 enum SendError {
     NeedsAiSetup,
+    Prepare(io::Error),
     Transport(io::Error),
 }
 
@@ -36,11 +37,14 @@ pub struct ChatPanel {
     pub chats: Vec<ChatSummary>,
     pub messages: Vec<ChatMessage>,
     pub(super) expanded_steps: BTreeSet<String>,
+    pub(super) reply_files: HashMap<String, Vec<crate::chat_steps::ReplyFile>>,
     pub turns: Vec<TurnRecord>,
-    pub reply_notice: Option<Uuid>,
+    pub(super) announcement: crate::chat_views::announcement::State,
     pub models: ModelPicker,
     pub pictures: crate::chat_pictures::Pictures,
     pub form: Option<crate::interactions::AnswerForm>,
+    pub(super) interaction_drafts: std::collections::VecDeque<crate::interactions::AnswerForm>,
+    pub(super) question_drafts: std::collections::VecDeque<(String, Entity<InputState>)>,
     pub questions: crate::person_questions::Questions,
     pub refs: crate::attachments::References,
     pub transcript: crate::transcript::Transcript,
@@ -55,6 +59,7 @@ pub struct ChatPanel {
     pub tab: PanelTab,
     pub return_to_history: bool,
     pub error: Option<String>,
+    pub(super) retry_error: Option<String>,
     pub history: Vec<crate::history_panel::Row>,
     pub history_expanded: bool,
     pub history_read_error: Option<String>,
@@ -63,6 +68,7 @@ pub struct ChatPanel {
     pub restoring: bool,
     pub history_undo: Option<crate::history_panel::Restore>,
     pub history_undo_token: Option<Uuid>,
+    pub(super) history_toast: Option<(Uuid, String)>,
     pub worker_changes: Option<crate::history_panel::WorkerReceipt>,
     pub receipt_scope: Option<String>,
     pub other_workers: BTreeSet<Uuid>,
@@ -160,11 +166,14 @@ impl ChatPanel {
             chats: vec![],
             messages: vec![],
             expanded_steps: BTreeSet::new(),
+            reply_files: HashMap::new(),
             turns: vec![],
-            reply_notice: None,
+            announcement: Default::default(),
             models: ModelPicker::new(window, cx),
             pictures: Default::default(),
             form: None,
+            interaction_drafts: Default::default(),
+            question_drafts: Default::default(),
             questions: Default::default(),
             refs: Default::default(),
             transcript: crate::transcript::Transcript::new(cx.focus_handle(), cx.weak_entity()),
@@ -178,6 +187,7 @@ impl ChatPanel {
             tab: PanelTab::Info,
             return_to_history: false,
             error: None,
+            retry_error: None,
             history: vec![],
             history_ticket: 0,
             history_expanded: false,
@@ -186,6 +196,7 @@ impl ChatPanel {
             restoring: false,
             history_undo: None,
             history_undo_token: None,
+            history_toast: None,
             worker_changes: Default::default(),
             receipt_scope: None,
             other_workers: BTreeSet::new(),
@@ -208,6 +219,7 @@ impl ChatPanel {
         self.restoring = false;
         self.history_undo = None;
         self.history_undo_token = None;
+        self.history_toast = None;
         self.worker_changes = Default::default();
         self.receipt_scope = None;
         self.other_workers.clear();
@@ -229,10 +241,12 @@ impl ChatPanel {
         self.child = None;
         self.messages.clear();
         self.expanded_steps.clear();
+        self.reply_files.clear();
         self.turns.clear();
-        self.reply_notice = None;
+        self.announcement = Default::default();
         self.transcript.load(&[], &[]);
         self.error = None;
+        self.retry_error = None;
         self.busy = false;
         self.stopping = false;
         self.opening = false;
@@ -240,7 +254,16 @@ impl ChatPanel {
         self.copied_message = None;
         self.deferred_send = None;
         self.models.reset();
-        self.form = None;
+        if let Some(form) = self.form.take().filter(|form| form.can_stash()) {
+            self.interaction_drafts.truncate(15);
+            self.interaction_drafts.push_front(form);
+        }
+        for (id, input) in self.questions.inputs.drain() {
+            if !input.read(cx).value().trim().is_empty() {
+                self.question_drafts.truncate(63);
+                self.question_drafts.push_front((id, input));
+            }
+        }
         self.questions = Default::default();
         self.refs = Default::default();
         self.mentions = Default::default();
@@ -261,7 +284,7 @@ impl FileManager {
         if self.agent {
             "Message the AmpleFile Agent".into()
         } else if self.chat.tab == PanelTab::Chat {
-            if self.blocks_new_message() && self.chat.running().is_none() {
+            if self.draft_for_next_message() {
                 "Draft for Next Message".into()
             } else {
                 "Message Worker".into()
@@ -367,6 +390,7 @@ impl FileManager {
         }
         if self.chat.tab == PanelTab::Info {
             self.refresh_item_info(cx);
+            self.read_smart_search(cx);
         }
         cx.notify();
     }
@@ -384,6 +408,7 @@ impl FileManager {
 
     pub(super) fn enter_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.chat.tab != PanelTab::Chat {
+            self.cancel_size_walk();
             self.chat.return_to_history = self.chat.tab == PanelTab::History;
             self.chat.tab = PanelTab::Chat;
         }
@@ -424,6 +449,7 @@ impl FileManager {
             }
         }
         self.stash_draft(cx);
+        self.cancel_size_walk();
         self.chat.clear_conversation(window, cx);
         self.chat.child = child;
         if self.agent {
@@ -565,16 +591,17 @@ impl FileManager {
         let state = self.state.clone();
         self.chat.busy = true;
         self.chat.error = None;
+        self.chat.retry_error = None;
         self.chat.models.open = false;
         let work = cx.background_executor().spawn(async move {
-            let client = HostClient::launch(&state)?;
+            let client = HostClient::launch(&state).map_err(SendError::Prepare)?;
             let choice = client
                 .resolve_model(Some(&scope), Some(&chat_id))
                 .map_err(|error| {
                     if error.kind() == io::ErrorKind::NotConnected {
                         SendError::NeedsAiSetup
                     } else {
-                        SendError::Transport(error)
+                        SendError::Prepare(error)
                     }
                 })?;
             let request = TurnRequest {
@@ -645,6 +672,13 @@ impl FileManager {
                         } else {
                             this.open_panel_ai_setup(window, cx);
                         }
+                    }
+                    Err(SendError::Prepare(error)) => {
+                        let message = error.to_string();
+                        if consume_draft && this.chat.input.read(cx).value().trim() == prompt {
+                            this.chat.retry_error = Some(message.clone());
+                        }
+                        this.chat.error = Some(message);
                     }
                     Err(SendError::Transport(error)) => this.chat.error = Some(error.to_string()),
                 }
@@ -726,13 +760,6 @@ impl FileManager {
                                     || current.tools != turn.tools
                                     || current.interaction != turn.interaction)
                             {
-                                if !current.status.is_terminal()
-                                    && turn.status == amplefile_engine::TurnStatus::Succeeded
-                                    && this.front_tab
-                                    && this.panel
-                                {
-                                    this.chat.reply_notice = Some(turn.request.id);
-                                }
                                 *current = turn;
                                 this.chat.transcript.update(&this.chat.turns, false);
                                 cx.notify();
@@ -848,6 +875,7 @@ impl FileManager {
     }
     pub fn show_history(&mut self, cx: &mut Context<Self>) {
         let entering = self.chat.tab != PanelTab::History;
+        self.cancel_size_walk();
         self.chat.return_to_history = true;
         self.chat.tab = PanelTab::History;
         self.chat.error = None;

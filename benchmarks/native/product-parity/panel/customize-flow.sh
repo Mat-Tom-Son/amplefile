@@ -2,14 +2,17 @@
 printf '{"version":9,"purpose":"fixture to retain"}\n' > "$folder/.amplefile/role.json"
 input click 1194 324
 sleep .5
-win=$(input window 'Customize Connected Folder' 325 64 630 672)
+win=$(input window AmpleFile 0 0 1280 800)
 input focus "$win"
 capture customize
 input click 570 159
 input key Control_L+a
 input type 'Field Notes'
 input key Return
-sleep .45
+for _ in $(seq 1 30); do
+    if python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["name"] != "Field Notes")' "$manifest"; then break; fi
+    sleep .1
+done
 "$cli" history list --connected-folder "$id" --json >"$base/history-after-rename.json"
 python3 - "$manifest" "$id" "$base/history-before-rename.json" "$base/history-after-rename.json" <<'PYTHON'
 import json, sys
@@ -61,6 +64,21 @@ INNER
     python3 "$PANEL_SCRIPT_DIR/atspi.py" bad-role
     sleep .4
     python3 "$PANEL_SCRIPT_DIR/atspi.py" recovered-role
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" edit-role-purpose
+    input key Escape
+    capture customize-role-escape
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" role-edit-cancelled
+    rg -q 'Help with field notes' "$folder/.amplefile/role.json"
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" recovered-role
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" add-role-entry
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" fill-role-entry
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" save-role
+    for _ in $(seq 1 30); do
+        if rg -q 'A timeline' "$folder/.amplefile/role.json"; then break; fi
+        sleep .1
+    done
+    rg -q 'A timeline' "$folder/.amplefile/role.json"
+    python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-ready
 fi
 input click 680 187
 capture customize-options
@@ -92,30 +110,63 @@ input click 483 276
 sleep .6
 appearance color '#f43f5e'
 capture customize-imported
-input click 916 519
+input click 680 187
+input click 483 276
+sleep .6
+python3 - "$base/open-tokens" <<'PY'
+from pathlib import Path
+import sys
+
+tokens = Path(sys.argv[1]).read_text().splitlines()
+assert len(tokens) == len(set(tokens)) == 2, tokens
+PY
+python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-ready
+input click 886 515
 capture customize-color
-input click 784 698
+input click 995 785
 input key Control_L+a
 input type '#9754b2'
 input key Return
 sleep .6
 appearance color '#9754b2'
 capture customize-custom-color
+input click 886 515
+input click 995 785
+input key Control_L+a
+input type '#ffffff'
+input key Return
+sleep .5
+appearance color '#ffffff'
+python3 "$PANEL_SCRIPT_DIR/atspi.py" contrast-warning
+capture customize-contrast-warning
 input click 390 227
 input key Escape
 sleep .5
-if input window 'Customize Connected Folder' >"$base/remaining-dialog"; then
-    echo 'Customize stayed open after Escape.' >&2
-    exit 1
-fi
+python3 "$PANEL_SCRIPT_DIR/atspi.py" customize-closed
 capture customize-escape-closed
 
 # A symbol late in the All catalog should be visible immediately on reopening.
 "$cli" connected-folders appearance apply --connected-folder "$id" --icon smile --json >"$base/last-icon.json"
 input click 1194 324
 sleep .5
-win=$(input window 'Customize Connected Folder' 325 64 630 672)
+win=$(input window AmpleFile 0 0 1280 800)
 input focus "$win"
 capture customize-selected-icon-page
 python3 "$PANEL_SCRIPT_DIR/atspi.py" selected-icon-page
 input key Escape
+python3 "$PANEL_SCRIPT_DIR/atspi.py" customize-closed
+input key Control_L+t
+capture customize-two-tabs
+python3 "$PANEL_SCRIPT_DIR/atspi.py" two-folder-tabs
+python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Customize"
+sleep .4
+python3 "$PANEL_SCRIPT_DIR/atspi.py" find "Close Customize Connected Folder"
+input key Control_L+w
+python3 "$PANEL_SCRIPT_DIR/atspi.py" customize-closed
+python3 "$PANEL_SCRIPT_DIR/atspi.py" two-folder-tabs
+python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Customize"
+sleep .4
+python3 "$PANEL_SCRIPT_DIR/atspi.py" focus-customize-card
+input key Control_L+w
+python3 "$PANEL_SCRIPT_DIR/atspi.py" customize-closed
+python3 "$PANEL_SCRIPT_DIR/atspi.py" two-folder-tabs

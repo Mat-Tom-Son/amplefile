@@ -85,6 +85,21 @@ fn walk(
     Ok(())
 }
 
+pub fn exact_chat_files(
+    state: &Path,
+    folder: &ConnectedFolder,
+    paths: &[String],
+) -> io::Result<HashSet<String>> {
+    let scope = Scope::new(state, folder, false)?;
+    let files = paths
+        .iter()
+        .filter(|path| direct(&scope, Path::new(path)).unwrap_or(false))
+        .cloned()
+        .collect();
+    scope.verify_root()?;
+    Ok(files)
+}
+
 pub fn resolve_chat_file_links(
     state: &Path,
     folder: &ConnectedFolder,
