@@ -377,7 +377,7 @@ fn private_session_child() {
 }
 
 #[test]
-fn picker_reload_failure_leaves_the_previous_preference() {
+fn picker_enable_failures_restore_previous_files() {
     let scratch = tempfile::tempdir().unwrap();
     let child = Command::new(env::current_exe().unwrap())
         .args(["--exact", "picker_reload_failure_child", "--nocapture"])
@@ -428,6 +428,24 @@ fn picker_reload_failure_child() {
             .join(format!("data/dbus-1/services/{PICKER_BUS}.service"))
             .exists()
     );
+    assert!(
+        !root
+            .join("data/xdg-desktop-portal/portals/amplefile-native.portal")
+            .exists()
+    );
+
+    // Reading the dangling preference gives no existing override. Writing it
+    // fails after both backend files have been written, before any bus call.
+    let missing = root.join("missing-preference");
+    fs::remove_file(&preference).unwrap();
+    std::os::unix::fs::symlink(&missing, &preference).unwrap();
+    let backend = root.join(format!("data/dbus-1/services/{PICKER_BUS}.service"));
+    let previous_backend = "# Installed by com.amplefile.desktop.rust-development\nprevious\n";
+    put(&backend, previous_backend);
+    let error = service.set(Setting::FilePicker, true).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert_eq!(fs::read_link(&preference).unwrap(), missing);
+    assert_eq!(fs::read_to_string(backend).unwrap(), previous_backend);
     assert!(
         !root
             .join("data/xdg-desktop-portal/portals/amplefile-native.portal")
