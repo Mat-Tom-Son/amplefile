@@ -114,23 +114,21 @@ impl Settings {
         }
         let mut groups = groups();
         let enabled = self.data["continuationsEnabled"].as_bool().unwrap_or(true);
+        let label = "Continue requests when handed-out work or background jobs finish";
         panel = panel
             .child(group(groups[0].0, std::mem::take(&mut groups[0].1)))
             .child(settings_heading("Continuations"))
             .child(
-                row()
-                    .justify_between()
-                    .child("Continue requests when handed-out work or background jobs finish")
-                    .child(
-                        Button::new("request-continuations")
-                            .accessible_as(Role::Switch, "Continuations")
-                            .accessible_properties(move |node| node.set_toggled(enabled.into()))
-                            .label(if enabled { "On" } else { "Off" })
-                            .disabled(self.busy)
-                            .on_click(cx.listener(move |s, _, _, cx| {
-                                s.act(ManagementAct::SetContinuations { enabled: !enabled }, cx)
-                            })),
-                    ),
+                row().justify_between().child(label).child(
+                    Button::new("request-continuations")
+                        .accessible_as(Role::Switch, label)
+                        .accessible_properties(move |node| node.set_toggled(enabled.into()))
+                        .label(if enabled { "On" } else { "Off" })
+                        .disabled(self.busy)
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            s.act(ManagementAct::SetContinuations { enabled: !enabled }, cx)
+                        })),
+                ),
             )
             .child(group(groups[1].0, std::mem::take(&mut groups[1].1)))
             .child(group(groups[2].0, std::mem::take(&mut groups[2].1)))

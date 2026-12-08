@@ -1310,6 +1310,8 @@ def dialogs(exe, folder, scratch):
             page = named("Automations", "scroll pane")
             activate(named("Limits", "button", page))
             named("Model spending for one request, No limit", "label", page)
+            named("Continue requests when handed-out work or background jobs finish",
+                  "toggle button", page)
             activate(named("About", "page tab", tabs))
             activate(named("Take the Tour", "button"))
             named("Start Tour", "button")
@@ -1363,12 +1365,18 @@ def settings_controls(exe, folder, scratch):
     proposals = scratch / "state" / "management"
     proposals.mkdir()
     proposal = proposals / "review.amplefile-automation.json"
-    proposal.write_text(json.dumps({
+    def watch(folder_id):
+        return {"kind": "files-changed", "connectedFolder": folder_id,
+                "watch": {"kind": "tree", "path": "", "recursive": False, "extensions": [".md"]},
+                "debounceSeconds": 1, "cooldownMinutes": 0, "ifMissed": "run"}
+
+    review = {
         "kind": "amplefile.automation", "version": 6, "id": "automation-settings-a11y",
         "createdBy": "human", "createdAt": "2025-01-01T00:00:00.000Z",
-        "title": "Disposable review", "trigger": {"kind": "interval", "intervalMinutes": 1440},
+        "title": "Disposable review", "trigger": watch(registry["connectedFolders"][0]["id"]),
         "steps": [{"kind": "agent", "id": "note", "message": "Summarize the new notes."}],
-    }))
+    }
+    proposal.write_text(json.dumps(review))
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as desktop:
         try:
             focus_window("AmpleFile", (1280, 800))
@@ -1403,6 +1411,23 @@ def settings_controls(exe, folder, scratch):
             named("Search Models", "entry")
             key("Escape")
             eventually("the model picker closed", lambda: not any(n.name == "Search Models" for n in tree()))
+
+            activate(named("AI Providers", "page tab", tabs))
+            providers = named("AI Providers", "scroll pane")
+            named("Add Google API Key", "button", providers)
+            image_model = scratch / "state/image-model.json"
+            image_model.mkdir()
+            image_error = "Is a directory (os error 21)"
+            try:
+                activate(named("Check Again", "button", providers))
+                alert = named(image_error, "notification", providers)
+                named("Add Google API Key", "button", providers)
+                retry_providers = named("Try Again", "button", alert)
+            finally:
+                image_model.rmdir()
+            activate(retry_providers)
+            eventually("Image Providers clears the read error after Retry",
+                       lambda: not any(node.name == image_error for node in tree(providers)))
 
             activate(named("Command Line", "page tab", tabs))
             activate(named("Add to Terminal", "button"))
@@ -1444,17 +1469,16 @@ def settings_controls(exe, folder, scratch):
             index = named(folder.name, "panel", search)
             named("Paused", "status bar", index)
             registry_path.write_text("invalid JSON")
+            read_error = "expected value at line 1 column 1"
             try:
-                error = eventually("the folder index read produced an inline alert", lambda: next(
-                    (n for n in tree(search) if n.getRoleName() == "notification"
-                     and n.name.startswith("Couldn’t read the folder indexes.")), None))
+                error = named(read_error, "notification", search)
                 assert error.parent == search
                 named("Paused", "status bar", named(folder.name, "panel", search))
             finally:
                 registry_path.write_text(saved_registry)
             activate(named("Try Again", "button", search))
             eventually("Search clears the error after Retry", lambda:
-                       not any(n.name.startswith("Couldn’t read the folder indexes.") for n in tree(search)))
+                       not any(n.name == read_error for n in tree(search)))
             named("Paused", "status bar", named(folder.name, "panel", search))
 
             activate(named("Automations", "page tab", tabs))
@@ -1466,18 +1490,46 @@ def settings_controls(exe, folder, scratch):
                     status = named(label, "button")
                     assert not status.getState().contains(at.STATE_SENSITIVE), label
 
-            pending("Turn On Proposal, Disposable review", "Turning On… Proposal, Disposable review")
+            pending("Turn On", "Turning On…")
             named("Automation turned on", "status bar")
-            activate(named("Disposable review", "radio button"))
-            pending("Turn Off Disposable review", "Turning Off… Disposable review")
+            listing = named("Automations", "list box")
+            eventually("the new Automation option is selected",
+                       lambda: selected(named("Disposable review", "list item", listing)))
+
+            other = proposals / "other.amplefile-automation.json"
+            other.write_text(json.dumps(dict(review, id="automation-settings-second",
+                                             title="Second review",
+                                             trigger=watch(registry["connectedFolders"][1]["id"]))))
+            cli(exe, "automations", "enable", "--proposal", str(other), "--request-id", str(uuid.uuid4()))
+            activate(named("About", "page tab", tabs))
+            activate(named("Automations", "page tab", tabs))
+            filters = named("Connected Folder", "panel")
+            all_folders = named("All", "toggle button", filters)
+            assert all_folders.getState().contains(at.STATE_PRESSED)
+            named(folder.name, "toggle button", filters)
+            other_folder = named(registry["connectedFolders"][1]["name"], "toggle button", filters)
+            activate(other_folder)
+            eventually("the Connected Folder filter is pressed", lambda:
+                       other_folder.getState().contains(at.STATE_PRESSED))
+            listing = named("Automations", "list box")
+            eventually("the filter selects the sole matching option", lambda:
+                       [node.name for node in tree(listing) if node.getRoleName() == "list item"] == ["Second review"])
+            assert selected(named("Second review", "list item", listing))
+            activate(all_folders)
+            activate(named("Disposable review", "list item", listing))
+            eventually("the clicked Automation option is selected", lambda:
+                       selected(named("Disposable review", "list item", listing)))
+
+            actions = named("Automation actions", "panel")
+            pending("Turn Off", "Turning Off…", actions)
             named("Automation turned off", "status bar")
-            pending("Turn On Disposable review", "Turning On… Disposable review")
+            pending("Turn On", "Turning On…", actions)
             named("Automation turned on", "status bar")
-            pending("Turn Off Disposable review", "Turning Off… Disposable review")
+            pending("Turn Off", "Turning Off…", actions)
             named("Automation turned off", "status bar")
-            activate(named("Delete Disposable review", "button"))
+            activate(named("Delete", "button", actions))
             dialog = named("Delete “Disposable review”?", "dialog")
-            pending("Delete Automation", "Deleting… Disposable review", dialog)
+            pending("Delete Automation", "Deleting…", dialog)
             named("Automation deleted", "status bar")
             proposal.unlink()
             (proposals / "invalid.amplefile-automation.json").write_text("not JSON")

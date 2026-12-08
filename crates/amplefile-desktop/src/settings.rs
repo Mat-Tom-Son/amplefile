@@ -395,6 +395,12 @@ impl Settings {
                         if page == Page::Search {
                             search_page::retain_folder_rows(&this.data, &mut data);
                         }
+                        if page == Page::Providers
+                            && data["error"].is_string()
+                            && this.data["providers"].is_array()
+                        {
+                            data["providers"] = this.data["providers"].clone();
+                        }
                         this.data = data;
                         this.catalog = catalog;
                         this.model_rows = model_rows;

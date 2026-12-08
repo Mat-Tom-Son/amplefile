@@ -93,27 +93,22 @@ impl Settings {
                         .and_then(|change| change.proposal_label(&file))
                         .unwrap_or("Turn On");
                     card = card.child(
-                        row()
-                            .child(div().min_w_0().flex_1().child(name.clone()))
-                            .child(
-                                Button::new(("enable-proposal", i))
-                                    .small()
-                                    .label(action)
-                                    .accessible_as(
-                                        Role::Button,
-                                        format!("{action} Proposal, {name}"),
+                        row().child(div().min_w_0().flex_1().child(name)).child(
+                            Button::new(("enable-proposal", i))
+                                .small()
+                                .label(action)
+                                .accessible()
+                                .disabled(self.busy)
+                                .on_click(cx.listener(move |s, _, _, cx| {
+                                    s.act(
+                                        ManagementAct::EnableListedAutomation {
+                                            file: file.clone(),
+                                            digest: digest.clone(),
+                                        },
+                                        cx,
                                     )
-                                    .disabled(self.busy)
-                                    .on_click(cx.listener(move |s, _, _, cx| {
-                                        s.act(
-                                            ManagementAct::EnableListedAutomation {
-                                                file: file.clone(),
-                                                digest: digest.clone(),
-                                            },
-                                            cx,
-                                        )
-                                    })),
-                            ),
+                                })),
+                        ),
                     );
                 } else {
                     card = card.child(
@@ -152,10 +147,7 @@ impl Settings {
                 chips = chips.child(
                     Button::new(("automation-filter", i))
                         .small()
-                        .accessible_as(
-                            Role::RadioButton,
-                            format!("Filter by Connected Folder, {name}"),
-                        )
+                        .accessible_as(Role::Button, name.clone())
                         .accessible_properties({
                             let selected = self.automation_folder == id;
                             move |node| node.set_toggled(selected.into())
@@ -167,9 +159,9 @@ impl Settings {
                         ),
                 );
             }
-            body = body
-                .child(settings_heading("Connected Folders"))
-                .child(chips);
+            body = body.child(settings_heading("Connected Folders")).child(
+                Description::new("automation-filters", Role::Group, "Connected Folder").wrap(chips),
+            );
         }
         let list_width = px(if width >= 490. { 172. } else { width });
         let mut choices = col()
@@ -231,14 +223,8 @@ impl Settings {
                         .w_full()
                         .h(px(crate::appearance::text_size() * 4.5 + 8.))
                         .selected(selected == Some(id.as_str()))
-                        .accessible_as(Role::RadioButton, title.clone())
-                        .accessible_properties({
-                            let selected = selected == Some(id.as_str());
-                            move |node| {
-                                node.set_toggled(selected.into());
-                                node.set_description(description);
-                            }
-                        })
+                        .accessible_as(Role::ListBoxOption, title.clone())
+                        .accessible_properties(move |node| node.set_description(description))
                         .child(
                             col()
                                 .w(list_width - px(24.))
@@ -369,7 +355,7 @@ impl Settings {
                 actions = actions.child(
                     Button::new("enable-automation")
                         .label(action)
-                        .accessible_as(Role::Button, format!("{action} {title}"))
+                        .accessible()
                         .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.act(
@@ -392,7 +378,7 @@ impl Settings {
                 actions = actions.child(
                     Button::new("delete-automation")
                         .label(action)
-                        .accessible_as(Role::Button, format!("{action} {title}"))
+                        .accessible()
                         .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.confirm_delete_automation(id.clone(), title.clone(), w, cx)
@@ -458,7 +444,11 @@ impl Settings {
             .items_start()
             .gap(px(14.))
             .when(width < 490., |view| view.flex_col())
-            .child(choices)
+            .child(
+                Description::new("automation-list", Role::ListBox, "Automations")
+                    .focused_with(self.automation_list_focus.clone())
+                    .wrap(choices),
+            )
             .child(inspector);
         body.child(workbench).child(self.limits(cx))
     }

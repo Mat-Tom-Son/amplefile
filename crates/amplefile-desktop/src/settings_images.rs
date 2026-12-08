@@ -62,13 +62,14 @@ impl Settings {
         if self.images.saving {
             return;
         }
+        let revision = provider.as_deref().and_then(|id| revision(&self.data, id));
+        if provider.is_some() && revision.is_none() {
+            return;
+        }
         self.images.revealed = false;
         self.images.feedback = None;
         self.images.conflict = false;
-        self.images.revision_on_edit = provider
-            .as_deref()
-            .and_then(|id| revision(&self.data, id))
-            .map(str::to_owned);
+        self.images.revision_on_edit = revision.map(str::to_owned);
         self.images.key.update(cx, |field, cx| {
             field.set_value("", w, cx);
             field.set_masked(true, w, cx);
@@ -108,11 +109,6 @@ impl Settings {
             return;
         }
         let Some(revision) = self.images.revision_on_edit.clone() else {
-            self.images.feedback = Some((
-                provider,
-                "Couldn’t read the saved API key status. Try Again.".into(),
-            ));
-            cx.notify();
             return;
         };
         let key = if remove {
@@ -193,27 +189,39 @@ impl Settings {
                 note("Optional. Codex makes pictures with your ChatGPT sign-in when it’s ready.")
                     .text_size(px(crate::appearance::text_size() - 1.)),
             );
-        if let Some(error) = self.data["error"].as_str() {
-            return section.child(note(error.to_owned())).child(
-                row().child(
-                    Button::new("retry-image-providers")
-                        .label("Try Again")
-                        .accessible()
-                        .disabled(self.busy)
-                        .on_click(cx.listener(|s, _, _, cx| s.load(Page::Providers, true, cx))),
-                ),
+        let error = self.data["error"].as_str();
+        if let Some(error) = error {
+            section = section.child(
+                Description::new("image-provider-read-error", Role::Alert, error.to_owned())
+                    .properties(|node| node.set_live(accesskit::Live::Assertive))
+                    .wrap(
+                        col().gap_1().child(note(error.to_owned())).child(
+                            Button::new("retry-image-providers")
+                                .label("Try Again")
+                                .accessible()
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|s, _, _, cx| s.load(Page::Providers, true, cx)),
+                                ),
+                        ),
+                    ),
             );
         }
         let Some(providers) = self.data["providers"].as_array() else {
-            return section.child(note("Loading Image Providers…"));
+            return section.when(error.is_none(), |section| {
+                section.child(note("Loading Image Providers…"))
+            });
         };
         if providers
             .iter()
             .any(|provider| provider["requiresReentry"] == true)
         {
-            section = section.child(note(
-                "Saved API keys could not be read. Add your keys again.",
-            ));
+            let message = "Saved API keys could not be read. Add your keys again.";
+            section = section.child(
+                Description::new("image-provider-credentials", Role::Status, message)
+                    .properties(|node| node.set_live(accesskit::Live::Polite))
+                    .wrap(note(message)),
+            );
         }
         let changed = self.images.conflict
             || self.images.editing.as_deref().is_some_and(|id| {
@@ -246,9 +254,7 @@ impl Settings {
             let saved = provider["configured"] == true;
             let editing = self.images.editing.as_ref() == Some(&id);
             let disabled = self.images.saving || self.busy;
-            let status = if provider["requiresReentry"] == true {
-                "Enter API Key Again"
-            } else if saved {
+            let status = if saved {
                 "API Key Saved"
             } else {
                 "Not Connected"
@@ -265,7 +271,7 @@ impl Settings {
                         Role::Button,
                         format!("{} {name} API Key", if saved { "Change" } else { "Add" }),
                     )
-                    .disabled(disabled)
+                    .disabled(disabled || revision(&self.data, &id).is_none())
                     .on_click(
                         cx.listener(move |s, _, w, cx| s.edit_image_key(Some(edit.clone()), w, cx)),
                     ),
