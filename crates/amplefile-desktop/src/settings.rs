@@ -20,7 +20,7 @@ mod limits_page;
 #[path = "settings_models.rs"]
 mod model_page;
 #[path = "settings_search.rs"]
-mod search_page;
+pub(super) mod search_page;
 #[path = "settings_shell.rs"]
 mod shell;
 use super::*;

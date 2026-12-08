@@ -121,4 +121,6 @@ pub use checkpoint::{
     with_put_back_checkpoint,
 };
 mod accent_roles;
-pub use accent_roles::{AccentRoles, mix_color, resolve_accent_roles};
+pub use accent_roles::{
+    AccentRoles, connected_folder_accent_meets_contrast_targets, mix_color, resolve_accent_roles,
+};

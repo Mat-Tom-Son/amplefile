@@ -1,0 +1,77 @@
+//! Select a JSON file through the desktop portal with a filename filter.
+use std::{collections::HashMap, io, path::PathBuf};
+use zbus::{
+    MatchRule,
+    blocking::{Connection, MessageIterator},
+    message::Type,
+    zvariant::{OwnedObjectPath, OwnedValue, Value},
+};
+
+pub fn choose_json_file(title: &str) -> io::Result<Option<PathBuf>> {
+    const SERVICE: &str = "org.freedesktop.portal.Desktop";
+    const ROOT: &str = "/org/freedesktop/portal/desktop";
+    const TOKEN: &str = "amplefile_json_file";
+    let connection = Connection::session().map_err(io::Error::other)?;
+    let sender = connection
+        .unique_name()
+        .ok_or_else(|| io::Error::other("No desktop portal connection."))?;
+    let sender = sender.as_str().trim_start_matches(':').replace('.', "_");
+    let request_path = format!("{ROOT}/request/{sender}/{TOKEN}");
+    let rule = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender(SERVICE)
+        .map_err(io::Error::other)?
+        .interface("org.freedesktop.portal.Request")
+        .map_err(io::Error::other)?
+        .member("Response")
+        .map_err(io::Error::other)?
+        .path(request_path.as_str())
+        .map_err(io::Error::other)?
+        .build();
+    let mut responses =
+        MessageIterator::for_match_rule(rule, &connection, Some(1)).map_err(io::Error::other)?;
+    let filter = ("JSON Files", vec![(0_u32, "*.json")]);
+    let options = HashMap::from([
+        ("handle_token", Value::from(TOKEN)),
+        ("modal", Value::from(true)),
+        ("filters", Value::from(vec![filter])),
+    ]);
+    let request = connection
+        .call_method(
+            Some(SERVICE),
+            ROOT,
+            Some("org.freedesktop.portal.FileChooser"),
+            "OpenFile",
+            &("", title, options),
+        )
+        .map_err(io::Error::other)?;
+    let handle: OwnedObjectPath = request.body().deserialize().map_err(io::Error::other)?;
+    if handle.as_str() != request_path {
+        return Err(io::Error::other(
+            "The chooser returned an unexpected request.",
+        ));
+    }
+    let response = responses
+        .next()
+        .transpose()
+        .map_err(io::Error::other)?
+        .ok_or_else(|| io::Error::other("The chooser closed without a response."))?;
+    let (code, mut results): (u32, HashMap<String, OwnedValue>) =
+        response.body().deserialize().map_err(io::Error::other)?;
+    if code == 1 {
+        return Ok(None);
+    }
+    if code != 0 {
+        return Err(io::Error::other("The chooser could not open a file."));
+    }
+    let paths = results
+        .remove("uris")
+        .and_then(|value| Vec::<String>::try_from(value).ok());
+    let path = paths
+        .as_ref()
+        .and_then(|paths| paths.first())
+        .and_then(|uri| url::Url::parse(uri).ok())
+        .and_then(|uri| uri.to_file_path().ok());
+    path.map(Some)
+        .ok_or_else(|| io::Error::other("Choose a local JSON file."))
+}

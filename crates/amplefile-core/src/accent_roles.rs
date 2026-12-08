@@ -8,6 +8,46 @@ pub struct AccentRoles {
     pub focus: u32,
     pub on_chosen: u32,
 }
+impl AccentRoles {
+    fn meets_contrast_targets(self, surface: u32) -> bool {
+        foreground(self.text, surface, 4.5, 75.)
+            && foreground(self.text, self.soft, 4.5, 75.)
+            && foreground(self.focus, surface, 3., 45.)
+            && foreground(self.on_solid, self.solid, 4.5, 75.)
+    }
+}
+
+pub fn connected_folder_accent_meets_contrast_targets(color: u32) -> bool {
+    // The release audits the folder accent on both default appearance grounds.
+    [(0xffffff, true), (0x171a21, false)]
+        .into_iter()
+        .all(|(surface, light)| {
+            // The folder artwork uses the chosen accent directly.
+            wcag(color, surface) >= 1.5
+                && resolve_accent_roles(color, surface, light).meets_contrast_targets(surface)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_folder_accent_is_distinguishable_on_both_appearance_grounds() {
+        for color in [0xffffff, 0xf5f6f8, 0x000000, 0x171a21] {
+            assert!(
+                !connected_folder_accent_meets_contrast_targets(color),
+                "#{color:06x}"
+            );
+        }
+        for color in [0x0a64d6, 0x9754b2, 0xf43f5e] {
+            assert!(
+                connected_folder_accent_meets_contrast_targets(color),
+                "#{color:06x}"
+            );
+        }
+    }
+}
 fn channels(c: u32) -> [f64; 3] {
     [16, 8, 0].map(|s| f64::from((c >> s) & 255) / 255.)
 }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{models, views::caption};
 use amplefile_engine::{HarnessModels, ModelChoice};
-use gpui_component::{Disableable as _, h_flex, v_flex};
+use gpui_component::{h_flex, v_flex};
 
 pub(super) struct Models {
     filter: Entity<InputState>,
@@ -95,7 +95,7 @@ impl Customize {
         if !self.loaded || self.instructions_save == FieldSave::Saving {
             return;
         }
-        let text = self.inputs[4].read(cx).value().to_string();
+        let text = self.instructions_input.read(cx).value().to_string();
         if text == self.instructions {
             return;
         }
@@ -124,7 +124,7 @@ impl Customize {
                         view.instructions_error = Some(error.to_string());
                     }
                 }
-                view.close_if_saved(w);
+                view.close_if_saved(w, cx);
                 cx.notify();
             });
         })
@@ -159,6 +159,7 @@ impl Customize {
                     .child(
                         Button::new("worker-model")
                             .label(label)
+                            .accessible()
                             .compact()
                             .disabled(picker.loading || picker.saving)
                             .on_click(cx.listener(|view, _, _, cx| {
@@ -171,12 +172,19 @@ impl Customize {
                 v_flex().child(caption(error.clone())).child(
                     Button::new("retry-worker-models")
                         .label("Try Again")
+                        .accessible()
                         .on_click(cx.listener(|view, _, _, cx| view.read_models(cx))),
                 )
             }));
         if picker.open {
             section = section
-                .child(Input::new(&picker.filter))
+                .child(crate::semantics::input(
+                    "search-worker-models",
+                    "Search Models",
+                    &picker.filter,
+                    cx,
+                    Input::new(&picker.filter),
+                ))
                 .child(models::options(
                     &picker.catalog,
                     picker.choice.as_ref(),
@@ -188,6 +196,7 @@ impl Customize {
                     section.child(
                         Button::new("use-worker-default")
                             .label("Use Default")
+                            .accessible()
                             .compact()
                             .on_click(
                                 cx.listener(|view, _, _, cx| view.choose_worker_model(None, cx)),
@@ -197,9 +206,12 @@ impl Customize {
         }
         section
             .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Instructions"),
+                crate::views::row().gap(px(5.))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Instructions"))
+                    .child(super::role::info_note(
+                        "instructions-note", "About Instructions",
+                        "These instructions stay on this computer and apply to every message the Worker receives.",
+                    )),
             )
             .child(
                 div()
@@ -213,9 +225,10 @@ impl Customize {
                         },
                     ))
                     .child(
-                        Input::new(&self.inputs[4])
+                        crate::semantics::input("worker-instructions", "Instructions", &self.instructions_input, cx,
+                            Input::new(&self.instructions_input)
                             .disabled(self.instructions_save == FieldSave::Saving)
-                            .w_full(),
+                            .w_full()),
                     ),
             )
             .children(match self.instructions_save {
@@ -226,6 +239,7 @@ impl Customize {
             .children(self.instructions_error.as_ref().map(|error| {
                 v_flex().child(caption(error.clone())).child(
                     Button::new("retry-instructions")
+                        .accessible()
                         .compact()
                         .label("Try Again")
                         .on_click(cx.listener(|view, _, w, cx| view.save_instructions(w, cx))),

@@ -131,7 +131,7 @@ fn read_attention(settings: &mut Settings, id: String, offset: usize, cx: &mut C
     cx.notify();
 }
 
-fn reason(reason: &str) -> &'static str {
+pub(crate) fn reason(reason: &str) -> &'static str {
     match reason {
         "not-downloaded" => "Download to this computer",
         "too-large" => "Too large to read",
