@@ -213,7 +213,7 @@ impl Data {
         content.extend(image);
         let answer = json!({"content":content,"structuredContent":detail,"isError":false});
         self.captures
-            .retain(|c| c.time.elapsed() < Duration::from_secs(1800) && c.root.id != root.id);
+            .retain(|c| c.time.elapsed() < Duration::from_secs(1800));
         if self.captures.len() >= 8 {
             self.captures.remove(0);
         }

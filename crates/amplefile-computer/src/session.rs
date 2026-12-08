@@ -307,6 +307,9 @@ impl Service {
             .find(|c| c.id == id)
             .ok_or_else(|| bad("This observation has expired or belongs to another Chat."))?
             .clone();
+        if matches!(name, "inspect_ui" | "expand_ui") {
+            return cap.inspect(name, args);
+        }
         if self.epoch(cap.root.pid) != cap.epoch {
             return Err(bad(
                 "Another action changed this application. Observe its window again.",
@@ -351,7 +354,6 @@ impl Service {
                 }
                 Ok(result)
             }
-            "inspect_ui" | "expand_ui" => cap.inspect(name, args),
             "read_text" => {
                 let node = cap.node(field(args, "ref", 128)?)?;
                 let offset = args["offset"].as_u64().unwrap_or(0);

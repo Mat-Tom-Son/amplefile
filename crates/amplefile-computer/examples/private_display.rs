@@ -143,7 +143,14 @@ fn main() -> io::Result<()> {
         diff.contains("Changes (") && diff.contains("value=\"Winter report\""),
         "{diff}"
     );
-    assert!(call("first", "inspect_ui", json!({"stateId":state,"ref":title})).is_err());
+    let original = call("first", "inspect_ui", json!({"stateId":state,"ref":title}))?;
+    assert_eq!(original["result"]["name"], "Document title");
+    assert!(call(
+        "first",
+        "act_ui",
+        json!({"stateId":state,"actions":[{"action":"setText","ref":title,"text":"Stale input"}]}),
+    )
+    .is_err());
     let state = next["stateId"].as_str().unwrap();
     let t = search(state, "Document title")?;
     assert_eq!(t, title);
