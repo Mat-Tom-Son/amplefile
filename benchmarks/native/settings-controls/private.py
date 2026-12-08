@@ -127,9 +127,9 @@ try:
     call(build/"amplefile","connected-folders","register","--path",folder,"--json")
     call(xd,"windowfocus",win,"key","ctrl+r")
     def index_tile():
-        for label in ("Waiting to Start", "Reading Files", "Some Files Are Waiting",
+        for phase in ("Waiting to Start", "Reading Files", "Some Files Are Waiting",
                       "Paused", "Search Is Up to Date"):
-            if item := node(label, Atspi.Role.PUSH_BUTTON):
+            if item := node(f"Smart Search: {phase}", Atspi.Role.PUSH_BUTTON):
                 return item
 
     press("Turn On Smart Search")
