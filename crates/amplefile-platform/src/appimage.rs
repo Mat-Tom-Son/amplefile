@@ -29,7 +29,7 @@ pub fn invoked_as_cli() -> bool {
 fn cli_alias(argv0: &OsStr) -> bool {
     Path::new(argv0)
         .file_name()
-        .is_some_and(|name| name == "amplefile" || name == "amplefile-native")
+        .is_some_and(|name| name == "amplefile" || name == crate::identity::CLI_COMMAND)
 }
 
 #[cfg(test)]

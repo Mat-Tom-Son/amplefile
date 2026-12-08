@@ -17,7 +17,9 @@ impl Settings {
             });
         }
         let installed = self.data["installed"] == true;
-        let command = self.data["command"].as_str().unwrap_or("amplefile-native");
+        let command = self.data["command"]
+            .as_str()
+            .unwrap_or(amplefile_core::identity::CLI_COMMAND);
         let path = self.data["commandPath"].as_str().unwrap_or(command);
         let packaged = self.data["packagedCommand"].as_str();
         let skill_text = self.data["skillText"].as_str().unwrap_or_default();
