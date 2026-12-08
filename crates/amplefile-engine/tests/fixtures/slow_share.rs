@@ -253,6 +253,24 @@ pub(super) fn exercise_stop() {
         "active"
     );
     engine.computer_controls().stop_sharing().unwrap();
+    fs::remove_file(dir.join("release-helper")).unwrap();
+    fs::remove_file(dir.join("helper-stopping")).unwrap();
+    fs::write(dir.join("hold-chooser"), []).unwrap();
+    thread::scope(|scope| {
+        let controls = engine.computer_controls();
+        let requesting = scope.spawn(|| controls.start_sharing());
+        background_fixture_gate("chooser-visible");
+        assert_eq!(controls.status()["computerSession"]["state"], "requesting");
+        let stopping = scope.spawn(|| controls.stop_sharing());
+        background_fixture_gate("helper-stopping");
+        assert_eq!(controls.status()["computerSession"]["state"], "idle");
+        fs::write(dir.join("release-helper"), []).unwrap();
+        assert_eq!(
+            stopping.join().unwrap().unwrap()["computerSession"]["state"],
+            "idle"
+        );
+        assert!(requesting.join().unwrap().is_err());
+    });
     automations.shutdown();
     engine.shutdown();
     println!(
@@ -281,7 +299,16 @@ pub(super) fn helper() {
             Ok(line) => {
                 let request: Value = serde_json::from_str(&line).unwrap();
                 let result = match request["command"]["method"].as_str() {
-                    Some("start") => json!({"state":"active","targetId":target,"devicesGranted":3}),
+                    Some("start") => {
+                        if Path::new("hold-chooser").is_file() {
+                            fs::write("chooser-visible", []).unwrap();
+                            while !STOP.load(Ordering::Acquire) {
+                                thread::sleep(Duration::from_millis(10));
+                            }
+                            break;
+                        }
+                        json!({"state":"active","targetId":target,"devicesGranted":3})
+                    }
                     Some("begin") => json!({"targetId":target,"lease":Uuid::new_v4()}),
                     Some("end") => {
                         fs::write("helper-releasing", []).unwrap();

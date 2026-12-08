@@ -116,8 +116,15 @@ impl Settings {
         action: ComputerControlAction,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if self.computer_action_disabled(action) {
             return;
+        }
+        if self.busy || matches!(action, ComputerControlAction::StartSharing) {
+            // Stop can supersede a portal request. Its reply owns the page,
+            // even if the cancelled Start returns later.
+            self.version += 1;
+            self.busy = false;
+            self.observe_computer(self.version, cx);
         }
         self.sharing_action = Some(action);
         self.change(
@@ -125,12 +132,24 @@ impl Settings {
             cx,
         );
     }
+    pub(super) fn computer_action_disabled(&self, action: ComputerControlAction) -> bool {
+        self.busy
+            && !(matches!(action, ComputerControlAction::StopSharing)
+                && matches!(
+                    self.sharing_action,
+                    Some(ComputerControlAction::StartSharing)
+                )
+                && matches!(
+                    self.data["computerSession"]["state"].as_str(),
+                    Some("requesting" | "active")
+                ))
+    }
     pub(super) fn computer(&self, cx: &Context<Self>) -> Div {
         let mut actions = row().flex_wrap().justify_end();
         for (index, (label, action)) in self.computer_actions().into_iter().enumerate() {
             actions = actions.child(
                 settings_action(("computer-control-action", index), label)
-                    .disabled(self.busy)
+                    .disabled(self.computer_action_disabled(action))
                     .on_click(cx.listener(move |s, _, _, cx| s.computer_action(action, cx))),
             );
         }
@@ -153,9 +172,16 @@ impl Settings {
         let state = self.state.clone();
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(2))
-                    .await;
+                let Ok(delay) = this.read_with(cx, |s, _| {
+                    if matches!(s.sharing_action, Some(ComputerControlAction::StartSharing)) {
+                        std::time::Duration::from_millis(500)
+                    } else {
+                        std::time::Duration::from_secs(2)
+                    }
+                }) else {
+                    break;
+                };
+                cx.background_executor().timer(delay).await;
                 if !this
                     .read_with(cx, |s, _| {
                         s.version == version && s.page == Page::ComputerControl
@@ -173,7 +199,12 @@ impl Settings {
                     .await;
                 if let Ok(data) = update {
                     let _ = this.update(cx, |s, cx| {
-                        if s.version == version && !s.busy && (s.read_failed || s.data != data) {
+                        let starting =
+                            matches!(s.sharing_action, Some(ComputerControlAction::StartSharing));
+                        if s.version == version
+                            && (!s.busy || starting)
+                            && (s.read_failed || s.data != data)
+                        {
                             if s.read_failed {
                                 s.error = None;
                                 s.read_failed = false;
