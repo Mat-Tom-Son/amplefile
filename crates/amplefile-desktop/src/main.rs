@@ -623,10 +623,10 @@ impl FileManager {
         let Some(e) = self.entries.get(index) else {
             return;
         };
-        if matches!(e.kind, amplefile_core::EntryKind::Folder) {
-            self.go(e.path.clone(), window, cx)
-        } else {
-            cx.open_with_system(&e.path)
+        match e.kind {
+            amplefile_core::EntryKind::Folder => self.go(e.path.clone(), window, cx),
+            amplefile_core::EntryKind::Symlink => self.open_link(e.path.clone(), false, window, cx),
+            _ => cx.open_with_system(&e.path),
         }
     }
     fn sort_by(&mut self, sort: Sort, window: &Window, cx: &mut Context<Self>) {
