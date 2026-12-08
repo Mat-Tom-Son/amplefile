@@ -1,9 +1,11 @@
 use super::*;
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::{
     collections::{BinaryHeap, VecDeque},
     os::unix::fs::FileExt,
 };
+
+#[path = "search_cursor.rs"]
+mod search_cursor;
 
 #[derive(Clone, Debug)]
 pub struct SearchOptions {
@@ -738,13 +740,7 @@ fn run_search(
     page.coverage.standard = plain;
     let mut first_visited = 0;
     let mut cursor = if let Some(encoded) = options.cursor.as_deref() {
-        if encoded.len() > 1024 * 1024 {
-            return Err(invalid("Invalid search cursor."));
-        }
-        let bytes = URL_SAFE_NO_PAD
-            .decode(encoded)
-            .map_err(|_| invalid("Invalid search cursor."))?;
-        let cursor: Cursor = serde_json::from_slice(&bytes)?;
+        let cursor = search_cursor::decode(encoded)?;
         let permitted = |path: &str| {
             let path = Path::new(path);
             (path.as_os_str().is_empty() || relative(path).is_ok())
@@ -763,7 +759,8 @@ fn run_search(
                 .as_ref()
                 .is_some_and(|p| p.path.is_empty() || !permitted(&p.path) || p.undecoded.len() > 3)
         {
-            return Err(invalid("The search scope changed. Start the search again."));
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists,
+                "This cursor belongs to a different search. Start the search again."));
         }
         cursor
     } else {
@@ -1020,7 +1017,7 @@ fn run_search(
     }
     page.truncated = more;
     if more {
-        page.next_cursor = Some(URL_SAFE_NO_PAD.encode(serde_json::to_vec(&cursor)?));
+        page.next_cursor = Some(search_cursor::encode(&cursor)?);
     }
     page.coverage.complete =
         page.coverage.text_complete && page.coverage.names.as_ref().is_none_or(|n| n.complete);

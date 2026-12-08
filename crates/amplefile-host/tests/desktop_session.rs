@@ -377,6 +377,42 @@ fn role_editor_guards_changed_fields_and_clears_one_list_without_losing_other_ed
 }
 
 #[test]
+fn search_continues_only_with_its_unmodified_cursor_in_the_same_engine_session() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let profile = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let data = home.join("data");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    let scope = amplefile_core::Registry::connect(&profile, &root)?.id;
+    fs::write(root.join("alpha.txt"), "quasar one\nquasar two\n")?;
+    fs::write(root.join("beta.txt"), "quasar three\nquasar four\n")?;
+    let search = |client: &HostClient, cursor: Option<String>| act(client, &scope, FolderAct::Search {
+        scope: "files".into(), ranked: false, query: "quasar".into(), path: None,
+        cursor, limit: Some(1)
+    });
+    let assert_expired = |error: io::Error| {
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(error.to_string(), "This continuation cursor is invalid or expired. Start the retrieval again.");
+    };
+    let cursor = {
+        let (_session, _window, cli) = start(&profile, &home, &data)?;
+        let first = search(&cli, None)?;
+        let cursor = first["nextCursor"].as_str().unwrap().to_owned();
+        let next = search(&cli, Some(cursor.clone()))?;
+        assert_ne!(first["files"], next["files"]);
+        let mut altered = cursor.clone().into_bytes();
+        altered[0] = if altered[0] == b'A' { b'B' } else { b'A' };
+        assert_expired(search(&cli, Some(String::from_utf8(altered).unwrap())).unwrap_err());
+        cursor
+    };
+    let (_session, _window, cli) = start(&profile, &home, &data)?;
+    assert_expired(search(&cli, Some(cursor)).unwrap_err());
+    assert!(!search(&cli, None)?["files"].as_array().unwrap().is_empty());
+    Ok(())
+}
+
+#[test]
 fn startup_recovers_a_released_managed_folder_claim() -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let scratch = tempfile::tempdir()?;
