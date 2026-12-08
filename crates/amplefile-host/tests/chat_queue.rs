@@ -65,8 +65,12 @@ impl Profile {
     }
 
     fn launch(&self) -> io::Result<Session> {
+        self.launch_with("--state-root")
+    }
+
+    fn launch_with(&self, state_flag: &str) -> io::Result<Session> {
         let mut child = Command::new(env!("CARGO_BIN_EXE_amplefile-engine"))
-            .arg("--state-root")
+            .arg(state_flag)
             .arg(&self.state)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", self.home.join("config"))
@@ -132,6 +136,61 @@ impl Profile {
             })
             .count()
     }
+}
+
+#[test]
+fn desktop_lease_allows_reattachment_to_a_busy_engine_and_retires_it_when_idle() -> io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+    let profile = Profile::new()?;
+    let host_dir = profile.state.join("native-host");
+    fs::DirBuilder::new().mode(0o700).create(&host_dir)?;
+    let lock = host_dir.join("desktop.lock");
+    let first = fs::OpenOptions::new()
+        .write(true)
+        .read(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&lock)?;
+    first.lock_shared()?;
+    let mut session = profile.launch_with("--desktop-state-root")?;
+    let folder = profile.register(&session.host)?;
+    let turn = profile.start(&session.host, &folder)?;
+    let id = turn.request.id;
+    until("the accepted Worker receiving its prompt", || {
+        (profile.prompts(&turn.request.prompt) == 1).then_some(())
+    })?;
+    let token_path = host_dir.join("cli-session");
+    let original_session = fs::read(&token_path)?;
+    drop(first);
+
+    let replacement = fs::OpenOptions::new().read(true).write(true).open(&lock)?;
+    replacement.lock_shared()?;
+    let reattached = HostClient::connect(&profile.state)?;
+    assert_eq!(reattached.get(id)?.status, TurnStatus::Running);
+    assert_eq!(fs::read(&token_path)?, original_session);
+    reattached.stop(id)?;
+    until("the detached Worker's stop to settle", || {
+        (reattached.get(id).ok()?.status == TurnStatus::Stopped).then_some(())
+    })?;
+    assert!(
+        session.child.try_wait()?.is_none(),
+        "a desktop still owns the lease"
+    );
+    drop(replacement);
+
+    let status = until("the idle Engine to retire after the lease closes", || {
+        session.child.try_wait().unwrap()
+    })?;
+    assert!(status.success());
+    assert!(!token_path.exists());
+    let later_desktop = fs::OpenOptions::new().read(true).write(true).open(lock)?;
+    later_desktop.lock_shared()?;
+    let fresh_session = profile.launch_with("--desktop-state-root")?;
+    assert_ne!(fs::read(token_path)?, original_session);
+    assert_eq!(fresh_session.host.get(id)?.status, TurnStatus::Stopped);
+    assert_eq!(profile.prompts(&turn.request.prompt), 1);
+    Ok(())
 }
 
 fn until<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> io::Result<T> {
