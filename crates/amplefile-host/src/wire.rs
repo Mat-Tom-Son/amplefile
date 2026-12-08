@@ -209,9 +209,6 @@ pub enum Command {
     ActiveTasks {
         folder_id: String,
     },
-    Probe {
-        harness: amplefile_engine::Harness,
-    },
     FolderAct {
         #[serde(default)]
         parent: Option<String>,
@@ -290,7 +287,6 @@ impl Command {
                     ..
                 }
                 | Self::Ping
-                | Self::Probe { .. }
                 | Self::ActiveTasks { .. }
                 | Self::Receipt { .. }
                 | Self::Requests { .. }

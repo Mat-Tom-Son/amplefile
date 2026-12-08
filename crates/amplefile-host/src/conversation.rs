@@ -114,13 +114,7 @@ impl ConversationAct {
     pub fn name(&self, agent: bool) -> &'static str {
         match self {
             Self::Copy { .. } => "chat.copy",
-            Self::List => {
-                if agent {
-                    "agent.list"
-                } else {
-                    "chats.list"
-                }
-            }
+            Self::List => "agent.list",
             Self::Steer { .. } => "chat.steer",
             Self::Send { .. } => {
                 if agent {
@@ -553,6 +547,12 @@ impl Server {
                 result
             }
             ConversationAct::List => {
+                if !agent {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "Use chats list for a Connected Folder.",
+                    ));
+                }
                 json!({"conversations":if root.exists(){amplefile_core::list_chats(root)?}else{vec![]}})
             }
             ConversationAct::Steer {

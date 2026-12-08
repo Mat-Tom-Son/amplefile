@@ -1981,18 +1981,10 @@ fn setup_families_use_the_released_unknown_command_path() -> io::Result<()> {
 }
 
 #[test]
-fn harness_probe_and_worktrees_have_distinct_read_and_act_envelopes() -> io::Result<()> {
+fn worktree_operations_have_receipted_act_envelopes() -> io::Result<()> {
     let mut profile = Profile::new()?;
     profile.pi()?;
     profile.start()?;
-    let probe = profile.cli(&["harness", "probe", "--harness", "pi"])?;
-    assert!(probe.status.success() && probe.stderr.is_empty());
-    let probe: Value = serde_json::from_slice(&probe.stdout)?;
-    assert_eq!(probe["command"], "harness.probe");
-    assert_eq!(probe["data"]["harness"], "pi");
-    assert_eq!(probe["data"]["readiness"], "protocolReady");
-    assert!(probe.get("receiptId").is_none());
-
     let folder = profile.success(&["connected-folders", "create", "--name", "Working Copies"])?;
     let owner = field(&folder["connectedFolder"], "id");
     let turn = profile.success(&[
@@ -2307,6 +2299,74 @@ fn legacy_snoozed_chat_can_be_listed_read_and_continued() -> io::Result<()> {
     ])?;
     assert!(fs::read_to_string(log)?.starts_with(transcript));
     let obsolete = cli_error(profile.cli(&["chat", "snooze"])?, 2, "usage");
-    assert_eq!(obsolete["error"]["message"], "Unknown command: chat snooze");
+    assert_eq!(
+        obsolete["error"]["message"],
+        "Unknown command: chat snooze\nRun 'amplefile-native help' for usage."
+    );
+    Ok(())
+}
+
+#[test]
+fn removed_commands_report_usage_in_terminal_and_json() -> io::Result<()> {
+    let profile = Profile::new()?;
+    for (args, path) in [
+        (&["chat", "list"][..], "chat list"),
+        (
+            &["harness", "probe", "--harness", "pi"][..],
+            "harness probe",
+        ),
+    ] {
+        let expected = format!("Unknown command: {path}\nRun 'amplefile-native help' for usage.");
+        let reply = cli_error(profile.cli(args)?, 2, "usage");
+        assert_eq!(reply["error"]["message"], expected);
+        assert!(reply.get("receiptId").is_none());
+        let human = profile
+            .command(env!("CARGO_BIN_EXE_amplefile"))
+            .args(args)
+            .output()?;
+        assert_eq!(human.status.code(), Some(2));
+        assert!(human.stdout.is_empty());
+        assert_eq!(human.stderr, format!("{expected}\n").as_bytes());
+    }
+    Ok(())
+}
+
+#[test]
+fn pi_fixture_supports_a_direct_engine_probe() -> io::Result<()> {
+    use amplefile_engine::{Engine, Harness, HarnessReadiness};
+    let profile = Profile::new()?;
+    profile.pi()?;
+    let engine = Engine::open_with_programs(
+        &profile.state,
+        [(Harness::Pi, profile.scratch.join("bin/pi"))].into(),
+    )?;
+    let probe = engine.probe(Harness::Pi);
+    assert_eq!(probe.harness, Harness::Pi);
+    assert_eq!(probe.readiness, HarnessReadiness::ProtocolReady);
+    Ok(())
+}
+
+#[test]
+fn preview_additions_are_discoverable_in_help_and_skill() -> io::Result<()> {
+    let profile = Profile::new()?;
+    for (family, verb) in [("requests", "checklist"), ("automations", "restore")] {
+        let help = profile.success(&["help", family, verb])?;
+        assert!(field(&help, "text").contains("Preview addition."));
+    }
+    let terminal = profile.scratch.join("home/.local/bin");
+    fs::create_dir_all(&terminal)?;
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_amplefile"),
+        terminal.join("amplefile-native"),
+    )?;
+    let skill = profile.success(&["skill"])?;
+    let skill = field(&skill, "text");
+    for verb in ["requests checklist", "automations restore"] {
+        assert!(
+            skill
+                .lines()
+                .any(|line| line.contains("Preview addition:") && line.contains(verb))
+        );
+    }
     Ok(())
 }

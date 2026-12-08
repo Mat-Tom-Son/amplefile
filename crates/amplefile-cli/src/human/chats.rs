@@ -108,7 +108,7 @@ pub(super) fn render(command: &str, data: &Value) -> String {
         "agent.stop" => stop(data),
         "chat.status" | "agent.status" => status(data),
         "chat.result" | "agent.result" => result(data),
-        "chats.list" | "chat.list" | "agent.list" => list(data),
+        "chats.list" | "agent.list" => list(data),
         "agent.overview" => overview(data),
         _ => format!("{command} completed."),
     }

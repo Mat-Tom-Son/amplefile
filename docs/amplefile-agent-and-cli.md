@@ -59,11 +59,7 @@ These commands are preview-only. The shipped 0.4.1 CLI uses its original command
 
 - `requests checklist --task <id> --items <json>` updates the live task's
   checklist. Each item has `text` and a `status` of `todo`, `doing`, or
-  `done`. Use the task's Connected Folder scope for a Worker.
-- `harness probe --harness <id>` asks the local coding harness about its
-  connection through the running Engine.
-- `chat list` is an alias for `chats list`. Both take the same Connected
-  Folder selection and return `chats.list` in JSON.
+  `done`. Pass `--connected-folder <id>` for a Worker task.
 - `automations restore --receipt <uuid>` restores the declaration removed
   by an earlier delete receipt.
 

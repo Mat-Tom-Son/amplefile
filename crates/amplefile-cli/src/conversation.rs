@@ -109,7 +109,6 @@ pub enum Chat {
         #[arg(long)]
         conversation: String,
     },
-    List(Scope),
     Steer {
         #[arg(long)]
         parent_task: Option<String>,
@@ -364,7 +363,12 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
                 amplefile_host::ManagementAct::StopAgent { task },
             );
         }
-        Agent::List(receipt) => Chat::List(scope(receipt)),
+        Agent::List(receipt) => {
+            let id = receipt.get();
+            let act = ConversationAct::List;
+            let data = client(root)?.conversation_for(id, None, act, Surface::Cli, None)?;
+            return Ok(Output::act("agent.list", id, data));
+        }
         Agent::Send {
             attachments,
             receipt,
@@ -572,7 +576,6 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             scope,
             conversation,
         } => return edit(scope, amplefile_host::ChatEdit::Resume(conversation)),
-        Chat::List(scope) => (scope, ConversationAct::List),
         Chat::Wait {
             parent_task,
             connected_folder,

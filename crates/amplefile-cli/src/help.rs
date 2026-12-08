@@ -16,8 +16,7 @@ fn page(name: &str) -> Option<&'static str> {
 pub fn text(topic: &[String]) -> String {
     let topic = topic.join(" ").trim().to_lowercase();
     let (family, _) = topic.split_once(' ').unwrap_or((&topic, ""));
-    if family == "harness" || matches!(topic.as_str(), "requests checklist" | "automations restore")
-    {
+    if matches!(topic.as_str(), "requests checklist" | "automations restore") {
         let selected = topic
             .split_whitespace()
             .try_fold(Cli::command(), |command, part| {

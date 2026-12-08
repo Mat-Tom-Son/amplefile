@@ -37,6 +37,8 @@ Act commands (need the AmpleFile app running; Connected Folder commands take --c
   recently-deleted list|restore
                       Bring back what was deleted
   requests list|show  Follow one piece of work across Connected Folders (see 'amplefile-native help collaborate')
+  requests checklist  Update a live task’s checklist (preview addition)
+  automations restore Restore a deleted Automation from its receipt (preview addition)
   jobs start|list|show|output|input|stop
                       Run long commands in the background; their end wakes the Chat
   worktrees manage    Create, archive, or restore managed Git working copies
@@ -345,16 +347,21 @@ AmpleFile CLI
 
 Usage: amplefile-native requests list [--json]
        amplefile-native requests show --request <id> [--json]
+       amplefile-native requests checklist [--connected-folder <id-or-name>] --task <id> --items <json> [--json]
 
 A request is the machine-local record of one piece of work and
 everything handed out under it: the turns it started, the questions
 still open, the results that came back, and what it spent. Requests sit
-above Connected Folders, so neither verb takes --connected-folder; both are reads —
+above Connected Folders, so list and show take no --connected-folder; both are reads —
 nothing here starts or stops work — and both are refused when they run
 from inside a registered Connected Folder, because the record carries every
 Connected Folder's results. list shows recent roots, newest first; show
 prints one request with its children, its questions, and each result.
 Worker Chats stay portable and carry none of this.
+
+Preview addition: checklist updates a live task’s checklist. Pass an array
+of items with text and a status of todo, doing, or done. For a Worker task,
+pass its --connected-folder.
 Run 'amplefile-native help collaborate' for the verbs that fill it in.
 Needs the AmpleFile app running.
 
@@ -498,6 +505,7 @@ Usage: amplefile-native automations enable --proposal <path> [--json]
        amplefile-native automations disable --automation <id> [--json]
        amplefile-native automations delete --automation <id> [--json]
        amplefile-native automations receipts [--automation <id>] [--json]
+       amplefile-native automations restore --receipt <uuid> [--json]
 
 Automations are declared, machine-local cross-connected-folder glue: a trigger
 plus bounded deterministic steps executed by app code, never by an open
@@ -514,6 +522,9 @@ not succeed exits 1, and a wait that times out exits 7 while the run
 carries on. stop, disable, and delete only narrow standing behavior and
 run immediately. receipts lists per-run receipts. Needs the AmpleFile
 app running.
+
+Preview addition: restore recovers the declaration removed by the given
+delete receipt.
 
 Write "version": 6, the newest. Each version adds to the one
 before it and accepts every shape an older one does:
