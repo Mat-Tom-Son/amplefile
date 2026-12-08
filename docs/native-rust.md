@@ -46,6 +46,10 @@ An explicitly selected copy of a 0.4.1 profile can import image-provider keys
 using Secret Service or KWallet. Normal side-by-side use stores new keys in
 the preview’s own keyring service. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
 
+The Linux Settings comparison records the preview and release at the same
+window size, including the modal file dialogs and live watched-folder state.
+[Settings screenshots and checks](../benchmarks/native/product-parity/settings/README.md)
+
 ### File window and Worker Chats
 
 Drag the sidebar or panel edge to resize it. Double-click restores its default width. A focused divider also takes Left, Right, Shift with either arrow, Home, End and Enter. The app remembers the widths on this computer.
