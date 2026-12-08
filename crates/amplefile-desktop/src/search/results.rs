@@ -421,7 +421,11 @@ impl FileManager {
                 .px(px(8.))
                 .gap_2()
                 .flex_wrap()
-                .child(caption(message))
+                .child(
+                    Description::new("search-work-status", Role::Status, message.clone())
+                        .properties(|node| node.set_live(Live::Polite))
+                        .wrap(caption(message)),
+                )
                 .child(action),
         )
     }
