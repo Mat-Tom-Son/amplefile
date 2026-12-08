@@ -50,7 +50,7 @@ impl Session {
         } else {
             let launcher = Service(
                 Command::new("/usr/libexec/at-spi-bus-launcher")
-                    .args(["--launch-immediately", "--a11y=1"])
+                    .args(["--launch-immediately", "--a11y=1", "--screen-reader=1"])
                     .spawn()?,
             );
             let deadline = Instant::now() + Duration::from_secs(5);
