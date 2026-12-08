@@ -27,12 +27,9 @@ enum Target {
     TourModel(amplefile_engine::Harness, String),
     TourFilter,
     TourCode(amplefile_engine::Harness, Uuid),
-    Files,
-    File(PathBuf),
     Child(String),
     ConnectFromInfo,
     SetUpPanelAi,
-    Divider(panes::Pane),
     ChatBack,
     AgentChats,
     AgentResultFile(String, String),
@@ -125,7 +122,6 @@ struct LegacyState {
     view: gpui::EntityId,
     focus: Option<gpui::FocusHandle>,
     viewport: gpui::Size<gpui::Pixels>,
-    scroll_top: usize,
     tour: Option<tour::Step>,
     history: bool,
 }
@@ -266,16 +262,12 @@ impl Accessibility {
     pub fn is_listening(&self) -> bool {
         self.0.borrow().listening
     }
-    pub fn row_bounds(&self, path: &Path, cx: &Context<FileManager>) -> Option<gpui::AnyElement> {
-        self.control_bounds(|| Target::File(path.to_owned()), cx)
-    }
     pub(crate) fn file_menu_position(
         &self,
         path: &Path,
         w: &Window,
     ) -> Option<gpui::Point<gpui::Pixels>> {
-        let bounds = self.0.borrow();
-        let row = bounds.bounds.get(&id(Target::File(path.to_owned())))?;
+        let row = self.0.borrow().updates.bounds_of(id(("file-row", path)))?;
         let scale = f64::from(w.scale_factor());
         Some(gpui::point(
             px((row.x0 / scale) as f32),
@@ -341,7 +333,6 @@ impl Accessibility {
             view: cx.entity_id(),
             focus: w.focused(cx),
             viewport: w.viewport_size(),
-            scroll_top: list_top(view),
             tour: view.visible_tour(),
             history: crate::dialog::current_history(w, cx).is_some(),
         };
@@ -601,20 +592,6 @@ impl Contents<'_> {
         self.rows.push((key, node));
     }
 }
-fn list_top(view: &FileManager) -> usize {
-    let scroll = view.scroll.0.borrow();
-    scroll
-        .deferred_scroll_to_item
-        .as_ref()
-        .map(|target| target.item_index)
-        .unwrap_or_else(|| {
-            scroll.last_item_size.map_or(0, |size| {
-                (-f32::from(scroll.base_handle.offset().y) / f32::from(size.item.height).max(1.))
-                    .max(0.) as usize
-            })
-        })
-}
-
 fn build(
     v: &FileManager,
     w: &Window,
@@ -739,97 +716,6 @@ fn build(
             tree_id: TreeId::ROOT,
             focus: t.focus,
         };
-    }
-    if !v.agent {
-        for pane in [panes::Pane::Sidebar, panes::Pane::Inspector] {
-            if pane == panes::Pane::Inspector && !v.panel {
-                continue;
-            }
-            let (key, mut divider) = t.node(
-                &mut root,
-                Role::Splitter,
-                pane.label(),
-                Target::Divider(pane),
-                &[
-                    Action::Focus,
-                    Action::Increment,
-                    Action::Decrement,
-                    Action::SetValue,
-                ],
-            );
-            let (min, _, max) = pane.limits();
-            divider.set_orientation(accesskit::Orientation::Vertical);
-            divider.set_min_numeric_value(min.into());
-            divider.set_max_numeric_value(max.into());
-            divider.set_numeric_value(v.pane_width(pane, w).into());
-            divider.set_numeric_value_step(8.);
-            if v.panes.focus(pane).is_focused(w) {
-                t.focus = key;
-            }
-            t.rows.push((key, divider));
-        }
-        if !v.search.open && !v.is_trash() {
-            let len = v.entries.len();
-            let cols = v.columns(w);
-            let (list_id, mut list) = t.node(
-                &mut root,
-                Role::ListBox,
-                if v.special == Some(SpecialPlace::Recents) {
-                    "Recent files".into()
-                } else {
-                    format!("{} contents", v.place_name())
-                },
-                Target::Files,
-                &[Action::Focus, Action::ScrollDown, Action::ScrollUp],
-            );
-            list.set_multiselectable();
-            if v.focus.is_focused(w) {
-                t.focus = list_id;
-            }
-            let top = list_top(v).saturating_mul(cols).min(len);
-            let count = ((f32::from(w.bounds().size.height) / 24.).ceil() as usize + 2) * cols;
-            let end = top.saturating_add(count).min(len);
-            for i in (top..end).chain(
-                v.cursor
-                    .filter(|i| *i < v.entries.len() && !(*i >= top && *i < end)),
-            ) {
-                let e = &v.entries[i];
-                let (key, mut node) = t.node(
-                    &mut list,
-                    Role::ListBoxOption,
-                    e.name.clone(),
-                    Target::File(e.path.clone()),
-                    &[Action::Focus, Action::Click, Action::ScrollIntoView],
-                );
-                node.set_selected(v.selected.contains(&e.path));
-                node.set_size_of_set(v.entries.len());
-                node.set_position_in_set(i + 1);
-                if v.mode == places::ViewMode::Icons {
-                    node.set_row_index(i / cols);
-                    node.set_column_index(i % cols);
-                }
-                node.set_description(format!(
-                    "{}{}{}{}",
-                    places::kind_label(e),
-                    e.modified
-                        .map(|value| format!(", {}", places::date(value)))
-                        .unwrap_or_default(),
-                    e.size_bytes
-                        .map(|size| format!(", {}", places::bytes(size)))
-                        .unwrap_or_default(),
-                    if v.worker_changed(&e.path) {
-                        ", Changed by the Worker"
-                    } else {
-                        ""
-                    },
-                ));
-                if v.focus.is_focused(w) && v.cursor == Some(i) {
-                    t.focus = key
-                }
-                t.rows.push((key, node));
-            }
-            t.rows.push((list_id, list));
-        }
     }
     if v.agent {
         if let Some(error) = v.agent_load_error() {
@@ -1627,41 +1513,7 @@ fn act(
                 });
             }
         }
-        Target::Files => match req.action {
-            Action::Focus => v.focus.focus(w),
-            Action::ScrollDown | Action::ScrollUp => {
-                let page = ((f32::from(w.bounds().size.height) / 32.).floor() as usize)
-                    .saturating_sub(3)
-                    .max(1)
-                    * v.columns(w);
-                let (cur, len) = (v.cursor.unwrap_or(0), v.entries.len());
-                let i = if req.action == Action::ScrollDown {
-                    cur.saturating_add(page)
-                } else {
-                    cur.saturating_sub(page)
-                };
-                v.select(i.min(len.saturating_sub(1)), false, false, w, cx);
-            }
-            _ => (),
-        },
-        Target::File(path) => {
-            if let Some(i) = v.entries.iter().position(|f| f.path == path) {
-                v.select(i, false, false, w, cx);
-            }
-        }
         Target::SmartSearch => v.open_smart_search(cx),
-        Target::Divider(pane) => {
-            let width = v.pane_width(pane, w);
-            match (req.action, req.data) {
-                (Action::Focus, _) => v.panes.focus(pane).focus(w),
-                (Action::Increment, _) => v.adjust_pane(pane, width + 8., w, cx),
-                (Action::Decrement, _) => v.adjust_pane(pane, width - 8., w, cx),
-                (Action::SetValue, Some(ActionData::NumericValue(n))) if n.is_finite() => {
-                    v.adjust_pane(pane, n as f32, w, cx)
-                }
-                _ => (),
-            }
-        }
         Target::ChatBack => v.chat_back(w, cx),
         Target::AgentChats => v.toggle_agent_chats(w, cx),
         Target::AgentResultFile(folder, path) => {

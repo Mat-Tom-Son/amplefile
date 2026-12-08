@@ -1,8 +1,11 @@
 //! File-window divider preferences. A drag previews locally until release.
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
+use crate::semantics::Description;
+use accesskit::{Action, ActionData, ActionRequest, Orientation, Role};
 use gpui::{KeyDownEvent, MouseButton, div};
 use serde::{Deserialize, Serialize};
+use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Pane {
@@ -181,12 +184,16 @@ impl FileManager {
     }
 
     pub(super) fn divider(&self, pane: Pane, w: &Window, cx: &Context<Self>) -> impl IntoElement {
-        let width = px(self.pane_width(pane, w) - 4.);
-        div()
+        let current = self.pane_width(pane, w);
+        let width = px(current - 4.);
+        let divider = div()
             .id(pane.label())
             .group("pane-divider")
-            .flex().justify_center()
-            .child(div().w(px(2.)).h_full().group_hover("pane-divider", |s| s.bg(crate::appearance::rgb(Color::TextMuted))))
+            .flex()
+            .justify_center()
+            .child(div().w(px(2.)).h_full().group_hover("pane-divider", |s| {
+                s.bg(crate::appearance::rgb(Color::TextMuted))
+            }))
             .absolute()
             .top_0()
             .bottom_0()
@@ -199,7 +206,10 @@ impl FileManager {
             .cursor_col_resize()
             .tab_index(0)
             .track_focus(self.panes.focus(pane))
-            .focus(|s| s.border_1().border_color(crate::appearance::rgb(Color::AccentText)))
+            .focus(|s| {
+                s.border_1()
+                    .border_color(crate::appearance::rgb(Color::AccentText))
+            })
             .on_key_down(cx.listener(move |v, e, w, cx| v.divider_key(pane, e, w, cx)))
             .on_mouse_down(
                 MouseButton::Left,
@@ -227,7 +237,34 @@ impl FileManager {
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|v, e, w, cx| v.finish_resize(e, w, cx)),
+            );
+        Description::new(pane.label(), Role::Splitter, pane.label())
+            .focused_with(self.panes.focus(pane).clone())
+            .properties(|node| {
+                let (min, _, max) = pane.limits();
+                node.set_orientation(Orientation::Vertical);
+                node.set_min_numeric_value(min.into());
+                node.set_max_numeric_value(max.into());
+                node.set_numeric_value(current.into());
+                node.set_numeric_value_step(8.);
+            })
+            .actions(
+                &[Action::Increment, Action::Decrement, Action::SetValue],
+                Rc::new(cx.listener(move |view, request: &ActionRequest, w, cx| {
+                    let current = view.pane_width(pane, w);
+                    match (request.action, &request.data) {
+                        (Action::Increment, _) => view.adjust_pane(pane, current + 8., w, cx),
+                        (Action::Decrement, _) => view.adjust_pane(pane, current - 8., w, cx),
+                        (Action::SetValue, Some(ActionData::NumericValue(value)))
+                            if value.is_finite() =>
+                        {
+                            view.adjust_pane(pane, *value as f32, w, cx);
+                        }
+                        _ => {}
+                    }
+                })),
             )
+            .wrap(divider)
     }
 
     pub(super) fn drag_surface(&self, cx: &Context<Self>) -> Option<impl IntoElement> {

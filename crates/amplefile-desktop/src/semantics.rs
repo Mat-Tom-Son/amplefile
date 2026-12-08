@@ -30,6 +30,16 @@ pub(crate) struct Updates {
 }
 
 impl Updates {
+    pub(crate) fn bounds_of(&self, id: NodeId) -> Option<accesskit::Rect> {
+        self.previous
+            .as_ref()?
+            .nodes
+            .iter()
+            .find(|(key, _)| *key == id)?
+            .1
+            .bounds()
+    }
+
     fn window_changed(&self, w: &Window) -> bool {
         #[cfg(target_os = "linux")]
         if self.window_bounds != accessibility::x11_bounds(w) {
