@@ -103,8 +103,12 @@ Settings opens over its file window. The AmpleFile Agent brings its file window 
 
 An explicitly selected copy of a 0.4.1 profile can import image-provider keys
 using Secret Service or KWallet. Normal side-by-side use stores new keys in
-the preview’s own keyring service. Returning to the release uses the keys you
-saved in the release. Keys entered or removed in the preview apply to its
+the preview’s own keyring service under an account carried by its profile.
+A moved or symlinked profile can keep using those keys. A readable older
+account is recorded against the profile the next time it is used from its
+original location. If neither copied release record can be decrypted,
+AI Providers asks for the key again and keeps the old ciphertext in an
+`.unreadable-…` file. Returning to the release uses the keys you saved there. Keys entered or removed in the preview apply to its
 own service. If another Settings window replaces or removes an image-provider
 key, the older editor offers Reload. The Engine checks the saved credential's
 revision before applying either a save or a removal. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
@@ -339,7 +343,12 @@ env -u WAYLAND_DISPLAY AMPLEFILE_TEST_X11_FOCUS="$(command -v xdotool)" \
 
 The separate `vendor_loopback` Engine example exercises real installed provider executables against scripted local model peers. Pass `--product-bin /absolute/path/to/target/release` to include Claude Code's call through the native MCP server and CLI. Its output identifies which vendors actually ran.
 
-Managed Pi and GitHub Copilot setup use the preview profile's pinned Node and npm on Linux x86-64 and macOS arm64. The archive qualification test installs into a disposable profile, checks exactly which paths were extracted, and runs both binaries for their version. It downloads the pinned archive by default. Set `AMPLEFILE_TEST_NODE_ARCHIVE` to the absolute path of a local copy of the official archive to run without a download. Either path verifies the pinned SHA-256.
+Managed Pi and GitHub Copilot use the Node and npm bundled beside the Linux
+Engine. Assembly reads the redistributable Node and npm files and licenses
+from an explicit Linux 0.4.1 Engine directory. This takes no network access.
+The vendor's package and sign-in still use its normal setup path. Standalone
+development builds can prepare the profile's pinned Node and npm on Linux
+x86-64 and macOS arm64. The archive qualification test installs into a disposable profile, checks exactly which paths were extracted, and runs both binaries for their version. It downloads the pinned archive by default. Set `AMPLEFILE_TEST_NODE_ARCHIVE` to the absolute path of a local copy of the official archive to run without a download. Either path verifies the pinned SHA-256.
 
 Claude Code updates run in the Engine using the installer that owns the selected executable. Settings displays the Engine's setup phase while the installer runs. Install and Sign In still use the terminal flow where offered.
 
@@ -377,7 +386,7 @@ cargo build --release --locked --manifest-path native/linux-wayland/Cargo.toml -
 cargo build --release --locked -p amplefile-core --features document-reader --bin amplefile-document-reader
 cargo build --release --locked -p amplefile-core --features llama-cpp-2 --bin amplefile-index-worker
 cargo build --release --locked -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
-target/release/examples/local_candidate target/release /opt/AmpleFile/resources/index-model out/native
+target/release/examples/local_candidate target/release /opt/AmpleFile/resources/index-model out/native /opt/AmpleFile/resources/engine
 ```
 
 The last command prints the immutable bundle directory. Launch its `amplefile-desktop` with an ordinary directory argument. To build a local Fedora RPM, pass that bundle directory and an output directory to `target/release/examples/local_rpm`. The development package installs to `/opt/amplefile-native-local`, supplies `/usr/bin/amplefile-native`, and has its own desktop identity and profile. Two native preview revisions have been installed and upgraded with Fedora RPM in an isolated package root. A historical upgrade fixture ran a file-writing Worker turn against a disposable copy of a released profile. Supply a higher positive revision after the output directory to build an RPM upgrade. [RPM verification](../benchmarks/native/linux-rpm.json)
