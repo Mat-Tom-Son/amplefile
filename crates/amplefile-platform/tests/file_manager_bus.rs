@@ -223,22 +223,34 @@ fn private_session_child() {
                 vec![(0u32, "*.txt".to_string())],
             )]),
         );
+        let current = ("Markdown".to_owned(), vec![(0_u32, "*.md".to_owned())]);
+        opts.insert("current_filter".into(), value(current.clone()));
         let request = scope.spawn(|| submit(&frontend, "OpenFile", opts));
         let Event::Open(r) = requests.recv_blocking().unwrap() else {
             panic!()
         };
         assert!(r.matches("one.txt", 0));
         assert!(!r.matches("image.png", 0));
+        assert_eq!(r.filter, 1);
+        assert_eq!(r.filters[r.filter], current);
+        // The frontend may pass an existing selection after changing a filter.
+        // The backend preserves the released chooser's file-type validation.
+        assert!(!r.matches("one.txt", r.filter));
         r.accept(Selection {
             folder: r.folder.clone(),
             names: vec!["one.txt".into()],
             save_name: String::new(),
-            filter: 0,
+            filter: r.filter,
             choices: vec![],
         })
         .unwrap();
         let (code, opts) = request.join().unwrap().unwrap();
         assert_eq!(code, 0);
+        assert_eq!(
+            <(String, Vec<(u32, String)>)>::try_from(opts["current_filter"].try_clone().unwrap())
+                .unwrap(),
+            current,
+        );
         let uris = Vec::<String>::try_from(opts["uris"].try_clone().unwrap()).unwrap();
         assert_eq!(
             uris,
@@ -275,10 +287,21 @@ fn private_session_child() {
         );
         assert!(!data.join("one (1).txt").exists());
         assert!(matches!(requests.recv_blocking().unwrap(), Event::Close(_)));
-        let request = scope.spawn(|| submit(&frontend, "SaveFile", Dict::new()));
-        let Event::Open(_r) = requests.recv_blocking().unwrap() else {
+        let request = scope.spawn(|| {
+            submit(
+                &frontend,
+                "SaveFile",
+                Dict::from([
+                    ("directory".into(), value(true)),
+                    ("modal".into(), value(false)),
+                ]),
+            )
+        });
+        let Event::Open(r) = requests.recv_blocking().unwrap() else {
             panic!()
         };
+        assert!(!r.directory, "SaveFile lists both files and folders");
+        assert!(!r.modal);
         let cancel = |bus: &Connection| {
             Proxy::new(
                 bus,
@@ -292,7 +315,75 @@ fn private_session_child() {
         assert!(cancel(&conn).is_err());
         cancel(&frontend).unwrap();
         assert_eq!(request.join().unwrap().unwrap().0, 1);
+        assert!(matches!(requests.recv_blocking().unwrap(), Event::Close(_)));
+        let request = scope.spawn(|| submit(&frontend, "OpenFile", Dict::new()));
+        let Event::Open(r) = requests.recv_blocking().unwrap() else {
+            panic!()
+        };
+        r.fail();
+        let (status, result) = request.join().unwrap().unwrap();
+        assert_eq!(status, 2);
+        assert!(result.is_empty());
     });
+}
+
+#[test]
+fn picker_reload_failure_leaves_the_previous_preference() {
+    let scratch = tempfile::tempdir().unwrap();
+    let child = Command::new(env::current_exe().unwrap())
+        .args(["--exact", "picker_reload_failure_child", "--nocapture"])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", scratch.path().join("home"))
+        .env("XDG_DATA_HOME", scratch.path().join("data"))
+        .env("XDG_CONFIG_HOME", scratch.path().join("config"))
+        .env("XDG_CACHE_HOME", scratch.path().join("cache"))
+        .env("XDG_RUNTIME_DIR", scratch.path().join("runtime"))
+        .env("XDG_CONFIG_DIRS", scratch.path().join("sysconfig"))
+        .env("XDG_DATA_DIRS", scratch.path().join("sysdata"))
+        .env("XDG_CURRENT_DESKTOP", "TEST")
+        .env("AMPLEFILE_TEST_PICKER_FAILURE", scratch.path())
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}", scratch.path().join("absent-bus").display()),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        child.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr)
+    );
+}
+
+#[test]
+fn picker_reload_failure_child() {
+    let Some(root) = env::var_os("AMPLEFILE_TEST_PICKER_FAILURE").map(PathBuf::from) else {
+        return;
+    };
+    let service =
+        LinuxFileManager::open(&env::current_exe().unwrap(), &root.join("state"), |_| {}).unwrap();
+    let (preference, _, _) = picker_paths(&root);
+    let previous = "[preferred]\norg.freedesktop.impl.portal.FileChooser=gtk;\n";
+    put(&preference, previous);
+    let error = service.set(Setting::FilePicker, true).unwrap_err();
+    assert!(
+        error.to_string().contains("Could not reload D-Bus"),
+        "{error}"
+    );
+    assert_eq!(fs::read_to_string(&preference).unwrap(), previous);
+    assert!(!service.status().unwrap().file_picker);
+    assert!(
+        !root
+            .join(format!("data/dbus-1/services/{PICKER_BUS}.service"))
+            .exists()
+    );
+    assert!(
+        !root
+            .join("data/xdg-desktop-portal/portals/amplefile-native.portal")
+            .exists()
+    );
 }
 
 const KEY: &str = "org.freedesktop.impl.portal.FileChooser";

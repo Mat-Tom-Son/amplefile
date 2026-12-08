@@ -440,9 +440,11 @@ impl Paths {
         let existing = text(&path)?;
         let body = existing.as_deref().unwrap_or(&base);
         let resources = self.picker_resources();
+        let mut snapshots = Vec::new();
         let mut owned = Vec::new();
         for path in &resources {
-            if let Some(body) = text(path)? {
+            let previous = text(path)?;
+            if let Some(body) = &previous {
                 if body.starts_with(PICKER_OWN) {
                     owned.push(path);
                 } else if on {
@@ -452,6 +454,7 @@ impl Paths {
                     )));
                 }
             }
+            snapshots.push((path.clone(), previous));
         }
         if on {
             let contents = [
@@ -494,6 +497,28 @@ impl Paths {
                 }
                 write(&path, next.as_bytes())?;
             }
+            if let Err(error) = bus::reload() {
+                snapshots.push((path, existing));
+                for (target, previous) in snapshots.into_iter().rev() {
+                    let restored = match previous {
+                        Some(previous) => write(&target, previous.as_bytes()),
+                        None => fs::remove_file(&target).or_else(|error| {
+                            if error.kind() == io::ErrorKind::NotFound {
+                                Ok(())
+                            } else {
+                                Err(error)
+                            }
+                        }),
+                    };
+                    if let Err(restore) = restored {
+                        return Err(problem(format!(
+                            "Could not reload D-Bus: {error}. Could not restore {}: {restore}",
+                            target.display()
+                        )));
+                    }
+                }
+                return Err(problem(format!("Could not reload D-Bus: {error}")));
+            }
         } else {
             if let Some(body) = existing {
                 remove_picker_choice(&path, &body, &base, PICKER_ID)?;
@@ -501,8 +526,8 @@ impl Paths {
             for path in owned {
                 fs::remove_file(path)?;
             }
+            let _ = bus::reload();
         }
-        let _ = bus::reload();
         Ok(())
     }
 }
