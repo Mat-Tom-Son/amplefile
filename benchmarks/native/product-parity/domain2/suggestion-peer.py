@@ -15,8 +15,9 @@ elif "--no-session-persistence" in args:
     assert "templateIds" in prompt and "weekly-tidy" in prompt and "screenshots" in prompt
     assert "notes.txt" in prompt
     reply = {"suggestions": ["Review project notes"], "templateIds": ["weekly-tidy", "screenshots"]}
-    print(json.dumps({"type": "result", "result": json.dumps(reply)}), flush=True)
+    # The Engine may close the peer as soon as it reads the result.
     (Path(os.environ["HOME"]) / "template-response").write_text("sent")
+    print(json.dumps({"type": "result", "result": json.dumps(reply)}), flush=True)
 else:
     for line in sys.stdin:
         request = json.loads(line)
