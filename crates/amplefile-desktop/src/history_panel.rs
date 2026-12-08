@@ -120,31 +120,32 @@ pub(super) fn read(
             })
             .collect());
     }
-    Ok(amplefile_core::list_checkpoints(state, &folder.root)?
-        .into_iter()
-        .take(50)
-        .map(|c| {
-            let title = title(c.label.as_deref().unwrap_or(&c.reason));
-            Row {
-                label: if title.starts_with("Before ") {
-                    "Undo"
-                } else {
-                    "Restore"
-                },
-                title,
-                detail: format!(
-                    "{} · {} {}",
-                    when(&c.created_at),
-                    c.file_count,
-                    if c.file_count == 1 { "file" } else { "files" }
-                ),
-                restore: Some(Restore::Folder {
-                    scope: folder.id.clone(),
-                    checkpoint: c.checkpoint_id,
-                }),
-            }
-        })
-        .collect())
+    Ok(
+        amplefile_core::list_recent_checkpoints(state, &folder.root, 50)?
+            .into_iter()
+            .map(|c| {
+                let title = title(c.label.as_deref().unwrap_or(&c.reason));
+                Row {
+                    label: if title.starts_with("Before ") {
+                        "Undo"
+                    } else {
+                        "Restore"
+                    },
+                    title,
+                    detail: format!(
+                        "{} · {} {}",
+                        when(&c.created_at),
+                        c.file_count,
+                        if c.file_count == 1 { "file" } else { "files" }
+                    ),
+                    restore: Some(Restore::Folder {
+                        scope: folder.id.clone(),
+                        checkpoint: c.checkpoint_id,
+                    }),
+                }
+            })
+            .collect(),
+    )
 }
 impl FileManager {
     pub(super) fn restore_history(&mut self, target: Restore, w: &Window, cx: &mut Context<Self>) {

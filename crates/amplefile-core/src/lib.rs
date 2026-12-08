@@ -13,7 +13,7 @@ pub use chats::{
     list_chats, read_chat, valid_chat_id,
 };
 pub use folder::{EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry};
-pub use history::{CheckpointSummary, list_checkpoints};
+pub use history::{CheckpointSummary, list_checkpoints, list_recent_checkpoints};
 pub use registry::{
     ConnectedFolder, FolderIdentity, FolderLocation, Registry, read_identity, read_role_purpose,
     state_root,
