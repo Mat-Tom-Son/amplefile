@@ -92,8 +92,12 @@ impl FileManager {
     }
 
     pub fn read_sidebar_chats(&mut self, force: bool, cx: &mut Context<Self>) {
-        let roots = self
-            .folders
+        let folders = if self.agent {
+            Vec::new()
+        } else {
+            self.folders.clone()
+        };
+        let roots = folders
             .iter()
             .map(|f| (f.id.clone(), f.root.clone()))
             .collect::<Vec<_>>();
@@ -112,8 +116,7 @@ impl FileManager {
         self.extras.last = Some(Instant::now());
         self.extras.scan += 1;
         let scan = self.extras.scan;
-        let folders = self.folders.clone();
-        let current_folder=self.folder.as_ref().map(|f|f.id.clone());
+        let current_folder = self.folder.as_ref().map(|f| f.id.clone());
         let state = self.state.clone();
         let agent=self.agent;
         let need_watch=self.extras.branches.watcher.is_none();
@@ -203,7 +206,10 @@ impl FileManager {
                         for child in &mut branches{
                             if let Some(r)=rows.iter().find(|r|r.folder.id==child.folder && r.chat.id==child.chat && r.chat.title!="New Chat"){child.title=r.chat.title.clone();}
                         }
-                        this.extras.branches.rows=branches;
+                        if this.extras.branches.rows != branches {
+                            this.extras.branches.rows = branches;
+                            this.invalidate_agent_history();
+                        }
                     }
                     rows.retain(|r|this.extras.branches.find(&r.folder.id,&r.chat.id).is_none());
                     this.extras.chats = rows;

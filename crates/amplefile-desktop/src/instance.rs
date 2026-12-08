@@ -73,7 +73,7 @@ impl Intent {
         match self {
             Self::Agent(at) => {
                 if let Ok(s) = state_root() {
-                    agent::open_at(s, at, cx)
+                    agent::toggle(s, at, cx)
                 }
             }
             Self::NewWindow => cx.dispatch_action(&NewWindow),

@@ -56,6 +56,8 @@ pub struct Book {
     pub quitting: bool,
     #[cfg(target_os = "linux")]
     backgrounded: bool,
+    #[cfg(target_os = "linux")]
+    file_close_notice_pending: bool,
 }
 impl Global for Book {}
 impl Book {
@@ -99,6 +101,8 @@ pub fn start(
         quitting: false,
         #[cfg(target_os = "linux")]
         backgrounded: false,
+        #[cfg(target_os = "linux")]
+        file_close_notice_pending: false,
     });
     if !show_files {
         cx.global_mut::<Book>().restoring = false;
@@ -241,6 +245,7 @@ fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx
             if book.backgrounded {
                 let _ = amplefile_host::HostClient::desktop_backgrounded(&book.state, false);
                 book.backgrounded = false;
+                book.file_close_notice_pending = false;
             }
             book.save();
         }
@@ -303,14 +308,16 @@ pub fn closed(cx: &mut App) {
     }
     book.save();
     #[cfg(target_os = "linux")]
-    if had_file_windows
+    if (had_file_windows || live.is_empty())
         && book.active.is_empty()
         && amplefile_host::HostClient::desktop_backgrounded(&book.state, true).is_ok()
     {
         book.backgrounded = true;
+        book.file_close_notice_pending |= had_file_windows;
     }
     #[cfg(target_os = "linux")]
-    if book.backgrounded && live.is_empty() {
+    if book.file_close_notice_pending && live.is_empty() {
+        book.file_close_notice_pending = false;
         crate::still_running_notice::show_once(&book.state);
     }
     // GPUI's Linux backends stop their event loop when the final native

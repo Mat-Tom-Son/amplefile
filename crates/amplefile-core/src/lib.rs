@@ -51,9 +51,10 @@ pub use checkpoint::{
 };
 
 pub use checkpoint::{
-    DeletedEntry, RecentlyDeletedListing, RestoredEntry, RetentionPurge, delete_chat, delete_entry,
-    list_recently_deleted, purge_expired_recently_deleted, review_deleted_item, restore_deleted_file_checkpoint,
-    restore_recently_deleted, set_recently_deleted_retention,
+    DeletedEntry, RecentlyDeletedListing, RestoredEntry, RetentionPurge, delete_agent_chat,
+    delete_chat, delete_entry, list_recently_deleted, purge_expired_recently_deleted,
+    restore_deleted_file_checkpoint, restore_recently_deleted, review_deleted_item,
+    set_recently_deleted_retention,
 };
 
 pub use checkpoint::{

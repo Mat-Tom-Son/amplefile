@@ -102,6 +102,50 @@ Expand a Chat in the sidebar to see its delegated work. Open a child to read its
 
 The [Linux file window and Chat parity inventory](../benchmarks/native/product-parity/README.md) records paired observations, release model requests and remaining native work.
 
+### AmpleFile Agent
+
+**View → Toggle AmpleFile Agent** (Ctrl+J on Linux) opens or closes the
+400 × 560 AmpleFile Agent popover. On X11 it opens near the invoking
+window's top-right corner or beside the tray pointer. With neither
+anchor it uses the work-area corner nearest the desktop panel. The
+popover requests exclusion from the taskbar and pager. Wayland gives GPUI a floating
+toplevel whose position and taskbar treatment are controlled by the
+compositor. StatusNotifier does not expose the tray icon rectangle. The Agent menu
+entry uses the current pointer on X11. Clicking the tray item itself
+brings the file manager forward. **Open AmpleFile** and **Quit AmpleFile**
+are in the same menu. The system package manager supplies RPM updates.
+
+The popover closes on focus loss or Escape. Escape first closes any open
+Chat actions or clears the **Search Chats** field, then returns from **Chats**
+to the current Chat. Dismissing the popover keeps the Chats search and an
+in-progress rename. **New Chat** and Ctrl+N are available after the host
+confirms a send. In **Chats**, search saved titles, browse date groups, and
+open a Chat or its recorded children. Rows show Working, Question, Needs
+Your Answer, and Draft when applicable.
+The row action renames an idle Chat or moves it into Recently Deleted.
+**Restore** there puts the Chat back under its original id. A Chat with
+unfinished work cannot be deleted.
+
+The Agent composer saves each Chat's draft. Sending clears the draft before
+the host starts the turn. The host restores the draft if the message could
+not be saved, including if the popover closed while the send was in progress.
+The composer supports `@` Worker
+mentions with Role purposes. Drop files or folders on the popover, or
+paste a single HTTP or HTTPS link into its empty message box, to stage a
+reference. GPUI's Linux drop event provides local file paths. Browser
+link drags need a GPUI text or URI drop event. During a supported running
+turn, Return steers if the composer has no staged references. The request view shows **Delegated
+Work** and **Files and Connected Folders** when the request records them.
+
+The overview is available through `amplefile-native agent overview --json`
+and on-demand narration inside an Agent Chat. The popover renders the
+conversation. Its window actions leave the overview seen markers as they were.
+
+The native desktop executable takes a folder argument or `--new-window`
+to open a file window. `--agent` toggles the popover for the active
+preview profile and opens it if the preview has no window. `--quit`
+ends that preview session.
+
 ### Tour and folder settings
 
 The first file window offers a tour. **Settings → About → Take the Tour** reopens it over the file manager. The tour walks through making or connecting a folder. Its AI Agent Apps step shows provider readiness, offers the same setup actions as Settings, and lets the person search and save the Worker Model without leaving the tour. The Browser step follows the deferred Browser pane.

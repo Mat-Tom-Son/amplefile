@@ -58,6 +58,19 @@ enum Target {
     Panel,
     Divider(panes::Pane),
     ChatBack,
+    AgentChats,
+    AgentResultFile(String, String),
+    RetryAgent,
+    RemoveChatReference(String),
+    AgentChat(String),
+    AgentChatSearch,
+    AgentChatActions(String),
+    AgentChatRename(String),
+    AgentChatDelete(String),
+    AgentChatTitle,
+    AgentChatSave(String),
+    NewAgentChat,
+    ResumeAgentDraft,
     Info,
     History,
     OpenVersionHistory(PathBuf),
@@ -454,7 +467,18 @@ impl Contents<'_> {
             target,
             &[Action::Focus, Action::SetValue],
         );
-        node.set_value(input.read(cx).value().to_string());
+        let value = input.read(cx).value();
+        let mut text = Node::new(Role::TextRun);
+        text.set_character_lengths(
+            value
+                .chars()
+                .map(|c| c.len_utf8() as u8)
+                .collect::<Vec<_>>(),
+        );
+        text.set_value(value.to_string());
+        let text_id = id(("input-text", key));
+        node.push_child(text_id);
+        self.rows.push((text_id, text));
         if input.read(cx).focus_handle(cx).is_focused(w) {
             self.focus = key
         }
@@ -786,6 +810,118 @@ fn build(
             t.rows.push((list_id, list));
         }
     }
+    if v.agent {
+        if let Some(error) = v.agent_load_error() {
+            t.text(
+                &mut root,
+                "agent-load-error",
+                format!("The AmpleFile Agent is unavailable. {error}"),
+            );
+            t.button(&mut root, "Try Again", Target::RetryAgent);
+            t.rows.push((ROOT, root));
+            return TreeUpdate {
+                nodes: t.rows,
+                tree: Some(TreeInfo::new(ROOT)),
+                tree_id: TreeId::ROOT,
+                focus: t.focus,
+            };
+        }
+        let history = v.agent_history.as_ref().filter(|history| history.open);
+        t.button(
+            &mut root,
+            if history.is_some() {
+                "Back to Chat"
+            } else {
+                "Chats"
+            },
+            Target::AgentChats,
+        );
+        if !v.agent_send_pending() {
+            t.button(&mut root, "New Chat", Target::NewAgentChat);
+        }
+        if history.is_none() {
+            t.text(&mut root, "agent-chat-title", v.agent_chat_title());
+            if v.chat.unavailable {
+                t.text(&mut root, "agent-missing-chat", "This Chat is unavailable.");
+                t.button(&mut root, "Choose Another Chat", Target::AgentChats);
+                t.rows.push((ROOT, root));
+                return TreeUpdate {
+                    nodes: t.rows,
+                    tree: Some(TreeInfo::new(ROOT)),
+                    tree_id: TreeId::ROOT,
+                    focus: t.focus,
+                };
+            }
+        }
+        if let Some(history) = history {
+            t.input(
+                &mut root,
+                "Search Chats",
+                Target::AgentChatSearch,
+                &history.query,
+                w,
+                cx,
+            );
+            if v.agent_unsaved_draft_visible() && !v.agent_send_pending() {
+                t.button(&mut root, "New Chat · Draft", Target::ResumeAgentDraft);
+            }
+            for row in v.agent_filtered_chats() {
+                let chat = &row.chat;
+                let status = row.status;
+                let label = status.map_or_else(
+                    || chat.title.clone(),
+                    |status| format!("{} · {status}", chat.title),
+                );
+                t.button(&mut root, label, Target::AgentChat(chat.id.clone()));
+                if !history.busy && status != Some("Working") {
+                    t.button(
+                        &mut root,
+                        format!("Actions for {}", chat.title),
+                        Target::AgentChatActions(chat.id.clone()),
+                    );
+                }
+            }
+            match &history.editing {
+                Some(agent::HistoryEdit::Menu(id)) if !history.busy => {
+                    t.button(&mut root, "Rename", Target::AgentChatRename(id.clone()));
+                    if !matches!(
+                        v.agent_chat_status(id),
+                        Some("Question" | "Needs Your Answer")
+                    ) {
+                        t.button(
+                            &mut root,
+                            "Delete Chat",
+                            Target::AgentChatDelete(id.clone()),
+                        );
+                    }
+                }
+                Some(agent::HistoryEdit::Rename(id)) if !history.busy => {
+                    t.input(
+                        &mut root,
+                        "Chat Title",
+                        Target::AgentChatTitle,
+                        &history.rename,
+                        w,
+                        cx,
+                    );
+                    if !history.rename.read(cx).value().trim().is_empty() {
+                        t.button(&mut root, "Save", Target::AgentChatSave(id.clone()));
+                    }
+                }
+                _ => {}
+            }
+            if let Some(error) = &history.error {
+                t.text(&mut root, "agent-history-error", error.clone());
+            }
+            t.rows.push((ROOT, root));
+            return TreeUpdate {
+                nodes: t.rows,
+                tree: Some(TreeInfo::new(ROOT)),
+                tree_id: TreeId::ROOT,
+                focus: t.focus,
+            };
+        }
+    }
     if let Some(path) = version_history_accessibility::selected_file(v) {
         t.button(
             &mut root,
@@ -1088,12 +1224,64 @@ fn build(
                 }
             }
         }
+        if v.agent
+            && let Some(work) = &v.chat.questions.work
+        {
+            for (index, label) in crate::chat_work::agent_placement_labels(work)
+                .into_iter()
+                .enumerate()
+            {
+                t.text(&mut root, ("agent-placement", index), label);
+            }
+            if !work.children.is_empty() {
+                t.text(&mut root, "agent-delegated-work", "Delegated Work");
+                for (index, child) in work.children.iter().enumerate() {
+                    t.text(
+                        &mut root,
+                        ("agent-work-child", index),
+                        format!("{} · {}", child.title, child.label),
+                    );
+                }
+            }
+            for file in &work.files {
+                let title = places::folder_name(Path::new(&file.path));
+                t.button(
+                    &mut root,
+                    title,
+                    Target::AgentResultFile(file.connected_folder_id.clone(), file.path.clone()),
+                );
+            }
+        }
         if (v.agent || v.folder.is_some()) && v.chat.child.is_none() {
-            if !v.agent && v.chat.tab!=chat::PanelTab::Chat {
-                let (count,first)=v.reference_summary();
-                if let Some((path,_))=first {
-                    t.button(&mut root,format!("Remove {}",places::folder_name(Path::new(path))),Target::RemoveInfoReference(path.to_owned()));
-                    if count>1 {t.text(&mut root,"additional-references",format!("+{}",count-1));}
+            if v.agent || v.chat.tab == chat::PanelTab::Chat {
+                for path in &v.chat.refs.items {
+                    let label = if path.contains("://") {
+                        path.clone()
+                    } else {
+                        places::folder_name(Path::new(path))
+                    };
+                    t.button(
+                        &mut root,
+                        format!("Remove {label}"),
+                        Target::RemoveChatReference(path.clone()),
+                    );
+                }
+            }
+            if !v.agent && v.chat.tab != chat::PanelTab::Chat {
+                let (count, first) = v.reference_summary();
+                if let Some((path, _)) = first {
+                    t.button(
+                        &mut root,
+                        format!("Remove {}", places::folder_name(Path::new(path))),
+                        Target::RemoveInfoReference(path.to_owned()),
+                    );
+                    if count > 1 {
+                        t.text(
+                            &mut root,
+                            "additional-references",
+                            format!("+{}", count - 1),
+                        );
+                    }
                 }
             }
 
@@ -1165,7 +1353,11 @@ fn build(
             }
             if v.request_stop_task().is_some() && !v.chat.stopping {
                 t.button(&mut root, "Stop Worker", Target::Stop)
-            } else if !v.chat.input.read(cx).value().trim().is_empty() && v.chat.refs.checking==0 && (!v.chat.busy||v.chat.opening) && v.chat.deferred_send.is_none() {
+            } else if !v.chat.input.read(cx).value().trim().is_empty()
+                && v.chat.refs.checking == 0
+                && (!v.chat.busy || !v.agent && v.chat.opening)
+                && v.chat.deferred_send.is_none()
+            {
                 t.button(&mut root, "Send", Target::Send)
             }
         }
@@ -1341,6 +1533,54 @@ fn act(
             cx.notify();
         }
         Target::ChatBack => v.chat_back(w, cx),
+        Target::AgentChats => v.toggle_agent_chats(w, cx),
+        Target::AgentResultFile(folder, path) => {
+            if let Some(file) = v
+                .chat
+                .questions
+                .work
+                .as_ref()
+                .and_then(|work| {
+                    work.files
+                        .iter()
+                        .find(|file| file.connected_folder_id == folder && file.path == path)
+                })
+                .cloned()
+            {
+                v.open_work_file(file, cx);
+            }
+        }
+        Target::RetryAgent => v.load_agent(w, cx),
+        Target::RemoveChatReference(path) => v.remove_chat_reference(&path, cx),
+        Target::NewAgentChat | Target::ResumeAgentDraft => v.new_agent_chat(w, cx),
+        Target::AgentChat(id) => {
+            if v.agent_history.as_ref().is_some_and(|history| history.open)
+                && v.agent_filtered_chats().any(|row| row.chat.id == id)
+            {
+                v.select_agent_chat(id, w, cx);
+            }
+        }
+        Target::AgentChatActions(id) => v.toggle_agent_chat_actions(id, cx),
+        Target::AgentChatRename(id) => v.begin_agent_rename(id, w, cx),
+        Target::AgentChatDelete(id) => v.delete_agent_chat(id, w, cx),
+        Target::AgentChatSave(id) => v.submit_agent_rename(id, w, cx),
+        Target::AgentChatSearch | Target::AgentChatTitle => {
+            if let Some(history) = v.agent_history.as_ref().filter(|history| history.open) {
+                let entity = if target == Target::AgentChatTitle {
+                    &history.rename
+                } else {
+                    &history.query
+                };
+                entity.update(cx, |input, cx| {
+                    if let (Action::SetValue, Some(ActionData::Value(value))) =
+                        (req.action, req.data)
+                    {
+                        input.set_value(String::from(value), w, cx);
+                    }
+                    input.focus(w, cx);
+                });
+            }
+        }
         Target::Child(chat) => v.open_chat(chat, w, cx),
         Target::Branch(folder, chat) => v.toggle_branch(&folder, &chat, cx),
         Target::FoldChats => v.toggle_sidebar_chats(cx),
@@ -1431,6 +1671,9 @@ fn act(
             cx,
         ),
         Target::Composer | Target::Find | Target::ModelFilter => {
+            if target == Target::Composer && v.agent_send_pending() {
+                return;
+            }
             let input = if target == Target::Composer {
                 &v.chat.input
             } else if target == Target::ModelFilter {

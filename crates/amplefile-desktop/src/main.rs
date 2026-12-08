@@ -178,7 +178,8 @@ struct FileManager {
     panel: bool,
     panel_motion: motion::PanelMotion,
     chat: ChatPanel,
-    overview: agent::Overview,
+    agent_state: agent::State,
+    agent_history: Option<agent::History>,
     search: search::FileSearch,
     smart: smart_search::SmartSearch,
     edits: file_actions::NameEditor,
@@ -208,6 +209,7 @@ impl FileManager {
         focus.focus(window);
         cx.on_focus(&focus, window, |_, _, cx| cx.notify()).detach();
         cx.on_blur(&focus, window, |_, _, cx| cx.notify()).detach();
+        let agent_history = agent.then(|| agent::History::new(window, cx));
         let mut view = Self {
             tour: tour::Guide::new(cx),
             accessibility: accessibility::Accessibility::new(window, cx),
@@ -258,7 +260,8 @@ impl FileManager {
             panel: true,
             panel_motion: Default::default(),
             chat: ChatPanel::new(window, cx),
-            overview: Default::default(),
+            agent_state: Default::default(),
+            agent_history,
             search: search::FileSearch::new(window, cx),
             smart: Default::default(),
             edits: file_actions::NameEditor::new(window, cx),
@@ -271,15 +274,15 @@ impl FileManager {
         view.read_worker_setup(cx);
         trash::observe(window, cx);
         smart_search::observe(cx);
-        let host_state = view.state.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Err(e) = amplefile_host::HostClient::launch(&host_state) {
-                    eprintln!("Could not start the AmpleFile Engine: {e}");
-                }
-            })
-            .detach();
         if !agent {
+            let host_state = view.state.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    if let Err(e) = amplefile_host::HostClient::launch(&host_state) {
+                        eprintln!("Could not start the AmpleFile Engine: {e}");
+                    }
+                })
+                .detach();
             view.observe_chat_sidebar(window, cx);
             cx.observe_window_activation(window, |view, w, cx| {
                 view.chat_window_activation(w);
@@ -795,6 +798,7 @@ fn main() {
         chat_delivery::bind(cx);
         preview::bind(cx);
         file_actions::bind(cx);
+        agent::bind(cx);
         appearance::load(&state, cx);
         let cmd = if cfg!(target_os = "macos") {
             "cmd"
@@ -851,7 +855,6 @@ fn main() {
                 name: "AmpleFile".into(),
                 items: vec![
                     MenuItem::action("Settings…", settings::OpenSettings),
-                    MenuItem::action("AmpleFile Agent", agent::OpenAgent),
                     #[cfg(not(target_os = "linux"))]
                     MenuItem::action("Quit AmpleFile", Quit),
                 ],
@@ -904,6 +907,8 @@ fn main() {
             Menu {
                 name: "View".into(),
                 items: vec![
+                    MenuItem::action("Toggle AmpleFile Agent", agent::ToggleAgent),
+                    MenuItem::separator(),
                     MenuItem::action("Refresh", Refresh),
                     MenuItem::action("Show Hidden Files", ShowHidden),
                     MenuItem::action("Show Tab Bar", tabs::ToggleTabBar),
@@ -947,9 +952,11 @@ fn main() {
             )
         });
         let agent_state = state.clone();
-        cx.on_action(move |_: &agent::OpenAgent, cx| agent::open(agent_state.clone(), cx));
+        cx.on_action(move |_: &agent::OpenAgent, cx| agent::open_at(agent_state.clone(), None, cx));
         let agent_state = state.clone();
-        cx.on_action(move |_: &agent::ToggleAgent, cx| agent::toggle(agent_state.clone(), cx));
+        cx.on_action(move |_: &agent::ToggleAgent, cx| {
+            agent::toggle(agent_state.clone(), None, cx)
+        });
         let new_path = home.clone();
         cx.on_action(move |_: &NewWindow, cx| window_book::new(new_path.clone(), cx));
         let quit_state = state.clone();

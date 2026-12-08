@@ -651,8 +651,12 @@
       },
       "closeWhen": "On Linux Ctrl+J and View → Toggle AmpleFile Agent show and then hide the Agent.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-009",
@@ -677,8 +681,12 @@
       },
       "closeWhen": "The Agent's Chats view can be searched, is grouped by day, and shows each Chat's status and children.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-010",
@@ -701,8 +709,12 @@
       },
       "closeWhen": "An Agent Chat can be renamed from its Chats list and the new title persists.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-011",
@@ -725,8 +737,12 @@
       },
       "closeWhen": "Deleting an Agent Chat moves it to Recently Deleted and is refused while it waits on an answer.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-015",
@@ -774,8 +790,12 @@
       },
       "closeWhen": "Typing @ in the Agent composer lists Connected Folders with Role purposes and the send carries the addressed ids.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-021",
@@ -799,8 +819,12 @@
       },
       "closeWhen": "After an Agent request that delegates and copies files, the surface lists each child with its outcome and each placement.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-027",
@@ -1803,8 +1827,12 @@
       },
       "closeWhen": "In the Agent window, the tree exposes a Chats button that opens a list of saved Agent Chats, and choosing one through AT-SPI opens it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-ENG-003",
@@ -2531,8 +2559,12 @@
       },
       "closeWhen": "An agent.chat.delete entry made by 0.4.1 restores into the AmpleFile Agent's Chats, and deleting an AmpleFile Agent Chat creates such an entry.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-DOM-064",
@@ -4844,8 +4876,12 @@
       },
       "closeWhen": "Clicking outside the Agent surface hides it, and the next tray click shows it again.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-003",
@@ -4867,8 +4903,12 @@
       },
       "closeWhen": "Pressing Escape in the Agent surface hides it, or first closes the Chats list.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-005",
@@ -4892,8 +4932,12 @@
       },
       "closeWhen": "Ctrl+N in the Agent surface starts a new Agent Chat.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-006",
@@ -4919,8 +4963,12 @@
       },
       "closeWhen": "Decide: either remove the Overview screen or record it as an intended addition in the rebuild docs.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-007",
@@ -4943,8 +4991,12 @@
       },
       "closeWhen": "No window action advances the popover seen marker, or the docs and Agent narration account for it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-008",
@@ -4966,8 +5018,12 @@
       },
       "closeWhen": "Clicking an overview row opens the Chat or request it refers to (if the overview stays).",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-013",
@@ -4990,8 +5046,12 @@
       },
       "closeWhen": "With a second Agent Chat running, the Agent surface shows a strip that opens it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-014",
@@ -5014,8 +5074,12 @@
       },
       "closeWhen": "Type in one Agent Chat, switch away and back: the draft and chips return.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-018",
@@ -5039,8 +5103,12 @@
       },
       "closeWhen": "Sending during a running Agent turn steers it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-019",
@@ -5063,8 +5131,12 @@
       },
       "closeWhen": "Stopping a finished Agent request shows 'The work had already ended.'",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-022",
@@ -5089,8 +5161,12 @@
       },
       "closeWhen": "With the host unavailable the Agent shows the unavailable card with Try Again.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-025",
@@ -5115,8 +5191,12 @@
       },
       "closeWhen": "The rebuild docs describe the Agent window it actually ships, or the code matches them.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-028",
@@ -11667,8 +11747,12 @@
       },
       "closeWhen": "The tray item remains after the last window closes until the person quits.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-082",
@@ -11691,8 +11775,12 @@
       },
       "closeWhen": "Clicking the tray icon fronts the file manager window.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-083",
@@ -14734,8 +14822,12 @@
       },
       "closeWhen": "The Agent's Chats view shows the empty, no-match and error states.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-016",
@@ -14757,8 +14849,12 @@
       },
       "closeWhen": "Pasting a URL into the empty Agent composer stages it as a link chip.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-020",
@@ -14781,8 +14877,12 @@
       },
       "closeWhen": "Agent window acts use one consistent surface id.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-023",
@@ -14805,8 +14905,12 @@
       },
       "closeWhen": "The Agent header shows the current Chat title and its harness mark.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-024",
@@ -14828,8 +14932,12 @@
       },
       "closeWhen": "Header matches 0.4.1 or the additions are recorded as intended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-026",
@@ -22406,8 +22514,12 @@
       },
       "closeWhen": "The switches are documented as supported launch surface, or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-167",
@@ -22432,8 +22544,12 @@
       },
       "closeWhen": "The tray menu lists the same items in the same order as 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-168",
@@ -22455,8 +22571,12 @@
       },
       "closeWhen": "The tray item shows the AmpleFile mark.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-169",
@@ -22478,8 +22598,12 @@
       },
       "closeWhen": "Hovering the tray item during a turn says AmpleFile is working on it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-170",

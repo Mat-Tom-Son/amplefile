@@ -187,9 +187,10 @@ pub use restore::{
 mod recovery;
 pub use recovery::{
     DeletedEntry, MoveParents, RecentlyDeletedListing, RecoveryMove, RestoredEntry, RetentionPurge,
-    delete_chat, delete_entry, list_recently_deleted, move_recovery_payload, purge_expired_recently_deleted, review_deleted_item,
-    recreate_move_parents, restore_deleted_file_checkpoint, restore_recently_deleted,
-    set_recently_deleted_retention, with_put_back_checkpoint,
+    delete_agent_chat, delete_chat, delete_entry, list_recently_deleted, move_recovery_payload,
+    purge_expired_recently_deleted, recreate_move_parents, restore_deleted_file_checkpoint,
+    restore_recently_deleted, review_deleted_item, set_recently_deleted_retention,
+    with_put_back_checkpoint,
 };
 
 #[cfg(target_os = "linux")]

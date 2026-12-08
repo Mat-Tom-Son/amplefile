@@ -374,6 +374,24 @@ impl Server {
         }
         Ok(value)
     }
+    pub(crate) fn chat_work(
+        &self,
+        scope: &str,
+        chat: &str,
+    ) -> io::Result<Option<amplefile_engine::ChatWork>> {
+        let mut work = self.engine.chat_work(scope, chat)?;
+        if scope == "amplefile-agent"
+            && let Some(work) = &mut work
+        {
+            let detail = self.engine.request(&work.task_id.to_string())?;
+            let record = &detail["record"];
+            if !matches!(record["state"].as_str(), Some("working" | "handed_off")) {
+                work.placements = placement_rows(&record["attachments"], &record["actions"]);
+            }
+        }
+        Ok(work)
+    }
+
     fn saved_task(&self, task: &str, scope: Option<&str>, result: bool) -> io::Result<Value> {
         let row = match self.engine.recorded_turn(task, scope) {
             Ok(row) => row,
@@ -958,6 +976,57 @@ fn attachment_dispositions(attachments: &Value, actions: &Value) -> Value {
         json!({"attachment":attachment,"status":"unrecorded"})
     }).collect::<Vec<_>>().into()
 }
+fn placement_rows(attachments: &Value, actions: &Value) -> Vec<amplefile_engine::WorkPlacement> {
+    use amplefile_engine::WorkPlacement;
+    let dispositions = attachment_dispositions(attachments, actions);
+    let placements = dispositions
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    placements
+        .iter()
+        .filter_map(|item| {
+            let name = item["attachment"]["name"].as_str()?.to_owned();
+            let destination = || item["connectedFolderName"].as_str().map(str::to_owned);
+            Some(match item["status"].as_str()? {
+                "placed" => WorkPlacement::Copied {
+                    name,
+                    destination: destination()?,
+                },
+                "registered" => WorkPlacement::Connected {
+                    name: Some(name),
+                    destination: destination()?,
+                },
+                "unrecorded" => WorkPlacement::Unrecorded(name),
+                _ => return None,
+            })
+        })
+        .chain(
+            actions
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|action| {
+                    let destination = action["connectedFolderName"].as_str()?.to_owned();
+                    match action["command"].as_str()? {
+                        "connected-folders.create" => Some(WorkPlacement::Created(destination)),
+                        "connected-folders.register"
+                            if !placements.iter().any(|item| {
+                                item["status"] == "registered"
+                                    && item["attachment"]["target"] == action["connectedFolderRoot"]
+                            }) =>
+                        {
+                            Some(WorkPlacement::Connected {
+                                name: None,
+                                destination,
+                            })
+                        }
+                        _ => None,
+                    }
+                }),
+        )
+        .collect()
+}
 fn open_questions(detail: &Value) -> usize {
     detail["questions"]
         .as_array()
@@ -987,4 +1056,46 @@ fn summary(r: &Value, scope: Option<&str>) -> Value {
         .map(|t| t["taskId"].clone())
         .unwrap_or(Value::Null);
     v
+}
+
+#[cfg(test)]
+mod agent_placement_tests {
+    use super::*;
+    use amplefile_engine::WorkPlacement;
+
+    #[test]
+    fn agent_work_trail_uses_recorded_placement_and_only_one_row_per_registration() {
+        let attachments = json!([
+            {"kind": "file", "target": "/tmp/report", "name": "report"},
+            {"kind": "folder", "target": "/tmp/lab", "name": "lab"},
+            {"kind": "url", "target": "https://example.test", "name": "Reference"}
+        ]);
+        let actions = json!([
+            {"command": "files.add", "sources": ["/tmp/other"], "connectedFolderName": "Wrong"},
+            {"command": "files.add", "sources": ["/tmp/report"], "connectedFolderName": "Reports"},
+            {"command": "connected-folders.register", "connectedFolderRoot": "/tmp/lab", "connectedFolderName": "Lab"},
+            {"command": "connected-folders.create", "connectedFolderName": "Archive"},
+            {"command": "connected-folders.register", "connectedFolderRoot": "/tmp/ref", "connectedFolderName": "Other"},
+            {"command": "chat.send", "connectedFolderName": "Reports"}
+        ]);
+        assert_eq!(
+            placement_rows(&attachments, &actions),
+            [
+                WorkPlacement::Copied {
+                    name: "report".into(),
+                    destination: "Reports".into()
+                },
+                WorkPlacement::Connected {
+                    name: Some("lab".into()),
+                    destination: "Lab".into()
+                },
+                WorkPlacement::Unrecorded("Reference".into()),
+                WorkPlacement::Created("Archive".into()),
+                WorkPlacement::Connected {
+                    name: None,
+                    destination: "Other".into()
+                },
+            ]
+        );
+    }
 }

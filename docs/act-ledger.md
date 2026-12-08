@@ -426,7 +426,13 @@ write, so overlapping operations cannot recreate or rename a deleted Chat.
 
 `agent send|ask|answer|status|result|wait|stop|abort|list` are direct verbs,
 joined by `agent overview` ([the overview](amplefile-agent-overview.md)). The
-CLI group is `agent`. Automation verbs are in [Automations](automations.md);
+CLI group is `agent`. In the native preview, **Chats → Rename** and
+**Delete Chat** issue `agent.chat.rename` and `agent.chat.delete` receipts
+from the popover. They address a machine-local transcript by id. Deletion
+holds the Agent Chat's work reservation through the move, including while
+a request waits for an answer or a stopped turn is draining. Recently
+Deleted restores the transcript to the same id and refuses to replace
+another Chat. Automation verbs are in [Automations](automations.md);
 `automations enable` is the prepared verb that pins a declaration digest.
 
 ### Receipts

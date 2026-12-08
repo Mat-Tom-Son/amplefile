@@ -6,6 +6,8 @@ The reference is the installed Fedora RPM `amplefile-desktop-0.4.1-1.x86_64` and
 
 The [Worker Chat driver and evidence](worker-chat/README.md) cover the current native composer and lifecycle against the installed reference in a 1280 × 800 Xvfb window. The inventory below records the earlier comparison build.
 
+The AmpleFile Agent has a separate private X11 journey against linux-0.4.1, including saved Chats, input, request trails and the Linux tray. [AmpleFile Agent checks](agent/README.md)
+
 ## Verified fixes in the working tree
 
 | Area | Native result |

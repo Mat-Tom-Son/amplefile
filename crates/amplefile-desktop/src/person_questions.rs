@@ -58,10 +58,8 @@ impl FileManager {
                     .background_executor()
                     .spawn(async move {
                         let rows = query.person_questions(scope.as_deref(), &chat);
-                        let work = scope
-                            .map(|id| query.chat_work(id, chat))
-                            .transpose()
-                            .map(Option::flatten);
+                        let work = query
+                            .chat_work(scope.unwrap_or_else(|| crate::agent::SCOPE.into()), chat);
                         (rows, work)
                     })
                     .await;

@@ -13,7 +13,23 @@ pub struct ChatWork {
     pub checklist: Vec<WorkCheck>,
     pub children: Vec<WorkChild>,
     pub files: Vec<WorkFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placements: Vec<WorkPlacement>,
     pub summary: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WorkPlacement {
+    Copied {
+        name: String,
+        destination: String,
+    },
+    Connected {
+        name: Option<String>,
+        destination: String,
+    },
+    Created(String),
+    Unrecorded(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +58,10 @@ pub struct WorkerChatActivity {
     pub chat: String,
     pub working: bool,
     pub question: bool,
+    #[serde(default)]
+    pub running: bool,
+    #[serde(default)]
+    pub live_question: bool,
     pub replied_at: Option<String>,
 }
 
@@ -52,6 +72,8 @@ impl WorkerChatActivity {
             chat: chat.into(),
             working: false,
             question: false,
+            running: false,
+            live_question: false,
             replied_at: None,
         }
     }
@@ -70,7 +92,9 @@ impl Graph {
         for record in self.records.values() {
             let owner = &record["owner"];
             let (Some(folder), Some(chat)) = (
-                owner["connectedFolderId"].as_str(),
+                owner["connectedFolderId"]
+                    .as_str()
+                    .or_else(|| (record["kind"] == "agent").then_some("amplefile-agent")),
                 owner["conversationId"].as_str(),
             ) else {
                 continue;
@@ -87,10 +111,13 @@ impl Graph {
                 .entry((folder.into(), chat.into()))
                 .or_insert_with(|| WorkerChatActivity::new(folder, chat));
             current.working |= waiting;
-            current.question |= waiting
+            let needs_person = waiting
                 && self
                     .waiting_questions(record)
-                    .any(|q| q["respondent"] == "person");
+                    .any(|question| question["respondent"] == "person");
+            current.question |= needs_person;
+            current.running |= matches!(record["state"].as_str(), Some("working" | "handed_off"));
+            current.live_question |= needs_person && record["state"] == "working";
             if reply > current.replied_at.as_deref() {
                 current.replied_at = reply.map(str::to_owned);
             }
@@ -102,7 +129,9 @@ impl Graph {
         self.records
             .values()
             .filter(|r| {
-                r["owner"]["connectedFolderId"] == folder && r["owner"]["conversationId"] == chat
+                (r["owner"]["connectedFolderId"] == folder
+                    || (folder == "amplefile-agent" && r["kind"] == "agent"))
+                    && r["owner"]["conversationId"] == chat
             })
             .max_by_key(|r| {
                 (
@@ -154,11 +183,23 @@ impl Graph {
             self.result_files(record, &mut files)?
         };
         let mut children = Vec::new();
+        let mut registry = None;
         for child in rows(record, "childRequestIds").filter_map(|id| self.records.get(id.as_str()?))
         {
             children.push(WorkChild {
                 title: child["owner"]["connectedFolderName"]
                     .as_str()
+                    .or_else(|| {
+                        let id = child["owner"]["connectedFolderId"].as_str()?;
+                        let registry = registry
+                            .get_or_insert_with(|| {
+                                self.base
+                                    .parent()
+                                    .and_then(|state| amplefile_core::Registry::load(state).ok())
+                            })
+                            .as_ref()?;
+                        Some(registry.select(id).ok()?.name.as_str())
+                    })
                     .unwrap_or("AmpleFile")
                     .into(),
                 label: self.label(child).into(),
@@ -199,6 +240,7 @@ impl Graph {
             can_continue,
             children,
             files,
+            placements: Vec::new(),
             summary,
             checklist: rows(&record["checklist"], "items")
                 .filter_map(|item| {
@@ -248,20 +290,37 @@ impl Engine {
         let state = lock(&self.inner.state);
         let mut activity = lock(&self.inner.graph).worker_chat_activity();
         for active in state.active.values() {
-            if let Some(folder) = &active.record.connected_folder_id {
+            if let Some(folder) = active
+                .record
+                .connected_folder_id
+                .as_deref()
+                .or_else(|| active.record.is_agent.then_some("amplefile-agent"))
+            {
                 let chat = &active.record.request.chat_id;
                 let status = activity
-                    .entry((folder.clone(), chat.clone()))
+                    .entry((folder.to_owned(), chat.clone()))
                     .or_insert_with(|| WorkerChatActivity::new(folder, chat));
                 status.working = true;
-                status.question |= active.record.interaction.is_some();
+                status.running = true;
+                let live_question =
+                    active.record.interaction.is_some() || active.record.native_question.is_some();
+                status.question |=
+                    active.record.interaction.is_some() || active.record.is_agent && live_question;
+                status.live_question |= live_question;
             }
         }
         activity.into_values().collect()
     }
 
     pub fn chat_work(&self, folder: &str, chat: &str) -> io::Result<Option<ChatWork>> {
-        let live = self.running_worker_chat(folder, chat).is_some();
+        let live = if folder == "amplefile-agent" {
+            lock(&self.inner.state)
+                .active
+                .values()
+                .any(|active| active.record.is_agent && active.record.request.chat_id == chat)
+        } else {
+            self.running_worker_chat(folder, chat).is_some()
+        };
         lock(&self.inner.graph).chat_work(folder, chat, live)
     }
 

@@ -520,6 +520,9 @@ impl Render for FileTabs {
             .size_full()
             .flex()
             .flex_col()
+            .on_action(cx.listener(|this, _: &crate::agent::ToggleAgent, w, cx| {
+                crate::agent::toggle_from(this.state.clone(), w, cx);
+            }))
             .on_action(cx.listener(|this, _: &NewTab, w, cx| {
                 if let Some(place) = this.tabs[this.active]
                     .view

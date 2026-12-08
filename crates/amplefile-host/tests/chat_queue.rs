@@ -358,3 +358,155 @@ fn settled_delete_removes_only_the_deleted_chats_saved_draft() -> io::Result<()>
     );
     Ok(())
 }
+
+#[test]
+fn agent_send_handoff_survives_lost_reply_and_restores_only_an_unsent_draft() -> io::Result<()> {
+    use amplefile_host::{
+        AgentDraft, AgentSubmission, agent_submission_path, desktop_chat_draft_path,
+    };
+
+    let profile = Profile::new()?;
+    let session = profile.launch()?;
+    let host = &session.host;
+    let root = profile.state.join("management");
+    let marker = agent_submission_path(&profile.state);
+    fs::create_dir_all(profile.state.join("native-window"))?;
+    let chat = "conversation-agent-delivery".to_owned();
+    let mut send = AgentSubmission {
+        id: Uuid::new_v4(),
+        chat: chat.clone(),
+        draft: AgentDraft {
+            text: "fixture waiting".into(),
+            items: vec![],
+        },
+        addressed_connected_folder_ids: vec![],
+    };
+
+    fs::write(&marker, serde_json::to_vec(&send)?)?;
+    // A desktop that loses its last window drops the reply socket.
+    drop(HostClient::submit_agent_draft(&profile.state, send.id)?);
+    until("the host reconciling a send without its window", || {
+        (!marker.exists()).then_some(())
+    })?;
+    assert!(host.get(send.id)?.user_message_persisted);
+    let receipt = host.receipt(Uuid::new_v4(), send.id)?;
+    assert_eq!(receipt["state"], "ok");
+    assert_eq!(receipt["receipt"]["surface"], "popover");
+    assert_eq!(receipt["receipt"]["conversationId"], chat);
+    assert_eq!(receipt["receipt"]["taskId"], send.id.to_string());
+    let draft_path = desktop_chat_draft_path(&profile.state, "amplefile-agent", &chat);
+    assert!(!draft_path.exists());
+    fs::write(profile.peer.join("settle"), [])?;
+    until("the detached turn settling", || {
+        (host.get(send.id).ok()?.status == TurnStatus::Succeeded).then_some(())
+    })?;
+    let delivered = amplefile_core::read_chat(&root, &chat)?;
+    assert_eq!(delivered.iter().filter(|row| row.role == "user").count(), 1);
+    assert!(
+        delivered
+            .iter()
+            .any(|row| row.role == "assistant" && row.content == "The first reply is finished.")
+    );
+
+    send.id = Uuid::new_v4();
+    send.draft = AgentDraft {
+        text: "  Keep my unsent message.\nWith its second line.  ".into(),
+        items: vec![
+            profile
+                .home
+                .join("missing.txt")
+                .to_string_lossy()
+                .into_owned(),
+        ],
+    };
+    fs::write(&marker, serde_json::to_vec(&send)?)?;
+    let result = HostClient::submit_agent_draft(&profile.state, send.id)?.wait();
+    assert!(
+        result.is_err(),
+        "A missing reference should refuse the send"
+    );
+    let restored: AgentDraft = serde_json::from_slice(&fs::read(draft_path)?)?;
+    assert_eq!(restored.text, send.draft.text);
+    assert_eq!(restored.items, send.draft.items);
+    assert_eq!(
+        amplefile_core::read_chat(&root, &chat)?.len(),
+        delivered.len()
+    );
+    assert!(!marker.exists());
+    Ok(())
+}
+
+#[test]
+fn agent_act_lane_refuses_deleting_a_chat_waiting_for_a_person() -> io::Result<()> {
+    use amplefile_host::{ConversationAct, ManagementAct};
+
+    let profile = Profile::new()?;
+    let session = profile.launch()?;
+    let host = &session.host;
+    let chat = "conversation-agent-question".to_owned();
+    let root = profile.state.join("management");
+    let turn = host.start_agent(TurnRequest {
+        id: Uuid::new_v4(),
+        chat_id: chat.clone(),
+        cwd: root.clone(),
+        harness: Harness::Pi,
+        model: Some("fixture/chat-fixture".into()),
+        prompt: "fixture waiting".into(),
+    })?;
+    host.conversation(
+        Uuid::new_v4(),
+        None,
+        ConversationAct::Ask {
+            task: turn.request.id,
+            question: "Which draft should I use?".into(),
+            respondent: "person".into(),
+            options: Vec::new(),
+            asynchronous: false,
+        },
+        Surface::Cli,
+    )?;
+    until("the asking turn settling", || {
+        host.get(turn.request.id)
+            .ok()?
+            .status
+            .is_terminal()
+            .then_some(())
+    })?;
+    until("the durable question appearing in Chat activity", || {
+        host.worker_chat_activity()
+            .ok()?
+            .into_iter()
+            .find(|activity| {
+                activity.chat == chat
+                    && activity.question
+                    && !activity.running
+                    && !activity.live_question
+            })
+    })?;
+
+    let id = Uuid::new_v4();
+    let error = host
+        .management(
+            id,
+            ManagementAct::DeleteAgentChat { chat: chat.clone() },
+            Surface::Popover,
+        )
+        .expect_err(
+            "An Agent Chat with a durable unanswered question cannot move to Recently Deleted",
+        );
+    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    assert!(error.to_string().contains("outstanding work"));
+    let receipt = host.receipt(Uuid::new_v4(), id)?;
+    assert_eq!(receipt["state"], "error");
+    assert_eq!(receipt["command"], "agent.chat.delete");
+    assert_eq!(receipt["receipt"]["surface"], "popover");
+    assert_eq!(receipt["receipt"]["errorCode"], "conflict");
+    assert!(receipt["receipt"]["undoRef"].is_null());
+    assert!(!amplefile_core::read_chat(&root, &chat)?.is_empty());
+    assert!(
+        amplefile_core::list_recently_deleted(&profile.state)?
+            .entries
+            .is_empty()
+    );
+    Ok(())
+}

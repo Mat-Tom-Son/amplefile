@@ -142,11 +142,14 @@ fn view(manifest: &Value, registry: &Registry) -> Value {
         .folders()
         .iter()
         .any(|f| f.id == manifest["connectedFolderId"]);
-    let ready = (deleted_chat_id(manifest).is_some() && registered && manifest["held"].is_null()) || (manifest["reason"] == "connected-folders.delete"
-        && manifest["kind"] == "connected-folder"
-        && manifest["complete"] == true
-        && manifest["held"].is_null()
-        && !registered)
+    let ready = (deleted_chat_id(manifest).is_some()
+        && (registered || agent_chat_entry(manifest))
+        && manifest["held"].is_null())
+        || (manifest["reason"] == "connected-folders.delete"
+            && manifest["kind"] == "connected-folder"
+            && manifest["complete"] == true
+            && manifest["held"].is_null()
+            && !registered)
         || manifest["reason"] == "files.delete"
             && manifest["held"].is_null()
             && registry
@@ -269,7 +272,7 @@ fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
 }
 
 struct DeleteSource<'a> {
-    scope: &'a Scope,
+    check_parent: &'a dyn Fn() -> io::Result<()>,
     chat_title: Option<&'a str>,
     parent: &'a OwnedFd,
     path: &'a Path,
@@ -278,18 +281,8 @@ struct DeleteSource<'a> {
     original: fs::Stat,
 }
 impl DeleteSource<'_> {
-    fn check_parent(&self) -> io::Result<()> {
-        if self.chat_title.is_some() {
-            let live=chat_directory(self.scope)?;
-            let a=fs::fstat(&live)?;let b=fs::fstat(self.parent)?;
-            if (a.st_dev,a.st_ino)!=(b.st_dev,b.st_ino){return Err(invalid("The Chat directory changed."));}
-            Ok(())
-        } else {
-            check_parent(self.scope, self.parent, self.path, &self.scope.id)
-        }
-    }
     fn pin(&self) -> io::Result<()> {
-        self.check_parent()?;
+        (self.check_parent)()?;
         let now = fs::statat(self.parent, self.name, AtFlags::SYMLINK_NOFOLLOW)?;
         if now.st_dev != self.original.st_dev
             || now.st_ino != self.original.st_ino
@@ -302,9 +295,26 @@ impl DeleteSource<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct RecoveryOwner<'a> {
+    id: &'a str,
+    name: &'a str,
+    root: &'a Path,
+}
+
+impl<'a> From<&'a ConnectedFolder> for RecoveryOwner<'a> {
+    fn from(folder: &'a ConnectedFolder) -> Self {
+        Self {
+            id: &folder.id,
+            name: &folder.name,
+            root: &folder.root,
+        }
+    }
+}
+
 fn keep_in_recently_deleted(
     state: &Path,
-    folder: &ConnectedFolder,
+    owner: RecoveryOwner<'_>,
     src: &DeleteSource,
     receipt: &str,
     reason: &str,
@@ -326,10 +336,14 @@ fn keep_in_recently_deleted(
     let restore_by =
         (now + chrono::Duration::days(days as i64)).to_rfc3339_opts(SecondsFormat::Millis, true);
     let uncovered = json!([{"path":src.path,"reason":reason}]);
-    let mut manifest = json!({"version":1,"id":id,"kind":src.kind,"reason":"files.delete","connectedFolderId":folder.id,"connectedFolderName":folder.name,"originalPath":src.path,"sizeBytes":0,"deletedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true),"restoreBy":restore_by,"receiptId":receipt,"payload":{"kind":"tree","name":src.name},"complete":false,"uncovered":uncovered});
-    if let Some(title)=src.chat_title {
-        manifest["reason"]=json!("chats.delete");
-        manifest["displayName"]=json!(title);
+    let mut manifest = json!({"version":1,"id":id,"kind":src.kind,"reason":"files.delete","connectedFolderId":owner.id,"connectedFolderName":owner.name,"originalPath":src.path,"sizeBytes":0,"deletedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true),"restoreBy":restore_by,"receiptId":receipt,"payload":{"kind":"tree","name":src.name},"complete":false,"uncovered":uncovered});
+    if let Some(title) = src.chat_title {
+        manifest["reason"] = json!(if owner.id == AGENT_SCOPE {
+            "agent.chat.delete"
+        } else {
+            "chats.delete"
+        });
+        manifest["displayName"] = json!(title);
         manifest.as_object_mut().unwrap().remove("uncovered");
     }
     let name = CString::new(src.name).map_err(io::Error::other)?;
@@ -341,7 +355,7 @@ fn keep_in_recently_deleted(
             &payload,
             &name,
             || src.pin(),
-            || src.check_parent(),
+            src.check_parent,
         )
     })();
     let transfer = match transfer {
@@ -379,7 +393,7 @@ fn keep_in_recently_deleted(
         recovery["note"] = json!(transfer.note);
         if let Some(r) = transfer.retained {
             recovery["retainedOriginal"] = json!(
-                folder
+                owner
                     .root
                     .join(src.path.parent().unwrap())
                     .join(r)
@@ -394,25 +408,82 @@ fn chat_directory(scope:&Scope)->io::Result<OwnedFd>{
     let metadata=crate::chats::pinned_metadata(&scope.path,&scope.id)?;
     child_dir(&metadata,"conversations")
 }
-fn deleted_chat_id(m:&Value)->Option<&str>{
-    let name=m["payload"]["name"].as_str()?;
-    let chat=name.strip_suffix(".jsonl")?;
-    (m["reason"]=="chats.delete" && m["kind"]=="file" && crate::valid_chat_id(chat)
-        && m["originalPath"]==format!(".amplefile/conversations/{name}")).then_some(chat)
+const AGENT_SCOPE: &str = "amplefile-agent";
+fn agent_chat_entry(m: &Value) -> bool {
+    m["reason"] == "agent.chat.delete" && m["connectedFolderId"] == AGENT_SCOPE
 }
-pub fn delete_chat(state:&Path,folder:&ConnectedFolder,chat:&str,receipt:&str)->io::Result<Value>{
-    let summary=crate::chat_summary(&folder.root,chat)?;
-    let scope=Scope::new(state,folder,true)?;
-    let parent=chat_directory(&scope)?;
-    let name=format!("{chat}.jsonl");
-    let path=Path::new(".amplefile/conversations").join(&name);
-    let file=crate::portable::file_at(&parent,&name)?;
-    fs::flock(&file,FlockOperation::LockExclusive)?;
-    let original=fs::fstat(&file)?;
-    if original.st_nlink!=1 {return Err(invalid("Expected a Chat transcript with one file link."));}
-    let source=DeleteSource{scope:&scope,chat_title:Some(&summary.title),parent:&parent,path:&path,name:&name,kind:"file",original};
-    let recovery=keep_in_recently_deleted(state,folder,&source,receipt,"Chat transcript")?;
-    Ok(json!({"conversationId":chat,"recentlyDeleted":recovery}))
+fn deleted_chat_id(m: &Value) -> Option<&str> {
+    let name = m["payload"]["name"].as_str()?;
+    let chat = name.strip_suffix(".jsonl")?;
+    ((agent_chat_entry(m)
+        || (m["reason"] == "chats.delete" && m["connectedFolderId"] != AGENT_SCOPE))
+        && m["kind"] == "file"
+        && crate::valid_chat_id(chat)
+        && m["originalPath"] == format!(".amplefile/conversations/{name}"))
+    .then_some(chat)
+}
+fn agent_chat_directory(state: &Path) -> io::Result<OwnedFd> {
+    let management = child_dir(&root_dir(state)?, "management")?;
+    let metadata = child_dir(&management, ".amplefile")?;
+    child_dir(&metadata, "conversations")
+}
+pub fn delete_chat(
+    state: &Path,
+    folder: &ConnectedFolder,
+    chat: &str,
+    receipt: &str,
+) -> io::Result<Value> {
+    let scope = Scope::new(state, folder, true)?;
+    delete_chat_at(state, folder.into(), chat, receipt, || {
+        chat_directory(&scope)
+    })
+}
+pub fn delete_agent_chat(state: &Path, chat: &str, receipt: &str) -> io::Result<Value> {
+    let management = state.join("management");
+    let owner = RecoveryOwner {
+        id: AGENT_SCOPE,
+        name: "AmpleFile Agent",
+        root: &management,
+    };
+    delete_chat_at(state, owner, chat, receipt, || agent_chat_directory(state))
+}
+fn delete_chat_at(
+    state: &Path,
+    owner: RecoveryOwner<'_>,
+    chat: &str,
+    receipt: &str,
+    open: impl Fn() -> io::Result<OwnedFd>,
+) -> io::Result<Value> {
+    let summary = crate::chat_summary(owner.root, chat)?;
+    let parent = open()?;
+    let name = format!("{chat}.jsonl");
+    let path = Path::new(".amplefile/conversations").join(&name);
+    let file = crate::portable::file_at(&parent, &name)?;
+    fs::flock(&file, FlockOperation::LockExclusive)?;
+    let original = fs::fstat(&file)?;
+    if original.st_nlink != 1 {
+        return Err(invalid("Expected a Chat transcript with one file link."));
+    }
+    let check_parent = || same_chat_directory(&open()?, &parent);
+    let source = DeleteSource {
+        check_parent: &check_parent,
+        chat_title: Some(&summary.title),
+        parent: &parent,
+        path: &path,
+        name: &name,
+        kind: "file",
+        original,
+    };
+    let recovery = keep_in_recently_deleted(state, owner, &source, receipt, "Chat transcript")?;
+    Ok(json!({"conversationId": chat, "recentlyDeleted": recovery}))
+}
+fn same_chat_directory(live: &OwnedFd, expected: &OwnedFd) -> io::Result<()> {
+    let live = fs::fstat(live)?;
+    let expected = fs::fstat(expected)?;
+    if (live.st_dev, live.st_ino) != (expected.st_dev, expected.st_ino) {
+        return Err(invalid("The Chat directory changed."));
+    }
+    Ok(())
 }
 
 pub fn delete_entry(
@@ -460,7 +531,7 @@ pub(super) fn delete_pinned(
     };
     let src = DeleteSource {
         chat_title: None,
-        scope: &scope,
+        check_parent: &|| check_parent(&scope, &parent, path, &scope.id),
         parent: &parent,
         path,
         name: &name,
@@ -529,7 +600,7 @@ pub(super) fn delete_pinned(
     )?;
     let id = saved.checkpoint.checkpoint_id;
     let recovery = if let Some(reason) = reason {
-        match keep_in_recently_deleted(state, folder, &src, receipt_id, reason) {
+        match keep_in_recently_deleted(state, folder.into(), &src, receipt_id, reason) {
             Ok(r) => r,
             Err(e) => {
                 if fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
@@ -724,10 +795,21 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         ));
     }
     let registry = Registry::load(state)?;
-    let folder = registry.select(value_text(&initial, "connectedFolderId")?)?;
-    let scope = Scope::new(state, folder, true)?;
-    let history = scope.history(true)?.unwrap();
-    fs::flock(&history, FlockOperation::LockExclusive)?;
+    let agent = agent_chat_entry(&initial);
+    let folder = (!agent)
+        .then(|| registry.select(value_text(&initial, "connectedFolderId")?))
+        .transpose()?;
+    let scope = folder
+        .map(|folder| Scope::new(state, folder, true))
+        .transpose()?;
+    let history = scope
+        .as_ref()
+        .map(|scope| scope.history(true))
+        .transpose()?
+        .flatten();
+    if let Some(history) = &history {
+        fs::flock(history, FlockOperation::LockExclusive)?;
+    }
     fs::flock(&store, FlockOperation::LockExclusive)?;
     let dir = child_dir(&entries, id)?;
     let m = entry_manifest(&dir, id)?;
@@ -742,15 +824,26 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     let pinned = fs::statat(&payload, leaf, AtFlags::SYMLINK_NOFOLLOW)?;
     let record_id = fs::fstat(&dir)?;
     if restoring_chat {
-        let chat=deleted_chat_id(&m).ok_or_else(||invalid("Invalid deleted Chat."))?;
-        let parent=chat_directory(&scope)?;
-        let name=CString::new(leaf).map_err(io::Error::other)?;
-        let verify=||{
-            let live=chat_directory(&scope)?;
-            let a=fs::fstat(&live)?;let b=fs::fstat(&parent)?;
-            if (a.st_dev,a.st_ino)!=(b.st_dev,b.st_ino) {return Err(invalid("The Chat directory changed."))}
-            let item=fs::statat(&payload,leaf,AtFlags::SYMLINK_NOFOLLOW)?;
-            if (item.st_dev,item.st_ino)!=(pinned.st_dev,pinned.st_ino) || DiskType::from_raw_mode(item.st_mode)!=DiskType::RegularFile || item.st_nlink!=1 {return Err(invalid("The deleted Chat changed."))}
+        let chat = deleted_chat_id(&m).ok_or_else(|| invalid("Invalid deleted Chat."))?;
+        let open = || match &scope {
+            Some(scope) => chat_directory(scope),
+            None => {
+                let management = ensure_dir_at(&root_dir(state)?, "management")?;
+                let metadata = ensure_dir_at(&management, ".amplefile")?;
+                ensure_dir_at(&metadata, "conversations")
+            }
+        };
+        let parent = open()?;
+        let name = CString::new(leaf).map_err(io::Error::other)?;
+        let verify = || {
+            same_chat_directory(&open()?, &parent)?;
+            let item = fs::statat(&payload, leaf, AtFlags::SYMLINK_NOFOLLOW)?;
+            if (item.st_dev, item.st_ino) != (pinned.st_dev, pinned.st_ino)
+                || DiskType::from_raw_mode(item.st_mode) != DiskType::RegularFile
+                || item.st_nlink != 1
+            {
+                return Err(invalid("The deleted Chat changed."));
+            }
             Ok(())
         };
         verify()?;
@@ -762,8 +855,18 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
             fs::unlinkat(&entries,id,AtFlags::REMOVEDIR)?;
             fs::fsync(&entries)?;
         }
-        return Ok(RestoredEntry{entry:view(&m,&registry),restored:json!({"kind":"chat","conversationId":chat,"connectedFolder":{"id":folder.id,"name":folder.name},"recoveryRetained":!transfer.original_removed})});
+        let mut restored = json!({"kind":"chat","conversationId":chat,"recoveryRetained":!transfer.original_removed});
+        if let Some(folder) = folder {
+            restored["connectedFolder"] = json!({"id": folder.id, "name": folder.name});
+        }
+        return Ok(RestoredEntry {
+            entry: view(&m, &registry),
+            restored,
+        });
     }
+    let folder = folder.ok_or_else(|| invalid("Missing Connected Folder."))?;
+    let scope = scope.ok_or_else(|| invalid("Missing Connected Folder scope."))?;
+    let history = history.ok_or_else(|| invalid("Missing Connected Folder History."))?;
     let mut recreated = RestoredParents::default();
     let (parent, name) = recreated.open(&scope, path, &folder.id)?;
     let mut chosen = name.clone();
@@ -1197,4 +1300,91 @@ pub fn recreate_move_parents(
         guard.created.push((name.clone(), id));
     }
     Ok(guard)
+}
+
+#[cfg(test)]
+mod agent_recovery_tests {
+    use super::*;
+    use crate::{ChatMessage, append_agent_chat_message, read_chat};
+
+    #[test]
+    fn agent_chat_delete_restores_to_machine_local_storage_without_touching_worker_chats()
+    -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let state_root = scratch.path().join("state");
+        std::fs::create_dir(&state_root)?;
+        let state = state_root.as_path();
+        let chat = "conversation-agenda";
+        let message = ChatMessage::turn("user-1".into(), "user", "Keep these notes".into(), 1);
+        append_agent_chat_message(state, chat, &message)?;
+        let after_delete = delete_agent_chat(state, chat, "receipt-1")?;
+        let id = after_delete["recentlyDeleted"]["entryId"]
+            .as_str()
+            .ok_or_else(|| invalid("Missing recovery receipt"))?;
+        let listed = list_recently_deleted(state)?;
+        assert_eq!(listed.entries[0]["reason"], "agent.chat.delete");
+        assert_eq!(listed.entries[0]["connectedFolderId"], AGENT_SCOPE);
+        assert_eq!(listed.entries[0]["restorable"], "in-place");
+        assert_eq!(
+            read_chat(&state.join("management"), chat)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+        let worker = scratch.path().join("Worker");
+        std::fs::create_dir(&worker)?;
+        let worker = Registry::connect(state, &worker)?;
+        let other = ChatMessage::turn("other-1".into(), "user", "Worker copy".into(), 2);
+        crate::append_chat_message_pinned(&worker.root, &worker.id, chat, &other)?;
+        let result = restore_recently_deleted(state, id)?;
+        assert_eq!(result.restored["conversationId"], chat);
+        assert_eq!(
+            read_chat(&state.join("management"), chat)?[0].content,
+            "Keep these notes"
+        );
+        assert_eq!(read_chat(&worker.root, chat)?[0].content, "Worker copy");
+        assert!(list_recently_deleted(state)?.entries.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn released_agent_chat_recovery_preserves_an_existing_chat_and_restores_after_conflict_clears()
+    -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let state = scratch.path();
+        let id = "trash-20261201130501-1234abcd";
+        let chat = "conversation-release";
+        let entry = state.join("recently-deleted/entries").join(id);
+        let leaf = format!("{chat}.jsonl");
+        std::fs::create_dir_all(entry.join("payload"))?;
+        let released = ChatMessage::turn("released-1".into(), "user", "Released Chat".into(), 1);
+        let mut bytes = serde_json::to_vec(&released)?;
+        bytes.push(b'\n');
+        std::fs::write(entry.join("payload").join(&leaf), &bytes)?;
+        std::fs::write(
+            entry.join("manifest.json"),
+            serde_json::to_vec(&json!({
+                "version": 1, "id": id, "kind": "file", "reason": "agent.chat.delete",
+                "connectedFolderId": "amplefile-agent", "connectedFolderName": "AmpleFile Agent",
+                "originalPath": format!(".amplefile/conversations/{leaf}"), "displayName": "Released Chat",
+                "deletedAt": "2026-12-01T13:05:01Z", "restoreBy": "2026-12-31T13:05:01Z",
+                "sizeBytes": bytes.len(), "payload": { "kind": "tree", "name": leaf }, "complete": true
+            }))?,
+        )?;
+        let current = ChatMessage::turn("current-1".into(), "user", "Current Chat".into(), 2);
+        append_agent_chat_message(state, chat, &current)?;
+        assert!(restore_recently_deleted(state, id).is_err());
+        assert_eq!(
+            read_chat(&state.join("management"), chat)?[0].content,
+            "Current Chat"
+        );
+        std::fs::remove_dir_all(state.join("management"))?;
+        restore_recently_deleted(state, id)?;
+        assert_eq!(
+            read_chat(&state.join("management"), chat)?[0].content,
+            "Released Chat"
+        );
+        assert!(list_recently_deleted(state)?.entries.is_empty());
+        Ok(())
+    }
 }

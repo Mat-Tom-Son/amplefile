@@ -132,6 +132,7 @@ impl FileManager {
             .connected_folder_id
             .as_deref()
             .unwrap_or(crate::agent::SCOPE);
+        let mut changed = false;
         for node in &turn.native_children {
             let row = node.summary(turn, folder);
             if let Some(old) = self
@@ -141,10 +142,17 @@ impl FileManager {
                 .iter_mut()
                 .find(|old| old.folder == folder && old.chat == row.chat)
             {
-                *old = row
+                if *old != row {
+                    *old = row;
+                    changed = true;
+                }
             } else {
                 self.extras.branches.rows.push(row);
+                changed = true;
             }
+        }
+        if changed {
+            self.invalidate_agent_history();
         }
     }
 
