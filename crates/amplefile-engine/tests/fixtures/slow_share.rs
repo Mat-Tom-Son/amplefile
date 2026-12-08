@@ -196,6 +196,63 @@ pub(super) fn exercise_stop() {
         fs::remove_file(dir.join("helper-stopping")).unwrap();
         fs::remove_file(dir.join("release-helper")).unwrap();
     }
+    let mut turn = request(&work, Harness::Codex, "finish after sharing is leased");
+    turn.chat_id = "natural-completion".into();
+    let owner = engine.start_worker(turn, &folder.id).unwrap().request.id;
+    wait(&engine, owner, |record| record.reply == "Hel");
+    let refused = engine
+        .harness_tool(owner, Uuid::new_v4(), "find_roots".into(), json!({}))
+        .unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "Enable Linux accessibility and check Computer Control in Settings."
+    );
+    engine.computer_controls().start_sharing().unwrap();
+    let find = |args| {
+        let reply = engine
+            .harness_tool(owner, Uuid::new_v4(), "find_roots".into(), args)
+            .unwrap();
+        serde_json::from_str::<Value>(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let shared = find(json!({}));
+    assert_eq!(shared["roots"][0]["kind"], "shared_screen");
+    assert_eq!(
+        shared["detail"],
+        "Application accessibility roots are unavailable. The explicitly shared screen remains available as a visual target."
+    );
+    fs::write(work.join("finish-provider"), []).unwrap();
+    background_fixture_gate("helper-releasing");
+    thread::scope(|scope| {
+        let (tx, rx) = mpsc::channel();
+        let (engine, work, folder) = (&engine, &work, &folder);
+        let check = scope.spawn(move || {
+            let mut next = request(work, Harness::Codex, "wait");
+            next.chat_id = "unrelated-while-releasing".into();
+            let turn = engine.start_worker(next, &folder.id).unwrap();
+            assert!(engine.get(owner).is_ok());
+            assert!(
+                engine
+                    .harness_tool(owner, Uuid::new_v4(), "find_roots".into(), json!({}))
+                    .is_err()
+            );
+            tx.send(turn.request.id).unwrap();
+        });
+        let admitted = rx.recv_timeout(Duration::from_secs(1));
+        fs::write(dir.join("release-helper"), []).unwrap();
+        check.join().unwrap();
+        let next = admitted.expect("status and admission must finish before helper release");
+        engine.stop(next).unwrap();
+        wait(&engine, next, |r| r.status.is_terminal());
+    });
+    assert_eq!(
+        wait(&engine, owner, |r| r.status.is_terminal()).status,
+        TurnStatus::Succeeded
+    );
+    assert_eq!(
+        engine.computer_controls().status()["computerSession"]["state"],
+        "active"
+    );
+    engine.computer_controls().stop_sharing().unwrap();
     automations.shutdown();
     engine.shutdown();
     println!(
@@ -226,6 +283,11 @@ pub(super) fn helper() {
                 let result = match request["command"]["method"].as_str() {
                     Some("start") => json!({"state":"active","targetId":target,"devicesGranted":3}),
                     Some("begin") => json!({"targetId":target,"lease":Uuid::new_v4()}),
+                    Some("end") => {
+                        fs::write("helper-releasing", []).unwrap();
+                        background_fixture_gate("release-helper");
+                        json!({})
+                    }
                     other => panic!("unexpected sharing request {other:?}"),
                 };
                 emit(json!({"id":request["id"],"version":1,"result":result}));

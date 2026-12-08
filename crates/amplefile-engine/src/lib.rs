@@ -219,6 +219,7 @@ struct ActiveTurn {
     harness_token: String,
     tool_calls: harness_tool::Calls,
     background: background_wait::Work,
+    provider_drained: bool,
     record: TurnRecord,
     cancelled: Arc<AtomicBool>,
     asking: bool,
@@ -628,6 +629,7 @@ impl Engine {
                 harness_token: format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
                 tool_calls: Default::default(),
                 background: Default::default(),
+                provider_drained: false,
                 record: record.clone(),
                 asking: false,
                 steer: None,
@@ -832,11 +834,19 @@ impl Engine {
     }
 
     fn finish(&self, id: Uuid, outcome: io::Result<()>) {
+        {
+            let mut state = lock(&self.inner.state);
+            let Some(active) = state.active.get_mut(&id) else {
+                return;
+            };
+            active.provider_drained = true;
+            active.record.can_steer = false;
+        }
+        self.inner.computer.close(&id.to_string());
         let mut state = lock(&self.inner.state);
         let Some(active) = state.active.get(&id) else {
             return;
         };
-        self.inner.computer.close(&id.to_string());
         let asking = active.asking;
         let mut record = active.record.clone();
         record.status = if asking {

@@ -658,6 +658,9 @@ fn peer(mode: &str) {
                 if prompt == "wait" {
                     continue;
                 }
+                if prompt == "finish after sharing is leased" {
+                    background_fixture_gate("finish-provider");
+                }
                 if matches!(prompt, "fail" | "fail on signal") {
                     note(
                         "turn/completed",
