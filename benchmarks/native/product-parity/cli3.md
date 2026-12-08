@@ -54,7 +54,7 @@ All numbers in the table have the `BE-PLAT-` prefix.
 | Closed | 165 | `0ae0d1af`. A secondary launch waits for a slot in the primary's queue. The socket test holds that queue full beyond the former three-second acknowledgment deadline, then receives the launch. The startup retry has a 30-second bound while the primary socket is absent. |
 | Partial | 080 | `e6221a86`. The live window passed a private GNOME logout and SIGTERM. Physical logout, system shutdown, other session managers and hardware sleep/wake still need qualification. |
 | Partial | 099, 135, 189 | `59f2c00f` and the package receipts. The DEB definition includes libsecret and recommends GNOME Keyring. Its command is `amplefile-native` under the side-by-side decision. Building and extracting a DEB requires a Debian build environment with the two packaging tools. [DEB definition](../../../crates/amplefile-host/examples/local_linux_package.rs#L15) |
-| Partial | 146, 153 | `cb723cb8`. The 80 paired cases passed. Exact errors and bounds for the remaining option combinations still need coverage. Job output still takes an integer `--wait`; the release accepts fractional seconds. [CLI job flags](../../../crates/amplefile-cli/src/engine_operations.rs#L61) |
+| Partial | 146, 153 | `cb723cb8`. The 80 paired cases passed. The merge review added fractional job waits. Exact errors and bounds for the remaining option combinations still need coverage. [CLI job flags](../../../crates/amplefile-cli/src/engine_operations.rs#L61) |
 | Blocked for this pass | 097, 098 | The local bundle records file digests. The source archive, source-bound artifact record and per-binary Rust and native dependency notices need a complete build workflow. [Bundle assembly](../../../crates/amplefile-host/examples/local_candidate.rs#L29) |
 | Blocked for this pass | 101 | The installed restart confirmation and active-work inventory still need implementation and a window journey. [Settings update surface](../../../crates/amplefile-desktop/src/settings_shell.rs#L392) |
 | Blocked for this pass | 136, 180, 181 | The private Linux secure-storage cases, portable keyring identity and recovery for unreadable imported keys still need work in the Engine. [Keyring](../../../crates/amplefile-engine/src/image_keyring.rs) · [Key import](../../../crates/amplefile-engine/src/image_key_migration.rs#L72) |
@@ -107,4 +107,41 @@ cargo clippy -p amplefile-cli -p amplefile-host -p amplefile-platform --all-targ
 cargo test --manifest-path benchmarks/native/window/Cargo.toml --target-dir target --locked --offline -j 3
 cargo test --manifest-path benchmarks/native/Cargo.toml --target-dir target --locked --offline -j 3
 cargo build --workspace --locked --offline -j 3
+```
+
+## Merge review
+
+The rebuild branch was already an ancestor when the review started.
+`5842901e` merges its later `d29ca9a1` tip into this lane.
+
+| Finding | Review fix | Regression coverage |
+| --- | --- | --- |
+| 159, 055 | `05fd4adf` reserves four window handlers and a separate frame budget. General clients receive a busy error when the kernel backlog is full. A frame has fifteen seconds from accept to arrive in full. | Socket tests fill the backlog and all 32 general handlers, then check reserved window access and CLI token refusal on that socket. A slow request test delivers a split header and body. |
+| 165 | `14f7cff7` caps startup, queueing and launch acknowledgment at 30 seconds. | The instance tests hold the primary queue full, then check successful forwarding when space opens and the timeout message when it stays full. |
+| 080 | `48f21b53` sends Shutdown directly and shares a three-second budget across delivery, reply and Engine retirement. Normal Quit unregisters from GNOME. | A real Unix listener receives Shutdown and withholds its reply. The private GNOME window driver checks ordinary unregistration and committed logout. |
+| 140 | `fd9fbb4f` uses the same fixed-width constant-time comparison for the Engine and harness sessions. | The CLI token refusal test and host harness tool checks exercise both authorities. |
+| 153 | `796a8398` accepts fractional job output waits up to the released ten-minute ceiling. | The CLI process fixture waits a quarter second on a running job and checks the exact refusal for a negative fractional wait. |
+
+The accepted Terminal Automation receipt difference remains documented.
+The native command prints the newest 50 rows in append order.
+
+The rebuilt preview matched all 80 paired cases against the recorded
+installed 0.4.1 baseline. The installed reference CLI's digest still matched
+the recorded release. The isolated X11 window delivered a forwarded launch,
+explicitly unregistered on normal Quit, and settled a held Worker on GNOME
+logout.
+[Review comparison](../contracts/cli3-review-flags.json) · [Window journey](launch-paths.md)
+
+All review checks passed on the merged tree. The full Engine suite included
+the custom `harness_protocols` executable. Formatting changes outside the lane
+were excluded.
+
+```sh
+cargo fmt --all
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo test -p amplefile-cli -p amplefile-host -p amplefile-platform --locked --offline -j 3
+cargo test -p amplefile-desktop --locked --offline -j 3
+cargo build --workspace --locked --offline -j 3
+cargo test -p amplefile-engine --locked --offline -j 3
+cargo clippy -p amplefile-cli -p amplefile-host -p amplefile-engine -p amplefile-platform -p amplefile-core -p amplefile-computer -p amplefile-clipboard --all-targets --locked --offline -j 3 -- -D warnings
 ```
