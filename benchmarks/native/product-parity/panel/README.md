@@ -8,6 +8,7 @@ Paired observations use the installed `linux-0.4.1` release and the native deskt
 - [Native live preview after choosing an icon and a custom color](native-customize.png)
 - [Native comparison against the current file](current-comparison.png)
 - [Native comparison against another saved version](saved-comparison.png)
+- [Technical Details with Saved Text scrolled to the last page](history-technical.png)
 
 ## Window checks
 
