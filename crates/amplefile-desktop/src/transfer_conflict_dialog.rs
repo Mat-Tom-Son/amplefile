@@ -71,6 +71,7 @@ impl Decisions {
 
 struct Conflicts {
     placement: Option<Placement>,
+    destination_name: String,
     review: Review,
     decisions: Decisions,
     manager: WeakEntity<FileManager>,
@@ -162,6 +163,18 @@ fn hint(choice: ConflictChoice, folder: bool) -> &'static str {
     }
 }
 
+fn grouped_count(count: usize) -> String {
+    let digits = count.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
 fn inside_caption(conflict: &Conflict) -> Option<String> {
     if !conflict.can_merge || conflict.inside_clashes == Some(0) {
         return None;
@@ -169,7 +182,7 @@ fn inside_caption(conflict: &Conflict) -> Option<String> {
     Some(match conflict.inside_clashes {
         None => "Items inside with the same names, if merged:".into(),
         Some(1) => "1 item inside with the same name, if merged:".into(),
-        Some(count) => format!("{count} items inside with the same name, if merged:"),
+        Some(count) => format!("{} items inside with the same name, if merged:", grouped_count(count)),
     })
 }
 
@@ -202,7 +215,7 @@ fn decimal_bytes(size: u64) -> String {
     while let Some(unit) = units.next() {
         if value < 1000. || units.peek().is_none() {
             return if value >= 100. {
-                format!("{value:.0} {unit}")
+                format!("{:.0} {unit}", value.round())
             } else {
                 format!("{value:.1} {unit}")
             };
@@ -247,7 +260,7 @@ impl Render for Conflicts {
             .child(div().font_semibold().child(format!(
                 "“{}” already exists in {}",
                 conflict.name,
-                places::folder_name(placement.destination()),
+                self.destination_name,
             )))
             .child(div().text_color(rgb(0xaaaab2)).child(if folder {
                 "Replace removes the existing folder and everything in it."
@@ -352,6 +365,7 @@ impl Render for Conflicts {
 
 pub(super) fn open(
     placement: Placement,
+    destination_name: String,
     review: Value,
     manager: WeakEntity<FileManager>,
     w: &mut Window,
@@ -360,6 +374,7 @@ pub(super) fn open(
     let review = serde_json::from_value::<Review>(review)?;
     let view = cx.new(|cx| Conflicts {
         placement: Some(placement),
+        destination_name,
         review,
         decisions: Decisions::default(),
         manager,

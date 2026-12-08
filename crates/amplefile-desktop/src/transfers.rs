@@ -160,8 +160,14 @@ impl FileManager {
                         }
                     }
                     Ok(review) => {
+                        let destination = placement.destination();
+                        let name = manager
+                            .folders
+                            .iter()
+                            .find(|folder| folder.root == destination)
+                            .map_or_else(|| places::folder_name(destination), |folder| folder.name.clone());
                         if let Err(error) =
-                            conflict::open(placement, review, cx.weak_entity(), w, cx)
+                            conflict::open(placement, name, review, cx.weak_entity(), w, cx)
                         {
                             manager.error = Some(error.to_string());
                         }
