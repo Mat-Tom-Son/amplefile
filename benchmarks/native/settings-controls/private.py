@@ -126,7 +126,15 @@ try:
     press("Close Settings");wait_closed("AmpleFile Settings")
     call(build/"amplefile","connected-folders","register","--path",folder,"--json")
     call(xd,"windowfocus",win,"key","ctrl+r")
-    press("Turn On Smart Search for This Folder");press("Smart Search Settings")
+    def index_tile():
+        for label in ("Waiting to Start", "Reading Files", "Some Files Are Waiting",
+                      "Paused", "Search Is Up to Date"):
+            if item := node(label, Atspi.Role.PUSH_BUTTON):
+                return item
+
+    press("Turn On Smart Search")
+    tile=eventually(index_tile,"the enabled folder index tile")
+    assert tile.get_action_iface().do_action(0)
     customize=xwin("^Customize Connected Folder")
     call(xd,"windowfocus",customize)
     press("Read Text in Pictures and Scans")
