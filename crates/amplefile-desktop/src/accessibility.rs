@@ -1337,40 +1337,6 @@ fn build(
             }
         }
     }
-    if v.chat.tab == crate::chat::PanelTab::Chat && v.panel {
-        let label = if !v.chat.questions.rows.is_empty()
-            || v.chat
-                .turns
-                .iter()
-                .any(|turn| !turn.status.is_terminal() && turn.interaction.is_some())
-        {
-            Some("Worker has a question")
-        } else if v.chat.stopping {
-            Some("Stopping")
-        } else if v.chat.running().is_some() {
-            Some("Worker is working")
-        } else {
-            v.chat
-                .turns
-                .last()
-                .filter(|turn| v.chat.reply_notice == Some(turn.request.id))
-                .map(|_| {
-                    if v.agent {
-                        "The AmpleFile Agent replied."
-                    } else {
-                        "The Worker replied."
-                    }
-                })
-        };
-        if let Some(label) = label {
-            let key = id(("chat-announcement", &v.chat.id, v.chat.reply_notice));
-            let mut status = Node::new(Role::Status);
-            status.set_live(accesskit::Live::Polite);
-            status.set_label(label);
-            root.push_child(key);
-            t.rows.push((key, status));
-        }
-    }
     for (key, message, error) in [
         (NodeId(3), &v.error, true),
         (NodeId(5), &v.operation_notice, false),

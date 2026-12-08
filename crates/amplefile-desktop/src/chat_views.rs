@@ -50,6 +50,8 @@ impl FileManager {
             }));
         if self.chat.opening || self.chat.unavailable || self.chat.transcript.len() == 0 {
             return log
+                .relative()
+                .children(self.transcript_announcement())
                 .justify_center()
                 .items_center()
                 .p(px(25.))
@@ -91,6 +93,7 @@ impl FileManager {
             .flex_1()
             .min_h_0()
             .child(content)
+            .children(self.transcript_announcement())
             .when(self.chat.transcript.away_from_latest(), |log| {
                 log.child(
                     div().absolute().right(px(24.)).bottom(px(10.)).child(
@@ -105,6 +108,41 @@ impl FileManager {
                 )
             })
     }
+
+    fn transcript_announcement(&self) -> Option<impl IntoElement + use<>> {
+        let label = if !self.chat.questions.rows.is_empty()
+            || self
+                .chat
+                .turns
+                .iter()
+                .any(|turn| !turn.status.is_terminal() && turn.interaction.is_some())
+        {
+            "Worker has a question"
+        } else if self.chat.stopping {
+            "Stopping"
+        } else if self.chat.running().is_some() {
+            "Worker is working"
+        } else {
+            self.chat
+                .turns
+                .last()
+                .filter(|turn| self.chat.reply_notice == Some(turn.request.id))?;
+            if self.agent {
+                "The AmpleFile Agent replied."
+            } else {
+                "The Worker replied."
+            }
+        };
+        let node_id =
+            accessibility::id(("chat-announcement", &self.chat.id, self.chat.reply_notice));
+        Some(
+            Description::new("chat-announcement", Role::Status, label)
+                .identified_by(node_id)
+                .properties(|node| node.set_live(Live::Polite))
+                .wrap(div().absolute().size(px(0.))),
+        )
+    }
+
     fn transcript_line(
         &mut self,
         index: usize,
@@ -232,11 +270,11 @@ impl FileManager {
             }
             Line::Working(_) => {
                 return wrap
-                    .child(
-                        Description::new("chat-working", Role::Status, "Working…")
-                            .properties(|node| node.set_live(Live::Polite))
-                            .wrap(caption("Working…")),
-                    )
+                    .child(semantics::text(
+                        "chat-working",
+                        "Working…",
+                        caption("Working…"),
+                    ))
                     .into_any_element();
             }
             Line::Steps(i) => {
