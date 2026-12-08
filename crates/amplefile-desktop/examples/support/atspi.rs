@@ -13,6 +13,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[derive(Clone, Copy)]
 #[repr(u32)]
 pub(crate) enum Role {
+    CheckBox = 7,
+    ComboBox = 11,
     Dialog = 16,
     ListItem = 32,
     MenuItem = 35,
@@ -70,8 +72,18 @@ impl Session {
                 .env("AT_SPI_BUS_ADDRESS", &address)
                 .spawn()?,
         );
+        let bus = Builder::address(address.as_str())?.build()?;
+        let dbus = zbus::blocking::fdo::DBusProxy::new(&bus)?;
+        let name = zbus::names::BusName::try_from("org.a11y.atspi.Registry")?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !dbus.name_has_owner(name.clone())? {
+            if Instant::now() >= deadline {
+                return Err("Timed out starting the private accessibility registry".into());
+            }
+            sleep(Duration::from_millis(25));
+        }
         Ok(Self {
-            bus: Builder::address(address.as_str())?.build()?,
+            bus,
             _registry: registry,
             _launcher: launcher,
         })
@@ -147,6 +159,13 @@ impl Item {
             return Err(format!("AT-SPI rejected activation of {:?}", self.name).into());
         }
         Ok(())
+    }
+
+    pub(crate) fn has_role(&self, bus: &Connection, role: Role) -> Result<bool> {
+        let actual: u32 = self
+            .proxy(bus, "org.a11y.atspi.Accessible")?
+            .call("GetRole", &())?;
+        Ok(actual == role as u32)
     }
 
     pub(crate) fn is_selected(&self, bus: &Connection) -> Result<bool> {

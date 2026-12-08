@@ -2,6 +2,10 @@
 //! Run under a dedicated Xvfb display. The probe owns a private session bus,
 //! profile, filesystem and activation settings.
 #[cfg(target_os = "linux")]
+#[allow(
+    dead_code,
+    reason = "window-smoke shares this transport and drives additional roles"
+)]
 #[path = "support/atspi.rs"]
 mod atspi;
 #[cfg(target_os = "linux")]
@@ -172,7 +176,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("XDG_CONFIG_HOME", "config"),
             ("XDG_DATA_HOME", "data"),
             ("XDG_CACHE_HOME", "cache"),
-            ("XDG_RUNTIME_DIR", "run"),
             ("AMPLEFILE_DESKTOP_STATE_DIR", "state"),
         ] {
             let path = base.path().join(name);
@@ -180,6 +183,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
             cmd.env(key, path);
         }
+        cmd.env("XDG_RUNTIME_DIR", base.path());
         if env::var_os("AMPLEFILE_A11Y_PROVIDER_TEST").is_some() {
             let fixture_bin = base.path().join("home/.local/bin");
             let path = env::var_os("PATH").unwrap_or_default();
@@ -293,14 +297,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !selected {
         return Err("File row refused accessibility focus".into());
     }
-    wait_for(&bus, "Selected note.txt, 4.2 KB")?;
+    let selected = |node: &Proxy<'_>| -> Result<bool> {
+        let state: Vec<u32> = node.call("GetState", &())?;
+        Ok(state.first().is_some_and(|bits| bits & (1 << 23) != 0))
+    };
+    accessibility.find_when(atspi::Role::ListItem, "Selected note.txt", selected)?;
+    wait_for(&bus, "Size, 4.2 KB")?;
     activate(&bus, "History")?;
     activate(&bus, "Restore First saved version")?;
     expect_bytes(&selected_path, b"Original accessible note\n")?;
     activate(&bus, "Undo Restore")?;
     expect_bytes(&selected_path, &latest)?;
     activate(&bus, "Search")?;
-    focus_input(&bus, "Search files")?;
+    focus_input(&bus, "Search Accessibility folder")?;
     if !Command::new("xdotool")
         .args(["type", "--clearmodifiers", "Other note"])
         .status()?
@@ -318,11 +327,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Worker draft typing failed".into());
     }
     assert_input_value("A draft from the screen reader")?;
-    focus_input(&bus, "Search files")?;
+    focus_input(&bus, "Search Accessibility folder")?;
     assert_input_value("Other note")?;
     focus_input(&bus, "Work in Accessibility folder")?;
     assert_input_value("A draft from the screen reader")?;
-    wait_for(&bus, "Send")?;
+    wait_for(&bus, "Send Message")?;
     activate(&bus, "Search")?;
     activate(&bus, picture_fixture::TITLE)?;
     wait_for(&bus, "Open Verified fixture.png")?;
@@ -335,7 +344,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     expect_bytes(&picture_file, &picture_bytes)?;
     activate(&bus, "Show in Files, Verified fixture.png")?;
     activate(&bus, "Info")?;
-    wait_for(&bus, &format!("{picture_name}, {} B", picture_bytes.len()))?;
+    accessibility.find_when(atspi::Role::ListItem, picture_name, selected)?;
+    wait_for(&bus, &format!("Size, {} B", picture_bytes.len()))?;
     activate(&bus, "Settings")?;
     wait_for(&bus, "Close Settings")?;
     activate(&bus, "Text Size, Comfortable")?;
