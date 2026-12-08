@@ -475,6 +475,7 @@ impl Server {
                 })?,
             ),
             ManagementAct::StopAutomation { id } => {
+                service.show(&id)?;
                 let run = service.active_run(&id).ok_or_else(|| {
                     io::Error::new(
                         io::ErrorKind::WouldBlock,

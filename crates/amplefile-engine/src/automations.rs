@@ -227,9 +227,10 @@ impl Automations {
     }
     fn ensure_operational(&self) -> io::Result<()> {
         if let Some(reason) = &self.inner.damage_reason {
-            return Err(io::Error::other(format!(
-                "AmpleFile disabled automations: {reason} Nothing is guessed from damaged authority state."
-            )));
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                format!("AmpleFile disabled automations: {reason} Nothing is guessed from damaged authority state."),
+            ));
         }
         Ok(())
     }

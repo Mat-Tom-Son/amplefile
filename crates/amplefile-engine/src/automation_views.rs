@@ -159,6 +159,7 @@ impl Automations {
         projection(row, &state).get("fileWatch").cloned()
     }
     pub fn status_view(&self, id: &str, run: &str) -> io::Result<Value> {
+        self.ensure_operational()?;
         let row = self.run_status(run)?;
         if row["automationId"] != id {
             return Err(not_found());

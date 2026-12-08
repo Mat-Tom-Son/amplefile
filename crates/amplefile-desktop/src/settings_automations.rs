@@ -10,6 +10,30 @@ impl Settings {
         if self.busy && !self.data.is_object() {
             return body.child("Reading Automations…");
         }
+        if let Some(error) = self.data["authorityError"].as_str() {
+            return body
+                .child(
+                    settings_card()
+                        .p_3()
+                        .gap_2()
+                        .child(
+                            note(error.to_owned())
+                                .text_color(rgb(crate::appearance::theme::Color::DangerText)),
+                        )
+                        .child(
+                            row().child(
+                                Button::new("retry-automation-read")
+                                    .small()
+                                    .label("Try Again")
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        s.load(Page::Automations, true, cx)
+                                    })),
+                            ),
+                        ),
+                )
+                .child(self.limits(cx));
+        }
         let proposals = self.data["proposals"]["items"]
             .as_array()
             .map(Vec::as_slice)
