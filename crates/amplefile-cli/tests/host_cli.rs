@@ -1698,3 +1698,113 @@ fn the_cli_session_rejects_wrong_tokens_and_rotates_on_restart() -> io::Result<(
     );
     Ok(())
 }
+
+#[test]
+fn mutation_output_names_the_effect_and_links_to_its_receipt() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.start()?;
+    let fixture = profile.scratch.join("Receipted Folder");
+    fs::create_dir(&fixture)?;
+    let registered = profile.success(&[
+        "connected-folders",
+        "register",
+        "--path",
+        fixture.to_str().unwrap(),
+    ])?;
+    let folder = field(&registered["connectedFolder"], "id");
+    let name = format!("Receipted Folder [{folder}]");
+    let created = profile.success(&["chat", "create", "--connected-folder", folder])?;
+    let chat = field(&created["conversation"], "id");
+
+    for (command, args, expected) in [
+        (
+            "connected-folders.role.set",
+            vec![
+                "connected-folders",
+                "role",
+                "set",
+                "--connected-folder",
+                folder,
+                "--purpose",
+                "Review drafts.",
+            ],
+            format!(
+                "Saved the Role of {name} in .amplefile/role.json. The receipt keeps the previous Role."
+            ),
+        ),
+        (
+            "connected-folders.worker.instructions",
+            vec![
+                "connected-folders",
+                "worker",
+                "instructions",
+                "--connected-folder",
+                folder,
+                "--instructions",
+                "Check the facts.",
+            ],
+            format!("Saved Worker Instructions for {name}."),
+        ),
+        (
+            "chat.archive",
+            vec![
+                "chat",
+                "archive",
+                "--connected-folder",
+                folder,
+                "--conversation",
+                chat,
+            ],
+            format!(
+                "Archived Chat \"{}\" [{chat}] in {name}. Restore it with 'chat resume'.",
+                field(&created["conversation"], "title"),
+            ),
+        ),
+    ] {
+        let receipt = Uuid::new_v4().to_string();
+        let out = profile
+            .command(env!("CARGO_BIN_EXE_amplefile"))
+            .args(args)
+            .args(["--request-id", &receipt])
+            .output()?;
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            format!("{expected}\nReceipt: {receipt}\n")
+        );
+        let recorded = profile.receipt(&receipt)?;
+        assert_eq!(recorded["receipt"]["outcome"], "ok");
+        assert_eq!(recorded["receipt"]["command"], command);
+    }
+
+    assert_eq!(
+        profile.success(&[
+            "connected-folders",
+            "role",
+            "show",
+            "--connected-folder",
+            folder
+        ])?["role"]["purpose"],
+        "Review drafts."
+    );
+    assert_eq!(
+        profile.success(&[
+            "connected-folders",
+            "worker",
+            "show",
+            "--connected-folder",
+            folder
+        ])?["instructions"],
+        "Check the facts."
+    );
+    let status = profile.success(&[
+        "chat",
+        "status",
+        "--connected-folder",
+        folder,
+        "--conversation",
+        chat,
+    ])?;
+    assert!(status["conversation"]["archivedAt"].is_string());
+    Ok(())
+}
