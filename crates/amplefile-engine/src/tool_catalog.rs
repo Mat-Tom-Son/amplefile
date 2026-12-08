@@ -6,23 +6,31 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
     let number = |max: u64| json!({"type":"integer","minimum":0,"maximum":max});
     let flag = json!({"type":"boolean"});
     let tool = |name: &str, description: &str, properties: Value, required: &[&str]| json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}});
-    let mut recall = json!({"query":{"type":"string","minLength":1,"maxLength":1000},"kinds":{"type":"array","items":{"enum":["files","chats"]}},"limit":{"type":"integer","minimum":1,"maximum":20}});
+    let mut recall = json!({
+        "query":{"type":"string","minLength":1,"maxLength":1000,"description":"What to look for, in words or as a description of the meaning."},
+        "kinds":{"type":"array","items":{"type":"string","enum":["files","chats"]},"uniqueItems":true},
+        "limit":{"type":"integer","minimum":1,"maximum":20,"description":"How many hits; default 8, at most 20."}
+    });
+    let description;
     if worker {
-        recall["scope"] = json!({"enum":["folder","tree"]});
-        recall["exact"] = flag.clone();
-        recall["path"] = text.clone()
+        description = include_str!("../resources/instructions/recall-worker.md").trim_end();
+        recall["scope"] = json!({"type":"string","enum":["folder","tree"],"description":"folder (default): this Connected Folder. tree: also the Connected Folders nested inside it, grouped by owner."});
+        recall["exact"] = json!({"type":"boolean","description":"Find this literal word or phrase in the source text. Use for questions about files that mention particular words."});
+        recall["path"] = json!({"type":"string","description":"Only files at or under this path, relative to this Connected Folder."});
+        recall["kinds"]["description"] = json!(
+            "Use [\"files\"] for questions about files. Include \"chats\" only when the person asks about conversations or both sources. The default includes both."
+        );
     } else {
-        recall["scope"] = json!({"enum":["everywhere","connected-folder","my-chats"]});
-        recall["connectedFolder"] = text.clone();
-        recall["includeThisChat"] = flag.clone()
+        description = include_str!("../resources/instructions/recall-agent.md").trim_end();
+        recall["scope"] = json!({"type":"string","enum":["everywhere","connected-folder","my-chats"],"description":"everywhere (default): every Connected Folder, grouped by folder. connected-folder: one folder, named by connectedFolder. my-chats: your own earlier Chats."});
+        recall["connectedFolder"] = json!({"type":"string","description":"A Connected Folder's id or name, for scope connected-folder."});
+        recall["includeThisChat"] = json!({"type":"boolean","description":"For my-chats: also search this Chat (not the request in progress); default false."});
+        recall["kinds"]["description"] = json!(
+            "For everywhere and connected-folder: search files, a folder's Chats, or both (default). Not used with my-chats."
+        );
     }
     vec![
-        tool(
-            "recall",
-            "Search this owner's indexed material for bounded excerpts and coverage. Worker tree scope includes nested files. Agent my-chats searches earlier messages.",
-            recall,
-            &["query"],
-        ),
+        tool("recall", description, recall, &["query"]),
         tool(
             "chat_ask",
             "Ask the person or parent a durable question. Set asynchronous to keep doing independent work; the answer is delivered once, including when it arrives before this turn ends. Otherwise end your turn after asking.",

@@ -4258,6 +4258,15 @@ fn product_tools() {
     );
     assert_eq!(delegated["status"], "completed", "{delegated}");
     assert_eq!(delegated["summary"], "Hello");
+    amplefile_core::set_smart_search_master(&state, false).unwrap();
+    let disabled = act("recall", json!({"query":"indigo","scope":"tree"}));
+    assert_eq!(
+        disabled,
+        json!({
+            "query":"indigo","scope":"tree","folders":[],
+            "coverage":"Smart Search is turned off in Settings → Search."
+        })
+    );
     e.stop(parent.request.id).unwrap();
     e.stop(outsider.request.id).unwrap();
     e.shutdown();
