@@ -1,17 +1,7 @@
 use super::*;
 
-fn entry_menu(window: &str, y: &str, index: usize, evidence: &Path, name: &str) -> Result<()> {
-    xd(&["mousemove", "--window", window, "300", y, "click", "3"])?;
-    thread::sleep(Duration::from_millis(120));
-    capture(window, evidence, name)?;
-    let mut keys = vec!["key"];
-    keys.extend(std::iter::repeat_n("Down", index + 1));
-    keys.push("Return");
-    xd(&keys)?;
-    Ok(())
-}
-
 pub fn scenario(evidence: &Path) -> Result<()> {
+    let accessibility = atspi::Session::start()?;
     let bin = env::current_exe()?
         .parent()
         .and_then(Path::parent)
@@ -45,33 +35,41 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "native archive fixture",
     )?;
     xd(&["windowfocus", &w])?;
-    first_row(&w, evidence)?;
-    entry_menu(&w, "128", 6, evidence, "compress-menu.png")?;
+    let entry_menu = |file, command, image| {
+        let row = accessibility.find(atspi::Role::ListItem, file)?;
+        let (x, y, width, height) = row.screen_bounds(&accessibility.bus)?;
+        xd(&[
+            "mousemove",
+            &(x + width.min(100) / 2).to_string(),
+            &(y + height / 2).to_string(),
+            "click",
+            "3",
+        ])?;
+        accessibility.find(atspi::Role::MenuItem, command)?;
+        capture(&w, evidence, image)?;
+        accessibility.activate(atspi::Role::MenuItem, command)
+    };
+    entry_menu(
+        "blueprint.txt",
+        "Compress “blueprint.txt”",
+        "compress-menu.png",
+    )?;
     let zip = folder.join("blueprint.txt.zip");
     wait_until(
         || fs::read(&zip).is_ok_and(|v| v.starts_with(b"PK")),
         "compressed ZIP bytes",
     )?;
-    thread::sleep(Duration::from_millis(250));
-    entry_menu(&w, "154", 7, evidence, "extract-menu.png")?;
-    let mut dialog = String::new();
-    wait_until(
-        || {
-            dialog = xd(&[
-                "search",
-                "--onlyvisible",
-                "--name",
-                "^Resolve File Conflicts",
-            ])
-            .unwrap_or_default();
-            !dialog.is_empty()
-        },
-        "review archive collision",
+    entry_menu(
+        "blueprint.txt.zip",
+        "Extract “blueprint.txt.zip”",
+        "extract-menu.png",
     )?;
-    xd(&["windowfocus", &dialog])?;
-    thread::sleep(Duration::from_millis(120));
-    capture(&dialog, evidence, "archive-review.png")?;
-    xd(&["mousemove", "--window", &dialog, "531", "400", "click", "1"])?;
+    accessibility.find(
+        atspi::Role::Dialog,
+        "“blueprint.txt” already exists in Archive Fixture",
+    )?;
+    capture(&w, evidence, "archive-review.png")?;
+    accessibility.activate(atspi::Role::Button, "Keep Both")?;
     wait_until(
         || {
             fs::read_dir(&folder)
@@ -89,16 +87,18 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     // Produce an ordinary incompressible file to keep the native streaming
     // operation visible long enough to stop through the window.
     use std::io::Read;
+    const LARGE_FILE_BYTES: u64 = 384 * 1024 * 1024;
     let large = folder.join("A large file.bin");
     std::io::copy(
-        &mut fs::File::open("/dev/urandom")?.take(96 * 1024 * 1024),
+        &mut fs::File::open("/dev/urandom")?.take(LARGE_FILE_BYTES),
         &mut fs::File::create(&large)?,
     )?;
-    xd(&["windowfocus", &w, "key", "ctrl+r"])?;
-    thread::sleep(Duration::from_millis(240));
-    first_row(&w, evidence)?;
     let client = amplefile_host::HostClient::connect(&state)?;
-    entry_menu(&w, "128", 6, evidence, "large-compress-menu.png")?;
+    entry_menu(
+        "A large file.bin",
+        "Compress “A large file.bin”",
+        "large-compress-menu.png",
+    )?;
     let records = state.join("cli/receipts/act.jsonl");
     let mut operation = None;
     wait_until(
@@ -123,9 +123,13 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "host reports streaming archive bytes",
     )?;
-    thread::sleep(Duration::from_millis(280));
+    let stop = accessibility.find_when(atspi::Role::Button, "Stop Compressing", |node| {
+        // ATSPI_STATE_SENSITIVE
+        let state: Vec<u32> = node.call("GetState", &())?;
+        Ok(state.first().is_some_and(|bits| bits & (1 << 24) != 0))
+    })?;
     capture(&w, evidence, "archive-progress.png")?;
-    xd(&["mousemove", "--window", &w, "1240", "782", "click", "1"])?;
+    stop.activate(&accessibility.bus)?;
     wait_until(
         || {
             fs::read_to_string(&records)
@@ -145,7 +149,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "archive cleanup after Stop",
     )?;
     if folder.join("A large file.bin.zip").exists()
-        || fs::metadata(&large)?.len() != 96 * 1024 * 1024
+        || fs::metadata(&large)?.len() != LARGE_FILE_BYTES
     {
         return Err(
             "Stopped compression changed the source or placed an incomplete archive".into(),
