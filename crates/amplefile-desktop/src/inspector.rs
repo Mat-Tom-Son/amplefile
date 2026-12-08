@@ -380,7 +380,15 @@ impl FileManager {
                         .when_some(tip, |v, msg| {
                             v.tooltip(move |w, cx| Tooltip::new(msg.clone()).build(w, cx))
                         }),
-                    cx.listener(move |this, _, _, cx| this.measure(path.clone(), cx)),
+                    cx.listener(move |this, _, w, cx| {
+                        this.measure(path.clone(), cx);
+                        // The button is replaced by a status label during measurement.
+                        if this.search.open {
+                            this.search.input.update(cx, |input, cx| input.focus(w, cx));
+                        } else {
+                            this.focus.focus(w);
+                        }
+                    }),
                 ),
             )
             .into_any_element()
