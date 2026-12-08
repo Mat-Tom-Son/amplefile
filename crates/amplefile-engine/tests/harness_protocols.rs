@@ -3954,6 +3954,14 @@ fn product_tools() {
     let own = reg(&root);
     let nested = reg(&child);
     let unrelated = reg(&other);
+    let (older, newer) = if own.id < nested.id { (&own, &nested) } else { (&nested, &own) };
+    for folder in [older, newer] {
+        fs::write(folder.root.join("recall-order.txt"), "chartreuse ranks here").unwrap();
+    }
+    fs::File::open(older.root.join("recall-order.txt"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
     for f in [&own, &nested, &unrelated] {
         fs::write(
             f.root.join("indigo.txt"),
@@ -4019,6 +4027,11 @@ fn product_tools() {
             && !detail.contains(&unrelated.id),
         "{tree}"
     );
+    let ranked = act("recall", json!({"query":"chartreuse","scope":"tree","kinds":["files"]}));
+    let groups = ranked["folders"].as_array().unwrap();
+    assert_eq!(groups.len(), 2, "{ranked}");
+    assert_eq!(groups[0]["connectedFolder"], newer.id, "{ranked}");
+    assert_eq!(groups[1]["connectedFolder"], older.id, "{ranked}");
     assert!(
         call(
             parent.request.id,

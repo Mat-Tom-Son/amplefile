@@ -770,6 +770,22 @@ pub struct RecallGroup {
     pub hits: Vec<RecallHit>,
     pub coverage: Value,
 }
+
+/// Merge ranked results before grouping them by the folder that owns each hit.
+pub fn order_across_hits(hits: &mut Vec<(String, RecallHit)>, limit: usize) {
+    hits.sort_by(|a, b| better(&a.1, &b.1));
+    let mut weak = 0;
+    hits.retain(|(_, hit)| {
+        if hit.strength == "weak" && hit.reasons == ["semantic"] {
+            weak += 1;
+            weak <= 4
+        } else {
+            true
+        }
+    });
+    hits.truncate(limit.clamp(1, 50));
+}
+
 pub fn smart_search_everywhere(
     state: &Path,
     query: &str,
@@ -840,18 +856,9 @@ pub fn smart_search_everywhere(
             merged.push((folder.id.clone(), h))
         }
     }
-    merged.sort_by(|a, b| better(&a.1, &b.1));
-    let mut weak = 0;
-    merged.retain(|(_, h)| {
-        if h.strength == "weak" && h.reasons == ["semantic"] {
-            weak += 1;
-            weak <= 4
-        } else {
-            true
-        }
-    });
+    order_across_hits(&mut merged, options.limit);
     let mut by_id: BTreeMap<String, usize> = BTreeMap::new();
-    for (id, h) in merged.into_iter().take(options.limit.clamp(1, 50)) {
+    for (id, h) in merged {
         let i = *by_id.entry(id.clone()).or_insert_with(|| {
             let i = result.groups.len();
             let (r, c) = references.remove(&id).unwrap();

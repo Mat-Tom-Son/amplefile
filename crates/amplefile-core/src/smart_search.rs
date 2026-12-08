@@ -12,7 +12,7 @@ mod reader;
 mod semantic;
 pub use rank::{
     AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, smart_search,
-    related_files, smart_search_everywhere, smart_search_scoped,
+    order_across_hits, related_files, smart_search_everywhere, smart_search_scoped,
 };
 #[path = "search_settings.rs"]
 mod settings;
