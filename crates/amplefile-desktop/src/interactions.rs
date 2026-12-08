@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
 use amplefile_engine::Interaction;
@@ -99,7 +100,7 @@ impl FileManager {
             .p(px(9.))
             .border_1()
             .rounded(px(7.))
-            .border_color(rgb(0x56565e));
+            .border_color(rgb(Color::ScrollbarThumb));
         for (qi, (q, field)) in form.ask.questions.iter().zip(&form.fields).enumerate() {
             block = block.child(
                 div()
@@ -114,7 +115,7 @@ impl FileManager {
                 block = block.child(
                     Button::new((gpui::SharedString::from(format!("question-{qi}")), oi))
                         .label(o.label.clone())
-                        .when(selected, |b| b.bg(rgb(0x375d85)))
+                        .when(selected, |b| b.bg(rgb(Color::SelectedSurface)))
                         .on_click(cx.listener(move |this, _, w, cx| {
                             let Some(f) = this.chat.form.as_mut().filter(|f| {
                                 f.turn == active_id.0 && f.ask.id == active_id.1 && !f.sending
@@ -144,7 +145,7 @@ impl FileManager {
             }
         }
         if let Some(error) = &form.error {
-            block = block.child(div().text_color(rgb(0xf4a7a7)).child(error.clone()));
+            block = block.child(div().text_color(rgb(Color::DangerText)).child(error.clone()));
         }
         let active_id = (turn, form.ask.id.clone());
         Some(

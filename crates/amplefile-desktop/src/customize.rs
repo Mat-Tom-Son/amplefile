@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use crate::controls::Button;
 use super::*;
 use crate::appearance::rgb;
@@ -152,7 +153,7 @@ impl Customize {
                     )
                     .child(
                         div()
-                            .text_color(rgb(0xaaaab4))
+                            .text_color(rgb(Color::TextMuted))
                             .child("Finds words in photos, screenshots, and scanned PDFs."),
                     );
             }
@@ -241,7 +242,7 @@ impl Customize {
                     .compact()
                     .tooltip(label)
                     .size(px(24.))
-                    .bg(rgb(color))
+                    .bg(gpui::rgb(color))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_color(color, cx);
                     })),
@@ -390,8 +391,8 @@ impl Render for Customize {
             .flex_col()
             .gap(px(7.))
             .p(px(18.))
-            .bg(rgb(0x202024))
-            .text_color(rgb(0xf1f1f3))
+            .bg(rgb(Color::Window))
+            .text_color(rgb(Color::Text))
             .text_size(px(13.))
             .child(
                 div()

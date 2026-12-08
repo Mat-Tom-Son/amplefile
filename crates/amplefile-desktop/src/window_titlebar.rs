@@ -1,4 +1,5 @@
 //! Window controls use the desktop's layout while the file window owns menus.
+use crate::appearance::theme::Color;
 use crate::{appearance, controls::ControlFeedback};
 use amplefile_platform::WindowButton;
 use gpui::{
@@ -23,10 +24,10 @@ pub(super) fn titlebar(
         .px(px(8.))
         .gap_2()
         .flex_shrink_0()
-        .bg(appearance::rgb(0x23292a))
-        .text_color(appearance::rgb(0xebeded))
+        .bg(crate::appearance::rgb(Color::Chrome))
+        .text_color(crate::appearance::rgb(Color::Text))
         .border_b_1()
-        .border_color(appearance::rgb(0x37373c))
+        .border_color(crate::appearance::rgb(Color::Border))
         .children(
             buttons
                 .left
@@ -83,7 +84,7 @@ fn control(button: WindowButton, maximized: bool) -> impl IntoElement {
         .items_center()
         .justify_center()
         .rounded_full()
-        .filled_feedback(appearance::rgb(0x2e2e33))
+        .filled_feedback(crate::appearance::rgb(Color::Button))
         .child(svg().path(icon).size(px(14.)))
         .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(name).build(w, cx))
         .on_click(move |_, w, cx| {

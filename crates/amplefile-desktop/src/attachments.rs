@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
 use crate::controls::Button;
@@ -238,7 +239,7 @@ impl FileManager {
                         .gap(px(5.))
                         .rounded(px(6.))
                         .px(px(5.))
-                        .bg(rgb(0x2e2e33))
+                        .bg(rgb(Color::Button))
                         .child(crate::views::entry_glyph(Path::new(path), folder, 14.))
                         .child(
                             div()
@@ -341,6 +342,6 @@ impl FileManager {
                     ),
             );
         }
-        Some(block.bg(rgb(0x19191d)))
+        Some(block.bg(rgb(Color::Panel)))
     }
 }

@@ -2,6 +2,7 @@
 mod inspector;
 #[path = "trash_contents.rs"]
 mod trash_contents;
+use crate::appearance::theme::Color;
 use crate::controls::{ControlFeedback, icon_button, text_button};
 use super::chat::PanelTab;
 use super::places::{bytes, date, kind_label};
@@ -17,15 +18,15 @@ use gpui_component::menu::{ContextMenuExt, DropdownMenu};
 use gpui_component::popover::Popover;
 use gpui_component::{input::Input, tooltip::Tooltip};
 
-const SIDE: u32 = 0x27272a;
-const MAIN: u32 = 0x202024;
-const INSPECT: u32 = 0x19191d;
-const LINE: u32 = 0x37373c;
-const TEXT: u32 = 0xf1f1f3;
-const MUTED: u32 = 0xaaaab4;
-const CONTROL: u32 = 0x2e2e33;
-const ACTIVE: u32 = 0x46464c;
-const BLUE: u32 = 0x55adff;
+const SIDE: Color = Color::Sidebar;
+const MAIN: Color = Color::Window;
+const INSPECT: Color = Color::Panel;
+const LINE: Color = Color::Border;
+const TEXT: Color = Color::Text;
+const MUTED: Color = Color::TextMuted;
+const CONTROL: Color = Color::Button;
+const ACTIVE: Color = Color::ButtonHover;
+const BLUE: Color = Color::AccentText;
 
 fn row() -> Div {
     div().flex().items_center()
@@ -47,7 +48,7 @@ pub(super) fn with_separator(pane: Div, edge: Placement) -> Div {
     };
     pane.child(line)
 }
-fn icon(name: &'static str, pixels: f32, color: u32) -> impl IntoElement {
+fn icon(name: &'static str, pixels: f32, color: Color) -> impl IntoElement {
     svg()
         .path(name)
         .size(px(pixels))
@@ -96,26 +97,26 @@ fn styled_glyph(
                 .w(px(n * 0.60))
                 .h(px(n * 0.8))
                 .rounded(px(n * 0.06))
-                .bg(rgb(0xf2f3fa))
+                .bg(rgb(Color::DocumentPaper))
                 .flex()
                 .flex_col()
                 .justify_end()
                 .gap(px(n * 0.08))
                 .p(px(n * 0.08))
-                .child(div().h(px(n * 0.045)).bg(rgb(0xc2c5d3)))
-                .child(div().h(px(n * 0.09)).bg(rgb(0x787b91))),
+                .child(div().h(px(n * 0.045)).bg(rgb(Color::DocumentRule)))
+                .child(div().h(px(n * 0.09)).bg(rgb(Color::DocumentInk))),
         );
     }
     let (back, edge, front) = if let Some(s) = style {
         (
             s.color,
-            tint(s.color, 0xffffff, 68),
-            tint(s.color, 0xffffff, 23),
+            tint(s.color, crate::appearance::theme::ON_ACCENT, 68),
+            tint(s.color, crate::appearance::theme::ON_ACCENT, 23),
         )
     } else if connected {
-        (0xef6586, 0xffc5d0, 0xf685a0)
+        crate::appearance::theme::CONNECTED_FOLDER_ART
     } else {
-        (0x368acf, 0xacddff, 0x67b6ef)
+        crate::appearance::theme::FOLDER_ART
     };
     shell
         .child(
@@ -126,7 +127,7 @@ fn styled_glyph(
                 .w(px(n * 0.38))
                 .h(px(n * 0.26))
                 .rounded(px(n * 0.05))
-                .bg(rgb(back)),
+                .bg(gpui::rgb(back)),
         )
         .child(
             div()
@@ -136,7 +137,7 @@ fn styled_glyph(
                 .w_full()
                 .h(px(n * 0.62))
                 .rounded(px(n * 0.065))
-                .bg(rgb(back)),
+                .bg(gpui::rgb(back)),
         )
         .child(
             div()
@@ -146,16 +147,16 @@ fn styled_glyph(
                 .w_full()
                 .h(px(n * 0.62))
                 .rounded(px(n * 0.065))
-                .bg(rgb(front))
+                .bg(gpui::rgb(front))
                 .border_t(px((n * 0.026).max(1.)))
-                .border_color(rgb(edge))
+                .border_color(gpui::rgb(edge))
                 .when_some(style.and_then(|s| s.icon), |d, glyph| {
                     d.flex().items_center().justify_center().child(
                         svg()
                             .path(crate::file_icons::folder_symbol(glyph))
                             .size(px(n * 0.31))
-                            .text_color(rgb(
-                                style.map_or(0xb64161, |s| tint(s.color, 0x100016, 24))
+                            .text_color(gpui::rgb(
+                                style.map_or(crate::appearance::theme::FOLDER_SYMBOL_INK, |s| tint(s.color, crate::appearance::theme::FOLDER_SYMBOL_SHADE, 24))
                             )),
                     )
                 }),
@@ -182,7 +183,7 @@ fn worker_change_dot(index:usize,selected:bool) -> Stateful<Div> {
         .bg(if selected {gpui::rgb(crate::appearance::selection_text())} else {rgb(BLUE)})
         .tooltip(|w,cx|Tooltip::new("Changed by the Worker").build(w,cx))
 }
-fn selection_marker(active: bool) -> u32 {
+fn selection_marker(active: bool) -> Color {
     if active { ACTIVE } else { SIDE }
 }
 
@@ -762,7 +763,7 @@ impl FileManager {
                 if selected {
                     d.filled_feedback(gpui::rgb(crate::appearance::selection_color(focused)))
                 } else if !grid && i % 2 == 1 {
-                    d.filled_feedback(rgb(0x27272b))
+                    d.filled_feedback(rgb(Color::Stripe))
                 } else {
                     d.control_feedback()
                 }
@@ -1005,7 +1006,7 @@ impl FileManager {
                 .child(crate::controls::scrollbar(&self.scroll)),
         );
         if let Some(error) = self.error.as_ref().or(self.operation_notice.as_ref()) {
-            area = area.child(caption(error.clone()).m(px(9.)).text_color(rgb(0xffa39f)))
+            area = area.child(caption(error.clone()).m(px(9.)).text_color(rgb(Color::DangerText)))
         }
         area.child(self.path_bar(window,cx))
     }
@@ -1251,7 +1252,7 @@ impl FileManager {
                                     .px(px(2.))
                                     .rounded_full()
                                     .when(enabled, |d| d.justify_end())
-                                    .bg(rgb(if enabled { 0x3486d8 } else { ACTIVE }))
+                                    .bg(rgb(if enabled { Color::SwitchOn } else { ACTIVE }))
                                     .child(div().size(px(15.)).rounded_full().bg(rgb(TEXT))),
                             )
                             .when(!self.extras.templates_collapsed, |r| r.on_click(cx.listener(move |this, _, _, cx| {
@@ -1810,7 +1811,7 @@ impl FileManager {
             }
         }
         if let Some(err) = &self.chat.error {
-            view = view.child(caption(err.clone()).mx(px(12.)).text_color(rgb(0xffa39f)))
+            view = view.child(caption(err.clone()).mx(px(12.)).text_color(rgb(Color::DangerText)))
         }
         if connected {
             let mut footer = column().relative().w_full().p(px(10.)).gap(px(6.));
@@ -1852,8 +1853,8 @@ impl FileManager {
                             .id("composer-drop").relative().children(self.tour.mark(tour::Step::Message,cx))
                             .w_full()
                             .when(!self.agent,|row|row
-                                .drag_over::<crate::transfers::Dragged>(|s,_,_,_|s.border_color(rgb(0x55adff)))
-                                .drag_over::<gpui::ExternalPaths>(|s,_,_,_|s.border_color(rgb(0x55adff)))
+                                .drag_over::<crate::transfers::Dragged>(|s,_,_,_|s.border_color(rgb(Color::AccentText)))
+                                .drag_over::<gpui::ExternalPaths>(|s,_,_,_|s.border_color(rgb(Color::AccentText)))
                                 .on_drop(cx.listener(|s,files:&crate::transfers::Dragged,_,cx|{cx.stop_propagation();s.drop_worker_files(files.paths(),cx)}))
                                 .on_drop(cx.listener(|s,files:&gpui::ExternalPaths,_,cx|{cx.stop_propagation();s.drop_worker_files(files.paths().to_vec(),cx)})))
                             .on_mouse_down(

@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::*;
 use amplefile_platform::linux_file_manager::{LinuxFileManager, OpenTarget, Setting};
 use gpui::Global;
@@ -213,14 +214,14 @@ pub fn render(
         if let Some(d) = detail {
             let warning = row.warning(&settings.data);
             text = text.child(crate::settings::note(d).when(warning, |line| {
-                line.text_color(crate::appearance::rgb(0xffa39f))
+                line.text_color(crate::appearance::rgb(Color::DangerText))
             }));
         }
         if let Some((failed, error)) = &settings.file_manager_feedback.error
             && *failed == index
         {
             text = text.child(
-                crate::settings::note(error.clone()).text_color(crate::appearance::rgb(0xffa39f)),
+                crate::settings::note(error.clone()).text_color(crate::appearance::rgb(Color::DangerText)),
             );
         }
         card = card.child(

@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::*;
 use crate::controls::ControlFeedback;
 use crate::path_entry::{self, Completion};
@@ -251,7 +252,7 @@ impl Render for PathSheet {
                     .rounded(px(5.))
                     .map(|d| {
                         if self.active == Some(i) {
-                            d.filled_feedback(crate::appearance::rgb(0x365b82))
+                            d.filled_feedback(crate::appearance::rgb(Color::ActiveSelection))
                         } else {
                             d.control_feedback()
                         }
@@ -260,7 +261,7 @@ impl Render for PathSheet {
                         gpui::svg()
                             .path(if item.folder { "folder" } else { "documents" })
                             .size(px(15.))
-                            .text_color(crate::appearance::rgb(0x55adff))
+                            .text_color(crate::appearance::rgb(Color::AccentText))
                             .flex_shrink_0(),
                     )
                     .child(
@@ -275,7 +276,7 @@ impl Render for PathSheet {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_color(crate::appearance::rgb(0xaaaab4))
+                            .text_color(crate::appearance::rgb(Color::TextMuted))
                             .child(path.clone()),
                     )
                     .on_click(cx.listener(move |v, _, w, cx| v.open(path.clone(), w, cx))),
@@ -286,9 +287,9 @@ impl Render for PathSheet {
             .flex_col()
             .gap(px(6.))
             .p(px(10.))
-            .bg(crate::appearance::rgb(0x28282d))
+            .bg(crate::appearance::rgb(Color::Card))
             .border_1()
-            .border_color(crate::appearance::rgb(0x37373c))
+            .border_color(crate::appearance::rgb(Color::Border))
             .rounded(px(12.))
             .key_context("PathSheet")
             .on_action(cx.listener(|s, _: &CompletePath, w, cx| s.complete(w, cx)))
@@ -327,7 +328,7 @@ impl Render for PathSheet {
                     d.child(
                         div()
                             .text_size(px(12.))
-                            .text_color(crate::appearance::rgb(0xaaaab4))
+                            .text_color(crate::appearance::rgb(Color::TextMuted))
                             .child(msg),
                     )
                 },

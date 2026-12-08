@@ -3,6 +3,7 @@
 mod button;
 pub(crate) use button::Button;
 
+use crate::appearance::theme::Color;
 use crate::appearance;
 use gpui::{Div, ElementId, Rgba, SharedString, Stateful, div, prelude::*, px, svg};
 use gpui_component::tooltip::Tooltip;
@@ -17,7 +18,7 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
     }
 
     fn feedback_over(self, surface: Option<Rgba>) -> Self {
-        let ink = appearance::rgb(0xf1f1f3);
+        let ink = crate::appearance::rgb(Color::Text);
         let tint = |a| {
             let overlay = Rgba { a, ..ink };
             surface.map_or(overlay, |base| base.blend(overlay))
@@ -36,7 +37,7 @@ pub(crate) fn icon_button(
     selected: bool,
     enabled: bool,
 ) -> Stateful<Div> {
-    let surface = appearance::rgb(0x46464c);
+    let surface = crate::appearance::rgb(Color::ButtonHover);
     div()
         .id(id)
         .flex()
@@ -59,7 +60,7 @@ pub(crate) fn icon_button(
                 .path(glyph)
                 .size(px(16.))
                 .flex_shrink_0()
-                .text_color(appearance::rgb(0xf1f1f3)),
+                .text_color(crate::appearance::rgb(Color::Text)),
         )
         .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
 }
@@ -73,9 +74,9 @@ pub(crate) fn text_button(
         .flex()
         .items_center()
         .justify_center()
-        .filled_feedback(appearance::rgb(0x2e2e33))
+        .filled_feedback(crate::appearance::rgb(Color::Button))
         .border_1()
-        .border_color(appearance::rgb(0x37373c))
+        .border_color(crate::appearance::rgb(Color::Border))
         .rounded(px(7.))
         .px(px(12.))
         .h(px(32.))
@@ -108,7 +109,7 @@ pub(crate) fn toggle_switch(
         .border_1()
         .border_color(gpui::transparent_black())
         .when(!disabled, |s| {
-            s.hover(|s| s.border_color(appearance::rgb(0xaaaab4)))
+            s.hover(|s| s.border_color(crate::appearance::rgb(Color::TextMuted)))
         })
         .child(
             Switch::new((id, state))

@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
 use super::*;
 use amplefile_engine::HarnessReadiness;
@@ -119,7 +120,7 @@ fn heading(label: impl Into<SharedString>) -> Div {
         .px(px(7.))
         .text_size(px(11.))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(0xaaaab2))
+        .text_color(crate::appearance::rgb(Color::TextMuted))
         .child(label.into())
 }
 impl FileManager {
@@ -199,9 +200,9 @@ impl FileManager {
                         .rounded(px(5.))
                         .map(|d| {
                             if picker.cursor == Some(index) {
-                                d.filled_feedback(rgb(0x46464c))
+                                d.filled_feedback(crate::appearance::rgb(Color::ButtonHover))
                             } else if item.selected {
-                                d.filled_feedback(rgb(0x3d546b))
+                                d.filled_feedback(crate::appearance::rgb(Color::SelectedSurface))
                             } else {
                                 d.control_feedback()
                             }
@@ -211,7 +212,7 @@ impl FileManager {
                             d.child(
                                 div()
                                     .text_size(px(11.))
-                                    .text_color(rgb(0xaaaab2))
+                                    .text_color(crate::appearance::rgb(Color::TextMuted))
                                     .child(status),
                             )
                         })
@@ -249,8 +250,8 @@ impl FileManager {
                         .compact()
                         .small()
                         .child(level_name(level))
-                        .when(current == Some(level), |b| b.bg(rgb(0x3d546b)))
-                        .when(picker.cursor == Some(index), |b| b.bg(rgb(0x46464c)))
+                        .when(current == Some(level), |b| b.bg(crate::appearance::rgb(Color::SelectedSurface)))
+                        .when(picker.cursor == Some(index), |b| b.bg(crate::appearance::rgb(Color::ButtonHover)))
                         .on_click(cx.listener(move |v, _, _, cx| {
                             v.pick_composer_option(action.clone(), cx)
                         })),
@@ -278,7 +279,7 @@ impl FileManager {
                     .w_full()
                     .justify_start()
                     .child("Model Settings")
-                    .when(picker.cursor == Some(settings), |b| b.bg(rgb(0x46464c)))
+                    .when(picker.cursor == Some(settings), |b| b.bg(crate::appearance::rgb(Color::ButtonHover)))
                     .on_click(
                         cx.listener(|v, _, _, cx| v.pick_composer_option(Pick::Settings, cx)),
                     ),
@@ -341,9 +342,9 @@ impl FileManager {
 
 fn context_ring(percent: Option<f32>) -> Div {
     let color = rgb(if percent.is_some_and(|p| p >= 85.) {
-        0xe7a43c
+        Color::WarningText
     } else {
-        0xaaaab2
+        Color::TextMuted
     });
     div()
         .size(px(13.))
@@ -483,7 +484,7 @@ impl FileManager {
             .child(
                 div()
                     .text_size(px(12.))
-                    .text_color(rgb(0xaaaab2))
+                    .text_color(crate::appearance::rgb(Color::TextMuted))
                     .child(if compacting {
                         "Compacting…"
                     } else {
@@ -499,12 +500,12 @@ impl FileManager {
             .child(heading(label))
             .when_some(percent, |d, p| {
                 d.child(
-                    div().h(px(4.)).bg(rgb(0x37373c)).rounded_full().child(
+                    div().h(px(4.)).bg(crate::appearance::rgb(Color::Border)).rounded_full().child(
                         div()
                             .h_full()
                             .w(gpui::relative(p / 100.))
                             .rounded_full()
-                            .bg(rgb(0x55adff)),
+                            .bg(crate::appearance::rgb(Color::AccentText)),
                     ),
                 )
             })

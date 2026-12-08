@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::{Placement, *};
 use crate::{controls::Button, dialog::FileDialog};
 use amplefile_core::{ConflictChoice, ConflictPolicy, InsideChoice};
@@ -254,15 +255,15 @@ impl Render for Conflicts {
             .pt(px(18.))
             .pb(px(20.))
             .text_size(px(crate::appearance::text_size()))
-            .bg(rgb(0x28282d))
+            .bg(crate::appearance::rgb(Color::Card))
             .rounded(crate::appearance::theme::DIALOG_RADIUS)
-            .text_color(rgb(0xf1f1f3))
+            .text_color(crate::appearance::rgb(Color::Text))
             .child(div().font_semibold().child(format!(
                 "“{}” already exists in {}",
                 conflict.name,
                 self.destination_name,
             )))
-            .child(div().text_color(rgb(0xaaaab2)).child(if folder {
+            .child(div().text_color(crate::appearance::rgb(Color::TextMuted)).child(if folder {
                 "Replace removes the existing folder and everything in it."
             } else {
                 "Keep Both gives the incoming item a new name."

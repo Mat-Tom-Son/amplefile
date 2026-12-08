@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
 use crate::controls::ControlFeedback;
@@ -531,13 +532,13 @@ impl Render for FileTabs {
                 .ml(px(4.))
                 .mr(px(6.))
                 .rounded(px(3.))
-                .bg(rgb(0xeec165))
+                .bg(rgb(Color::BrandManila))
                 .flex()
                 .justify_end()
                 .items_end()
                 .pr(px(2.))
                 .pb(px(2.))
-                .child(div().size(px(5.)).rounded_full().bg(rgb(0x376ec5)));
+                .child(div().size(px(5.)).rounded_full().bg(rgb(Color::BrandSignal)));
             body = body.child(crate::window_titlebar::titlebar(
                 _window,
                 cx,
@@ -554,9 +555,9 @@ impl Render for FileTabs {
                 .overflow_x_scroll()
                 .px(px(8.))
                 .h(px(35.))
-                .bg(rgb(0x242428))
+                .bg(rgb(Color::Stripe))
                 .text_size(px(12.))
-                .text_color(rgb(0xf0f0f2))
+                .text_color(rgb(Color::Text))
                 .flex_shrink_0();
             for (i, tab) in self.tabs.iter().enumerate() {
                 strip = strip.child(
@@ -571,7 +572,7 @@ impl Render for FileTabs {
                         .rounded_md()
                         .map(|d| {
                             if i == self.active {
-                                d.filled_feedback(rgb(0x45454b))
+                                d.filled_feedback(rgb(Color::ButtonHover))
                             } else {
                                 d.control_feedback()
                             }

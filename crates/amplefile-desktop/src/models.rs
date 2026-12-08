@@ -1,4 +1,5 @@
 mod composer;
+use crate::appearance::theme::Color;
 use crate::controls::Button;
 use super::*;
 use crate::appearance::rgb;
@@ -86,7 +87,7 @@ pub fn options<V: 'static>(
                 .px_2()
                 .text_size(px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(0xaaaab2))
+                .text_color(rgb(Color::TextMuted))
                 .child(provider.status.harness.label()),
         );
         for (i, model) in items {
@@ -143,20 +144,20 @@ pub fn options<V: 'static>(
                             .text_size(px(crate::appearance::text_size()))
                             .child(level_name(level)),
                     )
-                    .when(current == Some(level), |b| b.bg(rgb(0x3d546b)))
+                    .when(current == Some(level), |b| b.bg(rgb(Color::SelectedSurface)))
                     .on_click(cx.listener(move |v, _, _, cx| choose(v, next.clone(), cx))),
             );
         }
         panel = panel.child(
             div()
                 .border_t_1()
-                .border_color(rgb(0x37373c))
+                .border_color(rgb(Color::Border))
                 .mt_1()
                 .pt_1()
                 .child(
                     div()
                         .text_size(px(12.))
-                        .text_color(rgb(0xaaaab2))
+                        .text_color(rgb(Color::TextMuted))
                         .child("Reasoning"),
                 )
                 .child(buttons),

@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
 use crate::file_clipboard::Selection;
@@ -218,8 +219,8 @@ pub struct DragLabel(String);
 impl Render for DragLabel {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .bg(rgb(0x365b82))
-            .text_color(rgb(0xf1f1f3))
+            .bg(rgb(Color::ActiveSelection))
+            .text_color(rgb(Color::Text))
             .px(px(8.))
             .py(px(4.))
             .rounded_md()

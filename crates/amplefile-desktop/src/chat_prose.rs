@@ -1,5 +1,6 @@
 //! The message owns its wrapping, paragraph rhythm, link hit testing and selection.
 //! GPUI measures text at each block's real width, including nested list indents.
+use crate::appearance::theme::Color;
 use super::*;
 use crate::chat_file_links::{self, FileLinks};
 use gpui::{
@@ -376,7 +377,7 @@ impl Render for Prose {
                     highlight.font_style = Some(FontStyle::Italic);
                 }
                 if m.code {
-                    highlight.background_color = Some(style::rgb(0x2e2e33).into());
+                    highlight.background_color = Some(style::rgb(Color::Button).into());
                 }
                 if m.strike {
                     highlight.strikethrough = Some(gpui::StrikethroughStyle {
@@ -385,7 +386,7 @@ impl Render for Prose {
                     });
                 }
                 if m.link.is_some() || self.file_target(m, cx).is_some() {
-                    highlight.color = Some(style::rgb(0x55adff).into());
+                    highlight.color = Some(style::rgb(Color::AccentText).into());
                     if self.hovered == Some((i, j)) {
                         highlight.underline = Some(gpui::UnderlineStyle {
                             thickness: px(1.),
@@ -438,7 +439,7 @@ impl Render for Prose {
                         gpui::svg()
                             .path(if copied { "check" } else { "copy" })
                             .size(px(14.))
-                            .text_color(style::rgb(0xaaaab4)),
+                            .text_color(style::rgb(Color::TextMuted)),
                     )
                     .child(if copied { "Copied" } else { "Copy" })
                     .on_click(cx.listener(move |s, _, _, cx| s.copy_code(index, cx)))

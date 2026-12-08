@@ -1,4 +1,5 @@
 //! Machine-local Appearance and the semantic colors used by each native window.
+use crate::appearance::theme::Color;
 use super::*;
 use std::{
     cell::{Cell, RefCell},
@@ -29,7 +30,7 @@ impl Colors {
             Accent::Hex(v) => v,
             Accent::System => device
                 .accent
-                .unwrap_or(if light { 0x0b6fd6 } else { 0x1ea0ff }),
+                .unwrap_or(if light { theme::LIGHT_DEVICE_ACCENT } else { theme::DARK_DEVICE_ACCENT }),
         };
         let roles = resolve_accent_roles(chosen, ground.surface, light);
         Self {
@@ -151,7 +152,7 @@ pub fn opaque() -> bool {
     settings().transparency == Transparency::Opaque || DEVICE.get().opaque
 }
 pub fn sidebar_color() -> gpui::Rgba {
-    let mut color = rgb(0x27272a);
+    let mut color = rgb(Color::Sidebar);
     if !opaque() {
         color.a = 0.94;
     }
@@ -173,7 +174,7 @@ pub fn is_light() -> bool {
 }
 pub fn chat_bubble() -> gpui::Rgba {
     if quiet_messages() {
-        return rgb(0x2e2e33);
+        return rgb(Color::Button);
     }
     let colors = COLORS.get();
     let accent = if settings().accent == Accent::System {
@@ -185,10 +186,12 @@ pub fn chat_bubble() -> gpui::Rgba {
     tint.a = if colors.light { 0.14 } else { 0.30 };
     tint
 }
-pub fn rgb(c: u32) -> gpui::Rgba {
-    gpui::rgb(token(c))
+pub fn rgb(role: theme::Color) -> gpui::Rgba {
+    gpui::rgb(token(role))
 }
-fn token(c: u32) -> u32 {
+
+fn token(role: theme::Color) -> u32 {
+    use theme::Color;
     let p = settings();
     let d = DEVICE.get();
     let colors = COLORS.get();
@@ -198,65 +201,44 @@ fn token(c: u32) -> u32 {
     let contrast = p.contrast == Contrast::More || d.contrast;
     let tokens = if light { theme::LIGHT } else { theme::DARK };
     let fg = if original { tokens.text } else { g.text };
-    let muted = if original { tokens.secondary } else { g.muted };
     let base = if original { tokens.window } else { g.surface };
-    match c {
-        0xaaaab4 | 0xaaaab2 => {
-            if contrast {
-                fg
-            } else {
-                muted
-            }
+    match role {
+        Color::Window => base,
+        Color::Text => fg,
+        Color::TextMuted if contrast => fg,
+        Color::TextMuted => if original { tokens.secondary } else { g.muted },
+        Color::Border if contrast => mix_color(fg, base, 0.32),
+        Color::Border => if original { tokens.border } else { g.border },
+        Color::Panel => if original { tokens.panel } else if light { g.subtle } else { g.canvas },
+        Color::Sidebar | Color::Card | Color::Chrome if !original => {
+            if light { g.canvas } else { g.subtle }
         }
-        0x37373c | 0x37383c if contrast => mix_color(fg, base, 0.32),
-        0x55adff if p.accent != Accent::System || d.accent.is_some() => colors.roles.text,
-        0x365b82 => selection_color(true),
-        0x3d546b | 0x354b69 | 0x3486d8 if p.accent != Accent::System => colors.chosen,
-        0xf1f1f3 | 0xf0f0f2 | 0xebeded | 0xe9e9ed => fg,
-        0x19191d if !original => {
-            if light {
-                g.subtle
-            } else {
-                g.canvas
-            }
-        }
-        0x202024 if !original => g.surface,
-        0x27272a | 0x28282d | 0x23292a if !original => {
-            if light {
-                g.canvas
-            } else {
-                g.subtle
-            }
-        }
-        0x27272b | 0x29292d | 0x242428 if !original => {
-            if light {
-                g.subtle
-            } else {
-                mix_color(g.text, g.surface, 0.035)
-            }
-        }
-        0x2e2e33 | 0x44444c | 0x46464c | 0x515158 | 0x55555c if !original => g.hover,
-        0x37373c | 0x37383c if !original => g.border,
-        0x19191d => tokens.panel,
-        0x202024 => tokens.window,
-        0x27272a => tokens.sidebar,
-        0x28282d => tokens.card,
-        0x23292a if light => tokens.sidebar,
-        0x27272b | 0x29292d | 0x242428 => tokens.stripe,
-        0x2e2e33 | 0x3d3d42 => tokens.button,
-        0x44444c | 0x46464c => tokens.button_hover,
-        0x37373c | 0x37383c => tokens.border,
-        0x55adff => {
-            if light {
-                theme::ACCENT
-            } else {
-                0x4c9bff
-            }
-        }
-        _ if !light => c,
-        0x515158 | 0x55555c => 0xc7cbd1,
-        0xffa39f | 0xf4a7a7 => 0x9c2033,
-        other => other,
+        Color::Sidebar => tokens.sidebar,
+        Color::Card => tokens.card,
+        Color::Chrome => tokens.chrome,
+        Color::Stripe => if original { tokens.stripe } else if light { g.subtle } else { mix_color(g.text, g.surface, 0.035) },
+        Color::Button => if original { tokens.button } else { g.hover },
+        Color::ButtonHover => if original { tokens.button_hover } else { g.hover },
+        Color::ScrollbarThumb => if original { tokens.scrollbar_thumb } else { g.hover },
+        Color::AccentText if p.accent != Accent::System || d.accent.is_some() => colors.roles.text,
+        Color::AccentText => tokens.accent_text,
+        Color::ActiveSelection => selection_color(true),
+        Color::SelectedSurface | Color::SelectedOutline | Color::SwitchOn if p.accent != Accent::System => colors.chosen,
+        Color::SelectedSurface => tokens.selected_surface,
+        Color::SelectedOutline => tokens.selected_outline,
+        Color::SwitchOn => tokens.switch_on,
+        Color::DangerText => tokens.danger_text,
+        Color::SuccessText => tokens.success_text,
+        Color::WarningText => theme::WARNING_TEXT,
+        Color::QuoteBorder => theme::QUOTE_BORDER,
+        Color::ProseRule => theme::PROSE_RULE,
+        Color::DocumentPaper => theme::DOCUMENT_PAPER,
+        Color::DocumentRule => theme::DOCUMENT_RULE,
+        Color::DocumentInk => theme::DOCUMENT_INK,
+        Color::BrandManila => theme::BRAND_MANILA,
+        Color::BrandSignal => theme::BRAND_SIGNAL,
+        Color::PreviewWorkshop => theme::PREVIEW_WORKSHOP,
+        Color::PreviewGarden => theme::PREVIEW_GARDEN,
     }
 }
 pub fn selection_color(focused: bool) -> u32 {
@@ -268,8 +250,8 @@ pub fn selection_color(focused: bool) -> u32 {
             c.chosen
         };
     }
-    let base = token(0x202024);
-    let (over, alpha) = if c.light { (0, 0.09) } else { (0xffffff, 0.14) };
+    let base = token(theme::Color::Window);
+    let (over, alpha) = if c.light { (0, 0.09) } else { (theme::ON_ACCENT, 0.14) };
     mix_color(over, base, alpha)
 }
 pub fn selection_text() -> u32 {
@@ -384,10 +366,10 @@ fn apply(p: Appearance, cx: &mut App) {
     let colors = Colors::new(p, light, DEVICE.get());
     COLORS.set(colors);
     RESOLVED.set(fonts(p, cx));
-    let fg = rgb(0xf1f1f3);
-    let bg = rgb(0x202024);
-    let border = rgb(0x37373c);
-    let muted = rgb(0xaaaab4);
+    let fg = rgb(Color::Text);
+    let bg = rgb(Color::Window);
+    let border = rgb(Color::Border);
+    let muted = rgb(Color::TextMuted);
     let mode = if light {
         gpui_component::ThemeMode::Light
     } else {
@@ -395,7 +377,7 @@ fn apply(p: Appearance, cx: &mut App) {
     };
     gpui_component::Theme::change(mode, None, cx);
     let t = gpui_component::Theme::global_mut(cx);
-    t.colors.link = rgb(0x55adff).into();
+    t.colors.link = rgb(Color::AccentText).into();
     t.font_family = "Inter".into();
     t.mono_font_family = code_family().into();
     t.font_size = px(text_size());
@@ -403,25 +385,25 @@ fn apply(p: Appearance, cx: &mut App) {
     t.colors.foreground = fg.into();
     t.colors.muted_foreground = muted.into();
     t.colors.border = border.into();
-    t.colors.muted = rgb(0x27272b).into();
+    t.colors.muted = rgb(Color::Stripe).into();
     t.colors.input = if p.palette == Palette::Original {
         border.into()
     } else {
         gpui::rgb(colors.ground.strong).into()
     };
-    t.colors.popover = rgb(0x27272b).into();
+    t.colors.popover = rgb(Color::Stripe).into();
     t.colors.popover_foreground = fg.into();
-    t.colors.secondary = rgb(0x2e2e33).into();
+    t.colors.secondary = rgb(Color::Button).into();
     t.colors.secondary_foreground = fg.into();
-    t.colors.secondary_hover = rgb(0x46464c).into();
-    t.colors.secondary_active = rgb(0x46464c).blend(gpui::Rgba { a: 0.1, ..fg }).into();
+    t.colors.secondary_hover = rgb(Color::ButtonHover).into();
+    t.colors.secondary_active = rgb(Color::ButtonHover).blend(gpui::Rgba { a: 0.1, ..fg }).into();
     t.colors.primary = gpui::rgb(selection_color(true)).into();
     t.colors.primary_foreground = gpui::rgb(selection_text()).into();
     t.colors.accent = gpui::rgb(colors.roles.soft).into();
     t.colors.accent_foreground = gpui::rgb(colors.roles.text).into();
     t.colors.ring = gpui::rgb(colors.roles.focus).into();
     t.colors.scrollbar_thumb = gpui::rgb(selection_color(false)).into();
-    t.colors.scrollbar_thumb_hover = rgb(0x515158).into();
+    t.colors.scrollbar_thumb_hover = rgb(Color::ScrollbarThumb).into();
     cx.refresh_windows()
 }
 thread_local! {static LAST_PROBE:Cell<Option<std::time::Instant>>=const{Cell::new(None)};}
@@ -549,37 +531,3 @@ pub fn save(state: &Path, p: Appearance, cx: &mut App) -> io::Result<()> {
 }
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod theme_tests {
-    use super::*;
-
-    #[test]
-    fn original_surfaces_and_accent_follow_the_released_file_window_roles() {
-        let mut appearance = Appearance::default();
-        let device = Device {
-            accent: Some(0x2baf60),
-            ..Default::default()
-        };
-        STYLE.set(appearance);
-        DEVICE.set(device);
-        for (light, expected) in [
-            (false, [0x1e1e21, 0x28282c, 0x19191c, 0xf1f1f4, 0xadadb4]),
-            (true, [0xffffff, 0xf1f1f4, 0xf5f5f7, 0x1d1d1f, 0x5d5d62]),
-        ] {
-            COLORS.set(Colors::new(appearance, light, device));
-            assert_eq!(
-                [0x202024, 0x27272a, 0x19191d, 0xf1f1f3, 0xaaaab4].map(token),
-                expected
-            );
-            assert_eq!(selection_color(true), 0x0a64d6);
-            assert_eq!(selection_text(), 0xffffff);
-            assert_ne!(selection_color(false), selection_color(true));
-            assert_eq!(modal_backdrop().a, if light { 0.18 } else { 0.36 });
-        }
-        appearance.accent = Accent::Hex(0xaa2244);
-        STYLE.set(appearance);
-        COLORS.set(Colors::new(appearance, false, device));
-        assert_eq!(selection_color(true), 0xaa2244);
-    }
-}

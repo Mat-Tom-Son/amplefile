@@ -2,7 +2,6 @@
 mod providers;
 mod render;
 use super::*;
-use crate::appearance::rgb;
 use crate::settings::harness_setup::{self, ProviderSurface};
 use amplefile_engine::{
     Harness, HarnessModels, ModelChoice, SetupAction, SetupPhase, SetupRequest,

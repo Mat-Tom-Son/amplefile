@@ -1,5 +1,6 @@
 //! Settings and the tour share the harness actions. Each code field is bound to a
 //! particular vendor operation. The Engine owns the operation across windows.
+use crate::appearance::theme::Color;
 use super::*;
 use amplefile_engine::{
     Harness, HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState,
@@ -539,13 +540,7 @@ pub(crate) trait ProviderSurface: Sized + 'static {
                 SetupAction::SignIn => "Sign-in did not complete. Try again.",
                 SetupAction::Update => "The update failed. Try again.",
             };
-            result = result.child(note(message).text_color(rgb(
-                if crate::appearance::is_light() {
-                    0x9b312d
-                } else {
-                    0xffa39f
-                },
-            )));
+            result = result.child(note(message).text_color(rgb(Color::DangerText)));
         }
         if update.is_some_and(|u| u.error.is_some()) {
             result = result.child(note("Couldn’t check for an update."));
@@ -691,7 +686,7 @@ fn provider_row_layout(
         return col()
             .gap_0()
             .border_b_1()
-            .border_color(rgb(0x37373c))
+            .border_color(crate::appearance::rgb(Color::Border))
             .child(
                 row()
                     .gap(px(7.))
@@ -708,7 +703,7 @@ fn provider_row_layout(
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_color(rgb(0xaaaab4))
+                            .text_color(crate::appearance::rgb(Color::TextMuted))
                             .text_size(px(12.))
                             .child(short.to_owned()),
                     )
@@ -716,7 +711,7 @@ fn provider_row_layout(
                         div()
                             .flex_shrink_0()
                             .text_size(px(12.))
-                            .text_color(rgb(if ready { 0x86ca9e } else { 0xaaaab4 }))
+                            .text_color(rgb(if ready { Color::SuccessText } else { Color::TextMuted }))
                             .child(status),
                     )
                     .child(actions.min_w(px(76.)).justify_end()),
@@ -728,7 +723,7 @@ fn provider_row_layout(
         .py(px(9.))
         .line_height(px(crate::appearance::text_size() + 4.))
         .border_b_1()
-        .border_color(rgb(0x37373c))
+        .border_color(crate::appearance::rgb(Color::Border))
         .child(
             row()
                 .gap(px(12.))
@@ -753,11 +748,7 @@ fn provider_row_layout(
                         .flex_shrink_0()
                         .text_size(px(crate::appearance::text_size() - 1.))
                         .when(ready, |v| {
-                            v.text_color(rgb(if crate::appearance::is_light() {
-                                0x216941
-                            } else {
-                                0x86ca9e
-                            }))
+                            v.text_color(rgb(Color::SuccessText))
                         }),
                 )
                 .child(actions.min_w(px(96.)).justify_end()),

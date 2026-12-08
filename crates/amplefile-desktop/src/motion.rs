@@ -1,5 +1,6 @@
 //! File-window motion follows the release's durations and smooth easing curve.
 //! State lives with the panel so updates to its contents do not replay its entry.
+use crate::appearance::theme::Color;
 use crate::{appearance, chat::PanelTab};
 use gpui::{Window, prelude::*, px};
 use std::time::{Duration, Instant};
@@ -195,7 +196,7 @@ pub fn disclosure_chevron(fraction: f32) -> gpui::Svg {
     gpui::svg()
         .path("forward")
         .size(px(12.))
-        .text_color(appearance::rgb(0xaaaab4))
+        .text_color(crate::appearance::rgb(Color::TextMuted))
         .with_transformation(gpui::Transformation::rotate(gpui::Radians(
             std::f32::consts::FRAC_PI_2 * fraction,
         )))

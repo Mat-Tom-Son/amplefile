@@ -10,6 +10,7 @@ mod command_page;
 mod deleted_page;
 #[path = "harness_setup.rs"]
 pub(crate) mod harness_setup;
+use crate::appearance::theme::Color;
 use crate::controls::Button;
 use harness_setup::ProviderSurface;
 #[path = "settings_images.rs"]
@@ -135,8 +136,8 @@ pub(super) fn settings_card() -> Div {
         .w_full()
         .rounded(px(9.))
         .border_1()
-        .border_color(rgb(0x37373c))
-        .bg(rgb(0x28282d))
+        .border_color(rgb(Color::Border))
+        .bg(rgb(Color::Card))
 }
 pub(super) fn settings_action(
     id: impl Into<gpui::ElementId>,
@@ -147,9 +148,9 @@ pub(super) fn settings_action(
         .min_w(px(96.))
         .h(px(27.))
         .rounded(theme::CONTROL_RADIUS)
-        .bg(rgb(0x3d3d42))
+        .bg(rgb(Color::Button))
         .border_1()
-        .border_color(rgb(0x37373c))
+        .border_color(rgb(Color::Border))
         .child(
             div()
                 .line_height(px(16.))
@@ -171,7 +172,7 @@ pub(super) fn settings_heading(label: impl Into<gpui::SharedString>) -> Div {
         .child(label.into())
 }
 pub(super) fn note(s: impl Into<gpui::SharedString>) -> Div {
-    div().text_color(rgb(0xaaaab2)).child(s.into())
+    div().text_color(rgb(Color::TextMuted)).child(s.into())
 }
 fn harness_status(readiness: HarnessReadiness) -> &'static str {
     match readiness {
@@ -516,9 +517,9 @@ impl Render for Settings {
             .size_full()
             .flex()
             .when(narrow, |d| d.flex_col())
-            .bg(rgb(0x19191d))
+            .bg(rgb(Color::Panel))
             .rounded(theme::DIALOG_RADIUS)
-            .text_color(rgb(0xf1f1f3))
+            .text_color(rgb(Color::Text))
             .text_size(px(crate::appearance::text_size()))
             .font_family(crate::appearance::interface_family())
             .track_focus(&self.focus)

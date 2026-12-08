@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::*;
 use crate::trash::{self, Column};
 use gpui_component::Sizable;
@@ -98,7 +99,7 @@ impl FileManager {
                 Button::new("empty-trash")
                     .compact()
                     .small()
-                    .text_color(rgb(0xffa39f))
+                    .text_color(crate::appearance::rgb(Color::DangerText))
                     .label("Empty Trash…")
                     .disabled(busy || (contents.total_items == 0 && contents.stray_records == 0))
                     .on_click(cx.listener(|v, _, w, cx| v.confirm_empty_trash(w, cx))),
@@ -216,9 +217,9 @@ impl FileManager {
                                     .rounded(px(5.))
                                     .map(|r| {
                                         if selected {
-                                            r.filled_feedback(rgb(0x365b82))
+                                            r.filled_feedback(crate::appearance::rgb(Color::ActiveSelection))
                                         } else if i % 2 == 1 {
-                                            r.filled_feedback(rgb(0x27272b))
+                                            r.filled_feedback(crate::appearance::rgb(Color::Stripe))
                                         } else {
                                             r.control_feedback()
                                         }

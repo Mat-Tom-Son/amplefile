@@ -157,3 +157,29 @@ fn reads_real_electron_latin1_and_utf16_records_without_touching_the_database() 
     assert_eq!(expected, after);
     Ok(())
 }
+
+#[test]
+fn settings_and_file_dialogs_take_literal_colors_from_the_theme() {
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let inline_color = regex::Regex::new(r"\b0x[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?\b").unwrap();
+    let mut violations = Vec::new();
+    for item in fs::read_dir(sources).unwrap() {
+        let item = item.unwrap();
+        let name = item.file_name();
+        let name = name.to_str().unwrap();
+        if !(name.starts_with("settings") && name.ends_with(".rs")
+            || matches!(name, "views.rs" | "dialog.rs" | "file_actions.rs" | "path_sheet.rs"
+                | "transfer_conflict_dialog.rs" | "controls.rs" | "linux_integration.rs"
+                | "window_titlebar.rs" | "harness_setup.rs"))
+        {
+            continue;
+        }
+        let source = fs::read_to_string(item.path()).unwrap();
+        for (line, text) in source.lines().enumerate() {
+            if inline_color.is_match(text) {
+                violations.push(format!("{name}:{}: {text}", line + 1));
+            }
+        }
+    }
+    assert!(violations.is_empty(), "Use a named appearance color:\n{}", violations.join("\n"));
+}

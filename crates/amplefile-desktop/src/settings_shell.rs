@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::*;
 use crate::controls::ControlFeedback;
 use gpui::ScrollHandle;
@@ -45,7 +46,7 @@ fn close() -> Button {
             gpui::svg()
                 .path("close")
                 .size(px(14.))
-                .text_color(rgb(0xaaaab2)),
+                .text_color(crate::appearance::rgb(Color::TextMuted)),
         )
         .tooltip("Close Settings")
         .on_click(|_, w, cx| crate::dialog::close(w, cx))
@@ -129,17 +130,17 @@ impl Settings {
                     .border_color(gpui::transparent_black())
                     .map(|d| {
                         if selected {
-                            d.filled_feedback(rgb(0x46464c))
+                            d.filled_feedback(crate::appearance::rgb(Color::ButtonHover))
                         } else {
                             d.control_feedback()
                         }
                     })
-                    .focus(|s| s.border_color(rgb(0x55adff)))
+                    .focus(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
                     .child(
                         gpui::svg()
                             .path(page.symbol())
                             .size(px(16.))
-                            .text_color(rgb(0x55adff)),
+                            .text_color(crate::appearance::rgb(Color::AccentText)),
                     )
                     .child(div().whitespace_nowrap().child(page.label()))
                     .on_click(cx.listener(move |s, _, w, cx| s.select_page(page, w, cx))),
@@ -151,8 +152,8 @@ impl Settings {
                 .px(px(10.))
                 .flex_shrink_0()
                 .border_b_1()
-                .border_color(rgb(0x37373c))
-                .bg(rgb(0x27272a))
+                .border_color(crate::appearance::rgb(Color::Border))
+                .bg(crate::appearance::rgb(Color::Sidebar))
                 .rounded_tl(radius)
                 .rounded_tr(radius)
                 .child(rail)
@@ -165,8 +166,8 @@ impl Settings {
                 .p(px(10.))
                 .flex_shrink_0()
                 .border_r_1()
-                .border_color(rgb(0x37373c))
-                .bg(rgb(0x27272a))
+                .border_color(crate::appearance::rgb(Color::Border))
+                .bg(crate::appearance::rgb(Color::Sidebar))
                 .rounded_tl(radius)
                 .rounded_bl(radius)
                 .child(
@@ -280,7 +281,7 @@ impl Settings {
                         caps = caps.child(
                             div()
                                 .rounded(px(4.))
-                                .bg(rgb(0x2e2e33))
+                                .bg(crate::appearance::rgb(Color::Button))
                                 .px(px(4.))
                                 .text_size(px(11.))
                                 .child(text),
@@ -292,7 +293,7 @@ impl Settings {
                         .min_h(px(31.))
                         .px(px(9.))
                         .gap(px(5.))
-                        .when(i > 0, |r| r.border_t_1().border_color(rgb(0x37373c)))
+                        .when(i > 0, |r| r.border_t_1().border_color(crate::appearance::rgb(Color::Border)))
                         .child(div().flex_1().min_w_0().child(label))
                         .child(caps),
                 );
@@ -355,7 +356,7 @@ impl Settings {
                         },
                     )
                     .border_t_1()
-                    .border_color(rgb(0x37373c)),
+                    .border_color(crate::appearance::rgb(Color::Border)),
                 ),
             )
             .child(

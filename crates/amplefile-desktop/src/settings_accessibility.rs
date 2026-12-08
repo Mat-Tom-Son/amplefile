@@ -143,7 +143,7 @@ impl Control {
                 let p = appearance::settings();
                 let col = match p.preset(p.palette).accent {
                     appearance::Accent::Hex(v) => v,
-                    _ => 0x1976da,
+                    _ => theme::PREVIEW_SYSTEM_ACCENT,
                 };
                 let hex = format!("#{col:06x}");
                 s.style

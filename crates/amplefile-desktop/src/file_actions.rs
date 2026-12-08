@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::*;
 use amplefile_host::{HostClient, WindowAction};
 use gpui::{EntityId, div};
@@ -96,7 +97,7 @@ impl Render for NameForm {
         if let Some(error) = &self.error {
             body = body.child(
                 div()
-                    .text_color(crate::appearance::rgb(0xffa39f))
+                    .text_color(crate::appearance::rgb(Color::DangerText))
                     .child(error.clone()),
             );
         }
@@ -222,10 +223,10 @@ impl FileManager {
             return;
         }
         row.working.set(true);
-        crate::dialog::refresh(w, cx);
         let action = match &row.action {
             NameAction::NewConnectedFolder => {
                 form.update(cx, |_, cx| cx.notify());
+                crate::dialog::refresh(w, cx);
                 self.create_named_folder(form.entity_id(), name, w, cx);
                 return;
             }
@@ -243,6 +244,7 @@ impl FileManager {
             s.error = None;
             cx.notify()
         });
+        crate::dialog::refresh(w, cx);
         self.run_window_action(action, None, Some(form.entity_id()), w, cx);
         if !self.edits.busy {
             self.name_error(form.entity_id(), "Wait for the current file operation to finish.".into(), cx);
