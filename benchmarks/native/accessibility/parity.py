@@ -508,6 +508,23 @@ def chooser_backend(exe, scratch):
 
 
 def chooser(exe, folder, scratch):
+    registry_path = scratch / "state" / "connected-folder-registry.json"
+    registry = json.loads(registry_path.read_text())
+    template = registry["connectedFolders"][0]
+    for index, label, month in [(2, "Older Folder", 1), (3, "Removing Folder", 3),
+                                (4, "Missing Folder", 4), (5, "Newest Folder", 5)]:
+        path = folder.parent / label
+        identity = dict(template, connectedFolderRoot=str(path), name=label,
+                        id=f"space-{index:016x}", updatedAt=f"2026-{month:02d}-02T00:00:00Z")
+        if label != "Missing Folder":
+            (path / ".amplefile").mkdir(parents=True)
+            (path / ".amplefile" / "connected-folder.json").write_text(json.dumps(identity))
+        if label == "Removing Folder":
+            registry["pendingRemovals"] = [{
+                "connectedFolderId": identity["id"], "connectedFolderRoot": str(path), "storage": "linked",
+            }]
+        registry["connectedFolders"].append(identity)
+    registry_path.write_text(json.dumps(registry))
     with chooser_backend(exe, scratch) as backend:
         (folder / "part2.md").write_text("A markdown document.\n")
         (folder / "Part10.py").write_text("print(10)\n")
@@ -525,6 +542,9 @@ def chooser(exe, folder, scratch):
         sidebar = named("Sidebar", "landmark")
         named("Places", "panel", sidebar)
         registered = named("Connected Folders", "panel", sidebar)
+        assert [node.name for node in tree(registered) if node.getRoleName() == "button"] == [
+            "Newest Folder", "Older Folder", folder.name,
+        ]
         activate(named("Computer", "button", sidebar))
         path = named("Folder path", "entry")
         eventually("at the root", lambda: value(path) == "/")
