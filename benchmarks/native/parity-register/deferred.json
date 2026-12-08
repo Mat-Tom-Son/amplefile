@@ -11,5 +11,8 @@
   "BE-PLAT-087": "no in-place upgrade from a 0.4.1 setup",
   "BE-PLAT-100": "no update channel for the preview",
   "BE-PLAT-102": "no in-place package upgrade of a running app",
-  "BE-PLAT-103": "no update channel for the preview"
+  "BE-PLAT-103": "no update channel for the preview",
+  "BE-PLAT-034": "the preview keeps its own command, amplefile-native",
+  "BE-ENG-001": "migrating the released app's image keys only matters when taking over its profile",
+  "BE-ENG-002": "migrating the released app's image keys only matters when taking over its profile"
 }

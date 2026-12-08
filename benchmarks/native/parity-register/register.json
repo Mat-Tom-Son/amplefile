@@ -150,8 +150,9 @@
       },
       "closeWhen": "An OpenAI or Google key saved by 0.4.1 on a KWallet desktop makes a picture in the rebuild without being entered again.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "deferred",
+      "slice": "BE-ENG",
+      "deferredBecause": "migrating the released app's image keys only matters when taking over its profile"
     },
     {
       "id": "BE-ENG-002",
@@ -175,8 +176,9 @@
       },
       "closeWhen": "On GNOME, a key saved by the 0.4.1 desktop is migrated and used by the rebuild, run against an actual 0.4.1 profile.",
       "confidence": "unverified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "deferred",
+      "slice": "BE-ENG",
+      "deferredBecause": "migrating the released app's image keys only matters when taking over its profile"
     },
     {
       "id": "BE-DOM-001",
@@ -3301,8 +3303,9 @@
       },
       "closeWhen": "After installing the rebuild package on a clean system, `command -v amplefile` resolves to the rebuild CLI, and an unrelated /usr/bin/amplefile is left alone.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "deferred",
+      "slice": "BE-PLAT",
+      "deferredBecause": "the preview keeps its own command, amplefile-native"
     },
     {
       "id": "BE-PLAT-035",
