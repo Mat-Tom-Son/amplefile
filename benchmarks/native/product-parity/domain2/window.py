@@ -260,8 +260,27 @@ def run(work, bins, action):
         try:
             wait_window("AmpleFile")
             wait_for((profile / "native-host/cli-session").is_file, "the Engine's CLI session")
+            if action == "identity":
+                identity = "space-0000000000000042"
+                manifest = folder / ".amplefile/connected-folder.json"
+                manifest.parent.mkdir()
+                manifest.write_text(json.dumps({
+                    "version": 2, "id": identity, "name": folder.name,
+                    "createdAt": "2024-05-01", "updatedAt": "2024-05-02",
+                    "x": {"keep": "portable field"},
+                }))
             registration = cli("connected-folders", "register", "--path", str(folder))
             scope = registration["connectedFolder"]["id"]
+            if action == "identity":
+                adopted = json.loads(manifest.read_text())
+                assert adopted["id"] == scope == identity
+                assert adopted["version"] == 1 and adopted["createdAt"] == "2024-05-01"
+                adopted["id"] = "space-0000000000000043"
+                manifest.write_text(json.dumps(adopted))
+                registration = cli("connected-folders", "register", "--path", str(folder))
+                assert registration["connectedFolder"]["id"] == identity
+                repaired = json.loads(manifest.read_text())
+                assert repaired["id"] == identity and repaired["x"] == adopted["x"]
             if action == "templates":
                 cli("connected-folders", "worker", "model", "--connected-folder", scope,
                     "--provider", "claude", "--model", "smoke-model")
@@ -269,6 +288,14 @@ def run(work, bins, action):
                            env=env, check=True, timeout=10)
             win = wait_window("Projects")
             front(win)
+            if action == "identity":
+                click(1063, 67)
+                folders = cli("connected-folders", "list")["connectedFolders"]
+                assert [row["id"] for row in folders] == [identity]
+                assert source.read_text() == "Original project notes.\n"
+                print(json.dumps({"adoptedVersion2": True, "adoptedDateOnly": True,
+                                  "repairedRegisteredIdentity": True}))
+                return
             if action == "disconnect":
                 click(1063, 67)
                 shutil.rmtree(folder / ".amplefile")
