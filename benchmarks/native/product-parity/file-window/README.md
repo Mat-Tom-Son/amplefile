@@ -66,9 +66,20 @@ Use the large-folder pilot with `AMPLEFILE_WINDOW_ORACLE_FILE=$PWD/benchmarks/na
 
 ### Review benchmark
 
-The first six-pair repeat put the 100,000-file median first-row time at 1,542 ms on `aa6931bc` and 1,613 ms on the review build. User CPU samples taken through the first-list milestone found ICU collation element iteration on the folder worker in 293 of 5,468 candidate samples and 275 of 5,132 baseline samples. The desktop now checks whether the listing already follows its locale order before allocating a collation key for each name. The existing key sort still handles listings that need reordering.
+The first six-pair repeat put the 100,000-file median first-row time at 1,542 ms on `aa6931bc` and 1,613 ms on the review build. User CPU samples through the first-list milestone showed the cost of generating ICU collation keys. The desktop now checks whether the listing already follows its locale order before allocating a collation key for each name. The existing key sort still handles listings that need reordering.
 
-Build the desktop and Engine together at each revision and keep both binaries fixed throughout the run. The native pair uses a private Xvfb display, Openbox, lavapipe and disposable profiles. Each size gets six timed launches per build with alternating A/B and B/A pairs. Each timed launch follows a discarded warmup of the same build. The pilot records both executable pairs, verifies their hashes after the last launch and checks that End reaches the final filename.
+Selection-to-Info varied between repeats. A separate profile sampled 36 alternating row selections per build in a 100,000-file Connected Folder. The Info lookup scanned the folder listing on a single selection. Info now uses the cursor when it agrees with the selection and retains the full lookup for other cases. The candidate's UI samples in path component comparison fell from 178 of 6,024 to 1 of 5,599. The base had 149 of 5,694 in the final profile.
+
+Build the desktop and Engine together at each revision and keep both binaries fixed throughout the run. The native pair uses a private Xvfb display, Openbox, lavapipe and disposable profiles. Each size gets six timed launches per build with alternating A/B and B/A pairs in the same Connected Folder fixture. Each timed launch follows a discarded warmup of the same build. The pilot records both executable pairs, verifies their hashes after the last launch and checks that End reaches the final filename.
+
+The final timing run used `aa6931bc` and `2e75bfc6`. The table shows medians and observed ranges in milliseconds. Selection timing starts at the first-row endpoint. The wheel column summarizes each launch's median over 12 inputs.
+
+| Files | First row, base → review | Selection to Info, base → review | Wheel, base → review |
+| --- | ---: | ---: | ---: |
+| 10,000 | 526.0 (491.2–550.0) → 561.8 (451.1–644.2) | 215.8 (161.6–253.7) → 188.2 (140.0–231.9) | 58.5 (49.4–67.2) → 59.6 (58.2–64.8) |
+| 100,000 | 1,457.9 (1,424.3–1,827.7) → 1,290.7 (1,275.0–1,430.4) | 199.4 (189.2–239.9) → 169.2 (131.4–234.8) | 50.6 (50.0–66.4) → 50.5 (49.8–61.0) |
+
+All 24 windows reached the final filename. Wheel medians changed by at most 1.1 ms, within the 8 ms poll interval. The 10,000-file first-row median moved in both directions across repeats. The previous run measured 428.7 ms on the base and 410.6 ms on the candidate. No build or other test ran during timing, and the shared machine's one-minute load ranged from 5.48 to 10.81. The final Engine merge followed the timed build. [Paired trials, binary hashes and CPU profiles](filewin2-review-ab.json)
 
 ```sh
 export TMPDIR="$PWD/target"
