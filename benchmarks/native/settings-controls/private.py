@@ -164,7 +164,8 @@ try:
             return value
         x,y,width,height=bounds(search)
         left,top,rail_width,rail_height=bounds(rail)
-        return (left <= x < x+width <= left+rail_width
+        return (rail_width > rail_height
+                and left <= x < x+width <= left+rail_width
                 and top <= y < y+height <= top+rail_height)
     eventually(selected_search_visible,"Selected Search tab in the narrow Settings viewport")
     call(xd,"windowsize","--sync",dialog,"880","640")
