@@ -98,6 +98,10 @@ impl Engine {
                 self.cancel_child(&owner, crate::child_tools::field(&arguments, "taskId")?)?
             }
             "generate_image" => self.make_picture(&owner, id, &arguments)?,
+            "job_output" if !data.contains_key("job") => self
+                .inner
+                .jobs
+                .tool_list(owner.connected_folder_id.as_deref(), &owner.request.chat_id),
             "recall" => crate::recall::run(self, &owner, &arguments)?,
             "chat_children" if data.is_empty() => {
                 self.direct_children(task, owner.connected_folder_id.as_deref())?
@@ -113,8 +117,34 @@ impl Engine {
             tool if tool.starts_with("chat_") => self.chat_tool(&owner, id, tool, &arguments)?,
             _ => return Err(invalid("Unknown tool or invalid arguments for this task.")),
         };
+        let text = match name.as_str() {
+            "checklist" => {
+                let Some(items) = result["items"].as_array() else {
+                    return Ok(
+                        json!({"content":[{"type":"text","text":"Checklist cleared."}],
+                        "structuredContent":{"items":[]},"isError":false}),
+                    );
+                };
+                let done = items.iter().filter(|item| item["status"] == "done").count();
+                let mut lines = vec![format!("Checklist saved ({done} of {} done):", items.len())];
+                for item in items {
+                    let mark = match item["status"].as_str() {
+                        Some("done") => "[x]",
+                        Some("doing") => "[~]",
+                        _ => "[ ]",
+                    };
+                    if let Some(text) = item["text"].as_str() {
+                        lines.push(format!("{mark} {text}"));
+                    }
+                }
+                lines.join("\n")
+            }
+            "generate_image" => crate::generated_image::describe_result(&result),
+            tool if tool.starts_with("chat_") => serde_json::to_string_pretty(&result)?,
+            _ => serde_json::to_string(&result)?,
+        };
         Ok(
-            json!({"content":[{"type":"text","text":serde_json::to_string(&result)?}],"structuredContent":result,"isError":false}),
+            json!({"content":[{"type":"text","text":text}],"structuredContent":result,"isError":false}),
         )
     }
 }

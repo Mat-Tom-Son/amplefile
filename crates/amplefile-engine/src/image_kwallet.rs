@@ -18,13 +18,18 @@ const ENTRIES: [(&str, &str); 2] = [
     ("Chromium Keys", "Chromium Safe Storage"),
 ];
 
-pub(super) fn with_passwords<T>(mut decode: impl FnMut(&str) -> Option<T>) -> io::Result<Option<T>> {
+pub(super) fn with_passwords<T>(
+    mut decode: impl FnMut(&str) -> Option<T>,
+) -> io::Result<Option<T>> {
     with_wallet(APPLICATION, |wallet, handle| {
         for (folder, key) in ENTRIES {
             let arguments = (handle, folder, key, APPLICATION);
             if wallet.call::<_, _, bool>("hasEntry", &arguments)? {
-                let password = Zeroizing::new(wallet.call::<_, _, String>("readPassword", &arguments)?);
-                if !password.is_empty() && let Some(result) = decode(&password) {
+                let password =
+                    Zeroizing::new(wallet.call::<_, _, String>("readPassword", &arguments)?);
+                if !password.is_empty()
+                    && let Some(result) = decode(&password)
+                {
                     return Ok(Some(result));
                 }
             }
@@ -37,11 +42,14 @@ pub(super) fn read(account: &str) -> io::Result<Option<String>> {
     with_wallet(PREVIEW, |wallet, handle| {
         let args = (handle, PREVIEW_FOLDER, account, PREVIEW);
         if wallet.call::<_, _, bool>("hasEntry", &args)? {
-            wallet.call("readPassword", &args).map(|key| Some(Some(key)))
+            wallet
+                .call("readPassword", &args)
+                .map(|key| Some(Some(key)))
         } else {
             Ok(Some(None))
         }
-    })?.ok_or_else(unavailable)
+    })?
+    .ok_or_else(unavailable)
 }
 
 pub(super) fn write(account: &str, value: Option<&str>) -> io::Result<()> {
@@ -55,15 +63,25 @@ pub(super) fn write(account: &str, value: Option<&str>) -> io::Result<()> {
             {
                 return Ok(Some(false));
             }
-            wallet.call::<_, _, i32>("writePassword", &(handle, PREVIEW_FOLDER, account, value, PREVIEW))
+            wallet
+                .call::<_, _, i32>(
+                    "writePassword",
+                    &(handle, PREVIEW_FOLDER, account, value, PREVIEW),
+                )
                 .map(|status| Some(status == 0))
         } else if wallet.call::<_, _, bool>("hasEntry", &entry)? {
-            wallet.call::<_, _, i32>("removeEntry", &entry).map(|status| Some(status == 0))
+            wallet
+                .call::<_, _, i32>("removeEntry", &entry)
+                .map(|status| Some(status == 0))
         } else {
             Ok(Some(true))
         }
     })?;
-    if stored == Some(true) { Ok(()) } else { Err(unavailable()) }
+    if stored == Some(true) {
+        Ok(())
+    } else {
+        Err(unavailable())
+    }
 }
 
 fn with_wallet<T>(
@@ -254,7 +272,8 @@ mod tests {
 
         #[zbus(name = "open")]
         fn open(&self, name: &str, window: i64, application: &str) -> i32 {
-            if name == "test-wallet" && window == 0 && matches!(application, APPLICATION | PREVIEW) {
+            if name == "test-wallet" && window == 0 && matches!(application, APPLICATION | PREVIEW)
+            {
                 42
             } else {
                 -1
@@ -265,7 +284,10 @@ mod tests {
         fn has_entry(&self, handle: i32, folder: &str, key: &str, application: &str) -> bool {
             (handle, application) == (42, APPLICATION) && ENTRIES.contains(&(folder, key))
                 || self.has_folder(handle, folder, application)
-                    && self.preview.as_ref().is_some_and(|entries| entries.contains_key(key))
+                    && self
+                        .preview
+                        .as_ref()
+                        .is_some_and(|entries| entries.contains_key(key))
         }
 
         #[zbus(name = "readPassword")]
@@ -274,7 +296,12 @@ mod tests {
                 return String::new();
             }
             if application == PREVIEW {
-                return self.preview.as_ref().and_then(|entries| entries.get(key)).cloned().unwrap_or_default();
+                return self
+                    .preview
+                    .as_ref()
+                    .and_then(|entries| entries.get(key))
+                    .cloned()
+                    .unwrap_or_default();
             }
             if (folder == "Chromium Keys") == self.chromium_entry {
                 "AAECAwQFBgcICQoLDA0ODw==".to_owned()
@@ -296,9 +323,19 @@ mod tests {
         }
 
         #[zbus(name = "writePassword")]
-        fn write_password(&mut self, handle: i32, folder: &str, key: &str, value: &str, application: &str) -> i32 {
+        fn write_password(
+            &mut self,
+            handle: i32,
+            folder: &str,
+            key: &str,
+            value: &str,
+            application: &str,
+        ) -> i32 {
             assert!(self.has_folder(handle, folder, application));
-            self.preview.as_mut().unwrap().insert(key.into(), value.into());
+            self.preview
+                .as_mut()
+                .unwrap()
+                .insert(key.into(), value.into());
             0
         }
 
@@ -394,23 +431,52 @@ mod tests {
             crate::Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
         let recovered = engine.key_for_picture("google").unwrap().unwrap();
         assert_eq!(recovered.as_str(), "af-synthetic-release-key", "{name}");
-        assert!(matches!(super::super::slot(&state, "google").unwrap(), Some(super::super::Slot::KWallet)));
-        engine.set_image_provider_key("openai", Some("preview-only-fixture-key")).unwrap();
+        assert!(matches!(
+            super::super::slot(&state, "google").unwrap(),
+            Some(super::super::Slot::KWallet)
+        ));
+        engine
+            .set_image_provider_key("openai", Some("preview-only-fixture-key"))
+            .unwrap();
         engine.shutdown();
         drop(engine);
 
         // Reopen the same state with no Secret Service or in-memory credentials.
         let engine =
             crate::Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
-        assert_eq!(engine.key_for_picture("openai").unwrap().unwrap().as_str(), "preview-only-fixture-key");
-        assert_eq!(engine.key_for_picture("google").unwrap().unwrap().as_str(), "af-synthetic-release-key");
-        engine.set_image_provider_key("openai", Some("updated-fixture-key")).unwrap();
-        assert_eq!(engine.key_for_picture("openai").unwrap().unwrap().as_str(), "updated-fixture-key");
+        assert_eq!(
+            engine.key_for_picture("openai").unwrap().unwrap().as_str(),
+            "preview-only-fixture-key"
+        );
+        assert_eq!(
+            engine.key_for_picture("google").unwrap().unwrap().as_str(),
+            "af-synthetic-release-key"
+        );
+        engine
+            .set_image_provider_key("openai", Some("updated-fixture-key"))
+            .unwrap();
+        assert_eq!(
+            engine.key_for_picture("openai").unwrap().unwrap().as_str(),
+            "updated-fixture-key"
+        );
         engine.set_image_provider_key("google", None).unwrap();
         assert!(engine.key_for_picture("google").unwrap().is_none());
-        assert_eq!(read(&super::super::account(&state, "google")).unwrap(), None);
-        assert!(with_passwords(|key| (key == "AAECAwQFBgcICQoLDA0ODw==").then_some(())).unwrap().is_some());
-        assert!(!engine.image_settings().unwrap().to_string().contains("updated-fixture-key"));
+        assert_eq!(
+            read(&super::super::account(&state, "google")).unwrap(),
+            None
+        );
+        assert!(
+            with_passwords(|key| (key == "AAECAwQFBgcICQoLDA0ODw==").then_some(()))
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            !engine
+                .image_settings()
+                .unwrap()
+                .to_string()
+                .contains("updated-fixture-key")
+        );
         engine.shutdown();
         service.release_name(name).unwrap();
     }

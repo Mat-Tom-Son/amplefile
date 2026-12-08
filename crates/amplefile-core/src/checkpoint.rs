@@ -161,6 +161,12 @@ pub use recovery::{
     set_recently_deleted_retention, with_put_back_checkpoint,
 };
 
+#[cfg(target_os = "linux")]
+#[path = "image_publication.rs"]
+mod image_publication;
+#[cfg(target_os = "linux")]
+pub use image_publication::ImagePublication;
+
 #[path = "entries.rs"]
 mod entries;
 pub(crate) use entries::{Stage, discard_duplicate, fingerprint, prepare_verified_copy};

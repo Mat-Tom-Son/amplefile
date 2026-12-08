@@ -134,6 +134,19 @@ impl Jobs {
     fn record(&self, id: &str, owner: Option<&str>) -> io::Result<Value> {
         Ok(self.scoped(&lock(&self.state), id, owner)?.clone())
     }
+    pub(crate) fn tool_list(&self, owner: Option<&str>, chat: &str) -> Value {
+        let state = lock(&self.state);
+        let mut jobs: Vec<_> = state
+            .records
+            .values()
+            .filter(|job| {
+                job["connectedFolderId"].as_str() == owner
+                    && (job["conversationId"] == chat || owner.is_some() && alive(job))
+            })
+            .collect();
+        jobs.sort_by(|a, b| b["createdAt"].as_str().cmp(&a["createdAt"].as_str()));
+        json!({"jobs":jobs})
+    }
     pub fn operate(
         &self,
         e: &Engine,

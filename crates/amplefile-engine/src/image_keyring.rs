@@ -253,7 +253,9 @@ enum SavedSlot {
 }
 
 pub(crate) fn marker(state: &Path, provider: &str) -> std::path::PathBuf {
-    state.join("native-engine-v1").join(format!("image-key-{provider}.json"))
+    state
+        .join("native-engine-v1")
+        .join(format!("image-key-{provider}.json"))
 }
 
 pub(crate) fn slot(state: &Path, provider: &str) -> io::Result<Option<Slot>> {

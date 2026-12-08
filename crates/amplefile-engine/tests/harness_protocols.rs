@@ -393,11 +393,25 @@ fn peer(mode: &str) {
                     note("turn/completed", json!({"threadId":"reviewer","turn":{"id":"child-turn","status":"completed"}}));
                     note("item/completed", json!({"threadId":session,"turnId":turn,"item":{"type":"collabAgentToolCall","tool":"wait","senderThreadId":session,"agentsStates":{"reader":{"status":"completed","message":"Reader done"}}}}));
                 }
-                if input.contains("generate-fixture-picture") {
+                if input.contains("generate-fixture-picture")
+                    || input.ends_with("A calm teal banner, no text\n</description>")
+                {
+                    assert!(input.starts_with("# Make one picture"), "{input}");
+                    assert!(input.contains("Shape: wide, about 21:9 (a banner)."));
+                    assert!(input.contains("Do not draw it with code or commands."));
+                    assert!(input.contains("Do not create, edit, move, or delete any file."));
+                    assert!(input.contains("reply with one sentence saying what it shows."));
                     use base64::{Engine as _, engine::general_purpose::STANDARD};
                     let mut bytes = std::io::Cursor::new(Vec::new());
                     image::RgbImage::from_pixel(2, 3, image::Rgb([5, 14, 29]))
-                        .write_to(&mut bytes, image::ImageFormat::Png)
+                        .write_to(
+                            &mut bytes,
+                            if input.contains("fixture-jpeg") {
+                                image::ImageFormat::Jpeg
+                            } else {
+                                image::ImageFormat::Png
+                            },
+                        )
                         .unwrap();
                     note(
                         "item/completed",
@@ -1806,6 +1820,25 @@ fn working_copy_suite() {
     let parent = e
         .start_worker(request(&repo, Harness::Codex, "wait"), &source.id)
         .unwrap();
+    let mut observer = request(&cwd, Harness::Codex, "wait");
+    observer.chat_id = "job-observer".into();
+    let observer = e.start_worker(observer, &folder.id).unwrap();
+    let list_jobs = || {
+        e.harness_tool(
+            observer.request.id,
+            Uuid::new_v4(),
+            "job_output".into(),
+            json!({}),
+        )
+        .unwrap()
+    };
+    assert!(
+        list_jobs()["structuredContent"]["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|listed| listed["jobId"] == job)
+    );
     wait(&e, parent.request.id, |r| r.reply == "Hel");
     let op = |action, id: Option<&str>| EngineOperation::Worktree {
         task: parent.request.id,
@@ -1851,6 +1884,14 @@ fn working_copy_suite() {
             .select(pin)
             .is_err()
     );
+    assert!(
+        !list_jobs()["structuredContent"]["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|listed| listed["jobId"] == job)
+    );
+    e.stop(observer.request.id).unwrap();
     assert_eq!(
         fs::read_to_string(copy.join("private.txt")).unwrap(),
         "preserved"
@@ -2824,21 +2865,81 @@ fn product_tools() {
         json!({"items":[{"text":"Check the picture","status":"doing"}]}),
     );
     assert!(list.to_string().contains("Check the picture"));
-    let produced = act(
+    let checklist = |items| {
+        e.harness_tool(
+            parent.request.id,
+            Uuid::new_v4(),
+            "checklist".into(),
+            json!({"items":items}),
+        )
+    };
+    let result = checklist(json!([
+        {"text":"Checked","status":"done"},{"text":"Preparing","status":"doing"},{"text":"Finish","status":"todo"}
+    ])).unwrap();
+    assert_eq!(
+        result["content"][0]["text"],
+        "Checklist saved (1 of 3 done):\n[x] Checked\n[~] Preparing\n[ ] Finish"
+    );
+    assert!(checklist(json!(vec![json!({"text":"A","status":"todo"}); 201])).is_err());
+    assert_eq!(
+        checklist(json!([])).unwrap()["content"][0]["text"],
+        "Checklist cleared."
+    );
+    let direct = json!({"prompt":"generate-fixture-picture","path":"Pictures/orchid.png","shape":"wide","model":{"provider":"codex","id":"codex"}});
+    let refusal = call(
+        parent.request.id,
+        Uuid::new_v4(),
         "generate_image",
-        json!({"prompt":"generate-fixture-picture","path":"Pictures/orchid.png","shape":"wide","model":{"provider":"codex","id":"codex"}}),
+        direct.clone(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        refusal.to_string(),
+        "This Chat runs on Codex: make the picture with your own image tool. It shows in the Chat under the step that made it."
     );
     assert_eq!(produced["width"], 2, "{produced}");
     assert_eq!(produced["height"], 3);
     let image_id = produced["imageId"].as_str().unwrap();
     let pic = amplefile_engine::read_generated_image(&state, image_id).unwrap();
     assert_eq!(fs::read(root.join("Pictures/orchid.png")).unwrap(), pic.1);
-    assert!(
-        call(
-            parent.request.id,
-            Uuid::new_v4(),
-            "generate_image",
-            json!({"prompt":"outside","path":"../outside.png"})
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let actual = fs::File::open(root.join("Pictures/orchid.png")).unwrap();
+        let info = actual.metadata().unwrap();
+        assert_eq!(
+            (info.uid(), info.gid(), info.mode()),
+            (meta.uid(), meta.gid(), meta.mode())
+        );
+        assert_eq!(original.metadata().unwrap().nlink(), 0);
+        let mut xattr = [0; 16];
+        let n = rustix::fs::fgetxattr(&actual, "user.fixture", &mut xattr[..]).unwrap();
+        assert_eq!(&xattr[..n], b"keep");
+        assert!(!root.join("Pictures/orchid copy.png").exists());
+        assert!(
+            amplefile_core::list_checkpoints(&state, &root)
+                .unwrap()
+                .iter()
+                .all(|row| !row
+                    .label
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains("Before adding"))
+        );
+        fs::write(root.join("Pictures/orchid.jpg"), b"existing jpeg name").unwrap();
+        let mut returned_jpeg = direct.clone();
+        returned_jpeg["prompt"] = "generate-fixture-picture fixture-jpeg".into();
+        assert_eq!(
+            image(returned_jpeg).unwrap_err().to_string(),
+            "Pictures/orchid.jpg already exists. Choose a new image file name."
+        );
+        assert_eq!(
+            fs::read(root.join("Pictures/orchid.jpg")).unwrap(),
+            b"existing jpeg name"
+        );
+        fs::hard_link(
+            root.join("Pictures/orchid.png"),
+            root.join("Pictures/link.png"),
         )
         .is_err()
     );
@@ -2914,9 +3015,21 @@ fn product_tools() {
             "checklist",
             json!({"items":[]})
         )
-        .is_err()
+        .unwrap();
+        assert_eq!(
+            image(direct.clone()).unwrap_err().to_string(),
+            "Choose an ordinary image file with a single link."
+        );
+    }
+    assert!(
+        e.child_chats(std::slice::from_ref(&own.id))
+            .unwrap()
+            .iter()
+            .any(|child| child.parent == image_turn.request.chat_id
+                && child.title == "Picture"
+                && child.status == "Done")
     );
-    let history = amplefile_core::read_chat(&root, &parent.request.chat_id).unwrap();
+    let history = amplefile_core::read_chat(&root, &image_turn.request.chat_id).unwrap();
     let delivered = history.iter().find(|m| m.role == "assistant").unwrap();
     assert!(
         delivered.details["workTrail"]
@@ -2935,3 +3048,91 @@ fn product_tools() {
         "PASS named product tools: Worker tree recall found nested files and withheld sibling and nested Chat data; persisted checklist; Codex image child retained real PNG bytes with 2x3 dimensions in Chat and ordinary folder, digest tamper rejected; independent same-folder child, unrelated caller refused, normal wait delivered one result and Stop drained."
     );
 }
+    assert!(
+        e.direct_children(parent.request.id, Some(&own.id)).unwrap()["children"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let mut request_image = request(&root, Harness::Pi, "wait to steer");
+    request_image.chat_id = "picture-owner".into();
+    let image_turn = e.start_worker(request_image, &own.id).unwrap();
+    let picture_task = image_turn.request.id;
+    wait(&e, picture_task, |r| r.can_steer);
+    let image = |args| call(picture_task, Uuid::new_v4(), "generate_image", args);
+    #[cfg(target_os = "linux")]
+    let (original, meta) = {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        fs::create_dir(root.join("Pictures")).unwrap();
+        let file = root.join("Pictures/orchid.png");
+        fs::write(&file, b"original").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        let original = fs::File::open(&file).unwrap();
+        rustix::fs::fsetxattr(
+            &original,
+            "user.fixture",
+            b"keep",
+            rustix::fs::XattrFlags::empty(),
+        )
+        .unwrap();
+        let meta = original.metadata().unwrap();
+        assert_eq!(meta.nlink(), 1);
+        (original, meta)
+    };
+    let path_checked = root.join("Picture refs");
+    fs::create_dir(&path_checked).unwrap();
+    image::RgbImage::new(1, 1)
+        .save(path_checked.join("reference.png"))
+        .unwrap();
+    let alias = temp.path().join("reference alias");
+    std::os::unix::fs::symlink(&path_checked, &alias).unwrap();
+    let mut refs = direct.clone();
+    refs["references"] = json!([alias.join("reference.png")]);
+    let result = e
+        .harness_tool(picture_task, Uuid::new_v4(), "generate_image".into(), refs)
+        .unwrap();
+    assert_eq!(
+        result["content"][0]["text"],
+        "Made the image (2×3) with Codex (codex). It shows in the Chat. Saved it to Pictures/orchid.png in this folder."
+    );
+    let produced = result["structuredContent"].clone();
+    assert!(image(json!({"prompt":"outside","path":"../outside.png"})).is_err());
+    assert_eq!(
+        image(json!({"prompt":"outside","path":".git/x.png"}))
+            .unwrap_err()
+            .to_string(),
+        "Choose an image path outside hidden Git folders."
+    );
+    let named = image(json!({"prompt":"A calm teal banner, no text","shape":"wide","model":{"provider":"codex","id":"codex"}})).unwrap();
+    assert_eq!(named["name"], "A calm teal banner.png");
+    let missing = image(json!({"prompt":"none","references":["missing.png"]})).unwrap_err();
+    assert_eq!(missing.to_string(), "There is no picture at missing.png.");
+    let mut delegated = request(&root, Harness::Pi, "wait to steer");
+    delegated.chat_id = "delegated-picture-fixture".into();
+    let delegated = e
+        .start_worker_from(delegated, &own.id, "system", Some(parent.request.id))
+        .unwrap();
+    let mut delegated_image = direct;
+    delegated_image.as_object_mut().unwrap().remove("path");
+    let refused = call(
+        delegated.request.id,
+        Uuid::new_v4(),
+        "generate_image",
+        delegated_image,
+    )
+    .unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .starts_with("Only a Chat's own turn can ask Codex for a picture."),
+        "{refused}"
+    );
+    e.steer(
+        Uuid::new_v4(),
+        Some(&own.id),
+        picture_task,
+        "Use the new instructions",
+    )
+    .unwrap();
+    wait(&e, picture_task, |r| r.status.is_terminal());

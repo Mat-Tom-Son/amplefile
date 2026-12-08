@@ -217,7 +217,11 @@ pub fn codex(
                             | "imageGeneration"
                     )
                 {
-                    let label = item["tool"].as_str().unwrap_or(kind);
+                    let label = if kind == "imageGeneration" {
+                        "generate_image"
+                    } else {
+                        item["tool"].as_str().unwrap_or(kind)
+                    };
                     let status = if m == "item/started" {
                         "running"
                     } else if item["status"] == "failed" || item["error"].is_object() {
