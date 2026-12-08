@@ -1,0 +1,17 @@
+{
+  "session": "GNOME Shell 50.5 on private headless Wayland and D-Bus in an offline rootless container",
+  "fixture": "gnome/qualify.sh with AMPLEFILE_WAYLAND_TEST_END=settings-cancel",
+  "settingsAndOutlineChecks": [
+    "AmpleFile Settings opened Computer Control and started the real GNOME sharing chooser",
+    "Stop Sharing was enabled while the chooser was open",
+    "Stop Sharing closed the chooser and the Share desktop control returned",
+    "visual mode returned the GTK Wayland application outline with no screen share"
+  ],
+  "portalInputChecks": [
+    "no grant existed before consent in the real GNOME chooser",
+    "the share captured the selected monitor and scoped input to its owning turn",
+    "actual pointer click, typed text and Ctrl+S persisted the expected GTK fixture bytes",
+    "stale observations were refused and validation and native refusals preserved the share",
+    "Stop closed the portal session and a fresh turn found no shared screen"
+  ]
+}
