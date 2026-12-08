@@ -42,9 +42,8 @@ impl FolderSnapshot {
             }
             Err(e) => snapshot.warning = Some(format!("Could not read Connected Folders: {e}")),
         }
-        let file = crate::preferences::view_file(state, path, snapshot.folder.as_ref());
-        match crate::preferences::read(&file) {
-            Ok(v) => snapshot.view = v.unwrap_or_default(),
+        match crate::preferences::folder_view(state, path, snapshot.folder.as_ref()) {
+            Ok(v) => snapshot.view = v,
             Err(e) => snapshot.warning = Some(e.to_string()),
         }
         Ok(snapshot)
