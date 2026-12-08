@@ -243,6 +243,11 @@ pub(crate) fn set(state: &Path, provider: &str, value: Option<&str>) -> io::Resu
 }
 
 #[cfg(all(test, target_os = "linux"))]
+pub(super) fn assert_private_test_bus() {
+    kwallet::private_test_bus();
+}
+
+#[cfg(all(test, target_os = "linux"))]
 pub(super) fn seed_test_wallet() -> zbus::Result<()> {
     kwallet::seed_test_wallet()?;
     assert!(

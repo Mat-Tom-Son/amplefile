@@ -86,7 +86,7 @@ impl Engine {
             .model_catalog(false)
             .iter()
             .any(|h| h.status.harness == Harness::Codex && h.ready());
-        let _write = lock(&self.inner.image_settings_lock);
+        let _write = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
         let mut providers = Vec::new();
         let mut models = Vec::new();
@@ -134,7 +134,7 @@ impl Engine {
         {
             return Err(invalid("Choose an available image model."));
         }
-        let _write = lock(&self.inner.image_settings_lock);
+        let _write = lock(&self.inner.image_keys);
         let now = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
             .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         let mut doc = json!({"version":1,"updatedAt":now});
@@ -148,7 +148,7 @@ impl Engine {
     }
     pub fn migrate_image_provider_key(&self, provider: &str) -> io::Result<bool> {
         provider_name(provider)?;
-        let _write = lock(&self.inner.image_settings_lock);
+        let _write = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
         let path = marker(state, provider);
         if path.try_exists()? {
@@ -162,16 +162,20 @@ impl Engine {
     }
 
     fn key_for_picture(&self, provider: &str) -> io::Result<Option<zeroize::Zeroizing<String>>> {
-        let _write = lock(&self.inner.image_settings_lock);
+        let mut fallback = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
+        if let Some(key) = fallback.get(provider) {
+            return Ok(Some(key.clone()));
+        }
         if marker(state, provider).try_exists()? {
             return image_keyring::get(state, provider).map(|key| key.map(zeroize::Zeroizing::new));
         }
         let key = crate::image_key_migration::read(state, provider)?;
-        if let Some(key) = &key {
-            // Older KWallet installations may have no Secret Service backend
-            // for the native key. Continue using the released protected copy.
-            let _ = save_migrated_key(state, provider, key);
+        if let Some(key) = &key
+            && save_migrated_key(state, provider, key).is_err()
+        {
+            // A KWallet-only session can keep using the key without unlocking again.
+            fallback.insert(provider.to_owned(), key.clone());
         }
         Ok(key)
     }
@@ -182,9 +186,10 @@ impl Engine {
         if key.is_some_and(|v| v.is_empty() || v.len() > 8192 || v.chars().any(char::is_control)) {
             return Err(invalid("Enter a valid API key."));
         }
-        let _write = lock(&self.inner.image_settings_lock);
+        let mut fallback = lock(&self.inner.image_keys);
         let base = &self.inner.store.base;
         image_keyring::set(base, provider, key)?;
+        fallback.remove(provider);
         if key.is_none() {
             crate::image_key_migration::remove(base, provider)?;
         }
@@ -554,6 +559,8 @@ mod tests {
             std::env::var("AMPLEFILE_PRIVATE_KEYRING_TEST").as_deref(),
             Ok("disposable-test")
         );
+        #[cfg(target_os = "linux")]
+        image_keyring::assert_private_test_bus();
         #[cfg(target_os = "linux")]
         if std::env::var("AMPLEFILE_TEST_RELEASED_KWALLET").as_deref() == Ok("kwallet6") {
             image_keyring::seed_test_wallet().unwrap();

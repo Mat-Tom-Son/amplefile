@@ -30,10 +30,10 @@ app.whenReady().then(async()=>{
   app.exit(0);
 }).catch(error=>{console.error(error.message);app.exit(1)});
 JS
-cat > "$work/session.conf" <<'CONFIG'
-<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>
+cat > "$work/session.conf" <<CONFIG
+<busconfig><type>session</type><listen>unix:path=$work/session</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>
 CONFIG
-env -i "HOME=$work/home" "XDG_RUNTIME_DIR=$work/run" "XDG_CONFIG_HOME=$work/config" "XDG_DATA_HOME=$work/data" "TEST_PROFILE=$work/profile" "AMPLEFILE_TEST_RELEASED_IMAGE_RECORD=$work/profile/record.bin" AMPLEFILE_PRIVATE_KEYRING_TEST=disposable-test LANG=C.UTF-8 PATH=/usr/bin:/bin xvfb-run -a -s '-noreset -screen 0 1152x768x24' dbus-run-session --config-file="$work/session.conf" -- bash -eu -s -- "$source" "$work" "$test_binary" <<'PROBE'
+env -i "HOME=$work/home" "XDG_RUNTIME_DIR=$work/run" "XDG_CONFIG_HOME=$work/config" "XDG_DATA_HOME=$work/data" "TEST_PROFILE=$work/profile" "AMPLEFILE_TEST_RELEASED_IMAGE_RECORD=$work/profile/record.bin" "AMPLEFILE_KEYRING_TEST_DIR=$work" AMPLEFILE_PRIVATE_KEYRING_TEST=disposable-test LANG=C.UTF-8 PATH=/usr/bin:/bin xvfb-run -a -s '-noreset -screen 0 1152x768x24' dbus-run-session --config-file="$work/session.conf" -- bash -eu -s -- "$source" "$work" "$test_binary" <<'PROBE'
   printf %s synthetic-unlock > "$2/unlock"
   gnome-keyring-daemon --foreground --unlock --components=secrets < "$2/unlock" > "$2/keyring.log" 2>&1 &
   keyring=$!

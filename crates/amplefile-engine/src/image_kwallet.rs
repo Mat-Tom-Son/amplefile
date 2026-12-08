@@ -102,6 +102,32 @@ fn visit_wallet<T>(
 }
 
 #[cfg(test)]
+pub(super) fn private_test_bus() -> zbus::Address {
+    use std::{env, fs, os::unix::fs::{FileTypeExt, MetadataExt}, path::PathBuf};
+    use zbus::address::transport::{Transport, UnixSocket};
+
+    let scratch = PathBuf::from(env::var_os("AMPLEFILE_KEYRING_TEST_DIR").expect("Set the private test directory."));
+    let scratch = scratch.canonicalize().expect("Open the private test directory.");
+    let meta = fs::metadata(&scratch).expect("Inspect the private test directory.");
+    assert!(scratch.file_name().is_some_and(|name| name.to_string_lossy().starts_with("amplefile-image-keyring-"))
+        && meta.is_dir() && meta.uid() == rustix::process::geteuid().as_raw()
+        && meta.mode() & 0o077 == 0, "Expected the keyring driver's private temporary directory.");
+    let home = PathBuf::from(env::var_os("HOME").expect("Set the fixture HOME."));
+    assert_eq!(home.canonicalize().expect("Open fixture HOME."), scratch.join("home"));
+    let address: zbus::Address = env::var("DBUS_SESSION_BUS_ADDRESS").expect("Start the private test bus.")
+        .parse().expect("Parse the private test bus address.");
+    let Transport::Unix(unix) = address.transport() else {
+        panic!("Expected the keyring driver's private Unix socket.");
+    };
+    let UnixSocket::File(socket) = unix.path() else {
+        panic!("Expected a filesystem socket in the keyring driver's directory.");
+    };
+    assert_eq!(socket, &scratch.join("session"));
+    assert!(fs::symlink_metadata(socket).is_ok_and(|meta| meta.file_type().is_socket()), "The keyring driver's socket must exist.");
+    address
+}
+
+#[cfg(test)]
 pub(super) fn seed_test_wallet() -> zbus::Result<()> {
     assert_eq!(
         std::env::var("AMPLEFILE_PRIVATE_KEYRING_TEST").as_deref(),
@@ -111,7 +137,7 @@ pub(super) fn seed_test_wallet() -> zbus::Result<()> {
         std::env::var("AMPLEFILE_TEST_RELEASED_KWALLET").as_deref(),
         Ok("kwallet6")
     );
-    let connection = Builder::session()?
+    let connection = Builder::address(private_test_bus())?
         .method_timeout(Duration::from_secs(5))
         .build()?;
     let wallet = Proxy::new(
