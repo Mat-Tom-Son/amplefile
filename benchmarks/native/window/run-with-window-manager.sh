@@ -43,12 +43,22 @@ case ${2:-} in
                 exit 77
             fi
         done
-        /usr/libexec/at-spi-bus-launcher --launch-immediately --a11y=1 --screen-reader=1 &
+        # A short socket path avoids D-Bus's Unix socket path limit when the
+        # integration worktree and both profile directories are nested.
+        dbus-daemon --session --address=unix:tmpdir=/tmp --nofork --print-address=1 >"$profile/a11y-address" &
+        services+=("$!")
+        for _ in $(seq 1 100); do
+            [[ ! -s $profile/a11y-address ]] || break
+            sleep 0.05
+        done
+        if ! read -r AT_SPI_BUS_ADDRESS <"$profile/a11y-address"; then
+            echo 'Could not start the private accessibility bus.' >&2
+            exit 1
+        fi
+        export AT_SPI_BUS_ADDRESS
+        /usr/libexec/at-spi-bus-launcher --a11y=1 --screen-reader=1 &
         services+=("$!")
         gdbus wait --session --timeout 5 org.a11y.Bus
-        address=$(gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress)
-        address=${address#*\'}
-        export AT_SPI_BUS_ADDRESS=${address%%\'*}
         /usr/libexec/at-spi2-registryd &
         services+=("$!")
         gdbus wait --address "$AT_SPI_BUS_ADDRESS" --timeout 5 org.a11y.atspi.Registry
