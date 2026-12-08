@@ -323,7 +323,7 @@ done
 # The Rust probe runs its own D-Bus around its child. The Python walks own both
 # the display and the bus, including their existing AT-SPI startup retry.
 journey accessibility-smoke 1440x900 "$build/examples/accessibility_smoke" "$build/amplefile-desktop" '{evidence}.json'
-for options in window dialogs chooser chooser-keys request-work caret-idle caret-idle-chooser; do
+for options in window dialogs chooser chooser-keys request-work domain-controls caret-idle caret-idle-chooser; do
     journey "accessibility-$options" self accessibility_walk "$options"
 done
 
