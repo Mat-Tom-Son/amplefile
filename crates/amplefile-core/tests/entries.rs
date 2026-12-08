@@ -136,7 +136,7 @@ fn checkpoint_failure_rolls_back_published_copies() -> io::Result<()> {
 }
 
 #[test]
-fn plain_copy_preserves_links_and_skips_private_data_and_rename_has_release_undo() -> io::Result<()>
+fn plain_copy_preserves_links_and_project_settings_and_rename_has_release_undo() -> io::Result<()>
 {
     use amplefile_core::{copy_to_plain, rename_entry};
     let temp = tempdir()?;
@@ -157,7 +157,7 @@ fn plain_copy_preserves_links_and_skips_private_data_and_rename_has_release_undo
     );
     assert_eq!(fs::read_link(dest.join("link"))?, Path::new("nested/file"));
     assert!(!dest.join("source/.amplefile").exists());
-    assert!(!dest.join("source/.pi").exists());
+    assert_eq!(fs::read(dest.join("source/.pi/file"))?, b"kept");
     assert!(copy_to_plain(&src, std::slice::from_ref(&src)).is_err());
     let scope = temp.path().join("newroot");
     fs::create_dir(&scope)?;
