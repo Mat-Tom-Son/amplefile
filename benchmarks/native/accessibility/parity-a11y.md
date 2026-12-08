@@ -149,11 +149,10 @@ to the originating tab panel.
 
 Context menus, the Action menu, Settings dropdowns, Open With, the chooser
 dropdowns, and Chat submenus use the same popup component. Its real focus
-targets and AT-SPI actions share the painted menu items. The pinned Unix
-adapter exports the checked state but omits AccessKit's popup and expanded
-states. The Action button also has the description “Opens a menu.”
-The adapter needs to map those properties to AT-SPI HasPopup, Expandable
-and Expanded before the affected state findings can close.
+targets and AT-SPI actions share the painted menu items. At this merge the
+Unix adapter exported checked state and omitted popup and expansion state.
+The Settings5 bridge maps HasPopup, Expandable, Expanded and Collapsed
+directly to AT-SPI.
 
 The drive walk runs the complete native desktop and Engine in a private
 mount namespace. Its three stand-ins check the actual lsblk, udisksctl,
