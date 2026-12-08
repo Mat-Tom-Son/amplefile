@@ -1,8 +1,8 @@
 mod composer;
-use crate::appearance::theme::Color;
-use crate::controls::Button;
 use super::*;
 use crate::appearance::rgb;
+use crate::appearance::theme::Color;
+use crate::controls::Button;
 use amplefile_engine::{HarnessModels, ModelChoice, ModelInfo};
 use amplefile_host::HostClient;
 use gpui::{Div, FontWeight, SharedString, div};
@@ -101,6 +101,8 @@ pub fn options<V: 'static>(
             });
             list = list.child(
                 Button::new((SharedString::from(format!("model-{h}")), i))
+                    .accessible_as(accesskit::Role::ListBoxOption, model.name.clone())
+                    .accessible_properties(move |node| node.set_selected(current))
                     .ghost()
                     .compact()
                     .w_full()
@@ -126,7 +128,10 @@ pub fn options<V: 'static>(
             "No matching models"
         }));
     }
-    let mut panel = div().flex().flex_col().min_h_0().child(list);
+    let mut panel = div().flex().flex_col().min_h_0().child(
+        crate::semantics::Description::new("model-choices", accesskit::Role::ListBox, "Models")
+            .wrap(list),
+    );
     if let Some(choice) = selected
         && let Some(levels) = visible_reasoning(catalog, choice, query)
     {
@@ -134,9 +139,12 @@ pub fn options<V: 'static>(
         let mut buttons = div().flex().flex_wrap().gap_1();
         for (i, level) in levels.levels.iter().enumerate() {
             let mut next = choice.clone();
+            let checked = current == Some(level);
             next.thinking = Some(level.clone());
             buttons = buttons.child(
                 Button::new(("effort", i))
+                    .accessible_as(accesskit::Role::RadioButton, level_name(level))
+                    .accessible_properties(move |node| node.set_toggled(checked.into()))
                     .compact()
                     .small()
                     .child(
@@ -144,7 +152,9 @@ pub fn options<V: 'static>(
                             .text_size(px(crate::appearance::text_size()))
                             .child(level_name(level)),
                     )
-                    .when(current == Some(level), |b| b.bg(rgb(Color::SelectedSurface)))
+                    .when(current == Some(level), |b| {
+                        b.bg(rgb(Color::SelectedSurface))
+                    })
                     .on_click(cx.listener(move |v, _, _, cx| choose(v, next.clone(), cx))),
             );
         }

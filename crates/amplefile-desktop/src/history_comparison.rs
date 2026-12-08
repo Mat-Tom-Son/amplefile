@@ -6,7 +6,7 @@ mod history_text;
 use crate::{appearance::rgb, controls::Button, views::caption};
 use gpui::{Div, FontWeight, SharedString, div, uniform_list};
 use gpui_component::{Selectable as _, h_flex, v_flex};
-pub(super) use history_text::{HistoryText, TEXT_VIEW_ROWS};
+pub(super) use history_text::HistoryText;
 use serde::Deserialize;
 
 pub(super) const ROW_HEIGHT: f32 = 22.;
@@ -255,6 +255,7 @@ pub(super) fn render(
         Button::new("retry-comparison")
             .compact()
             .label(label)
+            .accessible()
             .on_click(cx.listener(|view, _, _, cx| view.compare(cx)))
     };
     let comparison = match result {
@@ -268,7 +269,14 @@ pub(super) fn render(
                         .child("Comparison")
                         .child(retry("Try Again")),
                 )
-                .child(caption(error.to_string()));
+                .child(
+                    crate::semantics::Description::new(
+                        "compare-error",
+                        accesskit::Role::Alert,
+                        error.to_string(),
+                    )
+                    .wrap(caption(error.to_string())),
+                );
         }
     };
     let mut body = v_flex().gap(px(8.)).child(
@@ -276,19 +284,30 @@ pub(super) fn render(
             .justify_between()
             .child(
                 v_flex()
-                    .child(
+                    .child(crate::semantics::text(
+                        "comparison-result",
+                        comparison.change.label(),
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(comparison.change.label()),
-                    )
-                    .children(comparison.lines.summary().map(caption)),
+                    ))
+                    .children(comparison.lines.summary().map(|summary| {
+                        crate::semantics::text(
+                            "comparison-summary",
+                            summary.clone(),
+                            caption(summary),
+                        )
+                    })),
             )
             .child(retry("Compare Again")),
     );
     body = body.children(
         comparison
             .warnings(view.comparison_target.is_some())
-            .map(caption),
+            .enumerate()
+            .map(|(i, line)| {
+                crate::semantics::text(("comparison-warning", i), line.clone(), caption(line))
+            }),
     );
     if !comparison.lines.rows.is_empty() {
         let list = uniform_list(
@@ -299,24 +318,28 @@ pub(super) fn render(
                     return Vec::new();
                 };
                 range
-                    .filter_map(|i| comparison.lines.rows.get(i))
-                    .map(|(kind, line)| {
+                    .filter_map(|i| comparison.lines.rows.get(i).map(|row| (i, row)))
+                    .map(|(i, (kind, line))| {
                         let (sign, color) = match kind {
                             Kind::Add => ("+", Some(Color::DiffAdded)),
                             Kind::Remove => ("−", Some(Color::DiffRemoved)),
                             Kind::Gap => ("", Some(Color::DiffGap)),
                             Kind::Same | Kind::Note => ("", None),
                         };
-                        h_flex()
-                            .h(px(ROW_HEIGHT))
-                            .gap(px(5.))
-                            .px(px(6.))
-                            .font_family("monospace")
-                            .when_some(color, |row, color| {
-                                row.bg(rgb(color)).text_color(rgb(Color::Text))
-                            })
-                            .child(div().w(px(12.)).child(sign))
-                            .child(div().whitespace_nowrap().child(line.clone()))
+                        crate::semantics::text(
+                            ("diff-line", i),
+                            comparison.diff_row(i),
+                            h_flex()
+                                .h(px(ROW_HEIGHT))
+                                .gap(px(5.))
+                                .px(px(6.))
+                                .font_family("monospace")
+                                .when_some(color, |row, color| {
+                                    row.bg(rgb(color)).text_color(rgb(Color::Text))
+                                })
+                                .child(div().w(px(12.)).child(sign))
+                                .child(div().whitespace_nowrap().child(line.clone())),
+                        )
                     })
                     .collect::<Vec<_>>()
             }),
@@ -340,6 +363,11 @@ fn technical(
     let mut details = v_flex().gap(px(8.)).child(
         Button::new("technical-details")
             .label("Technical Details")
+            .accessible()
+            .accessible_properties({
+                let expanded = view.technical;
+                move |node| node.set_expanded(expanded)
+            })
             .compact()
             .selected(view.technical)
             .on_click(cx.listener(|view, _, _, cx| view.toggle_technical(cx))),
@@ -347,7 +375,11 @@ fn technical(
     if view.technical {
         let saved_target = view.comparison_target.is_some();
         details = details
-            .child(caption(comparison.path.display().to_string()))
+            .child(crate::semantics::text(
+                "comparison-path",
+                comparison.path.display().to_string(),
+                caption(comparison.path.display().to_string()),
+            ))
             .child(
                 h_flex().items_start().gap(px(12.)).children(
                     comparison
@@ -358,16 +390,33 @@ fn technical(
                                 .min_w_0()
                                 .gap(px(3.))
                                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                                .children(observation.detail_lines().into_iter().map(caption))
+                                .children(observation.detail_lines().into_iter().enumerate().map(
+                                    move |(i, line)| {
+                                        crate::semantics::text(
+                                            (title, i),
+                                            line.clone(),
+                                            caption(line),
+                                        )
+                                    },
+                                ))
                         }),
                 ),
             )
-            .child(caption(comparison.limit_line()));
+            .child(crate::semantics::text(
+                "comparison-limit",
+                comparison.limit_line(),
+                caption(comparison.limit_line()),
+            ));
         for (source, label, text) in comparison.text_sources(saved_target) {
             let scroll = &view.text_scroll[source as usize];
             details = details.child(
                 Button::new(label)
                     .label(label)
+                    .accessible()
+                    .accessible_properties({
+                        let expanded = scroll.is_some();
+                        move |node| node.set_expanded(expanded)
+                    })
                     .compact()
                     .selected(scroll.is_some())
                     .on_click(cx.listener(move |view, _, _, cx| view.toggle_text(source, cx))),
@@ -431,22 +480,6 @@ impl Comparison {
             .chain(self.diff.warnings().map(str::to_owned))
     }
 
-    pub(super) fn result_lines(&self, saved_target: bool) -> impl Iterator<Item = String> {
-        std::iter::once(self.change.label().to_owned())
-            .chain(self.lines.summary())
-            .chain(self.warnings(saved_target))
-    }
-
-    pub(super) fn technical_lines(&self, saved_target: bool) -> Vec<String> {
-        let mut lines = vec![self.path.display().to_string()];
-        for (title, observation) in self.observations(saved_target) {
-            lines.push(title.into());
-            lines.extend(observation.detail_lines());
-        }
-        lines.push(self.limit_line());
-        lines
-    }
-
     pub(super) fn text_sources(
         &self,
         saved_target: bool,
@@ -463,10 +496,6 @@ impl Comparison {
         ]
         .into_iter()
         .filter_map(|(source, label, text)| Some((source, label, text?)))
-    }
-
-    pub(super) fn row_count(&self) -> usize {
-        self.lines.rows.len()
     }
 
     pub(super) fn diff_row(&self, index: usize) -> String {

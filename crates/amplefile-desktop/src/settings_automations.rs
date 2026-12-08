@@ -1,4 +1,6 @@
 use super::*;
+use crate::semantics::{self, Description};
+use accesskit::Role;
 use gpui_component::Selectable;
 #[path = "settings_automation_detail.rs"]
 pub(super) mod detail;
@@ -17,10 +19,14 @@ impl Settings {
                         .p_3()
                         .gap_2()
                         .child(
-                            note(format!(
-                                "{error} Nothing will run until they are recovered."
-                            ))
-                            .text_color(rgb(crate::appearance::theme::Color::DangerText)),
+                            Description::new("automation-read-error", Role::Alert, error)
+                                .properties(|node| node.set_live(accesskit::Live::Assertive))
+                                .wrap(
+                                    note(format!(
+                                        "{error} Nothing will run until they are recovered."
+                                    ))
+                                    .text_color(rgb(crate::appearance::theme::Color::DangerText)),
+                                ),
                         )
                         .child(
                             row().child(
@@ -44,11 +50,15 @@ impl Settings {
             let ready = proposals
                 .iter()
                 .any(|proposal| proposal["digest"].is_string() && proposal["problem"].is_null());
-            body = body.child(settings_heading(if ready {
+            let title = if ready {
                 "Ready to Turn On"
             } else {
                 "Automation Files"
-            }));
+            };
+            body = body.child(
+                Description::new("automation-proposals", Role::Heading, title)
+                    .wrap(settings_heading(title)),
+            );
             let mut card = settings_card().p_3().gap_2();
             for (i, proposal) in proposals.iter().enumerate() {
                 let Some(file) = proposal["fileName"].as_str() else {
@@ -64,7 +74,11 @@ impl Settings {
                         col()
                             .gap_1()
                             .child(settings_heading(file.to_owned()))
-                            .child(note(problem.to_owned())),
+                            .child(semantics::text(
+                                ("proposal-problem", i),
+                                problem,
+                                note(problem.to_owned()),
+                            )),
                     );
                     continue;
                 }
@@ -72,34 +86,44 @@ impl Settings {
                     let name = proposal["title"].as_str().unwrap_or(file).to_owned();
                     let file = file.to_owned();
                     let digest = digest.to_owned();
+                    let action = self
+                        .automation_change
+                        .as_ref()
+                        .and_then(|change| change.proposal_label(&file))
+                        .unwrap_or("Turn On");
                     card = card.child(
-                        row().child(div().min_w_0().flex_1().child(name)).child(
-                            Button::new(("enable-proposal", i))
-                                .small()
-                                .label(
-                                    self.automation_change
-                                        .as_ref()
-                                        .and_then(|change| change.proposal_label(&file))
-                                        .unwrap_or("Turn On"),
-                                )
-                                .disabled(self.busy)
-                                .on_click(cx.listener(move |s, _, _, cx| {
-                                    s.act(
-                                        ManagementAct::EnableListedAutomation {
-                                            file: file.clone(),
-                                            digest: digest.clone(),
-                                        },
-                                        cx,
+                        row()
+                            .child(div().min_w_0().flex_1().child(name.clone()))
+                            .child(
+                                Button::new(("enable-proposal", i))
+                                    .small()
+                                    .label(action)
+                                    .accessible_as(
+                                        Role::Button,
+                                        format!("{action} Proposal, {name}"),
                                     )
-                                })),
-                        ),
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(move |s, _, _, cx| {
+                                        s.act(
+                                            ManagementAct::EnableListedAutomation {
+                                                file: file.clone(),
+                                                digest: digest.clone(),
+                                            },
+                                            cx,
+                                        )
+                                    })),
+                            ),
                     );
                 } else {
                     card = card.child(
                         col()
                             .gap_1()
                             .child(settings_heading(file.to_owned()))
-                            .child(note("Can’t Be Turned On")),
+                            .child(semantics::text(
+                                ("proposal-problem", i),
+                                "Can’t Be Turned On",
+                                note("Can’t Be Turned On"),
+                            )),
                     );
                 }
             }
@@ -305,14 +329,15 @@ impl Settings {
             }
             if matches!(health, "enabled" | "disabled" | "suspended") {
                 let id = id.to_owned();
+                let action = self
+                    .automation_change
+                    .as_ref()
+                    .and_then(|change| change.toggle_label(&id))
+                    .unwrap_or(if enabled { "Turn Off" } else { "Turn On" });
                 actions = actions.child(
                     Button::new("enable-automation")
-                        .label(
-                            self.automation_change
-                                .as_ref()
-                                .and_then(|change| change.toggle_label(&id))
-                                .unwrap_or(if enabled { "Turn Off" } else { "Turn On" }),
-                        )
+                        .label(action)
+                        .accessible_as(Role::Button, format!("{action} {title}"))
                         .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.act(
@@ -327,14 +352,15 @@ impl Settings {
             }
             if !running && matches!(health, "disabled" | "suspended" | "completed") {
                 let id = id.to_owned();
+                let action = self
+                    .automation_change
+                    .as_ref()
+                    .and_then(|change| change.delete_label(&id))
+                    .unwrap_or("Delete");
                 actions = actions.child(
                     Button::new("delete-automation")
-                        .label(
-                            self.automation_change
-                                .as_ref()
-                                .and_then(|change| change.delete_label(&id))
-                                .unwrap_or("Delete"),
-                        )
+                        .label(action)
+                        .accessible_as(Role::Button, format!("{action} {title}"))
                         .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.confirm_delete_automation(id.clone(), title.clone(), w, cx)
@@ -555,21 +581,22 @@ impl Settings {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let confirmation = w.prompt(
-            gpui::PromptLevel::Critical,
-            &format!("Delete “{title}”?"),
-            Some("This cannot be undone. Its run history will remain."),
-            &["Cancel", "Delete Automation"],
-            cx,
-        );
-        cx.spawn(async move |s, cx| {
-            if confirmation.await == Ok(1) {
-                let _ = s.update(cx, |s, cx| {
-                    s.act(ManagementAct::DeleteAutomation { id }, cx)
+        let view = cx.weak_entity();
+        crate::dialog::FileDialog::message(
+            format!("Delete “{title}”?"),
+            "This cannot be undone. Its run history will remain.",
+        )
+        .confirm(
+            "Delete Automation",
+            gpui_component::button::ButtonVariant::Danger,
+            move |_, cx| {
+                let _ = view.update(cx, |s, cx| {
+                    s.act(ManagementAct::DeleteAutomation { id: id.clone() }, cx)
                 });
-            }
-        })
-        .detach()
+                true
+            },
+        )
+        .show(w, cx);
     }
 }
 

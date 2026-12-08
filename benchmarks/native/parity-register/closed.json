@@ -2721,5 +2721,69 @@
     "merge": "",
     "status": "invalid",
     "note": "The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1"
+  },
+  "FE-SET-003": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-005": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-031": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-040": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-063": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-073": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-092": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-116": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-119": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-130": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-145": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-146": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-149": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-150": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-153": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
+  },
+  "FE-SET-160": {
+    "merge": "6132c33d",
+    "note": "Settings and accessibility parity, third pass"
   }
 }

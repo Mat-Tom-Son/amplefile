@@ -308,61 +308,72 @@ impl FileManager {
         let kind_label_for_row = kind_label(&file);
         let columns = self.columns(window);
         let position = file.path;
-        Description::new(("file-row", key.0), Role::ListBoxOption, file.name)
-            .identified_by(key)
-            .properties(|node| {
-                let mut detail = vec![kind_label_for_row];
-                detail.extend(file.modified.map(date));
-                detail.extend(file.size_bytes.map(bytes));
-                if changed {
-                    detail.push("Changed by the Worker".into());
+        Description::new(
+            ("file-row", key.0),
+            if grid {
+                Role::GridCell
+            } else {
+                Role::ListBoxOption
+            },
+            file.name,
+        )
+        .identified_by(key)
+        .properties(|node| {
+            let mut detail = vec![kind_label_for_row];
+            detail.extend(file.modified.map(date));
+            detail.extend(file.size_bytes.map(bytes));
+            if changed {
+                detail.push("Changed by the Worker".into());
+            }
+            if self.special == Some(SpecialPlace::Recents)
+                && let Some(parent) = position.parent()
+            {
+                detail.push(parent.display().to_string());
+            }
+            node.set_description(detail.join(", "));
+            node.set_selected(selected);
+            node.set_position_in_set(i + 1);
+            node.set_size_of_set(self.entries.len());
+            if grid {
+                node.set_row_index(i / columns);
+                node.set_column_index(i % columns);
+                node.set_row_index_text(format!("Row {}", i / columns + 1));
+                node.set_column_index_text(format!("Column {}", i % columns + 1));
+            }
+        })
+        .actions(
+            &[Action::Focus, Action::Click, Action::ScrollIntoView],
+            Rc::new(cx.listener(move |this, request: &ActionRequest, w, cx| {
+                let Some(index) = this.entries.iter().position(|entry| entry.path == position)
+                else {
+                    return;
+                };
+                if request.action != Action::ScrollIntoView {
+                    this.select(index, false, false, w, cx);
+                    return;
                 }
-                if self.special == Some(SpecialPlace::Recents)
-                    && let Some(parent) = position.parent()
-                {
-                    detail.push(parent.display().to_string());
-                }
-                node.set_description(detail.join(", "));
-                node.set_selected(selected);
-                node.set_position_in_set(i + 1);
-                node.set_size_of_set(self.entries.len());
-                if grid {
-                    node.set_row_index(i / columns);
-                    node.set_column_index(i % columns);
-                }
-            })
-            .actions(
-                &[Action::Focus, Action::Click, Action::ScrollIntoView],
-                Rc::new(cx.listener(move |this, request: &ActionRequest, w, cx| {
-                    let Some(index) = this.entries.iter().position(|entry| entry.path == position)
-                    else {
-                        return;
-                    };
-                    if request.action != Action::ScrollIntoView {
-                        this.select(index, false, false, w, cx);
-                        return;
+                let row = index / this.columns(w);
+                match request.data {
+                    Some(ActionData::ScrollHint(ScrollHint::TopEdge | ScrollHint::TopLeft)) => {
+                        this.scroll.scroll_to_item_strict(row, ScrollStrategy::Top);
                     }
-                    let row = index / this.columns(w);
-                    match request.data {
-                        Some(ActionData::ScrollHint(ScrollHint::TopEdge | ScrollHint::TopLeft)) => {
-                            this.scroll.scroll_to_item_strict(row, ScrollStrategy::Top);
-                        }
-                        Some(ActionData::ScrollHint(
-                            ScrollHint::BottomEdge | ScrollHint::BottomRight,
-                        )) => {
-                            this.scroll
-                                .scroll_to_item_strict(row, ScrollStrategy::Bottom);
-                        }
-                        _ => this.scroll.scroll_to_item(row, ScrollStrategy::Center),
+                    Some(ActionData::ScrollHint(
+                        ScrollHint::BottomEdge | ScrollHint::BottomRight,
+                    )) => {
+                        this.scroll
+                            .scroll_to_item_strict(row, ScrollStrategy::Bottom);
                     }
-                    cx.notify();
-                })),
-            )
-            .wrap(out)
-            .into_any_element()
+                    _ => this.scroll.scroll_to_item(row, ScrollStrategy::Center),
+                }
+                cx.notify();
+            })),
+        )
+        .wrap(out)
+        .into_any_element()
     }
     pub(super) fn files(&self, window: &Window, cx: &Context<Self>) -> Div {
         let columns = self.columns(window);
+        let grid = self.mode == ViewMode::Icons && self.special.is_none();
         let mut area = column().flex_1().min_w_0().h_full().child(self.toolbar(cx));
         if self.is_trash() {
             return self.trash_files(area, window, cx);
@@ -517,7 +528,7 @@ impl FileManager {
                                     .children((start..end).map(|i| this.entry(i, w, cx)));
                                 // X11 sends a conventional wheel detent as three lines.
                                 // Pointing devices with continuous deltas keep GPUI's handling.
-                                row.when(cx.compositor_name() == "X11", |row| {
+                                let row = row.when(cx.compositor_name() == "X11", |row| {
                                     row.on_scroll_wheel(cx.listener(
                                         |this, event: &gpui::ScrollWheelEvent, _, cx| {
                                             let gpui::ScrollDelta::Lines(lines) = event.delta
@@ -543,7 +554,19 @@ impl FileManager {
                                             }
                                         },
                                     ))
-                                })
+                                });
+                                if grid {
+                                    Description::new(
+                                        ("file-icon-row", line),
+                                        Role::Row,
+                                        format!("Row {}", line + 1),
+                                    )
+                                    .properties(|node| node.set_row_index(line))
+                                    .wrap(row)
+                                    .into_any_element()
+                                } else {
+                                    row.into_any_element()
+                                }
                             })
                             .collect()
                     }),
@@ -557,50 +580,58 @@ impl FileManager {
         } else {
             format!("{} contents", self.place_name())
         };
-        let listing = Description::new("file-contents", Role::ListBox, name)
-            .focused_with(self.focus.clone())
-            .properties(|node| {
-                node.set_multiselectable();
-                if let Some(entry) = self.cursor.and_then(|index| self.entries.get(index)) {
-                    node.set_active_descendant(row_id(&entry.path));
+        let listing = Description::new(
+            "file-contents",
+            if grid { Role::Grid } else { Role::ListBox },
+            name,
+        )
+        .focused_with(self.focus.clone())
+        .properties(|node| {
+            node.set_multiselectable();
+            if grid {
+                node.set_row_count(self.entries.len().div_ceil(columns));
+                node.set_column_count(columns);
+            }
+            if let Some(entry) = self.cursor.and_then(|index| self.entries.get(index)) {
+                node.set_active_descendant(row_id(&entry.path));
+            }
+        })
+        .actions(
+            &[Action::ScrollDown, Action::ScrollUp],
+            Rc::new(cx.listener(|this, request: &ActionRequest, _, cx| {
+                let scroll = this.scroll.0.borrow();
+                let Some(size) = scroll.last_item_size else {
+                    return;
+                };
+                let offset = scroll.base_handle.offset();
+                let page = size.item.height;
+                let delta = if request.action == Action::ScrollDown {
+                    -page
+                } else {
+                    page
+                };
+                let max_scroll = (size.contents.height - page).max(px(0.));
+                let y = (offset.y + delta).clamp(-max_scroll, px(0.));
+                if y != offset.y {
+                    scroll.base_handle.set_offset(gpui::point(offset.x, y));
+                    cx.notify();
                 }
-            })
-            .actions(
-                &[Action::ScrollDown, Action::ScrollUp],
-                Rc::new(cx.listener(|this, request: &ActionRequest, _, cx| {
-                    let scroll = this.scroll.0.borrow();
-                    let Some(size) = scroll.last_item_size else {
-                        return;
-                    };
-                    let offset = scroll.base_handle.offset();
-                    let page = size.item.height;
-                    let delta = if request.action == Action::ScrollDown {
-                        -page
-                    } else {
-                        page
-                    };
-                    let max_scroll = (size.contents.height - page).max(px(0.));
-                    let y = (offset.y + delta).clamp(-max_scroll, px(0.));
-                    if y != offset.y {
-                        scroll.base_handle.set_offset(gpui::point(offset.x, y));
-                        cx.notify();
-                    }
-                })),
-            )
-            .wrap(list.relative().child(crate::controls::scrollbar(
-                "file-scrollbar",
-                &self.scroll,
-                self.focus.clone(),
-            )));
+            })),
+        )
+        .wrap(list.relative().child(crate::controls::scrollbar(
+            "file-scrollbar",
+            &self.scroll,
+            self.focus.clone(),
+        )));
         area = area.child(listing);
         if let Some(error) = self.error.as_ref().filter(|_| !unavailable) {
             area = area.child(
                 caption(error.clone())
                     .m(px(9.))
                     .text_color(rgb(Color::DangerText)),
-            )
+            );
         } else if let Some(notice) = &self.operation_notice {
-            area = area.child(caption(notice.clone()).m(px(9.)));
+            area = area.child(caption(notice.text().to_owned()).m(px(9.)));
         }
         area.child(self.path_bar(window, cx))
     }

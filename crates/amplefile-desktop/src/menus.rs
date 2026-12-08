@@ -1,216 +1,19 @@
-//! The toolkit owns popup placement and pointer/keyboard dismissal. Menu
-//! descriptions are made from the same items and callbacks it renders.
-use crate::semantics::{Click, Description, MenuGroup};
+//! Shared triggers and placement for accessible menus.
+use crate::controls::Button;
+use crate::semantics::{Click, Description};
 use accesskit::Role;
 use gpui::{
-    Action, App, Context, Corner, DismissEvent, ElementId, Entity, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Subscription,
-    WeakEntity, Window, anchored, deferred, div, prelude::*, px,
-};
-use gpui_component::{
-    kbd::Kbd,
-    menu::{ContextMenu, PopupMenu, PopupMenuItem},
+    AnyElement, App, Context, Corner, DismissEvent, ElementId, Entity, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point,
+    RenderOnce, SharedString, StyleRefinement, Styled, Subscription, WeakEntity, Window, anchored,
+    canvas, deferred, div, prelude::*, px,
 };
 use std::{cell::RefCell, rc::Rc};
 
-#[derive(Clone)]
-struct Build {
-    group: MenuGroup,
-    view: WeakEntity<PopupMenu>,
-    return_focus: Option<FocusHandle>,
-    action_focus: Option<FocusHandle>,
-    next: usize,
-    has_first: bool,
-}
+mod popup;
+pub(crate) use popup::{PopupMenu, PopupMenuItem, bind_keys};
 
-thread_local! {
-    static BUILD: RefCell<Option<Build>> = const { RefCell::new(None) };
-}
-
-pub(crate) fn describe(
-    menu: PopupMenu,
-    label: impl Into<String>,
-    return_focus: Option<FocusHandle>,
-    action_focus: Option<FocusHandle>,
-    w: &mut Window,
-    cx: &mut Context<PopupMenu>,
-    builder: impl FnOnce(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu,
-) -> PopupMenu {
-    let view = cx.weak_entity();
-    let group = MenuGroup {
-        id: crate::accessibility::id(("popup-menu", cx.entity_id())),
-        label: label.into(),
-        focused: Rc::new({
-            let view = view.clone();
-            move |w, cx| {
-                view.upgrade()
-                    .is_some_and(|v| v.focus_handle(cx).is_focused(w))
-            }
-        }),
-    };
-    let old = BUILD.with(|build| {
-        build.replace(Some(Build {
-            group,
-            view,
-            return_focus,
-            action_focus,
-            next: 0,
-            has_first: false,
-        }))
-    });
-    let menu = builder(menu, w, cx);
-    BUILD.with(|build| build.replace(old));
-    menu
-}
-
-pub(crate) trait MenuItems {
-    fn entry(self, item: PopupMenuItem) -> Self;
-    fn command(self, label: impl Into<SharedString>, action: Box<dyn Action>) -> Self;
-    fn toggle(self, label: &'static str, action: Box<dyn Action>, checked: bool) -> Self;
-}
-
-impl MenuItems for PopupMenu {
-    fn entry(self, item: PopupMenuItem) -> Self {
-        describe_item(self, item, None)
-    }
-
-    fn command(self, label: impl Into<SharedString>, action: Box<dyn Action>) -> Self {
-        self.entry(PopupMenuItem::new(label).action(action))
-    }
-
-    fn toggle(self, label: &'static str, action: Box<dyn Action>, checked: bool) -> Self {
-        describe_item(
-            self,
-            PopupMenuItem::new(label).action(action).checked(checked),
-            Some(checked),
-        )
-    }
-}
-
-fn describe_item(popup: PopupMenu, item: PopupMenuItem, toggled: Option<bool>) -> PopupMenu {
-    let PopupMenuItem::Item {
-        icon,
-        label,
-        disabled,
-        checked,
-        is_link,
-        action,
-        handler,
-    } = item
-    else {
-        return popup.item(item);
-    };
-    let context = BUILD.with(|build| {
-        let mut build = build.borrow_mut();
-        let state = build.as_mut()?;
-        let result = state.clone();
-        state.next += 1;
-        state.has_first |= !disabled;
-        Some(result)
-    });
-    let Some(context) = context else {
-        return popup.item(PopupMenuItem::Item {
-            icon,
-            label,
-            disabled,
-            checked,
-            is_link,
-            action,
-            handler,
-        });
-    };
-    let keyboard_action: Option<Rc<dyn Action>> =
-        action.as_ref().map(|action| Rc::from(action.boxed_clone()));
-    let keyboard_handler = handler.clone();
-    popup.item(PopupMenuItem::ElementItem {
-        icon,
-        disabled,
-        checked,
-        action,
-        handler,
-        render: Box::new(move |w, _| {
-            let action = keyboard_action.clone();
-            let handler = keyboard_handler.clone();
-            let context = context.clone();
-            let shortcut = action
-                .as_deref()
-                .and_then(|action| {
-                    context
-                        .action_focus
-                        .as_ref()
-                        .and_then(|focus| Kbd::binding_for_action_in(action, focus, w))
-                        .or_else(|| Kbd::binding_for_action(action, None, w))
-                })
-                .map(|key| key.p_0().border_0().bg(gpui::transparent_black()));
-            let group = context.group.clone();
-            let index = context.next;
-            let first = !disabled && !context.has_first;
-            let activate: Click = Rc::new(move |event, w, cx| {
-                if let Some(focus) = context
-                    .action_focus
-                    .as_ref()
-                    .or(context.return_focus.as_ref())
-                {
-                    focus.focus(w);
-                }
-                let _ = context.view.update(cx, |_, cx| cx.emit(DismissEvent));
-                if let Some(handler) = &handler {
-                    handler(event, w, cx);
-                } else if let Some(action) = &action {
-                    w.dispatch_action(action.boxed_clone(), cx);
-                }
-            });
-            Description::new(
-                ("menu-item", index),
-                if checked || toggled.is_some() {
-                    Role::MenuItemCheckBox
-                } else {
-                    Role::MenuItem
-                },
-                label.to_string(),
-            )
-            .properties(|node| {
-                if disabled {
-                    node.set_disabled();
-                }
-                if let Some(checked) = toggled.or(checked.then_some(true)) {
-                    node.set_toggled(checked.into());
-                }
-            })
-            .in_menu(group, first)
-            .click(activate)
-            .wrap(
-                div()
-                    .flex()
-                    .w_full()
-                    .min_h(px(24.))
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .child(label.clone())
-                    .children(shortcut),
-            )
-            .into_any_element()
-        }),
-    })
-}
-
-pub(crate) trait ContextMenuExt: ParentElement + Styled + Sized {
-    fn context_menu(
-        self,
-        builder: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-    ) -> ContextMenu<Self> {
-        gpui_component::menu::ContextMenuExt::context_menu(self, move |menu, w, cx| {
-            let focus = w.focused(cx);
-            let menu = menu.when_some(focus.clone(), |menu, focus| menu.action_context(focus));
-            describe(menu, "Context Menu", focus.clone(), focus, w, cx, &builder)
-        })
-    }
-}
-
-impl<E: ParentElement + Styled> ContextMenuExt for E {}
-
-type Builder = dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu;
+pub(crate) type Builder = dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu;
 
 #[derive(Default)]
 struct OpenMenu {
@@ -258,7 +61,7 @@ pub(crate) struct MenuButton {
     id: ElementId,
     label: SharedString,
     role: Role,
-    command_focus: FocusHandle,
+    command_focus: Option<FocusHandle>,
     builder: Rc<Builder>,
     caption: Option<SharedString>,
     dropdowns: Option<Dropdowns>,
@@ -273,7 +76,7 @@ impl MenuButton {
             id: "action-menu".into(),
             label: "Action".into(),
             role: Role::Button,
-            command_focus: focus,
+            command_focus: Some(focus),
             builder: Rc::new(builder),
             caption: Some("⋯".into()),
             dropdowns: None,
@@ -291,7 +94,7 @@ impl MenuButton {
             id: id.into(),
             label: label.into(),
             role: Role::Button,
-            command_focus: focus,
+            command_focus: Some(focus),
             builder: Rc::new(builder),
             caption: Some(caption.into()),
             dropdowns: None,
@@ -310,7 +113,7 @@ impl MenuButton {
             id: id.into(),
             label: name.into(),
             role: Role::ComboBox,
-            command_focus: focus,
+            command_focus: Some(focus),
             builder: Rc::new(builder),
             caption: Some(format!("{selected}  ⌄").into()),
             dropdowns: None,
@@ -326,7 +129,7 @@ impl MenuButton {
             id: label.into(),
             label: label.into(),
             role: Role::MenuItem,
-            command_focus: focus,
+            command_focus: Some(focus),
             builder: Rc::new(builder),
             caption: None,
             dropdowns: None,
@@ -353,74 +156,18 @@ impl RenderOnce for MenuButton {
             .read(cx)
             .clone();
         let trigger = focus.clone();
-        let label = self.label.clone();
-        let click: Click = Rc::new(move |_, w, cx| {
-            cx.stop_propagation();
-            if state.read(cx).popup.is_some() {
-                state.update(cx, |state, cx| {
-                    state.popup = None;
-                    state.dismissal = None;
-                    cx.notify();
-                });
-                if let Some(dropdowns) = &self.dropdowns {
-                    dropdowns.changed();
-                }
-                focus.focus(w);
-                return;
-            }
-            if let Some(dropdowns) = &self.dropdowns {
-                dropdowns.dismiss(cx);
-                dropdowns.0.borrow_mut().active = Some(state.downgrade());
-                dropdowns.changed();
-            }
-            let previous = focus.clone();
-            let commands = self.command_focus.clone();
-            let menu = PopupMenu::build(w, cx, |menu, w, cx| {
-                let menu = menu.action_context(commands.clone());
-                describe(
-                    menu,
-                    label.to_string(),
-                    Some(previous.clone()),
-                    Some(commands),
-                    w,
-                    cx,
-                    &*self.builder,
-                )
-            });
-            let dismiss = w.subscribe(&menu, cx, {
-                let state = state.downgrade();
-                let focus = focus.clone();
-                let commands = self.command_focus.clone();
-                let dropdowns = self.dropdowns.clone();
-                move |menu, _: &DismissEvent, w, cx| {
-                    if menu.focus_handle(cx).is_focused(w) || commands.is_focused(w) {
-                        focus.focus(w);
-                    }
-                    let _ = state.update(cx, |state, cx| {
-                        state.popup = None;
-                        state.dismissal = None;
-                        cx.notify();
-                    });
-                    if let Some(dropdowns) = &dropdowns {
-                        dropdowns.changed();
-                    }
-                }
-            });
-            menu.focus_handle(cx).focus(w);
-            state.update(cx, |state, cx| {
-                state.popup = Some(menu);
-                state.dismissal = Some(dismiss);
-                cx.notify();
-            });
-        });
+        let click = toggle(
+            state,
+            focus,
+            self.command_focus,
+            self.label.clone(),
+            self.builder,
+            self.dropdowns,
+        );
         let desc = Description::new(self.id.clone(), self.role, self.label.to_string())
             .focused_with(trigger.clone())
             .properties(|node| {
-                node.set_has_popup(accesskit::HasPopup::Menu);
-                if self.role == Role::Button {
-                    node.set_description("Opens a menu");
-                }
-                node.set_expanded(open);
+                popup_properties(node, open);
                 if self.role == Role::ComboBox
                     && let Some(caption) = &self.caption
                 {
@@ -459,17 +206,239 @@ impl RenderOnce for MenuButton {
             })
             .child(text)
             .on_click(move |e, w, cx| click(e, w, cx))
-            .when_some(popup, |button, menu| {
-                button.child(
-                    deferred(
-                        anchored()
-                            .anchor(Corner::TopLeft)
-                            .snap_to_window_with_margin(px(8.))
-                            .child(div().absolute().top(px(25.)).child(menu)),
-                    )
-                    .with_priority(1),
-                )
-            });
+            .children(popup.map(|menu| anchor_dropdown(menu, px(25.))));
         desc.wrap(button)
+    }
+}
+
+fn popup_properties(node: &mut accesskit::Node, open: bool) {
+    node.set_has_popup(accesskit::HasPopup::Menu);
+    // The Linux adapter does not expose HasPopup or Expanded yet.
+    node.set_description("Opens a menu");
+    node.set_expanded(open);
+}
+
+fn toggle(
+    state: Entity<OpenMenu>,
+    focus: FocusHandle,
+    commands: Option<FocusHandle>,
+    label: SharedString,
+    builder: Rc<Builder>,
+    dropdowns: Option<Dropdowns>,
+) -> Click {
+    Rc::new(move |_, w, cx| {
+        cx.stop_propagation();
+        if state.read(cx).popup.is_some() {
+            state.update(cx, |state, cx| {
+                state.popup = None;
+                state.dismissal = None;
+                cx.notify();
+            });
+            if let Some(dropdowns) = &dropdowns {
+                dropdowns.changed();
+            }
+            focus.focus(w);
+            return;
+        }
+        if let Some(dropdowns) = &dropdowns {
+            dropdowns.dismiss(cx);
+            dropdowns.0.borrow_mut().active = Some(state.downgrade());
+            dropdowns.changed();
+        }
+        let menu = PopupMenu::build(w, cx, |menu, w, cx| {
+            let menu = menu.named(label.to_string()).returning_to(focus.clone());
+            builder(
+                menu.when_some(commands.clone(), PopupMenu::action_context),
+                w,
+                cx,
+            )
+        });
+        if menu.read(cx).is_empty() {
+            return;
+        }
+        let dismiss = w.subscribe(&menu, cx, {
+            let state = state.downgrade();
+            let focus = focus.clone();
+            let dropdowns = dropdowns.clone();
+            move |menu, _: &DismissEvent, w, cx| {
+                if menu.focus_handle(cx).contains_focused(w, cx) {
+                    focus.focus(w);
+                }
+                let _ = state.update(cx, |state, cx| {
+                    state.popup = None;
+                    state.dismissal = None;
+                    cx.notify();
+                });
+                if let Some(dropdowns) = &dropdowns {
+                    dropdowns.changed();
+                }
+            }
+        });
+        menu.read(cx).focus_first(w);
+        state.update(cx, |state, cx| {
+            state.popup = Some(menu);
+            state.dismissal = Some(dismiss);
+            cx.notify();
+        });
+    })
+}
+
+fn anchor_dropdown(menu: Entity<PopupMenu>, offset: Pixels) -> impl IntoElement {
+    deferred(
+        anchored()
+            .anchor(Corner::TopLeft)
+            .snap_to_window_with_margin(px(8.))
+            .offset(gpui::point(px(0.), offset))
+            .child(menu),
+    )
+    .with_priority(1)
+}
+
+#[derive(IntoElement)]
+pub(crate) struct Dropdown {
+    button: Button,
+    id: ElementId,
+    label: SharedString,
+    builder: Rc<Builder>,
+}
+
+impl Dropdown {
+    pub(crate) fn new(
+        button: Button,
+        id: ElementId,
+        label: impl Into<SharedString>,
+        builder: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> Self {
+        Self {
+            button,
+            id,
+            label: label.into(),
+            builder: Rc::new(builder),
+        }
+    }
+}
+
+impl RenderOnce for Dropdown {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = w.use_keyed_state(
+            SharedString::from(format!("dropdown:{:?}", self.id)),
+            cx,
+            |_, _| OpenMenu::default(),
+        );
+        let focus = Button::dropdown_trigger(self.id, w, cx);
+        let popup = state.read(cx).popup.clone();
+        let open = popup.is_some();
+        let click = toggle(state, focus, None, self.label.clone(), self.builder, None);
+        self.button
+            .relative()
+            .accessible_as(Role::Button, self.label)
+            .accessible_properties(move |node| popup_properties(node, open))
+            .on_click(move |e, w, cx| click(e, w, cx))
+            .children(popup.map(|menu| anchor_dropdown(menu, px(28.))))
+    }
+}
+
+pub(crate) trait ContextMenuExt:
+    ParentElement + Styled + IntoElement + Sized + 'static
+{
+    fn context_menu(
+        self,
+        id: impl Into<ElementId>,
+        builder: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> ContextMenu<Self> {
+        ContextMenu {
+            id: id.into(),
+            element: self,
+            builder: Rc::new(builder),
+        }
+    }
+}
+
+impl<E: ParentElement + Styled + IntoElement + 'static> ContextMenuExt for E {}
+
+#[derive(IntoElement)]
+pub(crate) struct ContextMenu<E: ParentElement + Styled + IntoElement + 'static> {
+    id: ElementId,
+    element: E,
+    builder: Rc<Builder>,
+}
+
+impl<E: ParentElement + Styled + IntoElement + 'static> Styled for ContextMenu<E> {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.element.style()
+    }
+}
+
+impl<E: ParentElement + Styled + IntoElement + 'static> ParentElement for ContextMenu<E> {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.element.extend(elements);
+    }
+}
+
+#[derive(Default)]
+struct ContextPopup {
+    open: OpenMenu,
+    position: Point<Pixels>,
+}
+
+impl<E: ParentElement + Styled + IntoElement + 'static> RenderOnce for ContextMenu<E> {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = w.use_keyed_state(self.id, cx, |_, _| ContextPopup::default());
+        let current = state.read(cx);
+        let popup = current.open.popup.clone().map(|menu| {
+            deferred(
+                anchored()
+                    .position(current.position)
+                    .anchor(Corner::TopLeft)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(menu),
+            )
+            .with_priority(1)
+        });
+        self.element.relative().children(popup).child(
+            canvas(
+                |bounds, _, _| bounds,
+                move |_, bounds, w, _| {
+                    let state = state.clone();
+                    let builder = self.builder.clone();
+                    let clip = w.content_mask().bounds;
+                    w.on_mouse_event(move |event: &MouseDownEvent, phase, w, cx| {
+                        if !phase.bubble()
+                            || event.button != MouseButton::Right
+                            || !bounds.contains(&event.position)
+                            || !clip.contains(&event.position)
+                        {
+                            return;
+                        }
+                        cx.stop_propagation();
+                        let focus = w.focused(cx);
+                        let menu = PopupMenu::build(w, cx, |menu, w, cx| {
+                            builder(menu.when_some(focus, PopupMenu::action_context), w, cx)
+                        });
+                        if menu.read(cx).is_empty() {
+                            return;
+                        }
+                        let dismiss = w.subscribe(&menu, cx, {
+                            let state = state.downgrade();
+                            move |_, _: &DismissEvent, _, cx| {
+                                let _ = state.update(cx, |state, cx| {
+                                    state.open = OpenMenu::default();
+                                    cx.notify();
+                                });
+                            }
+                        });
+                        menu.read(cx).focus_first(w);
+                        state.update(cx, |state, cx| {
+                            state.position = event.position;
+                            state.open.popup = Some(menu);
+                            state.open.dismissal = Some(dismiss);
+                            cx.notify();
+                        });
+                    });
+                },
+            )
+            .absolute()
+            .inset_0(),
+        )
     }
 }

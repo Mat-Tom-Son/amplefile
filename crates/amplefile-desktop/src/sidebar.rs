@@ -1,9 +1,10 @@
 //! The file window’s places, Drives, and Chats.
 use super::*;
+use crate::menus::{PopupMenu, PopupMenuItem};
 mod folder_tree;
 use crate::appearance::rgb;
 use crate::controls::ControlFeedback;
-use crate::menus::{ContextMenuExt, MenuButton, MenuItems};
+use crate::menus::{ContextMenuExt, MenuButton};
 use crate::semantics::{Click, Description, Press};
 use crate::views::{
     BLUE, MUTED, column, icon, row, selection_marker, styled_glyph, with_separator,
@@ -12,11 +13,7 @@ use accesskit::Role;
 pub(super) use folder_tree::FolderTree;
 use folder_tree::VisibleFolder;
 use gpui::{ClickEvent, Div, FontWeight, MouseButton, Stateful, WeakEntity, div};
-use gpui_component::{
-    Placement,
-    menu::{PopupMenu, PopupMenuItem},
-    tooltip::Tooltip,
-};
+use gpui_component::{Placement, tooltip::Tooltip};
 use std::io;
 use std::rc::Rc;
 
@@ -150,7 +147,7 @@ impl FileManager {
                 cx.defer(move |cx| {
                     crate::window_book::sidebar_folder_removed(&removed, &registrations, cx);
                     let _ = owner.update(cx, |view, cx| {
-                        view.operation_notice = Some(notice);
+                        view.operation_notice = Some(OperationNotice::Notice(notice));
                         cx.notify();
                     });
                 });
@@ -226,7 +223,7 @@ impl FileManager {
             cx,
         );
         let connected = connected.is_some();
-        place.context_menu(move |menu, _, cx| {
+        place.context_menu(("sidebar-place-menu", id), move |menu, _, cx| {
             if !connected {
                 return standard_folder_menu(menu, &view, &target, added);
             }
@@ -279,21 +276,20 @@ impl FileManager {
                             cx,
                         )
                     })
-                    .context_menu({
+                    .context_menu("recents-context-menu", {
                         let view = cx.weak_entity();
                         move |menu, _, _| {
                             menu.entry(
-                                gpui_component::menu::PopupMenuItem::new("Open in New Tab")
-                                    .on_click({
-                                        let view = view.clone();
-                                        move |_, _, cx| {
-                                            let _ = view.update(cx, |_, cx| {
-                                                cx.emit(crate::tabs::TabEvent::OpenSpecial(
-                                                    SpecialPlace::Recents,
-                                                ))
-                                            });
-                                        }
-                                    }),
+                                crate::menus::PopupMenuItem::new("Open in New Tab").on_click({
+                                    let view = view.clone();
+                                    move |_, _, cx| {
+                                        let _ = view.update(cx, |_, cx| {
+                                            cx.emit(crate::tabs::TabEvent::OpenSpecial(
+                                                SpecialPlace::Recents,
+                                            ))
+                                        });
+                                    }
+                                }),
                             )
                         }
                     }),
@@ -319,7 +315,7 @@ impl FileManager {
                             cx,
                         )
                     })
-                    .context_menu(|menu, _, _| {
+                    .context_menu("trash-context-menu", |menu, _, _| {
                         menu.command("Open in New Tab", Box::new(crate::trash::OpenTrashTab))
                     }),
             );
@@ -467,45 +463,40 @@ impl FileManager {
                     .wrap(folders.children(self.tour.mark(tour::Step::Folders, cx))),
             );
         let mut drives = column().child(section("Drives"));
-        for (i, drive) in self.drives.rows.iter().cloned().enumerate() {
+        for drive in self.drives.rows.iter().cloned() {
             let mounted = drive.mount_point.is_some();
             let pending = self.drives.pending.contains(&drive.id);
+            let key = gpui::SharedString::from(format!("drive:{}", drive.id));
             let name = if !mounted && drive.mountable {
                 format!("Mount {}", drive.name)
             } else {
                 drive.name.clone()
             };
-            let desc = Description::new(("sidebar-drive", i), Role::Button, name);
-            let mut entry = row()
-                .id(("drive-place", i))
-                .w_full()
+            let desc = Description::new(key.clone(), Role::Button, name);
+            let entry = row()
+                .id(key)
+                .flex_1()
+                .min_w_0()
                 .h(px(29.))
                 .gap(px(8.))
-                .px(px(12.))
+                .pl(px(12.))
+                .pr(px(4.))
                 .rounded(px(6.))
                 .child(icon("drive", 17., BLUE))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .child(drive.name.clone()),
-                );
-            if drive.ejectable && mounted {
-                let target = drive.clone();
+                .child(div().min_w_0().truncate().child(drive.name.clone()));
+            let eject = (drive.ejectable && mounted).then(|| {
+                let id = gpui::SharedString::from(format!("drive-eject:{}", drive.id));
                 let button = div()
-                    .id(("eject-drive", i))
+                    .id(id.clone())
+                    .mr(px(8.))
                     .rounded(px(4.))
                     .px(px(3.))
                     .control_feedback()
                     .child("⏏")
                     .tooltip(|w, cx| Tooltip::new("Eject").build(w, cx));
-                let eject = Description::new(
-                    ("drive-eject", i),
-                    Role::Button,
-                    format!("Eject {}", drive.name),
-                );
-                entry = entry.child(if pending {
+                let eject = Description::new(id, Role::Button, format!("Eject {}", drive.name));
+                let target = drive.clone();
+                if pending {
                     eject
                         .properties(|node| node.set_disabled())
                         .wrap(button)
@@ -515,31 +506,35 @@ impl FileManager {
                         .press(
                             button,
                             cx.listener(move |this, _, w, cx| {
-                                cx.stop_propagation();
                                 this.drive_action(target.clone(), true, w, cx)
                             }),
                         )
                         .into_any_element()
-                });
-            }
-            drives = if pending || (!mounted && !drive.mountable) {
-                drives.child(desc.properties(|node| node.set_disabled()).wrap(entry))
+                }
+            });
+            let entry = if pending || (!mounted && !drive.mountable) {
+                desc.properties(|node| node.set_disabled())
+                    .wrap(entry)
+                    .into_any_element()
             } else if let Some(path) = drive.mount_point.clone() {
-                drives.child(sidebar_navigation(
+                sidebar_navigation(
                     desc,
                     entry.control_feedback(),
                     Location::Folder(path.clone()),
                     move |this, w, cx| this.go(path.clone(), w, cx),
                     cx,
-                ))
+                )
+                .into_any_element()
             } else {
-                drives.child(desc.press(
+                desc.press(
                     entry.control_feedback(),
                     cx.listener(move |this, _, w, cx| {
                         this.drive_action(drive.clone(), false, w, cx)
                     }),
-                ))
+                )
+                .into_any_element()
             };
+            drives = drives.child(row().w_full().child(entry).children(eject));
         }
         body = body.child(Description::new("sidebar-drives", Role::Group, "Drives").wrap(drives));
         let chats = self.sidebar_chats(frame_time, cx);

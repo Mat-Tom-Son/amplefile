@@ -1,6 +1,5 @@
 use super::*;
 use crate::controls::Button;
-use crate::menus::MenuItems;
 use amplefile_engine::ChildChat;
 use gpui::{Div, SharedString, div};
 use std::collections::HashSet;
@@ -295,7 +294,7 @@ impl FileManager {
     }
 }
 
-use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use crate::menus::{PopupMenu, PopupMenuItem};
 use std::rc::Rc;
 
 pub fn chat_menu(
@@ -372,7 +371,7 @@ fn menu_entry(
         let owner = view.clone();
         let key = key.clone();
         PopupMenuItem::new(label.clone())
-            .checked(checked)
+            .radio(checked)
             .on_click(move |_, w, cx| {
                 let _ = owner.update(cx, |v, cx| v.open_chat(key.clone(), w, cx));
             })

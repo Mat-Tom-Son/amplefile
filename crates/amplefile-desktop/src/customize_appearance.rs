@@ -1,4 +1,5 @@
 use super::*;
+use crate::menus::PopupMenuItem;
 use crate::{
     folder_panel::FolderStyle,
     views::{caption, styled_glyph},
@@ -6,9 +7,7 @@ use crate::{
 use gpui_component::{
     Selectable as _,
     color_picker::{ColorPicker, ColorPickerEvent},
-    h_flex,
-    menu::{DropdownMenu, PopupMenuItem},
-    v_flex,
+    h_flex, v_flex,
 };
 use serde::{Serialize, Serializer, ser::SerializeMap};
 use std::io;
@@ -89,10 +88,10 @@ impl Customize {
             .label("Appearance Options")
             .accessible()
             .disabled(self.busy)
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu("Appearance Options", move |menu, _, _| {
                 let (undo_view, reset_view, import_view, export_view) =
                     (owner.clone(), owner.clone(), owner.clone(), owner.clone());
-                menu.item(
+                menu.entry(
                     PopupMenuItem::new("Undo Appearance")
                         .disabled(!undo)
                         .on_click(move |_, w, cx| {
@@ -101,7 +100,7 @@ impl Customize {
                             });
                         }),
                 )
-                .item(
+                .entry(
                     PopupMenuItem::new("Reset Appearance")
                         .disabled(!reset)
                         .on_click(move |_, w, cx| {
@@ -110,10 +109,10 @@ impl Customize {
                             });
                         }),
                 )
-                .item(PopupMenuItem::new("Import").on_click(move |_, w, cx| {
+                .entry(PopupMenuItem::new("Import").on_click(move |_, w, cx| {
                     let _ = import_view.update(cx, |view, cx| view.import(w, cx));
                 }))
-                .item(PopupMenuItem::new("Export").on_click(move |_, w, cx| {
+                .entry(PopupMenuItem::new("Export").on_click(move |_, w, cx| {
                     let _ = export_view.update(cx, |view, cx| view.export(w, cx));
                 }))
             })

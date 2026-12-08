@@ -278,7 +278,7 @@ impl FileManager {
                 Button::new("undo-history-toast")
                     .compact()
                     .ghost()
-                    .label("Undo")
+                    .label("Undo Restore")
                     .accessible()
                     .disabled(self.chat.restoring)
                     .on_click(cx.listener(move |v, _, w, cx| {

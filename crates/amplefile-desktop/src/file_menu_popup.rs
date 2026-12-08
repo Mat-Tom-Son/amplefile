@@ -1,6 +1,6 @@
 use super::*;
+use crate::menus::PopupMenu;
 use gpui::{Corner, DismissEvent, Pixels, Point, Subscription, anchored, deferred};
-use gpui_component::menu::PopupMenu;
 
 #[derive(Default)]
 pub(super) struct FileMenuPopup {
@@ -33,7 +33,7 @@ impl FileMenuPopup {
             *slot(this) = Self::default();
             cx.notify();
         });
-        menu.focus_handle(cx).focus(window);
+        menu.read(cx).focus_first(window);
         self.popup = Some((position, menu, dismiss));
         cx.notify();
     }

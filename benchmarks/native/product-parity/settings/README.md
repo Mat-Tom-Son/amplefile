@@ -151,6 +151,48 @@ implementation or verification gap.
 | 110 | **Partial** | `c1b9c2ff`. Appearance reloads desktop contrast preferences while the app is active. Live GNOME High Contrast still needs verification on that desktop. [Device preferences](../../../../crates/amplefile-platform/src/appearance_device.rs#L14) |
 | 111, 112, 113, 114 | **Closed** | `c1b9c2ff`, `e284c4d8`, and `3bad929`. Toolbar captures show the unselected flat controls. Appearance migration tests cover the preview's historical versions and read-only release data. The docs name the Rust theme, motion and settings storage. [Visual system](../../../../docs/visual-design.md) · [Appearance](../../../../docs/application-appearance.md) |
 
+## Settings3 verification
+
+The released and native Settings drivers both completed at 1280×800 in
+private sessions. The native run covered all eleven pages, file conflicts,
+Rename, New Folder and opening Settings from the Agent. The Search fixture
+read twelve files and reported a time estimate. The Connect Your AI fixture
+saved a Worker Model, and the device run exercised GNOME button placement,
+live High Contrast and draggable scrollbars.
+
+The Settings AT-SPI walk follows Model Settings from the calling Worker's
+Chat to its focused AI Models row among multiple Connected Folders. It then
+installs the preview command, copies its Skill, saves Recently Deleted
+retention, and turns an Automation proposal on, off and deletes it. The
+same walk checks the temporary File Reveal failure stays on its row and that
+retry succeeds. The release string contract has 254 documented exceptions.
+[AT-SPI runner](../../accessibility/run-parity.sh)
+
+Original Appearance uses the released white and light grey surfaces in Light
+mode and the released application and sidebar colours in Dark mode. The
+comparison still shows differences in card and control chrome, typography and
+the shaded backdrop. The shared dialog layer fades and rises on entry and
+removes the dialog immediately on close. An exit animation needs an inert
+rendering of the closing card. Backdrop blur needs access to the window
+pixels behind the dialog. [Dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs)
+
+The private File Reveal service and its explanatory copy follow the
+side-by-side decision. The GNOME test places Close and Minimize on the left
+for `close,minimize:` and on opposite sides for `close:minimize`, matching
+the tagged release's parsing of the colon. The register asks for both on the
+left for the latter value.
+
+| Finding | Remaining check or behavior |
+| --- | --- |
+| FE-SET-004 | Induce failed reads on the other Settings pages and verify their existing data remains visible. |
+| FE-SET-014 | Share a version-specific update dismissal with the sidebar. The waiting message already includes the app name. |
+| FE-SET-017 | Exercise Wayland permission prompts, cancellation, and the different sharing owners. The private X11 display has no PipeWire. |
+| FE-SET-021 | Exercise the remaining Search phases, including waiting and failure, with corresponding Engine inputs. |
+| FE-SET-033 | Hold individual Automation actions long enough to verify every in-progress label in its row. The fixture verifies the resulting changes. |
+| FE-SET-097 | Check white text on the focused selected row and the grey transition after clicking away. The device driver samples the focused blue fill. |
+| FE-SET-098 | Sample the remaining Original palette surfaces and their shadows in both modes. |
+| FE-SET-104 | Keep an inert card on screen during the closing fade. |
+
 ## Reproduction
 
 Set `LIBRARY_PATH` to the lane's existing `target/lane-tools/lib` before

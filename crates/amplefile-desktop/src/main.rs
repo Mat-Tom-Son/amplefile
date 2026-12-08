@@ -106,6 +106,7 @@ use uuid::Uuid;
 use chat::ChatPanel;
 use places::{FolderSnapshot, Sort, ViewMode};
 use recents::{Location, SpecialPlace};
+use views::OperationNotice;
 
 actions!(
     file_manager,
@@ -179,7 +180,7 @@ struct FileManager {
     loading: bool,
     folder_unavailable: bool,
     error: Option<String>,
-    operation_notice: Option<String>,
+    operation_notice: Option<OperationNotice>,
     front_tab: bool,
     file_watch: Option<folder_watch::FileWatch>,
     item_info: item_info::SelectedInfo,
@@ -873,6 +874,7 @@ fn main() {
     }
     application.run(move |cx| {
         gpui_component::init(cx);
+        crate::menus::bind_keys(cx);
         dialog::bind_keys(cx);
         transfers::bind(cx);
         path_sheet::bind_keys(cx);

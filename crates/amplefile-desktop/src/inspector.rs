@@ -46,8 +46,10 @@ fn header(name: String, detail: String, image: gpui::AnyElement, preview: bool) 
     let title = div()
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(15.))
-        .child(name);
-    let detail = caption(detail);
+        .child(name.clone());
+    let summary = caption(detail.clone());
+    let title_description = Description::new("info-heading", Role::Heading, name);
+
     if preview {
         labels = labels
             .w_full()
@@ -56,20 +58,24 @@ fn header(name: String, detail: String, image: gpui::AnyElement, preview: bool) 
                     .w_full()
                     .justify_center()
                     .overflow_hidden()
-                    .child(title),
+                    .child(title_description.wrap(title)),
             )
             .child(
                 row()
                     .w_full()
                     .justify_center()
                     .overflow_hidden()
-                    .child(detail),
+                    .child(semantics::text("info-summary", detail, summary)),
             );
     } else {
         labels = labels
             .flex_1()
-            .child(title.w_full().truncate())
-            .child(detail.w_full().truncate());
+            .child(title_description.wrap(title.w_full().truncate()))
+            .child(semantics::text(
+                "info-summary",
+                detail,
+                summary.w_full().truncate(),
+            ));
     }
     row()
         .w_full()
@@ -82,7 +88,7 @@ fn header(name: String, detail: String, image: gpui::AnyElement, preview: bool) 
         .child(labels)
 }
 
-fn value(label: &'static str, text: String, width: f32, cx: &App) -> Stateful<Div> {
+fn value(label: &'static str, text: String, width: f32, cx: &App) -> impl IntoElement {
     // A right-aligned unbroken path can be laid out at its intrinsic width.
     // Shape the visible prefix at the column width before aligning it.
     let width = px((width - 145.).max(24.));
@@ -93,14 +99,18 @@ fn value(label: &'static str, text: String, width: f32, cx: &App) -> Stateful<Di
             px(crate::appearance::text_size()),
         )
         .truncate_line(text.clone().into(), width, "…", &mut Vec::new());
-    div()
-        .id(label)
-        .w(width)
-        .flex_shrink_0()
-        .text_right()
-        .truncate()
-        .child(visible)
-        .tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+    semantics::text(
+        label,
+        format!("{label}, {text}"),
+        div()
+            .id(label)
+            .w(width)
+            .flex_shrink_0()
+            .text_right()
+            .truncate()
+            .child(visible)
+            .tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx)),
+    )
 }
 
 impl FileManager {
@@ -217,16 +227,28 @@ impl FileManager {
                         entry.kind == EntryKind::Folder,
                         18.,
                     ))
-                    .child(div().flex_1().truncate().child(entry.name.clone()))
+                    .child(semantics::text(
+                        ("selected-info", i),
+                        entry.name.clone(),
+                        div().flex_1().truncate().child(entry.name.clone()),
+                    ))
                     .children(entry.size_bytes.map(|n| caption(bytes(n)).flex_shrink_0())),
             );
         }
         if self.selected.len() > 8 {
-            list = list
-                .child(card_row(true).child(caption(format!("{} more", self.selected.len() - 8))));
+            let more = format!("{} more", self.selected.len() - 8);
+            list = list.child(card_row(true).child(semantics::text(
+                "selection-overflow",
+                more.clone(),
+                caption(more),
+            )));
         }
+        let selected = format!("{} Items Selected", self.selected.len());
         body()
-            .child(heading(format!("{} Items Selected", self.selected.len())))
+            .child(
+                Description::new("info-selection", Role::Heading, selected.clone())
+                    .wrap(heading(selected)),
+            )
             .child(list)
     }
 
@@ -331,24 +353,37 @@ impl FileManager {
                 let target = path.clone();
                 let title = target.to_string_lossy().into_owned();
                 related = related.child(
-                    card_row(i > 0)
-                        .id(("related-file", i))
-                        .control_feedback()
-                        .child(super::views::entry_glyph(path, false, 18.))
-                        .child(
-                            column()
-                                .flex_1()
-                                .min_w_0()
-                                .child(div().w_full().truncate().child(places::folder_name(path)))
-                                .children(directory.map(|s| caption(s).w_full().truncate())),
-                        )
-                        .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-                        .on_click(cx.listener(move |v, _, w, cx| {
-                            v.show_related_file(target.clone(), w, cx)
-                        })),
+                    Description::new(("related-item", i), Role::Button, format!("Show {title}"))
+                        .press(
+                            card_row(i > 0)
+                                .id(("related-file", i))
+                                .control_feedback()
+                                .child(super::views::entry_glyph(path, false, 18.))
+                                .child(
+                                    column()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .truncate()
+                                                .child(places::folder_name(path)),
+                                        )
+                                        .children(
+                                            directory.map(|s| caption(s).w_full().truncate()),
+                                        ),
+                                )
+                                .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx)),
+                            cx.listener(move |v, _, w, cx| {
+                                v.show_related_file(target.clone(), w, cx)
+                            }),
+                        ),
                 );
             }
-            content = content.child(column().w_full().child(heading("Related")).child(related));
+            content = content.child(
+                Description::new("related-files", Role::Group, "Related")
+                    .wrap(column().w_full().child(heading("Related")).child(related)),
+            );
         }
         content
     }
@@ -541,28 +576,40 @@ impl FileManager {
             ));
         }
         if self.chat.history_loading {
-            return list.child(caption("Loading History…"));
+            return list.child(
+                Description::new("history-loading", Role::Status, "Loading History…")
+                    .wrap(caption("Loading History…")),
+            );
         }
         let file = self.history_file().is_some();
         let name = if file { "Versions" } else { "Changes" };
-        list = list.child(heading(name));
+        list = list
+            .child(Description::new("history-heading", Role::Heading, name).wrap(heading(name)));
         if let Some(error) = &self.chat.history_read_error {
+            let message = format!("Couldn’t load {name}. {error}");
             return list
-                .child(caption(format!("Couldn’t load {name}. {error}")))
                 .child(
-                    text_button("retry-history", "Try Again")
-                        .on_click(cx.listener(|v, _, _, cx| v.show_history(cx))),
+                    Description::new("history-error", Role::Alert, message.clone())
+                        .wrap(caption(message)),
+                )
+                .child(
+                    Description::new("retry-history", Role::Button, "Try Again").press(
+                        text_button("retry-history", "Try Again"),
+                        cx.listener(|v, _, _, cx| v.show_history(cx)),
+                    ),
                 );
         }
         if self.chat.history.is_empty() {
-            return list.child(
-                caption(if file {
-                    "No earlier versions yet."
-                } else {
-                    "No changes yet."
-                })
-                .px(px(4.)),
-            );
+            let empty = if file {
+                "No earlier versions yet."
+            } else {
+                "No changes yet."
+            };
+            return list.child(semantics::text(
+                "history-empty",
+                empty,
+                caption(empty).px(px(4.)),
+            ));
         }
         let mut rows = card();
         for (i, item) in self
@@ -572,25 +619,40 @@ impl FileManager {
             .take(self.chat.visible_history())
             .enumerate()
         {
-            let mut line = card_row(i > 0).child(icon("history", 16., MUTED)).child(
-                column()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().truncate().child(item.title.clone()))
-                    .child(caption(item.detail.clone()).truncate()),
-            );
+            let mut line =
+                card_row(i > 0)
+                    .child(icon("history", 16., MUTED))
+                    .child(semantics::text(
+                        ("history-item", i),
+                        format!("{} · {}", item.title, item.detail),
+                        column()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().child(item.title.clone()))
+                            .child(caption(item.detail.clone()).truncate()),
+                    ));
             if let Some(restore) = item.restore.clone() {
                 let action = text_button(("restore-history", i), item.label)
                     .h(px(23.))
                     .px(px(7.))
                     .flex_shrink_0();
-                line = line.child(if self.chat.restoring {
-                    action.opacity(0.5)
+                let desc = Description::new(
+                    ("restore-history", i),
+                    Role::Button,
+                    format!("{} {}", item.label, item.title),
+                );
+                let control = if self.chat.restoring {
+                    desc.properties(|node| node.set_disabled())
+                        .wrap(action.opacity(0.5))
+                        .into_any_element()
                 } else {
-                    action.on_click(
+                    desc.press(
+                        action,
                         cx.listener(move |v, _, w, cx| v.restore_history(restore.clone(), w, cx)),
                     )
-                });
+                    .into_any_element()
+                };
+                line = line.child(control);
             } else {
                 line = line.child(
                     caption(item.label)
@@ -604,13 +666,17 @@ impl FileManager {
         }
         if let Some(label) = self.chat.history_disclosure() {
             rows = rows.child(
-                card_row(true)
-                    .id("more-history")
-                    .control_feedback()
-                    .justify_center()
-                    .text_color(rgb(BLUE))
-                    .child(label)
-                    .on_click(cx.listener(|v, _, _, cx| v.toggle_history(cx))),
+                Description::new("history-disclosure", Role::Button, label.clone())
+                    .properties(|node| node.set_expanded(self.chat.history_expanded))
+                    .press(
+                        card_row(true)
+                            .id("more-history")
+                            .control_feedback()
+                            .justify_center()
+                            .text_color(rgb(BLUE))
+                            .child(label),
+                        cx.listener(|v, _, _, cx| v.toggle_history(cx)),
+                    ),
             );
         }
         list.child(rows)
@@ -679,7 +745,11 @@ impl FileManager {
                 .p(px(12.))
                 .gap(px(10.))
                 .items_center()
-                .child(caption(explanation).text_center().max_w(px(175.)))
+                .child(semantics::text(
+                    "connect-folder-explanation",
+                    explanation,
+                    caption(explanation).text_center().max_w(px(175.)),
+                ))
                 .child(
                     row()
                         .justify_center()
@@ -689,6 +759,7 @@ impl FileManager {
                             row.child(
                                 Button::new("connect")
                                     .label("Connect This Folder")
+                                    .accessible()
                                     .compact()
                                     .primary()
                                     .relative()
@@ -700,6 +771,7 @@ impl FileManager {
                             row.child(
                                 Button::new("setup-unconnected-ai")
                                     .label("Set Up AI…")
+                                    .accessible()
                                     .compact()
                                     .on_click(cx.listener(|view, _, w, cx| {
                                         view.open_panel_ai_setup(w, cx)
@@ -733,12 +805,14 @@ impl FileManager {
                                     .compact()
                                     .primary()
                                     .label("Set Up for Me")
+                                    .accessible()
                                     .on_click(cx.listener(|v, _, w, cx| v.answer_setup(true, w, cx))),
                             )
                             .child(
                                 Button::new("dismiss-worker-setup")
                                     .compact()
                                     .label("No Thanks")
+                                    .accessible()
                                     .on_click(cx.listener(|v, _, w, cx| v.answer_setup(false, w, cx))),
                             ),
                     ),
