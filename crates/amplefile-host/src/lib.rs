@@ -1244,6 +1244,12 @@ fn serve_with_owner(
     }
     #[cfg(target_os = "linux")]
     let _status_item = linux_tray::start(root, &engine);
+    #[cfg(target_os = "linux")]
+    let index = amplefile_core::SmartSearchService::start_with_power(
+        root,
+        amplefile_platform::linux_power::pause_background_indexing,
+    )?;
+    #[cfg(not(target_os = "linux"))]
     let index = amplefile_core::SmartSearchService::start(root)?;
     let automations = amplefile_engine::Automations::open(root, engine.clone())?;
     let cli_dir = root.join("cli");

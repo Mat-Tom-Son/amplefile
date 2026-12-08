@@ -3,6 +3,7 @@
 use super::*;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
+    cell::Cell,
     collections::BTreeSet,
     sync::{
         Arc, Condvar, Mutex,
@@ -131,8 +132,9 @@ impl Signals {
         })
     }
 
-    fn take(&self, poll: bool) -> Option<(bool, BTreeSet<String>)> {
+    fn take(&self, poll: bool, power_check: Option<Instant>) -> Option<(bool, BTreeSet<String>)> {
         let mut p = self.changes.lock().unwrap();
+        let rescan = poll.then(|| Instant::now() + Duration::from_secs(60));
         while !self.stopping.load(Ordering::Acquire) {
             if p.reconcile || !p.dirty.is_empty() {
                 let elapsed = p.started.get_or_insert_with(Instant::now).elapsed();
@@ -150,11 +152,14 @@ impl Signals {
                     std::mem::take(&mut p.dirty),
                 ));
             }
-            if poll {
-                let (next, status) = self.wake.wait_timeout(p, Duration::from_secs(60)).unwrap();
+            if let Some(deadline) = rescan.into_iter().chain(power_check).min() {
+                let (next, status) = self.wake.wait_timeout(p, deadline.saturating_duration_since(Instant::now())).unwrap();
                 p = next;
                 if status.timed_out() {
-                    p.reconcile = true;
+                    return Some((
+                        std::mem::take(&mut p.reconcile) || Some(deadline) == rescan,
+                        std::mem::take(&mut p.dirty),
+                    ));
                 }
             } else {
                 p = self.wake.wait(p).unwrap();
@@ -254,7 +259,30 @@ impl DirectoryWatches {
         }
     }
 }
-fn run(state: PathBuf, signals: Arc<Signals>) {
+struct PowerMonitor {
+    read: Box<dyn Fn() -> bool + Send>,
+    interval: Duration,
+    last: Cell<Option<(Instant, bool)>>,
+}
+
+impl PowerMonitor {
+    fn next_check(&self) -> Option<Instant> {
+        self.last.get().map(|(at, _)| at + self.interval)
+    }
+
+    fn paused(&self) -> bool {
+        if let Some((at, paused)) = self.last.get()
+            && at.elapsed() < self.interval
+        {
+            return paused;
+        }
+        let paused = (self.read)();
+        self.last.set(Some((Instant::now(), paused)));
+        paused
+    }
+}
+
+fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
     let root = state.clone();
     let events = Arc::clone(&signals);
     let backend = notify::recommended_watcher(move |event| events.event(&root, event))
@@ -269,7 +297,11 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
         signals: Arc::clone(&signals),
     };
     let mut opted = BTreeMap::new();
-    while let Some((reconcile, mut dirty)) = signals.take(watches.degraded) {
+    let mut parked = BTreeSet::new();
+    while let Some((reconcile, mut dirty)) = signals.take(
+        watches.degraded,
+        if parked.is_empty() { None } else { power.next_check() },
+    ) {
         if reconcile {
             let config = (|| -> io::Result<_> {
                 let profile = root_dir(&state)?;
@@ -300,6 +332,7 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
             signals.stopping.load(Ordering::Acquire)
                 || signals.revision.load(Ordering::Acquire) != revision
         };
+        dirty.append(&mut parked);
         for id in dirty {
             if cancelled() {
                 break;
@@ -307,10 +340,14 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
             let Some(folder) = opted.get(&id) else {
                 continue;
             };
+            if power.paused() {
+                parked.insert(id);
+                continue;
+            }
             let Some(scan) = signals.begin_scan(&id) else {
                 continue;
             };
-            let scan_cancelled = || cancelled() || scan.cancelled.load(Ordering::Acquire);
+            let scan_cancelled = || cancelled() || scan.cancelled.load(Ordering::Acquire) || power.paused();
             let meta = folder.root.join(".amplefile");
             let logs = meta.join("conversations");
             let settings = state
@@ -336,6 +373,9 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
                         signals.dirty(id);
                     }
                 }
+                Err(_) if power.paused() => {
+                    parked.insert(id);
+                }
                 Err(_) if !scan_cancelled() => {
                     watches.degraded = true;
                 }
@@ -352,6 +392,18 @@ pub struct SmartSearchService {
 }
 impl SmartSearchService {
     pub fn start(state: &Path) -> io::Result<Self> {
+        Self::start_with_power(state, || false)
+    }
+
+    pub fn start_with_power(state: &Path, paused: impl Fn() -> bool + Send + 'static) -> io::Result<Self> {
+        Self::start_with_monitor(state, PowerMonitor {
+            read: Box::new(paused),
+            interval: Duration::from_secs(20),
+            last: Cell::new(None),
+        })
+    }
+
+    fn start_with_monitor(state: &Path, power: PowerMonitor) -> io::Result<Self> {
         let state = state.canonicalize()?;
         if !smart_search_master_enabled(&state)?
             && let Err(err) = set_smart_search_master(&state, false)
@@ -370,7 +422,7 @@ impl SmartSearchService {
         let owned = Arc::clone(&signals);
         let worker = thread::Builder::new()
             .name("amplefile-smart-search".into())
-            .spawn(move || run(state, owned))?;
+            .spawn(move || run(state, owned, power))?;
         Ok(Self {
             signals,
             worker: Mutex::new(Some(worker)),
@@ -440,6 +492,45 @@ impl Drop for SmartSearchService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_power_parks_pending_index_work_and_automatically_resumes_it() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let state = scratch.path().join("profile");
+        let root = scratch.path().join("Project");
+        std::fs::create_dir(&root)?;
+        std::fs::write(root.join("notes.txt"), "telescope in the archive")?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        let paused = Arc::new(AtomicBool::new(true));
+        let power = Arc::clone(&paused);
+        let (probe, sampled) = std::sync::mpsc::channel();
+        let service = SmartSearchService::start_with_monitor(&state, PowerMonitor {
+            read: Box::new(move || {
+                let value = power.load(Ordering::Acquire);
+                let _ = probe.send(value);
+                value
+            }),
+            interval: Duration::from_millis(40),
+            last: Cell::new(None),
+        })?;
+        for _ in 0..2 {
+            assert!(sampled.recv_timeout(Duration::from_secs(5)).expect("power check"));
+        }
+        assert_eq!(smart_search_status(&state, &folder)?.last_sync_at, None);
+        assert!(smart_search(&state, &folder, "telescope", 2)?.hits.is_empty());
+        paused.store(false, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if smart_search(&state, &folder, "telescope", 2)?.hits.len() == 1 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "index should resume without a new file event");
+            thread::sleep(Duration::from_millis(25));
+        }
+        service.shutdown();
+        Ok(())
+    }
 
     #[test]
     fn pause_cancels_in_flight_work_and_prevents_rescanning_until_release() -> io::Result<()> {

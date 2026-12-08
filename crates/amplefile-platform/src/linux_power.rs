@@ -9,6 +9,40 @@ const LOGIN: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
 
+/// Query Power Profiles Daemon and each discharging supply on Linux. The
+/// bounded D-Bus call also works when powerprofilesctl is absent.
+pub fn pause_background_indexing() -> bool {
+    if low_battery(std::path::Path::new("/sys/class/power_supply")) {
+        return true;
+    }
+    std::process::Command::new("/usr/bin/gdbus")
+        .args([
+            "call", "--system", "--timeout", "2",
+            "--dest", "net.hadess.PowerProfiles",
+            "--object-path", "/net/hadess/PowerProfiles",
+            "--method", "org.freedesktop.DBus.Properties.Get",
+            "net.hadess.PowerProfiles", "ActiveProfile",
+        ])
+        .output()
+        .is_ok_and(|result| {
+            result.status.success()
+                && std::str::from_utf8(&result.stdout).is_ok_and(|reply| reply.trim() == "(<'power-saver'>,)")
+        })
+}
+
+fn low_battery(supplies: &std::path::Path) -> bool {
+    let Ok(entries) = supplies.read_dir() else {
+        return false;
+    };
+    entries.filter_map(Result::ok).any(|entry| {
+        let path = entry.path();
+        std::fs::read_to_string(path.join("status"))
+            .is_ok_and(|status| status.trim() == "Discharging")
+            && std::fs::read_to_string(path.join("capacity"))
+                .is_ok_and(|value| value.trim().parse::<u8>().is_ok_and(|percent| percent < 20))
+    })
+}
+
 #[derive(Default)]
 pub struct SleepInhibitor {
     running: bool,
