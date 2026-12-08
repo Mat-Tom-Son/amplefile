@@ -611,3 +611,151 @@ fn take_property(conn: &RustConnection, window: Window, property: Atom) -> Resul
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{collections::BTreeSet, env, path::PathBuf, process::Command};
+
+    #[test]
+    fn x11_advertises_file_flavors_and_transfers_large_selections() -> Result<()> {
+        let runner = Command::new("/bin/sh")
+            .args([
+                "-eu",
+                "-c",
+                r#"
+                work=$(mktemp -d)
+                trap 'rm -rf "$work"' EXIT
+                export HOME="$work" TMPDIR="$work" AMPLEFILE_PRIVATE_CLIPBOARD_TEST="$work"
+                xvfb-run -a -s '-noreset -screen 0 800x600x24' \
+                    "$1" --ignored --exact x11::tests::private_xvfb_clipboard
+            "#,
+                "clipboard-test",
+            ])
+            .arg(env::current_exe()?)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("TMPDIR", env::temp_dir())
+            .output()?;
+        assert!(
+            runner.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&runner.stdout),
+            String::from_utf8_lossy(&runner.stderr)
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "launched on a disposable Xvfb display by the clipboard contract test"]
+    fn private_xvfb_clipboard() -> Result<()> {
+        let home = PathBuf::from(env::var_os("AMPLEFILE_PRIVATE_CLIPBOARD_TEST").unwrap());
+        assert_eq!(Some(home.as_os_str().to_owned()), env::var_os("HOME"));
+        assert!(PathBuf::from(env::var_os("XAUTHORITY").unwrap()).starts_with(&home));
+        let publisher = X11::default();
+        let (receiver, screen) = x11rb::connect(None)?;
+        let atoms = Atoms::new(&receiver)?.reply()?;
+        let window = create_window(&receiver, screen)?;
+        let read = |name: &str| -> Result<Vec<u8>> {
+            let target = receiver.intern_atom(false, name.as_bytes())?.reply()?.atom;
+            fetch(
+                &receiver,
+                &atoms,
+                window,
+                target,
+                atoms.AMPLEFILE_CLIPBOARD_READ,
+                Instant::now() + TIMEOUT,
+            )?
+            .ok_or_else(|| format!("Missing clipboard target {name}").into())
+        };
+        let files = Files {
+            paths: ["/fixture/a b#%.txt", "/fixture/猫\nnotes.txt"]
+                .map(PathBuf::from)
+                .to_vec(),
+            cut: true,
+            token: Some("fixture".into()),
+        };
+        publisher.write(&files, None)?;
+        let owner = receiver
+            .get_selection_owner(atoms.CLIPBOARD)?
+            .reply()?
+            .owner;
+        let names = read("TARGETS")?
+            .chunks_exact(4)
+            .map(|chunk| {
+                let atom = u32::from_ne_bytes(chunk.try_into().unwrap());
+                String::from_utf8(receiver.get_atom_name(atom)?.reply()?.name).map_err(Into::into)
+            })
+            .collect::<Result<BTreeSet<_>>>()?;
+        let expected = [
+            (
+                "x-special/gnome-copied-files",
+                "cut\nfile:///fixture/a%20b%23%25.txt\nfile:///fixture/%E7%8C%AB%0Anotes.txt",
+            ),
+            (
+                "text/uri-list",
+                "file:///fixture/a%20b%23%25.txt\r\nfile:///fixture/%E7%8C%AB%0Anotes.txt\r\n",
+            ),
+            ("application/x-kde-cutselection", "1"),
+            (
+                "text/plain;charset=utf-8",
+                "/fixture/a b#%.txt\n/fixture/猫\nnotes.txt",
+            ),
+            ("text/plain", "/fixture/a b#%.txt\n/fixture/猫\nnotes.txt"),
+            ("UTF8_STRING", "/fixture/a b#%.txt\n/fixture/猫\nnotes.txt"),
+            ("application/x-amplefile-file-selection", "fixture"),
+        ];
+        assert_eq!(
+            names,
+            ["TARGETS", "MULTIPLE", "TIMESTAMP"]
+                .into_iter()
+                .chain(expected.iter().map(|(name, _)| *name))
+                .map(str::to_owned)
+                .collect()
+        );
+        assert_ne!(read("TIMESTAMP")?, &[0; 4]);
+        for (name, payload) in expected {
+            assert_eq!(read(name)?, payload.as_bytes(), "{name}");
+        }
+
+        let long = "a".repeat(220);
+        let large = Files {
+            paths: (0..5000)
+                .map(|i| PathBuf::from(format!("/fixture/{long}{i}")))
+                .collect(),
+            cut: false,
+            token: Some("replacement".into()),
+        };
+        publisher.write(&large, None)?;
+        let clipboard = read("text/uri-list")?;
+        assert!(
+            clipboard.len() > 256 * 1024,
+            "fixture must require incremental transfer"
+        );
+        let expected = (0..5000)
+            .map(|i| format!("file:///fixture/{long}{i}\r\n"))
+            .collect::<String>();
+        assert_eq!(clipboard, expected.as_bytes());
+        assert_eq!(read("application/x-kde-cutselection")?, b"0");
+        // SelectionClear makes the first publisher disconnect and destroy its window.
+        let wait = Instant::now() + TIMEOUT;
+        while receiver.get_geometry(owner)?.reply().is_ok() {
+            assert!(Instant::now() < wait, "the replaced publisher did not exit");
+            thread::sleep(Duration::from_millis(10));
+        }
+        publisher.clear_if_owned("fixture")?;
+        assert_eq!(
+            read("application/x-amplefile-file-selection")?,
+            b"replacement"
+        );
+        publisher.clear_if_owned("replacement")?;
+        assert_eq!(
+            receiver
+                .get_selection_owner(atoms.CLIPBOARD)?
+                .reply()?
+                .owner,
+            NONE
+        );
+        Ok(())
+    }
+}
