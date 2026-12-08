@@ -1,5 +1,5 @@
 //! Attach a portal dialog to its requesting application's exported window.
-use gpui::Window;
+use gpui::{BackgroundExecutor, Window};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
@@ -97,7 +97,12 @@ impl Drop for WaylandParent {
 }
 pub(super) const APP_ID: &str = "com.amplefile.desktop.rust-development";
 
-pub(super) fn x11(window: &mut Window, identifier: &str, modal: bool) {
+pub(super) fn x11(
+    window: &mut Window,
+    identifier: &str,
+    modal: bool,
+    executor: &BackgroundExecutor,
+) {
     use x11rb::{
         connection::Connection,
         protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode},
@@ -170,46 +175,48 @@ pub(super) fn x11(window: &mut Window, identifier: &str, modal: bool) {
     }
     let _ = connection.flush();
     if modal {
-        modal_after_map(window, connection, root, child, 12);
+        let timer = executor.clone();
+        executor.spawn(async move {
+            // A window manager may map the transient after GPUI's first paint.
+            for _ in 0..20 {
+                let present = connection
+                    .get_window_attributes(child)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok());
+                match present.map(|attributes| attributes.map_state) {
+                    Some(x11rb::protocol::xproto::MapState::VIEWABLE) => {
+                        request_modal(&connection, root, child);
+                        break;
+                    }
+                    Some(_) => timer.timer(std::time::Duration::from_millis(25)).await,
+                    None => break,
+                }
+            }
+        }).detach();
     }
 }
 
-fn modal_after_map(
-    window: &Window,
-    connection: x11rb::rust_connection::RustConnection,
+fn request_modal(
+    connection: &x11rb::rust_connection::RustConnection,
     root: u32,
     child: u32,
-    attempts: u8,
 ) {
     use x11rb::{
         connection::Connection,
-        protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask, MapState},
+        protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask},
     };
-    window.on_next_frame(move |window, _| {
-        let attributes = connection
-            .get_window_attributes(child)
-            .ok()
-            .and_then(|cookie| cookie.reply().ok());
-        match attributes.map(|attributes| attributes.map_state) {
-            Some(MapState::VIEWABLE) => {}
-            Some(_) if attempts > 1 => {
-                window.request_animation_frame();
-                modal_after_map(window, connection, root, child, attempts - 1);
-                return;
-            }
-            _ => return,
-        }
         let atom = |name: &[u8]| Some(connection.intern_atom(false, name).ok()?.reply().ok()?.atom);
         if let (Some(state), Some(modal)) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_MODAL")) {
             // EWMH: add one state, from an application, via the root window.
             let event = ClientMessageEvent::new(32, child, state, [1, modal, 0, 1, 0]);
-            let _ = connection.send_event(
+            if let Ok(cookie) = connection.send_event(
                 false,
                 root,
                 EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
                 event,
-            );
+            ) {
+                let _ = cookie.check();
+            }
             let _ = connection.flush();
         }
-    });
 }

@@ -162,7 +162,7 @@ impl Dialog {
         let parent = match cx.compositor_name() {
             "Wayland" => picker_parent::WaylandParent::attach(w, &request.parent_window),
             "X11" => {
-                picker_parent::x11(w, &request.parent_window, request.modal);
+                picker_parent::x11(w, &request.parent_window, request.modal, cx.background_executor());
                 None
             }
             _ => None,

@@ -228,6 +228,77 @@ def focus_window(title, size=None, expected_size=None):
         x.XCloseDisplay(display)
 
 
+@contextmanager
+def x11_parent():
+    # Listen for the EWMH request on the root of the already-private Xvfb.
+    # A window manager would receive the same message on this event mask.
+    display, xid = c.c_void_p, c.c_ulong
+    head = [("type", c.c_int), ("serial", c.c_ulong), ("send_event", c.c_int), ("display", display)]
+
+    class Mapped(c.Structure):
+        _fields_ = head + [("event", xid), ("window", xid), ("override_redirect", c.c_int)]
+
+    class ClientMessage(c.Structure):
+        _fields_ = head + [("window", xid), ("message_type", xid), ("format", c.c_int),
+                           ("data", c.c_long * 5)]
+
+    class Event(c.Union):
+        _fields_ = [("type", c.c_int), ("mapped", Mapped), ("client", ClientMessage),
+                    ("storage", c.c_long * 24)]
+
+    x = c.CDLL("libX11.so.6")
+    x.XOpenDisplay.argtypes, x.XOpenDisplay.restype = [c.c_char_p], display
+    x.XCloseDisplay.argtypes = [display]
+    x.XDefaultRootWindow.argtypes, x.XDefaultRootWindow.restype = [display], xid
+    x.XCreateSimpleWindow.argtypes = [display, xid, c.c_int, c.c_int, c.c_uint, c.c_uint,
+                                     c.c_uint, c.c_ulong, c.c_ulong]
+    x.XCreateSimpleWindow.restype = xid
+    x.XMapWindow.argtypes = [display, xid]
+    x.XSelectInput.argtypes = [display, xid, c.c_long]
+    x.XSync.argtypes = [display, c.c_int]
+    x.XPending.argtypes = [display]
+    x.XNextEvent.argtypes = [display, c.POINTER(Event)]
+    x.XInternAtom.argtypes, x.XInternAtom.restype = [display, c.c_char_p, c.c_int], xid
+    x.XGetTransientForHint.argtypes = [display, xid, c.POINTER(xid)]
+
+    connection = x.XOpenDisplay(None)
+    assert connection
+    try:
+        root = x.XDefaultRootWindow(connection)
+        x.XSelectInput(connection, root, 1 << 19)  # SubstructureNotifyMask
+        parent = x.XCreateSimpleWindow(connection, root, 0, 0, 100, 80, 0, 0, 0)
+        x.XMapWindow(connection, parent)
+        x.XSync(connection, 0)
+
+        def verify(child):
+            owner = xid()
+            assert x.XGetTransientForHint(connection, child, c.byref(owner)), "chooser has no X11 parent"
+            assert owner.value == parent
+            state = x.XInternAtom(connection, b"_NET_WM_STATE", 0)
+            modal = x.XInternAtom(connection, b"_NET_WM_STATE_MODAL", 0)
+            mapped = False
+
+            def requested():
+                nonlocal mapped
+                while x.XPending(connection):
+                    event = Event()
+                    x.XNextEvent(connection, c.byref(event))
+                    if event.type == 19 and event.mapped.window == child:
+                        mapped = True
+                    if event.type == 33 and (event.client.window, event.client.message_type) == (child, state):
+                        assert mapped, "the chooser sent its modal message before MapNotify"
+                        assert event.client.format == 32
+                        assert list(event.client.data) == [1, modal, 0, 1, 0]
+                        return True
+                return False
+
+            eventually("mapped chooser requested _NET_WM_STATE_MODAL", requested)
+
+        yield f"x11:{parent:x}", verify
+    finally:
+        x.XCloseDisplay(connection)
+
+
 def seed(folder, state):
     folder.mkdir()
     desk = folder / ".amplefile"
@@ -479,7 +550,7 @@ def portal_frontend():
     return bus
 
 
-def ask_portal(options, title="Choose a File", method="OpenFile"):
+def ask_portal(options, title="Choose a File", method="OpenFile", parent=""):
     bus = portal_frontend()
     result = []
 
@@ -492,7 +563,7 @@ def ask_portal(options, title="Choose a File", method="OpenFile"):
     bus.call(
         PICKER_BUS, PORTAL_PATH, PICKER_INTERFACE, method,
         GLib.Variant("(osssa{sv})", (
-            PORTAL_PATH + "/request/parity/choose", "org.example.ATWalk", "", title, options,
+            PORTAL_PATH + "/request/parity/choose", "org.example.ATWalk", parent, title, options,
         )), None, Gio.DBusCallFlags.NONE, 20000, None, finished, None,
     )
 
@@ -534,19 +605,20 @@ def chooser(exe, folder, scratch):
             }]
         registry["connectedFolders"].append(identity)
     registry_path.write_text(json.dumps(registry))
-    with chooser_backend(exe, scratch) as backend:
+    with x11_parent() as (parent, verify_parent), chooser_backend(exe, scratch) as backend:
         (folder / "part2.md").write_text("A markdown document.\n")
         (folder / "Part10.py").write_text("print(10)\n")
         (folder / ".hidden.txt").write_text("Hidden fixture.\n")
         reply = ask_portal({
+            "modal": GLib.Variant("b", True),
             "filters": GLib.Variant("a(sa(us))", [("Text Files", [(0, "*.txt")])]),
             "current_filter": GLib.Variant("(sa(us))", ("Plain Text", [(1, "text/plain")])),
             "choices": GLib.Variant("a(ssa(ss)s)", [
                 ("preview", "Preview Changes", [], "false"),
                 ("format", "Output Format", [("compact", "Compact"), ("full", "Full")], "compact"),
             ]),
-        })
-        focus_window("Choose a File", expected_size=(850, 550))
+        }, parent=parent)
+        verify_parent(focus_window("Choose a File", expected_size=(850, 550)))
         named("Choose a File — AmpleFile", "frame")
         sidebar = named("Sidebar", "landmark")
         named("Places", "panel", sidebar)
