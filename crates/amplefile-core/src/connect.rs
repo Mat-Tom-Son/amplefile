@@ -1,6 +1,6 @@
 use crate::{
     folder::path_reserved,
-    portable::{atomic_json, child_dir, ensure_dir_at, invalid, json_at, optional, root_dir},
+    portable::{atomic_json, child_dir, ensure_dir_at, invalid, json_at, optional, root_dir, root_dir_no_link},
     registry::{
         ConnectedFolder, FolderIdentity, FolderLocation, MANIFEST, REGISTRY, Registry,
         identity_from, registry_data, separated, usual_root,
@@ -156,6 +156,20 @@ impl Registry {
             _ => return Err(missing()),
         }
         let root = usual_root(&fs::canonicalize(&folder)?);
+        let dir = root_dir_no_link(&root)?;
+        let pinned = unix::fstat(&dir)?;
+        let moved = || invalid("The Connected Folder registration changed.");
+        let verify = |path: &Path| -> io::Result<()> {
+            if fs::canonicalize(path).is_ok_and(|resolved| usual_root(&resolved) == root)
+                && root_dir_no_link(path)
+                    .and_then(|current| Ok(unix::fstat(current)?))
+                    .is_ok_and(|current| (current.st_dev, current.st_ino) == (pinned.st_dev, pinned.st_ino))
+            {
+                Ok(())
+            } else {
+                Err(moved())
+            }
+        };
         let state = usual_root(&projected_path(state)?);
         if root.to_str().is_none() || path_reserved(&folder) || path_reserved(&root) {
             return Err(invalid(
@@ -205,10 +219,26 @@ impl Registry {
         {
             return Err(invalid(REMOVAL_PENDING));
         }
-        let dir = crate::portable::root_dir_no_link(&root)?;
-        let metadata = ensure_dir_at(&dir, ".amplefile")?;
+        verify(&folder)?;
+        if let Some(existing) = existing {
+            verify(&existing.root)?;
+        }
+        let metadata = if existing.is_some_and(|existing| existing.root != root) {
+            child_dir(&dir, ".amplefile").map_err(|_| moved())?
+        } else {
+            ensure_dir_at(&dir, ".amplefile")?
+        };
         let manifest = manifest_document(&metadata)?;
         if let Some(existing) = existing {
+            // An old written alias can resolve to a different directory even
+            // before Connect starts. Only the matching portable identity
+            // authorizes repairing that kind of registration.
+            if existing.root != root
+                && !manifest.as_ref().and_then(|value| identity_from(value.clone()).ok())
+                    .is_some_and(|identity| identity.id == existing.id)
+            {
+                return Err(moved());
+            }
             if let Some(id) = manifest
                 .as_ref()
                 .and_then(|document| document["id"].as_str())
@@ -217,6 +247,8 @@ impl Registry {
             {
                 return Err(invalid(IDENTITY_IN_USE));
             }
+            verify(&folder)?;
+            verify(&existing.root)?;
             write_registered_identity(&metadata, existing, manifest)?;
             return Ok((existing.clone(), false));
         }
@@ -243,6 +275,7 @@ impl Registry {
             }
             relocate(&state_dir, &prior.root, &root, &id)?;
         }
+        verify(&folder)?;
         let provider_hint = root
             .components()
             .any(|c| {

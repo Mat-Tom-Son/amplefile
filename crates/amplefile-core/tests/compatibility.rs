@@ -593,5 +593,17 @@ fn reconnecting_a_released_written_registration_keeps_its_history_key() -> io::R
         list_checkpoints(&state, &written)?[0].checkpoint_id,
         captured.checkpoint.checkpoint_id
     );
+
+    let other_storage = mkdir(fixture.path(), "Other storage");
+    let other = mkdir(&other_storage, "Project");
+    fs::remove_file(&alias)?;
+    symlink(&other_storage, &alias)?;
+    let before = fs::read(&file)?;
+    let old_manifest = fs::read(physical.join(".amplefile/connected-folder.json"))?;
+    let error = Registry::connect(&state, &written).unwrap_err();
+    assert_eq!(error.to_string(), "The Connected Folder registration changed.");
+    assert!(!other.join(".amplefile").exists());
+    assert_eq!(fs::read(&file)?, before);
+    assert_eq!(fs::read(physical.join(".amplefile/connected-folder.json"))?, old_manifest);
     Ok(())
 }
