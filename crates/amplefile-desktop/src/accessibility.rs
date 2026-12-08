@@ -588,6 +588,7 @@ fn build(
         let sheet = sheet.read(cx);
         let mut dialog = Node::new(Role::Dialog);
         dialog.set_label("Go to Folder");
+        dialog.set_modal();
         t.input(
             &mut dialog,
             "Folder or file path",
@@ -638,6 +639,7 @@ fn build(
         let (title, body) = v.tour_copy(step);
         let mut tutorial = Node::new(Role::Dialog);
         tutorial.set_label(title);
+        tutorial.set_modal();
         t.text(
             &mut tutorial,
             ("tour-progress", step),

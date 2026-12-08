@@ -55,7 +55,6 @@ impl Frame {
     ) -> TreeUpdate {
         if let Some(modal) = self.modal {
             update.nodes.retain(|(key, _)| *key == ROOT);
-            update.focus = self.focus.unwrap_or(modal);
             self.children.insert(ROOT, vec![modal]);
             let mut visible = std::collections::HashSet::from([modal]);
             let mut pending = vec![modal];
@@ -70,11 +69,20 @@ impl Frame {
             self.children
                 .retain(|key, _| *key == ROOT || visible.contains(key));
             self.actions.retain(|key, _| visible.contains(key));
+            update.focus = self.focus.filter(|key| visible.contains(key)).unwrap_or(modal);
             if let Some((_, root)) = update.nodes.first_mut() {
                 root.set_children(Vec::new());
             }
-        } else if let Some(focus) = self.focus {
-            update.focus = focus;
+        } else {
+            // Legacy modal projections provide the entire window tree. Component
+            // descriptions from the occluded window have no place in that tree.
+            if update.nodes.iter().any(|(_, node)| node.is_modal()) {
+                actions.clear();
+                return update;
+            }
+            if let Some(focus) = self.focus {
+                update.focus = focus;
+            }
         }
         for (key, node) in &mut self.nodes {
             if let Some(children) = self.children.remove(key) {
@@ -100,6 +108,78 @@ impl Frame {
         update.nodes.extend(self.nodes);
         *actions = self.actions;
         update
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_keeps_only_the_front_modal_tree_and_actions() {
+        const BACKGROUND: NodeId = NodeId(20);
+        const LEGACY: NodeId = NodeId(21);
+        const MODAL: NodeId = NodeId(22);
+        const INNER: NodeId = NodeId(23);
+        const CONFIRM: NodeId = NodeId(24);
+
+        for (legacy, top, focused, expected) in [
+            (false, None, BACKGROUND, vec![BACKGROUND]),
+            (true, None, LEGACY, vec![LEGACY]),
+            (false, Some(MODAL), MODAL, vec![MODAL, BACKGROUND]),
+            (true, Some(INNER), CONFIRM, vec![INNER, CONFIRM]),
+            (false, Some(INNER), CONFIRM, vec![INNER, CONFIRM]),
+        ] {
+            let mut root = Node::new(Role::Window);
+            let mut projected = vec![];
+            if legacy {
+                let mut dialog = Node::new(Role::Dialog);
+                dialog.set_modal();
+                root.push_child(LEGACY);
+                projected.push((LEGACY, dialog));
+            }
+            projected.push((ROOT, root));
+            let update = TreeUpdate {
+                nodes: projected,
+                focus: if legacy { LEGACY } else { ROOT },
+                tree: Some(TreeInfo::new(ROOT)),
+                tree_id: TreeId::ROOT,
+            };
+            let mut frame = Frame::default();
+            frame.modal = top;
+            if top.is_some() {
+                frame.nodes.push((MODAL, Node::new(Role::Dialog)));
+                frame.children.insert(ROOT, vec![MODAL]);
+                let mut children = vec![BACKGROUND];
+                if top == Some(INNER) {
+                    children.push(INNER);
+                    frame.nodes.push((INNER, Node::new(Role::Dialog)));
+                    frame.nodes.push((CONFIRM, Node::new(Role::Button)));
+                    frame.children.insert(INNER, vec![CONFIRM]);
+                    frame.actions.insert(CONFIRM, Rc::new(|_, _, _| {}));
+                }
+                frame.children.insert(MODAL, children);
+            } else {
+                frame.children.insert(ROOT, vec![BACKGROUND]);
+            }
+            frame.nodes.push((BACKGROUND, Node::new(Role::Button)));
+            frame.actions.insert(BACKGROUND, Rc::new(|_, _, _| {}));
+            frame.focus = Some(if top == Some(INNER) { CONFIRM } else { BACKGROUND });
+            if top == Some(MODAL) {
+                // A late-painted control outside the modal must not steal focus.
+                frame.nodes.push((NodeId(25), Node::new(Role::Button)));
+                frame.focus = Some(NodeId(25));
+            }
+            let mut actions = frame.actions.clone();
+            let merged = frame.merge(update, &mut actions);
+            let root = merged.nodes.iter().find(|(id, _)| *id == ROOT).unwrap();
+            assert_eq!(root.1.children(), &expected[..1], "{legacy} {top:?}");
+            assert_eq!(merged.focus, focused, "{legacy} {top:?}");
+            assert_eq!(merged.nodes.len(), 1 + expected.len());
+            for id in [BACKGROUND, CONFIRM] {
+                assert_eq!(actions.contains_key(&id), expected.contains(&id));
+            }
+        }
     }
 }
 
