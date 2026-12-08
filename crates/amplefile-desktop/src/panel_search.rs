@@ -52,11 +52,11 @@ impl Phase {
         use gpui::{ParentElement, Styled, div, px};
         let (text, color) = match self {
             Self::Off => ("⊖", Color::TextSubtle),
-            Self::Waiting | Self::Pending => ("◷", Color::WarningText),
-            Self::Reading => ("◌", Color::WarningText),
-            Self::Paused => ("⏸", Color::WarningText),
+            Self::Waiting | Self::Pending => ("◷", Color::IndexBusy),
+            Self::Reading => ("◌", Color::IndexBusy),
+            Self::Paused => ("⏸", Color::IndexBusy),
             Self::Unavailable => ("⊗", Color::IndexProblem),
-            Self::Ready => ("✓", Color::SuccessText),
+            Self::Ready => ("✓", Color::IndexReady),
         };
         div()
             .text_color(crate::appearance::rgb(color))

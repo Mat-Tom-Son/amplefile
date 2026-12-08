@@ -252,6 +252,8 @@ fn token(role: theme::Color) -> u32 {
         Color::ChatQuestion | Color::ChatQuestionBadge => {
             theme::question_color(light, fg, matches!(role, Color::ChatQuestionBadge))
         }
+        Color::IndexReady => tokens.index_ready,
+        Color::IndexBusy => tokens.index_busy,
         Color::IndexProblem => tokens.index_problem,
         Color::DiffAdded => tokens.diff_added,
         Color::DiffRemoved => tokens.diff_removed,

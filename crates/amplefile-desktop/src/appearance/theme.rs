@@ -34,6 +34,8 @@ pub enum Color {
     WarningText,
     ChatQuestion,
     ChatQuestionBadge,
+    IndexReady,
+    IndexBusy,
     IndexProblem,
     DiffAdded,
     DiffRemoved,
@@ -115,6 +117,8 @@ pub(super) struct Original {
     pub diff_gap: u32,
     pub danger_text: u32,
     pub success_text: u32,
+    pub index_ready: u32,
+    pub index_busy: u32,
     pub index_problem: u32,
 }
 
@@ -141,6 +145,8 @@ pub(super) const DARK: Original = Original {
     diff_gap: 0x344359,
     danger_text: 0xffa39f,
     success_text: 0x86ca9e,
+    index_ready: 0x34c262,
+    index_busy: 0xffb340,
     index_problem: 0xff453a,
 };
 pub(super) const LIGHT: Original = Original {
@@ -166,6 +172,8 @@ pub(super) const LIGHT: Original = Original {
     diff_gap: 0xe6edf7,
     danger_text: 0x9c2033,
     success_text: 0x216941,
+    index_ready: 0x1e9e4a,
+    index_busy: 0xc26a00,
     index_problem: 0xd70015,
 };
 
@@ -199,6 +207,13 @@ pub fn quick_look_backdrop() -> Rgba {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smart_search_marks_use_the_released_index_colors() {
+        // file-manager-index.css sets these independently of the status text theme.
+        assert_eq!((LIGHT.index_ready, LIGHT.index_busy), (0x1e9e4a, 0xc26a00));
+        assert_eq!((DARK.index_ready, DARK.index_busy), (0x34c262, 0xffb340));
+    }
 
     #[test]
     fn original_question_words_and_badges_use_the_released_ink() {
