@@ -39,3 +39,5 @@ Pass `--panel-history` to choose History, switch Connected Folders, quit and reo
 Pass `--acp-peer PATH` with the Engine’s `harness_protocols` test executable to check Compact Chat against a local Copilot session. The peer withdraws and then advertises the command. The window refuses the first click and the second creates a saved compaction note. [Compaction receipt](compaction.json)
 
 Hovering the disabled Compact Chat control says **This harness does not offer compaction**. [Compaction tooltip receipt](compaction-hint.json)
+
+Pass `--folder-size` to drive the Info panel with ordinary folders. The driver selects a folder and reads its size without clicking a measurement action. [Automatic measurement receipt](automatic-size.json)

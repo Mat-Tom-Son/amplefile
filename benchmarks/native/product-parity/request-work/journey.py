@@ -98,6 +98,7 @@ def main():
     modes.add_argument("--question-card", action="store_true", help="check a native structured question")
     modes.add_argument("--single-choice", action="store_true", help="submit a native question by clicking a choice")
     modes.add_argument("--panel-history", action="store_true", help="remember History across folder changes and relaunch")
+    modes.add_argument("--folder-size", action="store_true", help="check automatic, partial, cached and failed folder sizes")
     modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
     modes.add_argument("--acp-peer", type=Path, help="check Context with the harness_protocols fixture")
     modes.add_argument("--interrupted-reply", action="store_true", help="continue an interrupted reply")
@@ -158,7 +159,7 @@ def main():
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.acp_peer or options.panel_history or "Continue with Saved Results" in labels or rectangle[3] < 40:
+            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.acp_peer or options.panel_history or options.folder_size or "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
@@ -259,6 +260,46 @@ def main():
                 (output / "receipt.json").write_text(json.dumps({
                     "finding": "FE-PANEL-076" if options.single_choice else "FE-PANEL-074", "window": [1280, 800], "states": observed,
                     "answer": answer,
+                }, indent=2) + "\n")
+                return
+            if options.folder_size:
+                sample, other, partial, blocked = (
+                    parent / name for name in ("Sample", "Another", "Partial", "Unavailable"))
+                for folder in (sample, other, partial, blocked):
+                    folder.mkdir()
+                (sample / "sample.txt").write_bytes(b"x" * 2048)
+                (other / "other.txt").write_bytes(b"x" * 8192)
+                (partial / "visible.txt").write_bytes(b"x" * 4096)
+                hidden_contents = partial / "No permission"
+                hidden_contents.mkdir()
+                hidden_contents.chmod(0)
+                blocked.chmod(0)
+                try:
+                    display.key("Control_L+r", "Control_L+r")
+                    click("Workshop", (0, 170, 220, 200))
+                    files_rect = (250, 120, 450, 530)
+                    click("Sample", files_rect)
+                    visible("automatic-size", ["Size", "2.0 KB", "Contains", "1 item"])
+                    click("Another", files_rect)
+                    visible("other-size", ["Size", "8.0 KB"])
+                    (sample / "sample.txt").write_bytes(b"x" * 5120)
+                    click("Sample", files_rect)
+                    visible("cached-size", ["Size", "2.0 KB"])
+                    click("Partial", files_rect)
+                    positions = visible("partial-size", ["At least 4.0 KB", "More than 2 items"])
+                    display.move(*positions["At least 4.0 KB"])
+                    visible("partial-size-detail", ["Some items couldn't be read"], (810, 80, 470, 610))
+                    click("Unavailable", files_rect)
+                    visible("failed-size", ["Couldn't measure", "Try Again"])
+                    blocked.chmod(0o700)
+                    click("Try Again")
+                    visible("retried-size", ["Size", "Contains", "0 items"])
+                finally:
+                    hidden_contents.chmod(0o700)
+                    blocked.chmod(0o700)
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-099", "FE-PANEL-100", "FE-PANEL-101", "FE-PANEL-102"],
+                    "window": [1280, 800], "states": observed,
                 }, indent=2) + "\n")
                 return
             if options.panel_history:

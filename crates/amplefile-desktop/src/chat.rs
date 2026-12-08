@@ -366,7 +366,7 @@ impl FileManager {
             self.show_history(cx);
         }
         if self.chat.tab == PanelTab::Info {
-            self.read_related(cx);
+            self.refresh_item_info(cx);
         }
         cx.notify();
     }

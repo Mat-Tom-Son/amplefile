@@ -10,6 +10,7 @@ pub struct SelectedInfo {
     pub selection_refs: Vec<(String, amplefile_core::EntryKind)>,
     pub count: Option<usize>,
     pub rows: Vec<(&'static str, String)>,
+    directory: bool,
     sizes: HashMap<PathBuf, Measurement>,
 }
 pub enum Measurement {
@@ -167,6 +168,7 @@ fn read(
         rows,
         count,
         kind,
+        directory: md.is_dir(),
         selection_refs: Vec::new(),
         generation: 0,
         related_ticket: 0,
@@ -338,7 +340,7 @@ impl FileManager {
             let _ = this.update(cx, |this, cx| {
                 if this.item_info.generation == generation {
                     let details = rows.unwrap_or_default();
-                    if details.count.is_some()
+                    if details.directory
                         && this.panel
                         && this.chat.tab == crate::chat::PanelTab::Info
                         && this.measurement(&path).is_none()
