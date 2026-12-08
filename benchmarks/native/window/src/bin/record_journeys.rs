@@ -99,18 +99,21 @@ fn main() -> Result<()> {
             continue;
         }
         eprintln!("Running {name}");
-        let output = Command::new(root.join("examples/window-smoke"))
+        // A session service can retain a copy of the child's output descriptors.
+        // Files let us read the result as soon as the journey itself exits.
+        let stdout = tempfile::NamedTempFile::new_in(&out)?;
+        let stderr = tempfile::NamedTempFile::new_in(&out)?;
+        let status = Command::new(root.join("examples/window-smoke"))
             .args(mode)
-            .output()?;
-        if !output.status.success() {
-            return Err(format!(
-                "{name} {}\n{}",
-                output.status,
-                String::from_utf8_lossy(&output.stderr)
-            )
-            .into());
+            .stdout(stdout.reopen()?)
+            .stderr(stderr.reopen()?)
+            .status()?;
+        if !status.success() {
+            return Err(
+                format!("{name} {}\n{}", status, fs::read_to_string(stderr.path())?,).into(),
+            );
         }
-        let mut proof: Value = String::from_utf8(output.stdout)?
+        let mut proof: Value = fs::read_to_string(stdout.path())?
             .lines()
             .rev()
             .find_map(|l| serde_json::from_str(l).ok())
