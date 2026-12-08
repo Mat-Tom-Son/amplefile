@@ -82,15 +82,16 @@ fn damaged_automation_authority_leaves_the_host_available() -> io::Result<()> {
         authority.display()
     );
     assert_eq!(
-        window
-            .automation_settings(None, None, true)?["authorityError"],
+        window.automation_settings(None, None, true)?["authorityError"],
         expected
     );
-    let error = cli.management(
-        Uuid::new_v4(),
-        amplefile_host::ManagementAct::ListAutomations,
-        Surface::Cli,
-    ).unwrap_err();
+    let error = cli
+        .management(
+            Uuid::new_v4(),
+            amplefile_host::ManagementAct::ListAutomations,
+            Surface::Cli,
+        )
+        .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::NotConnected);
     assert_eq!(error.to_string(), expected);
     let settings = window.automation_settings(None, None, false)?;

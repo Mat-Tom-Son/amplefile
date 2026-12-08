@@ -202,40 +202,40 @@ fn projection(row: &Value, state: &State) -> Value {
         view["nextScheduledAt"] = next.into();
     }
     if trigger["kind"] == "files-changed" && !state.quitting {
-            let w = row["declaration"]["id"]
-                .as_str()
-                .and_then(|id| state.watch.get(id));
-            let status = if !state.active.is_empty() {
-                "paused"
-            } else if w.is_some_and(|w| w.error.is_some()) {
-                "error"
-            } else if w.is_some_and(|w| w.baseline.is_some() && w.gap.is_none()) {
-                "watching"
-            } else {
-                "starting"
-            };
-            let mut watch = json!({"state":status});
-            if let Some(w) = w {
-                if let Some(error) = &w.error {
-                    watch["detail"] = json!(error);
-                }
-                if let Some(at) = w.last_observed {
-                    watch["lastObservedAt"] = stamp(at).into();
-                }
-                if w.last_run != 0 {
-                    watch["lastTriggeredAt"] = stamp(w.last_run).into();
-                }
-                if let Some(at) = w.last_catch_up {
-                    watch["lastCatchUpAt"] = stamp(at).into();
-                }
-                if let Some(reason) = &w.owed_catchup {
-                    watch["catchingUp"] = json!({"reason":reason,"count":w.pending.len()});
-                }
-                if w.owed_followup {
-                    watch["followingUp"] = json!({"count":w.pending.len()});
-                }
+        let w = row["declaration"]["id"]
+            .as_str()
+            .and_then(|id| state.watch.get(id));
+        let status = if !state.active.is_empty() {
+            "paused"
+        } else if w.is_some_and(|w| w.error.is_some()) {
+            "error"
+        } else if w.is_some_and(|w| w.baseline.is_some() && w.gap.is_none()) {
+            "watching"
+        } else {
+            "starting"
+        };
+        let mut watch = json!({"state":status});
+        if let Some(w) = w {
+            if let Some(error) = &w.error {
+                watch["detail"] = json!(error);
             }
-            view["fileWatch"] = watch;
+            if let Some(at) = w.last_observed {
+                watch["lastObservedAt"] = stamp(at).into();
+            }
+            if w.last_run != 0 {
+                watch["lastTriggeredAt"] = stamp(w.last_run).into();
+            }
+            if let Some(at) = w.last_catch_up {
+                watch["lastCatchUpAt"] = stamp(at).into();
+            }
+            if let Some(reason) = &w.owed_catchup {
+                watch["catchingUp"] = json!({"reason":reason,"count":w.pending.len()});
+            }
+            if w.owed_followup {
+                watch["followingUp"] = json!({"count":w.pending.len()});
+            }
+        }
+        view["fileWatch"] = watch;
     }
     view
 }
