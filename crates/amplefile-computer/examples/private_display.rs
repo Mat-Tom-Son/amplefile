@@ -14,6 +14,21 @@ fn main() -> io::Result<()> {
     let c = ComputerControl::new();
     let status = c.recheck();
     assert_eq!(status["state"], "ready", "{status}");
+    if std::env::var_os("AMPLEFILE_TEST_WAYLAND_OUTLINE").is_some() {
+        c.begin("wayland-outline")?;
+        let roots = c.call("wayland-outline", "find_roots", json!({"pid":pid}))?;
+        let roots: Value = serde_json::from_str(roots["content"][0]["text"].as_str().unwrap())?;
+        let observed = c.call(
+            "wayland-outline",
+            "observe_ui",
+            json!({"root":roots["roots"][0]["ref"],"mode":"visual"}),
+        )?;
+        assert!(observed["structuredContent"]["nodeCount"].as_u64().unwrap() > 0);
+        assert_eq!(observed["content"].as_array().unwrap().len(), 1);
+        c.close("wayland-outline");
+        println!("PASS a Wayland visual request returns the application's accessibility outline.");
+        return Ok(());
+    }
     assert!(c.status().get("computerSession").is_none());
     let roots_tool = amplefile_computer::catalog()
         .iter()
@@ -63,6 +78,18 @@ fn main() -> io::Result<()> {
             json!({"root":root,"mode":"semantic"}),
         )
     };
+    let typo = call(
+        "first",
+        "find_roots",
+        json!({"pid":pid,"text":"AmpleFile acessibility qualification"}),
+    )?;
+    assert_eq!(typo["roots"][0]["ref"], root, "{typo}");
+    let filtered = call(
+        "first",
+        "find_roots",
+        json!({"pid":pid,"text":"Oceanographic observatory"}),
+    )?;
+    assert_eq!(filtered["totalMatches"], 0, "{filtered}");
     let obs = inspect(&root)?;
     let state = obs["stateId"].as_str().unwrap();
     assert!(call(
@@ -81,6 +108,14 @@ fn main() -> io::Result<()> {
     let private = search(state, "Private field")?;
     assert!(call("first", "read_text", json!({"stateId":state,"ref":private})).is_err());
     let title = search(state, "Document title")?;
+    let fuzzy = call(
+        "first",
+        "search_ui",
+        json!({"stateId":state,"text":"Save documetn"}),
+    )?;
+    let matched = &fuzzy["result"]["matches"][0];
+    assert_eq!(matched["matchReason"], "fuzzy", "{fuzzy}");
+    assert!(matched["path"].as_str().unwrap().contains("Save document"));
     let details = call("first", "inspect_ui", json!({"stateId":state,"ref":title}))?;
     assert!(details["result"]["capabilities"]
         .as_array()
@@ -97,14 +132,21 @@ fn main() -> io::Result<()> {
             .len()
             > 1
     );
-    let next = call(
+    let written = c.call(
         "first",
         "act_ui",
         json!({"stateId":state,"actions":[{"action":"setText","ref":title,"text":"Winter report"}]}),
     )?;
+    let next = &written["structuredContent"];
+    let diff = written["content"][1]["text"].as_str().unwrap();
+    assert!(
+        diff.contains("Changes (") && diff.contains("value=\"Winter report\""),
+        "{diff}"
+    );
     assert!(call("first", "inspect_ui", json!({"stateId":state,"ref":title})).is_err());
     let state = next["stateId"].as_str().unwrap();
     let t = search(state, "Document title")?;
+    assert_eq!(t, title);
     assert_eq!(
         call(
             "first",
@@ -181,6 +223,110 @@ fn main() -> io::Result<()> {
             .unwrap()
             .starts_with("Timed out after 100ms waiting for condition."));
     }
+    let sparse_x11 = std::env::var_os("AMPLEFILE_TEST_SPARSE_X11").is_some();
+    if sparse_x11 {
+        let roots = call(
+            "first",
+            "find_roots",
+            json!({"pid":pid,"text":"Sparse controls fixture"}),
+        )?;
+        let result = c.call(
+            "first",
+            "observe_ui",
+            json!({"root":roots["roots"][0]["ref"]}),
+        )?;
+        let view = &result["structuredContent"];
+        let trigger = view["outline"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|node| node["name"] == "Trigger sparse update")
+            .unwrap();
+        let successor = c.call(
+            "first",
+            "act_ui",
+            json!({
+                "stateId":view["stateId"],
+                "actions":[{"action":"press","ref":trigger["ref"]}],
+            }),
+        )?;
+        for observed in [&result, &successor] {
+            let content = observed["content"].as_array().unwrap();
+            assert!(
+                content.iter().any(|part| part["text"]
+                    .as_str()
+                    .is_some_and(|text| { text.contains("Most outline nodes are unlabeled") })),
+                "{}",
+                observed["structuredContent"]
+            );
+            assert!(content
+                .iter()
+                .any(|part| part["type"] == "image" && part["mimeType"] == "image/png"));
+        }
+        assert_eq!(
+            successor["isError"], false,
+            "{}",
+            successor["structuredContent"]
+        );
+        let next = successor["structuredContent"]["stateId"].as_str().unwrap();
+        search(next, "Action delivered")?;
+
+        let closing = call(
+            "first",
+            "find_roots",
+            json!({"pid":pid,"text":"Close target fixture"}),
+        )?;
+        let closing = inspect(closing["roots"][0]["ref"].as_str().unwrap())?;
+        let id = closing["stateId"].as_str().unwrap();
+        let button = search(id, "Close this fixture")?;
+        let closed = c.call(
+            "first",
+            "act_ui",
+            json!({
+                "stateId":id,
+                "actions":[{"action":"press","ref":button}],
+                "expect":{"text":"Close this fixture","until":"absent","timeoutMs":200}
+            }),
+        )?;
+        assert_eq!(closed["isError"], false, "{closed}");
+        let delivery = closed["content"][0]["text"].as_str().unwrap();
+        assert!(
+            delivery.contains("The action was delivered")
+                && delivery.contains("closed before a successor observation")
+        );
+        assert_eq!(closed["structuredContent"]["postcondition"], "verified");
+    }
+    let roots = call(
+        "first",
+        "find_roots",
+        json!({"pid":pid,"text":"AmpleFile accessibility qualification"}),
+    )?;
+    let observed = inspect(roots["roots"][0]["ref"].as_str().unwrap())?;
+    let id = observed["stateId"].as_str().unwrap();
+    let save = search(id, "Save document")?;
+    let same = call(
+        "first",
+        "act_ui",
+        json!({
+            "stateId":id,
+            "actions":[{"action":"press","ref":save}],
+            "expect":{"text":"Saved Winter report","timeoutMs":200}
+        }),
+    )?;
+    assert_eq!(same["postcondition"], "preexisting");
+    let id = same["stateId"].as_str().unwrap();
+    let title = search(id, "Document title")?;
+    let reverted = c.call(
+        "first",
+        "act_ui",
+        json!({
+            "stateId":id, "actions":[{"action":"setText","ref":title,"text":"revert fixture"}]
+        }),
+    )?;
+    assert_eq!(
+        reverted["structuredContent"]["outcome"], "did not work",
+        "{reverted}"
+    );
     c.take_over("first");
     assert!(c.begin("first").is_err());
     assert!(c.call("first", "find_roots", json!({})).is_err());
@@ -188,11 +334,15 @@ fn main() -> io::Result<()> {
     assert!(c.call("second", "find_roots", json!({})).is_err());
     let mut checks = vec![
         "exact GTK window owned by fixture PID",
+        "fuzzy root search preserved the ref across a narrower query",
+        "fuzzy search returned the right AT-SPI button with its path",
         "cross-turn references rejected",
         "secure field unreadable",
         "set actual text through AT-SPI",
         "read bounded text page",
         "button activation changed GTK label",
+        "unchanged refs persisted and act reported modified values as a diff",
+        "preexisting postcondition and reverted setText were distinguished",
         "scoped wait observed result",
         "X11 PNG returned",
         "X11 catalog omits the Shared Screen root kind",
@@ -206,6 +356,12 @@ fn main() -> io::Result<()> {
             "semantic observation refused a coordinate click",
             "timeout returned the current observation and a readable headline",
         ]);
+    }
+    if sparse_x11 {
+        checks.push("fused observation and action successor both carried a PNG for the mostly unlabeled window");
+        checks.push(
+            "dialog close reported delivered action and verified absence even without a successor",
+        );
     }
     println!(
         "{}",
