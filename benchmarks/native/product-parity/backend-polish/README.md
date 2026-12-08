@@ -64,6 +64,36 @@ creation enters while the helper is still stopping. The inherited lock fix is
 `f3f0ee51`, which also removed repeated verification around each embedding
 commit.
 
+## Window checks
+
+The released and preview Settings windows ran in separate disposable
+1280 × 800 X11 sessions. The preview reported intermediate progress for 12
+files, gave an estimate during embedding, and cleared the live progress
+record when the index finished. The existing Settings drivers are
+`benchmarks/native/product-parity/settings/run.sh release` and
+`benchmarks/native/product-parity/settings/run.sh native-index`.
+
+The [Best Matches driver](best-matches-window.py) registers a folder and
+indexes 12 matching text files. Ctrl+R reloads its registration in the window.
+Ctrl+F searches from the folder root. AT-SPI returned [eight distinct Best
+Matches](best-matches-window.json) with ordinary matches below. From the
+repository root, run it with built desktop, Engine and CLI binaries.
+
+```sh
+work=$(mktemp -d "$PWD/target/bp-view.XXXXXX")
+mkdir -p "$work"/{home,config,data,cache,runtime,profile,tmp}
+chmod 700 "$work/runtime"
+env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
+  HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" \
+  XDG_CACHE_HOME="$work/cache" XDG_RUNTIME_DIR="$work/runtime" \
+  AMPLEFILE_DESKTOP_STATE_DIR="$work/profile" AMPLEFILE_CLI_STATE_DIR="$work/profile" \
+  AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1 GSETTINGS_BACKEND=memory \
+  VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
+  TMPDIR="$work/tmp" PYTHONDONTWRITEBYTECODE=1 \
+  dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1280x800x24' \
+  /usr/bin/python3 benchmarks/native/product-parity/backend-polish/best-matches-window.py "$work"
+```
+
 ## Disposition
 
 | ID | Status | Commit and evidence |
@@ -77,6 +107,7 @@ commit.
 | BE-DOM-059 | Closed | `416ab7c6`. Host IPC moves a file into owned 0755 home Trash folders, and the same test refuses a group-writable destination with the source intact. |
 | BE-DOM-063 | Closed for selection size | `90e36d78`, `8a0e6e88`. Compress writes a readable Zip64 archive with 200,101 entries and the expected contents. Mount and depth checks remain. |
 | BE-DOM-085 | Closed | `e79bb846`, `0e5d4ade`. History tests exercise uncovered current content, a folder collision, nested ownership and an unavailable version. |
+| BE-DOM-100 | Closed | `b1678cec`. Core ranking accepts the window's empty root-relative search path. The indexed fixture and AT-SPI journey verify eight ranked rows from twelve matches. |
 | BE-DOM-128 | Closed | `751bf6da`. The real harness suite checks the exact question, result and job command limit wording. |
 | BE-DOM-138 | Closed | `d9d5814d`. The Engine suite checks Tool and CLI attribution, an 8 MiB rotation, and recovery from the previous generation. Engine4's Pi script checks external MCP output, early matching and service completion through the same route. |
 
