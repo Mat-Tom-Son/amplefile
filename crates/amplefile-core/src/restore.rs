@@ -77,7 +77,7 @@ pub(super) fn targeted(
     path: &str,
     capture: &mut Capture,
 ) -> io::Result<()> {
-    capture_target(scope, history, path, capture, false)
+    capture_target(scope, Some(history), path, capture, false)
 }
 
 pub(super) fn capture_deletion(
@@ -86,7 +86,7 @@ pub(super) fn capture_deletion(
     path: &str,
     capture: &mut Capture,
 ) -> io::Result<()> {
-    capture_target(scope, history, path, capture, true)
+    capture_target(scope, Some(history), path, capture, true)
 }
 
 /// A byte-only checkpoint cannot replace a file's access policy or its links.
@@ -123,7 +123,7 @@ pub(super) fn deletion_metadata_is_plain(
 
 fn capture_target(
     scope: &Scope,
-    history: &OwnedFd,
+    history: Option<&OwnedFd>,
     path: &str,
     capture: &mut Capture,
     deleting: bool,
@@ -170,8 +170,13 @@ fn capture_target(
                     }
                 }
             }
-            match capture_file(history, &dir, &name, path) {
-                Ok((f, _)) => capture.files.push(f),
+            let captured = if let Some(history) = history {
+                capture_file(history, &dir, &name, path).map(|(record, _)| record)
+            } else {
+                inspect_file(&dir, &name, path)
+            };
+            match captured {
+                Ok(f) => capture.files.push(f),
                 Err(_) => capture.skip(path, info.st_size as u64, "unreadable"),
             }
         }
@@ -234,7 +239,7 @@ struct Affected {
     delete: Vec<String>,
     inverse: Vec<Value>,
 }
-fn safety(scope: &Scope, history: &OwnedFd, cp: &Checkpoint) -> io::Result<Affected> {
+fn safety(scope: &Scope, history: Option<&OwnedFd>, cp: &Checkpoint) -> io::Result<Affected> {
     let mut capture = Capture::default();
     let mut roots = vec![];
     let mut delete = vec![];
@@ -265,7 +270,7 @@ fn safety(scope: &Scope, history: &OwnedFd, cp: &Checkpoint) -> io::Result<Affec
                 .chain(cp.directories.iter().cloned()),
         ) {
             if file_kind(scope, Path::new(&path))?.is_some() {
-                targeted(scope, history, &path, &mut capture)?;
+                capture_target(scope, history, &path, &mut capture, false)?;
                 roots.push(path);
             } else {
                 delete.push(path);
@@ -692,7 +697,7 @@ pub fn checkpoint_guard(
     let (roots, full) = if cp.summary.scope == "full" {
         (
             BTreeMap::new(),
-            Some(full_digest(&safety(&scope, &history, &cp)?.capture)),
+            Some(full_digest(&safety(&scope, None, &cp)?.capture)),
         )
     } else {
         (pins(&scope, &cp)?, None)
@@ -739,19 +744,11 @@ pub fn restore_checkpoint(
         .ok_or_else(|| invalid("Checkpoint not found."))?;
     apply_checkpoint(state, &scope, &history, &cp, None, None)
 }
-fn apply_checkpoint(
-    state: &Path,
-    scope: &Scope,
-    history: &OwnedFd,
-    cp: &Checkpoint,
-    expected: Option<&BTreeMap<String, Option<String>>>,
-    window_guard: Option<&CheckpointGuard>,
-) -> io::Result<RestoredCheckpoint> {
+
+fn validate_restore_paths<'a>(scope: &Scope, cp: &'a Checkpoint) -> io::Result<BTreeSet<&'a str>> {
     if !matches!(cp.summary.scope.as_str(), "full" | "targeted") {
         return Err(invalid("Invalid checkpoint scope."));
     }
-    let full = cp.summary.scope == "full";
-    let id = cp.summary.checkpoint_id.as_str();
     let mut files = BTreeSet::new();
     for f in &cp.files {
         check_ownership(scope, &f.path, false)?;
@@ -765,7 +762,6 @@ fn apply_checkpoint(
     for p in cp.delete_on_restore.iter().chain(&cp.capture_roots) {
         check_ownership(scope, p, true)?;
     }
-    let mut stamps = BTreeMap::new();
     for m in &cp.moves_on_restore {
         let from = m["fromPath"]
             .as_str()
@@ -781,37 +777,17 @@ fn apply_checkpoint(
                 "The undo destination already exists.",
             ));
         }
-        stamps.insert(from.to_owned(), current_stamp(scope, from)?);
-    }
-    for p in cp
-        .files
-        .iter()
-        .map(|f| &f.path)
-        .chain(&cp.delete_on_restore)
-    {
-        if file_kind(scope, Path::new(p))?.is_some() {
-            stamps.insert(p.clone(), current_stamp(scope, p)?);
+        if file_kind(scope, Path::new(from))?.is_none() {
+            return Err(invalid(&format!(
+                "Cannot undo move because {from} no longer exists."
+            )));
         }
     }
-    let root = fs::fstat(&scope.root)?;
-    if let Some(guard) = window_guard
-        && (guard.folder_root != (crate::portable::device(&root), root.st_ino)
-            || (guard.full.is_none() && pins(scope, cp)? != guard.roots))
-    {
-        return Err(invalid(
-            "The items changed after this operation. They were left in place.",
-        ));
-    }
-    let affected = safety(scope, history, cp)?;
-    if let Some(expected) = window_guard.and_then(|g| g.full)
-        && expected != full_digest(&affected.capture)
-    {
-        return Err(invalid(
-            "The folder changed after this restore. Its newer contents were left in place.",
-        ));
-    }
-    let uncovered = affected
-        .capture
+    Ok(files)
+}
+
+fn assert_restore_coverage(cp: &Checkpoint, capture: &Capture) -> io::Result<()> {
+    let uncovered = capture
         .skipped
         .iter()
         .filter(|skip| {
@@ -830,29 +806,16 @@ fn apply_checkpoint(
             uncovered.join(", ")
         )));
     }
-    let mut current: BTreeMap<_, _> = affected
-        .capture
-        .files
-        .iter()
-        .map(|f| (f.path.clone(), f.hash_sha256.clone()))
-        .collect();
-    if let Some(expected) = expected {
-        for (path, hash) in expected {
-            let kind = file_kind(scope, Path::new(path))?;
-            let matches = match hash {
-                Some(hash) => {
-                    kind == Some(DiskType::RegularFile) && current.get(path) == Some(hash)
-                }
-                None => kind.is_none(),
-            };
-            if !matches {
-                return Err(io::Error::other(format!(
-                    "{} changed again before undo.",
-                    path
-                )));
-            }
-        }
-    }
+    Ok(())
+}
+
+fn restore_removals(
+    scope: &Scope,
+    cp: &Checkpoint,
+    files: &BTreeSet<&str>,
+    current: &mut BTreeMap<String, String>,
+) -> io::Result<Vec<String>> {
+    let full = cp.summary.scope == "full";
     // A case-insensitive volume can spell a saved file differently now. If
     // the saved spelling still opens the same inode, both names refer to the
     // one entry. An actual extra hardlink on a case-sensitive disk stays distinct.
@@ -886,12 +849,182 @@ fn apply_checkpoint(
                 && !cp.skipped_files.iter().any(|s| covers(&s.path, p))
             {
                 check_ownership(scope, p, true)?;
-                stamps.insert(p.clone(), current_stamp(scope, p)?);
                 deletes.push(p.clone());
             }
         }
     }
-    let deletes = collapsed(deletes);
+    Ok(collapsed(deletes))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestorePreview {
+    pub checkpoint_id: String,
+    pub scope: String,
+    pub restore_files: Vec<String>,
+    pub remove_paths: Vec<String>,
+    pub moves: Vec<Value>,
+    pub excluded_paths: Vec<String>,
+    pub uncovered_paths: Vec<String>,
+    pub conflicts: Vec<String>,
+}
+
+/// Read the same saved and live file sets used by restore. Preview never
+/// publishes History objects or stages any change to the folder.
+pub fn preview_checkpoint_restore(
+    state: &Path,
+    folder: &ConnectedFolder,
+    id: &str,
+) -> io::Result<RestorePreview> {
+    let scope = Scope::open(state, folder, false, false)?;
+    let history = scope
+        .history(false)?
+        .ok_or_else(|| invalid("No History."))?;
+    fs::flock(&history, FlockOperation::LockShared)?;
+    let cp = checkpoints(&history)?
+        .into_iter()
+        .find(|checkpoint| checkpoint.summary.checkpoint_id == id)
+        .ok_or_else(|| invalid("Restore point not found."))?;
+    let mut result = RestorePreview {
+        checkpoint_id: id.into(),
+        scope: cp.summary.scope.clone(),
+        restore_files: vec![],
+        remove_paths: vec![],
+        moves: vec![],
+        excluded_paths: vec![],
+        uncovered_paths: vec![],
+        conflicts: vec![],
+    };
+    let preflight = (|| {
+        let files = validate_restore_paths(&scope, &cp)?;
+        for file in &cp.files {
+            if !cp
+                .delete_on_restore
+                .iter()
+                .any(|path| covers(path, &file.path))
+                && file_kind(&scope, Path::new(&file.path))? == Some(DiskType::Directory)
+            {
+                return Err(invalid(&format!(
+                    "Cannot restore file over folder: {}",
+                    file.path
+                )));
+            }
+        }
+        Ok(files)
+    })();
+    let files = match preflight {
+        Ok(files) => files,
+        Err(error) => {
+            result.conflicts.push(error.to_string());
+            return Ok(result);
+        }
+    };
+    let capture = safety(&scope, None, &cp)?.capture;
+    if let Err(error) = assert_restore_coverage(&cp, &capture) {
+        result.conflicts.push(error.to_string());
+    }
+    let mut current = capture
+        .files
+        .into_iter()
+        .map(|file| (file.path, file.hash_sha256))
+        .collect();
+    let removes = restore_removals(&scope, &cp, &files, &mut current)?;
+    for path in removes {
+        if file_kind(&scope, Path::new(&path))?.is_some() {
+            result.remove_paths.push(path);
+        }
+    }
+    for file in &cp.files {
+        if current.get(&file.path) != Some(&file.hash_sha256)
+            || result
+                .remove_paths
+                .iter()
+                .any(|path| covers(path, &file.path))
+        {
+            result.restore_files.push(file.path.clone());
+        }
+    }
+    result.moves = cp.moves_on_restore;
+    result.excluded_paths = cp.skipped_files.into_iter().map(|file| file.path).collect();
+    result.uncovered_paths = capture.skipped.into_iter().map(|file| file.path).collect();
+    Ok(result)
+}
+
+fn apply_checkpoint(
+    state: &Path,
+    scope: &Scope,
+    history: &OwnedFd,
+    cp: &Checkpoint,
+    expected: Option<&BTreeMap<String, Option<String>>>,
+    window_guard: Option<&CheckpointGuard>,
+) -> io::Result<RestoredCheckpoint> {
+    let files = validate_restore_paths(scope, cp)?;
+    let full = cp.summary.scope == "full";
+    let id = cp.summary.checkpoint_id.as_str();
+    let mut stamps = BTreeMap::new();
+    for m in &cp.moves_on_restore {
+        let from = m["fromPath"]
+            .as_str()
+            .ok_or_else(|| invalid("Invalid checkpoint move."))?;
+        stamps.insert(from.to_owned(), current_stamp(scope, from)?);
+    }
+    for p in cp
+        .files
+        .iter()
+        .map(|f| &f.path)
+        .chain(&cp.delete_on_restore)
+    {
+        if file_kind(scope, Path::new(p))?.is_some() {
+            stamps.insert(p.clone(), current_stamp(scope, p)?);
+        }
+    }
+    let root = fs::fstat(&scope.root)?;
+    if let Some(guard) = window_guard
+        && (guard.folder_root != (crate::portable::device(&root), root.st_ino)
+            || (guard.full.is_none() && pins(scope, cp)? != guard.roots))
+    {
+        return Err(invalid(
+            "The items changed after this operation. They were left in place.",
+        ));
+    }
+    let affected = safety(scope, Some(history), cp)?;
+    if let Some(expected) = window_guard.and_then(|g| g.full)
+        && expected != full_digest(&affected.capture)
+    {
+        return Err(invalid(
+            "The folder changed after this restore. Its newer contents were left in place.",
+        ));
+    }
+    assert_restore_coverage(cp, &affected.capture)?;
+    let mut current: BTreeMap<_, _> = affected
+        .capture
+        .files
+        .iter()
+        .map(|f| (f.path.clone(), f.hash_sha256.clone()))
+        .collect();
+    if let Some(expected) = expected {
+        for (path, hash) in expected {
+            let kind = file_kind(scope, Path::new(path))?;
+            let matches = match hash {
+                Some(hash) => {
+                    kind == Some(DiskType::RegularFile) && current.get(path) == Some(hash)
+                }
+                None => kind.is_none(),
+            };
+            if !matches {
+                return Err(io::Error::other(format!(
+                    "{} changed again before undo.",
+                    path
+                )));
+            }
+        }
+    }
+    let deletes = restore_removals(scope, cp, &files, &mut current)?;
+    for path in &deletes {
+        if !stamps.contains_key(path) && file_kind(scope, Path::new(path))?.is_some() {
+            stamps.insert(path.clone(), current_stamp(scope, path)?);
+        }
+    }
     // Rollback relies on renaming the live inode back into place. Use
     // machine-local staging when it shares the content mount, and keep the
     // rollback on that mount when History is on another filesystem.

@@ -205,8 +205,9 @@ mod restore;
 #[path = "restore_recovery.rs"]
 pub(crate) mod restore_recovery;
 pub use restore::{
-    CheckpointGuard, RestoredCheckpoint, checkpoint_guard, restore_checkpoint,
-    restore_guarded_checkpoint, undo_worker_changes, worker_changes,
+    CheckpointGuard, RestorePreview, RestoredCheckpoint, checkpoint_guard,
+    preview_checkpoint_restore, restore_checkpoint, restore_guarded_checkpoint,
+    undo_worker_changes, worker_changes,
 };
 
 #[path = "recovery.rs"]
@@ -250,6 +251,10 @@ struct Scope {
 }
 impl Scope {
     fn new(state: &Path, folder: &ConnectedFolder, write: bool) -> io::Result<Self> {
+        Self::open(state, folder, write, true)
+    }
+
+    fn open(state: &Path, folder: &ConnectedFolder, write: bool, repair: bool) -> io::Result<Self> {
         let lease = root_dir(state)?;
         fs::flock(&lease, FlockOperation::LockShared)?;
         let registry = Registry::load(state)?;
@@ -288,7 +293,19 @@ impl Scope {
             })
             .collect();
         let root = crate::portable::root_dir_no_link(&folder.root)?;
-        crate::connect::ensure_identity(&root, registered)?;
+        if repair {
+            crate::connect::ensure_identity(&root, registered)?;
+        } else {
+            let identity = json_at::<serde_json::Value>(
+                &child_dir(&root, ".amplefile")?,
+                crate::registry::MANIFEST,
+                1024 * 1024,
+            )
+            .and_then(crate::registry::identity_from)?;
+            if identity.id != registered.id {
+                return Err(invalid("The portable Connected Folder identity changed."));
+            }
+        }
         let open = if write { ensure_dir_at } else { child_dir };
         let folder_state = optional((|| {
             open(
@@ -543,6 +560,24 @@ fn capture_file(
     capture_open_file(history, parent, name, path, source, before)
 }
 
+fn inspect_file(dir: &OwnedFd, name: &str, path: &str) -> io::Result<RecordedFile> {
+    let mut source = file_at(dir, name)?;
+    let before = source.metadata()?;
+    if before.len() > limit() {
+        return Err(invalid("The file exceeds the History size limit."));
+    }
+    let hash = sha(&mut source)?;
+    if !same(&before, &file_at(dir, name)?.metadata()?) {
+        return Err(invalid("File changed during History capture."));
+    }
+    Ok(RecordedFile {
+        path: path.into(),
+        hash_sha256: hash,
+        size_bytes: before.len(),
+        modified_at: date(before.modified()?),
+    })
+}
+
 fn capture_open_file(
     history: &OwnedFd,
     parent: &OwnedFd,
@@ -665,7 +700,7 @@ fn read_gitignore(dir: &OwnedFd, base: &Path) -> io::Result<Option<Gitignore>> {
 }
 struct Walker<'a> {
     scope: &'a Scope,
-    history: &'a OwnedFd,
+    history: Option<&'a OwnedFd>,
     configured: IgnoreRules,
     git: Vec<Gitignore>,
     capture: Capture,
@@ -765,11 +800,14 @@ impl Walker<'_> {
                         self.capture.skip(text, size, "not_downloaded");
                         continue;
                     }
-                    let captured = match &mut self.cache {
-                        Some(cache) => cache.capture(self.scope, self.history, dir, name, text),
-                        None => {
-                            capture_file(self.history, dir, name, text).map(|(record, _)| record)
+                    let captured = match (self.history, &mut self.cache) {
+                        (Some(history), Some(cache)) => {
+                            cache.capture(self.scope, history, dir, name, text)
                         }
+                        (Some(history), None) => {
+                            capture_file(history, dir, name, text).map(|(record, _)| record)
+                        }
+                        (None, _) => inspect_file(dir, name, text),
                     };
                     match captured {
                         Ok(record) => self.capture.files.push(record),
@@ -1052,7 +1090,7 @@ fn full_checkpoint(
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let mut walker = Walker {
         scope: &scope,
-        history: &history,
+        history: Some(&history),
         configured: IgnoreRules::new(&read_patterns(
             scope
                 .folder_state
