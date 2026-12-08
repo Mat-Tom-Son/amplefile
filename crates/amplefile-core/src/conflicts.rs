@@ -1,6 +1,6 @@
 //! A read-only review followed by a pinned, no-clobber placement. Only the
 //! interactive host supplies disposal of a plain destination through system Trash.
-use super::transfer::Endpoint;
+use super::{recovery::DeletionVerification, transfer::Endpoint};
 #[path = "transfer_recovery.rs"]
 mod recovery_notes;
 use super::*;
@@ -791,8 +791,10 @@ impl Staged {
                     folder,
                     relative,
                     receipt,
-                    Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
-                    None,
+                    DeletionVerification {
+                        pin: Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
+                        ..Default::default()
+                    },
                     || Ok(()),
                 )?;
                 let mut record = r.recovery;
@@ -956,10 +958,12 @@ impl Staged {
             Ok(())
         };
         check_copy()?;
-        transfer::verify_complete_copy(
-            (&source.dir, &source.name),
-            (&destination.dir, &destination.name),
-        )?;
+        let verify_attributes = || {
+            transfer::verify_complete_copy(
+                (&source.dir, &source.name),
+                (&destination.dir, &destination.name),
+            )
+        };
         let owner = source
             .scope
             .as_ref()
@@ -974,8 +978,11 @@ impl Staged {
             reg.select(&owner.id)?,
             path,
             receipt,
-            Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
-            Some(source_stamp),
+            DeletionVerification {
+                pin: Some((pin.device, pin.inode, pin.ctime, pin.ctime_ns)),
+                tree: Some(source_stamp),
+                before_erasing: Some(&verify_attributes),
+            },
             check_copy,
         )
     }

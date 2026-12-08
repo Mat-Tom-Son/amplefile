@@ -524,9 +524,23 @@ pub fn delete_entry(
     path: &Path,
     receipt_id: &str,
 ) -> io::Result<DeletedEntry> {
-    delete_pinned(state, folder, path, receipt_id, None, None, || Ok(()))
+    delete_pinned(
+        state,
+        folder,
+        path,
+        receipt_id,
+        DeletionVerification::default(),
+        || Ok(()),
+    )
 }
 type DeletePin = (u64, u64, i64, i64);
+
+#[derive(Default)]
+pub(super) struct DeletionVerification<'a> {
+    pub pin: Option<DeletePin>,
+    pub tree: Option<&'a [u8]>,
+    pub before_erasing: Option<&'a dyn Fn() -> io::Result<()>>,
+}
 
 struct PreparedDeletion<'a> {
     path: &'a Path,
@@ -771,8 +785,7 @@ pub(super) fn delete_pinned(
     folder: &ConnectedFolder,
     path: &Path,
     receipt_id: &str,
-    expected: Option<DeletePin>,
-    expected_tree: Option<&[u8]>,
+    verification: DeletionVerification<'_>,
     recheck: impl Fn() -> io::Result<()>,
 ) -> io::Result<DeletedEntry> {
     let session = DeleteSession::open(state, folder)?;
@@ -781,12 +794,24 @@ pub(super) fn delete_pinned(
         &session.scope,
         &session.history,
         path,
-        expected,
-        expected_tree,
+        verification.pin,
+        verification.tree,
         &mut capture,
     )?;
     let id = session.checkpoint(std::slice::from_ref(&row), capture)?;
-    let result = session.apply(&row, &id, receipt_id, recheck);
+    // A content gap keeps the whole original in Recently Deleted. A
+    // metadata-only gap cannot authorize erasing an attributed original.
+    let result = (|| {
+        if let Some(check) = verification.before_erasing
+            && row
+                .uncovered
+                .iter()
+                .all(|skip| skip["reason"] == "excluded")
+        {
+            check()?;
+        }
+        session.apply(&row, &id, receipt_id, recheck)
+    })();
     session.finish(&id, &row, result.is_ok())?;
     result
 }

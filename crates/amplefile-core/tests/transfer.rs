@@ -92,6 +92,7 @@ fn moves_are_pinned_to_ownership_and_original_inode() -> io::Result<()> {
 fn window_copy_keeps_bytes_mode_and_mtime_without_copying_extended_attributes() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let state = temp.path().join("profile");
+    fs::create_dir(&state)?;
     let from = temp.path().join("source");
     let to = temp.path().join("target");
     fs::create_dir(&from)?;
@@ -486,6 +487,14 @@ fn restart_returns_interrupted_staged_originals_on_both_volumes_without_displaci
         let prior = target.join("test");
         fs::write(&prior, "destination-original")?;
         fs::write(&src, "move-original")?;
+        // This fixture interrupts a move that can release its original.
+        // Give disposable files the same SELinux label across both mounts.
+        #[cfg(target_os = "linux")]
+        if let Some(label) = xattr::get(&prior, "security.selinux")?
+            && xattr::get(&src, "security.selinux")?.as_ref() != Some(&label)
+        {
+            xattr::set(&src, "security.selinux", &label)?;
+        }
         let identity = fs::metadata(&src)?.ino();
         let exit=Command::new(std::env::current_exe()?).arg("--exact").arg("restart_returns_interrupted_staged_originals_on_both_volumes_without_displacing_arrivals").env("AMPLEFILE_TEST_INTERRUPTED_STATE",&state).env("AMPLEFILE_TEST_INTERRUPTED_SOURCE",&src).env("AMPLEFILE_TEST_INTERRUPTED_TARGET",&target).status()?;
         assert_eq!(exit.code(), Some(71));
