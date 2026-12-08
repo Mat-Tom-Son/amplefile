@@ -485,6 +485,19 @@ impl Sync<'_, '_> {
         truncated: bool,
     ) -> io::Result<()> {
         self.start_slice()?;
+        if self
+            .db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM contents WHERE sha256=?)",
+                [sha],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(sql)?
+        {
+            return Err(invalid(
+                "The indexed content key already belongs to another file type.",
+            ));
+        }
         clear_chunks(self.db, sha)?;
         let mut slices = pieces.chunks(CONTENT_SLICE).peekable();
         let mut offset = 0;
