@@ -247,29 +247,38 @@ impl Server {
             for id in &settled {
                 self.assert_settled(registry.select(id)?)?;
             }
-            let answer = amplefile_core::execute_transfer(
-                &self.root,
-                review,
-                &policy,
-                &receipt.to_string(),
-                system_trash::dispose_replaced,
-            )?;
-            let mut result = json!(answer);
-            result[if answer.mode == "move" {
-                "moved"
-            } else {
-                "copied"
-            }] = json!(answer.written);
-            if let Some(error) = answer.failed {
-                result["error"] = error
-                    .get("error")
-                    .or(error.get("message"))
-                    .cloned()
-                    .unwrap_or_else(|| json!("Transfer did not finish."));
-                result["failedPath"] = error.get("path").cloned().unwrap_or(Value::Null);
-            }
-            Ok(result)
+            self.execute_reviewed_transfer(receipt, review, &policy)
         })
+    }
+
+    fn execute_reviewed_transfer(
+        &self,
+        receipt: uuid::Uuid,
+        review: &amplefile_core::TransferReview,
+        policy: &amplefile_core::ConflictPolicy,
+    ) -> io::Result<Value> {
+        let answer = amplefile_core::execute_transfer(
+            &self.root,
+            review,
+            policy,
+            &receipt.to_string(),
+            system_trash::dispose_replaced,
+        )?;
+        let mut result = json!(answer);
+        result[if answer.mode == "move" {
+            "moved"
+        } else {
+            "copied"
+        }] = json!(answer.written);
+        if let Some(error) = answer.failed {
+            result["error"] = error
+                .get("error")
+                .or(error.get("message"))
+                .cloned()
+                .unwrap_or_else(|| json!("Transfer did not finish."));
+            result["failedPath"] = error.get("path").cloned().unwrap_or(Value::Null);
+        }
+        Ok(result)
     }
     pub(crate) fn window_action(
         &self,

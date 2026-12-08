@@ -2179,6 +2179,24 @@ done
     let worker = start_worker()?;
     assert_busy(restore().unwrap_err());
     assert_busy(act(&cli, folder_id, FolderAct::UnregisterFolder).unwrap_err());
+    let checkpoints = amplefile_core::list_checkpoints(&state, &folder)?.len();
+    assert_busy(
+        window
+            .window_action(WindowAction::NewFolderWithSelection {
+                paths: vec![file.clone()],
+            })
+            .unwrap_err(),
+    );
+    assert_eq!(
+        amplefile_core::list_checkpoints(&state, &folder)?.len(),
+        checkpoints
+    );
+    assert_eq!(
+        fs::symlink_metadata(folder.join("New Folder With Items"))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotFound
+    );
     assert_eq!(window.get(worker)?.status, TurnStatus::Running);
     let recovered = cli.management(
         Uuid::new_v4(),

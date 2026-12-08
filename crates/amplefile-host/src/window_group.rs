@@ -13,44 +13,72 @@ impl Server {
             .path
             .parent()
             .ok_or_else(|| invalid("Select items inside a folder."))?;
+        let name = "New Folder With Items";
+        let path = parent.join(name);
+        let owner = self.window_scope(reg, &path, false)?;
         for (written, entry) in paths.iter().zip(&entries) {
             if entry.path.parent() != Some(parent) {
                 return Err(invalid("Select items from the same folder."));
             }
             self.check_written_path(reg, written, &entry.path, true)?;
+            if reg.context(&entry.path).map(|f| &f.id) != owner.map(|f| &f.id) {
+                return Err(denied(
+                    "Select siblings in the same Connected Folder or ordinary folder.",
+                ));
+            }
         }
 
-        let name = "New Folder With Items";
-        let path = parent.join(name);
-        let owner = self.window_scope(reg, &path, false)?;
+        // window_action holds the work fence. Keep the Automation reservation
+        // through both creation and placement, so a refusal leaves no effect.
+        if let Some(folder) = owner {
+            return self.automations.while_folder_idle(&folder.id, || {
+                self.assert_settled(folder)?;
+                self.place_group(receipt, paths, &entries, &path, Some(folder))
+            });
+        }
+        self.place_group(receipt, paths, &entries, &path, None)
+    }
+
+    fn place_group(
+        &self,
+        receipt: uuid::Uuid,
+        paths: &[PathBuf],
+        entries: &[Entry],
+        path: &Path,
+        owner: Option<&ConnectedFolder>,
+    ) -> io::Result<Value> {
         // The release creates this name exclusively before moving any row.
         let checkpoint = if let Some(folder) = owner {
             let result = amplefile_core::create_entry(
                 &self.root,
                 folder,
-                relative(folder, &path)?,
+                relative(folder, path)?,
                 EntryKind::Folder,
             )?;
             Some(result.safety_checkpoint_id)
         } else {
-            amplefile_platform::create(parent, name.as_ref(), true)?;
+            let parent = path.parent().ok_or_else(|| invalid("Choose a folder."))?;
+            let name = path
+                .file_name()
+                .ok_or_else(|| invalid("Choose a folder name."))?;
+            amplefile_platform::create(parent, name, true)?;
             None
         };
 
-        let destination = Entry::open(&path)?;
+        let destination = Entry::open(path)?;
         let placed = (|| {
-            for entry in &entries {
+            for entry in entries {
                 entry.check()?;
             }
-            let review = amplefile_core::review_transfer(&self.root, paths, &path, true)?;
+            let review = amplefile_core::review_transfer(&self.root, paths, path, true)?;
             if !review.conflicts.is_empty() {
                 return Err(denied("The new folder is no longer empty."));
             }
             destination.check()?;
-            for entry in &entries {
+            for entry in entries {
                 entry.check()?;
             }
-            self.apply_transfer(receipt, reg, &review, Default::default())
+            self.execute_reviewed_transfer(receipt, &review, &Default::default())
         })();
         // A failed transfer still leaves a created folder and can leave moved
         // items. Keep those effects together in the receipt and the inverse.
