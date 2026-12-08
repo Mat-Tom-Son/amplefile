@@ -17,7 +17,7 @@ fn watch_budget(limit: Option<&str>) -> usize {
     limit
         .and_then(|value| value.trim().parse::<usize>().ok())
         .filter(|&value| value > 0)
-        .map_or(8_192, |value| (value / 8).clamp(256, 16_384))
+        .map_or(8_192, |value| (value / 8).min(8_192))
 }
 
 fn system_watch_budget() -> usize {
@@ -224,31 +224,71 @@ struct DirectoryWatches {
     backend: Option<RecommendedWatcher>,
     signals: Arc<Signals>,
     degraded: bool,
-    per_folder: usize,
+    capacity: usize,
+    allowances: BTreeMap<String, usize>,
+    installed: BTreeMap<String, usize>,
 }
 impl DirectoryWatches {
+    fn rebalance(&mut self, folders: impl ExactSizeIterator<Item = String>) {
+        let count = folders.len().max(1);
+        let share = self.capacity / count;
+        let remainder = self.capacity % count;
+        self.allowances = folders
+            .enumerate()
+            .map(|(i, id)| (id, share + usize::from(i < remainder)))
+            .collect();
+        let mut available = self.allowances.clone();
+        self.retain(|_, watch| {
+            let Some(slots) = available.get_mut(watch.id()).filter(|slots| **slots > 0) else {
+                return false;
+            };
+            *slots -= 1;
+            true
+        });
+    }
+
     fn install(&mut self, path: &Path, kind: Watch, seen: &mut BTreeSet<PathBuf>) {
-        if self.backend.is_none() {
+        let Some(backend) = self.backend.as_mut() else {
+            return;
+        };
+        let allowance = self.allowances.get(kind.id()).copied().unwrap_or(0);
+        let mut pending = self.signals.changes.lock().unwrap();
+        if pending.watches.get(path) == Some(&kind) {
+            seen.insert(path.into());
             return;
         }
-        if seen.len() >= self.per_folder {
+        if seen.len() >= allowance || pending.watches.contains_key(path) {
             self.degraded = true;
             return;
         }
-        seen.insert(path.into());
-        let mut pending = self.signals.changes.lock().unwrap();
-        if pending.watches.get(path) == Some(&kind) {
+        // A watch from the previous walk can occupy this folder's slot. Replace
+        // an unvisited path before installing another kernel watch.
+        let count = self.installed.entry(kind.id().to_owned()).or_default();
+        if *count >= allowance {
+            let stale = pending.watches.iter().rev().find(|(path, watch)| {
+                watch.id() == kind.id() && !seen.contains(*path)
+            }).map(|(path, _)| path.clone());
+            if let Some(stale) = stale {
+                pending.watches.remove(&stale);
+                *count -= 1;
+                drop(pending);
+                let _ = backend.unwatch(&stale);
+                pending = self.signals.changes.lock().unwrap();
+            } else {
+                self.degraded = true;
+                return;
+            }
+        }
+        if pending.watches.len() >= self.capacity {
+            self.degraded = true;
             return;
         }
         pending.watches.insert(path.into(), kind);
         drop(pending);
-        if self
-            .backend
-            .as_mut()
-            .unwrap()
-            .watch(path, RecursiveMode::NonRecursive)
-            .is_err()
-        {
+        if backend.watch(path, RecursiveMode::NonRecursive).is_ok() {
+            *count += 1;
+            seen.insert(path.into());
+        } else {
             self.signals.changes.lock().unwrap().watches.remove(path);
             self.degraded = true;
         }
@@ -262,7 +302,14 @@ impl DirectoryWatches {
             .map(|(path, _)| path.clone())
             .collect();
         for path in &removed {
-            p.watches.remove(path);
+            if let Some(watch) = p.watches.remove(path)
+                && let Some(count) = self.installed.get_mut(watch.id())
+            {
+                *count -= 1;
+                if *count == 0 {
+                    self.installed.remove(watch.id());
+                }
+            }
         }
         drop(p);
         if let Some(backend) = &mut self.backend {
@@ -298,8 +345,10 @@ impl PowerMonitor {
 fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
     let root = state.clone();
     let events = Arc::clone(&signals);
-    let backend = notify::recommended_watcher(move |event| events.event(&root, event))
-        .ok()
+    let budget = system_watch_budget();
+    let backend = (budget > 0)
+        .then(|| notify::recommended_watcher(move |event| events.event(&root, event)).ok())
+        .flatten()
         .and_then(|mut w| {
             w.watch(&state, RecursiveMode::NonRecursive).ok()?;
             Some(w)
@@ -308,7 +357,9 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
         degraded: backend.is_none(),
         backend,
         signals: Arc::clone(&signals),
-        per_folder: system_watch_budget(),
+        capacity: budget.saturating_sub(1), // The profile watcher uses one slot.
+        allowances: BTreeMap::new(),
+        installed: BTreeMap::new(),
     };
     let mut opted = BTreeMap::new();
     let mut parked = BTreeSet::new();
@@ -342,7 +393,7 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                     continue;
                 }
             }
-            watches.retain(|_, w| opted.contains_key(w.id()));
+            watches.rebalance(opted.keys().cloned());
             dirty.extend(opted.keys().cloned());
         }
         let revision = signals.revision.load(Ordering::Acquire);
@@ -519,14 +570,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn index_watch_allowance_is_a_bounded_share_of_the_linux_limit_per_folder() -> io::Result<()> {
+    fn index_watch_capacity_is_shared_and_rebalanced_between_folders() -> io::Result<()> {
         for (limit, expected) in [
             (None, 8192),
             (Some("broken"), 8192),
             (Some("0"), 8192),
-            (Some("127"), 256),
+            (Some("127"), 15),
             (Some("65536\n"), 8192),
-            (Some("1048576"), 16384),
+            (Some("1048576"), 8192),
         ] {
             assert_eq!(watch_budget(limit), expected);
         }
@@ -536,18 +587,28 @@ mod tests {
             backend: Some(notify::recommended_watcher(|_| {}).map_err(io::Error::other)?),
             signals: Arc::clone(&service.signals),
             degraded: false,
-            per_folder: 2,
+            capacity: 4,
+            allowances: BTreeMap::new(),
+        installed: BTreeMap::new(),
         };
-        for folder in ["First", "Second"] {
+        let scan = |watches: &mut DirectoryWatches, folder: &str| -> io::Result<usize> {
             let mut seen = BTreeSet::new();
-            for name in ["One", "Two", "Three"] {
+            for name in ["One", "Two", "Three", "Four", "Five"] {
                 let dir = files.path().join(folder).join(name);
                 std::fs::create_dir_all(&dir)?;
                 watches.install(&dir, Watch::Content(folder.into()), &mut seen);
             }
-            assert_eq!(seen.len(), 2);
-        }
+            Ok(seen.len())
+        };
+        watches.rebalance(["First".to_owned()].into_iter());
+        assert_eq!(scan(&mut watches, "First")?, 4);
+        watches.rebalance(["First".to_owned(), "Second".to_owned()].into_iter());
+        assert_eq!(scan(&mut watches, "First")?, 2);
+        assert_eq!(scan(&mut watches, "Second")?, 2);
         assert_eq!(service.signals.changes.lock().unwrap().watches.len(), 4);
+        watches.rebalance(["Second".to_owned()].into_iter());
+        assert_eq!(scan(&mut watches, "Second")?, 4);
+        assert!(watches.degraded);
         service.shutdown();
         Ok(())
     }
