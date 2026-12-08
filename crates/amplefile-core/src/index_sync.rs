@@ -169,6 +169,12 @@ fn put_pieces(
     {
         return Ok(());
     }
+    clear_chunks(db, sha)?;
+    insert_chunks(db, sha, 0, pieces)?;
+    finish_content(db, sha, kind, pieces.len(), truncated, now)
+}
+
+fn clear_chunks(db: &Connection, sha: &str) -> io::Result<()> {
     // On a legacy interrupted write these chunks have no completed contents record.
     for table in [
         "chunk_text WHERE rowid",
@@ -183,12 +189,16 @@ fn put_pieces(
     }
     db.execute("DELETE FROM chunks WHERE sha256=?", [sha])
         .map_err(sql)?;
+    Ok(())
+}
+
+fn insert_chunks(db: &Connection, sha: &str, offset: usize, pieces: &[Chunk]) -> io::Result<()> {
     for (i, piece) in pieces.iter().enumerate() {
         let mut zip = DeflateEncoder::new(Vec::new(), Compression::fast());
         zip.write_all(piece.body.as_bytes())?;
         db.execute(
             "INSERT INTO chunks(sha256,ordinal,location,body) VALUES(?,?,?,?)",
-            params![sha, i as i64, piece.location.to_string(), zip.finish()?],
+            params![sha, (offset + i) as i64, piece.location.to_string(), zip.finish()?],
         )
         .map_err(sql)?;
         db.execute(
@@ -197,9 +207,20 @@ fn put_pieces(
         )
         .map_err(sql)?;
     }
+    Ok(())
+}
+
+fn finish_content(
+    db: &Connection,
+    sha: &str,
+    kind: &str,
+    count: usize,
+    truncated: bool,
+    now: &str,
+) -> io::Result<()> {
     db.execute(
         "INSERT INTO contents VALUES(?,?,?,?,?)",
-        params![sha, kind, pieces.len() as i64, truncated, now],
+        params![sha, kind, count as i64, truncated, now],
     )
     .map_err(sql)?;
     Ok(())
@@ -213,6 +234,7 @@ struct Sync<'a, 's> {
     now: String,
     visited: usize,
     files: usize,
+    reading: Vec<PathBuf>,
     complete: bool,
     chats_complete: bool,
     pictures: bool,
@@ -228,9 +250,17 @@ impl Sync<'_, '_> {
         Ok(())
     }
 
-    fn commit(&mut self) -> io::Result<()> {
+    fn verify_commit(&self) -> io::Result<()> {
         self.check_running()?;
         self.policy.scope.verify_root()?;
+        if mode(self.policy.scope)? != "on" {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "Smart Search is paused."));
+        }
+        Ok(())
+    }
+
+    fn commit(&mut self) -> io::Result<()> {
+        self.verify_commit()?;
         if let Some(transaction) = self.transaction.take() {
             transaction.commit().map_err(sql)?;
         }
@@ -239,6 +269,10 @@ impl Sync<'_, '_> {
 
     fn next_slice(&mut self) -> io::Result<()> {
         self.commit()?;
+        self.start_slice()
+    }
+
+    fn start_slice(&mut self) -> io::Result<()> {
         self.transaction =
             Some(Transaction::new_unchecked(self.db, TransactionBehavior::Immediate).map_err(sql)?);
         Ok(())
@@ -298,20 +332,23 @@ impl Sync<'_, '_> {
                 DiskType::Directory => self.complete = false,
                 DiskType::RegularFile => {
                     self.files += 1;
-                    let path = path_text(&path)?;
+                    let name_in_index = path_text(&path)?;
                     self.db
-                        .execute("INSERT INTO seen_files VALUES (?)", [path])
+                        .execute("INSERT INTO seen_files VALUES (?)", [name_in_index])
                         .map_err(sql)?;
                     #[cfg(target_os = "macos")]
                     if stat.st_flags & 0x40000000 != 0 {
                         continue;
                     }
-                    match file_at(dir, name) {
-                        Ok(file) => self.file(file, path)?,
-                        Err(_) => self.complete = false,
-                    }
-                    if self.files.is_multiple_of(CONTENT_SLICE) {
-                        self.next_slice()?;
+                    let Ok(file) = file_at(dir, name) else {
+                        self.complete = false;
+                        continue;
+                    };
+                    if self
+                        .reader_tries(name_in_index, &identity(&file.metadata()?))?
+                        .is_some()
+                    {
+                        self.reading.push(path);
                     }
                 }
                 _ => {}
@@ -322,20 +359,27 @@ impl Sync<'_, '_> {
         }
         Ok(())
     }
-    fn file(&self, mut file: File, path: &str) -> io::Result<()> {
-        let info = file.metadata()?;
-        let id = identity(&info);
+    fn read_files(&mut self, progress: &mut progress::Pass<'_>) -> io::Result<()> {
+        let paths = std::mem::take(&mut self.reading);
+        let already_read = self.files - paths.len();
+        if !paths.is_empty() {
+            progress.phase_at(IndexPhase::ReadingFiles, Some(self.files), already_read);
+        }
+        for (i, path) in paths.into_iter().enumerate() {
+            self.check_running()?;
+            match self.policy.file(&path) {
+                Ok(file) => {
+                    self.file(file, path_text(&path)?)?;
+                    self.commit()?;
+                }
+                Err(_) => self.complete = false,
+            }
+            progress.advance(already_read + i + 1);
+        }
+        Ok(())
+    }
+    fn reader_tries(&self, path: &str, id: &str) -> io::Result<Option<u32>> {
         let path_kind = kind(Path::new(path));
-        let format = reader::format(Path::new(path));
-        let export = Path::new(path)
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| {
-                ["json", "jsonl", "ndjson"]
-                    .iter()
-                    .any(|kind| kind.eq_ignore_ascii_case(ext))
-            });
-        let partial_export = export && info.len() > MAX_FILE && info.len() <= MAX_EXPORT;
         let previous = self
             .db
             .query_row(
@@ -351,9 +395,6 @@ impl Sync<'_, '_> {
             )
             .optional()
             .map_err(sql)?;
-        let mut tries = previous
-            .as_ref()
-            .map_or(0, |p| if p.1 == READER_VERSION { p.2 } else { 0 });
         if previous.as_ref().is_some_and(|p| {
             (p.0 == "indexed" && (path_kind != Some("markdown") || p.1 == READER_VERSION))
                 || (p.1 == READER_VERSION
@@ -362,8 +403,48 @@ impl Sync<'_, '_> {
                         "unreadable" | "binary" | "too-large" | "unsupported"
                     ))
         }) {
-            return Ok(());
+            return Ok(None);
         }
+        Ok(Some(previous.map_or(0, |p| if p.1 == READER_VERSION { p.2 } else { 0 })))
+    }
+    fn write_file_content(
+        &mut self,
+        sha: &str,
+        kind: &str,
+        pieces: &[Chunk],
+        truncated: bool,
+    ) -> io::Result<()> {
+        self.start_slice()?;
+        clear_chunks(self.db, sha)?;
+        let mut slices = pieces.chunks(CONTENT_SLICE).peekable();
+        let mut offset = 0;
+        while let Some(slice) = slices.next() {
+            insert_chunks(self.db, sha, offset, slice)?;
+            if slices.peek().is_some() {
+                self.next_slice()?;
+            }
+            offset += slice.len();
+        }
+        finish_content(self.db, sha, kind, pieces.len(), truncated, &self.now)
+    }
+
+    fn file(&mut self, mut file: File, path: &str) -> io::Result<()> {
+        let info = file.metadata()?;
+        let id = identity(&info);
+        let Some(mut tries) = self.reader_tries(path, &id)? else {
+            return Ok(());
+        };
+        let format = reader::format(Path::new(path));
+        let path_kind = kind(Path::new(path));
+        let export = Path::new(path)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                ["json", "jsonl", "ndjson"]
+                    .iter()
+                    .any(|kind| kind.eq_ignore_ascii_case(ext))
+            });
+        let partial_export = export && info.len() > MAX_FILE && info.len() <= MAX_EXPORT;
         let mut key = None;
         let mut status = "unsupported";
         let mut reason = None;
@@ -479,7 +560,7 @@ impl Sync<'_, '_> {
                                     break;
                                 }
                             }
-                            put_pieces(self.db, &sha, kind, &pieces, cut, &self.now)?;
+                            self.write_file_content(&sha, kind, &pieces, cut)?;
                             key = Some(sha);
                             status = "indexed";
                         }
@@ -507,13 +588,11 @@ impl Sync<'_, '_> {
                     search::decode_text(&bytes)
                 } {
                     let (pieces, truncated) = chunks(&text, kind);
-                    put_pieces(
-                        self.db,
+                    self.write_file_content(
                         &sha,
                         kind,
                         &pieces,
                         truncated || partial_export,
-                        &self.now,
                     )?;
                     key = Some(sha);
                     status = "indexed"
@@ -521,9 +600,13 @@ impl Sync<'_, '_> {
                     status = "binary"
                 }
                 if identity(&file.metadata()?) != id {
+                    self.transaction.take();
                     return Ok(());
                 }
             }
+        }
+        if self.transaction.is_none() {
+            self.start_slice()?;
         }
         let ms = info.mtime() as f64 * 1000. + info.mtime_nsec() as f64 / 1e6;
         self.db.execute("INSERT INTO files(path,size,mtime_ms,identity,sha256,status,indexed_at,reason,reader_version,reader_tries) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,mtime_ms=excluded.mtime_ms,identity=excluded.identity,sha256=excluded.sha256,status=excluded.status,indexed_at=excluded.indexed_at,in_progress=0,unfinished_reads=0,reason=excluded.reason,reader_version=excluded.reader_version,reader_tries=excluded.reader_tries",params![path,info.len() as i64,ms,id,key,status,self.now,reason,READER_VERSION,tries]).map_err(sql)?;
@@ -624,9 +707,12 @@ impl Sync<'_, '_> {
     fn collect_unreferenced(&mut self) -> io::Result<()> {
         self.db
             .execute_batch(
-                "CREATE TEMP TABLE unreferenced AS SELECT sha256 FROM contents
+                "CREATE TEMP TABLE unreferenced AS
+             SELECT sha256 FROM contents
              WHERE NOT EXISTS(SELECT 1 FROM files f WHERE f.sha256=contents.sha256)
-             AND NOT EXISTS(SELECT 1 FROM chat_messages m WHERE m.sha256=contents.sha256);
+             AND NOT EXISTS(SELECT 1 FROM chat_messages m WHERE m.sha256=contents.sha256)
+             UNION SELECT sha256 FROM chunks
+             WHERE NOT EXISTS(SELECT 1 FROM contents s WHERE s.sha256=chunks.sha256);
              CREATE TEMP TABLE garbage(sha256 TEXT PRIMARY KEY);",
             )
             .map_err(sql)?;
@@ -725,7 +811,30 @@ pub(super) fn refresh_watching(
     if mode(&scope)? != "on" {
         return Err(invalid("Smart Search is paused."));
     }
-    let db = open_db(&scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
+    let mut progress = progress::Pass::start(record);
+    let result = run_pass(&scope, state, monitor, cancelled, &mut progress);
+    if result
+        .as_ref()
+        .is_err_and(|error| error.kind() != io::ErrorKind::Interrupted)
+        && !cancelled()
+        && mode(&scope).is_ok_and(|mode| mode == "on")
+    {
+        progress.fail();
+    }
+    drop(progress);
+    drop(lock);
+    let more = result?;
+    Ok((status(&scope, state)?, more))
+}
+
+fn run_pass(
+    scope: &Scope,
+    state: &Path,
+    monitor: &mut dyn FnMut(&Path),
+    cancelled: &dyn Fn() -> bool,
+    progress: &mut progress::Pass<'_>,
+) -> io::Result<bool> {
+    let db = open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
     db.execute_batch("CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY); CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);").map_err(sql)?;
     let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate).map_err(sql)?;
     let pictures = preferences(scope._state_lease.as_ref().unwrap())?
@@ -770,14 +879,19 @@ pub(super) fn refresh_watching(
         pictures,
         db: &db,
         transaction: Some(tx),
-        policy: Policy::new(&scope)?,
+        policy: Policy::new(scope)?,
         now: date(SystemTime::now()),
         visited: 0,
         files: 0,
+        reading: Vec::new(),
         complete: true,
         chats_complete: true,
     };
+    sync.commit()?;
     sync.walk(&scope.root, Path::new(""), &mut Vec::new(), 0)?;
+    sync.read_files(progress)?;
+    sync.start_slice()?;
+    progress.phase(IndexPhase::ReadingChats, None);
     sync.chats()?;
     if sync.complete {
         db.execute_batch("DELETE FROM files WHERE path NOT IN (SELECT path FROM seen_files)")
@@ -799,17 +913,57 @@ pub(super) fn refresh_watching(
         )
         .map_err(sql)?;
     }
-    // Committed text can be searched while the embedding helper runs.
-    sync.next_slice()?;
-    let more = semantic::index_pending(&db, cancelled)?;
+    // Publish lexical results before starting the embedding helper.
     sync.commit()?;
-    Ok((status(&scope, state)?, more))
+    semantic::index_pending(&db, &|| sync.verify_commit(), progress)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn refresh_reports_its_live_phase_separately_from_committed_counts() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        std::fs::write(root.join("notes.txt"), "A searchable fixture.")?;
+        set_smart_search_enabled(&state, &folder, true)?;
+
+        let mut observed = Vec::new();
+        let mut monitor = |path: &Path| {
+            let status = smart_search_status(&state, &folder).expect("read live index status");
+            assert!(status.indexing_now);
+            assert_eq!(status.last_sync_at, None);
+            assert!(
+                serde_json::to_value(&status)
+                    .unwrap()
+                    .get("progress")
+                    .is_none()
+            );
+            if path == root.join(".amplefile") {
+                assert_eq!(status.files, Some(1));
+            }
+            observed.push((path.to_owned(), status.progress.unwrap().phase));
+        };
+        let (finished, _) = refresh_watching(&state, &folder, &mut monitor, &|| false)?;
+
+        assert_eq!(
+            observed,
+            [
+                (root.clone(), IndexPhase::Checking),
+                (root.join(".amplefile"), IndexPhase::ReadingChats),
+            ]
+        );
+        assert_eq!(finished.files, Some(1));
+        assert!(finished.last_sync_at.is_some());
+        assert!(!finished.indexing_now);
+        assert!(finished.progress.is_none());
+        Ok(())
+    }
 
     #[test]
     fn stopped_first_refresh_keeps_committed_content_and_resumes() -> io::Result<()> {
@@ -828,12 +982,12 @@ mod tests {
             checks.set(count);
             count.is_multiple_of(20)
                 && smart_search_status(&state, &folder)
-                    .is_ok_and(|status| status.files == Some(CONTENT_SLICE) && status.indexing_now)
+                    .is_ok_and(|status| status.files.is_some_and(|files| files >= CONTENT_SLICE) && status.indexing_now)
         };
         let result = refresh_watching(&state, &folder, &mut |_| {}, &cancel);
         assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::Interrupted));
         let partial = smart_search_status(&state, &folder)?;
-        assert_eq!(partial.files, Some(CONTENT_SLICE));
+        assert!((CONTENT_SLICE..CONTENT_SLICE + 55).contains(&partial.files.unwrap()));
         assert_eq!(partial.last_sync_at, None);
         let scope = Scope::new(&state, &folder, false)?;
         let db = open_db(&scope, &state, false)?.expect("committed index");

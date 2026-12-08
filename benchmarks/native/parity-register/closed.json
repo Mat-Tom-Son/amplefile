@@ -2356,5 +2356,41 @@
   "BE-PLAT-195": {
     "merge": "dc6d694b",
     "note": "CLI and platform parity, second pass"
+  },
+  "FE-SET-008": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-010": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-016": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-059": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-061": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-099": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-100": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-101": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-110": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
   }
 }

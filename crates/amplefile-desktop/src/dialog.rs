@@ -1,15 +1,15 @@
 //! File-window dialogs share a focus stack, command buttons and motion policy.
 use crate::appearance::theme::Color;
 use crate::semantics::{self, Description};
-use accesskit::Role;
 use crate::version_history::HistoryDialog;
 use crate::{controls::Button, motion::DialogEntrance, tabs::FileTabs};
+use accesskit::Role;
 use gpui::{
     AnyElement, App, Context, Entity, EntityId, FocusHandle, Focusable, IntoElement, KeyBinding,
     MouseButton, Render, SharedString, Window, actions, div, prelude::*, px, relative,
 };
 use gpui_component::{
-    ActiveTheme, Disableable, IconName, Root, Sizable, StyledExt,
+    Disableable, IconName, Root, Sizable, StyledExt,
     button::ButtonVariant,
     h_flex,
     input::{InputState, SelectAll},
@@ -517,7 +517,7 @@ impl Render for DialogLayer {
                         .gap(px(14.))
                         .bg(crate::appearance::rgb(Color::Card))
                         .border_1()
-                        .border_color(cx.theme().border)
+                        .border_color(crate::appearance::rgb(Color::CardBorder))
                         .child(
                             div()
                                 .font_semibold()

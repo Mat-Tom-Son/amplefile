@@ -361,95 +361,93 @@ pub(super) fn candidates(
     best.truncate(200);
     Ok(Some(best))
 }
-pub(super) fn index_pending(db: &Connection, cancelled: &dyn Fn() -> bool) -> io::Result<bool> {
-    let mut q = db
-        .prepare(
-            "SELECT c.id,coalesce(t.tries,0) FROM chunks c
-         JOIN contents s ON s.sha256=c.sha256
-         LEFT JOIN embedding_tries t ON t.chunk_id=c.id AND t.embedder=?1
-         WHERE c.ordinal<400 AND length(c.body)<=131072
-         AND s.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat')
-         AND coalesce(t.tries,0)<2
-         AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.chunk_id=c.id AND v.embedder=?1)
-         ORDER BY c.id LIMIT 400",
+pub(super) fn index_pending(
+    db: &Connection,
+    verify: &dyn Fn() -> io::Result<()>,
+    progress: &mut progress::Pass<'_>,
+) -> io::Result<bool> {
+    const LIMIT: usize = 400;
+    const CHUNKS: &str = "FROM chunks c JOIN contents s ON s.sha256=c.sha256
+        LEFT JOIN embedding_tries t ON t.chunk_id=c.id AND t.embedder=?1
+        LEFT JOIN vectors v ON v.chunk_id=c.id AND v.embedder=?1
+        WHERE c.ordinal<400 AND length(c.body)<=131072
+        AND s.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat')";
+    const PENDING: &str = "v.chunk_id IS NULL AND coalesce(t.tries,0)<2";
+    let (total, pending): (usize, usize) = db
+        .query_row(
+            &format!("SELECT count(*), count(*) FILTER (WHERE {PENDING}) {CHUNKS}"),
+            [ID],
+            |row| Ok((row.get::<_, u32>(0)? as usize, row.get::<_, u32>(1)? as usize)),
         )
         .map_err(sql)?;
-    let waiting = q
-        .query_map([ID], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?))
-        })
+    if pending == 0 {
+        return Ok(false);
+    }
+    let mut done = total - pending;
+    progress.phase_at(IndexPhase::Meaning, Some(total), done);
+    let waiting = db
+        .prepare(&format!(
+            "SELECT c.id, coalesce(t.tries,0) {CHUNKS} AND {PENDING} ORDER BY c.id LIMIT {LIMIT}"
+        ))
+        .map_err(sql)?
+        .query_map([ID], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?)))
         .map_err(sql)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(sql)?;
-    let mut read = db
-        .prepare("SELECT body FROM chunks WHERE id=?")
-        .map_err(sql)?;
-    let mut scanned = 0;
+    let mut read = db.prepare("SELECT body FROM chunks WHERE id=?").map_err(sql)?;
     let mut endings = 0;
-    let mut updated = false;
-    let mut confirming = false;
-    let mut stopped = false;
     for (chunk, tries) in waiting {
-        if cancelled() {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "Indexing stopped.",
-            ));
-        }
+        verify()?;
         let bytes: Vec<u8> = read.query_row([chunk], |row| row.get(0)).map_err(sql)?;
         let body = rank::inflate(&bytes)?;
         let result = try_embedding(&body, false, None);
-        if cancelled() {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "Indexing stopped.",
-            ));
+        verify()?;
+        if matches!(result, Err(EmbeddingMiss::Unavailable)) {
+            return Ok(false);
         }
-        scanned += 1;
+        let tx = db.unchecked_transaction().map_err(sql)?;
         match result {
             Ok(e) => {
-                db.execute(
+                tx.execute(
                     "INSERT INTO vectors(chunk_id,embedder,encoded) VALUES(?,?,?)",
                     params![chunk, ID, encode(&e.vector)],
                 )
                 .map_err(sql)?;
-                db.execute(
+                tx.execute(
                     "DELETE FROM embedding_tries WHERE chunk_id=? AND embedder=?",
                     params![chunk, ID],
                 )
                 .map_err(sql)?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO meta(key,value) VALUES('vectorsToken',?)",
+                    [uuid::Uuid::new_v4().to_string()],
+                )
+                .map_err(sql)?;
                 endings = 0;
-                updated = true;
+                done += 1;
             }
-            Err(EmbeddingMiss::WorkerEnded) => {
+            Err(_) => {
                 let tries = tries + 1;
-                db.execute(
+                tx.execute(
                     "INSERT INTO embedding_tries(chunk_id,embedder,tries) VALUES(?,?,?)
                      ON CONFLICT(chunk_id,embedder) DO UPDATE SET tries=excluded.tries",
                     params![chunk, ID, tries],
                 )
                 .map_err(sql)?;
-                confirming |= tries == 1;
                 endings += 1;
-                if endings == 9 {
-                    stopped = true;
-                    break;
-                }
-            }
-            Err(EmbeddingMiss::Unavailable) => {
-                stopped = true;
-                break;
+                done += usize::from(tries == 2);
             }
         }
+        verify()?;
+        tx.commit().map_err(sql)?;
+        progress.advance(done);
+        if endings == 9 {
+            return Ok(false);
+        }
     }
-    if updated {
-        db.execute(
-            "INSERT OR REPLACE INTO meta(key,value) VALUES('vectorsToken',?)",
-            [uuid::Uuid::new_v4().to_string()],
-        )
-        .map_err(sql)?;
-    }
-    Ok(!stopped && (scanned == 400 || confirming))
+    // A failed passage waits for a later ordinary pass. Only unread work
+    // beyond this pass's budget calls for an immediate continuation.
+    Ok(pending > LIMIT)
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -503,7 +501,10 @@ for line in sys.stdin:
             format!("poison {}\nhealthy", "word ".repeat(399)),
         )?;
         for expected in [1, 2, 2] {
-            refresh_smart_search(&state, &folder)?;
+            let (_, more) = super::super::sync::refresh_watching(
+                &state, &folder, &mut |_| {}, &|| false,
+            )?;
+            assert!(!more);
             let scope = Scope::new(&state, &folder, false)?;
             let db = open_db(&scope, &state, false)?.expect("index database");
             let tries: u32 = db

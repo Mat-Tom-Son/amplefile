@@ -1,0 +1,162 @@
+{
+  "original": {
+    "light": {
+      "window": "#ffffff",
+      "sidebar": "#f1f1f4",
+      "panel": "#f5f5f7",
+      "card": "#ffffff",
+      "field": "#ffffff",
+      "text": "#1d1d1f",
+      "textMuted": "#5d5d62",
+      "textSubtle": "#66666c",
+      "button": "#ffffff",
+      "buttonHover": "#f6f6f8",
+      "stripe": "#f6f6f8",
+      "chrome": "#fafbf8",
+      "chromeBorder": "#dce0d7"
+    },
+    "dark": {
+      "window": "#1e1e21",
+      "sidebar": "#28282c",
+      "panel": "#19191c",
+      "card": "#28282c",
+      "field": "#28282c",
+      "text": "#f1f1f4",
+      "textMuted": "#adadb4",
+      "textSubtle": "#a2a2a9",
+      "button": "#3c3c41",
+      "buttonHover": "#47474c",
+      "stripe": "#262629",
+      "chrome": "#242a2c",
+      "chromeBorder": "#394143"
+    }
+  },
+  "paper": {
+    "light": {
+      "window": "#faf7f0",
+      "sidebar": "#eeeae2",
+      "panel": "#f0ebe0",
+      "card": "#faf7f0",
+      "field": "#faf7f0",
+      "text": "#302d27",
+      "textMuted": "#696154",
+      "textSubtle": "#696154",
+      "stripe": "#f0ebe0",
+      "button": "#faf7f0",
+      "buttonHover": "#e7e0d3",
+      "chrome": "#faf7f0",
+      "chromeBorder": "#dcd4c6"
+    },
+    "dark": {
+      "window": "#24211d",
+      "sidebar": "#2c2822",
+      "panel": "#1c1a17",
+      "card": "#2c2822",
+      "field": "#2c2822",
+      "text": "#f1eade",
+      "textMuted": "#bcb19f",
+      "textSubtle": "#bcb19f",
+      "stripe": "#2b2824",
+      "button": "#383229",
+      "buttonHover": "#4e483f",
+      "chrome": "#24211d",
+      "chromeBorder": "#494238"
+    }
+  },
+  "neutral": {
+    "light": {
+      "window": "#fafafa",
+      "sidebar": "#efefef",
+      "panel": "#ededed",
+      "card": "#fafafa",
+      "field": "#fafafa",
+      "text": "#252525",
+      "textMuted": "#616161",
+      "textSubtle": "#616161",
+      "stripe": "#ededed",
+      "button": "#fafafa",
+      "buttonHover": "#e3e3e3",
+      "chrome": "#fafafa",
+      "chromeBorder": "#d8d8d8"
+    },
+    "dark": {
+      "window": "#202020",
+      "sidebar": "#292929",
+      "panel": "#171717",
+      "card": "#292929",
+      "field": "#292929",
+      "text": "#eeeeee",
+      "textMuted": "#b4b4b4",
+      "textSubtle": "#b4b4b4",
+      "stripe": "#272727",
+      "button": "#343434",
+      "buttonHover": "#4a4a4a",
+      "chrome": "#202020",
+      "chromeBorder": "#404040"
+    }
+  },
+  "slate": {
+    "light": {
+      "window": "#f6f9fb",
+      "sidebar": "#e9eef2",
+      "panel": "#e7edf1",
+      "card": "#f6f9fb",
+      "field": "#f6f9fb",
+      "text": "#243541",
+      "textMuted": "#516674",
+      "textSubtle": "#516674",
+      "stripe": "#e7edf1",
+      "button": "#f6f9fb",
+      "buttonHover": "#dbe4eb",
+      "chrome": "#f6f9fb",
+      "chromeBorder": "#cdd8e0"
+    },
+    "dark": {
+      "window": "#1a272f",
+      "sidebar": "#22343e",
+      "panel": "#121b21",
+      "card": "#22343e",
+      "field": "#22343e",
+      "text": "#e5eff4",
+      "textMuted": "#a5bcc9",
+      "textSubtle": "#a5bcc9",
+      "stripe": "#212e36",
+      "button": "#2b424e",
+      "buttonHover": "#415762",
+      "chrome": "#1a272f",
+      "chromeBorder": "#354c5a"
+    }
+  },
+  "ink": {
+    "light": {
+      "window": "#ffffff",
+      "sidebar": "#e9e9eb",
+      "panel": "#ededf0",
+      "card": "#ffffff",
+      "field": "#ffffff",
+      "text": "#18181c",
+      "textMuted": "#575762",
+      "textSubtle": "#575762",
+      "stripe": "#ededf0",
+      "button": "#ffffff",
+      "buttonHover": "#e0e0e5",
+      "chrome": "#ffffff",
+      "chromeBorder": "#ceced5"
+    },
+    "dark": {
+      "window": "#0e0e11",
+      "sidebar": "#19191e",
+      "panel": "#050507",
+      "card": "#19191e",
+      "field": "#19191e",
+      "text": "#f4f4f6",
+      "textMuted": "#b3b3c2",
+      "textSubtle": "#b3b3c2",
+      "stripe": "#161619",
+      "button": "#25252d",
+      "buttonHover": "#3e3e45",
+      "chrome": "#0e0e11",
+      "chromeBorder": "#35353f"
+    }
+  }
+}

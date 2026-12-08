@@ -261,11 +261,10 @@ fn suspension(detail: &Value, folders: &Value) -> String {
         })
         .collect::<Vec<_>>();
     let verb = if missing.len() > 1 { "are" } else { "is" };
-    let names = if missing.is_empty() {
-        "A referenced Connected Folder".into()
-    } else {
-        missing.join(", ")
-    };
+    if missing.is_empty() {
+        return "A referenced Connected Folder is no longer available. Review the automation before turning it on again.".into();
+    }
+    let names = missing.join(", ");
     format!("{names} {verb} no longer available. Review the automation before turning it on again.")
 }
 

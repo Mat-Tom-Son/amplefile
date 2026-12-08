@@ -46,7 +46,23 @@ pub fn device_appearance() -> DeviceAppearance {
                     .fold(0, |c, n| (c << 8) | (n * 255.).round() as u32)
             })
         });
-    let contrast = value(groups[0], "contrast").and_then(|v| u32::try_from(v).ok()) == Some(1);
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let running = |name: &str| {
+        desktop
+            .split(':')
+            .any(|part| part.eq_ignore_ascii_case(name))
+    };
+    let gsettings = |group, name| {
+        Command::new("gsettings")
+            .args(["get", group, name])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .and_then(|output| String::from_utf8(output.stdout).ok())
+            .map(|result| result.trim().trim_matches('\'').to_owned())
+    };
+    let contrast = value(groups[0], "contrast").and_then(|v| u32::try_from(v).ok()) == Some(1)
+        || (running("gnome") && gsettings(groups[2], "high-contrast").as_deref() == Some("true"));
     let enabled = value(groups[1], "enable-animations").and_then(|v| bool::try_from(v).ok());
     let reduced = value(groups[2], "reduced-motion").and_then(|v| String::try_from(v).ok());
     // Fedora's portal publishes the standardized keys; GNOME supplies its
@@ -55,12 +71,8 @@ pub fn device_appearance() -> DeviceAppearance {
         v == "on" || v == "reduce"
     } else if let Some(v) = enabled {
         !v
-    } else if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|v| v.to_uppercase().contains("GNOME"))
-    {
-        Command::new("gsettings")
-            .args(["get", "org.gnome.desktop.interface", "enable-animations"])
-            .output()
-            .is_ok_and(|r| r.status.success() && r.stdout.starts_with(b"false"))
+    } else if running("gnome") {
+        gsettings(groups[1], "enable-animations").as_deref() == Some("false")
     } else {
         false
     };
@@ -69,12 +81,7 @@ pub fn device_appearance() -> DeviceAppearance {
         Some(2) => Some(true),
         _ => None,
     };
-    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
-        desktop
-            .split(':')
-            .any(|part| part.eq_ignore_ascii_case("kde"))
-    });
-    let buttons = if kde {
+    let buttons = if running("kde") {
         let config = std::env::var_os("XDG_CONFIG_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| {
@@ -85,19 +92,22 @@ pub fn device_appearance() -> DeviceAppearance {
             .unwrap_or_default();
         Some(crate::WindowButtons::kde(&text))
     } else {
-        value(groups[3], "button-layout")
-            .and_then(|v| String::try_from(v).ok())
-            .or_else(|| {
-                Command::new("gsettings")
-                    .args(["get", groups[3], "button-layout"])
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .and_then(|o| String::from_utf8(o.stdout).ok())
-                    .map(|layout| layout.trim().trim_matches('\'').to_owned())
-            })
-            .as_deref()
-            .and_then(crate::WindowButtons::gnome)
+        let local = || {
+            gsettings(groups[3], "button-layout")
+                .as_deref()
+                .and_then(crate::WindowButtons::gnome)
+        };
+        let portal = || {
+            value(groups[3], "button-layout")
+                .and_then(|v| String::try_from(v).ok())
+                .as_deref()
+                .and_then(crate::WindowButtons::gnome)
+        };
+        if running("gnome") {
+            local().or_else(portal)
+        } else {
+            portal().or_else(local)
+        }
     };
     DeviceAppearance {
         accent,

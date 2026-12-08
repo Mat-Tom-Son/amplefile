@@ -20,6 +20,9 @@ pub use settings::{set_smart_search_master, smart_search_master_enabled};
 #[path = "index_attention.rs"]
 mod attention;
 pub use attention::{INDEX_ATTENTION_PAGE_SIZE, IndexAttention, smart_search_attention};
+#[path = "index_progress.rs"]
+mod progress;
+pub use progress::{IndexPhase, IndexProgress};
 const SCHEMA: &str = include_str!("index_schema.sql");
 
 #[derive(Clone, Debug, Serialize)]
@@ -38,6 +41,8 @@ pub struct SmartSearchStatus {
     // The desktop reads the live refresh lease. Public status records keep their existing shape.
     #[serde(skip)]
     pub indexing_now: bool,
+    #[serde(skip)]
+    pub progress: Option<IndexProgress>,
 }
 
 fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
@@ -237,12 +242,16 @@ fn refresh_in_progress(scope: &Scope) -> io::Result<bool> {
 
 fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
     let mode = mode(scope)?;
+    let indexing_now = mode == "on" && refresh_in_progress(scope)?;
     let mut result = SmartSearchStatus {
         master_enabled: settings::enabled_at(scope._state_lease.as_ref().unwrap())?,
         pictures: preferences(scope._state_lease.as_ref().unwrap())?
             .get(&scope.id)
             .is_none_or(|v| v["pictures"] != false),
-        indexing_now: mode == "on" && refresh_in_progress(scope)?,
+        indexing_now,
+        progress: (mode == "on")
+            .then(|| progress::read(scope, indexing_now))
+            .flatten(),
         enabled: mode != "off",
         mode,
         ranking: "lexical".into(),

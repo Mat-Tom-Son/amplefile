@@ -864,6 +864,8 @@ fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
         .map(|_| ()),
         cli.set_image_model(None),
         cli.set_image_provider_key("openai".into(), Some("unused-test-value".into())),
+        cli.change_image_provider_key("openai".into(), None, "missing".into())
+            .map(|_| ()),
         cli.computer_control(amplefile_host::ComputerControlAction::Status)
             .map(|_| ()),
         cli.add_generated_image("example", "example").map(|_| ()),
@@ -2174,7 +2176,11 @@ done
     assert_eq!(recovered["restored"]["path"], "saved-link");
     assert_eq!(fs::read_link(&deleted_link)?, path);
     assert_eq!(window.get(worker)?.status, TurnStatus::Running);
-    assert!(amplefile_core::Registry::load(&state)?.select(folder_id).is_ok());
+    assert!(
+        amplefile_core::Registry::load(&state)?
+            .select(folder_id)
+            .is_ok()
+    );
     assert_eq!(fs::read_to_string(&file)?, "Current text\n");
     fs::write(folder.join("name.txt"), b"rename me during this turn")?;
     let renamed = act(
@@ -2286,7 +2292,10 @@ fn worker_handoff_recovers_a_lost_reply_over_a_fresh_mcp_connection() -> io::Res
     fs::set_permissions(&pi, fs::Permissions::from_mode(0o700))?;
     let mut engine = Command::new(env!("CARGO_BIN_EXE_amplefile-engine"));
     engine
-        .env("PATH", std::env::join_paths([&bin, Path::new("/usr/bin")]).map_err(io::Error::other)?)
+        .env(
+            "PATH",
+            std::env::join_paths([&bin, Path::new("/usr/bin")]).map_err(io::Error::other)?,
+        )
         .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
         .env("AF_CALL_TEST_DEST", &destination.id)
         .env("XDG_CONFIG_HOME", home.join("config"))
@@ -2313,7 +2322,9 @@ fn worker_handoff_recovers_a_lost_reply_over_a_fresh_mcp_connection() -> io::Res
     );
     assert_eq!(settled.reply, "Retrieved the first handoff receipt");
     let result: Value = serde_json::from_slice(&fs::read(parent.join("mcp-receipt.json"))?)?;
-    let calls = window.list(None)?.into_iter()
+    let calls = window
+        .list(None)?
+        .into_iter()
         .filter(|record| record.connected_folder_id.as_deref() == Some(&destination.id))
         .collect::<Vec<_>>();
     assert_eq!(calls.len(), 1);
