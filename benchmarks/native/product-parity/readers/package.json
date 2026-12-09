@@ -1,0 +1,27 @@
+{
+  "source": {
+    "commit": "a81b2ebd0e00733da9775df00ae03168f527370a",
+    "dirty": false
+  },
+  "artifact": "amplefile-native-local-0.1.0-1.cb9fdc605e3d.x86_64.rpm",
+  "artifact_bytes": 294826276,
+  "artifact_sha256": "259758775c39731629e366f705f7af3b8dcea989f2da569d90da7a3908eb36b9",
+  "bundle_manifest_sha256": "cb9fdc605e3d4c2df36c627923f479188298bef0077da1cd869e8ac77994a9b0",
+  "verified_payload_files": 1950,
+  "reader": {
+    "bytes": 104880816,
+    "sha256": "54e241c428bb43c4c99f7d7c62ed2e8c884a8942061407aa7e7cfcbe26789152"
+  },
+  "reader_notices": {
+    "bytes": 50508,
+    "sha256": "7184be0cf67c579156aa386134e4945fb56b0049576317af2d702b837f7c7870"
+  },
+  "embedded_models": [
+    "text-detection-ssfbcj81.onnx",
+    "text-rec-checkpoint-s52qdbqt.onnx",
+    "ch_PP-OCRv4_det_infer.onnx",
+    "en_PP-OCRv4_rec.onnx"
+  ],
+  "rpm_payload": "w3.zstdio",
+  "verified": true
+}

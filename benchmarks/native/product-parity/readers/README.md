@@ -74,7 +74,9 @@ text and does not reproduce rich formatting. The iWork reader extracts
 text, modern table values and slide notes. Complete Apple style, chart,
 legacy table and revision rendering still require coverage. The AVIF reader
 handles a single primary AV1 image and its optional alpha item. AVIF grids
-and sequence-only containers still require support. OCRS supplies the primary
+and sequences still require support. A two-frame `avis` file encoded from
+the invoice fixture returned `Quarterly invoice 4812` in linux-0.4.1 and
+`damaged` in Rust. OCRS supplies the primary
 Rust OCR implementation, so its output can differ from Tesseract even when
 both recover the same words.
 
@@ -127,3 +129,15 @@ at 1280 × 800 with the fresh scratch folder and candidate binary folder
 as its arguments. Set `GVFS_DISABLE_FUSE=1` and `GIO_USE_VFS=local`, as for
 the workspace tests. The native window's results list found each fixture by
 a term from its contents. [Window result](window.json)
+
+The Linux package verifier extracted the local RPM to disposable storage,
+validated the installed file set and matched every payload digest to the
+bundle manifest. Before packaging, the four pinned ONNX files were located
+byte-for-byte inside the helper executable. The document reader notice in
+the package includes all three license texts. The private RPM used zstd
+level 3 via the disposable RPM home to shorten compression.
+[Package verification](package.json)
+
+```sh
+python3 packaging/native/verify-linux.py "$bundle" "$artifact" --scratch target/readers/package-inspection
+```
