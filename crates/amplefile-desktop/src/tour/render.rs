@@ -318,19 +318,21 @@ impl FileManager {
             .when_some(outgoing, |card, outgoing| {
                 card.child(div().absolute().inset_0().overflow_hidden().child(outgoing))
             })
-            .child(
-                gpui::canvas(
-                    move |b, w, _| {
-                        if card_size.get() != Some((step, b.size.height)) {
-                            card_size.set(Some((step, b.size.height)));
-                            w.on_next_frame(move |_, a| a.notify(view));
-                        }
-                    },
-                    |_, _, _, _| {},
+            .when(anchor.is_some(), |card| {
+                card.child(
+                    gpui::canvas(
+                        move |b, w, _| {
+                            if card_size.get() != Some((step, b.size.height)) {
+                                card_size.set(Some((step, b.size.height)));
+                                w.on_next_frame(move |_, a| a.notify(view));
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
                 )
-                .absolute()
-                .inset_0(),
-            );
+            });
         let card = Description::new("tour-dialog", Role::Dialog, title)
             .identified_by(dialog_id())
             .modal()
@@ -454,10 +456,15 @@ impl FileManager {
                 );
             }
         }
-        Some(
-            shell
-                .child(div().absolute().left(px(left)).top(px(top)).child(card))
-                .into_any_element(),
-        )
+        let position = div().absolute().map(|position| {
+            if anchor.is_some() {
+                position.left(px(left)).top(px(top))
+            } else {
+                // Center from the card's actual layout height on its first
+                // paint, including when animations are suppressed.
+                position.inset_0().flex().items_center().justify_center()
+            }
+        });
+        Some(shell.child(position.child(card)).into_any_element())
     }
 }
