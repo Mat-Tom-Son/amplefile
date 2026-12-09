@@ -211,6 +211,11 @@ impl Tab {
             .map_or_else(|| self.saved.path(), |v| v.read(cx).path.clone())
     }
 }
+struct TabLabel {
+    name: gpui::SharedString,
+    tooltip: Option<gpui::SharedString>,
+}
+
 pub struct FileTabs {
     pub(super) dialogs: Entity<crate::dialog::DialogLayer>,
     jobs: Entity<crate::file_jobs::FileJobs>,
@@ -218,6 +223,7 @@ pub struct FileTabs {
     strip_focus: FocusHandle,
     strip_scroll: ScrollHandle,
     tabs: Vec<Tab>,
+    labels: Vec<TabLabel>,
     active: usize,
     show_bar: bool,
     hidden: bool,
@@ -282,6 +288,7 @@ impl FileTabs {
             strip_focus: cx.focus_handle().tab_stop(true),
             strip_scroll: ScrollHandle::new(),
             tabs,
+            labels: Vec::new(),
             active,
             show_bar: saved.show_bar,
             chats_filter: saved.chats_filter,
@@ -294,6 +301,49 @@ impl FileTabs {
         view.activate_with_selection(active, selected, window, cx);
         view
     }
+    fn tabs_changed(&mut self, cx: &App) {
+        let paths: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|tab| {
+                let special = tab
+                    .view
+                    .as_ref()
+                    .map_or_else(|| tab.saved.special(), |view| view.read(cx).special);
+                special.is_none().then(|| tab.path(cx))
+            })
+            .collect();
+        let names: Vec<_> = self
+            .tabs
+            .iter()
+            .zip(&paths)
+            .map(|(tab, path)| {
+                tab.view.as_ref().map_or_else(
+                    || {
+                        tab.saved.special().map_or_else(
+                            || {
+                                path.as_ref()
+                                    .map_or_else(String::new, |path| places::folder_name(path))
+                            },
+                            |place| place.name().into(),
+                        )
+                    },
+                    |view| view.read(cx).place_name(),
+                )
+            })
+            .collect();
+        self.labels = names
+            .iter()
+            .zip(&paths)
+            .enumerate()
+            .map(|(index, (_, path))| TabLabel {
+                name: labels::tab_label(index, &names, &paths).into(),
+                tooltip: path.as_ref().map(|path| path.display().to_string().into()),
+            })
+            .collect();
+        self.save(cx);
+    }
+
     pub fn save(&self, cx: &App) {
         if let Some(tab) = self.tabs.get(self.active).and_then(|tab| tab.view.as_ref()) {
             tab.read(cx).flush_chat_draft(cx);
@@ -407,7 +457,7 @@ impl FileTabs {
                         this.drive_ejected(mounts, fallback, name, window, cx);
                     }
                     TabEvent::Navigated => {
-                        this.save(cx);
+                        this.tabs_changed(cx);
                         cx.notify()
                     }
                     TabEvent::HiddenFiles(hidden) => {
@@ -442,7 +492,7 @@ impl FileTabs {
         }
         window.set_window_title(view.window_title());
         view.focus.focus(window);
-        self.save(cx);
+        self.tabs_changed(cx);
         cx.notify();
     }
     pub fn folder_removed(
@@ -504,7 +554,7 @@ impl FileTabs {
                 }
             }
         }
-        self.save(cx);
+        self.tabs_changed(cx);
         cx.notify();
     }
 
@@ -578,7 +628,7 @@ impl FileTabs {
                 }
             }
         }
-        self.save(cx);
+        self.tabs_changed(cx);
         cx.notify();
     }
 
@@ -666,7 +716,7 @@ impl FileTabs {
         let index = self.active + 1;
         self.tabs.insert(index, Tab::from(saved));
         if behind {
-            self.save(cx);
+            self.tabs_changed(cx);
             cx.notify();
         } else {
             self.activate(index, w, cx);
@@ -731,7 +781,8 @@ impl FileTabs {
                 )
             });
         }
-        self.save(cx);
+        self.tabs_changed(cx);
+        cx.notify();
     }
 
     fn move_tab(&mut self, dragged: u64, target: u64, cx: &mut Context<Self>) {
@@ -747,7 +798,7 @@ impl FileTabs {
         if let Some(index) = self.index_of(active) {
             self.active = index;
         }
-        self.save(cx);
+        self.tabs_changed(cx);
         cx.notify();
     }
 
@@ -802,7 +853,7 @@ impl FileTabs {
 struct DraggedTab {
     id: u64,
     strip: gpui::EntityId,
-    title: String,
+    title: gpui::SharedString,
 }
 
 impl Render for DraggedTab {
@@ -916,41 +967,11 @@ impl Render for FileTabs {
                 .flex_shrink_0();
             use crate::semantics::Description;
             use accesskit::Role;
-            let paths: Vec<_> = self
-                .tabs
-                .iter()
-                .map(|tab| {
-                    let special = tab
-                        .view
-                        .as_ref()
-                        .map_or_else(|| tab.saved.special(), |view| view.read(cx).special);
-                    special.is_none().then(|| tab.path(cx))
-                })
-                .collect();
-            let names: Vec<_> = self
-                .tabs
-                .iter()
-                .zip(&paths)
-                .map(|(tab, path)| {
-                    tab.view.as_ref().map_or_else(
-                        || {
-                            tab.saved.special().map_or_else(
-                                || {
-                                    path.as_ref()
-                                        .map_or_else(String::new, |path| places::folder_name(path))
-                                },
-                                |place| place.name().into(),
-                            )
-                        },
-                        |view| view.read(cx).place_name(),
-                    )
-                })
-                .collect();
             let owner = cx.entity_id();
-            for (i, tab) in self.tabs.iter().enumerate() {
+            for (i, (tab, label)) in self.tabs.iter().zip(&self.labels).enumerate() {
                 let tab_id = tab.id;
-                let name = labels::tab_label(i, &names, &paths);
-                let tooltip = paths[i].as_ref().map(|path| path.display().to_string());
+                let name = label.name.clone();
+                let tooltip = label.tooltip.clone();
                 let selected = i == self.active;
                 let close =
                     Description::new(("close-tab-control", tab_id), Role::Button, "Close Tab")
@@ -1048,7 +1069,7 @@ impl Render for FileTabs {
                         .properties(|node| {
                             node.set_selected(selected);
                             if let Some(path) = tooltip {
-                                node.set_description(path);
+                                node.set_description(path.to_string());
                             }
                         })
                         .press(

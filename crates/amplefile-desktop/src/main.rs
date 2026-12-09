@@ -456,7 +456,11 @@ impl FileManager {
                             this.chat.reset(window, cx);
                         }
                         this.extras.setup_offer = snapshot.setup_offer;
+                        let old_label = this.place_name();
                         this.folder = snapshot.folder;
+                        if this.place_name() != old_label {
+                            cx.emit(tabs::TabEvent::Navigated);
+                        }
                         this.remember_connected_folder();
                         this.resolve_folder_title(window);
                         this.read_smart_search(cx);
