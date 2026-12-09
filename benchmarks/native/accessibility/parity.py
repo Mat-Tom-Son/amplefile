@@ -1230,9 +1230,13 @@ def listing_details(exe, folder, scratch):
                 "xprop", "-spy", "-id", hex(window), "_NET_WM_NAME", stdout=recorded
             ):
                 eventually("title observer attached", lambda: folder.name in titles.read_text())
-                activate(named("Sized", "list item", listing))
+                sized = named("Sized", "list item", listing)
+                activate(sized)
+                eventually("the file list reports Sized selected", lambda:
+                           has_state(sized, at.STATE_SELECTED))
                 key("Down", "Control_L")
-                named("Sized contents", "list box")
+                destination = named("Sized contents", "list box")
+                named("Inside.txt", "list item", destination)
                 named(folder.name, "frame")
                 activate(named("Back", "button"))
                 listing = named(f"{folder.name} contents", "list box")
