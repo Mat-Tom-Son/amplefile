@@ -72,7 +72,9 @@ pub fn picture(bytes: &[u8], ocr: Option<&mut Ocr>) -> Result<Report, Outcome> {
         report.push(line);
         report.push("\n");
     }
-    Ok(report.finish())
+    let mut report = report.finish();
+    report.try_labels = report.passages.is_empty() && w.max(h) >= 48;
+    Ok(report)
 }
 /// Locate full-resolution image directories with the TIFF decoder. Each selected
 /// IFD becomes the first image of the in-memory TIFF, so the normal decoder

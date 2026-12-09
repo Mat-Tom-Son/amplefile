@@ -19,6 +19,8 @@ mod ocr;
 mod office;
 #[path = "../reader/pages.rs"]
 mod pages;
+#[path = "../reader/picture_labels.rs"]
+mod picture_labels;
 #[path = "../reader/sandbox.rs"]
 mod sandbox;
 #[path = "../reader/text_report.rs"]
@@ -41,7 +43,8 @@ fn run() -> io::Result<Report> {
         .unwrap_or(300usize)
         .min(300);
     sandbox::resources()?;
-    if pictures {
+    let labels = format == "picture-labels";
+    if pictures || labels {
         // SAFETY: this one-request binary has yet to start any threads.
         unsafe { std::env::set_var("RTEN_NUM_THREADS", "1") };
         let _ = rten::thread_pool();
@@ -50,7 +53,8 @@ fn run() -> io::Result<Report> {
             .build_global()
             .map_err(io::Error::other)?;
     }
-    let mut ocr = pictures.then(ocr::Ocr::open).flatten();
+    let mut ocr = (pictures && !labels).then(ocr::Ocr::open).flatten();
+    let labels = labels.then(picture_labels::Labels::open).flatten();
     sandbox::enter()?;
     if format == "probe" {
         if std::fs::File::open("/dev/null").is_ok()
@@ -81,6 +85,9 @@ fn run() -> io::Result<Report> {
         "epub" => office::epub(&bytes),
         "pdf" => pages::pdf(bytes, start, pictures, remaining, ocr.as_mut()),
         "picture" => pages::picture(&bytes, ocr.as_mut()),
+        "picture-labels" => labels.ok_or(Outcome::Unavailable).and_then(|labels| {
+            pages::picture_pixels(&bytes).and_then(|picture| labels.read(&picture))
+        }),
         "tiff" => pages::tiff(bytes, start, remaining, ocr.as_mut()),
         _ => Err(Outcome::Unavailable),
     };

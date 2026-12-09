@@ -258,6 +258,7 @@ The accompanying license is in [Inter-OFL.txt](crates/amplefile-desktop/assets/I
 
 ## Native document reader models
 
-The Rust document reader embeds Robert Knight’s OCRS models (CC-BY-SA-4.0).
-Native bundles carry the full model licenses and attribution in
+The Rust document reader embeds Robert Knight’s OCRS models (CC-BY-SA-4.0)
+and the PaddleOCR PP-OCRv4 text detector, English recognizer and dictionary
+(Apache-2.0). Native bundles carry the full model licenses and attribution in
 `READER-MODEL-NOTICES.txt`. [Model sources and digests](resources/reader-models/NOTICE.md)

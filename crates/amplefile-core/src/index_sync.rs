@@ -3,7 +3,7 @@ use rusqlite::{Transaction, TransactionBehavior};
 use std::io::BufRead;
 const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_EXPORT: u64 = 128 * 1024 * 1024;
-const READER_VERSION: u32 = 10;
+const READER_VERSION: u32 = 11;
 const MAX_CHUNKS: usize = 2000;
 const MAX_WALK: usize = 200_000;
 const COMPARE_SLICE: usize = 2_000;
@@ -614,7 +614,7 @@ impl Sync<'_, '_> {
                         "{digest}:pdf:{}",
                         if self.pictures { "ocr6" } else { "text" }
                     ),
-                    Some("picture") => format!("{digest}:picture:3"),
+                    Some("picture") => format!("{digest}:picture:4"),
                     Some("tiff") => format!("{digest}:tiff:4"),
                     Some("email") => format!("{digest}:email:3"),
                     Some(

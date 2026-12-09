@@ -232,6 +232,8 @@ dependencies = [
  "rayon",
  "regex",
  "rten",
+ "rten-imageproc",
+ "rten-tensor",
  "rtf-parser-tt",
  "rusqlite",
  "rustix 1.1.6",

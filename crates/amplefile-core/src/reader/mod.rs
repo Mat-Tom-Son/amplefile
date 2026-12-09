@@ -145,7 +145,23 @@ pub(crate) fn read(
     let mut budget = 300;
     let mut total = 0;
     loop {
-        let report = batch(&binary, format, bytes, pictures, offset, budget, cancelled);
+        let mut report = batch(&binary, format, bytes, pictures, offset, budget, cancelled);
+        if pictures
+            && format == "picture"
+            && report.outcome == Outcome::Read
+            && report.try_labels
+            && !cancelled()
+        {
+            report = batch(
+                &binary,
+                "picture-labels",
+                bytes,
+                false,
+                offset,
+                budget,
+                cancelled,
+            );
+        }
         if report.outcome != Outcome::Read {
             return report;
         }

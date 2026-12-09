@@ -496,7 +496,7 @@ Computer Control tools refuse fields outside their advertised schema so a misspe
 
 See the [Linux package and installation guide](native-linux.md) for prerequisites and the side-by-side identities.
 
-The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The isolated document reader uses Rust decoders and embedded OCR models. The embedding worker links the upstream inference library. The desktop discovers both helpers and the pinned Granite model beside the Engine. The reader indexes binary Word and PowerPoint, iWork, and AVIF. The RPM and DEB declare libsecret for image-provider secure storage, a Mesa Vulkan driver for software rendering and XDG Desktop Portal for integration.
+The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The isolated document reader uses Rust decoders and embedded OCR models. The embedding worker links the upstream inference library. The desktop discovers both helpers and the pinned Granite model beside the Engine. The reader indexes binary Word and PowerPoint, iWork, and AVIF. Offline picture OCR can check sparse or turned lettering in a second disposable reader, using the packaged PaddleOCR models. The RPM and DEB declare libsecret for image-provider secure storage, a Mesa Vulkan driver for software rendering and XDG Desktop Portal for integration.
 
 ```sh
 cargo build --release --locked --workspace

@@ -1,9 +1,12 @@
 #![cfg(feature = "document-reader")]
-use amplefile_core::{Registry, refresh_smart_search, set_smart_search_enabled, smart_search};
+use amplefile_core::{
+    Registry, configure_smart_search, refresh_smart_search, set_smart_search_enabled, smart_search,
+    smart_search_attention,
+};
 use serde_json::Value;
 use std::{
     fs,
-    io::{Cursor, Write},
+    io::{Cursor, Seek, SeekFrom, Write},
     process::{Command, Stdio},
 };
 const WORKER: &str = env!("CARGO_BIN_EXE_amplefile-document-reader");
@@ -167,7 +170,6 @@ fn sandbox_is_closed_and_office_and_pdf_preserve_locations() {
     assert_eq!(read("docx", &over, false)["outcome"], "too-large");
 }
 #[test]
-#[ignore = "requires Tesseract 5 and its installed English data"]
 fn ocr_reads_a_real_picture_and_raster_only_pdf() {
     for (fmt, data) in [("picture", INVOICE.to_vec()), ("pdf", fixture_pdf(true))] {
         let value = read(fmt, &data, true);
@@ -272,7 +274,6 @@ fn legacy_excel_mail_rtf_html_and_epub_read_only_material_in_the_document() {
 }
 
 #[test]
-#[ignore = "uses installed Tesseract 5 and the English data file"]
 fn multipage_tiff_returns_real_page_locations_and_skips_thumbnail_directories() {
     use tiff::{
         encoder::{TiffEncoder, colortype::Gray8},
@@ -307,6 +308,186 @@ fn multipage_tiff_returns_real_page_locations_and_skips_thumbnail_directories() 
                 .as_str()
                 .unwrap()
                 .contains("Quarterly invoice 4812")
+        );
+    }
+}
+
+type DocumentFixture = (
+    &'static str,
+    &'static str,
+    &'static [u8],
+    &'static [&'static str],
+);
+const BINARY_AND_IWORK: &[DocumentFixture] = &[
+    (
+        "doc",
+        "letter.doc",
+        include_bytes!("fixtures/reader/letter.doc"),
+        &["Jasper survey", "Amber deposits near Zürich.", "Λιθογραφία"],
+    ),
+    (
+        "ppt",
+        "talk.ppt",
+        include_bytes!("fixtures/reader/talk.ppt"),
+        &[
+            "Galena observations",
+            "Tourmaline deposits near Bogotá.",
+            "Cinnabar sample",
+        ],
+    ),
+    (
+        "pages",
+        "report.pages",
+        include_bytes!("fixtures/reader/report.pages"),
+        &["Byzantium survey", "The azurite mosaic needs restoration."],
+    ),
+    (
+        "numbers",
+        "ledger.numbers",
+        include_bytes!("fixtures/reader/ledger.numbers"),
+        &["Greenhouse", "Cardamom | 416", "Tamarind | 8"],
+    ),
+    (
+        "keynote",
+        "brief.key",
+        include_bytes!("fixtures/reader/brief.key"),
+        &[
+            "Zircon briefing",
+            "Redwood habitats",
+            "Peridot review",
+            "Aquifer mapping",
+        ],
+    ),
+];
+const PLACARD: &[u8] = include_bytes!("fixtures/reader/placard.png");
+const AVIF: &[u8] = include_bytes!("fixtures/reader/invoice.avif");
+
+#[test]
+fn legacy_word_powerpoint_and_iwork_retain_searchable_text_order() {
+    for &(format, _, bytes, phrases) in BINARY_AND_IWORK {
+        let report = read(format, bytes, false);
+        assert_eq!(report["outcome"], "read", "{format}: {report}");
+        assert_eq!(report["truncated"], false, "{format}: {report}");
+        let mut remaining = report["passages"][0]["text"].as_str().unwrap();
+        for phrase in phrases {
+            remaining = remaining
+                .split_once(phrase)
+                .unwrap_or_else(|| panic!("Missing {phrase:?} in {format}: {report}"))
+                .1;
+        }
+        assert_eq!(report["passages"][0]["location"], serde_json::json!({}));
+    }
+}
+
+#[test]
+fn damaged_and_truncated_inputs_stay_inside_the_reader_contract() {
+    let formats = BINARY_AND_IWORK
+        .iter()
+        .map(|&(format, _, bytes, _)| (format, bytes, false))
+        .chain([("picture", AVIF, true), ("picture-labels", PLACARD, false)]);
+    for (format, bytes, pictures) in formats {
+        for cut in [0, 1, 7, bytes.len() / 3] {
+            let report = read(format, &bytes[..cut], pictures);
+            assert_eq!(report["outcome"], "damaged", "{format}, {cut}: {report}");
+            assert_eq!(report["passages"], serde_json::json!([]));
+        }
+        for offset in [0, bytes.len() / 8, bytes.len() / 2, bytes.len() - 5] {
+            let mut corrupt = bytes.to_vec();
+            let end = (offset + 9).min(corrupt.len());
+            for byte in &mut corrupt[offset..end] {
+                *byte ^= 0xff;
+            }
+            let report = read(format, &corrupt, pictures);
+            assert!(
+                matches!(
+                    report["outcome"].as_str(),
+                    Some("read" | "damaged" | "locked" | "too-large")
+                ),
+                "{format}, {offset}: {report}"
+            );
+            if report["outcome"] != "read" {
+                assert_eq!(report["passages"], serde_json::json!([]));
+            }
+        }
+    }
+}
+
+#[test]
+fn recall_indexes_the_new_documents_and_avif_and_records_damage() {
+    const TEST: &str = "recall_indexes_the_new_documents_and_avif_and_records_damage";
+    const CHILD: &str = "AMPLEFILE_NEW_READERS_TEST_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        assert!(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", TEST])
+                .env("AMPLEFILE_DOCUMENT_READER", WORKER)
+                .env(CHILD, "1")
+                .status()
+                .unwrap()
+                .success()
+        );
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("folder");
+    let state = temp.path().join("state");
+    fs::create_dir(&root).unwrap();
+    let folder = Registry::connect(&state, &root).unwrap();
+    for &(_, path, bytes, _) in BINARY_AND_IWORK {
+        fs::write(root.join(path), bytes).unwrap();
+    }
+    fs::write(root.join("invoice.avif"), AVIF).unwrap();
+    fs::write(root.join("placard.png"), PLACARD).unwrap();
+    fs::write(root.join("damaged.doc"), b"Damaged binary Word").unwrap();
+    let (_, _, word, _) = BINARY_AND_IWORK[0];
+    let mut locked = cfb::CompoundFile::open(Cursor::new(word.to_vec())).unwrap();
+    let mut stream = locked.open_stream("WordDocument").unwrap();
+    stream.seek(SeekFrom::Start(10)).unwrap();
+    stream.write_all(&0x0300_u16.to_le_bytes()).unwrap();
+    stream.flush().unwrap();
+    drop(stream);
+    fs::write(root.join("locked.doc"), locked.into_inner().into_inner()).unwrap();
+    set_smart_search_enabled(&state, &folder, true).unwrap();
+    configure_smart_search(&state, &folder, None, Some(false)).unwrap();
+    refresh_smart_search(&state, &folder).unwrap();
+    assert!(
+        smart_search(&state, &folder, "4812", 10)
+            .unwrap()
+            .hits
+            .is_empty()
+    );
+
+    let primary = read("picture", PLACARD, true);
+    assert_eq!(primary["passages"], serde_json::json!([]));
+    assert_eq!(primary["try_labels"], true);
+    configure_smart_search(&state, &folder, None, Some(true)).unwrap();
+    let status = refresh_smart_search(&state, &folder).unwrap();
+    assert_eq!(status.files, Some(7));
+    assert_eq!(status.unread_files, 0);
+    let attention = smart_search_attention(&state, &folder, 0).unwrap();
+    assert_eq!(attention.total, 2);
+    assert_eq!(attention.entries[0].path, "damaged.doc");
+    assert_eq!(attention.entries[0].reason, "damaged");
+    assert_eq!(attention.entries[1].path, "locked.doc");
+    assert_eq!(attention.entries[1].reason, "locked");
+    for (query, path) in [
+        ("Jasper", "letter.doc"),
+        ("Cinnabar", "talk.ppt"),
+        ("azurite", "report.pages"),
+        ("Cardamom 416", "ledger.numbers"),
+        ("Aquifer", "brief.key"),
+        ("Quarterly invoice 4812", "invoice.avif"),
+        ("Carnelian", "placard.png"),
+    ] {
+        let response = smart_search(&state, &folder, query, 10).unwrap();
+        let hit = response
+            .hits
+            .iter()
+            .find(|h| h.path.as_deref() == Some(path));
+        assert!(hit.is_some(), "{query}: {:?}", response.hits);
+        assert!(
+            hit.unwrap().location.get("lines").is_none(),
+            "{query} has synthetic source lines"
         );
     }
 }

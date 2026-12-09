@@ -46,6 +46,8 @@ snap = { version = "1.1", optional = true }
 avif-parse = { version = "2.1", optional = true }
 rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8", "bitdepth_16"], optional = true }
 rten = { version = "0.28", default-features = false, features = ["onnx_format"], optional = true }
+rten-imageproc = { version = "0.28", optional = true }
+rten-tensor = { version = "0.28", optional = true }
 ocrs = { version = "0.14", default-features = false, features = ["onnx"], optional = true }
 rayon = { version = "1.12", optional = true }
 libc = { version = "0.2", optional = true }
@@ -61,7 +63,7 @@ sha2 = "0.10"
 tempfile = "3"
 
 [features]
-document-reader = ["dep:tiff","dep:mail-parser","dep:html2text","dep:rtf-parser-tt","dep:calamine","dep:quick-xml", "dep:pdf-extract", "dep:lopdf", "dep:hayro", "dep:image", "dep:cfb", "dep:encoding_rs", "dep:snap", "dep:avif-parse", "dep:rav1d", "dep:rten", "dep:ocrs", "dep:rayon","dep:libc","dep:seccompiler"]
+document-reader = ["dep:tiff","dep:mail-parser","dep:html2text","dep:rtf-parser-tt","dep:calamine","dep:quick-xml", "dep:pdf-extract", "dep:lopdf", "dep:hayro", "dep:image", "dep:cfb", "dep:encoding_rs", "dep:snap", "dep:avif-parse", "dep:rav1d", "dep:rten", "dep:rten-imageproc", "dep:rten-tensor", "dep:ocrs", "dep:rayon","dep:libc","dep:seccompiler"]
 llama-cpp-2 = ["dep:llama-cpp-2"]
 
 [[bin]]

@@ -190,6 +190,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             include_str!("../../../resources/reader-models/NOTICE.md"),
             "\nOCRS license\n\n",
             include_str!("../../../resources/reader-models/OCRS-LICENSE.txt"),
+            "\nPaddleOCR license\n\n",
+            include_str!("../../../resources/reader-models/PaddleOCR-LICENSE.txt"),
         ),
     )?;
     manifest["files"][reader_notices] =
