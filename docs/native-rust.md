@@ -57,9 +57,11 @@ window's dialog collection.
 Settings uses the same modal tree. Its page tabs, keyboard focus, inputs,
 model selectors, Limits, Automation actions and status messages come from
 the painted controls. Masked provider credentials expose an editable field
-without publishing its contents. Settings keeps available data visible
-beside a read alert and retry, including the last Search folder rows,
-Image Provider rows, model rows, and Recently Deleted retention.
+without publishing its contents. A failed refresh keeps available Search
+folder rows, Image Provider rows, models, and Recently Deleted retention
+visible beside the read alert. Without a loaded result, the pane avoids a
+false empty state. Appearance and saved presets explain their read
+failures without a retry button.
 
 The front modal exposes its own controls and focus. File-window menus and
 the chooser publish command rows, disabled states, checkboxes for toggles,
@@ -97,7 +99,9 @@ refresh the relevant layout and accessibility state.
 
 **Settings → File Manager** shows the released AmpleFile's **Show Files from
 Other Apps** status. It reads the current session bus owner and service entries
-to name the active, system, or replaced file manager. Change this setting in the
+to name the active, system, or replaced file manager. While the status is
+unknown, the rows show **Checking** and the read error appears under
+**Show Files from Other Apps**. Change this setting in the
 released AmpleFile. **Open Folders with This Preview** can restore the previous
 folder handler and is unavailable while the release owns that default.
 

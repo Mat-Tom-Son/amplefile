@@ -84,20 +84,11 @@ impl Page {
         }
     }
 
-    fn read_failure(self) -> &'static str {
+    fn inline_read_error(self) -> bool {
         match self {
-            Self::Appearance => "Couldn’t read Appearance settings.",
-            Self::Search => "Couldn’t read Search settings.",
-            Self::Models => "Couldn’t read AI Models.",
-            Self::ComputerControl => "Couldn’t read Computer Control status.",
-            Self::Providers => "Couldn’t read AI Agent Apps.",
-            Self::Automations => "Couldn’t load Automations.",
-            Self::CommandLine => "Couldn’t read Command Line status.",
             #[cfg(target_os = "linux")]
-            Self::FileManager => "AmpleFile couldn't read the file manager settings.",
-            Self::RecentlyDeleted => "Couldn’t load Recently Deleted.",
-            Self::About => "Couldn’t read update status.",
-            Self::Shortcuts => "Couldn’t read Shortcut Keys.",
+            Self::FileManager => true,
+            _ => false,
         }
     }
 }
@@ -433,7 +424,11 @@ impl Settings {
                     }
                     Err(e) => {
                         this.read_failed = true;
-                        this.error = Some(format!("{} {e}", page.read_failure()));
+                        this.error = Some(if page == Page::Search {
+                            format!("Couldn’t read Search settings. {e}")
+                        } else {
+                            e.to_string()
+                        });
                     }
                 }
                 this.refresh_returned_accounts(cx);
@@ -598,19 +593,23 @@ impl Render for Settings {
         let narrow = width < 700.;
         self.update_navigation_layout(w, cx);
         let nav = self.navigation(narrow, cx);
-        let inner = match self.page {
-            Page::Models => self.model(width - if narrow { 48. } else { 244. }, cx),
-            Page::Providers => self.providers(cx),
-            Page::ComputerControl => self.computer(cx),
-            Page::Appearance => self.appearance(cx),
-            Page::Search => search_page::render(self, cx),
-            Page::CommandLine => self.command_line(cx),
-            Page::Automations => self.automations(width - if narrow { 48. } else { 244. }, cx),
-            #[cfg(target_os = "linux")]
-            Page::FileManager => crate::linux_integration::render(self, cx),
-            Page::RecentlyDeleted => self.recently_deleted(w, cx),
-            Page::About => self.about(cx),
-            Page::Shortcuts => self.shortcuts(cx),
+        let inner = if self.read_failed && self.data.is_null() && !self.page.inline_read_error() {
+            div()
+        } else {
+            match self.page {
+                Page::Models => self.model(width - if narrow { 48. } else { 244. }, cx),
+                Page::Providers => self.providers(cx),
+                Page::ComputerControl => self.computer(cx),
+                Page::Appearance => self.appearance(cx),
+                Page::Search => search_page::render(self, cx),
+                Page::CommandLine => self.command_line(cx),
+                Page::Automations => self.automations(width - if narrow { 48. } else { 244. }, cx),
+                #[cfg(target_os = "linux")]
+                Page::FileManager => crate::linux_integration::render(self, cx),
+                Page::RecentlyDeleted => self.recently_deleted(w, cx),
+                Page::About => self.about(cx),
+                Page::Shortcuts => self.shortcuts(cx),
+            }
         };
         use gpui::AnimationExt;
         let inner = if crate::appearance::reduce_motion() {

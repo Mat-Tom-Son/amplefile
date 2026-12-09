@@ -591,16 +591,18 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
     let mut body = col().gap(px(18.)).child(card);
     if enabled {
         if let Some(error) = settings.data["foldersError"].as_str() {
-            let error = format!("Couldn’t read folder indexes. {error}");
             body = body
                 .child(
                     crate::semantics::Description::new(
                         "search-folders-error",
                         accesskit::Role::Alert,
-                        error.clone(),
+                        error.to_owned(),
                     )
                     .properties(|node| node.set_live(accesskit::Live::Assertive))
-                    .wrap(note(error).text_color(rgb(crate::appearance::theme::Color::DangerText))),
+                    .wrap(
+                        note(error.to_owned())
+                            .text_color(rgb(crate::appearance::theme::Color::DangerText)),
+                    ),
                 )
                 .child(
                     row().child(

@@ -90,31 +90,40 @@ impl Row {
     }
 }
 
-fn show_files_row(status: ShowFiles) -> impl IntoElement {
+fn show_files_row(status: Option<ShowFiles>, error: Option<&str>) -> impl IntoElement {
     use ShowFilesState::*;
     const LABEL: &str = "Show Files from Other Apps";
     const DESCRIPTION: &str = "When an app, such as your browser's downloads list, asks to show a file in its folder, AmpleFile opens the folder with the file selected, starting if it isn't running.";
-    let other = status.replaced.or(status.custom).or(status.system);
-    let checked = !matches!(&status.state, Off | Elsewhere(_));
-    let warning = matches!(&status.state, Unavailable | Elsewhere(_));
-    let detail = match status.state {
-        Off => other.map_or_else(|| "Off.".into(), |name| format!("Off: {name} shows them.")),
-        Answering => {
-            let give_back = other.map_or_else(String::new, |name| {
-                format!(" Turning this off gives them back to {name}.")
-            });
-            format!("AmpleFile is answering.{give_back}")
-        }
-        Starting => "AmpleFile is getting ready to answer.".into(),
-        Waiting(owner) => {
-            let owner = owner.as_deref().unwrap_or("Another file manager");
-            format!("{owner} is answering for now. AmpleFile takes over when it closes.")
-        }
-        Elsewhere(path) => format!("Set up for another copy of AmpleFile ({}).", path.display()),
-        Unavailable => "AmpleFile can't answer right now.".into(),
-    };
+    let view = status.map(|status| {
+        let other = status.replaced.or(status.custom).or(status.system);
+        let checked = !matches!(&status.state, Off | Elsewhere(_));
+        let warning = matches!(&status.state, Unavailable | Elsewhere(_));
+        let detail = match status.state {
+            Off => other.map_or_else(|| "Off.".into(), |name| format!("Off: {name} shows them.")),
+            Answering => {
+                let give_back = other.map_or_else(String::new, |name| {
+                    format!(" Turning this off gives them back to {name}.")
+                });
+                format!("AmpleFile is answering.{give_back}")
+            }
+            Starting => "AmpleFile is getting ready to answer.".into(),
+            Waiting(owner) => {
+                let owner = owner.as_deref().unwrap_or("Another file manager");
+                format!("{owner} is answering for now. AmpleFile takes over when it closes.")
+            }
+            Elsewhere(path) => {
+                format!("Set up for another copy of AmpleFile ({}).", path.display())
+            }
+            Unavailable => "AmpleFile can't answer right now.".into(),
+        };
+        (detail, warning, checked)
+    });
     let release_note = "Change this setting in the released AmpleFile.";
-    let state = if checked { "On" } else { "Off" };
+    let state = match &view {
+        Some((_, _, true)) => "On",
+        Some((_, _, false)) => "Off",
+        None => "Checking",
+    };
     crate::semantics::Description::new("show-files-settings", accesskit::Role::Group, LABEL).wrap(
         gpui::div()
             .p_3()
@@ -138,19 +147,35 @@ fn show_files_row(status: ShowFiles) -> impl IntoElement {
                         DESCRIPTION,
                         crate::settings::note(DESCRIPTION),
                     ))
-                    .child(
-                        crate::semantics::Description::new(
-                            "show-files-detail",
-                            accesskit::Role::Status,
-                            detail.clone(),
+                    .when_some(view, |row, (detail, warning, _)| {
+                        row.child(
+                            crate::semantics::Description::new(
+                                "show-files-detail",
+                                accesskit::Role::Status,
+                                detail.clone(),
+                            )
+                            .properties(|node| node.set_live(accesskit::Live::Polite))
+                            .wrap(
+                                crate::settings::note(detail).when(warning, |line| {
+                                    line.text_color(crate::appearance::rgb(Color::DangerText))
+                                }),
+                            ),
                         )
-                        .properties(|node| node.set_live(accesskit::Live::Polite))
-                        .wrap(
-                            crate::settings::note(detail).when(warning, |line| {
-                                line.text_color(crate::appearance::rgb(Color::DangerText))
-                            }),
-                        ),
-                    )
+                    })
+                    .when_some(error, |row, error| {
+                        row.child(
+                            crate::semantics::Description::new(
+                                "show-files-error",
+                                accesskit::Role::Alert,
+                                error.to_owned(),
+                            )
+                            .properties(|node| node.set_live(accesskit::Live::Assertive))
+                            .wrap(
+                                crate::settings::note(error.to_owned())
+                                    .text_color(crate::appearance::rgb(Color::DangerText)),
+                            ),
+                        )
+                    })
                     .child(crate::semantics::text(
                         "show-files-release-note",
                         release_note,
@@ -234,16 +259,29 @@ pub fn render(
         .gap_2()
         .child("Choose how other apps can use this preview.")
         .child(crate::settings::settings_heading("Other Apps"));
-    let mut card = crate::settings::settings_card();
-    if let Some(status) = settings.data.get("showFiles")
-        && let Ok(status) = ShowFiles::deserialize(status)
-    {
-        card = card.child(show_files_row(status));
-    }
+    let show_files = settings
+        .data
+        .get("showFiles")
+        .and_then(|status| ShowFiles::deserialize(status).ok());
+    let read_error = if settings.read_failed {
+        settings.error.as_deref()
+    } else if known && show_files.is_none() {
+        Some("AmpleFile couldn't read the file manager settings.")
+    } else {
+        None
+    };
+    let mut card = crate::settings::settings_card().child(show_files_row(show_files, read_error));
     for (index, row) in ROWS.iter().enumerate() {
         let label = row.label;
         let description = row.description;
         let enabled = settings.data[row.key] == true;
+        let state = if !known {
+            "Checking"
+        } else if enabled {
+            "On"
+        } else {
+            "Off"
+        };
         let detail = known
             .then(|| row.detail(&settings.data))
             .flatten()
@@ -287,47 +325,46 @@ pub fn render(
                 ),
             );
         }
-        card = card.child(
-            crate::semantics::Description::new(
-                ("file-manager-row", index),
-                accesskit::Role::Group,
-                format!("{label} settings"),
-            )
-            .wrap(
-                div()
-                    .p_3()
-                    .flex()
-                    .gap_3()
-                    .items_center()
-                    .child(text)
-                    .child(if !known && settings.read_failed {
-                        "Unavailable"
-                    } else if !known {
-                        "Checking"
-                    } else if enabled {
-                        "On"
-                    } else {
-                        "Off"
-                    })
-                    .child(
-                        crate::settings::settings_action(
-                            ("desktop-setting", index),
-                            if enabled { "Turn Off" } else { "Turn On" },
-                        )
-                        .w(px(120.))
-                        .flex_shrink_0()
-                        .disabled(!known || settings.busy || row.disabled(&settings.data))
-                        .accessible_as(accesskit::Role::Switch, label)
-                        .accessible_properties(move |node| {
-                            node.set_toggled(enabled.into());
-                            node.set_description(description);
-                        })
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| change(this, index, !enabled, cx)),
-                        ),
-                    ),
-            ),
-        );
+        card =
+            card.child(
+                crate::semantics::Description::new(
+                    ("file-manager-row", index),
+                    accesskit::Role::Group,
+                    format!("{label} settings"),
+                )
+                .wrap(
+                    div()
+                        .p_3()
+                        .flex()
+                        .gap_3()
+                        .items_center()
+                        .child(text)
+                        .child(crate::semantics::text(
+                            ("file-manager-state", index),
+                            state,
+                            div().child(state),
+                        ))
+                        .when(known, |row_view| {
+                            row_view.child(
+                                crate::settings::settings_action(
+                                    ("desktop-setting", index),
+                                    if enabled { "Turn Off" } else { "Turn On" },
+                                )
+                                .w(px(120.))
+                                .flex_shrink_0()
+                                .disabled(settings.busy || row.disabled(&settings.data))
+                                .accessible_as(accesskit::Role::Switch, label)
+                                .accessible_properties(move |node| {
+                                    node.set_toggled(enabled.into());
+                                    node.set_description(description);
+                                })
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| change(this, index, !enabled, cx),
+                                )),
+                            )
+                        }),
+                ),
+            );
     }
     block = block.child(card);
     block
@@ -356,9 +393,12 @@ pub(super) fn observe(version: u64, cx: &mut Context<crate::settings::Settings>)
                         .and_then(|s| serde_json::to_value(s).map_err(std::io::Error::other))
                 })
                 .await;
-            if let Ok(fresh) = result {
-                let _ = this.update(cx, |s, cx| {
-                    if s.version == version && !s.busy && (s.read_failed || s.data != fresh) {
+            let _ = this.update(cx, |s, cx| {
+                if s.version != version || s.busy {
+                    return;
+                }
+                match result {
+                    Ok(fresh) if s.read_failed || s.data != fresh => {
                         if s.read_failed {
                             s.error = None;
                             s.read_failed = false;
@@ -366,8 +406,17 @@ pub(super) fn observe(version: u64, cx: &mut Context<crate::settings::Settings>)
                         s.data = fresh;
                         cx.notify()
                     }
-                });
-            }
+                    Err(error) => {
+                        let error = error.to_string();
+                        if !s.read_failed || s.error.as_deref() != Some(&error) {
+                            s.read_failed = true;
+                            s.error = Some(error);
+                            cx.notify();
+                        }
+                    }
+                    Ok(_) => {}
+                }
+            });
         }
     })
     .detach();

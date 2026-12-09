@@ -206,20 +206,26 @@ impl Settings {
             .pt(px(6.))
             .pb(px(28.));
         if self.read_failed
+            && !self.page.inline_read_error()
             && let Some(error) = &self.error
         {
             body = body.child(
                 Description::new("settings-read-error", Role::Alert, error.clone())
                     .properties(|node| node.set_live(accesskit::Live::Assertive))
-                    .wrap(
-                        col().gap_1().child(note(error.clone())).child(
-                            row().child(
-                                settings_action("retry-settings", "Try Again")
-                                    .disabled(self.busy)
-                                    .on_click(cx.listener(|s, _, _, cx| s.load(s.page, true, cx))),
-                            ),
-                        ),
-                    ),
+                    .wrap(col().gap_1().child(note(error.clone())).when(
+                        self.page != Page::CommandLine || self.data.is_null(),
+                        |body| {
+                            body.child(
+                                row().child(
+                                    settings_action("retry-settings", "Try Again")
+                                        .disabled(self.busy)
+                                        .on_click(
+                                            cx.listener(|s, _, _, cx| s.load(s.page, true, cx)),
+                                        ),
+                                ),
+                            )
+                        },
+                    )),
             );
         }
         body = body.child(inner);
