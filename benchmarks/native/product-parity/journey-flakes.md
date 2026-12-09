@@ -353,3 +353,51 @@ also passed their focused runs. The follow-up logs are under
 The complete merged workspace suite reported 644 libtest passes, zero
 failures, 21 tests ignored by default, and 34 custom-harness passes.
 Workspace formatting, the all-target check and strict Clippy passed.
+
+The sweep interrupted at Panel Motion was discarded. Its replacement
+missed the AI Models focus and selection after a second Down key. Commit
+`d219f3e9` sends distinct, modifier-cleared X11 key strokes and records
+the actual selected and focused nodes on failure. Both focused Window
+Smoke runs and the following full sweep passed.
+
+The next sweep reached Trash Put Back while the preceding deletion was
+still settling in the window. The budget row remained in Trash and the
+Show action never appeared. Commit `827f8900` waits for the reduced
+listing, the selected budget row and the enabled Put Back control. It
+keeps the Show action, navigation and restored-file assertions. The
+focused Trash journey passed. Both changes touched only the driver.
+
+The first full sweep with the Trash fix passed 46/46. During the second,
+`/opt/AmpleFile/amplefile-desktop` resolved to the newly installed Rust
+0.5.0 package. The reference Eject fixture saw its native accessibility
+tree and timed out waiting for the Electron busy-volume notice. Commit
+`3a2c42ec` accepts a pinned 0.4.1 executable for the window comparisons.
+The focused reference fixture passed with the privately extracted RPM.
+The exact published artifact was 0.4.1-1, MIT with bundled notices,
+SHA-256 `8ab02740df6a7cbe7f2381a5a6fa7b8d25043013b7b73fce002a3057fd20ff6c`.
+[Published RPM](https://github.com/Mat-Tom-Son/amplefile/releases/download/linux-0.4.1/AmpleFile-0.4.1-1-linux-x86_64.rpm)
+
+With the pinned reference, sweeps one and two passed 46/46. Sweep three
+counted four X11 damage events in Panel Motion's idle sample. The last
+pointer motion had been sent after the driver acknowledged Info
+selection. Commit `1b6195c0` parks the pointer first and uses the
+focused History tab's Left key to return to Info. It observes Info
+selection, focus and paint before sampling. The duration and zero-frame
+assertion are unchanged. The modified journey passed three focused runs
+with zero frames in both motion modes. The late frames in the full sweep
+were not attributed to a specific renderer or background event.
+
+| Window series | UTC interval | Passed | Other lane compilers sampled |
+| --- | --- | --- | --- |
+| Pinned reference 1 | 20:46:08–21:01:49 | 46/46 | None sampled |
+| Pinned reference 2 | 21:01:49–21:18:30 | 46/46 | Design System, Motion Window, Visual Harness |
+| Pinned reference 3 | 21:18:30–21:38:43 | 45/46 | Design System, Motion Window |
+| Panel input ordering 1 | 21:38:45–21:54:38 | 46/46 | Design System |
+
+The latest full sweep had zero failures, blocks and fresh-session
+retries. Both Panel Motion idle samples contained zero frames. The
+candidate bundle and pinned reference executable retained their hashes.
+The time budget allowed one completed sweep after the final driver fix.
+Two more consecutive passes are pending. The next sweep was stopped at
+startup and its private processes and mounts were checked. The logs are
+under `target/journey-merge/b801c6eb/{release-pinned,panel-input-order}/`.
