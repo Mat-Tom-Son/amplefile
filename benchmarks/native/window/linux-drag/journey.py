@@ -56,9 +56,9 @@ def left_side(node):
     return x + min(42, width // 2), y + height // 2
 
 
-def show_fixture(receipt, mode):
+def show_fixture(receipt, mode, *options, stderr=None):
     return at.process(sys.executable, str(Path(__file__).with_name("fixture.py")),
-                      str(receipt), mode, stdout=subprocess.PIPE, text=True)
+                      str(receipt), mode, *options, stdout=subprocess.PIPE, text=True, stderr=stderr)
 
 
 def wait_for_fixture(fixture):

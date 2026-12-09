@@ -5,7 +5,7 @@ diffs. [GPUI patch record](../../../vendor/gpui/PATCHES.md)
 
 | Register | Observed behavior | Remaining coverage |
 | --- | --- | --- |
-| FE-WIN-110 | Xvfb delivered a file with a space and a hash, a folder and a symbolic link to a separate GTK client with Copy, Move and Link. Escape and refusal released the XDND selection. Nautilus copied a file into its displayed folder, and Chrome loaded a file in a local upload field. Nested Niri delivered an escaped path to a separate native Wayland GTK client and advertised the GNOME files format. | Core Wayland supplies Copy, Move and Ask. It has no Link value. The terminal test remained open, and the Mutter journey did not exercise outbound dragging. |
+| FE-WIN-110 | Xvfb delivered a file with a space and a hash, a folder and a symbolic link to a separate GTK client with Copy, Move and Link. Escape and refusal released the XDND selection. Nautilus copied a file into its displayed folder, and Chrome loaded a file in a local upload field. Headless Mutter and nested Niri delivered an escaped path to separate native Wayland GTK clients, with the GNOME files format offered. | Core Wayland supplies Copy, Move and Ask. It has no Link value. A terminal drop remains unqualified. |
 | FE-PANEL-015 | Xvfb showed the drop overlay and staged references from a GTK source for a file, a plain-text link, and a URI-list link. | A Niri run with an independent Wayland drag source dismissed the floating Agent on keyboard focus loss before the offer reached it. A surface that stays visible when the source takes keyboard focus would give the Wayland drag a target. |
 | FE-WIN-083, FE-SET-159 | Xvfb verified View menu commands, row geometry, pointer hits and Actual Size. Mutter and Niri verified the Zoom In step and Actual Size through the exposed file row geometry. | The installed release uses the Electron menu roles. The tests exercise the first zoom step and its inverse. |
 | FE-PANEL-001 | Xvfb checked the 400 × 560 floating Agent and Escape. Mutter and Niri configured a 400 × 560 xdg-shell popup at the requesting window corner and destroyed it on Escape. Moving the initial commit ahead of renderer setup resolved an opening serial rejection in Mutter. | The tray launch has no parent-owned Wayland input serial and uses the floating fallback. A tray anchor would need its own shell surface on compositors with layer-shell support. |
@@ -16,6 +16,12 @@ Run the window journeys with the standard sweep.
 ```sh
 GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh 'window-*'
 ```
+
+The aggregate recorded 28 passes, 14 failures and one dependency block.
+All eight GPUI journeys passed. The `window-wayland-*` repeat passed after
+adding the Mutter outbound gesture. The full sweep also reported an X11
+window-manager prerequisite, inotify exhaustion, missing executables and
+assertion failures in existing window journeys.
 
 ## 100,000-file samples
 

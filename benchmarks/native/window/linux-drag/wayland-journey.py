@@ -48,6 +48,19 @@ class MutterInput:
                 self.notify("NotifyKeyboardKeysym", "(ub)", key, False)
             time.sleep(.04)
 
+    def move_by(self, dx, dy):
+        self.notify("NotifyPointerMotionRelative", "(dd)", dx, dy)
+
+    def move(self, x, y):
+        # The remote session has one 1440 × 900 output. Clip against its
+        # origin to position the relative pointer without a screencast.
+        self.move_by(-2000., -2000.)
+        time.sleep(.06)
+        self.move_by(float(x), float(y))
+
+    def button(self, down):
+        self.notify("NotifyPointerButton", "(ib)", 272, down)  # Linux BTN_LEFT.
+
     def close(self):
         self.notify("Stop")
 
@@ -121,6 +134,60 @@ def compositor(name, evidence):
         yield driver
 
 
+def pointer_position(trace, move, coordinate):
+    offset = trace.stat().st_size
+    move(*coordinate)
+
+    def motion():
+        with trace.open("rb") as stream:
+            stream.seek(offset)
+            recent = stream.read()
+        events = re.findall(
+            rb"wl_pointer#\d+\.(?:motion|enter)\([^\r\n]*, ([-\d.]+), ([-\d.]+)\)",
+            recent,
+        )
+        return events[-1] if events else None
+
+    return tuple(map(float, at.eventually("pointer coordinates in the Wayland surface", motion)))
+
+
+def verify_outbound(receipt, folder, trace):
+    copied = receipt / "copy"
+    at.eventually("the Wayland GTK peer received a file", copied.is_file)
+    assert copied.read_text().splitlines() == [(folder / "File #1.txt").as_uri()]
+    assert 'offer("x-special/gnome-copied-files")' in trace.read_text(errors="replace")
+    print("The Wayland GTK peer received the escaped path from the native file window.")
+
+
+def mutter_outbound(driver, row, folder, evidence, trace):
+    # The maximized GTK peer was mapped first. Its right edge stays visible
+    # when the file window takes focus at the start of the drag.
+    probe = (150, 200)
+    local_x, local_y = pointer_position(trace, driver.move, probe)
+    row.clearCache()
+    rx, ry = journey.left_side(row)
+    source = round(probe[0] - local_x + rx), round(probe[1] - local_y + ry)
+    destination = (1405, 420)
+    pointer_position(evidence / "gtk-peer.log", driver.move, destination)
+    driver.move(*source)
+    time.sleep(.15)
+    driver.button(True)
+    try:
+        time.sleep(.15)
+        driver.move_by(16., 0.)
+        at.eventually("Mutter receives a Wayland source drag",
+                      lambda: text_count(trace, ".start_drag(") >= 1)
+        dx = (destination[0] - source[0] - 16) / 12
+        dy = (destination[1] - source[1]) / 12
+        for _ in range(12):
+            driver.move_by(dx, dy)
+            time.sleep(.05)
+        time.sleep(.25)
+    finally:
+        driver.button(False)
+    verify_outbound(evidence / "outbound", folder, trace)
+
+
 def niri_outbound(driver, row, folder, evidence, trace):
     receipt = evidence / "outbound"
     receipt.mkdir()
@@ -138,23 +205,10 @@ def niri_outbound(driver, row, folder, evidence, trace):
         # This accounts for the desktop's invisible client-side shadow area.
         time.sleep(.3)
         probe = driver.outer.x + 420, driver.outer.y + 430
-        size = trace.stat().st_size
-        driver.display.move(*probe)
-
-        def motion():
-            with trace.open("rb") as stream:
-                stream.seek(size)
-                recent = stream.read()
-            events = re.findall(
-                rb"wl_pointer#\d+\.(?:motion|enter)\([^\r\n]*, ([-\d.]+), ([-\d.]+)\)",
-                recent,
-            )
-            return events[-1] if events else None
-
-        local_x, local_y = at.eventually("pointer coordinates in the native Wayland surface", motion)
+        local_x, local_y = pointer_position(trace, driver.display.move, probe)
         row.clearCache()
         rx, ry = journey.left_side(row)
-        source = round(probe[0] - float(local_x) + rx), round(probe[1] - float(local_y) + ry)
+        source = round(probe[0] - local_x + rx), round(probe[1] - local_y + ry)
         destination = driver.outer.x + driver.outer.width - 180, driver.outer.y + 400
         driver.display.move(*source)
         driver.display.mouse(driver.display.display, 1, 1, 0)
@@ -171,11 +225,7 @@ def niri_outbound(driver, row, folder, evidence, trace):
         finally:
             driver.display.mouse(driver.display.display, 1, 0, 0)
             driver.display.sync(driver.display.display, 0)
-        copied = receipt / "copy"
-        at.eventually("the Wayland GTK peer received a file", copied.is_file)
-        assert copied.read_text().splitlines() == [(folder / "File #1.txt").as_uri()]
-        assert 'offer("x-special/gnome-copied-files")' in trace.read_text(errors="replace")
-        print("The Wayland GTK peer received the escaped path from the native file window.")
+        verify_outbound(receipt, folder, trace)
 
 
 def text_count(path, operation):
@@ -226,6 +276,8 @@ def popup_and_zoom(desktop, folder, evidence, driver):
             print("The Agent used a 400 × 560 xdg_popup and dismissed it with Escape.")
             if isinstance(driver, NiriInput):
                 niri_outbound(driver, row, folder, evidence, trace)
+            else:
+                mutter_outbound(driver, row, folder, evidence, trace)
         finally:
             subprocess.run([desktop, "--quit"], check=True, timeout=20)
 
@@ -276,8 +328,18 @@ def main():
     os.environ["NO_AT_BRIDGE"] = "0"
     os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
     portal = at.PortalSettings({})
-    with compositor(args.compositor, args.evidence) as driver, at.private_accessibility(portal.bus):
+    with (compositor(args.compositor, args.evidence) as driver,
+          at.private_accessibility(portal.bus), ExitStack() as peers):
         modal_chooser(args.desktop.resolve(), args.evidence)
+        if isinstance(driver, MutterInput):
+            receipt = args.evidence / "outbound"
+            receipt.mkdir()
+            trace = args.evidence / "gtk-peer.log"
+            log = peers.enter_context(trace.open("w"))
+            peer = peers.enter_context(journey.show_fixture(receipt, "receive", "--maximize", stderr=log))
+            journey.wait_for_fixture(peer)
+            at.eventually("Mutter maximizes the GTK peer on the virtual output", lambda:
+                          ".configure(1440, 900" in trace.read_text(errors="replace"))
         popup_and_zoom(args.desktop.resolve(), folder, args.evidence, driver)
 
 

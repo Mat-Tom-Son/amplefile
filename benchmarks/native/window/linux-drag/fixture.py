@@ -13,6 +13,7 @@ from gi.repository import Gdk, Gtk
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("receipt", type=Path)
 parser.add_argument("mode", choices=["receive", "text", "uris", "file"])
+parser.add_argument("--maximize", action="store_true")
 args = parser.parse_args()
 
 window = Gtk.Window(title="External Drag Fixture")
@@ -59,6 +60,8 @@ else:
 
     pane.connect("drag-data-get", send)
 
+if args.maximize:
+    window.maximize()
 window.show_all()
 print("ready", flush=True)
 Gtk.main()
