@@ -1,11 +1,11 @@
 //! Opt-in interpolation after GPUI resolves focus, hover, and active styles.
-use crate::{BackgroundTag, Fill, Hsla, Rgba, Style, Window};
+use crate::{BackgroundTag, BoxShadow, Fill, Hsla, Rgba, Style, Window, px};
 use std::time::{Duration, Instant};
 
 /// Timing for interpolating the paint properties of an interactive element.
 #[derive(Clone, Copy)]
 pub struct StyleTransition {
-    /// Duration for background, foreground, border, and opacity changes.
+    /// Duration for background, foreground, border, shadow, opacity, and brightness changes.
     pub duration: Duration,
     /// Maps an elapsed fraction to the interpolation fraction.
     pub easing: fn(f32) -> f32,
@@ -35,6 +35,8 @@ pub(super) struct StyleTransitionState {
     border: Option<Track<Option<Hsla>>>,
     opacity: Option<Track<f32>>,
     scale: Option<Track<f32>>,
+    brightness: Option<Track<f32>>,
+    shadows: Option<Box<[Option<Track<BoxShadow>>]>>,
 }
 
 impl StyleTransitionState {
@@ -88,6 +90,34 @@ impl StyleTransitionState {
             timing.easing,
             blend_color,
         );
+        let had_style = self.opacity.is_some();
+        if !style.box_shadow.is_empty() || self.shadows.is_some() {
+            active |= self.sample_shadows(
+                &mut style.box_shadow,
+                now,
+                duration,
+                timing.easing,
+                had_style,
+            );
+        }
+        if style.paint_brightness.is_some() || self.brightness.is_some() {
+            if had_style && self.brightness.is_none() {
+                self.brightness = Some(Track {
+                    target: 1.,
+                    flight: None,
+                });
+            }
+            let mut brightness = style.paint_brightness.unwrap_or(1.);
+            active |= sample(
+                &mut self.brightness,
+                &mut brightness,
+                now,
+                duration,
+                timing.easing,
+                lerp,
+            );
+            style.paint_brightness = (brightness != 1.).then_some(brightness);
+        }
         let mut opacity = style.opacity.unwrap_or(1.);
         active |= sample(
             &mut self.opacity,
@@ -127,6 +157,40 @@ impl StyleTransitionState {
             window.request_animation_frame();
         }
         scale
+    }
+
+    fn sample_shadows(
+        &mut self,
+        shadows: &mut Vec<BoxShadow>,
+        now: Instant,
+        duration: Duration,
+        ease: fn(f32) -> f32,
+        had_style: bool,
+    ) -> bool {
+        let count = shadows.len();
+        let mut tracks = self.shadows.take().map(Vec::from).unwrap_or_default();
+        tracks.resize_with(count.max(tracks.len()), || None);
+        let mut active = false;
+        for (index, track) in tracks.iter_mut().enumerate() {
+            let mut value = shadows.get(index).copied().unwrap_or_else(empty_shadow);
+            if had_style && track.is_none() {
+                *track = Some(Track {
+                    target: empty_shadow(),
+                    flight: None,
+                });
+            }
+            active |= sample(track, &mut value, now, duration, ease, blend_shadow);
+            if index < count {
+                shadows[index] = value;
+            } else if value.color.a > 0. {
+                shadows.push(value);
+            }
+        }
+        if !active {
+            tracks.truncate(count);
+        }
+        self.shadows = (!tracks.is_empty()).then(|| tracks.into_boxed_slice());
+        active
     }
 }
 
@@ -209,6 +273,24 @@ fn sample<T: Copy + PartialEq>(
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
+}
+
+fn empty_shadow() -> BoxShadow {
+    BoxShadow {
+        color: Hsla::default(),
+        offset: Default::default(),
+        blur_radius: px(0.),
+        spread_radius: px(0.),
+    }
+}
+
+fn blend_shadow(a: BoxShadow, b: BoxShadow, t: f32) -> BoxShadow {
+    BoxShadow {
+        color: blend_color(Some(a.color), Some(b.color), t).unwrap_or_default(),
+        offset: a.offset + (b.offset - a.offset) * t,
+        blur_radius: a.blur_radius + (b.blur_radius - a.blur_radius) * t,
+        spread_radius: a.spread_radius + (b.spread_radius - a.spread_radius) * t,
+    }
 }
 
 fn blend_color(a: Option<Hsla>, b: Option<Hsla>, t: f32) -> Option<Hsla> {

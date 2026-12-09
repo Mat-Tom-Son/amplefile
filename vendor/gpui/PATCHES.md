@@ -83,6 +83,11 @@ and marks its publication checkout as dirty.
     pressed style in the mouse-up capture phase, including when both events
     arrive between paints.
 
+21. [Control shadow and brightness](patches/21-dialog-control-paint.patch)
+    interpolates resolved shadow geometry and color along with brightness of
+    vector paint and glyphs. A brightness scope uses the same paint command
+    lifetime as transforms and is retained by cached replay and inert copies.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.
