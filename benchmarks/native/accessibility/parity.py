@@ -2248,6 +2248,8 @@ def tour_failures(exe, folder, scratch):
     with process(exe, str(folder.parent), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1280, 800))
+            # The mapped file window can still be waiting for its first paint.
+            at.Registry.generateMouseEvent(90, 90, "abs")
             activate(named("Start Tour", "button"))
             documents.chmod(0)
             activate(named("Next", "button"))
@@ -2260,6 +2262,8 @@ def tour_failures(exe, folder, scratch):
     with process(exe, str(folder.parent), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1280, 800))
+            # The mapped file window can still be waiting for its first paint.
+            at.Registry.generateMouseEvent(90, 90, "abs")
             activate(named("Start Tour", "button"))
             activate(named("Next", "button"))
             activate(named("Make the Folder", "button"))
