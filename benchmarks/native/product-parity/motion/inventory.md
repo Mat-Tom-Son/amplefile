@@ -1,0 +1,383 @@
+# Linux 0.4.1 motion inventory
+
+Reference is the immutable `linux-0.4.1` tag under `web-local/src/`. Rust starting point is `1be0b782`, the GPUI merge. This contract covers root stylesheets as well as nested stylesheets. Each declaration and named keyframe set has a source line. Transition lists retain their individual timings. A declaration can be shadowed by a more specific rule, and keyframes inherit timing from their caller.
+
+## Reading the inventory
+
+- **Smooth** is `cubic-bezier(.2,0,0,1)`. **Pop** is `cubic-bezier(.34,1.4,.64,1)`. CSS `ease` is `(.25,.1,.25,1)`, `ease-out` is `(0,0,.58,1)`, and `ease-in-out` is `(.42,0,.58,1)`.
+- Base is 180 ms and slow is 260 ms. The fast token is unset in this tag and the relevant declarations fall back to 120 ms. Omitted delays are zero. Omitted curves are CSS ease. From-only keyframes settle at the computed style.
+- **Reduced** means the app or system preference shortens duration to 0.01 ms and loops play once. The system also shortens delays globally to 0.01 ms. Explicit reduced overrides below apply at their own specificity. Both preferences cancel in-flight scripted effects and discard their outgoing copies.
+- Counts include CSS effects and scripted motion as separate entries. Definitions, preference and override rules, implementation plumbing, and frame callbacks that perform no interpolation are indexed separately. Browser-only effects are not applicable.
+
+## CSS effects
+
+### `brand.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 57 | `.amplefile-lockup[data-animated="true"] .amplefile-lockup-art` | Animated lockup mounts during an entry or setup surface. | `animation: amplefile-lockup-in 460ms cubic-bezier(0.2, 0.75, 0.2, 1) both` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `components/chat/child-work.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 22 | `.work-step.child-work-row` | Pointer or keyboard highlights a Child Chat work row. | `transition: background-color 110ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 77 | `.child-breadcrumb` | Hover or focus enters or leaves the breadcrumb. | `transition: background-color 110ms ease-out, color 110ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 102 | `.child-disclosure svg` | Child Chat disclosure expands or collapses. | `transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Partial. Child Chat disclosure chevron moves. Closing branch geometry snaps. |
+| 123 | `.fm-menu-children` | The Child Chat menu branch expands. | `animation: child-fold-open var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `components/chat/messages.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 7 | `.chat-harness-mark` | Harness mark appears on hover or focus within its message context. | `transition: opacity var(--amplefile-motion-base, 180ms) ease-out, scale var(--amplefile-motion-base, 180ms) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `components/chat/work-steps.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 64 | `.work-steps-chevron` | Work steps expand or collapse. | `transition: transform 0.2s var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 74 | `.work-steps-rows` | Work steps expand or collapse. | `transition: grid-template-rows 0.32s var(--amplefile-ease-smooth), opacity 0.25s ease` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 99 | `.work-step` | A new work step mounts. | `animation: work-step-enter 0.18s var(--amplefile-ease-smooth) both` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 299 | `.work-steps .work-step-shimmer` | A work step is running. | `animation: work-step-shimmer 1.7s linear infinite` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `components/file-manager/file-manager-browser.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 28 | `.fm-main[data-browser="split"] .fm-files > .fm-pathbar` | Browser enters or leaves split takeover state. | `transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth), opacity var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Not applicable. Browser pane deferred. |
+| 48 | `.fm-browser` | Browser pane changes height outside a drag. | `transition: height 220ms var(--amplefile-ease-smooth)` | Reduced. | Not applicable. Browser pane deferred. |
+| 120 | `.fm-browser-resize::after` | Browser resize target gains hover or active state. | `transition: opacity 120ms ease, background-color 120ms ease, width 160ms var(--amplefile-ease-smooth)` | Reduced. | Not applicable. Browser pane deferred. |
+| 157 | `.fm-browser-spinner` | Browser work is pending. | `animation: fm-browser-spin 720ms linear infinite` | Reduced. | Not applicable. Browser pane deferred. |
+| 167 | `.fm-dot.is-ask` | Browser Worker asks a question. | `animation: fm-pop-in 240ms var(--amplefile-ease-pop)` | Reduced. | Not applicable. Browser pane deferred. |
+| 190 | `.fm-browser-page` | Browser page mounts. | `animation: fm-fade-in var(--amplefile-motion-base) ease-out` | Reduced. | Not applicable. Browser pane deferred. |
+| 242 | `.fm-browser-address.is-loading::after` | Address bar is loading. | `animation: fm-browser-loading 1.1s ease-in-out infinite` | Reduced. | Not applicable. Browser pane deferred. |
+| 328 | `.fm-browser-site-menu, .fm-browser-suggestions` | Browser site menu or suggestions mount. | `animation: amplefile-menu-in 150ms var(--amplefile-ease-smooth)` | Reduced. | Not applicable. Browser pane deferred. |
+| 442 | `.fm-browser-worker` | Browser Worker pane mounts. | `animation: fm-fade-in var(--amplefile-motion-base) ease-out` | Reduced. | Not applicable. Browser pane deferred. |
+| 474 | `.fm-browser-strip` | Browser tab strip mounts. | `animation: fm-rise-in var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Not applicable. Browser pane deferred. |
+
+### `components/file-manager/file-manager-customize.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 759 | `:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .smart-search-switch input[type="checkbox"]` | Smart Search switch changes state. | `transition: background 0.2s` | Reduced. | Partial. Switch thumb moves in the component kit. Track timing differs. |
+| 772 | `:root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .smart-search-switch input[type="checkbox"]::before` | Smart Search switch changes state. | `transition: transform 0.2s` | Reduced. | Partial. Component-kit travel differs. |
+
+### `components/file-manager/file-manager-dialogs.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 517 | `:root[data-theme] .app-shell.layout-file-manager .settings-modal.settings-window .settings-tab-panel.settings-tab-panel.settings-tab-panel input[type="checkbox"]` | Settings switch changes state. | `transition: background 0.2s` | Reduced. | Partial. Switch thumb moves in the component kit. Track timing differs. |
+| 530 | `:root[data-theme] .app-shell.layout-file-manager .settings-modal.settings-window .settings-tab-panel.settings-tab-panel.settings-tab-panel input[type="checkbox"]::before` | Settings switch changes state. | `transition: transform 0.2s` | Reduced. | Partial. Component-kit travel differs. |
+| 690 | `.ui-disclosure .ui-disclosure-toggle` | Disclosure toggle gains or loses hover. | `transition: background-color var(--amplefile-motion-fast, 120ms) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 701 | `.ui-disclosure-chevron` | Disclosure expands/collapses or caret opacity changes. | `transition: transform var(--amplefile-motion-base, 200ms) var(--amplefile-ease-smooth, ease), opacity var(--amplefile-motion-fast, 120ms)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 710 | `.ui-disclosure-body` | Disclosure expands or collapses. | `transition: grid-template-rows var(--amplefile-motion-base, 200ms) var(--amplefile-ease-smooth, ease), opacity var(--amplefile-motion-base, 200ms) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 1419 | `:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab` | Settings page tab is selected or highlighted. | `transition: background-color 140ms ease-out, color 140ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `components/file-manager/file-manager-index.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 237 | `.fm-index-ring` | Smart Search index is working. | `animation: fm-index-turn 0.9s linear infinite` | Stop, solid ring. | Matched. Smart Search ring uses a 900 ms linear turn and the solid still fallback. |
+
+### `components/file-manager/file-manager-operations.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 31 | `.fm-op` | File operation card mounts. | `animation: fm-op-in var(--amplefile-motion-base, 180ms) var(--amplefile-ease-smooth, ease) both` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 85 | `.fm-op-bar > span` | Determinate bytes/count advances or the meter changes mode. | `transition: width 120ms linear` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 91 | `.fm-op-bar.is-indeterminate > span` | Running operation has an unknown total. | `animation: fm-op-sweep 1.2s ease-in-out infinite` | None. Still full-width segment at 0.35 opacity and left 0. | Partial. Running progress has a native indicator. The release sweep and static fallback are absent. |
+
+### `components/file-manager/file-manager-places.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 93 | `.fm-trash-spinner` | Recently Deleted is loading or performing work. | `animation: fm-trash-spin 0.8s linear infinite` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `components/file-manager/file-manager-tabs.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 81 | `.fm-tab` | File tab mounts. | `animation: fm-tab-in var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 159 | `.fm-tab-close` | Tab close affordance becomes visible or highlighted. | `transition: opacity 110ms ease-out, background-color 110ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 200 | `.fm-round-tool` | Round tab-strip tool gains or loses hover, focus or press state. | `transition: background-color 110ms ease-out, color 110ms ease-out, scale 160ms var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `components/file-manager/file-manager-tour.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 26 | `.fm-tour-outline` | Stationary tour outline mounts at its target. | `animation: amplefile-fade-in var(--amplefile-motion-base) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 78 | `.fm-tour-content[data-exit-ghost]` | Tour step changes and the departing content is copied. | `animation: amplefile-fade-in var(--amplefile-motion-base) var(--amplefile-ease-smooth) reverse both` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `components/file-manager/file-manager.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 223 | `.fm-chats-body` | Sidebar Chats expands or collapses. | `transition: grid-template-rows var(--amplefile-motion-base) var(--amplefile-ease-smooth), opacity var(--amplefile-motion-base) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 231 | `.fm-chat-list` | Visible Chat count changes. | `transition: height var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 237 | `.fm-chat-row, .fm-chat-list::before` | Chat list reorder or selected index moves row/selection marker. | `transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 241 | `.fm-chat-row` | A sidebar Chat row mounts. | `animation: fm-fade-in var(--amplefile-motion-base) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 290 | `.fm-chat-words > span` | Sidebar Chat status text changes. | `animation: fm-fade-in var(--amplefile-motion-base) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 305 | `.fm-chat-row .fm-chat-badge` | Sidebar Chat status badge mounts. | `animation: amplefile-menu-in var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 333 | `.fm-chats-count` | Sidebar Chat count appears. | `animation: fm-fade-in var(--amplefile-motion-base) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 435 | `.fm-update-hide` | Hide action becomes visible on update-card hover/focus. | `transition: opacity var(--amplefile-motion-fast, 120ms) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 619 | `.fm-tool.fm-tool-toggle svg` | Toolbar toggle changes state or highlight. | `transition: rotate var(--amplefile-motion-base) var(--amplefile-ease-smooth), color 110ms ease-out` | None and rotation reset. | Missing. No equivalent motion found in the native surface. |
+| 688 | `:is(.fm-search, .fm-browser-address)` | Search/address field focus or open state changes. | `transition: background-color var(--amplefile-motion-base) ease-out, box-shadow var(--amplefile-motion-base) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 1312 | `.fm-info-tile` | Info card hover or press changes. | `transition: background-color 110ms ease-out, scale 160ms var(--amplefile-ease-smooth, ease-out)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 1441 | `.fm-shell .fm-automations-h > button` | Automations header button gains or loses highlight. | `transition: background-color var(--amplefile-motion-fast, 120ms) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 1450 | `.fm-automations-h svg` | Automations expands or collapses and chevron highlight changes. | `transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth), opacity var(--amplefile-motion-fast, 120ms)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 1458 | `.fm-automations-body` | Automations expands or collapses. | `transition: grid-template-rows var(--amplefile-motion-base) var(--amplefile-ease-smooth), opacity var(--amplefile-motion-base) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 1477 | `.fm-sw` | Automation switch changes state. | `transition: background 0.2s` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 1489 | `.fm-sw-knob` | Automation switch changes state. | `transition: transform 0.2s` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 1947 | `.fm-chats-disclosure svg, .fm-ph-t svg` | Sidebar Chats or Info section expands/collapses. | `transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Partial. Info chevron moves. Sidebar Chats coverage and opacity are incomplete. |
+| 2577 | `.fm-resize::after` | Resize handle becomes visible or hidden on hover/drag. | `transition: opacity 120ms ease` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 3423 | `:root[data-theme] .app-shell .fm-chat .chat-panel.is-in-panel .message-footer` | Chat message footer becomes visible on hover/focus. | `transition: opacity 120ms ease` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 3504 | `.fm-sidebar-caret` | Sidebar caret gains/loses highlight. | `transition: color 120ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 3510 | `.fm-sidebar-caret svg` | Folder branch expands or collapses. | `transition: transform 220ms var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 3546 | `.fm-sidebar-node.is-arriving` | Nested folder rows mount on branch expansion. | `animation: fm-sidebar-row-open var(--amplefile-motion-base) var(--amplefile-ease-smooth) both` | Default reduction. App preference can retain stagger delay before the 0.01 ms effect. | Missing. No equivalent motion found in the native surface. |
+| 3551 | `.fm-sidebar-node.is-arriving > .fm-sidebar-item` | Inner rows mount on branch expansion. | `animation: fm-sidebar-row-drop 240ms var(--amplefile-ease-smooth) both` | Default reduction. App preference can retain stagger delay before the 0.01 ms effect. | Missing. No equivalent motion found in the native surface. |
+| 3605 | `.fm-seg-thumb` | Info/History selection changes. | `transition: transform var(--amplefile-motion-slow) var(--amplefile-ease-smooth)` | Reduced. | Partial. Info and History have a moving segment. Reversal and mixed-size geometry need comparison. |
+| 3611 | `.fm-seg.has-thumb .fm-seg-b` | Segmented panel button changes hover/selection. | `transition: background-color 120ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 3624 | `.fm-pane[data-from="right"]` | A panel tab page enters from the right. | `animation: fm-from-right 240ms var(--amplefile-ease-smooth)` | Reduced. | Partial. Info/History slide covers one direction. Verify window coordinates. |
+| 3628 | `.fm-pane[data-from="left"]` | A panel tab page enters from the left. | `animation: fm-from-left 240ms var(--amplefile-ease-smooth)` | Reduced. | Partial. Info/History slide covers one direction. Verify window coordinates. |
+| 3632 | `.fm-pane[data-from="none"]` | A panel tab page enters without direction. | `animation: fm-fade-in var(--amplefile-motion-base) ease-out` | Reduced. | Partial. Native animation chooses a direction for some non-directional entries. |
+| 3642 | `.fm-panel.is-chat > .fm-chat:not([hidden])` | Chat becomes visible in the panel. | `animation: fm-push-in var(--amplefile-motion-slow) var(--amplefile-ease-smooth)` | Reduced. | Partial. Chat content moves, with separate header treatment. |
+| 3646 | `.fm-panel.is-chat > .fm-ph` | Chat header becomes visible. | `animation: fm-fade-in var(--amplefile-motion-base) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 3651 | `.fm-panel.is-arriving` | Right panel opens. | `animation: fm-from-right var(--amplefile-motion-slow) var(--amplefile-ease-smooth)` | Reduced. | Partial. Panel arrival moves its page. The reference moves the entire panel. |
+| 3656 | `.fm-receipt` | A Worker receipt, setup offer or notice mounts. | `animation: fm-rise-in 240ms var(--amplefile-ease-smooth)` | Reduced. | Matched. Inspector receipt rises from 6 px and fades in over 240 ms. |
+| 3660 | `.fm-suggests .fm-suggest` | Suggested prompt mounts. | `animation: fm-rise-in var(--amplefile-motion-base) var(--amplefile-ease-smooth) both` | Default reduction. App preference can retain stagger delay before the 0.01 ms effect. | Matched. Info suggestions rise from 6 px and fade in. |
+| 3670 | `.fm-dot, .fm-changed-dot` | Activity or changed-file indicator mounts. | `animation: fm-pop-in 240ms var(--amplefile-ease-pop) both` | Reduced. | Partial. Some activity dots pop. Changed dots and durations differ. |
+| 3674 | `.fm-dot.is-run` | Running activity indicator mounts and then continues pulsing. | `animation: fm-pop-in 240ms var(--amplefile-ease-pop), fm-pulse 1.2s ease-in-out 240ms infinite` | System suppresses pulse. App preference shortens to one 0.01 ms iteration. | Partial. Timer-based activity pulse differs in timing and transform. |
+| 3679 | `.fm-goto` | Go to Folder sheet mounts. | `animation: fm-sheet-in var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 3683 | `.fm-scope` | Search scope strip mounts. | `animation: fm-fade-in var(--amplefile-motion-base) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 3692 | `.fm-row, .fm-tile, .fm-sidebar-item, .fm-crow` | File row, grid tile, sidebar item or card row changes highlight. | `transition: background-color 110ms ease-out, color 110ms ease-out, box-shadow 110ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 3700 | `.fm-tool, .fm-btn, .fm-capbtn, .fm-heading-add, :root[data-theme] .app-shell :is(.fm-chats-disclosure, .fm-chats-limit, .fm-chats .fm-heading-add, .fm-ph-t)` | Toolbar, caption, disclosure or text button changes highlight or active state. | `transition: background-color 110ms ease-out, color 110ms ease-out, box-shadow 110ms ease-out, opacity 110ms ease-out, scale 160ms var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 3714 | `.fm-field` | Field focus or hover changes. | `transition: border-color 140ms ease-out, box-shadow 160ms ease-out, background-color 140ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 3718 | `.fm-content` | File content focus/drop state changes. | `transition: background-color 140ms ease-out, box-shadow 140ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `motion.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 38 | `:where(.modal-backdrop, .publish-review-backdrop)` | Modal or publish review backdrop mounts. | `animation: amplefile-fade-in var(--amplefile-motion-base) ease-out` | Reduced. | Partial. Backdrop fade exists. Composited blur is absent. |
+| 42 | `:where(.modal-backdrop, .publish-review-backdrop) > *` | Modal card mounts. The publish review card overrides it with review-pop. | `animation: amplefile-dialog-in var(--amplefile-motion-slow) var(--amplefile-ease-smooth)` | Reduced. | Partial. Card rises in 260 ms. Card scale is absent. |
+| 50 | `:where(.context-menu, .fm-menu, .composer-command-menu, .model-catalog-popover)` | File menu, composer menu or catalog popover mounts. Default top-left and −4 px. Composer opens up from bottom-left and +4 px. Model/Context anchors right except panel Model. Below opens from the top and −4 px. | `animation: amplefile-menu-in 150ms var(--amplefile-ease-smooth)` | Reduced. | Partial. File and composer menus rise. Scale, placement, and coverage are incomplete. |
+| 82 | `:where(.jump-to-latest)` | Jump to Latest becomes visible (6 px below). | `animation: amplefile-menu-in var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 88 | `:where(.settings-tab-panel)` | Settings page mounts on selection. | `animation: amplefile-rise-in var(--amplefile-motion-base) var(--amplefile-ease-smooth)` | Reduced. | Matched. Settings page rises from 4 px with fade for 180 ms. |
+| 94 | `:where(.chat-activity-indicator)` | A Chat activity indicator mounts. | `animation: amplefile-dot-in 220ms var(--amplefile-ease-pop)` | Reduced. | Partial. File-window activity badge is implemented. Check other surfaces. |
+| 114 | `.is-copied svg` | Copy succeeds and replaces the icon with a check. | `animation: amplefile-confirm-pop 280ms var(--amplefile-ease-smooth)` | Reduced. | Matched. Copy confirmation scales the SVG with the segmented 280 ms curve. |
+| 122 | `:root[data-theme] .app-shell :is(.ui-control, .send-button, .message-copy-button, .model-catalog-trigger, .message-code-toolbar button, .generated-image-actions button)` | Control gains/loses highlight, focus, pressed or disabled feedback. | `transition: background-color 110ms ease-out, color 110ms ease-out, border-color 110ms ease-out, box-shadow 110ms ease-out, opacity 110ms ease-out, filter 110ms ease-out, scale 160ms var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `popover/popover.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 95 | `@scope (.popover) / .popover-capbtn` | Agent title button changes highlight. | `transition: background-color 110ms ease-out, color 110ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 137 | `@scope (.popover) / .popover-dot.is-run` | Agent dot shows Working. | `animation: pop-pulse 1.2s ease-in-out infinite` | Reduced. | Partial. Native Working badge pulses over 1600 ms with different keyframes. |
+| 580 | `@scope (.popover) / .agent-chat-row` | Agent history row gains/loses highlight. | `transition: background-color 110ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 622 | `.agent-child-row` | Agent Child Chat row mounts (when shared keyframes are present). | `animation: fm-fade-in var(--amplefile-motion-base) ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `styles.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 563 | `.connect-harness-chev` | AI agent app disclosure toggles. | `transition: transform 0.15s ease` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 769 | `.settings-tab` | Settings tab changes highlight or selection. File manager overrides fill/ink below. | `transition: background-color 0.16s var(--amplefile-ease-smooth), border-color 0.16s var(--amplefile-ease-smooth), color 0.16s var(--amplefile-ease-smooth), box-shadow 0.16s var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 1223 | `.connected-folder-color-swatch` | Connected Folder swatch gains or loses hover/focus. | `transition: transform 0.14s var(--amplefile-ease-smooth), box-shadow 0.14s var(--amplefile-ease-smooth)` | None and transformed hover position reset. | Missing. No equivalent motion found in the native surface. |
+| 1272 | `.chat-activity-indicator.running > .chat-activity-dot` | Chat status becomes Running. | `animation: amplefile-activity-pulse 1.6s ease-in-out infinite` | Reduced. | Partial. File-window activity uses a timer approximation. Shadow and exact pulse are absent. |
+| 1544 | `.message` | New Chat message mounts. Previously seen transcript rows use .settled. | `animation: chat-message-enter 0.24s var(--amplefile-ease-smooth)` | System also forces full opacity and neutral transform. | Missing. No equivalent motion found in the native surface. |
+| 1563 | `.message-time` | Message timestamp shown/hidden with footer. | `transition: opacity 0.1s ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 1594 | `.message-copy-button` | Copy button visibility or highlight changes. Shared control cascade also applies. | `transition: opacity 0.1s ease-out, border-color 0.1s ease-out, color 0.1s ease-out, background 0.1s ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 1629 | `.turn-landing` | Turn completion footer mounts after a reply. | `animation: turn-landing-enter 0.32s var(--amplefile-ease-smooth) 0.1s backwards` | System also shortens the delay. App duration override leaves the 100 ms delay. | Missing. No equivalent motion found in the native surface. |
+| 1997 | `.generated-image-actions` | Generated image toolbar shows/hides on hover/focus. | `transition: opacity 120ms ease` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 2251 | `.suggested-prompt-button` | Suggested prompt control changes highlight. | `transition: background-color 0.16s var(--amplefile-ease-smooth), border-color 0.16s var(--amplefile-ease-smooth), color 0.16s var(--amplefile-ease-smooth), box-shadow 0.16s var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 2525 | `.composer-input-shell` | Composer field gains/loses focus. | `transition: border-color 0.18s var(--amplefile-ease-smooth), box-shadow 0.18s var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 2837 | `.send-button` | Send control changes hover/focus/active/disabled state. Shared controls also transition the independent scale. | `transition: transform 0.16s var(--amplefile-ease-smooth), box-shadow 0.16s var(--amplefile-ease-smooth), opacity 0.16s var(--amplefile-ease-smooth)` | System also resets hover/focus/active transform. | Missing. No equivalent motion found in the native surface. |
+| 2892 | `.publish-review-modal` | Publish review dialog mounts. | `animation: review-pop 0.14s ease-out` | System also forces full opacity and neutral transform. | Missing. No equivalent motion found in the native surface. |
+| 3597 | `.spin` | Shared busy indicator mounts. | `animation: spin 0.9s linear infinite` | Important spinner shorthand conflicts with important duration/iteration longhands. Render reaches the settled orientation under global reduction. | Partial. Busy indicators vary by surface. Common 900 ms spinner is absent. |
+| 3819 | `.toast` | Toast mounts. | `animation: toast-in 0.16s var(--amplefile-ease-smooth)` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 5206 | `.model-catalog-chevron` | Model catalog disclosure toggles. | `transition: transform 0.15s ease` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 6109 | `.app-shell .connected-folder-appearance-modal .connected-folder-color-swatch` | Customize swatch background changes. | `transition: background 120ms` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 6389 | `.app-shell .settings-window .settings-tab` | Settings tab highlight/selection (overridden in file-manager-dialogs.css). | `transition: color 120ms ease, background-color 120ms ease` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 6665 | `.appearance-preset-swatch` | Appearance preset swatch changes focus/selection. | `transition: border-color .15s ease, box-shadow .15s ease` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 7215 | `:root[data-theme] .app-shell .ui-control` | Themed common control highlight (the motion.css rule extends this). | `transition: background-color 110ms ease-out, color 110ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 7282 | `:root[data-theme] .app-shell button` | Themed button changes highlight. | `transition: background-color 110ms ease-out, color 110ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 7366 | `.turn-files button` | Turn file button changes highlight. | `transition: background-color 110ms` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 7686 | `.conversation-context-meter` | Conversation context enters a different utilization level. | `transition: background-color 110ms` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+### `work-request.css`
+
+| Line | Selector | Trigger | Animated properties, duration, curve and delay | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- | --- |
+| 12 | `.work-question textarea` | Question answer field gains or loses focus. | `transition: border-color 110ms ease-out, box-shadow 110ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 37 | `.work-file-button` | Work file button gains or loses highlight. | `transition: color 120ms ease` | Reduced. | Missing. No equivalent motion found in the native surface. |
+| 50 | `.work-choice-button` | Choice button changes highlight or selected state. | `transition: background-color 110ms ease-out, border-color 110ms ease-out` | Reduced. | Missing. No equivalent motion found in the native surface. |
+
+## Keyframe definitions
+
+| Source | Name | Keyframes | Duration, curve, trigger, Reduce Motion and Rust status |
+| --- | --- | --- | --- |
+| `brand.css:85` | `amplefile-lockup-in` | `from { opacity: 0; transform: translateY(6px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); }` | `brand.css:57` |
+| `components/chat/child-work.css:125` | `child-fold-open` | `from { grid-template-rows: 0fr; opacity: 0; }` | `components/chat/child-work.css:123` |
+| `components/chat/work-steps.css:302` | `work-step-shimmer` | `from { background-position: 130% 0; } to { background-position: -130% 0; }` | `components/chat/work-steps.css:299` |
+| `components/chat/work-steps.css:313` | `work-step-enter` | `from { opacity: 0; transform: translateY(2px); }` | `components/chat/work-steps.css:99` |
+| `components/file-manager/file-manager-browser.css:160` | `fm-browser-spin` | `to { rotate: 360deg; }` | `components/file-manager/file-manager-browser.css:157` |
+| `components/file-manager/file-manager-browser.css:245` | `fm-browser-loading` | `from { translate: -100% 0; } to { translate: 250% 0; }` | `components/file-manager/file-manager-browser.css:242` |
+| `components/file-manager/file-manager-index.css:240` | `fm-index-turn` | `to { transform: rotate(360deg); }` | `components/file-manager/file-manager-index.css:237` |
+| `components/file-manager/file-manager-operations.css:115` | `fm-op-in` | `from { opacity: 0; translate: 0 6px; }` | `components/file-manager/file-manager-operations.css:31` |
+| `components/file-manager/file-manager-operations.css:119` | `fm-op-sweep` | `from { left: -30%; } to { left: 100%; }` | `components/file-manager/file-manager-operations.css:91` |
+| `components/file-manager/file-manager-places.css:96` | `fm-trash-spin` | `to { transform: rotate(360deg); }` | `components/file-manager/file-manager-places.css:93` |
+| `components/file-manager/file-manager-tabs.css:84` | `fm-tab-in` | `from { flex-basis: 0; width: 0; min-width: 0; max-width: 0; opacity: 0; }` | `components/file-manager/file-manager-tabs.css:81` |
+| `components/file-manager/file-manager.css:2304` | `fm-pulse` | `0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.75); }` | `components/file-manager/file-manager.css:3674` |
+| `components/file-manager/file-manager.css:3535` | `fm-sidebar-row-open` | `from { height: 0; opacity: 0; overflow: clip; } to { overflow: clip; }` | `components/file-manager/file-manager.css:3546` |
+| `components/file-manager/file-manager.css:3540` | `fm-sidebar-row-drop` | `from { translate: 0 -7px; }` | `components/file-manager/file-manager.css:3551` |
+| `components/file-manager/file-manager.css:3561` | `fm-from-right` | `from { opacity: 0; translate: 16px 0; }` | `components/file-manager/file-manager.css:3624`, `components/file-manager/file-manager.css:3651` |
+| `components/file-manager/file-manager.css:3565` | `fm-from-left` | `from { opacity: 0; translate: -16px 0; }` | `components/file-manager/file-manager.css:3628` |
+| `components/file-manager/file-manager.css:3569` | `fm-push-in` | `from { opacity: 0; translate: 32px 0; }` | `components/file-manager/file-manager.css:3642` |
+| `components/file-manager/file-manager.css:3573` | `fm-fade-in` | `from { opacity: 0; }` | `components/file-manager/file-manager-browser.css:190`, `components/file-manager/file-manager-browser.css:442`, `components/file-manager/file-manager.css:241`, `components/file-manager/file-manager.css:290`, `components/file-manager/file-manager.css:333`, `components/file-manager/file-manager.css:3632`, `components/file-manager/file-manager.css:3646`, `components/file-manager/file-manager.css:3683`, `popover/popover.css:622` |
+| `components/file-manager/file-manager.css:3577` | `fm-rise-in` | `from { opacity: 0; translate: 0 6px; }` | `components/file-manager/file-manager-browser.css:474`, `components/file-manager/file-manager.css:3656`, `components/file-manager/file-manager.css:3660` |
+| `components/file-manager/file-manager.css:3581` | `fm-sheet-in` | `from { opacity: 0; translate: 0 -10px; scale: 0.98; }` | `components/file-manager/file-manager.css:3679` |
+| `components/file-manager/file-manager.css:3585` | `fm-pop-in` | `from { opacity: 0; scale: 0; }` | `components/file-manager/file-manager-browser.css:167`, `components/file-manager/file-manager.css:3670`, `components/file-manager/file-manager.css:3674` |
+| `motion.css:9` | `amplefile-fade-in` | `from { opacity: 0; }` | `components/file-manager/file-manager-tour.css:26`, `components/file-manager/file-manager-tour.css:78`, `motion.css:38` |
+| `motion.css:13` | `amplefile-dialog-in` | `from { opacity: 0; scale: 0.97; translate: 0 8px; }` | `motion.css:42` |
+| `motion.css:17` | `amplefile-menu-in` | `from { opacity: 0; scale: 0.96; translate: 0 var(--amplefile-menu-rise, -4px); }` | `components/file-manager/file-manager-browser.css:328`, `components/file-manager/file-manager.css:305`, `motion.css:50`, `motion.css:82` |
+| `motion.css:21` | `amplefile-rise-in` | `from { opacity: 0; translate: 0 4px; }` | `motion.css:88` |
+| `motion.css:25` | `amplefile-dot-in` | `from { opacity: 0; scale: 0; }` | `motion.css:94` |
+| `motion.css:29` | `amplefile-confirm-pop` | `0% { opacity: 0; scale: 0.4; } 60% { opacity: 1; scale: 1.15; } 100% { scale: 1; }` | `motion.css:114` |
+| `popover/popover.css:26` | `pop-pulse` | `0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.75); }` | `popover/popover.css:137` |
+| `styles.css:1275` | `amplefile-activity-pulse` | `0%, 100% { opacity: 0.38; transform: scale(0.8); box-shadow: 0 0 0 0 rgba(87, 148, 189, 0); } 50% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 3px rgba(87, 148, 189, 0.2); }` | `styles.css:1272` |
+| `styles.css:1632` | `turn-landing-enter` | `from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); }` | `styles.css:1629` |
+| `styles.css:2213` | `chat-message-enter` | `from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); }` | `styles.css:1544` |
+| `styles.css:2974` | `review-pop` | `from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); }` | `styles.css:2892` |
+| `styles.css:3600` | `spin` | `to { transform: rotate(360deg); }` | `styles.css:3597` |
+| `styles.css:3878` | `toast-in` | `from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); }` | `styles.css:3819` |
+
+## Timing overrides and suppression
+
+| Source | Scope | Declaration | Effect |
+| --- | --- | --- | --- |
+| `application-appearance.css:182` | `:root[data-appearance-motion="reduce"] *, :root[data-appearance-motion="reduce"] *::before, :root[data-appearance-motion="reduce"] *::after` | `transition-duration: 0.01ms !important` | Applies on the indicated Reduce Motion preference. |
+| `application-appearance.css:183` | `:root[data-appearance-motion="reduce"] *, :root[data-appearance-motion="reduce"] *::before, :root[data-appearance-motion="reduce"] *::after` | `animation-duration: 0.01ms !important` | Applies on the indicated Reduce Motion preference. |
+| `application-appearance.css:184` | `:root[data-appearance-motion="reduce"] *, :root[data-appearance-motion="reduce"] *::before, :root[data-appearance-motion="reduce"] *::after` | `animation-iteration-count: 1 !important` | Applies on the indicated Reduce Motion preference. |
+| `application-appearance.css:192` | `@media (prefers-reduced-motion: reduce) / :root[data-appearance-palette] *, :root[data-appearance-palette] *::before, :root[data-appearance-palette] *::after` | `transition-duration: 0.01ms !important` | Applies on the indicated Reduce Motion preference. |
+| `application-appearance.css:193` | `@media (prefers-reduced-motion: reduce) / :root[data-appearance-palette] *, :root[data-appearance-palette] *::before, :root[data-appearance-palette] *::after` | `animation-duration: 0.01ms !important` | Applies on the indicated Reduce Motion preference. |
+| `application-appearance.css:194` | `@media (prefers-reduced-motion: reduce) / :root[data-appearance-palette] *, :root[data-appearance-palette] *::before, :root[data-appearance-palette] *::after` | `animation-iteration-count: 1 !important` | Applies on the indicated Reduce Motion preference. |
+| `brand.css:107` | `@media (prefers-reduced-motion: reduce) / .amplefile-lockup[data-animated="true"] .amplefile-lockup-art` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/chat/child-work.css:127` | `@media (prefers-reduced-motion: reduce) / .child-disclosure svg, .fm-menu-children, .child-work-row, .child-breadcrumb` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/chat/child-work.css:127` | `@media (prefers-reduced-motion: reduce) / .child-disclosure svg, .fm-menu-children, .child-work-row, .child-breadcrumb` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/chat/child-work.css:129` | `:root[data-appearance-motion="reduce"] :is(.child-disclosure svg, .fm-menu-children, .child-work-row, .child-breadcrumb, .agent-child-row)` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/chat/child-work.css:129` | `:root[data-appearance-motion="reduce"] :is(.child-disclosure svg, .fm-menu-children, .child-work-row, .child-breadcrumb, .agent-child-row)` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/chat/messages.css:16` | `@media (prefers-reduced-motion: reduce) / .chat-harness-mark` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/chat/work-steps.css:325` | `@media (prefers-reduced-motion: reduce) / .work-steps .work-step-shimmer` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-browser.css:35` | `:root[data-appearance-motion="reduce"] .fm-main[data-browser="split"] .fm-files > .fm-pathbar` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-browser.css:37` | `@media (prefers-reduced-motion: reduce) / .fm-main[data-browser="split"] .fm-files > .fm-pathbar` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-browser.css:77` | `.fm-main:has(.fm-browser-resize.is-dragging) .fm-browser` | `transition: none` | The Browser drag follows the pointer directly. |
+| `components/file-manager/file-manager-browser.css:645` | `@media (prefers-reduced-motion: reduce) / .fm-browser-spinner, .fm-browser-address.is-loading::after` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-customize.css:795` | `@media (prefers-reduced-motion: reduce) / :root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .smart-search-switch input[type="checkbox"], :root[data-theme] .app-shell.layout-file-manager .connected-folder-appearance-modal .smart-search-switch input[type="checkbox"]::before` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-dialogs.css:714` | `:root[data-appearance-motion="reduce"] :is(.ui-disclosure-body, .ui-disclosure-chevron)` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-dialogs.css:715` | `@media (prefers-reduced-motion: reduce) / :is(.ui-disclosure-body, .ui-disclosure-chevron)` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-index.css:246` | `@media (prefers-reduced-motion: reduce) / .fm-index-ring` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-operations.css:185` | `@media (prefers-reduced-motion: reduce) / .fm-op-bar.is-indeterminate > span` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-operations.css:188` | `:root[data-appearance-motion="reduce"] .fm-op-bar.is-indeterminate > span` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-places.css:101` | `@media (prefers-reduced-motion: reduce) / .fm-trash-spinner` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-tour.css:19` | `.fm-tour-ring` | `transition: none` | Supersedes the associated effect above. |
+| `components/file-manager/file-manager-tour.css:48` | `.fm-tour-card` | `transition-property: none` | Supersedes the associated effect above. |
+| `components/file-manager/file-manager-tour.css:109` | `:root[data-appearance-motion="reduce"] .fm-tour-outline` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager-tour.css:111` | `@media (prefers-reduced-motion: reduce) / .fm-tour-outline` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager.css:307` | `.fm-chat-badge .chat-activity-indicator` | `animation: none` | The badge wrapper handles entrance. |
+| `components/file-manager/file-manager.css:631` | `:root[data-appearance-motion="reduce"] .fm-tool.fm-tool-toggle svg` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager.css:632` | `@media (prefers-reduced-motion: reduce) / .fm-tool.fm-tool-toggle svg` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager.css:1462` | `:root[data-appearance-motion="reduce"] :is(.fm-automations-body, .fm-automations-h svg)` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager.css:1463` | `@media (prefers-reduced-motion: reduce) / :is(.fm-automations-body, .fm-automations-h svg)` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager.css:2310` | `@media (prefers-reduced-motion: reduce) / .fm-dot.is-run` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager.css:3529` | `@media (prefers-reduced-motion: reduce) / .fm-sidebar-caret svg` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager.css:3547` | `.fm-sidebar-node.is-arriving` | `animation-delay: calc(var(--fm-arrive-index, 0) * 28ms)` | Staggers the associated mount effect. |
+| `components/file-manager/file-manager.css:3552` | `.fm-sidebar-node.is-arriving > .fm-sidebar-item` | `animation-delay: calc(var(--fm-arrive-index, 0) * 28ms)` | Staggers the associated mount effect. |
+| `components/file-manager/file-manager.css:3663` | `.fm-suggests .fm-suggest:nth-child(2)` | `animation-delay: 40ms` | Staggers the associated mount effect. |
+| `components/file-manager/file-manager.css:3664` | `.fm-suggests .fm-suggest:nth-child(3)` | `animation-delay: 80ms` | Staggers the associated mount effect. |
+| `components/file-manager/file-manager.css:3665` | `.fm-suggests .fm-suggest:nth-child(4)` | `animation-delay: 120ms` | Staggers the associated mount effect. |
+| `components/file-manager/file-manager.css:3709` | `.fm-tool:active:not(:disabled), .fm-btn:active:not(:disabled), .fm-capbtn:active:not(:disabled), .fm-heading-add:active:not(:disabled), :root[data-theme] .app-shell :is(.fm-chats-disclosure, .fm-chats-limit, .fm-chats .fm-heading-add, .fm-ph-t):active:not(:disabled)` | `transition-duration: 110ms, 110ms, 110ms, 110ms, 70ms` | Pressed scale uses 70 ms, released scale uses 160 ms. |
+| `components/file-manager/file-manager.css:3724` | `:root[data-appearance-motion="reduce"] .app-shell :is(.fm-chats *, .fm-ph-t, .fm-ph-t svg, .fm-menu)` | `animation: none !important` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager.css:3725` | `:root[data-appearance-motion="reduce"] .app-shell :is(.fm-chats *, .fm-ph-t, .fm-ph-t svg, .fm-menu)` | `transition: none !important` | Applies on the indicated Reduce Motion preference. |
+| `components/file-manager/file-manager.css:3727` | `:root[data-appearance-motion="reduce"] .fm-chat-list::before` | `transition: none !important` | Applies on the indicated Reduce Motion preference. |
+| `motion.css:130` | `:root[data-theme] .app-shell :is(.ui-control, .send-button, .message-copy-button, .model-catalog-trigger, .message-code-toolbar button, .generated-image-actions button):active:not(:disabled)` | `transition-duration: 110ms, 110ms, 110ms, 110ms, 110ms, 110ms, 70ms` | Pressed scale uses 70 ms, released scale uses 160 ms. |
+| `motion.css:137` | `[data-exit-ghost]:not([data-exit-ghost="css"]), [data-exit-ghost] *` | `animation: none !important` | The copy only plays its assigned exit. |
+| `motion.css:138` | `[data-exit-ghost]:not([data-exit-ghost="css"]), [data-exit-ghost] *` | `transition: none !important` | The copy only plays its assigned exit. |
+| `popover/popover.css:142` | `@scope (.popover) / @media (prefers-reduced-motion: reduce) / .popover-dot.is-run` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `popover/popover.css:618` | `@scope (.popover) / @media (prefers-reduced-motion: reduce) / .agent-chat-row, .popover-capbtn` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `styles.css:1294` | `@media (prefers-reduced-motion: reduce) / .chat-activity-indicator.running > .chat-activity-dot` | `animation: none` | Applies on the indicated Reduce Motion preference. |
+| `styles.css:1555` | `.message.settled` | `animation: none` | Previously seen messages skip entrance. |
+| `styles.css:3936` | `@media (prefers-reduced-motion: reduce) / *, *::before, *::after` | `animation-delay: 0.01ms !important` | Applies on the indicated Reduce Motion preference. |
+| `styles.css:3955` | `@media (prefers-reduced-motion: reduce) / .spin` | `animation: spin 0.9s linear infinite !important` | Applies on the indicated Reduce Motion preference. |
+| `styles.css:4861` | `@media (prefers-reduced-motion: reduce) / *, *::before, *::after` | `transition-duration: 0.01ms !important` | Applies on the indicated Reduce Motion preference. |
+| `styles.css:4862` | `@media (prefers-reduced-motion: reduce) / *, *::before, *::after` | `animation-duration: 0.01ms !important` | Applies on the indicated Reduce Motion preference. |
+| `styles.css:4863` | `@media (prefers-reduced-motion: reduce) / *, *::before, *::after` | `animation-iteration-count: 1 !important` | Applies on the indicated Reduce Motion preference. |
+| `styles.css:6232` | `@media (prefers-reduced-motion: reduce) / .connected-folder-color-swatch` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `styles.css:7531` | `@media(prefers-reduced-motion:reduce) / :root[data-theme] .app-shell :is(button,.file-row)` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+| `work-request.css:44` | `@media (prefers-reduced-motion: reduce) / .work-file-button` | `transition: none` | Applies on the indicated Reduce Motion preference. |
+
+## Scripted motion
+
+| Source | Effect and trigger | Duration, delay, curve and endpoints | Reduce Motion | Rust |
+| --- | --- | --- | --- | --- |
+| `lib/motion.ts:171` | Crossfade outgoing main/Agent Chat on switching Chat, Chat tab or child trail. Inert copy stays above the new Chat. | 180 ms Smooth, opacity 1→0. | Suppressed and canceled in flight. | Missing. Chat content switches directly. |
+| `lib/motion.ts:188` | `css` exit for the departing Tour step body. | 180 ms Smooth reversed, opacity 1→0 via the Tour CSS rule. | Suppressed and canceled in flight. | Missing. Tour step switches directly. |
+| `lib/motion.ts:190` | Dialog or publish review closes. | 150 ms ease-out opacity 1→0, simultaneously 150 ms Smooth scale 1→0.98 and Y 0→4 px. | Suppressed and canceled in flight. | Partial. Backdrop fades without card replay. |
+| `lib/motion.ts:198` | Menu, context menu, composer/model popover, Chat rename, Connected Folder switcher, Go to Folder or breadcrumb menu closes or unmounts. | 110 ms ease-out opacity 1→0 and scale 1→0.97. | Suppressed and canceled in flight. | Missing. Popups disappear on logical dismissal. |
+| `lib/motion.ts:198` | Browser site menu closes. | 110 ms ease-out opacity 1→0 and scale 1→0.97. | Suppressed and canceled in flight. | Not applicable. Browser pane deferred. |
+| `lib/motion.ts:203` | Chat row, badge/status or Agent history child row unmounts. | 110 ms ease-out opacity 1→0. | Suppressed and canceled in flight. | Missing. Rows are removed immediately. |
+| `lib/motion.ts:205` | Toast dismissed or expires. | 220 ms Smooth block collapse including margins/borders/padding/gap. 220 ms ease-out overall, opacity 1→0 and X 0→16 px at offset 0.55, then hold. | Suppressed and canceled in flight. | Missing. Toast equivalent is removed immediately. |
+| `lib/motion.ts:207` | Worker receipt, setup offer, nested sidebar folder, Chats section, update card or Child Chat menu branch unmounts. | 180 ms Smooth block collapse including margins/borders/padding/gap, 180 ms ease-out opacity 1→0. | Suppressed and canceled in flight. | Missing. Rows are removed immediately. |
+| `lib/motion.ts:209` | Tab closes. | 170 ms Smooth inline collapse including margins/borders/padding/gap, 170 ms ease-out opacity 1→0 at offset 0.6, then hold. | Suppressed and canceled in flight. | Missing. Tabs are removed immediately. |
+| `lib/motion.ts:248` | Glide utility from prior layout rectangle. No callsites in the tag. | 340 ms Smooth by default from measured X/Y delta to zero. Skips offsets under 1 px. | Suppressed and canceled in flight. | Not applicable. Unused utility. |
+| `lib/motion.ts:258` | Settles a Connected Folder view choice, Recents/search transition or Tour Open Folder step. | 220 ms Smooth opacity 0.25→1 and Y 3→0 px. | Suppressed and canceled in flight. | Missing. These view swaps lack the dedicated settle. |
+| `lib/motion.ts:270` | Folder navigation when new content arrives. | 220 ms Smooth opacity 0.2→1 and X ±14→0 px or Y 3→0 px. | Suppressed and canceled in flight. | Matched. Native folder listing uses the same offsets, opacity and timing. |
+| `lib/motion.ts:277` | Running Worker becomes attention/unread. | 460 ms Smooth effect easing. Dot scale 1→1.6 at offset .35→1. Separate 620 ms Smooth ring opacity 0.8→0 and scale 1→3. | Suppressed and canceled in flight. | Partial. File-window finish ring exists. Check Agent and all Chat surfaces. |
+| `lib/tab-chrome-motion.ts:52` | Active tab changes and both tabs have a visible frame. Retargets from visible rectangle. | 180 ms Smooth. Measured X and width converge to new tab. Zero delay. | Suppressed and canceled in flight. | Missing. Native active tab changes immediately. |
+
+Exit plumbing takes only the directly removed node, cancels same-identity replacements, strips input and accessibility hooks, preserves scroll and edited form values, skips hidden documents and embedded media, and removes stalled copies after one second. The default selectors and `data-exit-motion` callers are represented above. The separate Agent renderer imports the Chat crossfade directly.
+
+## Frame callbacks and inline styles
+
+No Framer Motion, CSS View Transitions or `startViewTransition` calls were found. Inline translation in the file list, grid, results and Recently Deleted positions virtual rows, without interpolation. Inline sidebar index/row/depth and panel index variables feed the CSS rules above. Browser fraction drives the deferred Browser split. Numeric progress widths feed the operation-meter CSS transition. Dynamic Tour geometry is measured before paint. Focus/reveal callbacks and stream batching are instantaneous on their scheduled frame. These callbacks have no duration, easing, delay or special Reduce Motion behavior. Native counterparts use the native event/layout loop. Browser-only callbacks are deferred.
+
+| Source | Frame callback | Disposition |
+| --- | --- | --- |
+| `App.tsx:115` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/chat/ChatComposer.tsx:75` | Focus and restore selection in the composer. | Scheduling only. |
+| `components/chat/ChatPanel.tsx:1006` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/chat/ChatPanel.tsx:1034` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/chat/ChatPanel.tsx:1091` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/chat/ChatPanel.tsx:1157` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/chat/ChatPanel.tsx:1251` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/chat/WorkRequest.tsx:153` | Focus the newly mounted question control. | Scheduling only. |
+| `components/chat/useLiveReply.ts:34` | Coalesce incoming stream text. | Scheduling only. |
+| `components/file-manager/BrowserPageView.tsx:112` | Browser view geometry or focus. | Not applicable. Browser pane deferred. |
+| `components/file-manager/BrowserPageView.tsx:175` | Browser view geometry or focus. | Not applicable. Browser pane deferred. |
+| `components/file-manager/BrowserPageView.tsx:180` | Browser view geometry or focus. | Not applicable. Browser pane deferred. |
+| `components/file-manager/BrowserPageView.tsx:188` | Browser view geometry or focus. | Not applicable. Browser pane deferred. |
+| `components/file-manager/FileEntries.tsx:180` | Read scroll mask and separator geometry. | Scheduling only. |
+| `components/file-manager/FileManagerView.tsx:601` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/file-manager/FileManagerView.tsx:626` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/file-manager/FileManagerView.tsx:1026` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/file-manager/FileManagerView.tsx:1067` | Browser view geometry or focus. | Not applicable. Browser pane deferred. |
+| `components/file-manager/FileManagerView.tsx:2049` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/file-manager/FileResultList.tsx:16` | Reveal focused result after layout. | Scheduling only. |
+| `components/file-manager/GoToFolderSheet.tsx:104` | Mount and focus/select sheet field. | Scheduling only. |
+| `components/file-manager/TourSpotlight.tsx:123` | Measure spotlight or contain focus. | Scheduling only. |
+| `components/file-manager/TourSpotlight.tsx:139` | Measure spotlight or contain focus. | Scheduling only. |
+| `components/file-manager/TrashView.tsx:126` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/file-manager/useFileManagerNavigation.ts:114` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/file-manager/useFileSelection.ts:53` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `components/file-manager/useFileSelection.ts:170` | Requeue edge scroll while rubber-band drags outside view. | Gesture-driven scroll. Native marquee edge scroll owns the equivalent interaction. |
+| `components/file-manager/useFileSelection.ts:219` | Requeue edge scroll while rubber-band drags outside view. | Gesture-driven scroll. Native marquee edge scroll owns the equivalent interaction. |
+| `file-picker/Picker.tsx:136` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `hooks/useModalDialog.ts:119` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `popover/AgentChatHistory.tsx:69` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `popover/PopoverApp.tsx:276` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `popover/PopoverApp.tsx:760` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+| `ui/feedback.tsx:98` | Focus, selection or reveal after mounting or layout. | Scheduling only. |
+
+## Counts
+
+Matched **6**, partial **24**, missing **89**, not applicable **12** (131 effects).
