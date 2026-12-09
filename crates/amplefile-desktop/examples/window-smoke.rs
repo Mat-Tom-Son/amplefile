@@ -1413,18 +1413,23 @@ fn scenario(evidence: &Path) -> Result<()> {
     let appearance = sample.join("appearance");
     let concepts = sample.join("concepts");
     process.0 = launch(&[&sample])?;
-    let named = |title: &str| -> Result<String> {
-        let mut found = String::new();
+    let file_windows = |pid: u32| -> Result<Vec<String>> {
+        let pid = pid.to_string();
+        let mut windows = Vec::new();
         wait_until(
             || {
-                found = xd(&["search", "--onlyvisible", "--name", title]).unwrap_or_default();
-                !found.is_empty()
+                windows = xd(&["search", "--onlyvisible", "--pid", &pid])
+                    .unwrap_or_default()
+                    .lines()
+                    .map(str::to_owned)
+                    .collect();
+                windows.len() == 2
             },
-            title,
+            "both forwarded file windows",
         )?;
-        Ok(found)
+        Ok(windows)
     };
-    let first_id = named("^ThinkPad-Desktop")?;
+    let first_id = process.file_window("^ThinkPad-Desktop$")?;
     xd(&[
         "windowfocus",
         &first_id,
@@ -1439,11 +1444,14 @@ fn scenario(evidence: &Path) -> Result<()> {
         || handed.try_wait().ok().flatten().is_some(),
         "forwarding to the active instance",
     )?;
-    let a = named("^appearance")?;
-    let b = named("^concepts")?;
-    assert_eq!(a, first_id);
-    assert_ne!(a, b);
-    xd(&["windowfocus", &b, "mousemove", "--window", &b, "400", "200"])?;
+    let windows = file_windows(process.0.id())?;
+    let b = windows
+        .iter()
+        .find(|id| **id != first_id)
+        .ok_or("Missing forwarded window")?;
+    window_place(&first_id, evidence, "appearance")?;
+    window_place(b, evidence, "concepts")?;
+    xd(&["windowfocus", b, "mousemove", "--window", b, "400", "200"])?;
     xd(&["key", "ctrl+t"])?;
     thread::sleep(Duration::from_millis(200));
     xd(&["key", "ctrl+q"])?;
@@ -1452,18 +1460,22 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Quit with two windows",
     )?;
     process.0 = launch(&[])?;
-    let a = named("^appearance")?;
-    let b = named("^concepts")?;
-    assert_ne!(a, b);
-    xd(&["windowfocus", &b, "mousemove", "--window", &b, "400", "200"])?;
+    let windows = file_windows(process.0.id())?;
+    let (a, b) = if window_place(&windows[0], evidence, "appearance").is_ok() {
+        (&windows[0], &windows[1])
+    } else {
+        window_place(&windows[1], evidence, "appearance")?;
+        (&windows[1], &windows[0])
+    };
+    xd(&["windowfocus", b, "mousemove", "--window", b, "400", "200"])?;
     // X11 assigns the title before GPUI paints the restored folder tab.
-    label_position(&b, evidence, &["concepts"], Some((240, 36, 730, 160)))?;
-    capture(&b, evidence, "restored-tabs.png")?;
+    label_position(b, evidence, &["concepts"], Some((240, 36, 730, 160)))?;
+    capture(b, evidence, "restored-tabs.png")?;
     xd(&["key", "ctrl+w"])?;
     thread::sleep(Duration::from_millis(120));
-    assert!(xd(&["getwindowname", &b]).is_ok_and(|title| title.starts_with("concepts")));
+    window_place(b, evidence, "concepts")?;
     xd(&["key", "ctrl+w"])?;
-    xd(&["windowfocus", &a, "key", "ctrl+q"])?;
+    xd(&["windowfocus", a, "key", "ctrl+q"])?;
     wait_until(
         || process.0.try_wait().ok().flatten().is_some(),
         "Quit after restoring windows",

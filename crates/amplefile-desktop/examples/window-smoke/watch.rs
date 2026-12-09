@@ -201,10 +201,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "other window sees the new folder",
     )?;
     xd(&["key", "Home", "ctrl+Down"])?;
-    wait_until(
-        || xd(&["getwindowname", &first]).is_ok_and(|n| n.starts_with("A cross-window folder")),
-        "open added folder from the other window",
-    )?;
+    window_place(&first, evidence, "A cross-window folder")?;
     capture(&first, evidence, "cross-window.png")?;
     println!(
         "{}",

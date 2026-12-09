@@ -80,7 +80,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "--sync",
         w,
     ])?;
-    tour::press_control(&bus, title)?;
+    tour::press_control(&bus, &format!("{title} — Link Workshop"))?;
     let panel = Some((960, 120, 1277, 691));
     let locate = |word: &str| label_position(w, evidence, &[word], panel);
     let click = |label: &str| click_label_in(w, evidence, &[label], None, panel, "1");

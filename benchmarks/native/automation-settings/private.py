@@ -150,8 +150,14 @@ try:
     gi.require_version("Gtk","3.0")
     from gi.repository import Gtk,Gdk
     clipboard=Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    def focus_composer():
+        focus(agent)
+        composer = on("Message the AmpleFile Agent", role=Atspi.Role.ENTRY)
+        assert composer.get_component_iface().grab_focus()
+
     def draft():
-        focus(agent);call(xd,"key","ctrl+a","ctrl+c")
+        focus_composer()
+        call(xd, "key", "ctrl+a", "ctrl+c")
         time.sleep(.1)
         return clipboard.wait_for_text() or ""
     text=until(lambda:(v if primary in (v:=draft()) else None),"initial Agent draft")
@@ -204,7 +210,8 @@ try:
     call(build/"amplefile-desktop","--agent")
     agent=xwindow("^AmpleFile Agent")
     until(lambda:draft()==final,"the exact Agent draft after reopening")
-    focus(agent);call(xd,"key","Right","Return")
+    focus_composer()
+    call(xd, "key", "Right", "Return")
     def sent():
         for path in (stages/".amplefile/conversations").glob("*.jsonl"):
             rows=[json.loads(line) for line in path.read_text().splitlines()]

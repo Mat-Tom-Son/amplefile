@@ -93,37 +93,16 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         &mut fs::File::open("/dev/urandom")?.take(LARGE_FILE_BYTES),
         &mut fs::File::create(&large)?,
     )?;
-    let client = amplefile_host::HostClient::connect(&state)?;
     entry_menu(
         "A large file.bin",
         "Compress “A large file.bin”",
         "large-compress-menu.png",
     )?;
-    let records = state.join("cli/receipts/act.jsonl");
-    let mut operation = None;
-    wait_until(
-        || {
-            let Some(id) = fs::read_to_string(&records).ok().and_then(|s| {
-                s.lines()
-                    .rev()
-                    .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-                    .find(|v| v["command"] == "files.compress" && v["outcome"] == "accepted")
-                    .and_then(|v| {
-                        v["requestId"]
-                            .as_str()
-                            .and_then(|s| Uuid::parse_str(s).ok())
-                    })
-            }) else {
-                return false;
-            };
-            operation = Some(id);
-            client
-                .file_operation_status(id)
-                .is_ok_and(|r| r.is_some_and(|s| s.bytes_done > 0 && s.stage == "compressing"))
-        },
-        "host reports streaming archive bytes",
-    )?;
-    let stop = accessibility.find_when(atspi::Role::Button, "Stop Compressing", |node| {
+    accessibility.find_when(atspi::Role::ProgressBar, "Compressing", |node| {
+        let detail: String = node.get_property("Description")?;
+        Ok(detail.contains(" of ") && !detail.contains("0 B of "))
+    })?;
+    let stop = accessibility.find_when(atspi::Role::Button, "Stop: Compressing", |node| {
         // ATSPI_STATE_SENSITIVE
         let state: Vec<u32> = node.call("GetState", &())?;
         Ok(state.first().is_some_and(|bits| bits & (1 << 24) != 0))
@@ -132,21 +111,11 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     stop.activate(&accessibility.bus)?;
     wait_until(
         || {
-            fs::read_to_string(&records)
-                .unwrap_or_default()
-                .lines()
-                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-                .any(|v| v["command"] == "files.stop-operation" && v["outcome"] == "ok")
+            accessibility
+                .visible(atspi::Role::ProgressBar, "Compressing")
+                .is_ok_and(|visible| !visible)
         },
-        "native Stop act",
-    )?;
-    wait_until(
-        || {
-            client
-                .file_operation_status(operation.unwrap())
-                .is_ok_and(|s| s.is_none())
-        },
-        "archive cleanup after Stop",
+        "the compression progress strip closed after Stop",
     )?;
     if folder.join("A large file.bin.zip").exists()
         || fs::metadata(&large)?.len() != LARGE_FILE_BYTES

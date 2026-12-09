@@ -589,8 +589,9 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     }
     assert!(!accessibility.visible(atspi::Role::MenuItem, "Reopen Closed Tab")?);
     xd(&["key", "Escape"])?;
-    let file = center(atspi::Role::ListItem, "Recovered.txt")?;
-    drag_between(None, file, downloads_tab)?;
+    let file = accessibility.find(atspi::Role::ListItem, "Recovered.txt")?;
+    let (x, y, _, height) = file.screen_bounds(&accessibility.bus)?;
+    drag_between(None, (x + 36, y + height / 2), downloads_tab)?;
     wait_until(
         || {
             !unreadable.join("Recovered.txt").exists()
