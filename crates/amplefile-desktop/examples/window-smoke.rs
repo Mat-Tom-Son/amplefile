@@ -914,7 +914,11 @@ fn scenario(evidence: &Path) -> Result<()> {
     let completed = long_chat::Clipboard::open()?;
     #[cfg(not(target_os = "linux"))]
     wait_until(
-        || completed.text().is_ok_and(|text| text == appearance_path),
+        || {
+            completed
+                .read(b"UTF8_STRING")
+                .is_ok_and(|text| text == appearance_path)
+        },
         "Tab filled in the absolute folder path",
     )?;
     xd(&["key", "Return"])?;
@@ -946,7 +950,11 @@ fn scenario(evidence: &Path) -> Result<()> {
         let selection = long_chat::Clipboard::open()?;
         xd(&["key", "ctrl+a", "ctrl+c"])?;
         wait_until(
-            || selection.text().is_ok_and(|s| s == "build_inventory.py"),
+            || {
+                selection
+                    .read(b"UTF8_STRING")
+                    .is_ok_and(|s| s == "build_inventory.py")
+            },
             "Go to Folder selected the named file",
         )?;
     }

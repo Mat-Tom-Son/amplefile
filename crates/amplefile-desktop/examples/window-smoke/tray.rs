@@ -125,11 +125,11 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "/StatusNotifierItem",
         "org.freedesktop.DBus.Properties",
     )?;
+    type StatusNotifierTooltip = (String, Vec<(i32, i32, Vec<u8>)>, String, String);
     let tooltip = || -> Result<String> {
         let value: OwnedValue =
             properties.call("Get", &("org.kde.StatusNotifierItem", "ToolTip"))?;
-        let (_, _, title, _): (String, Vec<(i32, i32, Vec<u8>)>, String, String) =
-            value.try_into()?;
+        let (_, _, title, _): StatusNotifierTooltip = value.try_into()?;
         Ok(title)
     };
     let host = amplefile_host::HostClient::connect(&app.1)?;

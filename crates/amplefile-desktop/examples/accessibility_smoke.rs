@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let until = Instant::now() + Duration::from_secs(4);
         loop {
-            if clip.text()? == value {
+            if clip.read(b"UTF8_STRING")? == value {
                 return Ok(());
             }
             if Instant::now() >= until {

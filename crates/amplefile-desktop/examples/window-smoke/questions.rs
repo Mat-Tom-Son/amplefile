@@ -68,7 +68,9 @@ fn option_ink((x, y, width, height): (i32, i32, i32, i32)) -> usize {
         .filter(|o| o.status.success())
         .map_or(0, |o| {
             o.stdout
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .filter(|p| p.iter().map(|v| u16::from(*v)).sum::<u16>() > 550)
                 .count()
         })
@@ -264,8 +266,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     };
     let answered = history()?
         .into_iter()
-        .filter(|q| q["questionId"] == qid)
-        .last()
+        .rfind(|q| q["questionId"] == qid)
         .ok_or("Missing answer")?;
     assert_eq!(answered["answer"], answer);
     assert!(answered["continuationTaskId"].is_null());
@@ -307,8 +308,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     )?;
     let answered = history()?
         .into_iter()
-        .filter(|q| q["questionId"] == qid)
-        .last()
+        .rfind(|q| q["questionId"] == qid)
         .ok_or("Missing continuation")?;
     let continuation: Uuid = serde_json::from_value(answered["continuationTaskId"].clone())?;
     assert_ne!(continuation, fresh);
