@@ -2,9 +2,11 @@
 
 ## PDF Preview
 
-Hayro 0.9.0 renders pages for the virtualized Preview and supplies the first-page image for Info and icon thumbnails. The Preview retains at most 12 rendered pages, each with a 1,200-pixel long edge, and releases their atlas entries on eviction or close. The document input limit is 200 MiB. The lockfile already included Hayro and its dependencies for the optional document reader. The native packaging notice generator includes them.
+Hayro 0.9.0 renders pages for the virtualized Preview and supplies the first-page image for Info and icon thumbnails. A helper receives an open file and shares Hayro's font, glyph and interpreter caches across nearby renders. Hayro still decodes embedded rasters within a render. The viewer requests visible pages at display resolution, prepares the next and previous pages, and refines visible pages up to a 1,200-pixel long edge. It retains at most 12 bitmaps and releases their atlas entries on eviction or close. Scrolling past active work shuts down the request socket and reaps the helper.
 
-Xvfb, 1280×800, lavapipe. The driver generates a 256-page, 22,096,035-byte PDF with alternating page colors and checks the first painted pixels after Space and after the wheel input. These are wall-clock samples from a debug rebuild and the installed release. Timing includes presentation and screenshot sampling.
+The helper handles one page at a time under a 512 MiB address-space cap that includes decoder temporaries, the document and the resource cache. It accepts up to 200 MiB of input and recycles the cache after 12 renders. A resource failure leaves a page message and the next request starts a fresh helper. The Linux regression test constrains a real renderer further, exercises an allocation failure with an ordinary PDF, and verifies the neighboring page after restart. The native packaging notice generator includes Hayro and its dependencies.
+
+The original Xvfb samples used a 1280×800 display with lavapipe for the rebuild. The driver generates a 256-page, 22,096,035-byte PDF with alternating page colors and checks the first painted pixels after Space and after the wheel input. The initial native measurements used a debug build. Timing includes presentation and screenshot sampling.
 
 | Desktop | Space to first page | Wheel to next page | Next Page button |
 | --- | ---: | ---: | ---: |
@@ -18,7 +20,37 @@ bash benchmarks/native/product-parity/leftovers/run-window.sh /opt/AmpleFile/amp
 bash benchmarks/native/product-parity/leftovers/run-window.sh target/debug/amplefile-desktop native
 ```
 
-The native fixture puts a failing `pdftoppm` shim first on PATH. The renderer unit test verifies both pages, page dimensions, and the first-page thumbnail pixels. Rendering coverage is limited to Hayro's supported PDF features. The input and bitmap caps apply to retained data. Temporary memory during interpretation depends on the document's resources.
+The native fixture puts a failing `pdftoppm` shim first on PATH. The worker test verifies colors and dimensions at the thumbnail and Preview sizes. Rendering coverage follows Hayro's supported PDF features.
+
+### Release-build timing after the Engine merge
+
+The same 1280×800 software display ran the 256-page vector PDF and a 32-page,
+35,126,724-byte synthetic scan with one 2,800×1,694 JPEG per page. Both native
+builds used `cargo build --release --locked --offline -j 2 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins`
+on the merged tree. The driver timed input to the first changed page pixels,
+excluding the bottom edge where a neighbor can already be visible.
+
+| PDF | Desktop | First paint | Immediate next page | Next page after 350 ms |
+| --- | --- | ---: | ---: | ---: |
+| Vector | Rust release before the follow-up | 172 ms | 81 ms | 56 ms |
+| Vector | Rust release with the bounded renderer | 117 ms | 101 ms | 101 ms |
+| Vector | Installed linux-0.4.1 Chromium | 1,207 ms | 168 ms | 127 ms |
+| Scan | Rust release before the follow-up | 215 ms | 73 ms | 88 ms |
+| Scan | Rust release with the bounded renderer | 177 ms | 78 ms | 70 ms |
+| Scan | Installed linux-0.4.1 Chromium | 1,662 ms | 227 ms | 80 ms |
+
+First paint is the median of four launches per Rust build and two Chromium
+launches. Each next-page figure uses two Rust samples or one Chromium sample
+at that dwell. Vector scroll latency increased against the earlier optimized
+Rust build in these paired runs. The new renderer painted both documents and
+their next pages sooner than Chromium in this sample.
+
+Set `AMPLEFILE_PDF_FIXTURE` to `vector` or `scan` and
+`AMPLEFILE_PDF_DWELL_MS` to `0` or `350` when running the window probe. Use
+`target/release/amplefile-desktop` with mode `native` for the optimized build.
+The paired raw samples are under `target/leftovers-evidence/pdf-paired-*.log`.
+The development profile also optimizes Hayro and the CPU raster and decoder
+dependencies through explicit package overrides.
 
 ## Search
 
@@ -111,3 +143,34 @@ benchmarks/native/run-all-journeys.sh window-dialog-motion
 ```
 
 The final `/proc/mounts` check found no mount under the lane worktree.
+
+### Verification after the Engine merge and PDF follow-up
+
+Merge `4c6cd89c` includes `codex/rust-rebuild` at `654f44ae`. The workspace
+format, check, strict Clippy and test commands above passed on the merged tree.
+The tests include renderer cancellation, allocation failure and page recovery,
+and the complete Engine `harness_protocols` executable with the native and
+detached background-wait cases. The window binaries and examples were rebuilt
+with `cargo build --workspace --bins --example window-smoke --example private_display --locked --offline -j 2`.
+
+All Settings modes and the Computer Control X11 journey passed. Native Settings
+passed after the driver waited for the new tab and exact path text, and restored
+file-list focus before opening New Connected Folder.
+
+The complete AT-SPI aggregate passed all 27 walks against the optimized merged
+desktop. The window sweep passed 32 of 35 on its first run. Smoke passed after
+its initial file-row timeout. Dialog motion passed after its probe waited for
+settled baseline pixels. Burst Undo/Redo passed with a small tmpfs profile after
+a broken X11 connection and a filesystem transaction stall. The final mount
+check was empty for both the worktree and the tmpfs fixtures.
+
+```sh
+benchmarks/native/accessibility/run-parity.sh target/release/amplefile-desktop all
+benchmarks/native/run-all-journeys.sh window-smoke
+benchmarks/native/run-all-journeys.sh window-dialog-motion
+cargo test --manifest-path benchmarks/native/window/Cargo.toml --target-dir target --locked --offline -j 2
+export TMPDIR=$(mktemp -d /dev/shm/amplefile-leftovers.XXXXXX)
+export AMPLEFILE_WINDOW_PILOT="$PWD/target/debug/amplefile-window-pilot"
+benchmarks/native/window/run-with-window-manager.sh --file-undo-burst \
+  /opt/AmpleFile/amplefile-desktop "$PWD/target/debug/amplefile-desktop" "$TMPDIR/undo" 1
+```
