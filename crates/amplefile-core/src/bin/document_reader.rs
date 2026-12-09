@@ -46,7 +46,7 @@ fn run() -> io::Result<Report> {
     let labels = format == "picture-labels";
     if pictures || labels {
         // SAFETY: this one-request binary has yet to start any threads.
-        unsafe { std::env::set_var("RTEN_NUM_THREADS", "2") };
+        unsafe { std::env::set_var("RTEN_NUM_THREADS", "1") };
         let _ = rten::thread_pool();
         rayon::ThreadPoolBuilder::new()
             .num_threads(1)
