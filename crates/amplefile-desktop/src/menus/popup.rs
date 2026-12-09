@@ -198,7 +198,8 @@ pub(crate) struct PopupMenu {
     controls: Vec<Option<FocusHandle>>,
     scroll: ScrollHandle,
     bounds: Rc<Cell<Bounds<Pixels>>>,
-    entered_at: Option<std::time::Instant>,
+    entrance: crate::motion::MenuEntrance,
+    paint: gpui::PaintCapture,
 }
 
 impl FluentBuilder for PopupMenu {}
@@ -209,6 +210,8 @@ impl PopupMenu {
         cx: &mut App,
         build: impl FnOnce(Self, &mut Window, &mut Context<Self>) -> Self,
     ) -> Entity<Self> {
+        // Tab context menus are built while FileTabs has an active update.
+        w.defer(cx, |w, cx| crate::dialog::clear_popup_exit(w, cx));
         cx.new(|cx| {
             let menu = Self {
                 label: "Context Menu".to_owned(),
@@ -222,7 +225,8 @@ impl PopupMenu {
                 controls: Vec::new(),
                 scroll: ScrollHandle::new(),
                 bounds: Default::default(),
-                entered_at: None,
+                entrance: crate::motion::MenuEntrance::new(),
+                paint: gpui::PaintCapture::default(),
             };
             let mut menu = build(menu, w, cx);
             menu.controls = menu
@@ -389,7 +393,12 @@ impl PopupMenu {
         }
     }
 
-    fn dismiss(&self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn dismiss(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if !crate::appearance::reduce_motion()
+            && let Some(paint) = self.paint.snapshot(w)
+        {
+            w.defer(cx, move |w, cx| crate::dialog::exit_popup(paint, w, cx));
+        }
         if let Some(previous) = self
             .navigation
             .return_focus(self.focus.contains_focused(w, cx))
@@ -620,14 +629,15 @@ impl Render for PopupMenu {
                 _ => None,
             });
         let root = self.parent.is_none();
-        let started = *self.entered_at.get_or_insert_with(std::time::Instant::now);
-        let (rise, opacity) = crate::motion::menu_entrance(started, w);
+        let (transform, opacity) = self.entrance.sample(w);
         outer.wrap(
             div()
                 .id("popup")
-                .relative()
-                .top(px(rise))
+                .paint_transform(transform)
                 .opacity(opacity)
+                .when(root && !crate::appearance::reduce_motion(), |popup| {
+                    popup.capture_paint(self.paint.clone())
+                })
                 .occlude()
                 .track_focus(&self.focus)
                 .popover_style(cx)

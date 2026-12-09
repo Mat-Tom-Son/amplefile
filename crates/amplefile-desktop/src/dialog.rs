@@ -1,11 +1,16 @@
 //! File-window dialogs share a focus stack, command buttons and motion policy.
 use crate::appearance::theme::Color;
 use crate::semantics::{self, Description};
-use crate::{controls::Button, motion::DialogEntrance, tabs::FileTabs};
+use crate::{
+    controls::Button,
+    motion::{DialogEntrance, OutgoingOverlay, OverlayExit},
+    tabs::FileTabs,
+};
 use accesskit::Role;
 use gpui::{
     AnyElement, App, Context, Entity, EntityId, FocusHandle, Focusable, IntoElement, KeyBinding,
-    MouseButton, Render, SharedString, Window, actions, div, prelude::*, px, relative,
+    MouseButton, PaintCapture, PaintSnapshot, Render, SharedString, Window, actions, div,
+    prelude::*, px, relative,
 };
 use gpui_component::{
     Disableable, IconName, Root, Sizable, StyledExt,
@@ -15,7 +20,6 @@ use gpui_component::{
     v_flex,
 };
 use std::rc::Rc;
-use std::time::Instant;
 
 actions!(
     file_dialog,
@@ -186,6 +190,7 @@ impl FileDialog {
         w.defer(cx, move |w, cx| {
             layer.update(cx, |dialogs, cx| {
                 dialogs.backdrop_exit = None;
+                dialogs.card_exit = None;
                 let previous = w.focused(cx);
                 let origin = dialogs
                     .stack
@@ -206,6 +211,7 @@ impl FileDialog {
                     origin,
                     entrance: DialogEntrance::new(),
                     backdrop_opacity: 0.,
+                    card_paint: PaintCapture::default(),
                     focus_cancel,
                 });
                 notify_file_view(w, cx);
@@ -222,21 +228,56 @@ struct Entry {
     origin: Option<FocusHandle>,
     entrance: DialogEntrance,
     backdrop_opacity: f32,
+    card_paint: PaintCapture,
     focus_cancel: bool,
 }
 
 #[derive(Default)]
 pub struct DialogLayer {
     stack: Vec<Entry>,
-    backdrop_exit: Option<(Instant, f32)>,
+    backdrop_exit: Option<f32>,
+    card_exit: Option<OutgoingOverlay>,
+    popup_exit: Option<OutgoingOverlay>,
 }
 
 fn tabs(w: &Window, cx: &App) -> Option<Entity<FileTabs>> {
-    Root::read(w, cx).view().clone().downcast::<FileTabs>().ok()
+    w.root::<Root>()??
+        .read(cx)
+        .view()
+        .clone()
+        .downcast::<FileTabs>()
+        .ok()
 }
 
 fn layer(w: &Window, cx: &App) -> Option<Entity<DialogLayer>> {
     Some(tabs(w, cx)?.read(cx).dialogs.clone())
+}
+
+pub(crate) fn exit_popup(capture: PaintSnapshot, w: &Window, cx: &mut App) {
+    if !crate::appearance::reduce_motion()
+        && let Some(layer) = layer(w, cx)
+    {
+        layer.update(cx, |layer, cx| {
+            layer.popup_exit = Some(OutgoingOverlay::new(
+                capture,
+                OverlayExit::Menu {
+                    origin: gpui::point(0., 0.),
+                },
+            ));
+            cx.notify();
+        });
+    }
+}
+
+pub(crate) fn clear_popup_exit(w: &Window, cx: &mut App) {
+    if let Some(layer) = layer(w, cx)
+        && layer.read(cx).popup_exit.is_some()
+    {
+        layer.update(cx, |layer, cx| {
+            layer.popup_exit = None;
+            cx.notify();
+        });
+    }
 }
 
 fn notify_file_view(w: &Window, cx: &mut App) {
@@ -382,11 +423,21 @@ impl DialogLayer {
 
     fn pop(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(entry) = self.stack.pop() {
-            if self.stack.is_empty()
-                && entry.dialog.sheet_top.is_none()
-                && !crate::appearance::reduce_motion()
+            if !crate::appearance::reduce_motion()
+                && let Some(paint) = entry.card_paint.snapshot(w)
             {
-                self.backdrop_exit = Some((Instant::now(), entry.backdrop_opacity));
+                self.backdrop_exit = None;
+                let exit = if entry.dialog.sheet_top.is_some() {
+                    OverlayExit::Menu {
+                        origin: gpui::point(0.5, 0.5),
+                    }
+                } else {
+                    if self.stack.is_empty() {
+                        self.backdrop_exit = Some(entry.backdrop_opacity);
+                    }
+                    OverlayExit::Dialog
+                };
+                self.card_exit = Some(OutgoingOverlay::new(paint, exit));
             }
             // A context menu's focus handle might already have left the tree.
             // Restore a surviving child, or the owning tab / parent dialog.
@@ -427,23 +478,41 @@ impl DialogLayer {
     }
 }
 
+fn backdrop_paint(opacity: f32) -> gpui::Div {
+    div()
+        .absolute()
+        .inset_0()
+        .opacity(opacity)
+        .child(
+            gpui::canvas(
+                |_, _, _| (),
+                |bounds, (), w, _| {
+                    w.paint_backdrop_blur(bounds, px(2.));
+                },
+            )
+            .absolute()
+            .inset_0(),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .bg(crate::appearance::modal_backdrop()),
+        )
+}
+
 impl Render for DialogLayer {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut layer = div().absolute().inset_0();
-        if let Some((started, shade)) = self.backdrop_exit {
+        if let Some(shade) = self.backdrop_exit
+            && let Some(card) = self.card_exit.as_mut()
+        {
             let fade = crate::motion::dialog_exit_opacity(
-                started.elapsed(),
+                card.elapsed(w),
                 crate::appearance::reduce_motion(),
             ) * shade;
             if fade > 0. {
-                w.request_animation_frame();
-                layer = layer.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .bg(crate::appearance::modal_backdrop())
-                        .opacity(fade),
-                );
+                layer = layer.child(backdrop_paint(fade));
             } else {
                 self.backdrop_exit = None;
             }
@@ -498,7 +567,8 @@ impl Render for DialogLayer {
                 });
             }
             let dialog = &entry.dialog;
-            let (shade, fraction) = entry.entrance.sample(w);
+            let sheet = dialog.sheet_top.is_some();
+            let (shade, fraction) = entry.entrance.sample(w, sheet);
             entry.backdrop_opacity = shade;
             let dismissible = dialog.confirm.is_none();
             let backdrop = div()
@@ -507,7 +577,7 @@ impl Render for DialogLayer {
                 .inset_0()
                 .occlude()
                 .when(i == last && dialog.sheet_top.is_none(), |d| {
-                    d.bg(crate::appearance::modal_backdrop()).opacity(shade)
+                    d.child(backdrop_paint(shade))
                 })
                 .on_mouse_down(
                     MouseButton::Left,
@@ -528,9 +598,11 @@ impl Render for DialogLayer {
                 .track_focus(&entry.focus)
                 .tab_group()
                 .occlude()
-                .relative()
-                .top(px(8. * (1. - fraction)))
+                .paint_transform(crate::motion::dialog_card_transform(fraction, sheet))
                 .opacity(fraction)
+                .when(!crate::appearance::reduce_motion(), |card| {
+                    card.capture_paint(entry.card_paint.clone())
+                })
                 .w(width)
                 .when_some(dialog.sheet_top, |card, top| card.mt(px(top)))
                 .when_some(dialog.surface, |card, (_, height)| {
@@ -674,6 +746,15 @@ impl Render for DialogLayer {
                     .child(backdrop)
                     .child(card),
             );
+        }
+        for exit in [&mut self.card_exit, &mut self.popup_exit] {
+            if let Some(effect) = exit {
+                if let Some(paint) = effect.paint(w) {
+                    layer = layer.child(paint);
+                } else {
+                    *exit = None;
+                }
+            }
         }
         layer
     }

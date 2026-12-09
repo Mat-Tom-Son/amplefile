@@ -104,7 +104,7 @@ def private_system_bus():
                 os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = previous
 
 
-def sample_idle(pid, seconds):
+def sample_idle(pid, seconds, toggle_profile=None):
     def engine_pid():
         for task in Path(f"/proc/{pid}/task").iterdir():
             try:
@@ -126,14 +126,23 @@ def sample_idle(pid, seconds):
 
     engine = at.eventually("the fixture's Engine process", engine_pid)
     time.sleep(2)
-    desktop_before, engine_before = ticks(pid), ticks(engine)
-    time.sleep(seconds)
-    print(json.dumps({"idleSeconds": seconds, "clockTicksPerSecond": os.sysconf("SC_CLK_TCK"),
-                      "desktopTicks": ticks(pid) - desktop_before,
-                      "engineTicks": ticks(engine) - engine_before}))
+    if toggle_profile:
+        toggle_profile()
+    try:
+        started = time.monotonic()
+        desktop_before, engine_before = ticks(pid), ticks(engine)
+        time.sleep(seconds)
+        return {"idleSeconds": time.monotonic() - started,
+                "clockTicksPerSecond": os.sysconf("SC_CLK_TCK"),
+                "desktopTicks": ticks(pid) - desktop_before,
+                "engineTicks": ticks(engine) - engine_before}
+    finally:
+        if toggle_profile:
+            toggle_profile()
 
 
-def run(executable, mode, verify, capped=False, wheel_only=False, profile=None, idle_seconds=0):
+def run(executable, mode, verify, capped=False, wheel_only=False, profile=None, idle_seconds=0,
+        idle_profile=None):
     assert os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS")
     target = ROOT / "target"
     fixture = os.environ.get("AMPLEFILE_WINDOW_FIXTURE") if not capped else None
@@ -178,8 +187,8 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None, 
             (prefs / "views" / f"{key}.json").write_text(
                 '{"mode":"Icons","sort":"Name","descending":false}')
         profile_env = {}
-        if profile:
-            profile_env.update(CPUPROFILE=str(profile), CPUPROFILESIGNAL=str(signal.SIGUSR2.value),
+        if profiler_output := profile or idle_profile:
+            profile_env.update(CPUPROFILE=str(profiler_output), CPUPROFILESIGNAL=str(signal.SIGUSR2.value),
                                CPUPROFILE_FREQUENCY="500", CPUPROFILE_PER_THREAD_TIMERS="1",
                                LD_PRELOAD="libprofiler.so.0")
         with private_system_bus(), at.private_accessibility(at.portal_frontend()), at.process(
@@ -211,7 +220,12 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None, 
                     print(json.dumps({"files": 250_000, "lastVisible": last.name, "note": note}))
                     return
                 if idle_seconds:
-                    sample_idle(desktop.pid, idle_seconds)
+                    toggle = (lambda: desktop.send_signal(signal.SIGUSR2)) if idle_profile else None
+                    print(json.dumps(sample_idle(desktop.pid, idle_seconds, toggle)))
+                    if idle_profile:
+                        at.eventually("idle CPU profile was written", lambda:
+                                      idle_profile.with_name(f"{idle_profile.name}.0").stat().st_size)
+                        return
                 pixels = Pixels(window)
                 try:
                     x, y, _, height = node.queryComponent().getExtents(at.at.WINDOW_COORDS)
@@ -333,13 +347,18 @@ if __name__ == "__main__":
     parser.add_argument("--cap", action="store_true")
     parser.add_argument("--wheel-only", action="store_true", help="sample eight isolated wheel detents")
     parser.add_argument("--idle-seconds", type=int, default=0, help="sample process CPU before input")
-    parser.add_argument("--profile", type=Path, help="profile 100 wheel detents with libprofiler.so.0")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--profile", type=Path, help="profile 100 wheel detents with libprofiler.so.0")
+    profile.add_argument("--idle-profile", type=Path, help="profile only the stationary window")
     args = parser.parse_args()
     if args.idle_seconds < 0:
         parser.error("--idle-seconds must be nonnegative")
+    if args.idle_profile and not args.idle_seconds:
+        parser.error("--idle-profile requires --idle-seconds")
     try:
         run(str(args.executable.resolve()), args.mode, args.verify, args.cap, args.wheel_only,
-            args.profile.resolve() if args.profile else None, args.idle_seconds)
+            args.profile.resolve() if args.profile else None, args.idle_seconds,
+            args.idle_profile.resolve() if args.idle_profile else None)
     except at.InitialTreeUnavailable as error:
         print(error, file=sys.stderr)
         sys.exit(75)

@@ -66,6 +66,7 @@ pub(crate) struct MenuButton {
     caption: Option<SharedString>,
     dropdowns: Option<Dropdowns>,
     preserve_command_focus: bool,
+    file_manager: bool,
 }
 
 impl MenuButton {
@@ -82,6 +83,7 @@ impl MenuButton {
             caption: Some("⋯".into()),
             dropdowns: None,
             preserve_command_focus: false,
+            file_manager: true,
         }
     }
 
@@ -101,6 +103,7 @@ impl MenuButton {
             caption: Some(caption.into()),
             dropdowns: None,
             preserve_command_focus: false,
+            file_manager: false,
         }
     }
 
@@ -121,6 +124,7 @@ impl MenuButton {
             caption: Some(format!("{selected}  ⌄").into()),
             dropdowns: None,
             preserve_command_focus: false,
+            file_manager: false,
         }
     }
 
@@ -138,6 +142,7 @@ impl MenuButton {
             caption: None,
             dropdowns: None,
             preserve_command_focus: false,
+            file_manager: false,
         }
     }
 
@@ -148,6 +153,11 @@ impl MenuButton {
 
     pub(crate) fn preserve_command_focus(mut self) -> Self {
         self.preserve_command_focus = true;
+        self
+    }
+
+    pub(crate) fn file_manager(mut self) -> Self {
+        self.file_manager = true;
         self
     }
 }
@@ -215,6 +225,10 @@ impl RenderOnce for MenuButton {
                     crate::appearance::theme::Color::ButtonHover,
                 ))
             })
+            .when(self.file_manager, |button| {
+                use crate::controls::ControlFeedback;
+                button.transition_feedback(110, Some(crate::controls::FILE_MANAGER_PRESS_SCALE))
+            })
             .focus(|style| {
                 style.border_1().border_color(crate::appearance::rgb(
                     crate::appearance::theme::Color::AccentText,
@@ -242,15 +256,8 @@ fn toggle(
 ) -> Click {
     Rc::new(move |_, w, cx| {
         cx.stop_propagation();
-        if state.read(cx).popup.is_some() {
-            state.update(cx, |state, cx| {
-                state.popup = None;
-                state.dismissal = None;
-                cx.notify();
-            });
-            if let Some(dropdowns) = &dropdowns {
-                dropdowns.changed();
-            }
+        if let Some(popup) = state.read(cx).popup.clone() {
+            popup.update(cx, |menu, cx| menu.dismiss(w, cx));
             focus.focus(w);
             return;
         }

@@ -224,6 +224,7 @@ pub struct FileTabs {
     tab_menu: crate::file_menu_popup::FileMenuPopup,
     strip_focus: FocusHandle,
     strip_scroll: ScrollHandle,
+    tab_chrome: Rc<RefCell<crate::motion::TabChrome>>,
     tabs: Vec<Tab>,
     labels: Vec<TabLabel>,
     drop_mark: Option<(u64, DropSide)>,
@@ -300,6 +301,7 @@ impl FileTabs {
             tab_menu: Default::default(),
             strip_focus: cx.focus_handle().tab_stop(true),
             strip_scroll: ScrollHandle::new(),
+            tab_chrome: Rc::default(),
             tabs,
             labels: Vec::new(),
             drop_mark: None,
@@ -1007,7 +1009,6 @@ impl Render for FileTabs {
                 .on_key_down(cx.listener(Self::strip_keys))
                 .px(px(8.))
                 .h(px(35.))
-                .bg(rgb(Color::Stripe))
                 .text_size(px(12.))
                 .text_color(rgb(Color::Text))
                 .flex_shrink_0();
@@ -1109,13 +1110,7 @@ impl Render for FileTabs {
                             cx.stop_propagation();
                         }
                     }))
-                    .map(|d| {
-                        if selected {
-                            d.filled_feedback(rgb(Color::Button))
-                        } else {
-                            d.control_feedback()
-                        }
-                    })
+                    .control_feedback()
                     .child(
                         div()
                             .flex_1()
@@ -1167,23 +1162,22 @@ impl Render for FileTabs {
                             tabs.transfer_to_tab(tab_id, paths.paths().to_vec(), false, w, cx);
                         }),
                     );
-                strip = strip.child(
-                    Description::new(("folder-tab-control", tab_id), Role::Tab, name)
-                        .properties(|node| {
-                            node.set_selected(selected);
-                            if let Some(path) = tooltip {
-                                node.set_description(path.to_string());
+                let tab = Description::new(("folder-tab-control", tab_id), Role::Tab, name)
+                    .properties(|node| {
+                        node.set_selected(selected);
+                        if let Some(path) = tooltip {
+                            node.set_description(path.to_string());
+                        }
+                    })
+                    .press(
+                        tab,
+                        cx.listener(move |this, _, w, cx| {
+                            if let Some(index) = this.index_of(tab_id) {
+                                this.activate(index, w, cx);
                             }
-                        })
-                        .press(
-                            tab,
-                            cx.listener(move |this, _, w, cx| {
-                                if let Some(index) = this.index_of(tab_id) {
-                                    this.activate(index, w, cx);
-                                }
-                            }),
-                        ),
-                );
+                        }),
+                    );
+                strip = strip.child(crate::motion::tab_entry(tab, tab_id));
             }
             let add = Description::new("add-tab-control", Role::Button, "New Tab").press(
                 div()
@@ -1207,11 +1201,42 @@ impl Render for FileTabs {
                     }
                 }),
             );
+            let chrome = self.tab_chrome.clone();
+            let scroll = self.strip_scroll.clone();
+            let active = self.active;
+            let selected = self.tabs[active].id;
+            let frame = gpui::canvas(
+                |_, _, _| (),
+                move |viewport, (), window, _| {
+                    let Some(bounds) = scroll.bounds_for_item(active) else {
+                        return;
+                    };
+                    let mut frame = chrome.borrow_mut().sample(selected, bounds, window);
+                    frame.origin += scroll.offset();
+                    let frame = frame.intersect(&viewport);
+                    if !frame.is_empty() {
+                        window.paint_quad(gpui::quad(
+                            frame,
+                            px(6.),
+                            rgb(Color::Button),
+                            px(0.),
+                            gpui::transparent_black(),
+                            gpui::BorderStyle::Solid,
+                        ));
+                    }
+                },
+            )
+            .absolute()
+            .inset_0();
             body = body.child(
-                Description::new("folder-tabs", Role::TabList, "Folder Tabs")
-                    .focused_with(self.strip_focus.clone())
-                    .wrap(strip.child(add)),
+                div().relative().bg(rgb(Color::Stripe)).child(frame).child(
+                    Description::new("folder-tabs", Role::TabList, "Folder Tabs")
+                        .focused_with(self.strip_focus.clone())
+                        .wrap(strip.child(add)),
+                ),
             );
+        } else {
+            *self.tab_chrome.borrow_mut() = Default::default();
         }
         let body = body.child(div().flex_1().min_h_0().children(self.front_view()));
         crate::accessibility::file_window(

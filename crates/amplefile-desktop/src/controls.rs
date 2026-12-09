@@ -7,8 +7,12 @@ pub(crate) use scrollbar::scrollbar;
 
 use crate::appearance;
 use crate::appearance::theme::Color;
-use gpui::{Div, ElementId, Rgba, SharedString, Stateful, div, prelude::*, px, svg};
+use gpui::{
+    Div, ElementId, PressTransition, Rgba, SharedString, Stateful, StyleTransition, div,
+    prelude::*, px, svg,
+};
 use gpui_component::tooltip::Tooltip;
+use std::time::Duration;
 
 pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
     fn control_feedback(self) -> Self {
@@ -16,10 +20,35 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
     }
 
     fn filled_feedback(self, surface: Rgba) -> Self {
-        self.bg(surface).feedback_over(Some(surface))
+        self.feedback_over(Some(surface))
+    }
+
+    fn file_manager_feedback(self, surface: Option<Rgba>) -> Self {
+        self.pointer_tint(surface)
+            .transition_feedback(110, Some(FILE_MANAGER_PRESS_SCALE))
+    }
+
+    fn transition_feedback(mut self, millis: u64, press: Option<f32>) -> Self {
+        self.interactivity()
+            .set_style_transition(transition(millis, press));
+        self
     }
 
     fn feedback_over(self, surface: Option<Rgba>) -> Self {
+        self.feedback_with_timing(surface, false)
+    }
+
+    fn feedback_with_timing(mut self, surface: Option<Rgba>, immediate: bool) -> Self {
+        let mut style_transition = transition(110, None);
+        style_transition.reduced |= immediate;
+        self.interactivity().set_style_transition(style_transition);
+        self.pointer_tint(surface)
+    }
+
+    fn pointer_tint(mut self, surface: Option<Rgba>) -> Self {
+        if let Some(surface) = surface {
+            self = self.bg(surface);
+        }
         let ink = crate::appearance::rgb(Color::Text);
         let tint = |a| {
             let overlay = Rgba { a, ..ink };
@@ -32,12 +61,30 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
 }
 impl ControlFeedback for Stateful<Div> {}
 
+pub(crate) const FILE_MANAGER_PRESS_SCALE: f32 = 0.95;
+pub(crate) const CONTROL_PRESS_SCALE: f32 = 0.96;
+
+pub(super) fn transition(millis: u64, press: Option<f32>) -> StyleTransition {
+    StyleTransition {
+        duration: Duration::from_millis(millis),
+        easing: crate::motion::ease_out,
+        press: press.map(|scale| PressTransition {
+            scale,
+            down: Duration::from_millis(70),
+            up: Duration::from_millis(160),
+            easing: crate::motion::smooth,
+        }),
+        reduced: appearance::reduce_motion(),
+    }
+}
+
 pub(crate) fn icon_button(
     id: impl Into<ElementId>,
     label: &'static str,
     glyph: &'static str,
     selected: bool,
     enabled: bool,
+    press: Option<f32>,
 ) -> Stateful<Div> {
     let surface = crate::appearance::rgb(Color::ButtonHover);
     div()
@@ -49,10 +96,9 @@ pub(crate) fn icon_button(
         .rounded_full()
         .when(selected, |b| b.bg(surface))
         .map(|b| {
-            if enabled && selected {
-                b.filled_feedback(surface)
-            } else if enabled {
-                b.control_feedback()
+            if enabled {
+                b.pointer_tint(selected.then_some(surface))
+                    .transition_feedback(110, press)
             } else {
                 b.opacity(0.45)
             }
@@ -76,7 +122,7 @@ pub(crate) fn text_button(
         .flex()
         .items_center()
         .justify_center()
-        .filled_feedback(crate::appearance::rgb(Color::Button))
+        .file_manager_feedback(Some(crate::appearance::rgb(Color::Button)))
         .border_1()
         .border_color(crate::appearance::rgb(Color::Border))
         .rounded(px(7.))
@@ -85,32 +131,75 @@ pub(crate) fn text_button(
         .child(label.into())
 }
 
-/// The switch keeps the kit's activation behavior. Under Reduce Motion each
-/// checked state has its own persistent thumb, so it is painted at rest.
 pub(crate) fn toggle_switch(
     id: &'static str,
     checked: bool,
     disabled: bool,
     change: impl Fn(&bool, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
-    use gpui_component::{Disableable, switch::Switch};
-    let state = if appearance::reduce_motion() {
-        1 + usize::from(checked)
-    } else {
-        0
-    };
-    div()
-        .id(id)
-        .rounded_full()
-        .border_1()
-        .border_color(gpui::transparent_black())
-        .when(!disabled, |s| {
-            s.hover(|s| s.border_color(crate::appearance::rgb(Color::TextMuted)))
-        })
-        .child(
-            Switch::new((id, state))
-                .checked(checked)
-                .disabled(disabled)
-                .on_click(change),
-        )
+    ToggleSwitch {
+        id,
+        checked,
+        disabled,
+        change: Box::new(change),
+    }
+}
+
+type ToggleChange = Box<dyn Fn(&bool, &mut gpui::Window, &mut gpui::App)>;
+
+#[derive(IntoElement)]
+struct ToggleSwitch {
+    id: &'static str,
+    checked: bool,
+    disabled: bool,
+    change: ToggleChange,
+}
+
+impl RenderOnce for ToggleSwitch {
+    fn render(self, window: &mut gpui::Window, cx: &mut gpui::App) -> impl IntoElement {
+        use gpui_component::ActiveTheme;
+        let Self {
+            id,
+            checked,
+            disabled,
+            change,
+        } = self;
+        let motion = window.use_keyed_state(id, cx, |_, _| crate::motion::Track::default());
+        let offset = motion.update(cx, |motion, _| motion.switch(checked, window));
+        let theme = cx.theme();
+        let mut track = div()
+            .id(id)
+            .relative()
+            .w(px(34.))
+            .h(px(20.))
+            .rounded_full()
+            .bg(if checked { theme.primary } else { theme.switch })
+            .when(disabled, |track| track.opacity(0.6))
+            .when(!disabled, |track| {
+                track.on_mouse_down(gpui::MouseButton::Left, move |_, w, cx| {
+                    cx.stop_propagation();
+                    change(&!checked, w, cx);
+                })
+            })
+            .child(
+                div()
+                    .absolute()
+                    .left(px(2.))
+                    .top(px(2.))
+                    .size(px(16.))
+                    .rounded_full()
+                    .shadow_sm()
+                    .bg(theme.switch_thumb)
+                    .paint_transform(gpui::PaintTransform::new(
+                        1.,
+                        gpui::point(px(14. * offset), px(0.)),
+                        gpui::point(0., 0.),
+                    )),
+            );
+        track.interactivity().set_style_transition(StyleTransition {
+            easing: crate::motion::ease,
+            ..transition(200, None)
+        });
+        track
+    }
 }

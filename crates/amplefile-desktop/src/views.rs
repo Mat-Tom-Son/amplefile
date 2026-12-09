@@ -97,7 +97,14 @@ pub(super) fn button(
     glyph: &'static str,
     active: bool,
 ) -> Stateful<Div> {
-    icon_button(id, label, glyph, active, true)
+    icon_button(
+        id,
+        label,
+        glyph,
+        active,
+        true,
+        Some(crate::controls::FILE_MANAGER_PRESS_SCALE),
+    )
 }
 fn tint(color: u32, target: u32, amount: u32) -> u32 {
     [16, 8, 0].into_iter().fold(0, |result, s| {
@@ -461,7 +468,7 @@ impl FileManager {
                 .when(!self.agent, |view| {
                     view.child(
                         row().h(px(38.)).px(px(8.)).gap(px(4.)).child(
-                            Button::new("back-from-child")
+                            Button::file_manager("back-from-child")
                                 .ghost()
                                 .compact()
                                 .child(icon("back", 14., MUTED))

@@ -27,7 +27,14 @@ impl FileManager {
             ]
             .into_iter()
             .map(|(label, glyph, enabled, navigate)| {
-                let control = icon_button(glyph, label, glyph, false, enabled);
+                let control = icon_button(
+                    glyph,
+                    label,
+                    glyph,
+                    false,
+                    enabled,
+                    Some(crate::controls::FILE_MANAGER_PRESS_SCALE),
+                );
                 let description = Description::new(label, Role::Button, label);
                 if enabled {
                     description

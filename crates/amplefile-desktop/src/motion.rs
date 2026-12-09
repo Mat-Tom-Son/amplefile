@@ -2,8 +2,16 @@
 //! State lives with the panel so updates to its contents do not replay its entry.
 use crate::appearance::theme::Color;
 use crate::{appearance, chat::PanelTab};
-use gpui::{Window, prelude::*, px};
+use gpui::{PaintSnapshot, PaintTransform, Window, point, prelude::*, px};
 use std::time::{Duration, Instant};
+use std::{cell::Cell, rc::Rc};
+
+mod composer;
+mod folder_sidebar;
+mod tab_strip;
+pub(crate) use composer::{ComposerMotion, composer_menu};
+pub(crate) use folder_sidebar::FolderSidebarMotion;
+pub(crate) use tab_strip::{TabChrome, tab_entry};
 
 const BASE: Duration = Duration::from_millis(180);
 const PAGE: Duration = Duration::from_millis(240);
@@ -14,17 +22,61 @@ pub(crate) fn dialog_exit_opacity(elapsed: Duration, reduced: bool) -> f32 {
     if reduced {
         return 0.;
     }
-    let remaining = 1. - (elapsed.as_secs_f32() / DIALOG_EXIT.as_secs_f32()).min(1.);
-    1. - bezier(1. - remaining, (0., 0.), (0.58, 1.))
+    1. - ease_out(elapsed.as_secs_f32() / DIALOG_EXIT.as_secs_f32())
 }
 
 /// CSS cubic-bezier(.2, 0, 0, 1). Solve x(t) for the elapsed fraction before
 /// evaluating y(t). Only intermediate frames need this calculation.
-fn smooth(x: f32) -> f32 {
+pub(crate) fn smooth(x: f32) -> f32 {
     if x <= 0. || x >= 1. {
         return x.clamp(0., 1.);
     }
     bezier(x, (0.2, 0.), (0., 1.))
+}
+
+pub(crate) fn ease_out(t: f32) -> f32 {
+    bezier(t, (0., 0.), (0.58, 1.))
+}
+
+pub(crate) fn ease(t: f32) -> f32 {
+    bezier(t, (0.25, 0.1), (0.25, 1.))
+}
+
+fn ease_in_out(t: f32) -> f32 {
+    bezier(t, (0.42, 0.), (0.58, 1.))
+}
+
+pub(crate) fn operation_sweep(t: f32) -> f32 {
+    -0.3 + 1.3 * ease_in_out(t)
+}
+
+pub(crate) fn agent_activity_pulse(t: f32) -> (f32, f32) {
+    let midpoint = ease_in_out(1. - (2. * t - 1.).abs());
+    (1. - 0.25 * midpoint, 1. - 0.65 * midpoint)
+}
+
+pub(crate) fn work_step_entry(item: gpui::Div, key: String) -> gpui::AnyElement {
+    use gpui::AnimationExt;
+    if appearance::reduce_motion() {
+        return item.into_any_element();
+    }
+    item.with_animation(
+        gpui::SharedString::from(key),
+        gpui::Animation::new(BASE),
+        |item, time| {
+            let (transform, opacity) = work_step_frame(time);
+            item.paint_transform(transform).opacity(opacity)
+        },
+    )
+    .into_any_element()
+}
+
+fn work_step_frame(time: f32) -> (PaintTransform, f32) {
+    let progress = smooth(time);
+    (
+        PaintTransform::new(1., point(px(0.), px(2. * (1. - progress))), point(0., 0.)),
+        progress,
+    )
 }
 
 fn bezier(x: f32, first: (f32, f32), second: (f32, f32)) -> f32 {
@@ -112,7 +164,9 @@ impl FolderSlide {
 
     pub fn apply(self, started: Instant, window: &Window, contents: gpui::Div) -> gpui::Div {
         let (x, y, opacity) = self.position(fraction(started, 220, window));
-        contents.relative().left(px(x)).top(px(y)).opacity(opacity)
+        contents
+            .paint_transform(PaintTransform::new(1., point(px(x), px(y)), point(0., 0.)))
+            .opacity(opacity)
     }
 
     fn position(self, fraction: f32) -> (f32, f32, f32) {
@@ -134,30 +188,112 @@ fn menu_frame(progress: f32, opens_up: bool) -> (f32, f32) {
     (from * (1. - opacity), opacity)
 }
 
-pub fn menu_entrance(started: Instant, window: &Window) -> (f32, f32) {
-    menu_frame(
-        fraction(started, MENU_ENTRANCE.as_millis() as u64, window),
-        false,
-    )
+pub(crate) struct MenuEntrance(Option<FrameStart>);
+
+impl MenuEntrance {
+    pub fn new() -> Self {
+        Self((!appearance::reduce_motion()).then(FrameStart::default))
+    }
+
+    pub fn sample(&mut self, window: &Window) -> (PaintTransform, f32) {
+        if appearance::reduce_motion() {
+            self.0 = None;
+        }
+        if let Some(clock) = &mut self.0 {
+            let elapsed = clock.elapsed(window);
+            if elapsed < MENU_ENTRANCE {
+                window.request_animation_frame();
+                return menu_paint(elapsed.as_secs_f32() / MENU_ENTRANCE.as_secs_f32(), false);
+            }
+            self.0 = None;
+        }
+        menu_paint(1., false)
+    }
 }
 
-pub fn composer_menu(surface: gpui::Div, cx: &gpui::App) -> gpui::AnyElement {
-    use gpui::AnimationExt;
-    use gpui_component::StyledExt;
-    let surface = gpui::div().popover_style(cx).p_3().child(surface);
-    if appearance::reduce_motion() {
-        return surface.into_any_element();
+fn menu_paint(progress: f32, opens_up: bool) -> (PaintTransform, f32) {
+    let (y, opacity) = menu_frame(progress, opens_up);
+    let transform = PaintTransform::new(
+        0.96 + 0.04 * opacity,
+        point(px(0.), px(y)),
+        point(0., if opens_up { 1. } else { 0. }),
+    );
+    (transform, opacity)
+}
+
+pub(crate) enum OverlayExit {
+    Dialog,
+    Menu { origin: gpui::Point<f32> },
+}
+
+pub(crate) struct OutgoingOverlay {
+    capture: PaintSnapshot,
+    clock: FrameStart,
+    exit: OverlayExit,
+}
+
+impl OutgoingOverlay {
+    pub fn new(capture: PaintSnapshot, exit: OverlayExit) -> Self {
+        Self {
+            capture,
+            clock: FrameStart::default(),
+            exit,
+        }
     }
-    surface
-        .with_animation(
-            "composer-menu-rise",
-            gpui::Animation::new(MENU_ENTRANCE),
-            |surface, t| {
-                let (top, opacity) = menu_frame(t, true);
-                surface.relative().top(px(top)).opacity(opacity)
-            },
+
+    pub fn elapsed(&mut self, window: &Window) -> Duration {
+        self.clock.elapsed(window)
+    }
+
+    pub fn paint(&mut self, window: &Window) -> Option<gpui::AnyElement> {
+        use gpui::prelude::*;
+        if appearance::reduce_motion() {
+            return None;
+        }
+        let elapsed = self.elapsed(window);
+        let (transform, opacity) = self.exit.frame(elapsed, false)?;
+        window.request_animation_frame();
+        let capture = self.capture.clone();
+        Some(
+            gpui::canvas(
+                |_, _, _| (),
+                move |_, (), window, _| {
+                    capture.replay(window, transform, opacity);
+                },
+            )
+            .absolute()
+            .inset_0()
+            .into_any_element(),
         )
-        .into_any_element()
+    }
+}
+
+impl OverlayExit {
+    fn frame(&self, elapsed: Duration, reduced: bool) -> Option<(PaintTransform, f32)> {
+        if reduced {
+            return None;
+        }
+        let (duration, origin) = match self {
+            Self::Dialog => (DIALOG_EXIT, point(0.5, 0.5)),
+            Self::Menu { origin } => (Duration::from_millis(110), *origin),
+        };
+        if elapsed >= duration {
+            return None;
+        }
+        let time = elapsed.as_secs_f32() / duration.as_secs_f32();
+        let alpha = ease_out(time);
+        let (scale, y) = match self {
+            Self::Dialog => {
+                let progress = smooth(time);
+                (1. - 0.02 * progress, 4. * progress)
+            }
+            Self::Menu { .. } => (1. - 0.03 * alpha, 0.),
+        };
+        Some((
+            PaintTransform::new(scale, point(px(0.), px(y)), origin),
+            1. - alpha,
+        ))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -176,18 +312,80 @@ impl Travel {
     }
 
     fn position(self, now: Instant) -> f32 {
-        self.from + (self.to - self.from) * self.fraction(now)
+        self.position_with(now, smooth)
+    }
+
+    fn position_with(self, now: Instant, curve: fn(f32) -> f32) -> f32 {
+        let time =
+            now.saturating_duration_since(self.start).as_secs_f32() / self.duration.as_secs_f32();
+        self.from + (self.to - self.from) * curve(time)
     }
 }
 
 #[derive(Default)]
-struct Track {
+pub(crate) struct WidthMotion {
+    target: f32,
+    travel: Option<Travel>,
+}
+
+impl WidthMotion {
+    pub fn sample(width: &mut Option<Self>, value: f32, window: &Window) -> f32 {
+        let now = Instant::now();
+        let motion = width.get_or_insert(Self {
+            target: value,
+            travel: None,
+        });
+        let current = motion.travel.and_then(|t| {
+            let elapsed = now.duration_since(t.start);
+            (elapsed < t.duration).then(|| {
+                t.from + (t.to - t.from) * elapsed.as_secs_f32() / t.duration.as_secs_f32()
+            })
+        });
+        if appearance::reduce_motion() {
+            motion.target = value;
+            motion.travel = None;
+            return value;
+        }
+        if motion.target != value {
+            let from = current.unwrap_or(motion.target);
+            motion.target = value;
+            motion.travel = Some(Travel {
+                start: now,
+                duration: Duration::from_millis(120),
+                from,
+                to: value,
+            });
+            window.request_animation_frame();
+            from
+        } else if let Some(visible) = current {
+            window.request_animation_frame();
+            visible
+        } else {
+            motion.travel = None;
+            value
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Track {
     target: Option<bool>,
     travel: Option<Travel>,
 }
 
 impl Track {
     fn sample(&mut self, target: bool, duration: Duration, now: Instant, animate: bool) -> f32 {
+        self.sample_with(target, duration, now, animate, smooth)
+    }
+
+    fn sample_with(
+        &mut self,
+        target: bool,
+        duration: Duration,
+        now: Instant,
+        animate: bool,
+        curve: fn(f32) -> f32,
+    ) -> f32 {
         let end = u8::from(target) as f32;
         if !animate {
             self.travel = None;
@@ -196,7 +394,7 @@ impl Track {
         {
             let from = self
                 .travel
-                .map_or(u8::from(prior) as f32, |t| t.position(now));
+                .map_or(u8::from(prior) as f32, |t| t.position_with(now, curve));
             let duration = duration.mul_f32((end - from).abs());
             self.travel = (!duration.is_zero()).then_some(Travel {
                 start: now,
@@ -212,7 +410,21 @@ impl Track {
         {
             self.travel = None;
         }
-        self.travel.map_or(end, |t| t.position(now))
+        self.travel.map_or(end, |t| t.position_with(now, curve))
+    }
+
+    pub fn switch(&mut self, checked: bool, window: &Window) -> f32 {
+        let fraction = self.sample_with(
+            checked,
+            Duration::from_millis(200),
+            Instant::now(),
+            !appearance::reduce_motion(),
+            ease,
+        );
+        if self.travel.is_some() {
+            window.request_animation_frame();
+        }
+        fraction
     }
 }
 
@@ -334,42 +546,73 @@ pub fn disclosure_chevron(fraction: f32) -> gpui::Svg {
         )))
 }
 
-/// Start at the first frame so preparing the dialog does not consume its entrance.
-pub enum DialogEntrance {
-    FirstFrame,
-    Moving(Instant),
-    Settled,
+/// Begin timing after GPUI has prepared the overlay's first frame.
+#[derive(Default)]
+enum FrameStart {
+    #[default]
+    Pending,
+    Awaiting(Rc<Cell<Option<Instant>>>),
+    Started(Instant),
 }
+
+impl FrameStart {
+    fn elapsed(&mut self, window: &Window) -> Duration {
+        match self {
+            Self::Pending => {
+                let ready = Rc::new(Cell::new(None));
+                *self = Self::Awaiting(ready.clone());
+                window.on_next_frame(move |_, _| ready.set(Some(Instant::now())));
+                Duration::ZERO
+            }
+            Self::Awaiting(ready) => {
+                let Some(started) = ready.get() else {
+                    return Duration::ZERO;
+                };
+                *self = Self::Started(started);
+                started.elapsed()
+            }
+            Self::Started(started) => started.elapsed(),
+        }
+    }
+}
+
+pub struct DialogEntrance(Option<FrameStart>);
 
 impl DialogEntrance {
     pub fn new() -> Self {
-        if appearance::reduce_motion() {
-            Self::Settled
-        } else {
-            Self::FirstFrame
-        }
+        Self((!appearance::reduce_motion()).then(FrameStart::default))
     }
 
-    pub fn sample(&mut self, window: &Window) -> (f32, f32) {
-        if matches!(self, Self::Settled) {
+    pub fn sample(&mut self, window: &Window, sheet: bool) -> (f32, f32) {
+        if appearance::reduce_motion() {
+            self.0 = None;
             return (1., 1.);
         }
-        let now = Instant::now();
-        let started = match *self {
-            Self::Moving(start) => start,
-            _ => now,
+        let Some(clock) = &mut self.0 else {
+            return (1., 1.);
         };
-        let elapsed = now.duration_since(started);
-        if appearance::reduce_motion() || elapsed >= SLOW {
-            *self = Self::Settled;
+        let elapsed = clock.elapsed(window);
+        let duration = if sheet { BASE } else { SLOW };
+        if elapsed >= duration {
+            self.0 = None;
             return (1., 1.);
         }
-        *self = Self::Moving(started);
         window.request_animation_frame();
         let backdrop = (elapsed.as_secs_f32() / BASE.as_secs_f32()).min(1.);
-        let alpha = bezier(backdrop, (0., 0.), (0.58, 1.));
-        (alpha, smooth(elapsed.as_secs_f32() / SLOW.as_secs_f32()))
+        (
+            ease_out(backdrop),
+            smooth(elapsed.as_secs_f32() / duration.as_secs_f32()),
+        )
     }
+}
+
+pub fn dialog_card_transform(progress: f32, sheet: bool) -> PaintTransform {
+    let (from_scale, from_y) = if sheet { (0.98, -10.) } else { (0.97, 8.) };
+    PaintTransform::new(
+        from_scale + (1. - from_scale) * progress,
+        point(px(0.), px(from_y * (1. - progress))),
+        point(0.5, 0.5),
+    )
 }
 
 pub fn settings_page() -> gpui::Animation {
@@ -428,6 +671,40 @@ impl BranchMotion {
             .get(key)
             .map_or(u8::from(open) as f32, |t| t.position(now))
     }
+}
+
+pub(crate) fn toast_entry(card: gpui::Stateful<gpui::Div>, id: u64) -> gpui::AnyElement {
+    use gpui::AnimationExt;
+    if appearance::reduce_motion() {
+        return card.into_any_element();
+    }
+    card.with_animation(
+        ("toast-in", id),
+        gpui::Animation::new(Duration::from_millis(160)).with_easing(smooth),
+        |card, t| {
+            card.paint_transform(PaintTransform::new(
+                1.,
+                point(px(0.), px(8. * (1. - t))),
+                point(0., 0.),
+            ))
+            .opacity(t)
+        },
+    )
+    .into_any_element()
+}
+
+pub(crate) const TOAST_EXIT: Duration = Duration::from_millis(220);
+
+pub(crate) fn toast_exit(progress: f32) -> (f32, f32, f32) {
+    let fade = (ease_out(progress) / 0.55).min(1.);
+    (1. - smooth(progress), 16. * fade, 1. - fade)
+}
+
+pub(crate) fn operation_entry<S: Styled + IntoElement + 'static>(
+    card: S,
+    id: gpui::ElementId,
+) -> gpui::AnyElement {
+    rise(card, id, BASE, Duration::ZERO)
 }
 
 pub fn receipt<S: Styled + IntoElement + 'static>(card: S, checkpoint: String) -> gpui::AnyElement {
@@ -527,6 +804,99 @@ mod tests {
         assert_eq!(menu_frame(0., false), (-4., 0.));
         near(menu_frame(0.5, true).0, 0.488666);
         assert_eq!(menu_frame(1., true), (0., 1.));
+    }
+
+    #[test]
+    fn overlay_motion_samples_match_the_tagged_keyframe_curves() {
+        // Chrome's progress at fractions of the declared durations.
+        for (time, smoothing, ease_out) in [
+            (0.10, 0.156250, 0.160572),
+            (0.25, 0.607220, 0.378138),
+            (0.50, 0.877834, 0.684643),
+            (0.75, 0.975480, 0.906535),
+            (0.90, 0.996459, 0.982973),
+        ] {
+            let progress = smooth(time);
+            let card = dialog_card_transform(progress, false);
+            near(card.scale, 0.97 + 0.03 * smoothing);
+            near(f32::from(card.translation.y), 8. * (1. - smoothing));
+            let sheet = dialog_card_transform(progress, true);
+            near(sheet.scale, 0.98 + 0.02 * smoothing);
+            near(f32::from(sheet.translation.y), -10. * (1. - smoothing));
+            let (menu, opacity) = menu_paint(time, false);
+            near(menu.scale, 0.96 + 0.04 * smoothing);
+            near(f32::from(menu.translation.y), -4. * (1. - smoothing));
+            near(opacity, smoothing);
+
+            let elapsed = DIALOG_EXIT.mul_f32(time);
+            let (closing, opacity) = OverlayExit::Dialog
+                .frame(elapsed, false)
+                .expect("dialog moving");
+            near(closing.scale, 1. - 0.02 * smoothing);
+            near(f32::from(closing.translation.y), 4. * smoothing);
+            near(opacity, 1. - ease_out);
+
+            let menu = OverlayExit::Menu {
+                origin: point(1., 1.),
+            };
+            let (closing, opacity) = menu
+                .frame(Duration::from_millis(110).mul_f32(time), false)
+                .expect("menu moving");
+            near(closing.scale, 1. - 0.03 * ease_out);
+            near(opacity, 1. - ease_out);
+            assert_eq!(closing.origin, point(1., 1.));
+            assert!(menu.frame(Duration::ZERO, true).is_none());
+            assert!(OverlayExit::Dialog.frame(elapsed, true).is_none());
+
+            let (height, x, opacity) = toast_exit(time);
+            let fade = (ease_out / 0.55).min(1.);
+            near(height, 1. - smoothing);
+            near(x, 16. * fade);
+            near(opacity, 1. - fade);
+        }
+    }
+
+    #[test]
+    fn indeterminate_progress_sweeps_from_outside_both_track_edges() {
+        for (time, left) in [
+            (0.0, -0.3),
+            (0.1, -0.274361),
+            (0.25, -0.132090),
+            (0.5, 0.35),
+            (0.75, 0.832090),
+            (0.9, 0.974361),
+            (1.0, 1.0),
+        ] {
+            near(operation_sweep(time), left);
+        }
+    }
+
+    #[test]
+    fn agent_pulse_and_work_step_match_the_release_between_keyframes() {
+        // pop-pulse at 0, 120, 300, 600, 900 and 1200 ms.
+        for (time, scale, opacity) in [
+            (0., 1., 1.),
+            (0.1, 0.979585, 0.946922),
+            (0.25, 0.875, 0.675),
+            (0.5, 0.75, 0.35),
+            (0.75, 0.875, 0.675),
+            (1., 1., 1.),
+        ] {
+            let (actual_scale, actual_opacity) = agent_activity_pulse(time);
+            near(actual_scale, scale);
+            near(actual_opacity, opacity);
+        }
+        // work-step-enter at 0, 45, 90, and 180 ms.
+        for (time, y, opacity) in [
+            (0., 2., 0.),
+            (0.25, 0.785560, 0.607220),
+            (0.5, 0.244332, 0.877834),
+            (1., 0., 1.),
+        ] {
+            let (transform, actual_opacity) = work_step_frame(time);
+            near(f32::from(transform.translation.y), y);
+            near(actual_opacity, opacity);
+        }
     }
 
     #[test]

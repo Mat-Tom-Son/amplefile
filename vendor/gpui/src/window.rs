@@ -839,7 +839,9 @@ pub struct Window {
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
-    pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
+    atlas_revision: u64,
+    content_mask_stack: Vec<(ContentMask<Pixels>, Bounds<Pixels>)>,
+    paint_clip: Option<(usize, Bounds<Pixels>)>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     pub(crate) image_cache_stack: Vec<AnyImageCache>,
     pub(crate) rendered_frame: Frame,
@@ -848,6 +850,7 @@ pub struct Window {
     pub(crate) next_tooltip_id: TooltipId,
     pub(crate) tooltip_bounds: Option<TooltipBounds>,
     next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>>,
+    animation_frame_views: RefCell<SmallVec<[EntityId; 4]>>,
     pub(crate) dirty_views: FxHashSet<EntityId>,
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
@@ -1231,11 +1234,14 @@ impl Window {
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
+            paint_clip: None,
             element_opacity: 1.0,
+            atlas_revision: 0,
             requested_autoscroll: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame_callbacks,
+            animation_frame_views: RefCell::default(),
             next_hitbox_id: HitboxId(0),
             next_tooltip_id: TooltipId::default(),
             tooltip_bounds: None,
@@ -1455,6 +1461,14 @@ impl Window {
         style
     }
 
+    pub(crate) fn inherited_text_color(&self) -> crate::Hsla {
+        self.text_style_stack
+            .iter()
+            .rev()
+            .find_map(|style| style.color)
+            .unwrap_or_else(crate::black)
+    }
+
     /// Check if the platform window is maximized
     /// On some platforms (namely Windows) this is different than the bounds being the size of the display
     pub fn is_maximized(&self) -> bool {
@@ -1663,7 +1677,11 @@ impl Window {
     /// If called from within a view, it will notify that view on the next frame. Otherwise, it will refresh the entire window.
     pub fn request_animation_frame(&self) {
         let entity = self.current_view();
-        self.on_next_frame(move |_, cx| cx.notify(entity));
+        let mut views = self.animation_frame_views.borrow_mut();
+        if !views.contains(&entity) {
+            views.push(entity);
+            self.on_next_frame(move |_, cx| cx.notify(entity));
+        }
     }
 
     /// Spawn the future returned by the given closure on the application thread pool.
@@ -1953,6 +1971,7 @@ impl Window {
     /// the contents of the new [`Scene`], use [`Self::present`].
     #[profiling::function]
     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
+        self.animation_frame_views.get_mut().clear();
         self.invalidate_entities();
         cx.entities.clear_accessed();
         debug_assert!(self.rendered_entity_stack.is_empty());
@@ -2429,8 +2448,8 @@ impl Window {
     ) -> R {
         self.invalidator.debug_assert_paint_or_prepaint();
         if let Some(mask) = mask {
-            let mask = mask.intersect(&self.content_mask());
-            self.content_mask_stack.push(mask);
+            let effective = mask.intersect(&self.content_mask());
+            self.content_mask_stack.push((effective, mask.bounds));
             let result = f(self);
             self.content_mask_stack.pop();
             result
@@ -2593,13 +2612,28 @@ impl Window {
         self.invalidator.debug_assert_paint_or_prepaint();
         self.content_mask_stack
             .last()
-            .cloned()
+            .map(|(effective, _)| effective.clone())
             .unwrap_or_else(|| ContentMask {
                 bounds: Bounds {
                     origin: Point::default(),
                     size: self.viewport_size,
                 },
             })
+    }
+
+    pub(crate) fn paint_content_mask(&self) -> ContentMask<Pixels> {
+        let Some((start, inherited)) = self.paint_clip else {
+            return self.content_mask();
+        };
+        // The scene applies the outside mask in destination coordinates.
+        // Only clips introduced within this paint scope follow its transform.
+        ContentMask {
+            bounds: self.content_mask_stack[start..]
+                .iter()
+                .map(|(_, local)| *local)
+                .reduce(|clip, next| clip.intersect(&next))
+                .unwrap_or(inherited),
+        }
     }
 
     /// Provide elements in the called function with a new namespace in which their identifiers must be unique.
@@ -2815,6 +2849,53 @@ impl Window {
         });
     }
 
+    pub(crate) fn capture_paint<R>(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        capture: &crate::PaintCapture,
+        paint: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.next_frame.scene.begin_capture(crate::CaptureScope {
+            capture: capture.clone(),
+            scale: self.scale_factor(),
+            atlas_revision: self.atlas_revision,
+            bounds,
+        });
+        let result = paint(self);
+        self.next_frame.scene.end_capture();
+        result
+    }
+
+    pub(crate) fn atlas_revision(&self) -> u64 {
+        self.atlas_revision
+    }
+
+    /// Paint a subtree under a uniform scale and translation. Hitboxes and layout
+    /// remain at their original coordinates. A deferred draw paints in its own scope.
+    pub fn with_paint_transform<R>(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        transform: crate::PaintTransform,
+        paint: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.invalidator.debug_assert_paint();
+        if transform.is_identity() {
+            return paint(self);
+        }
+        let factor = self.scale_factor();
+        let mask = self.paint_content_mask();
+        let clip = mask.bounds.scale(factor);
+        let transform = transform.in_scene(bounds, factor);
+        let previous_clip = self
+            .paint_clip
+            .replace((self.content_mask_stack.len(), mask.bounds));
+        self.next_frame.scene.push_transform(transform, clip, false);
+        let result = paint(self);
+        self.next_frame.scene.pop_transform();
+        self.paint_clip = previous_clip;
+        result
+    }
+
     /// Creates a new painting layer for the specified bounds. A "layer" is a batch
     /// of geometry that are non-overlapping and have the same draw order. This is typically used
     /// for performance reasons.
@@ -2824,7 +2905,7 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
-        let content_mask = self.content_mask();
+        let content_mask = self.paint_content_mask();
         let clipped_bounds = bounds.intersect(&content_mask.bounds);
         if !clipped_bounds.is_empty() {
             self.next_frame
@@ -2841,6 +2922,25 @@ impl Window {
         result
     }
 
+    /// Apply a Gaussian backdrop filter to paint beneath these bounds on Blade.
+    /// The radius is the Gaussian standard deviation in logical pixels.
+    /// The current element opacity controls the blend with the original.
+    pub fn paint_backdrop_blur(&mut self, bounds: Bounds<Pixels>, radius: Pixels) {
+        self.invalidator.debug_assert_paint();
+        let opacity = self.element_opacity();
+        if opacity > 0. && radius > Pixels::ZERO {
+            let factor = self.scale_factor();
+            let content_mask = self.paint_content_mask().scale(factor);
+            self.next_frame.scene.insert_primitive(crate::BackdropBlur {
+                order: 0,
+                bounds: bounds.scale(factor),
+                content_mask,
+                radius: radius.scale(factor),
+                opacity,
+            });
+        }
+    }
+
     /// Paint one or more drop shadows into the scene for the next frame at the current z-index.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
@@ -2853,7 +2953,7 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
-        let content_mask = self.content_mask();
+        let content_mask = self.paint_content_mask();
         let opacity = self.element_opacity();
         for shadow in shadows {
             let shadow_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
@@ -2881,7 +2981,7 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
-        let content_mask = self.content_mask();
+        let content_mask = self.paint_content_mask();
         let opacity = self.element_opacity();
         self.next_frame.scene.insert_primitive(Quad {
             order: 0,
@@ -2902,7 +3002,7 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
-        let content_mask = self.content_mask();
+        let content_mask = self.paint_content_mask();
         let opacity = self.element_opacity();
         path.content_mask = content_mask;
         let color: Background = color.into();
@@ -2933,7 +3033,7 @@ impl Window {
             origin,
             size: size(width, height),
         };
-        let content_mask = self.content_mask();
+        let content_mask = self.paint_content_mask();
         let element_opacity = self.element_opacity();
 
         self.next_frame.scene.insert_primitive(Underline {
@@ -2964,7 +3064,7 @@ impl Window {
             origin,
             size: size(width, height),
         };
-        let content_mask = self.content_mask();
+        let content_mask = self.paint_content_mask();
         let opacity = self.element_opacity();
 
         self.next_frame.scene.insert_primitive(Underline {
@@ -3026,7 +3126,7 @@ impl Window {
                 origin: glyph_origin.map(|px| px.floor()) + raster_bounds.origin.map(Into::into),
                 size: tile.bounds.size.map(Into::into),
             };
-            let content_mask = self.content_mask().scale(scale_factor);
+            let content_mask = self.paint_content_mask().scale(scale_factor);
             self.next_frame.scene.insert_primitive(MonochromeSprite {
                 order: 0,
                 pad: 0,
@@ -3083,7 +3183,7 @@ impl Window {
                 origin: glyph_origin.map(|px| px.floor()) + raster_bounds.origin.map(Into::into),
                 size: tile.bounds.size.map(Into::into),
             };
-            let content_mask = self.content_mask().scale(scale_factor);
+            let content_mask = self.paint_content_mask().scale(scale_factor);
             let opacity = self.element_opacity();
 
             self.next_frame.scene.insert_primitive(PolychromeSprite {
@@ -3135,7 +3235,7 @@ impl Window {
         else {
             return Ok(());
         };
-        let content_mask = self.content_mask().scale(scale_factor);
+        let content_mask = self.paint_content_mask().scale(scale_factor);
         let svg_bounds = Bounds {
             origin: bounds.center()
                 - Point::new(
@@ -3196,7 +3296,7 @@ impl Window {
                 )))
             })?
             .expect("Callback above only returns Some");
-        let content_mask = self.content_mask().scale(scale_factor);
+        let content_mask = self.paint_content_mask().scale(scale_factor);
         let corner_radii = corner_radii.scale(scale_factor);
         let opacity = self.element_opacity();
 
@@ -3226,7 +3326,7 @@ impl Window {
 
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
-        let content_mask = self.content_mask().scale(scale_factor);
+        let content_mask = self.paint_content_mask().scale(scale_factor);
         self.next_frame.scene.insert_primitive(PaintSurface {
             order: 0,
             bounds,
@@ -3237,6 +3337,7 @@ impl Window {
 
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
+        self.atlas_revision = self.atlas_revision.wrapping_add(1);
         for frame_index in 0..data.frame_count() {
             let params = RenderImageParams {
                 image_id: data.id,

@@ -179,6 +179,7 @@ pub fn options<V: 'static>(
 pub struct ModelPicker {
     pub open: bool,
     pub context_open: bool,
+    pub(crate) motion: crate::motion::ComposerMotion,
     pub loading: bool,
     pub catalog: Vec<HarnessModels>,
     pub selected: Option<ModelChoice>,
@@ -209,6 +210,7 @@ impl ModelPicker {
         Self {
             open: false,
             context_open: false,
+            motion: Default::default(),
             loading: false,
             catalog: vec![],
             selected: None,
@@ -228,6 +230,7 @@ impl ModelPicker {
         self.revision += 1;
         self.open = false;
         self.context_open = false;
+        self.motion = Default::default();
         self.loading = false;
         self.selected = None;
         self.folder_choice = None;

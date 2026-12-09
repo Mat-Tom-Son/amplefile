@@ -394,7 +394,7 @@ impl FileManager {
                     .mt(px(20.))
                     .mb(px(5.))
                     .child(
-                        Button::new("fold-sidebar-chats")
+                        Button::file_manager("fold-sidebar-chats")
                             .accessible_as(Role::Button, fold_label)
                             .compact()
                             .ghost()
@@ -512,13 +512,16 @@ impl FileManager {
                                 .child(caption(folder.name.clone()).truncate()),
                         ),
                 )
-                .child(MenuButton::popup(
-                    SharedString::from(format!("chat-actions-{key}")),
-                    format!("Actions for {}", record.chat.title),
-                    "…",
-                    self.focus.clone(),
-                    menu,
-                ))
+                .child(
+                    MenuButton::popup(
+                        SharedString::from(format!("chat-actions-{key}")),
+                        format!("Actions for {}", record.chat.title),
+                        "…",
+                        self.focus.clone(),
+                        menu,
+                    )
+                    .file_manager(),
+                )
                 .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx));
             chats = chats.child(
                 Description::new(
@@ -604,7 +607,7 @@ impl FileManager {
         }
         if has_more {
             chats = chats.child(
-                Button::new("more-sidebar-chats")
+                Button::file_manager("more-sidebar-chats")
                     .accessible()
                     .ghost()
                     .compact()

@@ -195,9 +195,9 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     let open = d.keys(&[0xffe3, 0xffe1, b'g' as u32])?;
     let escape = d.keys(&[0xff1b])?;
     let mut samples = Vec::new();
-    // The top edge of the anchored sheet moves between y=72 and y=80.
-    // Exclude the path entry so focus and suggestions cannot alter the sample.
-    let sheet_edge = || d.dialog_strip(id, 410, 68, 15);
+    // The sheet enters from 10 px above its resting position and scales from
+    // 98%. Use a narrow strip across the edge, above the editable path.
+    let sheet_edge = || d.dialog_strip(id, 410, 59, 17);
     for keyboard in [true, false] {
         let opening = watch(sheet_edge, || d.chord(&open))?;
         expect_entrance(&opening, "Go to Folder", mode, reduced)?;
@@ -208,9 +208,10 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
                 d.click(id, 330, 300)
             }
         })?;
-        if closing.len() != 2 || closing.last().unwrap().1 != opening[0].1 {
+        expect_entrance(&closing, "Go to Folder exit", mode, reduced)?;
+        if closing.last().unwrap().1 != opening[0].1 {
             return Err(format!(
-                "Dialog did not close directly to the file list: {}",
+                "Dialog did not settle back to the file list: {}",
                 summary(&closing)
             )
             .into());

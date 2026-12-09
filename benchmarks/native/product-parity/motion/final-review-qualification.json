@@ -1,0 +1,2016 @@
+{
+  "releaseBaseline": "1be0b782",
+  "preReview": "af7c3825",
+  "finalSource": "08d79930",
+  "finalDesktopSha256": "19cc9e554911e7b3a022a2b9ce09a05b6b96d442ca354b8d1da8e8c6fdbf5a3a",
+  "rapidPointer": {
+    "preReview": {
+      "rest": [
+        255,
+        255,
+        255
+      ],
+      "released": [
+        [
+          212,
+          212,
+          213
+        ],
+        [
+          255,
+          255,
+          255
+        ],
+        [
+          212,
+          212,
+          213
+        ]
+      ],
+      "result": "outside qualification"
+    },
+    "afterFirstReview": {
+      "rest": [
+        255,
+        255,
+        255
+      ],
+      "released": [
+        [
+          212,
+          212,
+          213
+        ],
+        [
+          255,
+          255,
+          255
+        ],
+        [
+          212,
+          212,
+          213
+        ]
+      ],
+      "result": "outside qualification"
+    },
+    "final": {
+      "rest": [
+        255,
+        255,
+        255
+      ],
+      "released": [
+        [
+          255,
+          255,
+          255
+        ],
+        [
+          255,
+          255,
+          255
+        ],
+        [
+          255,
+          255,
+          255
+        ]
+      ],
+      "result": "passed"
+    }
+  },
+  "finalVisual": {
+    "primitives": {
+      "initial": {
+        "translatedInside": [
+          255,
+          0,
+          0
+        ],
+        "translatedOutside": [
+          0,
+          0,
+          0
+        ],
+        "nestedClipInside": [
+          0,
+          0,
+          255
+        ],
+        "nestedClipOutside": [
+          0,
+          0,
+          0
+        ],
+        "captured": [
+          0,
+          255,
+          0
+        ],
+        "replayedInside": [
+          0,
+          0,
+          0
+        ],
+        "replayedOutside": [
+          0,
+          0,
+          0
+        ],
+        "row": [
+          255,
+          0,
+          0
+        ],
+        "phaseMarker": [
+          0,
+          0,
+          0
+        ],
+        "firstBlur": [
+          115,
+          115,
+          115
+        ],
+        "firstBlurEdge": [
+          115,
+          115,
+          115
+        ],
+        "secondBlur": [
+          58,
+          58,
+          58
+        ],
+        "aboveBlur": [
+          0,
+          0,
+          0
+        ],
+        "whiteOutsideBlur": [
+          255,
+          255,
+          255
+        ]
+      },
+      "cachedPaint": {
+        "translatedInside": [
+          255,
+          0,
+          0
+        ],
+        "translatedOutside": [
+          0,
+          0,
+          0
+        ],
+        "nestedClipInside": [
+          0,
+          0,
+          255
+        ],
+        "nestedClipOutside": [
+          0,
+          0,
+          0
+        ],
+        "captured": [
+          0,
+          255,
+          0
+        ],
+        "replayedInside": [
+          0,
+          0,
+          0
+        ],
+        "replayedOutside": [
+          0,
+          0,
+          0
+        ],
+        "row": [
+          0,
+          0,
+          255
+        ],
+        "phaseMarker": [
+          0,
+          0,
+          255
+        ],
+        "firstBlur": [
+          115,
+          115,
+          115
+        ],
+        "firstBlurEdge": [
+          115,
+          115,
+          115
+        ],
+        "secondBlur": [
+          58,
+          58,
+          58
+        ],
+        "aboveBlur": [
+          0,
+          0,
+          0
+        ],
+        "whiteOutsideBlur": [
+          255,
+          255,
+          255
+        ]
+      },
+      "exit": {
+        "translatedInside": [
+          255,
+          0,
+          0
+        ],
+        "translatedOutside": [
+          0,
+          0,
+          0
+        ],
+        "nestedClipInside": [
+          0,
+          0,
+          255
+        ],
+        "nestedClipOutside": [
+          0,
+          0,
+          0
+        ],
+        "captured": [
+          0,
+          0,
+          0
+        ],
+        "replayedInside": [
+          0,
+          128,
+          0
+        ],
+        "replayedOutside": [
+          0,
+          0,
+          0
+        ],
+        "row": [
+          0,
+          255,
+          0
+        ],
+        "phaseMarker": [
+          0,
+          0,
+          0
+        ],
+        "firstBlur": [
+          0,
+          0,
+          0
+        ],
+        "firstBlurEdge": [
+          0,
+          0,
+          0
+        ],
+        "secondBlur": [
+          0,
+          0,
+          0
+        ],
+        "aboveBlur": [
+          0,
+          0,
+          0
+        ],
+        "whiteOutsideBlur": [
+          255,
+          255,
+          255
+        ]
+      },
+      "result": "passed"
+    },
+    "press": {
+      "standard": {
+        "rest": [
+          0,
+          68
+        ],
+        "held": [
+          1,
+          67
+        ],
+        "accessibleWidth": 69,
+        "referenceScale": 0.96,
+        "releasedFromStableHitbox": true,
+        "samples": [
+          {
+            "ms": 0.4,
+            "extent": [
+              0,
+              68
+            ]
+          },
+          {
+            "ms": 192.5,
+            "extent": [
+              1,
+              67
+            ]
+          }
+        ],
+        "result": "passed"
+      },
+      "fileManager": {
+        "rest": [
+          0,
+          103
+        ],
+        "held": [
+          3,
+          100
+        ],
+        "accessibleWidth": 104,
+        "referenceScale": 0.95,
+        "releasedFromStableHitbox": true,
+        "samples": [
+          {
+            "ms": 1.0,
+            "extent": [
+              0,
+              103
+            ]
+          },
+          {
+            "ms": 44.1,
+            "extent": [
+              1,
+              102
+            ]
+          },
+          {
+            "ms": 60.9,
+            "extent": [
+              2,
+              101
+            ]
+          },
+          {
+            "ms": 95.0,
+            "extent": [
+              3,
+              100
+            ]
+          }
+        ],
+        "result": "passed"
+      }
+    },
+    "menuDialog": {
+      "normal": {
+        "reduced": false,
+        "openMenu": [
+          247,
+          212.69
+        ],
+        "settledDialog": [
+          202,
+          2
+        ],
+        "overlap": [
+          {
+            "ms": 217.2,
+            "shade": 219,
+            "menuContrast": 16.38
+          }
+        ],
+        "frames": [
+          {
+            "ms": 17.7,
+            "shade": 247,
+            "menuContrast": 212.69
+          },
+          {
+            "ms": 68.3,
+            "shade": 247,
+            "menuContrast": 212.69
+          },
+          {
+            "ms": 134.3,
+            "shade": 246,
+            "menuContrast": 198.03
+          },
+          {
+            "ms": 217.2,
+            "shade": 219,
+            "menuContrast": 16.38
+          },
+          {
+            "ms": 297.1,
+            "shade": 203,
+            "menuContrast": 2
+          },
+          {
+            "ms": 373.1,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 449.4,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 531.8,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 594.4,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 665.0,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 745.7,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 818.4,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 905.4,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 991.6,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 1077.0,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 1465.7,
+            "shade": 202,
+            "menuContrast": 2
+          }
+        ],
+        "result": "passed"
+      },
+      "reduced": {
+        "reduced": true,
+        "openMenu": [
+          247,
+          212.69
+        ],
+        "settledDialog": [
+          202,
+          2
+        ],
+        "overlap": [],
+        "frames": [
+          {
+            "ms": 3.6,
+            "shade": 247,
+            "menuContrast": 212.69
+          },
+          {
+            "ms": 17.8,
+            "shade": 247,
+            "menuContrast": 212.69
+          },
+          {
+            "ms": 153.0,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 425.4,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 501.4,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 570.3,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 635.3,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 703.0,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 771.3,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 825.5,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 884.1,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 952.9,
+            "shade": 202,
+            "menuContrast": 2
+          },
+          {
+            "ms": 1021.5,
+            "shade": 202,
+            "menuContrast": 2
+          }
+        ],
+        "result": "passed"
+      }
+    },
+    "settings": {
+      "coldLavapipeThreads": 8,
+      "cold": [
+        {
+          "width": 1280,
+          "height": 800,
+          "reduced": false,
+          "opening": [
+            {
+              "ms": 0.0,
+              "shadeProgress": -0.0,
+              "leftEdge": [
+                93,
+                228
+              ],
+              "rightEdge": [
+                85,
+                960
+              ],
+              "topEdge": [
+                60,
+                81
+              ]
+            },
+            {
+              "ms": 6.7,
+              "shadeProgress": -0.0,
+              "leftEdge": [
+                93,
+                228
+              ],
+              "rightEdge": [
+                85,
+                960
+              ],
+              "topEdge": [
+                60,
+                81
+              ]
+            },
+            {
+              "ms": 234.2,
+              "shadeProgress": 0.98,
+              "leftEdge": [
+                510,
+                291
+              ],
+              "rightEdge": [
+                169,
+                1079
+              ],
+              "topEdge": [
+                116,
+                41
+              ]
+            },
+            {
+              "ms": 283.7,
+              "shadeProgress": 1.0,
+              "leftEdge": [
+                526,
+                290
+              ],
+              "rightEdge": [
+                177,
+                1080
+              ],
+              "topEdge": [
+                122,
+                40
+              ]
+            },
+            {
+              "ms": 334.3,
+              "shadeProgress": 1.0,
+              "leftEdge": [
+                601,
+                290
+              ],
+              "rightEdge": [
+                184,
+                1080
+              ],
+              "topEdge": [
+                125,
+                40
+              ]
+            },
+            {
+              "ms": 382.1,
+              "shadeProgress": 1.0,
+              "leftEdge": [
+                601,
+                290
+              ],
+              "rightEdge": [
+                184,
+                1080
+              ],
+              "topEdge": [
+                125,
+                40
+              ]
+            }
+          ],
+          "closing": [
+            {
+              "ms": 0.0,
+              "shadeProgress": 0.0,
+              "leftEdge": [
+                601,
+                290
+              ],
+              "rightEdge": [
+                184,
+                1080
+              ],
+              "topEdge": [
+                125,
+                40
+              ]
+            },
+            {
+              "ms": 68.3,
+              "shadeProgress": 0.02,
+              "leftEdge": [
+                584,
+                290
+              ],
+              "rightEdge": [
+                175,
+                1080
+              ],
+              "topEdge": [
+                119,
+                40
+              ]
+            },
+            {
+              "ms": 123.3,
+              "shadeProgress": 0.609,
+              "leftEdge": [
+                186,
+                296
+              ],
+              "rightEdge": [
+                30,
+                1073
+              ],
+              "topEdge": [
+                21,
+                81
+              ]
+            },
+            {
+              "ms": 173.7,
+              "shadeProgress": 0.912,
+              "leftEdge": [
+                67,
+                228
+              ],
+              "rightEdge": [
+                64,
+                960
+              ],
+              "topEdge": [
+                54,
+                81
+              ]
+            },
+            {
+              "ms": 189.7,
+              "shadeProgress": 1.0,
+              "leftEdge": [
+                93,
+                228
+              ],
+              "rightEdge": [
+                85,
+                960
+              ],
+              "topEdge": [
+                60,
+                81
+              ]
+            }
+          ],
+          "openingGeometry": {
+            "settledEdge": [
+              1080,
+              80
+            ],
+            "comparisons": []
+          },
+          "result": "outside qualification"
+        },
+        {
+          "width": 1280,
+          "height": 800,
+          "reduced": false,
+          "opening": [
+            {
+              "ms": 0.0,
+              "shadeProgress": -0.0,
+              "leftEdge": [
+                93,
+                228
+              ],
+              "rightEdge": [
+                85,
+                960
+              ],
+              "topEdge": [
+                60,
+                81
+              ]
+            },
+            {
+              "ms": 145.0,
+              "shadeProgress": -0.0,
+              "leftEdge": [
+                93,
+                228
+              ],
+              "rightEdge": [
+                85,
+                960
+              ],
+              "topEdge": [
+                60,
+                81
+              ]
+            },
+            {
+              "ms": 186.0,
+              "shadeProgress": 0.914,
+              "leftEdge": [
+                474,
+                291
+              ],
+              "rightEdge": [
+                152,
+                1079
+              ],
+              "topEdge": [
+                101,
+                42
+              ]
+            },
+            {
+              "ms": 234.6,
+              "shadeProgress": 1.0,
+              "leftEdge": [
+                430,
+                290
+              ],
+              "rightEdge": [
+                172,
+                1080
+              ],
+              "topEdge": [
+                119,
+                41
+              ]
+            },
+            {
+              "ms": 283.2,
+              "shadeProgress": 1.0,
+              "leftEdge": [
+                580,
+                290
+              ],
+              "rightEdge": [
+                180,
+                1080
+              ],
+              "topEdge": [
+                125,
+                40
+              ]
+            },
+            {
+              "ms": 331.1,
+              "shadeProgress": 1.0,
+              "leftEdge": [
+                601,
+                290
+              ],
+              "rightEdge": [
+                184,
+                1080
+              ],
+              "topEdge": [
+                125,
+                40
+              ]
+            }
+          ],
+          "closing": [
+            {
+              "ms": 0.0,
+              "shadeProgress": 0.0,
+              "leftEdge": [
+                601,
+                290
+              ],
+              "rightEdge": [
+                184,
+                1080
+              ],
+              "topEdge": [
+                125,
+                40
+              ]
+            },
+            {
+              "ms": 57.6,
+              "shadeProgress": 0.02,
+              "leftEdge": [
+                589,
+                290
+              ],
+              "rightEdge": [
+                175,
+                1080
+              ],
+              "topEdge": [
+                119,
+                40
+              ]
+            },
+            {
+              "ms": 107.5,
+              "shadeProgress": 0.477,
+              "leftEdge": [
+                278,
+                295
+              ],
+              "rightEdge": [
+                51,
+                1074
+              ],
+              "topEdge": [
+                28,
+                48
+              ]
+            },
+            {
+              "ms": 159.3,
+              "shadeProgress": 0.824,
+              "leftEdge": [
+                95,
+                298
+              ],
+              "rightEdge": [
+                44,
+                960
+              ],
+              "topEdge": [
+                39,
+                81
+              ]
+            },
+            {
+              "ms": 187.6,
+              "shadeProgress": 1.0,
+              "leftEdge": [
+                93,
+                228
+              ],
+              "rightEdge": [
+                85,
+                960
+              ],
+              "topEdge": [
+                60,
+                81
+              ]
+            }
+          ],
+          "openingGeometry": {
+            "settledEdge": [
+              1080,
+              80
+            ],
+            "comparisons": [
+              {
+                "ms": 186.0,
+                "shadeProgress": 0.914,
+                "edge": [
+                  1079,
+                  82
+                ],
+                "expectedEdge": [
+                  1078.6,
+                  81.87
+                ]
+              }
+            ]
+          },
+          "result": "passed"
+        }
+      ],
+      "reduced": {
+        "width": 1280,
+        "height": 800,
+        "reduced": true,
+        "opening": [
+          {
+            "ms": 0.0,
+            "shadeProgress": -0.0,
+            "leftEdge": [
+              93,
+              228
+            ],
+            "rightEdge": [
+              85,
+              960
+            ],
+            "topEdge": [
+              60,
+              81
+            ]
+          },
+          {
+            "ms": 9.5,
+            "shadeProgress": -0.0,
+            "leftEdge": [
+              93,
+              228
+            ],
+            "rightEdge": [
+              85,
+              960
+            ],
+            "topEdge": [
+              60,
+              81
+            ]
+          },
+          {
+            "ms": 212.7,
+            "shadeProgress": 1.0,
+            "leftEdge": [
+              601,
+              290
+            ],
+            "rightEdge": [
+              184,
+              1080
+            ],
+            "topEdge": [
+              125,
+              40
+            ]
+          }
+        ],
+        "closing": [
+          {
+            "ms": 0.0,
+            "shadeProgress": 0.0,
+            "leftEdge": [
+              601,
+              290
+            ],
+            "rightEdge": [
+              184,
+              1080
+            ],
+            "topEdge": [
+              125,
+              40
+            ]
+          },
+          {
+            "ms": 23.0,
+            "shadeProgress": 1.0,
+            "leftEdge": [
+              93,
+              228
+            ],
+            "rightEdge": [
+              85,
+              960
+            ],
+            "topEdge": [
+              60,
+              81
+            ]
+          }
+        ],
+        "openingGeometry": {
+          "settledEdge": [
+            1080,
+            80
+          ],
+          "comparisons": []
+        },
+        "result": "passed"
+      }
+    }
+  },
+  "performance": {
+    "binaries": {
+      "base": {
+        "amplefile-desktop": "36b98cbb03be985c9b7ff5ef0a245a71a4b5134ae6901d516abf413458740e7e",
+        "amplefile-engine": "c727d9eea0dc8477b56cd1cb0ce479383d3faf5cbb95a9504045997837ab9c5d"
+      },
+      "tip": {
+        "amplefile-desktop": "19cc9e554911e7b3a022a2b9ce09a05b6b96d442ca354b8d1da8e8c6fdbf5a3a",
+        "amplefile-engine": "038f72d2ee4cba65614af993bf492f63349aea330a3dd0d093375f3462df867a"
+      }
+    },
+    "vulkanDriver": "lvp_icd.x86_64.json",
+    "lavapipeThreads": "4",
+    "pairs": [
+      {
+        "order": [
+          "base",
+          "tip"
+        ],
+        "base": {
+          "list": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000419565010816,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 26,
+              "engineTicks": 1
+            },
+            "wheel": {
+              "files": 100000,
+              "mode": "list",
+              "selectedMs": 24.975,
+              "wheelMs": [
+                24.956,
+                25.717,
+                24.937,
+                24.998,
+                24.96,
+                25.996,
+                26.001,
+                25.285
+              ],
+              "load": 5.1943359375,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "icons": {
+            "attempt": 1,
+            "wheel": {
+              "files": 100000,
+              "mode": "icons",
+              "selectedMs": 24.972,
+              "wheelMs": [
+                24.841,
+                24.827,
+                24.977,
+                24.964,
+                24.997,
+                24.921,
+                25.721,
+                24.86
+              ],
+              "load": 3.572265625,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000302544998704,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 524,
+              "engineTicks": 10,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 2.93310546875
+            }
+          }
+        },
+        "tip": {
+          "list": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.00035391098936,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 22,
+              "engineTicks": 1
+            },
+            "wheel": {
+              "files": 100000,
+              "mode": "list",
+              "selectedMs": 25.049,
+              "wheelMs": [
+                33.237,
+                24.916,
+                25.276,
+                25.148,
+                25.077,
+                25.345,
+                24.869,
+                25.691
+              ],
+              "load": 3.85107421875,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "icons": {
+            "attempt": 1,
+            "wheel": {
+              "files": 100000,
+              "mode": "icons",
+              "selectedMs": 33.036,
+              "wheelMs": [
+                24.889,
+                25.003,
+                24.897,
+                25.334,
+                24.876,
+                24.82,
+                26.699,
+                26.247
+              ],
+              "load": 3.84716796875,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000336268014507,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 580,
+              "engineTicks": 10,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 4.63525390625
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "tip",
+          "base"
+        ],
+        "base": {
+          "list": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.00039011001354,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 14,
+              "engineTicks": 1
+            },
+            "wheel": {
+              "files": 100000,
+              "mode": "list",
+              "selectedMs": 26.42,
+              "wheelMs": [
+                24.888,
+                24.974,
+                24.841,
+                25.0,
+                25.015,
+                25.085,
+                24.99,
+                25.016
+              ],
+              "load": 4.46484375,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "icons": {
+            "attempt": 1,
+            "wheel": {
+              "files": 100000,
+              "mode": "icons",
+              "selectedMs": 24.885,
+              "wheelMs": [
+                25.069,
+                24.8,
+                24.769,
+                24.843,
+                25.028,
+                24.975,
+                24.953,
+                24.981
+              ],
+              "load": 4.82861328125,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000336058001267,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 584,
+              "engineTicks": 10,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 4.01806640625
+            }
+          }
+        },
+        "tip": {
+          "list": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000295992998872,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 26,
+              "engineTicks": 1
+            },
+            "wheel": {
+              "files": 100000,
+              "mode": "list",
+              "selectedMs": 33.34,
+              "wheelMs": [
+                33.656,
+                25.234,
+                24.992,
+                25.132,
+                24.999,
+                24.975,
+                25.013,
+                24.937
+              ],
+              "load": 4.40673828125,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "icons": {
+            "attempt": 1,
+            "wheel": {
+              "files": 100000,
+              "mode": "icons",
+              "selectedMs": 33.261,
+              "wheelMs": [
+                34.176,
+                25.031,
+                25.327,
+                24.982,
+                59.831,
+                17.46,
+                25.131,
+                33.402
+              ],
+              "load": 4.7265625,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000344774016412,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 544,
+              "engineTicks": 10,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 4.3095703125
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "base",
+          "tip"
+        ],
+        "base": {
+          "list": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000356486008968,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 10,
+              "engineTicks": 1
+            },
+            "wheel": {
+              "files": 100000,
+              "mode": "list",
+              "selectedMs": 55.439,
+              "wheelMs": [
+                36.502,
+                25.026,
+                25.294,
+                25.154,
+                25.092,
+                25.182,
+                24.977,
+                25.028
+              ],
+              "load": 6.26025390625,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "icons": {
+            "attempt": 1,
+            "wheel": {
+              "files": 100000,
+              "mode": "icons",
+              "selectedMs": 25.435,
+              "wheelMs": [
+                25.277,
+                18.003,
+                26.138,
+                33.324,
+                18.174,
+                33.377,
+                24.965,
+                25.021
+              ],
+              "load": 5.90576171875,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000348360976204,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 562,
+              "engineTicks": 10,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 4.3837890625
+            }
+          }
+        },
+        "tip": {
+          "list": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.00034127800609,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 14,
+              "engineTicks": 1
+            },
+            "wheel": {
+              "files": 100000,
+              "mode": "list",
+              "selectedMs": 25.276,
+              "wheelMs": [
+                16.826,
+                25.133,
+                24.967,
+                33.226,
+                25.148,
+                24.993,
+                25.008,
+                25.425
+              ],
+              "load": 5.72314453125,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "icons": {
+            "attempt": 1,
+            "wheel": {
+              "files": 100000,
+              "mode": "icons",
+              "selectedMs": 33.102,
+              "wheelMs": [
+                52.066,
+                53.496,
+                25.527,
+                24.995,
+                25.164,
+                25.07,
+                25.128,
+                25.167
+              ],
+              "load": 5.5927734375,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000330660986947,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 607,
+              "engineTicks": 9,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 6.1748046875
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "tip",
+          "base"
+        ],
+        "base": {
+          "list": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.00031063501956,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 8,
+              "engineTicks": 1
+            },
+            "wheel": {
+              "files": 100000,
+              "mode": "list",
+              "selectedMs": 25.842,
+              "wheelMs": [
+                24.968,
+                25.048,
+                24.977,
+                25.137,
+                25.044,
+                26.062,
+                25.0,
+                24.877
+              ],
+              "load": 4.43408203125,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "icons": {
+            "attempt": 1,
+            "wheel": {
+              "files": 100000,
+              "mode": "icons",
+              "selectedMs": 18.515,
+              "wheelMs": [
+                17.629,
+                24.973,
+                33.128,
+                25.059,
+                24.96,
+                25.259,
+                25.085,
+                25.0
+              ],
+              "load": 4.22705078125,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000309883005684,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 523,
+              "engineTicks": 11,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 2.5751953125
+            }
+          }
+        },
+        "tip": {
+          "list": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000266932998784,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 9,
+              "engineTicks": 0
+            },
+            "wheel": {
+              "files": 100000,
+              "mode": "list",
+              "selectedMs": 25.349,
+              "wheelMs": [
+                25.026,
+                26.233,
+                25.329,
+                25.663,
+                25.975,
+                25.309,
+                34.442,
+                24.978
+              ],
+              "load": 5.1318359375,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "icons": {
+            "attempt": 1,
+            "wheel": {
+              "files": 100000,
+              "mode": "icons",
+              "selectedMs": 16.757,
+              "wheelMs": [
+                34.423,
+                24.988,
+                24.983,
+                24.975,
+                25.444,
+                25.085,
+                25.281,
+                25.131
+              ],
+              "load": 3.9853515625,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.00028439500602,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 510,
+              "engineTicks": 12,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 2.8955078125
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "base",
+          "tip"
+        ],
+        "base": {
+          "list": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000330741982907,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 11,
+              "engineTicks": 1
+            },
+            "wheel": {
+              "files": 100000,
+              "mode": "list",
+              "selectedMs": 25.012,
+              "wheelMs": [
+                33.27,
+                24.955,
+                24.982,
+                24.919,
+                24.826,
+                25.835,
+                33.117,
+                25.374
+              ],
+              "load": 2.244140625,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "icons": {
+            "attempt": 1,
+            "wheel": {
+              "files": 100000,
+              "mode": "icons",
+              "selectedMs": 17.011,
+              "wheelMs": [
+                34.138,
+                25.159,
+                25.759,
+                25.055,
+                25.091,
+                25.08,
+                25.098,
+                24.976
+              ],
+              "load": 2.8232421875,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.00034730398329,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 567,
+              "engineTicks": 10,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 3.91748046875
+            }
+          }
+        },
+        "tip": {
+          "list": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000367813016055,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 10,
+              "engineTicks": 1
+            },
+            "wheel": {
+              "files": 100000,
+              "mode": "list",
+              "selectedMs": 33.79,
+              "wheelMs": [
+                26.009,
+                25.246,
+                24.968,
+                25.216,
+                25.187,
+                25.027,
+                18.412,
+                33.661
+              ],
+              "load": 2.8076171875,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "icons": {
+            "attempt": 1,
+            "wheel": {
+              "files": 100000,
+              "mode": "icons",
+              "selectedMs": 25.283,
+              "wheelMs": [
+                25.15,
+                24.94,
+                27.033,
+                25.066,
+                25.175,
+                25.096,
+                25.131,
+                25.801
+              ],
+              "load": 3.4658203125,
+              "initialTreeReflow": false,
+              "privateSystemBus": true
+            }
+          },
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.00031778801349,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 563,
+              "engineTicks": 10,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 3.365234375
+            }
+          }
+        }
+      }
+    ],
+    "summary": {
+      "listWheelMs": {
+        "base": 25.123,
+        "tip": 25.202,
+        "medianPairedChange": 0.024,
+        "pairedChanges": [
+          0.07,
+          0.011,
+          -0.052,
+          0.474,
+          0.024
+        ]
+      },
+      "iconsWheelMs": {
+        "base": 25.029,
+        "tip": 25.14,
+        "medianPairedChange": 0.046,
+        "pairedChanges": [
+          0.008,
+          0.265,
+          0.017,
+          0.079,
+          0.046
+        ]
+      },
+      "stillDesktopCpuPercent": {
+        "base": 0.367,
+        "tip": 0.467,
+        "medianPairedChange": 0.033,
+        "pairedChanges": [
+          -0.133,
+          0.4,
+          0.133,
+          0.033,
+          -0.033
+        ]
+      },
+      "stillEngineCpuPercent": {
+        "base": 0.033,
+        "tip": 0.033,
+        "medianPairedChange": 0.0,
+        "pairedChanges": [
+          0.0,
+          0.0,
+          0.0,
+          -0.033,
+          -0.0
+        ]
+      },
+      "workerDesktopCpuPercent": {
+        "base": 18.733,
+        "tip": 18.766,
+        "medianPairedChange": -0.133,
+        "pairedChanges": [
+          1.867,
+          -1.333,
+          1.5,
+          -0.433,
+          -0.133
+        ]
+      },
+      "workerEngineCpuPercent": {
+        "base": 0.333,
+        "tip": 0.333,
+        "medianPairedChange": -0.0,
+        "pairedChanges": [
+          -0.0,
+          -0.0,
+          -0.033,
+          0.033,
+          0.0
+        ]
+      }
+    }
+  },
+  "dialogPerformance": {
+    "binaries": {
+      "base": {
+        "amplefile-desktop": "a8225f77ba17b246e51cddc85b6ea81c1ba25ab50831c430b9d4eb501c7cbbbc",
+        "amplefile-engine": "038f72d2ee4cba65614af993bf492f63349aea330a3dd0d093375f3462df867a"
+      },
+      "tip": {
+        "amplefile-desktop": "19cc9e554911e7b3a022a2b9ce09a05b6b96d442ca354b8d1da8e8c6fdbf5a3a",
+        "amplefile-engine": "038f72d2ee4cba65614af993bf492f63349aea330a3dd0d093375f3462df867a"
+      }
+    },
+    "vulkanDriver": "lvp_icd.x86_64.json",
+    "lavapipeThreads": "4",
+    "pairs": [
+      {
+        "order": [
+          "base",
+          "tip"
+        ],
+        "base": {
+          "dialog": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000344479019986,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 436,
+              "engineTicks": 1,
+              "caretBlinking": true,
+              "privateSystemBus": true,
+              "load": 3.35888671875
+            }
+          }
+        },
+        "tip": {
+          "dialog": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000346012006048,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 419,
+              "engineTicks": 1,
+              "caretBlinking": true,
+              "privateSystemBus": true,
+              "load": 2.77392578125
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "tip",
+          "base"
+        ],
+        "base": {
+          "dialog": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000348897010554,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 403,
+              "engineTicks": 0,
+              "caretBlinking": true,
+              "privateSystemBus": true,
+              "load": 3.61083984375
+            }
+          }
+        },
+        "tip": {
+          "dialog": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000312449003104,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 448,
+              "engineTicks": 0,
+              "caretBlinking": true,
+              "privateSystemBus": true,
+              "load": 2.12646484375
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "base",
+          "tip"
+        ],
+        "base": {
+          "dialog": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000339018995874,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 449,
+              "engineTicks": 1,
+              "caretBlinking": true,
+              "privateSystemBus": true,
+              "load": 20.82763671875
+            }
+          }
+        },
+        "tip": {
+          "dialog": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000336002995027,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 448,
+              "engineTicks": 1,
+              "caretBlinking": true,
+              "privateSystemBus": true,
+              "load": 11.9609375
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "tip",
+          "base"
+        ],
+        "base": {
+          "dialog": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000597826001467,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 453,
+              "engineTicks": 1,
+              "caretBlinking": true,
+              "privateSystemBus": true,
+              "load": 4.7880859375
+            }
+          }
+        },
+        "tip": {
+          "dialog": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000359046011,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 484,
+              "engineTicks": 1,
+              "caretBlinking": true,
+              "privateSystemBus": true,
+              "load": 7.310546875
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "base",
+          "tip"
+        ],
+        "base": {
+          "dialog": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000284039997496,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 441,
+              "engineTicks": 1,
+              "caretBlinking": true,
+              "privateSystemBus": true,
+              "load": 4.11962890625
+            }
+          }
+        },
+        "tip": {
+          "dialog": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000333825009875,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 405,
+              "engineTicks": 0,
+              "caretBlinking": true,
+              "privateSystemBus": true,
+              "load": 3.36474609375
+            }
+          }
+        }
+      }
+    ],
+    "summary": {
+      "dialogDesktopCpuPercent": {
+        "base": 14.7,
+        "tip": 14.933,
+        "medianPairedChange": -0.033,
+        "pairedChanges": [
+          -0.567,
+          1.5,
+          -0.033,
+          1.033,
+          -1.2
+        ]
+      },
+      "dialogEngineCpuPercent": {
+        "base": 0.033,
+        "tip": 0.033,
+        "medianPairedChange": 0.0,
+        "pairedChanges": [
+          -0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.033
+        ]
+      }
+    }
+  }
+}

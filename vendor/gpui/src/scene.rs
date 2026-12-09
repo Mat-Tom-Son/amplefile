@@ -1,6 +1,7 @@
 // todo("windows"): remove
 #![cfg_attr(windows, allow(dead_code))]
 
+use collections::FxHashMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +13,7 @@ use std::{
     fmt::Debug,
     iter::Peekable,
     ops::{Add, Range, Sub},
+    rc::Rc,
     slice,
 };
 
@@ -25,6 +27,9 @@ pub(crate) struct Scene {
     pub(crate) paint_operations: Vec<PaintOperation>,
     primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<DrawOrder>,
+    transforms: Vec<TransformScope>,
+    captures: Vec<(CaptureScope, usize)>,
+    captured_ranges: FxHashMap<*const (), CapturedRange>,
     pub(crate) shadows: Vec<Shadow>,
     pub(crate) quads: Vec<Quad>,
     pub(crate) paths: Vec<Path<ScaledPixels>>,
@@ -32,6 +37,7 @@ pub(crate) struct Scene {
     pub(crate) monochrome_sprites: Vec<MonochromeSprite>,
     pub(crate) polychrome_sprites: Vec<PolychromeSprite>,
     pub(crate) surfaces: Vec<PaintSurface>,
+    pub(crate) backdrop_blurs: Vec<BackdropBlur>,
 }
 
 impl Scene {
@@ -39,6 +45,9 @@ impl Scene {
         self.paint_operations.clear();
         self.primitive_bounds.clear();
         self.layer_stack.clear();
+        self.transforms.clear();
+        self.captures.clear();
+        self.captured_ranges.clear();
         self.paths.clear();
         self.shadows.clear();
         self.quads.clear();
@@ -46,6 +55,7 @@ impl Scene {
         self.monochrome_sprites.clear();
         self.polychrome_sprites.clear();
         self.surfaces.clear();
+        self.backdrop_blurs.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -53,7 +63,10 @@ impl Scene {
     }
 
     pub fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
-        let order = self.primitive_bounds.insert(bounds);
+        let painted = self.transforms.last().map_or(bounds, |scope| {
+            scope.transform.bounds(bounds).intersect(&scope.clip)
+        });
+        let order = self.primitive_bounds.insert(painted);
         self.layer_stack.push(order);
         self.paint_operations
             .push(PaintOperation::StartLayer(bounds));
@@ -65,13 +78,37 @@ impl Scene {
     }
 
     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
-        let mut primitive = primitive.into();
-        let clipped_bounds = primitive
-            .bounds()
-            .intersect(&primitive.content_mask().bounds);
+        let primitive = primitive.into();
+        if let Some(scope) = self.transforms.last().copied() {
+            let mut painted = primitive.clone();
+            painted.transform(scope);
+            // Sprite geometry keeps its original bounds for the GPU transform.
+            let clipped = scope
+                .transform
+                .bounds(*primitive.bounds())
+                .intersect(&painted.content_mask().bounds);
+            self.push_primitive(painted, clipped);
+            // Cached child views replay their original coordinates under the current transform.
+            self.paint_operations
+                .push(PaintOperation::Primitive(primitive));
+        } else {
+            let clipped = primitive
+                .bounds()
+                .intersect(&primitive.content_mask().bounds);
+            if let Some(primitive) = self.push_primitive(primitive, clipped) {
+                self.paint_operations
+                    .push(PaintOperation::Primitive(primitive));
+            }
+        }
+    }
 
+    fn push_primitive(
+        &mut self,
+        mut primitive: Primitive,
+        clipped_bounds: Bounds<ScaledPixels>,
+    ) -> Option<Primitive> {
         if clipped_bounds.is_empty() {
-            return;
+            return None;
         }
 
         let order = self
@@ -109,17 +146,87 @@ impl Scene {
                 surface.order = order;
                 self.surfaces.push(surface.clone());
             }
+            Primitive::BackdropBlur(blur) => {
+                // This operation reads everything painted below its bounds.
+                blur.order = self.primitive_bounds.insert(clipped_bounds);
+                self.backdrop_blurs.push(blur.clone());
+            }
         }
+        Some(primitive)
+    }
+
+    pub(crate) fn push_transform(
+        &mut self,
+        transform: SceneTransform,
+        clip: Bounds<ScaledPixels>,
+        replay: bool,
+    ) {
+        let (combined, outside) = self.transforms.last().map_or((transform, clip), |parent| {
+            (
+                SceneTransform {
+                    scale: parent.transform.scale * transform.scale,
+                    offset: parent.transform.point(transform.offset),
+                },
+                parent.mask(clip),
+            )
+        });
+        self.transforms.push(TransformScope {
+            transform: combined,
+            inherited: (!replay).then_some(clip),
+            clip: outside,
+        });
         self.paint_operations
-            .push(PaintOperation::Primitive(primitive));
+            .push(PaintOperation::StartTransform(transform, clip, replay));
+    }
+
+    pub(crate) fn pop_transform(&mut self) {
+        self.transforms.pop();
+        self.paint_operations.push(PaintOperation::EndTransform);
+    }
+
+    pub(crate) fn begin_capture(&mut self, scope: CaptureScope) {
+        self.paint_operations
+            .push(PaintOperation::StartCapture(scope.clone()));
+        self.captures.push((scope, self.len()));
+    }
+
+    pub(crate) fn end_capture(&mut self) {
+        if let Some((scope, start)) = self.captures.pop() {
+            self.captured_ranges.insert(
+                Rc::as_ptr(&scope.capture.0),
+                CapturedRange {
+                    range: start..self.paint_operations.len(),
+                    scale: scope.scale,
+                    atlas_revision: scope.atlas_revision,
+                    bounds: scope.bounds,
+                },
+            );
+        }
+        self.paint_operations.push(PaintOperation::EndCapture);
     }
 
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
-        for operation in &prev_scene.paint_operations[range] {
+        self.replay_operations(&prev_scene.paint_operations[range], 1.);
+    }
+
+    pub(crate) fn replay_operations(&mut self, operations: &[PaintOperation], opacity: f32) {
+        for operation in operations {
             match operation {
-                PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
+                PaintOperation::Primitive(primitive) => {
+                    let mut primitive = primitive.clone();
+                    if opacity != 1. {
+                        primitive.fade(opacity);
+                    }
+                    self.insert_primitive(primitive);
+                }
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
+                PaintOperation::StartTransform(transform, clip, replay) => {
+                    self.push_transform(*transform, *clip, *replay)
+                }
+                PaintOperation::EndTransform => self.pop_transform(),
+                PaintOperation::StartCapture(scope) => self.begin_capture(scope.clone()),
+                PaintOperation::EndCapture => self.end_capture(),
             }
         }
     }
@@ -134,6 +241,7 @@ impl Scene {
         self.polychrome_sprites
             .sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
         self.surfaces.sort_by_key(|surface| surface.order);
+        self.backdrop_blurs.sort_by_key(|blur| blur.order);
     }
 
     #[cfg_attr(
@@ -166,6 +274,7 @@ impl Scene {
             surfaces: &self.surfaces,
             surfaces_start: 0,
             surfaces_iter: self.surfaces.iter().peekable(),
+            backdrop_blurs: self.backdrop_blurs.iter().peekable(),
         }
     }
 }
@@ -187,12 +296,197 @@ pub(crate) enum PrimitiveKind {
     MonochromeSprite,
     PolychromeSprite,
     Surface,
+    BackdropBlur,
 }
 
+/// Locates the last paint of a subtree, including paint reused from a cached view.
+#[derive(Clone, Default)]
+pub struct PaintCapture(Rc<()>);
+
+#[derive(Clone)]
+pub(crate) struct CaptureScope {
+    pub(crate) capture: PaintCapture,
+    pub(crate) scale: f32,
+    pub(crate) atlas_revision: u64,
+    pub(crate) bounds: Bounds<Pixels>,
+}
+
+struct CapturedRange {
+    range: Range<usize>,
+    scale: f32,
+    atlas_revision: u64,
+    bounds: Bounds<Pixels>,
+}
+
+impl PaintCapture {
+    /// Copy drawing commands from the window's last completed paint for an exit.
+    pub fn snapshot(&self, window: &crate::Window) -> Option<PaintSnapshot> {
+        let scene = &window.rendered_frame.scene;
+        let captured = scene.captured_ranges.get(&Rc::as_ptr(&self.0))?;
+        if captured.scale != window.scale_factor()
+            || captured.atlas_revision != window.atlas_revision()
+        {
+            return None;
+        }
+        let operations = scene.paint_operations.get(captured.range.clone())?;
+        // Video surfaces have independent lifetimes and blend modes.
+        if operations
+            .iter()
+            .any(|op| matches!(op, PaintOperation::Primitive(Primitive::Surface(_))))
+        {
+            return None;
+        }
+        let operations: Vec<_> = operations
+            .iter()
+            .filter(|op| {
+                !matches!(
+                    op,
+                    PaintOperation::StartCapture(_) | PaintOperation::EndCapture
+                )
+            })
+            .cloned()
+            .collect();
+        (!operations.is_empty()).then(|| {
+            PaintSnapshot(Rc::new(SnapshotPaint {
+                window: window.window_handle().window_id(),
+                scale: captured.scale,
+                atlas_revision: captured.atlas_revision,
+                bounds: captured.bounds,
+                operations,
+            }))
+        })
+    }
+}
+
+/// An inert copy of drawing commands owned by an outgoing subtree.
+#[derive(Clone)]
+pub struct PaintSnapshot(Rc<SnapshotPaint>);
+
+struct SnapshotPaint {
+    window: crate::WindowId,
+    scale: f32,
+    atlas_revision: u64,
+    bounds: Bounds<Pixels>,
+    operations: Vec<PaintOperation>,
+}
+
+impl PaintSnapshot {
+    /// The subtree's layout bounds at the time of capture.
+    pub fn bounds(&self) -> Bounds<Pixels> {
+        self.0.bounds
+    }
+
+    /// Replay in the window's paint phase. Returns false when the snapshot is
+    /// absent or cannot safely use this window's current sprite atlas.
+    pub fn replay(
+        &self,
+        window: &mut crate::Window,
+        transform: PaintTransform,
+        opacity: f32,
+    ) -> bool {
+        let snapshot = &self.0;
+        if snapshot.window != window.window_handle().window_id()
+            || snapshot.scale != window.scale_factor()
+            || snapshot.atlas_revision != window.atlas_revision()
+        {
+            return false;
+        }
+        let alpha = opacity * window.element_opacity();
+        let factor = window.scale_factor();
+        let clip = window.paint_content_mask().bounds.scale(factor);
+        let scene = &mut window.next_frame.scene;
+        scene.push_transform(transform.in_scene(snapshot.bounds, factor), clip, true);
+        scene.replay_operations(&snapshot.operations, alpha);
+        scene.pop_transform();
+        true
+    }
+}
+
+/// Position a painted subtree without changing its layout or input coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaintTransform {
+    /// Uniform scale of the subtree.
+    pub scale: f32,
+    /// Translation in logical pixels.
+    pub translation: Point<Pixels>,
+    /// Pivot as a fraction of the subtree bounds (0,0 is top left).
+    pub origin: Point<f32>,
+}
+
+impl PaintTransform {
+    /// Create a transform with dimensions relative to the element's paint bounds.
+    pub fn new(scale: f32, translation: Point<Pixels>, origin: Point<f32>) -> Self {
+        debug_assert!(scale.is_finite() && scale >= 0.);
+        Self {
+            scale,
+            translation,
+            origin,
+        }
+    }
+
+    pub(crate) fn in_scene(self, bounds: Bounds<Pixels>, device_scale: f32) -> SceneTransform {
+        let pivot = bounds.origin
+            + point(
+                bounds.size.width * self.origin.x,
+                bounds.size.height * self.origin.y,
+            );
+        SceneTransform {
+            scale: self.scale,
+            offset: (self.translation + pivot * (1. - self.scale)).scale(device_scale),
+        }
+    }
+
+    pub(crate) fn is_identity(self) -> bool {
+        self.scale == 1. && self.translation == Point::default()
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SceneTransform {
+    scale: f32,
+    offset: Point<ScaledPixels>,
+}
+
+impl SceneTransform {
+    fn point(self, value: Point<ScaledPixels>) -> Point<ScaledPixels> {
+        value * self.scale + self.offset
+    }
+
+    fn bounds(self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+        Bounds::new(
+            self.point(bounds.origin),
+            bounds.size.map(|value| value * self.scale),
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TransformScope {
+    transform: SceneTransform,
+    inherited: Option<Bounds<ScaledPixels>>,
+    clip: Bounds<ScaledPixels>,
+}
+
+impl TransformScope {
+    fn mask(self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+        // An inherited clip belongs to the scrolling or revealing ancestor.
+        if self.inherited == Some(bounds) {
+            self.clip
+        } else {
+            self.transform.bounds(bounds).intersect(&self.clip)
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(crate) enum PaintOperation {
     Primitive(Primitive),
     StartLayer(Bounds<ScaledPixels>),
     EndLayer,
+    StartTransform(SceneTransform, Bounds<ScaledPixels>, bool),
+    EndTransform,
+    StartCapture(CaptureScope),
+    EndCapture,
 }
 
 #[derive(Clone)]
@@ -204,9 +498,73 @@ pub(crate) enum Primitive {
     MonochromeSprite(MonochromeSprite),
     PolychromeSprite(PolychromeSprite),
     Surface(PaintSurface),
+    BackdropBlur(BackdropBlur),
 }
 
 impl Primitive {
+    fn fade(&mut self, opacity: f32) {
+        match self {
+            Self::Shadow(p) => p.color = p.color.opacity(opacity),
+            Self::Quad(p) => {
+                p.background = p.background.opacity(opacity);
+                p.border_color = p.border_color.opacity(opacity);
+            }
+            Self::Path(p) => p.color = p.color.opacity(opacity),
+            Self::Underline(p) => p.color = p.color.opacity(opacity),
+            Self::MonochromeSprite(p) => p.color = p.color.opacity(opacity),
+            Self::PolychromeSprite(p) => p.opacity *= opacity,
+            Self::Surface(_) => {}
+            Self::BackdropBlur(p) => p.opacity *= opacity,
+        }
+    }
+
+    fn transform(&mut self, scope: TransformScope) {
+        let transform = scope.transform;
+        let scale = transform.scale;
+        let (bounds, mask) = match self {
+            Self::Shadow(p) => {
+                p.blur_radius *= scale;
+                p.corner_radii = p.corner_radii.map(|r| *r * scale);
+                (&mut p.bounds, &mut p.content_mask)
+            }
+            Self::Quad(p) => {
+                p.corner_radii = p.corner_radii.map(|r| *r * scale);
+                p.border_widths = p.border_widths.map(|w| *w * scale);
+                (&mut p.bounds, &mut p.content_mask)
+            }
+            Self::Path(p) => {
+                for vertex in &mut p.vertices {
+                    vertex.xy_position = transform.point(vertex.xy_position);
+                }
+                (&mut p.bounds, &mut p.content_mask)
+            }
+            Self::Underline(p) => {
+                p.thickness *= scale;
+                (&mut p.bounds, &mut p.content_mask)
+            }
+            Self::MonochromeSprite(p) => {
+                // The sprite shader applies its matrix after expanding the original quad.
+                p.transformation = TransformationMatrix::unit()
+                    .translate(transform.offset)
+                    .scale(crate::size(scale, scale))
+                    .compose(p.transformation);
+                p.content_mask.bounds = scope.mask(p.content_mask.bounds);
+                return;
+            }
+            Self::PolychromeSprite(p) => {
+                p.corner_radii = p.corner_radii.map(|r| *r * scale);
+                (&mut p.bounds, &mut p.content_mask)
+            }
+            Self::Surface(p) => (&mut p.bounds, &mut p.content_mask),
+            Self::BackdropBlur(p) => {
+                p.radius *= scale;
+                (&mut p.bounds, &mut p.content_mask)
+            }
+        };
+        *bounds = transform.bounds(*bounds);
+        mask.bounds = scope.mask(mask.bounds);
+    }
+
     pub fn bounds(&self) -> &Bounds<ScaledPixels> {
         match self {
             Primitive::Shadow(shadow) => &shadow.bounds,
@@ -216,6 +574,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.bounds,
             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
             Primitive::Surface(surface) => &surface.bounds,
+            Primitive::BackdropBlur(blur) => &blur.bounds,
         }
     }
 
@@ -228,6 +587,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.content_mask,
             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
             Primitive::Surface(surface) => &surface.content_mask,
+            Primitive::BackdropBlur(blur) => &blur.content_mask,
         }
     }
 }
@@ -261,6 +621,7 @@ struct BatchIterator<'a> {
     surfaces: &'a [PaintSurface],
     surfaces_start: usize,
     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
+    backdrop_blurs: Peekable<slice::Iter<'a, BackdropBlur>>,
 }
 
 impl<'a> Iterator for BatchIterator<'a> {
@@ -293,8 +654,23 @@ impl<'a> Iterator for BatchIterator<'a> {
         ];
         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
 
-        let first = orders_and_kinds[0];
-        let second = orders_and_kinds[1];
+        let mut first = orders_and_kinds[0];
+        let mut second = orders_and_kinds[1];
+        if let Some(blur) = self.backdrop_blurs.peek() {
+            let boundary = (Some(blur.order), PrimitiveKind::BackdropBlur);
+            if first
+                .0
+                .is_none_or(|order| (order, first.1) >= (blur.order, boundary.1))
+            {
+                second = first;
+                first = boundary;
+            } else if second
+                .0
+                .is_none_or(|order| (order, second.1) > (blur.order, boundary.1))
+            {
+                second = boundary;
+            }
+        }
         let (batch_kind, max_order_and_kind) = if first.0.is_some() {
             (first.1, (second.0.unwrap_or(u32::MAX), second.1))
         } else {
@@ -302,6 +678,9 @@ impl<'a> Iterator for BatchIterator<'a> {
         };
 
         match batch_kind {
+            PrimitiveKind::BackdropBlur => {
+                self.backdrop_blurs.next().map(PrimitiveBatch::BackdropBlur)
+            }
             PrimitiveKind::Shadow => {
                 let shadows_start = self.shadows_start;
                 let mut shadows_end = shadows_start + 1;
@@ -446,6 +825,7 @@ pub(crate) enum PrimitiveBatch<'a> {
         sprites: &'a [PolychromeSprite],
     },
     Surfaces(&'a [PaintSurface]),
+    BackdropBlur(&'a BackdropBlur),
 }
 
 #[derive(Default, Debug, Clone)]
@@ -654,6 +1034,21 @@ impl From<PolychromeSprite> for Primitive {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct BackdropBlur {
+    pub(crate) order: DrawOrder,
+    pub(crate) bounds: Bounds<ScaledPixels>,
+    pub(crate) content_mask: ContentMask<ScaledPixels>,
+    pub(crate) radius: ScaledPixels,
+    pub(crate) opacity: f32,
+}
+
+impl From<BackdropBlur> for Primitive {
+    fn from(blur: BackdropBlur) -> Self {
+        Self::BackdropBlur(blur)
+    }
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct PaintSurface {
     pub order: DrawOrder,
     pub bounds: Bounds<ScaledPixels>,
@@ -829,5 +1224,52 @@ impl PathVertex<Pixels> {
             st_position: self.st_position,
             content_mask: self.content_mask.scale(factor),
         }
+    }
+}
+
+#[cfg(test)]
+mod transform_tests {
+    use super::*;
+
+    #[test]
+    fn cached_paint_reuses_untransformed_geometry_under_the_new_parent() {
+        let bounds = Bounds::new(
+            point(Pixels(20.), Pixels(30.)),
+            crate::size(Pixels(100.), Pixels(60.)),
+        );
+        let original = Quad {
+            bounds: bounds.scale(2.),
+            content_mask: ContentMask {
+                bounds: bounds.scale(2.),
+            },
+            ..Quad::default()
+        };
+        let paint = |scale, dy| {
+            PaintTransform::new(scale, point(Pixels(0.), Pixels(dy)), point(1., 1.))
+                .in_scene(bounds, 2.)
+        };
+        let mut first = Scene::default();
+        first.push_transform(paint(0.5, 3.), bounds.scale(2.), false);
+        let start = first.len();
+        first.insert_primitive(original);
+        let range = start..first.len();
+        first.pop_transform();
+
+        let mut second = Scene::default();
+        second.push_transform(paint(0.75, -3.), bounds.scale(2.), false);
+        second.replay(range, &first);
+        second.pop_transform();
+        assert_eq!(
+            first.quads[0].bounds.origin,
+            point(ScaledPixels(140.), ScaledPixels(126.))
+        );
+        assert_eq!(
+            second.quads[0].bounds.origin,
+            point(ScaledPixels(90.), ScaledPixels(84.))
+        );
+        assert_eq!(
+            second.quads[0].bounds.size,
+            crate::size(ScaledPixels(150.), ScaledPixels(90.))
+        );
     }
 }

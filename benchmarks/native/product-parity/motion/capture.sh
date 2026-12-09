@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../.." && pwd)
+cd "$root"
+binary=$(realpath "$1")
+shift
+profile=$(mktemp -d "$root/target/motion-frames.XXXXXX")
+mkdir -p "$profile"/{home,config,data,cache,state,runtime}
+chmod 700 "$profile/runtime"
+export HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_DATA_HOME="$profile/data"
+export XDG_CACHE_HOME="$profile/cache" XDG_RUNTIME_DIR="$profile/runtime"
+export AMPLEFILE_DESKTOP_STATE_DIR="$profile/state" AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1
+export GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local GSETTINGS_BACKEND=memory XDG_SESSION_TYPE=x11
+export PYTHONDONTWRITEBYTECODE=1
+export VK_DRIVER_FILES=${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.x86_64.json}
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY AT_SPI_BUS_ADDRESS NO_AT_BRIDGE
+unset DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE GNOME_KEYRING_CONTROL SSH_AUTH_SOCK
+trap 'printf "Frames in %s\n" "$profile"' EXIT
+python3 benchmarks/native/journey-process.py dbus-run-session -- \
+  bash -c 'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec dbus-run-session -- "$@"' bash \
+  xvfb-run -a -s '-noreset -screen 0 1280x800x24' \
+  bash -c 'dbus-update-activation-environment DISPLAY XAUTHORITY DBUS_SYSTEM_BUS_ADDRESS && exec "$@"' bash \
+  python3 benchmarks/native/product-parity/motion/capture.py "$binary" "$profile" "$@"
