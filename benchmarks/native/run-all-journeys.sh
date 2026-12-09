@@ -111,6 +111,14 @@ journey() {
                 fi
             done
             ;;
+        window-eject-loop|window-eject-loop-reference)
+            for tool in sfdisk mkfs.fat mkfs.ext4 udisksctl losetup import; do
+                if ! command -v "$tool" >/dev/null; then
+                    printf 'blocked: needs %s for the loop eject journey\n' "$tool" >>"$output/$name.log"
+                    status=77
+                fi
+            done
+            ;;
         accessibility-drives)
             if ! command -v bwrap >/dev/null; then
                 echo 'blocked: needs bubblewrap for the private drive fixture' >"$output/$name.log"
@@ -349,6 +357,8 @@ done
 journey window-questions 1440x900 drive_smoke --questions-display
 journey window-questions-accessible 1440x900 drive_smoke --questions-accessible-display
 journey window-reference 1920x1200 drive_reference --reference-display
+journey window-eject-loop 1280x800 /usr/bin/python3 "$parity/eject-loop/journey.py" native '{evidence}'
+journey window-eject-loop-reference 1280x800 /usr/bin/python3 "$parity/eject-loop/journey.py" release '{evidence}'
 journey engine-lifetime 1280x800 "$smoke" --engine-lifetime "$build/amplefile-engine" '{evidence}'
 journey window-recorder self "$build/record_journeys" "$build" '{evidence}'
 
