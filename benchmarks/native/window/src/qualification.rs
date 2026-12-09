@@ -148,7 +148,7 @@ pub(super) fn order(pairs: usize) -> Vec<bool> {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
-        let index = (u128::from(seed) * (i + 1) as u128 >> 64) as usize;
+        let index = ((u128::from(seed) * (i + 1) as u128) >> 64) as usize;
         orders.swap(i, index);
     }
     orders

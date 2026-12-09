@@ -185,7 +185,7 @@ impl Display {
         let image = self.c
             .get_image(ImageFormat::Z_PIXMAP, id, x, y, width, 1, u32::MAX)?
             .reply()?;
-        Ok(image.data.chunks_exact(4).position(|p| p[..3] == bgr))
+        Ok(image.data.as_chunks::<4>().0.iter().position(|p| p[..3] == bgr))
     }
     pub fn dialog_strip(&self, id: Window, x: i16, y: i16, height: u16) -> Result<Vec<u8>> {
         Ok(self
@@ -235,7 +235,7 @@ impl Display {
         };
         Ok(img
             .data
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .any(|p| p[..3].iter().any(|&channel| channel > 12)))
     }
     pub fn first_frame(&self, id: Window, description: &str) -> Result<()> {
@@ -345,7 +345,7 @@ impl Display {
             .reply()?;
         Ok(image
             .data
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|p| u8::from(u16::from(p[0]) + u16::from(p[1]) + u16::from(p[2]) > 495))
             .collect())
     }
@@ -376,7 +376,7 @@ impl Display {
             return Err("Expected Xvfb TrueColor or ARGB with four-byte pixels".into());
         }
         let (mut common, mut union) = (0, 0);
-        for (pixel, &want) in image.data.chunks_exact(4).zip(&m.bits) {
+        for (pixel, &want) in image.data.as_chunks::<4>().0.iter().zip(&m.bits) {
             let lit = u16::from(pixel[0]) + u16::from(pixel[1]) + u16::from(pixel[2]) > 3 * 165;
             common += usize::from(lit && want);
             union += usize::from(lit || want);

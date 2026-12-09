@@ -2,7 +2,7 @@ use super::*;
 fn median(mut numbers: Vec<f64>) -> f64 {
     numbers.sort_by(f64::total_cmp);
     let mid = numbers.len() / 2;
-    if numbers.len() % 2 == 0 {
+    if numbers.len().is_multiple_of(2) {
         (numbers[mid - 1] + numbers[mid]) / 2.
     } else {
         numbers[mid]

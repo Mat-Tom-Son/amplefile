@@ -78,20 +78,20 @@ pub(crate) fn run(app: &mut App, seed: &Value, output: &Path) -> Result<()> {
             let observed = peer.ms();
             starts.push(capture_start);
             frames.push((observed, image.ink()));
-            if portable_reply.is_none() || portable_user.is_none() {
-                if let Ok(text) = fs::read_to_string(&log) {
-                    for row in text
-                        .lines()
-                        .rev()
-                        .take(12)
-                        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-                    {
-                        if row["role"] == "user" && row["content"] == prompt {
-                            portable_user.get_or_insert(observed);
-                        }
-                        if row["role"] == "assistant" && row["content"] == answer {
-                            portable_reply.get_or_insert(observed);
-                        }
+            if (portable_reply.is_none() || portable_user.is_none())
+                && let Ok(text) = fs::read_to_string(&log)
+            {
+                for row in text
+                    .lines()
+                    .rev()
+                    .take(12)
+                    .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                {
+                    if row["role"] == "user" && row["content"] == prompt {
+                        portable_user.get_or_insert(observed);
+                    }
+                    if row["role"] == "assistant" && row["content"] == answer {
+                        portable_reply.get_or_insert(observed);
                     }
                 }
             }
