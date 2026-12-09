@@ -131,6 +131,8 @@ One pre-merge series compared `6d937c2c` with `f3ec11c9` across nine interleaved
 
 The first merged comparison used `3497c52f` and its integration parent `b801c6eb`. The 12-CPU host was 85.45% idle with a one-minute load of 3.88 just before the run. The nine pairs had baseline and candidate medians of 25.041 and 25.158 ms. The median paired change was +0.196 ms, above the requested threshold. The drop outline still owned an element ID above every visible tile. Commit `b8578788` moves it to an absolute sibling that exists only while drop feedback is present. This keeps the outline ID out of the virtual list's element state, including while it animates. [Paired wheel data](window-followup.json)
 
+The resumed 100,000-file comparison used the optimized `613febb2` candidate and `962298a4` baseline. The integration head `f811e71a` adds a terminal test fixture change under `#[cfg(test)]`, so the frozen baseline has the same release code. The host was 85.96% idle immediately before the run. One-minute load ranged from 3.34 to 3.98 across 12 logical CPUs during the trials. All nine interleaved pairs used private session and system buses. The baseline median was 25.079 ms, the candidate median was 25.098 ms, and the median paired change was −0.001 ms. The paired changes ranged from −0.798 to +0.576 ms. [Paired wheel data](window-followup.json)
+
 The follow-up shares the released brand raster directly with GPUI. The native picker uses the same raster at its existing size. Startup playback can now begin with the artwork available to the painter.
 
 The compact-tab probe resized one window without another pointer event. Inactive widths of 71–72 px removed Close, widths of 74–75 px restored it, and the 132 px active tab kept Close throughout. Ordinary motion, app Reduce Motion and system Reduce Motion passed the same resize probe. The tagged Close and New Tab fills snap under both Reduce Motion settings. The ordinary hover traces on `c834f860` fit a linear alternative within tolerance. [Follow-up frames](window-followup.json)
@@ -143,7 +145,7 @@ On the merged build, the Hide Update opacity fit 120 ms Ease Out with a maximum 
 
 ```sh
 capture=benchmarks/native/product-parity/motion/capture.sh
-build=target/motion-window/followup/chat-merged/final-bin/amplefile-desktop
+build=target/motion-window/followup/resumed/bin/amplefile-desktop
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window tabs
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window tabs --compact-only --reduced app
 LP_NUM_THREADS=2 bash "$capture" "$build" --file-window operations --determinate
@@ -165,6 +167,6 @@ cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
 python3 scripts/check-gpui-vendor.py
 python3 scripts/check-accesskit-vendor.py
 export AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/debug/profile_journey"
-bash benchmarks/native/accessibility/run-parity.sh target/motion-window/followup/chat-merged/final-bin/amplefile-desktop all
+bash benchmarks/native/accessibility/run-parity.sh target/motion-window/followup/resumed/bin/amplefile-desktop all
 bash benchmarks/native/run-all-journeys.sh 'window-*'
 ```

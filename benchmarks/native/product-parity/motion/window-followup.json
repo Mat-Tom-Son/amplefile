@@ -7976,5 +7976,534 @@
         }
       }
     }
+  },
+  "resumed": {
+    "baseline": "962298a4",
+    "candidate": "613febb2c32cf35f8a5d5e7b699f797971bd111f",
+    "host": {
+      "quietThresholdReached": true,
+      "samples": [
+        {
+          "idlePercent": 84.12,
+          "loadAverages": [
+            3.55517578125,
+            2.119140625,
+            1.0146484375
+          ]
+        },
+        {
+          "idlePercent": 85.96,
+          "loadAverages": [
+            3.30908203125,
+            2.11474609375,
+            1.02490234375
+          ]
+        }
+      ],
+      "logicalCpus": 12,
+      "sampleSeconds": 8
+    },
+    "icons": {
+      "binaries": {
+        "base": {
+          "amplefile-desktop": "91c70a1e0e30343479ac8a3f9d2a1f1b0fcdbd91369f7785e831dcbd74afcf0d",
+          "amplefile-engine": "3ac527ef5a821fcdc59e9c4906dba6ab5605ad0da9d48d1f926ca01a622f3014"
+        },
+        "tip": {
+          "amplefile-desktop": "c6d254447ec7518fa3f16abf8fe5343b042c1912bba58096d918e11b11dc7ee6",
+          "amplefile-engine": "af8a9bff2693f21389963d8ac722565df3533898825ad7abf25bbba82fde41aa"
+        }
+      },
+      "vulkanDriver": "lvp_icd.x86_64.json",
+      "lavapipeThreads": "4",
+      "pairs": [
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 26.672,
+                "wheelMs": [
+                  33.668,
+                  24.949,
+                  25.007,
+                  25.076,
+                  25.057,
+                  25.036,
+                  25.208,
+                  25.137
+                ],
+                "load": 3.341796875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 25.939,
+                "wheelMs": [
+                  26.533,
+                  25.356,
+                  25.929,
+                  34.153,
+                  16.71,
+                  33.955,
+                  25.345,
+                  17.255
+                ],
+                "load": 3.474609375,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.978,
+                "wheelMs": [
+                  25.125,
+                  24.926,
+                  24.878,
+                  24.871,
+                  25.001,
+                  25.033,
+                  24.981,
+                  25.012
+                ],
+                "load": 3.794921875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.941,
+                "wheelMs": [
+                  33.41,
+                  25.408,
+                  25.684,
+                  24.994,
+                  24.977,
+                  24.962,
+                  25.06,
+                  26.034
+                ],
+                "load": 3.3564453125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 33.142,
+                "wheelMs": [
+                  33.313,
+                  25.308,
+                  25.05,
+                  24.963,
+                  25.108,
+                  24.896,
+                  25.016,
+                  25.116
+                ],
+                "load": 3.8916015625,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 26.448,
+                "wheelMs": [
+                  33.156,
+                  26.656,
+                  25.005,
+                  25.142,
+                  25.123,
+                  24.985,
+                  25.071,
+                  25.114
+                ],
+                "load": 3.98046875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 25.076,
+                "wheelMs": [
+                  17.41,
+                  33.371,
+                  25.107,
+                  24.973,
+                  25.154,
+                  25.115,
+                  25.08,
+                  25.247
+                ],
+                "load": 3.3935546875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 25.059,
+                "wheelMs": [
+                  34.453,
+                  25.049,
+                  24.864,
+                  24.872,
+                  25.051,
+                  25.576,
+                  25.145,
+                  33.244
+                ],
+                "load": 3.74169921875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 33.256,
+                "wheelMs": [
+                  34.554,
+                  25.436,
+                  24.991,
+                  25.06,
+                  25.052,
+                  24.944,
+                  24.988,
+                  24.955
+                ],
+                "load": 3.6025390625,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.932,
+                "wheelMs": [
+                  33.893,
+                  24.801,
+                  25.016,
+                  25.038,
+                  24.996,
+                  24.978,
+                  24.931,
+                  25.22
+                ],
+                "load": 3.55419921875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.894,
+                "wheelMs": [
+                  25.744,
+                  25.066,
+                  26.655,
+                  24.93,
+                  33.284,
+                  17.932,
+                  25.994,
+                  33.334
+                ],
+                "load": 3.6162109375,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.995,
+                "wheelMs": [
+                  33.461,
+                  25.503,
+                  25.062,
+                  24.942,
+                  24.916,
+                  24.999,
+                  25.091,
+                  25.08
+                ],
+                "load": 3.349609375,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.947,
+                "wheelMs": [
+                  18.265,
+                  25.48,
+                  25.776,
+                  33.48,
+                  25.168,
+                  25.109,
+                  25.027,
+                  24.925
+                ],
+                "load": 3.486328125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 25.105,
+                "wheelMs": [
+                  34.857,
+                  25.055,
+                  24.905,
+                  25.148,
+                  25.026,
+                  25.174,
+                  25.096,
+                  25.027
+                ],
+                "load": 3.447265625,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "tip",
+            "base"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 33.395,
+                "wheelMs": [
+                  33.421,
+                  25.146,
+                  25.115,
+                  25.11,
+                  25.178,
+                  25.017,
+                  25.116,
+                  25.099
+                ],
+                "load": 3.42138671875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 33.337,
+                "wheelMs": [
+                  33.394,
+                  25.914,
+                  25.088,
+                  25.02,
+                  33.285,
+                  16.722,
+                  25.096,
+                  33.347
+                ],
+                "load": 3.4111328125,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        },
+        {
+          "order": [
+            "base",
+            "tip"
+          ],
+          "base": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 17.792,
+                "wheelMs": [
+                  33.256,
+                  24.921,
+                  25.117,
+                  25.01,
+                  25.031,
+                  25.058,
+                  24.991,
+                  25.12
+                ],
+                "load": 3.6279296875,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          },
+          "tip": {
+            "icons": {
+              "attempt": 1,
+              "wheel": {
+                "files": 100000,
+                "mode": "icons",
+                "selectedMs": 24.92,
+                "wheelMs": [
+                  17.034,
+                  24.997,
+                  25.378,
+                  24.976,
+                  25.666,
+                  25.055,
+                  33.397,
+                  25.032
+                ],
+                "load": 3.49755859375,
+                "initialTreeReflow": false,
+                "privateSystemBus": true
+              }
+            }
+          }
+        }
+      ],
+      "summary": {
+        "iconsWheelMs": {
+          "base": 25.079,
+          "tip": 25.098,
+          "medianPairedChange": -0.001,
+          "pairedChanges": [
+            0.576,
+            0.243,
+            0.04,
+            -0.013,
+            -0.015,
+            -0.798,
+            -0.063,
+            0.39,
+            -0.001
+          ]
+        }
+      }
+    }
   }
 }
