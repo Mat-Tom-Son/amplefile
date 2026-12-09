@@ -8,7 +8,7 @@ use crate::{
     views::{ACTIVE, BLUE, CONTROL, MUTED, caption, column, glyph, icon, row},
 };
 use accesskit::{Action, ActionData, ActionRequest, Live, Role};
-use gpui::{Div, FontWeight, SharedString, Stateful, div};
+use gpui::{Animation, AnimationExt, Div, FontWeight, SharedString, Stateful, div};
 use gpui_component::{Disableable, input::Input, popover::Popover, tooltip::Tooltip};
 use std::rc::Rc;
 
@@ -53,6 +53,23 @@ impl FileManager {
             .flex_shrink_0()
             .child(icon(asset, 14., MUTED))
             .tooltip(move |w, cx| Tooltip::new(harness.label()).build(w, cx));
+        let mark = if crate::appearance::reduce_motion() {
+            mark.into_any_element()
+        } else {
+            mark.with_animation(
+                asset,
+                Animation::new(std::time::Duration::from_millis(180))
+                    .with_easing(crate::motion::ease_out),
+                |mark, t| {
+                    mark.opacity(t).paint_transform(gpui::PaintTransform::new(
+                        0.6 + 0.4 * t,
+                        gpui::Point::default(),
+                        gpui::point(0.5, 0.5),
+                    ))
+                },
+            )
+            .into_any_element()
+        };
         Some(
             Description::new(
                 "chat-harness-mark",
@@ -198,17 +215,33 @@ impl FileManager {
             .child(content)
             .children(self.transcript_announcement())
             .when(self.chat.transcript.away_from_latest(), |log| {
-                log.child(
-                    div().absolute().right(px(24.)).bottom(px(10.)).child(
-                        Button::new("jump-to-latest")
-                            .compact()
-                            .label("↓ Latest")
-                            .on_click(cx.listener(|v, _, _, cx| {
-                                v.chat.transcript.end();
-                                cx.notify();
-                            })),
-                    ),
-                )
+                let jump = div().absolute().right(px(24.)).bottom(px(10.)).child(
+                    Button::new("jump-to-latest")
+                        .compact()
+                        .label("↓ Latest")
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            v.chat.transcript.end();
+                            cx.notify();
+                        })),
+                );
+                let jump = if crate::appearance::reduce_motion() {
+                    jump.into_any_element()
+                } else {
+                    jump.with_animation(
+                        "jump-to-latest-entry",
+                        Animation::new(std::time::Duration::from_millis(180))
+                            .with_easing(crate::motion::smooth),
+                        |jump, t| {
+                            jump.opacity(t).paint_transform(gpui::PaintTransform::new(
+                                0.96 + 0.04 * t,
+                                gpui::point(px(0.), px(6. * (1. - t))),
+                                gpui::point(0.5, 0.5),
+                            ))
+                        },
+                    )
+                    .into_any_element()
+                };
+                log.child(jump)
             })
     }
 
@@ -544,6 +577,15 @@ impl FileManager {
                 d.child(
                     row()
                         .id(SharedString::from(format!("footer-{id}")))
+                        .map(|mut footer| {
+                            footer
+                                .interactivity()
+                                .set_style_transition(gpui::StyleTransition {
+                                    easing: crate::motion::ease,
+                                    ..crate::controls::transition(120, false)
+                                });
+                            footer
+                        })
                         .focusable()
                         .h(px(24.))
                         .mt(px(2.))
@@ -804,6 +846,7 @@ impl FileManager {
             .child(
                 row()
                     .id("composer-drop")
+                    .transition_feedback(180, false)
                     .relative()
                     .children(self.tour.mark(tour::Step::Message, cx))
                     .w_full()

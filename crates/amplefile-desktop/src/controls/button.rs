@@ -233,6 +233,9 @@ impl RenderOnce for Button {
             }
             self.kit = self.kit.child(text);
         }
+        self.kit
+            .interactivity()
+            .set_style_transition(super::transition(110, !self.disabled));
         let button = self.kit.children(self.children);
         if let Some(desc) = desc {
             desc.wrap(button).into_any_element()
