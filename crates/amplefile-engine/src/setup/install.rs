@@ -350,6 +350,26 @@ pub(super) fn install_npm_package(
     version: &str,
     runtime: Option<&Path>,
 ) -> io::Result<()> {
+    install_npm_package_from(
+        engine,
+        h,
+        op,
+        package,
+        version,
+        runtime,
+        "https://registry.npmjs.org",
+    )
+}
+
+pub(super) fn install_npm_package_from(
+    engine: &Engine,
+    h: Harness,
+    op: &Operation,
+    package: &str,
+    version: &str,
+    runtime: Option<&Path>,
+    registry: &str,
+) -> io::Result<()> {
     let pi = h == Harness::Pi;
     let name = if pi { "pi" } else { "copilot" };
     let tools = engine.inner.store.base.join("engine/tools");
@@ -394,11 +414,11 @@ pub(super) fn install_npm_package(
             "--ignore-scripts",
             "--no-audit",
             "--no-fund",
-            "--registry=https://registry.npmjs.org",
             "--userconfig=/dev/null",
             "--cache",
         ])
         .arg(stage.path().join("npm-cache"))
+        .arg(format!("--registry={registry}"))
         .arg(format!("{package}@{version}"))
         .current_dir(stage.path())
         .env_clear()
