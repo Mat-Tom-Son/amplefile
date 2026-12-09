@@ -1,5 +1,4 @@
-//! The native Skill has its own directory. The released app manages its
-//! separate amplefile Skill and can coexist with this installation.
+//! Install or render the Skill for this build’s command and profile.
 use serde_json::{Value, json};
 use std::{
     env, fs,
@@ -408,6 +407,17 @@ mod tests {
         fs::write(path, "#!/bin/sh\nexit 0\n")?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
         path.canonicalize()
+    }
+
+    #[test]
+    fn skill_uses_the_build_command_and_names_current_operations() {
+        let command = format!("/usr/bin/{NATIVE_NAME}");
+        let skill = render_skill(Path::new(&command)).unwrap();
+        assert!(skill.contains(&format!("name: {NATIVE_NAME}\n")));
+        assert!(skill.contains(amplefile_core::identity::PROFILE));
+        assert!(skill.contains(&format!("{command} requests checklist")));
+        assert!(skill.contains(&format!("{command} automations restore")));
+        assert!(!skill.to_ascii_lowercase().contains("preview"));
     }
 
     #[test]

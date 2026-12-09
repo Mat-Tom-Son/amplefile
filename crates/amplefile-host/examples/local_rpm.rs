@@ -2,8 +2,8 @@
 #[path = "package/linux.rs"]
 mod linux;
 use amplefile_core::identity::{
-    CLI_COMMAND, CLI_PATH, DESKTOP_ENTRY, DESKTOP_ICON, DESKTOP_PATH, INSTALL_PREFIX, PACKAGE,
-    PICKER_BUS, PROFILE, RPM_KEY_PATH, RPM_REPO_PATH, VERSION,
+    CLI_COMMAND, CLI_PATH, DESKTOP_ENTRY, DESKTOP_ICON, DESKTOP_PATH, DEVELOPMENT_PACKAGE,
+    INSTALL_PREFIX, PACKAGE, PICKER_BUS, PROFILE, RPM_KEY_PATH, RPM_REPO_PATH, VERSION,
 };
 use linux::{Bundle, Result, checked, put};
 use std::{env, fs, io, path::PathBuf, process::Command};
@@ -62,6 +62,7 @@ fn main() -> Result<()> {
         ("candidate_version", VERSION),
         ("candidate_revision", &revision),
         ("application_package", PACKAGE),
+        ("development_package", DEVELOPMENT_PACKAGE),
         ("application_profile", PROFILE),
         ("application_prefix", INSTALL_PREFIX),
         ("application_command", CLI_COMMAND),

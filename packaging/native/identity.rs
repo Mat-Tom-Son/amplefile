@@ -87,6 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("PRODUCT", product.clone()),
         ("PROFILE", profile.clone()),
         ("PACKAGE", package.clone()),
+        ("DEVELOPMENT_PACKAGE", dev_package.clone()),
         ("VERSION", version),
         ("APP_ID", id.clone()),
         ("WINDOW_APP_ID", desktop_stem.clone()),

@@ -1,6 +1,6 @@
 ---
 name: {{preview_cli}}
-description: Drive the AmpleFile native preview through its own {{preview_cli}} command and {{preview_profile}} profile. Use when the person asks you to work with Connected Folders or Workers in the native preview.
+description: Use the {{preview_cli}} command to work with Connected Folders and Workers in the {{preview_profile}} profile.
 ---
 
 # AmpleFile
@@ -37,7 +37,7 @@ If the Worker asked a question, `{{command}} chat answer --connected-folder <id>
 
 - Ask the AmpleFile Agent: `{{command}} agent send --new --message "<what you need>" --json`, then `{{command}} agent wait --task <task id> --json` and `{{command}} agent result --task <task id> --json`. It hands each part to the right Worker.
 - `{{command}} requests show --request <id> --json` follows one piece of work: the Workers it went to, their questions, and each result.
-- Preview addition: `{{command}} requests checklist --task <id> --items '[{"text":"Review files","status":"doing"}]' --json` updates your live task's checklist. Use `todo`, `doing`, or `done` for each item's status. Include `--connected-folder <id>` for a Worker task.
+- `{{command}} requests checklist --task <id> --items '[{"text":"Review files","status":"doing"}]' --json` updates your live task's checklist. Use `todo`, `doing`, or `done` for each item's status. Include `--connected-folder <id>` for a Worker task.
 - A Connected Folder inside another belongs to its own Worker. Send each part of a task to the Connected Folder that owns it.
 
 ## Files, History, and undo
@@ -55,7 +55,7 @@ If the Worker asked a question, `{{command}} chat answer --connected-folder <id>
 
 The native CLI also accepts `--harness` and `--model` on `chat send` and `agent send` for an explicit model choice.
 
-Preview addition: `{{command}} automations restore --receipt <delete receipt id> --json` restores a deleted Automation from its deletion receipt.
+`{{command}} automations restore --receipt <delete receipt id> --json` restores a deleted Automation from its deletion receipt.
 
 ## Report
 

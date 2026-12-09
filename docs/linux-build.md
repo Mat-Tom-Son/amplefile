@@ -10,7 +10,10 @@ declare the folder association and leave the person's default untouched.
 
 A build without `AMPLEFILE_LINUX_RELEASE_TAG` uses **AmpleFile Rust
 Development**. The owner’s release tag supplies both the application version
-and the RPM release. Set it once for the desktop, Engine, CLI, and packagers.
+and the RPM release. Pass it inline to the package build commands. An installed
+app can open the default profile from `/opt/AmpleFile` or an AppImage mount.
+To run a release build from the checkout, set `AMPLEFILE_DESKTOP_STATE_DIR`
+to a disposable profile.
 See [Linux build
 prerequisites](native-linux.md) and [bundle assembly](native-rust.md#build-a-complete-local-fedora-bundle).
 
@@ -50,9 +53,9 @@ quit the Electron app before replacing it by hand.
 A running 0.4.1 RPM watches `resources/app.asar`. The Rust bundle supplies a
 small ASAR metadata record with the installed version at that path so
 0.4.1 detects the replacement and offers its usual restart. The executable
-at the same path then starts the Rust desktop. A launch while the old Electron
-process still holds its Chromium profile lock exits with a restart message
-before starting the Rust Engine. The Rust desktop uses
+at the same path then starts the Rust desktop. The Engine checks the Chromium
+profile lock before opening shared records and holds that lock until its work
+has settled. Quit one version before opening the other. The Rust desktop uses
 `installed-update.json` and the installed desktop and Engine binaries for
 subsequent replacement checks. **Restart to Update** saves windows and
 tabs and uses the Engine shutdown path before relaunching. Quit before
@@ -80,7 +83,7 @@ writer in the `linux-0.4.1` source.
 | `desktop-preferences.json` | Shares the folder picker starting directory and notice flag. Retains other fields, including Electron's `closeToTray`. |
 | `file-manager-integration.json` and Linux portal configuration | Shares the folder association's previous-handler record. The same picker backend name continues to work. A package launch retires the 0.4.1 user service that points at the superseded Python picker, allowing the package's D-Bus entry to take over. |
 | Application appearance, presets, view/sort, hidden files and tour state in Chromium `Local Storage/leveldb` | Reads supported values from a read-only in-memory snapshot. Native edits use Rust's settings files and keep the original LevelDB intact. |
-| `secure-settings/<provider>.bin` and `.bin.bak` | Reads encrypted 0.4.1 image-provider keys in place through Secret Service or the supported KWallet readers. Inherited keys are neither copied nor rotated. An explicit Rust add or remove uses the per-profile native keyring, and leaves the Electron files available for rollback. |
+| `secure-settings/<provider>.bin` and `.bin.bak` | Reads encrypted 0.4.1 image-provider keys in place through Secret Service or KWallet. Image Providers shows when 0.4.1 will keep using its saved key after you change or remove the Rust key. |
 | Chromium Cookies, Cache, GPUCache, IndexedDB, Session Storage and Preferences, `browser-history.json`, `browser-site-permissions.json`, and the Electron updater cache | Left in place for Electron and rollback. |
 | `generated-images/` and shared `guides/` | Reads and writes generated image staging in place. The Engine uses the shared guide location and ships its own guide content. |
 | `image-provider-keys.json`, attachment reference manifests in `attachment-artifacts/` and thumbnails | Leaves Electron's old protected-key metadata and derived records in place. |

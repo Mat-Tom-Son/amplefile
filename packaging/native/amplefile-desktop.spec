@@ -11,6 +11,7 @@ Packager:       Mat-Tom-Son
 License:        MIT AND Apache-2.0 AND Artistic-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BlueOak-1.0.0 AND CC-BY-3.0 AND CC-BY-SA-4.0 AND CC0-1.0 AND ISC AND MPL-2.0 AND Unicode-3.0 AND Zlib
 Source0:        native-payload.tar
 BuildArch:      x86_64
+Obsoletes:      %{development_package}
 Requires:       vulkan-loader
 Requires:       mesa-vulkan-drivers
 Requires:       libsecret

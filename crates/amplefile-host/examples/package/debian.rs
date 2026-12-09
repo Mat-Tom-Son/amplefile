@@ -1,5 +1,5 @@
 //! DEB metadata for the same Linux x86_64 payload built on Fedora or Debian.
-use amplefile_core::identity::{INSTALL_PREFIX, PACKAGE, PROFILE, VERSION};
+use amplefile_core::identity::{DEVELOPMENT_PACKAGE, INSTALL_PREFIX, PACKAGE, PROFILE, VERSION};
 use std::{collections::BTreeSet, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 use super::linux::{Result, checked, put, stage_picker};
@@ -55,7 +55,7 @@ pub fn build(stage: &Path, artifact: &Path) -> Result<()> {
     }
     let depends = depends.into_iter().collect::<Vec<_>>().join(", ");
     let control = format!(
-        "Package: {PACKAGE}\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Mat-Tom-Son <development@localhost>\nSection: utils\nPriority: optional\nDepends: libc6 (>= {}.{}), {depends}\nRecommends: poppler-utils, udisks2, gnome-keyring\nHomepage: https://amplefile.com\nDescription: {PROFILE} file manager\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
+        "Package: {PACKAGE}\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Mat-Tom-Son <development@localhost>\nSection: utils\nPriority: optional\nConflicts: {DEVELOPMENT_PACKAGE}\nReplaces: {DEVELOPMENT_PACKAGE}\nDepends: libc6 (>= {}.{}), {depends}\nRecommends: poppler-utils, udisks2, gnome-keyring\nHomepage: https://amplefile.com\nDescription: {PROFILE} file manager\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
         glibc.0, glibc.1,
     );
     put(&stage.join("DEBIAN/control"), control.as_bytes())?;

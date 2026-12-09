@@ -14,6 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 IDENTITY = json.loads((ROOT / "src/shared/product-identity.json").read_bytes())
+DEVELOPMENT_PACKAGE = json.loads(Path(__file__).with_name("product-identity.json").read_bytes())["packageName"]
 NAME = IDENTITY["packageName"]
 PRODUCT = IDENTITY["productName"]
 APP_ID = IDENTITY["productionAppId"]
@@ -65,6 +66,8 @@ def unpack_rpm(artifact, root, version, rpm_release):
     name, homepage, packager = capture("rpm", "-qp", "--qf", "%{NAME}\n%{URL}\n%{PACKAGER}", artifact).splitlines()
     ensure(name == NAME and homepage == "https://amplefile.com" and packager == "Mat-Tom-Son",
            "The RPM identifies a different application.")
+    ensure(DEVELOPMENT_PACKAGE in names(capture("rpm", "-qp", "--obsoletes", artifact).splitlines()),
+           "The RPM must obsolete the old development package.")
     actual_version, release = capture("rpm", "-qp", "--qf", "%{VERSION} %{RELEASE}", artifact).split()
     ensure(actual_version == version and release == str(rpm_release)
            and artifact.name == f"{PRODUCT}-{version}-{rpm_release}-linux-x86_64.rpm",
@@ -96,6 +99,8 @@ def unpack_deb(artifact, root, version):
     field = lambda key: capture("dpkg-deb", "--field", artifact, key)
     ensure(field("Package") == NAME and field("Homepage") == "https://amplefile.com",
            "The DEB identifies a different application.")
+    ensure(field("Replaces") == DEVELOPMENT_PACKAGE and field("Conflicts") == DEVELOPMENT_PACKAGE,
+           "The DEB must replace the old development package.")
     ensure(field("Version") == version and artifact.name == f"{PRODUCT}-{version}-linux-amd64.deb",
            "The DEB version or artifact name differs.")
     ensure(field("Maintainer").startswith("Mat-Tom-Son "), "The DEB omits the maintainer.")
