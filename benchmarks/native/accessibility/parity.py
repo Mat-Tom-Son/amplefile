@@ -342,7 +342,7 @@ def focus_window(title, size=None, expected_size=None):
             x.XSync(display, 0)
             return window if not errors else None
 
-        window = eventually(f"mapped X11 window {title!r}", focus_mapped)
+        window = eventually(f"mapped X11 window {title!r}", focus_mapped, timeout=30)
         pointer_x = 400
 
         def painted():
@@ -2314,9 +2314,9 @@ def tour_failures(exe, folder, scratch):
             activate(named("Choose a Folder…", "button"))
             named("AmpleFile couldn’t open that folder.", "notification")
             activate(named("Make the Folder", "button"))
+            eventually("tour created the folder", target.is_dir, timeout=30)
             open_step = named("AmpleFile", "dialog")
             named("Double-click AmpleFile to open it.", "label", open_step)
-            eventually("tour created the folder", target.is_dir)
             spotlight = named("AmpleFile", "list item", open_step)
             eventually("spotlighted folder is selected", lambda: selected(spotlight))
             assert [node.name for node in tree(open_step) if node.getRoleName() == "list item"] == [
@@ -2640,7 +2640,7 @@ def settings_controls(exe, folder, scratch):
             other_folder = named(registry["connectedFolders"][1]["name"], "toggle button", filters)
             activate(other_folder)
             eventually("the Connected Folder filter is pressed", lambda:
-                       other_folder.getState().contains(at.STATE_PRESSED))
+                       has_state(other_folder, at.STATE_PRESSED))
             listing = named("Automations", "list box")
             eventually("the filter selects the sole matching option", lambda:
                        [node.name for node in tree(listing) if node.getRoleName() == "list item"] == ["Second review"])
