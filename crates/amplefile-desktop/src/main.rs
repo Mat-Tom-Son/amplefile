@@ -71,6 +71,8 @@ mod preferences;
 mod preview;
 mod recents;
 #[cfg(target_os = "linux")]
+mod release_handoff;
+#[cfg(target_os = "linux")]
 mod released_cli;
 mod search;
 mod semantics;
@@ -810,6 +812,13 @@ fn main() {
         eprintln!("AmpleFile could not locate its profile: {e}");
         std::process::exit(1)
     });
+    #[cfg(target_os = "linux")]
+    if amplefile_core::identity::RELEASED_LINUX
+        && let Err(error) = release_handoff::wait_for_electron(&state)
+    {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
     let Some((server, requests)) = instance::enter(&state, &intent).unwrap_or_else(|e| {
         eprintln!("Could not reach the AmpleFile window: {e}");
         std::process::exit(1)

@@ -49,7 +49,9 @@ users should quit the Electron app before replacing it by hand.
 A running 0.4.1 RPM watches `resources/app.asar`. The Rust bundle supplies a
 small ASAR metadata record with the installed version at that path so
 0.4.1 detects the replacement and offers its usual restart. The executable
-at the same path then starts the Rust desktop. The Rust desktop uses
+at the same path then starts the Rust desktop. A launch while the old Electron
+process still holds its Chromium profile lock exits with a restart message
+before starting the Rust Engine. The Rust desktop uses
 `installed-update.json` and the installed desktop and Engine binaries for
 subsequent replacement checks. **Restart to Update** saves windows and
 tabs and uses the Engine shutdown path before relaunching. Quit before
