@@ -1476,7 +1476,9 @@ def chats_filter(exe, folder, scratch):
     def absent(label, frame):
         return not any(n.name == label for n in tree(frame))
 
-    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as window:
+    with file_window_engine(exe, scratch, os.environ), process(
+        exe, str(folder), stderr=(scratch / "desktop.log").open("w"),
+    ) as window:
         try:
             focus_window(folder.name, (1100, 740))
             frame = named(folder.name, "frame")
@@ -1536,7 +1538,9 @@ def chats_filter(exe, folder, scratch):
             subprocess.run([exe, "--quit"], timeout=8, check=True)
             window.wait(timeout=15)
 
-    with process(exe, fresh_tree=True, stderr=(scratch / "desktop.log").open("a")):
+    with file_window_engine(exe, scratch, os.environ), process(
+        exe, fresh_tree=True, stderr=(scratch / "desktop.log").open("a"),
+    ):
         try:
             focus_window(other.name, (1100, 740))
             restored = named(other.name, "frame")
