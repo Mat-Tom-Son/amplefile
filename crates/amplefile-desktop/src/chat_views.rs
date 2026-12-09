@@ -480,7 +480,7 @@ impl FileManager {
                 let picture = tool
                     .image
                     .clone()
-                    .map(|picture| self.chat_picture(&id, picture, cx));
+                    .map(|picture| self.chat_picture(&id, picture, window, cx));
                 return wrap.children(picture).into_any_element();
             }
         };
@@ -672,7 +672,7 @@ impl FileManager {
             .children(
                 pictures
                     .into_iter()
-                    .map(|image| self.chat_picture(&id, image, cx)),
+                    .map(|image| self.chat_picture(&id, image, window, cx)),
             );
         let entrance = if matches!(line, Line::Reply(_)) {
             &mut self.chat.transcript.reply_entrance

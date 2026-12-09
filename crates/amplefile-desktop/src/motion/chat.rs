@@ -359,17 +359,18 @@ pub struct QuestionField {
 impl RenderOnce for QuestionField {
     fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
         use crate::appearance::{rgb, theme::Color};
+        let accent = gpui::rgb(appearance::accent_roles().focus);
         let mut field = div()
             .id(self.id.clone())
             .w_full()
             .border_1()
             .rounded(px(12.))
-            .bg(rgb(Color::Button))
-            .border_color(rgb(Color::Border))
+            .bg(rgb(Color::Field))
+            .border_color(rgb(Color::FieldBorder))
             .child(self.input);
         let focused = self.focus.is_focused(window);
         if focused {
-            field = field.border_color(rgb(Color::AccentText));
+            field = field.border_color(accent);
         }
         field
             .interactivity()
@@ -388,18 +389,34 @@ impl RenderOnce for QuestionField {
             }
             value
         });
-        if amount == 0. {
-            field
-        } else {
-            let mut ink = rgb(Color::AccentText);
-            ink.a = 0.18 * amount;
-            field.shadow(vec![gpui::BoxShadow {
-                color: ink.into(),
-                offset: gpui::Point::default(),
-                blur_radius: px(0.),
-                spread_radius: px(3. * amount),
-            }])
-        }
+        div()
+            .relative()
+            .w_full()
+            .child(field)
+            .when(amount > 0., |field| {
+                let spread = px(3. * amount);
+                let ink = gpui::Rgba {
+                    a: 0.14 * amount,
+                    ..accent
+                };
+                field.child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, (), window, _| {
+                            window.paint_quad(gpui::quad(
+                                bounds.dilate(spread),
+                                px(12.) + spread,
+                                gpui::transparent_black(),
+                                spread,
+                                ink,
+                                gpui::BorderStyle::Solid,
+                            ));
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            })
     }
 }
 

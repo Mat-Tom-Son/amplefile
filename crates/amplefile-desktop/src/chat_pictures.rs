@@ -235,15 +235,20 @@ impl FileManager {
         &self,
         row: &str,
         picture: ChatToolImage,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = picture.id;
         let state = &self.chat.pictures;
         let label = picture.name;
         let group = gpui::SharedString::from(format!("picture-{row}-{key}"));
+        let focus_key = (gpui::ElementId::from("picture-focus"), group.clone());
+        let focus = window.use_keyed_state(focus_key, cx, |_, cx| cx.focus_handle());
+        let focus = focus.read(cx);
+        let focused = focus.contains_focused(window, cx);
         let mut card = div()
             .id(group.clone())
-            .focusable()
+            .track_focus(focus)
             .group(group.clone())
             .flex()
             .flex_col()
@@ -285,11 +290,9 @@ impl FileManager {
                 let copied = state.copied.as_ref().is_some_and(|(id, _)| id == &key);
                 let mut actions = crate::views::row()
                     .id("picture-actions")
-                    .focusable()
                     .gap(px(5.))
-                    .opacity(if copied { 1. } else { 0. })
+                    .opacity(if copied || focused { 1. } else { 0. })
                     .group_hover(group, |style| style.opacity(1.))
-                    .in_focus(|style| style.opacity(1.))
                     .map(|mut actions| {
                         actions
                             .interactivity()
