@@ -186,6 +186,17 @@ controls() (
     /usr/bin/python3 "$native/$driver/private.py" "$build" "$evidence" "$smoke" "$(command -v xdotool)"
 )
 
+linux_drag() {
+    local attempt status
+    for attempt in 1 2 3; do
+        fixture "$evidence-$attempt" session 1440x900 /usr/bin/python3 \
+            "$native/window/linux-drag/journey.py" "$build/amplefile-desktop" "$evidence-$attempt" "$1" \
+            && return 0
+        status=$?
+        if [[ $status -ne 75 || $attempt -eq 3 ]]; then return "$status"; fi
+    done
+}
+
 harness_fixture() {
     # Ask Cargo for the artifact path so old test executables cannot be selected.
     cargo test --locked --offline -j 3 -p amplefile-engine --test harness_protocols --no-run \
@@ -399,6 +410,14 @@ journey launch-paths-native 1280x900 launch_paths "$build/amplefile-desktop" nat
 journey launch-paths-release 1280x900 launch_paths "$release" released
 journey terminal-window self terminal_window
 journey appimage-activation self /usr/bin/python3 "$parity/appimage-activation.py" "${AMPLEFILE_JOURNEY_APPIMAGE:-}"
+journey window-drag-outbound self linux_drag outbound
+journey window-drag-links self linux_drag links
+journey window-content-zoom self linux_drag zoom
+journey window-agent-popover self linux_drag popover
+for compositor in mutter niri; do
+    journey "window-wayland-$compositor" 1440x900 /usr/bin/python3 \
+        "$native/window/linux-drag/wayland-journey.py" "$build/amplefile-desktop" '{evidence}' "$compositor"
+done
 journey clipboard-x11 self /usr/bin/python3 "$native/window/clipboard/nautilus-x11.py" "$build/amplefile-desktop" '{evidence}'
 journey clipboard-wayland self bash "$native/window/qualify-wayland-clipboard.sh" "$build" '{evidence}'
 
