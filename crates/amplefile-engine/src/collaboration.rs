@@ -89,7 +89,7 @@ impl Engine {
         )
     }
     pub fn stop_agent(&self, task: &str) -> io::Result<Value> {
-        let _writer = lock(&self.inner.turn_writer);
+        let writer = lock(&self.inner.turn_writer);
         let mut state = lock(&self.inner.state);
         let mut graph = lock(&self.inner.graph);
         let r = graph.show(task)?;
@@ -125,6 +125,7 @@ impl Engine {
         self.inner.jobs.cancel_tasks(&tasks, "request");
         let shutdown = self.revoke_turns(&mut state, &tasks);
         drop(state);
+        drop(writer);
         for stop_helper in shutdown {
             stop_helper();
         }
