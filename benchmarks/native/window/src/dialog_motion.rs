@@ -258,20 +258,21 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     let open = d.keys(&[0xffe3, 0xffe1, b'g' as u32])?;
     let escape = d.keys(&[0xff1b])?;
     let mut samples = Vec::new();
-    // Read the edge above the input and the nearby backdrop. Map the first
+    // Read the edge above the input and the backdrop in the empty file list. Map the first
     // sheet before recording so software shader compilation cannot consume
     // the transition's presentation interval.
     let display = Display::open()?;
     let sheet_edge = || {
         let mut pixels = display.dialog_strip(id, 410, 52, 34)?;
-        pixels.extend(display.dialog_strip(id, 1010, 102, 24)?);
+        pixels.extend(display.dialog_strip(id, 800, 500, 24)?);
         Ok(pixels)
     };
-    let before = sheet_edge()?;
+    let before = settled(sheet_edge)?;
     d.chord(&open)?;
     control("--focused", "combo box", "Folder or file path")?;
     wait(|| Ok(sheet_edge()? != before), "first Go to Folder paint")?;
     d.chord(&escape)?;
+    control("--wait", "list item", "Item-0003.txt")?;
     wait(
         || Ok(sheet_edge()? == before),
         "first Go to Folder dismissal",
