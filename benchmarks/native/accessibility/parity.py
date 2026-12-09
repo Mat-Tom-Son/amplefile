@@ -1307,7 +1307,7 @@ def listing_details(exe, folder, scratch):
             at.Registry.generateMouseEvent(x + 185, y + 3, "abs")
             at.Registry.generateMouseEvent(x + 185, y + 3, "b1p")
             try:
-                time.sleep(.15)
+                # A single move can arrive before the window repaints the press.
                 at.Registry.generateMouseEvent(x + 178, target + h // 2, "abs")
                 named("2 Items Selected", "heading")
                 assert selected(upper) and selected(lower)
