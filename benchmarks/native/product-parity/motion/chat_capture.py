@@ -497,6 +497,13 @@ def child_chats(window, folder, reduced, in_agent):
         x, y, width, height = node.queryComponent().getExtents(a11y.at.DESKTOP_COORDS)
         return x + width // 2, y + height // 2
 
+    def click_now(point):
+        # The shared click helper waits 200 ms after sending the event.
+        x11.move(*point)
+        x11.button(x11.display, 1, 1, 0)
+        x11.button(x11.display, 1, 0, 0)
+        x11.sync(x11.display, 0)
+
     composer = a11y.named(entry, "entry")
     assert composer.queryEditableText().setTextContents("Provider child acceptance")
     send = a11y.eventually("enabled Send Message", lambda: next(
@@ -555,7 +562,7 @@ def child_chats(window, folder, reduced, in_agent):
             anchor = local(sibling, area)
             left, top, right, bottom = local(parent, area)
             chevron_box = (max(left, right - 24), top, right, bottom)
-            opened = frames(window, area, lambda: x11.click(*point), .6)
+            opened = frames(window, area, lambda: click_now(point), .6)
             moved = a11y.eventually("a lower sibling after opening", lambda: (
                 bounds if (bounds := local(sibling, area)) != anchor else None
             ))
@@ -564,7 +571,7 @@ def child_chats(window, folder, reduced, in_agent):
             # Keep the top half of the label so its sampled ink is fully
             # inside the clip during most of the simultaneous height change.
             child_label = (left + 20, top, right - 18, top + (bottom - top + 1) // 2)
-            folded = frames(window, area, lambda: x11.click(*point), .6)
+            folded = frames(window, area, lambda: click_now(point), .6)
             for name, trace, start, end in (("Open", opened, anchor, moved),
                                              ("Close", folded, moved, anchor)):
                 for metric, sample in (
@@ -623,11 +630,11 @@ def child_chats(window, folder, reduced, in_agent):
         point = pointer_at(toggle)
         x11.move(*point)
         time.sleep(.2)
-        opened = frames(window, history, lambda: x11.click(*point), .6)
+        opened = frames(window, history, lambda: click_now(point), .6)
         row = starts_with("Native researcher · ", "button")
         box = local(row, history)
         close = a11y.named(f"Hide child Chats of {title}", "button")
-        closed = frames(window, history, lambda: x11.click(*pointer_at(close)), .6)
+        closed = frames(window, history, lambda: click_now(pointer_at(close)), .6)
         try:
             test("agentChildEntrance", after_mount(row_samples(opened, box, 0)), 180, EASE_OUT)
             cropped = [(at, frame.crop(box)) for at, frame in closed]
