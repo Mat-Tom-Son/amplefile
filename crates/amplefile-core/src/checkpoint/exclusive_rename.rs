@@ -17,7 +17,7 @@ pub(crate) fn recover(state: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn rename_exclusive(
+pub fn rename_exclusive(
     state: &Path,
     src: &OwnedFd,
     source: &CStr,
@@ -49,6 +49,9 @@ fn rename_with_claim(
 ) -> io::Result<()> {
     let before = fs::statat(src, source, AtFlags::SYMLINK_NOFOLLOW)?;
     let folder = FileType::from_raw_mode(before.st_mode) == FileType::Directory;
+    if folder {
+        reject_descendant(&before, dst)?;
+    }
     let log = claims::Log::open(state, dst)?;
     let proof = if folder {
         fs::mkdirat(dst, dest, Mode::from_raw_mode(0o700))?;
@@ -89,6 +92,33 @@ fn rename_with_claim(
     result
 }
 
+#[cfg(target_os = "linux")]
+fn reject_descendant(source: &fs::Stat, destination: &OwnedFd) -> io::Result<()> {
+    let mut current = fs::openat(
+        destination,
+        c".",
+        OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    loop {
+        let identity = |stat: fs::Stat| (stat.st_dev, stat.st_ino);
+        let here = identity(fs::fstat(&current)?);
+        if here == (source.st_dev, source.st_ino) {
+            return Err(rustix::io::Errno::INVAL.into());
+        }
+        let parent = fs::openat(
+            &current,
+            c"..",
+            OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        if identity(fs::fstat(&parent)?) == here {
+            return Ok(());
+        }
+        current = parent;
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
@@ -123,6 +153,31 @@ mod tests {
         assert_eq!(std::fs::read(root.join("moved/inside"))?, b"nested");
         assert!(!root.join("file").exists());
         assert!(!root.join("folder").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn moving_a_folder_into_itself_never_creates_a_placeholder() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let root = scratch.path();
+        let source = root.join("source");
+        std::fs::create_dir(&source)?;
+        let folder = std::fs::File::open(&source)?;
+        let past = std::time::UNIX_EPOCH + std::time::Duration::from_secs(10);
+        folder.set_times(std::fs::FileTimes::new().set_modified(past))?;
+        let parent = crate::portable::root_dir(root)?;
+        let destination = crate::portable::root_dir(&source)?;
+        let failure = rename_exclusive(root, &parent, c"source", &destination, c"occupied", || {
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(
+            failure.raw_os_error(),
+            Some(rustix::io::Errno::INVAL.raw_os_error())
+        );
+        assert_eq!(folder.metadata()?.modified()?, past);
+        assert!(!root.join("native-rename-claims").exists());
+        assert_eq!(std::fs::read_dir(&source)?.count(), 0);
         Ok(())
     }
 

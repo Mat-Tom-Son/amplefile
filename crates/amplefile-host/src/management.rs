@@ -263,7 +263,7 @@ impl Server {
             ManagementAct::StopAgent { task } => self.engine.stop_agent(&task),
             ManagementAct::CommandLineStatus => crate::command_line::status(),
             ManagementAct::RemoveCommandLine { target } => {
-                crate::command_line::remove(target.as_deref())
+                crate::command_line::remove(&self.root, target.as_deref())
             }
             ManagementAct::DeleteRecentlyDeleted { id } => {
                 let _fence = self

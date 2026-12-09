@@ -1,10 +1,13 @@
 //! Ordinary desktop file operations. Callers hold AmpleFile's ownership and
 //! active-work reservation. Entries are identified without following the leaf.
-use rustix::fs::{self as unix, AtFlags, Mode, OFlags, RenameFlags};
+use rustix::fs::{self as unix, AtFlags, Mode, OFlags};
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::{CString, OsStr, OsString},
     fs, io,
-    os::{fd::OwnedFd, unix::fs::MetadataExt},
+    os::{
+        fd::OwnedFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     path::{Component, Path, PathBuf},
 };
 #[cfg(target_os = "linux")]
@@ -90,7 +93,7 @@ impl Entry {
         }
         Ok(())
     }
-    pub fn move_into(&self, parent: &Path, name: &OsStr) -> io::Result<PathBuf> {
+    pub fn move_into(&self, state: &Path, parent: &Path, name: &OsStr) -> io::Result<PathBuf> {
         checked_name(name)?;
         let to = parent.canonicalize()?;
         let dest = directory(&to)?;
@@ -99,91 +102,28 @@ impl Entry {
             self.check()?;
             return Ok(target);
         }
-        self.check()?;
-        match unix::renameat_with(
+        self.check_destination(&to, &dest)?;
+        amplefile_core::rename_exclusive(
+            state,
             &self.parent,
-            &self.name,
+            &CString::new(self.name.as_bytes())?,
             &dest,
-            name,
-            RenameFlags::NOREPLACE,
-        ) {
-            #[cfg(target_os = "linux")]
-            Err(
-                rustix::io::Errno::INVAL | rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::NOSYS,
-            ) if unix::fstat(&self.parent)?.st_dev == unix::fstat(&dest)?.st_dev => {
-                self.move_over_claim(&to, &dest, name)?;
-            }
-            result => result?,
-        }
+            &CString::new(name.as_bytes())?,
+            || self.check_destination(&to, &dest),
+        )?;
         unix::fsync(&dest)?;
         unix::fsync(&self.parent)?;
         Ok(target)
     }
-    #[cfg(target_os = "linux")]
-    fn move_over_claim(&self, to: &Path, dest: &OwnedFd, name: &OsStr) -> io::Result<()> {
-        let source = unix::statat(&self.parent, &self.name, AtFlags::SYMLINK_NOFOLLOW)?;
-        let folder = unix::FileType::from_raw_mode(source.st_mode) == unix::FileType::Directory;
-        let claim = if folder {
-            unix::mkdirat(dest, name, Mode::from_raw_mode(0o700))?;
-            unix::openat(
-                dest,
-                name,
-                OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::empty(),
-            )?
-        } else {
-            unix::openat(
-                dest,
-                name,
-                OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC,
-                Mode::from_raw_mode(0o600),
-            )?
-        };
-        let proof = unix::fstat(&claim)?;
-        let matches_claim = || {
-            unix::statat(dest, name, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|current| {
-                (
-                    current.st_dev,
-                    current.st_ino,
-                    current.st_mode,
-                    current.st_size,
-                    current.st_ctime,
-                    current.st_ctime_nsec,
-                ) == (
-                    proof.st_dev,
-                    proof.st_ino,
-                    proof.st_mode,
-                    proof.st_size,
-                    proof.st_ctime,
-                    proof.st_ctime_nsec,
-                )
-            })
-        };
-        let result = (|| {
-            self.check()?;
-            let held = unix::fstat(dest)?;
-            let live = fs::metadata(to)?;
-            if (held.st_dev, held.st_ino) != (live.dev(), live.ino()) {
-                return Err(changed());
-            }
-            if !matches_claim() {
-                return Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    "The destination name changed.",
-                ));
-            }
-            unix::renameat(&self.parent, &self.name, dest, name)?;
-            Ok(())
-        })();
-        if result.is_err() && matches_claim() {
-            let flags = if folder {
-                AtFlags::REMOVEDIR
-            } else {
-                AtFlags::empty()
-            };
-            let _ = unix::unlinkat(dest, name, flags);
+
+    fn check_destination(&self, to: &Path, dest: &OwnedFd) -> io::Result<()> {
+        self.check()?;
+        let held = unix::fstat(dest)?;
+        let live = fs::metadata(to)?;
+        if (held.st_dev as u64, held.st_ino as u64) != (live.dev(), live.ino()) {
+            return Err(changed());
         }
-        result
+        Ok(())
     }
 
     pub fn name(&self) -> &OsStr {

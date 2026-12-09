@@ -1252,17 +1252,21 @@ mod turn_undo;
 pub use turn_undo::{undo_worker_changes, worker_changes};
 
 #[cfg(all(test, target_os = "linux"))]
+#[path = "../tests/support/noreplace_mount.rs"]
+mod noreplace_mount;
+
+#[cfg(all(test, target_os = "linux"))]
 mod staging_tests {
     use super::*;
 
     #[test]
     fn filesystem_without_noreplace_rolls_back_history_without_replacing_a_new_occupant()
     -> io::Result<()> {
-        let Some(volume) = std::env::var_os("AMPLEFILE_TEST_NOREPLACE_MOUNT") else {
+        let Some(volume) = noreplace_mount::NoReplaceMount::open()? else {
             return Ok(());
         };
         let profile = tempfile::tempdir()?;
-        let folder = tempfile::tempdir_in(volume)?;
+        let folder = tempfile::tempdir_in(volume.path())?;
         let root = folder.path();
         let registered = Registry::connect(profile.path(), root)?;
         let scope = Scope::new(profile.path(), &registered, false)?;

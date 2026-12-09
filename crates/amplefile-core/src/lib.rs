@@ -24,6 +24,7 @@ pub use registry::{
 #[cfg(target_os = "linux")]
 pub use checkpoint::ImagePublication;
 
+pub use checkpoint::exclusive_rename::rename_exclusive;
 pub use checkpoint::{IgnoreUpdate, set_ignored};
 
 pub use checkpoint::{

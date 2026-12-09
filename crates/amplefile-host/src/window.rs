@@ -327,10 +327,10 @@ impl Server {
                 } else {
                     let entry = &entries[0];
                     #[cfg(target_os = "linux")]
-                    let result = system_trash::put_with_id(entry)
+                    let result = system_trash::put_with_id(&self.root, entry)
                         .map(|id| Some(json!({"trashId":id,"path":entry.path})));
                     #[cfg(target_os = "macos")]
-                    let result = system_trash::put(entry).map(|_| None);
+                    let result = system_trash::put(&self.root, entry).map(|_| None);
                     match result {
                         Ok(record) => {
                             trashed.push(entry.path.clone());
@@ -449,16 +449,12 @@ impl Server {
                 &id,
                 progress,
                 &mut departures,
-                system_trash::dispose_replaced,
+                |path, dev, ino| system_trash::dispose_replaced(&self.root, path, dev, ino),
             )
         } else {
-            amplefile_core::execute_transfer(
-                &self.root,
-                review,
-                policy,
-                &id,
-                system_trash::dispose_replaced,
-            )
+            amplefile_core::execute_transfer(&self.root, review, policy, &id, |path, dev, ino| {
+                system_trash::dispose_replaced(&self.root, path, dev, ino)
+            })
         }?;
         let mut result = json!(answer);
         result[if answer.mode == "move" {
@@ -666,7 +662,7 @@ impl Server {
                     )?))
                 } else {
                     self.window_scope(&reg, &parent.join(&name), false)?;
-                    let target = entry.move_into(parent, name.as_ref())?;
+                    let target = entry.move_into(&self.root, parent, name.as_ref())?;
                     Ok(json!({"fromPath":entry.path,"path":target}))
                 }
             }
@@ -914,11 +910,10 @@ impl Server {
                 for id in &settled {
                     self.assert_settled(reg.select(id)?)?;
                 }
-                let mut result = prepared.publish(
-                    &self.root,
-                    &id.to_string(),
-                    system_trash::dispose_replaced,
-                )?;
+                let mut result =
+                    prepared.publish(&self.root, &id.to_string(), |path, dev, ino| {
+                        system_trash::dispose_replaced(&self.root, path, dev, ino)
+                    })?;
                 self.record_window_change(&reg, &original, &mut result);
                 Ok(result)
             })

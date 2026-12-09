@@ -5,6 +5,10 @@ use std::{
     path::Path,
 };
 
+#[cfg(target_os = "linux")]
+#[path = "support/noreplace_mount.rs"]
+mod noreplace_mount;
+
 #[test]
 fn window_transfer_reports_the_staged_bytes_and_can_stop_before_publication() -> io::Result<()> {
     use amplefile_core::{FileOperation, execute_transfer_with_progress, review_transfer};
@@ -632,11 +636,11 @@ fn cross_volume_cut_names_the_recently_deleted_original_when_history_skips_bytes
 fn filesystem_without_noreplace_keeps_occupants_and_moves_files_and_folders() -> io::Result<()> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     use std::os::unix::fs::MetadataExt;
-    let Some(mount) = std::env::var_os("AMPLEFILE_TEST_NOREPLACE_MOUNT") else {
+    let Some(volume) = noreplace_mount::NoReplaceMount::open()? else {
         return Ok(());
     };
     let profile = tempfile::tempdir()?;
-    let mount = tempfile::tempdir_in(mount)?;
+    let mount = tempfile::tempdir_in(volume.path())?;
     let file = mount.path().join("original");
     let free = mount.path().join("renamed");
     let occupied = mount.path().join("occupied");

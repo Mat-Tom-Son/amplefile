@@ -822,7 +822,7 @@ impl Server {
                     {
                         Ok(Step::PutBack {
                             at: at.clone(),
-                            id: system_trash::put_with_id(&entry)?,
+                            id: system_trash::put_with_id(&self.root, &entry)?,
                         })
                     }
                     #[cfg(not(target_os = "linux"))]
