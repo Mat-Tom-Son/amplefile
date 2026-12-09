@@ -6,7 +6,9 @@ test_binary=$(realpath "${2:?Pass the released-identity Engine unit test executa
 node=$(command -v node)
 driver=$(realpath "$(dirname "$0")/release-desktop.mjs")
 # The socket and profile must use short paths for sun_path and Chromium.
-work=$(mktemp -d "${TMPDIR:-/tmp}/amplefile-image-keyring-XXXXXXXX")
+base=${TMPDIR:-/tmp}
+if (( ${#base} > 50 )); then base=/tmp; fi
+work=$(mktemp -d "$base/amplefile-image-keyring-XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -m 700 "$work"/{home,run,config,data,cache,profile,tmp}
 cat > "$work/session.conf" <<BUS
