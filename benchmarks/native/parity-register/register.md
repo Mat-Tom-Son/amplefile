@@ -11,14 +11,14 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 | FE-WIN | 0 | 0 | 6 | 17 | 23 |
 | FE-PANEL | 0 | 2 | 0 | 0 | 2 |
 | FE-SET | 0 | 0 | 4 | 2 | 6 |
-| BE-ENG | 0 | 1 | 3 | 3 | 7 |
+| BE-ENG | 0 | 1 | 1 | 1 | 3 |
 | BE-DOM | 0 | 0 | 0 | 0 | 0 |
-| BE-PLAT | 0 | 0 | 1 | 0 | 1 |
-| **All** | **0** | **3** | **14** | **22** | **39** |
+| BE-PLAT | 0 | 0 | 0 | 0 | 0 |
+| **All** | **0** | **3** | **11** | **20** | **34** |
 
-Kinds: different 19, missing 17, partial 2, rust-only 1.
+Kinds: different 16, missing 15, partial 2, rust-only 1.
 
-**Progress:** 788 closed, 27 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 793 closed, 27 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -47,9 +47,6 @@ Kinds: different 19, missing 17, partial 2, rust-only 1.
 | FE-SET-071 | File chooser | missing | The portal 'modal' option is ignored | The chooser window is modal unless the request passes modal=false (default true). | The option is never read; the window is an ordinary top-level window whatever the request asks. | A request with modal=true produces a modal chooser over its parent, and modal=false a non-modal one. |
 | FE-SET-147 | Accessibility — Chat composer | missing | Composer attachments (Attach menu and attached chips) are not exposed | Attached items are a list labelled 'Attached files' (Agent: 'Attachments') with removable chips; sent messages list 'Attached files'; the drop overlay is a polite live status. | The attachment menu (Attach Files or Folders…, Attach Selection, Attach Link…) and the attached references in the composer are not in the tree; only the Info-tab 'Remove <name>' for the first reference is published. | In a Chat, the tree exposes the Attach button, its menu items and a list of attached items each with a Remove action. |
 | BE-ENG-024 | Worker tool catalog | missing | amplefile_engine_background_wait is missing | The Engine's Chat tools include amplefile_engine_background_wait alongside orchestrator_capabilities, delegate_task, task_status, task_cancel, amplefile_engine_thread_read/send/wait, amplefile_engine_pending_request, tool_search and tool_call. | The catalog has every other Engine tool but not amplefile_engine_background_wait. | tools/list for a Worker turn includes amplefile_engine_background_wait and it waits on the turn's background work. |
-| BE-ENG-029 | Instructions and context | missing | Workers are not taught to save lasting preferences to Worker instructions | 'Remember what lasts': when the person states a lasting preference, the Worker saves one line with 'connected-folders worker instructions --append' and says what it saved. | No such guidance, so Workers do not grow their own Worker instructions. | After 'from now on use metric units', a Worker appends that line to its Worker instructions. |
-| BE-ENG-073 | Computer Control | different | Timeouts and interruption no longer isolate or describe uncertain native effects | AT-SPI and X11 work runs in a separate verified linux-bridge process: the source.json digest and protocol v4 are checked, with 'The Linux Computer Control helper changed. Reinstall AmpleFile.' on mismatch. Commands have 15 s, 33 s for look, and a text-length-scaled limit for typing. On timeout or abort the helper is killed and the result says 'timed out; its external effects are uncertain'. A helper restart invalidates old refs. | The work runs in-process on a 2-thread runtime. There is one overall budget of 35 s (100 s for act_ui and wait_for), and expiry says only 'Computer Control timed out.' Synchronous X11 work is not terminated, and the timeout gives no warning that effects are uncertain. | A timed-out act_ui reports that its effects are uncertain and that the model should observe again, and hung native work cannot block later calls. |
-| BE-PLAT-101 | Updates | missing | No restart confirmation that names the work a restart would stop | "Restart AmpleFile to Update?" says that the system's software updates already installed the version and names any running Worker Chat or AmpleFile Agent turn that would stop. It uses a danger tone while work runs and the confirm label "Restart". | There is no update restart path, so there is no confirmation. | Accepting an installed update shows a confirmation listing running work before the restart. |
 
 ## P3: wording, layout, cosmetic
 
@@ -74,8 +71,6 @@ Kinds: different 19, missing 17, partial 2, rust-only 1.
 | FE-WIN-117 | Thumbnails | different | Thumbnails are cached per view in memory only | The host draws thumbnails and caches them by size and date; Info and a tile share one when they ask the same size. | Each FileManager keeps up to 128 thumbnails in memory, rendered in-process; nothing persists across tabs or launches. | Reopening a folder of pictures after relaunch shows cached thumbnails immediately. |
 | FE-SET-072 | File chooser | different | Chooser window carries a development app id instead of the AmpleFile icon | The chooser sets the window icon name 'amplefile-desktop' and the program name 'amplefile-desktop', so the dialog shows AmpleFile's icon in the window switcher. | No app id on Wayland; on X11 the window is given 'com.amplefile.desktop.rust-development' after parenting, which matches no installed desktop entry. | The chooser window shows the AmpleFile icon in the dock/window switcher on GNOME Wayland and X11. |
 | FE-SET-104 | Visual design | different | Dialog entrance uses the toolkit curve without the rise, scale and backdrop fade | A dialog's backdrop fades in over 180ms while the window rises 8px and scales up from 97% over 260ms on the smooth curve; on close it settles back as it fades in 150ms. | Dialogs sample a single 250ms cubic-bezier(0.32, 0.72, 0, 1) entrance; there is no exit animation. | Opening Settings fades the backdrop and rises the dialog 8px over 260ms, and closing it fades out over about 150ms. |
-| BE-ENG-078 | Worker tool catalog | different | job_start schema and teaching differ | timeout and wait are any positive number of seconds; name has maxLength 200. The description says to use it instead of bash for anything over a couple of minutes, that it waits up to 3 seconds, and that AmpleFile brings the result back to the Chat once. | timeout must be a whole number, wait a whole number up to 600, name has no length limit. The description is one sentence without that guidance. | job_start's schema and description match 0.4.1. |
-| BE-ENG-113 | Image generation | different | Codex's own picture step is labelled differently, and the picture may show under a second step | Codex's image_gen.imagegen step is shown as 'generate_image'. A generate_image result's picture is attached to that call's own step (callId). | An imageGeneration item is labelled with item.tool or 'imageGeneration'. make_picture pushes a separate synthetic ToolActivity 'picture-<id>' named generate_image to carry the picture, apart from the harness's own MCP call step. | A generate_image call shows one step with its picture, and Codex's native picture step is labelled generate_image. |
 | BE-ENG-121 | Computer Control | different | Tool results and errors are JSON and code-prefixed rather than prose | Every tool returns readable text. read_text returns the raw text or '(empty text slice)', and @o pages end with 'continue: read_text({ ref, offset })'. Helper errors surface as their message only. | Results are serde JSON strings. Native errors render as '[code] message', and read_text returns a {text, offset, limit, totalChars, hasMore} object. | Tool texts match 0.4.1's shapes, or the new format is a recorded decision. |
 
 ## Closed and blocked
@@ -309,6 +304,7 @@ Kinds: different 19, missing 17, partial 2, rust-only 1.
 | BE-ENG-026 | P2 | job_output without a job lists only this Chat's jobs | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-027 | P2 | The AmpleFile Agent gets the chat_* collaboration tools and checklist/job tools as native tools | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-028 | P2 | Workers are not told to keep scratch files in .worker/<task-id>/ | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
+| BE-ENG-029 | P2 | Workers are not taught to save lasting preferences to Worker instructions | closed | d297adba | Engine, fifth pass |
 | BE-ENG-030 | P2 | Workers are not taught to route by Role or keep their own Role true | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-031 | P2 | The tool feedback guide is missing from every Chat's instructions | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-032 | P2 | Turn context has no host environment line | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
@@ -351,6 +347,7 @@ Kinds: different 19, missing 17, partial 2, rust-only 1.
 | BE-ENG-070 | P2 | expand_ui cannot reach truncated subtrees and is capped at 48 nodes | closed | b54bab12 | Engine parity, fourth pass |
 | BE-ENG-071 | P2 | find_roots ranking, limit and @r stability differ | closed | e2ec5623 | Engine parity, third pass |
 | BE-ENG-072 | P2 | Missing accessibility gives a raw AT-SPI error instead of setup guidance | closed | e2ec5623 | Engine parity, third pass |
+| BE-ENG-073 | P2 | Timeouts and interruption no longer isolate or describe uncertain native effects | closed | d297adba | Engine, fifth pass |
 | BE-ENG-074 | P2 | Stop Sharing cannot be pressed while the portal chooser is open | closed | e2ec5623 | Engine parity, third pass |
 | BE-ENG-075 | P2 | Stricter X11 window matching can lose screenshots and coordinate input | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-DOM-005 | P2 | Disconnecting a linked Connected Folder fails when its manifest is missing or names another id | closed | ce057a9b | Domain parity, second pass |
@@ -456,6 +453,7 @@ Kinds: different 19, missing 17, partial 2, rust-only 1.
 | BE-PLAT-097 | P2 | No SHA256SUMS, build record, release source record or source archive | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-098 | P2 | Third-party license notices for bundled binaries are not shipped | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-099 | P2 | DEB has no amplefile command script, no libsecret and no keyring recommendation | closed | af370a63 | Packaging and platform, fifth pass |
+| BE-PLAT-101 | P2 | No restart confirmation that names the work a restart would stop | closed | d297adba | Engine, fifth pass |
 | BE-PLAT-104 | P2 | Settings → Command Line offers its own Add to Terminal on Linux | closed | f1b39041 | Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content |
 | BE-PLAT-105 | P2 | User-local amplefile link shadows the released /usr/bin/amplefile | closed | f1b39041 | Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content |
 | BE-PLAT-106 | P2 | An outdated Skill cannot be removed, and only Update is offered | closed | f1b39041 | Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content |
@@ -681,6 +679,7 @@ Kinds: different 19, missing 17, partial 2, rust-only 1.
 | FE-SET-161 | P3 | Go to Folder suggestions are loose buttons rather than a combobox list | closed | 2111c2cd | Settings, panel and Agent, fifth pass |
 | BE-ENG-076 | P3 | orchestrator_capabilities always reports runtimeMode full-access | closed | b54bab12 | Engine parity, fourth pass |
 | BE-ENG-077 | P3 | Rebuild doc says every accepted harness turn gets its product tools | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
+| BE-ENG-078 | P3 | job_start schema and teaching differ | closed | d297adba | Engine, fifth pass |
 | BE-ENG-079 | P3 | job_input description drops the 64 KiB limit and Ctrl-C guidance | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-080 | P3 | job_stop description drops the stop sequence | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-081 | P3 | checklist description and limits differ | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
@@ -715,6 +714,7 @@ Kinds: different 19, missing 17, partial 2, rust-only 1.
 | BE-ENG-110 | P3 | Names chosen from the prompt differ | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-111 | P3 | Saving into the folder adds a 'Before adding 1 item' History checkpoint | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-112 | P3 | Stop and failure wording for Codex pictures differs | closed | e2ec5623 | Engine parity, third pass |
+| BE-ENG-113 | P3 | Codex's own picture step is labelled differently, and the picture may show under a second step | closed | d297adba | Engine, fifth pass |
 | BE-ENG-114 | P3 | Rebuild-only key handling: stricter validation, keys bound to the profile path, no write-back to secure-settings | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-115 | P3 | The rebuild's docs/image-generation.md still describes 0.4.1 | closed | 847924a9 | Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures) |
 | BE-ENG-116 | P3 | Shared-screen refusal messages are worded differently | closed | b54bab12 | Engine parity, fourth pass |

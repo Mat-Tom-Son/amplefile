@@ -8438,8 +8438,12 @@
       },
       "closeWhen": "After 'from now on use metric units', a Worker appends that line to its Worker instructions.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "d297adba",
+        "note": "Engine, fifth pass"
+      }
     },
     {
       "id": "BE-ENG-030",
@@ -9721,8 +9725,12 @@
       },
       "closeWhen": "A timed-out act_ui reports that its effects are uncertain and that the model should observe again, and hung native work cannot block later calls.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "d297adba",
+        "note": "Engine, fifth pass"
+      }
     },
     {
       "id": "BE-ENG-074",
@@ -13182,8 +13190,12 @@
       },
       "closeWhen": "Accepting an installed update shows a confirmation listing running work before the restart.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "d297adba",
+        "note": "Engine, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-102",
@@ -20344,8 +20356,12 @@
       },
       "closeWhen": "job_start's schema and description match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "d297adba",
+        "note": "Engine, fifth pass"
+      }
     },
     {
       "id": "BE-ENG-079",
@@ -21301,8 +21317,12 @@
       },
       "closeWhen": "A generate_image call shows one step with its picture, and Codex's native picture step is labelled generate_image.",
       "confidence": "unverified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "d297adba",
+        "note": "Engine, fifth pass"
+      }
     },
     {
       "id": "BE-ENG-114",
