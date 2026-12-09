@@ -51,6 +51,10 @@ and marks its publication checkout as dirty.
     stateful controls into interpolated foreground, background, border,
     opacity, and paint-only press scale after hover and press resolution.
 
+13. [Blade backdrop blur](patches/13-backdrop-blur.patch) filters the
+    previously painted scene in two Gaussian passes. The normal render
+    target remains direct when a frame has no backdrop filter.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

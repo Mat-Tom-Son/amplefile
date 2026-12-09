@@ -1977,7 +1977,6 @@ impl Interactivity {
         window: &mut Window,
         cx: &mut App,
     ) {
-        use super::style_transition::StyleTransitionState;
         use crate::{BorderStyle, TextAlign};
 
         if global_id.is_some()

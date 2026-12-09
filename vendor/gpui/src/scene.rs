@@ -33,6 +33,7 @@ pub(crate) struct Scene {
     pub(crate) monochrome_sprites: Vec<MonochromeSprite>,
     pub(crate) polychrome_sprites: Vec<PolychromeSprite>,
     pub(crate) surfaces: Vec<PaintSurface>,
+    pub(crate) backdrop_blurs: Vec<BackdropBlur>,
 }
 
 impl Scene {
@@ -48,6 +49,7 @@ impl Scene {
         self.monochrome_sprites.clear();
         self.polychrome_sprites.clear();
         self.surfaces.clear();
+        self.backdrop_blurs.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -138,6 +140,11 @@ impl Scene {
                 surface.order = order;
                 self.surfaces.push(surface.clone());
             }
+            Primitive::BackdropBlur(blur) => {
+                // This operation reads everything painted below its bounds.
+                blur.order = self.primitive_bounds.insert(clipped_bounds);
+                self.backdrop_blurs.push(blur.clone());
+            }
         }
         Some(primitive)
     }
@@ -192,6 +199,7 @@ impl Scene {
         self.polychrome_sprites
             .sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
         self.surfaces.sort_by_key(|surface| surface.order);
+        self.backdrop_blurs.sort_by_key(|blur| blur.order);
     }
 
     #[cfg_attr(
@@ -224,6 +232,7 @@ impl Scene {
             surfaces: &self.surfaces,
             surfaces_start: 0,
             surfaces_iter: self.surfaces.iter().peekable(),
+            backdrop_blurs: self.backdrop_blurs.iter().peekable(),
         }
     }
 }
@@ -245,6 +254,7 @@ pub(crate) enum PrimitiveKind {
     MonochromeSprite,
     PolychromeSprite,
     Surface,
+    BackdropBlur,
 }
 
 /// The most recent paint of a subtree. A snapshot contains drawing commands only.
@@ -387,6 +397,7 @@ pub(crate) enum Primitive {
     MonochromeSprite(MonochromeSprite),
     PolychromeSprite(PolychromeSprite),
     Surface(PaintSurface),
+    BackdropBlur(BackdropBlur),
 }
 
 impl Primitive {
@@ -402,6 +413,7 @@ impl Primitive {
             Self::MonochromeSprite(p) => p.color = p.color.opacity(opacity),
             Self::PolychromeSprite(p) => p.opacity *= opacity,
             Self::Surface(_) => {}
+            Self::BackdropBlur(p) => p.opacity *= opacity,
         }
     }
 
@@ -442,6 +454,10 @@ impl Primitive {
                 (&mut p.bounds, &mut p.content_mask)
             }
             Self::Surface(p) => (&mut p.bounds, &mut p.content_mask),
+            Self::BackdropBlur(p) => {
+                p.radius *= scale;
+                (&mut p.bounds, &mut p.content_mask)
+            }
         };
         *bounds = transform.bounds(*bounds);
         mask.bounds = transform.bounds(mask.bounds);
@@ -456,6 +472,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.bounds,
             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
             Primitive::Surface(surface) => &surface.bounds,
+            Primitive::BackdropBlur(blur) => &blur.bounds,
         }
     }
 
@@ -468,6 +485,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.content_mask,
             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
             Primitive::Surface(surface) => &surface.content_mask,
+            Primitive::BackdropBlur(blur) => &blur.content_mask,
         }
     }
 }
@@ -501,6 +519,7 @@ struct BatchIterator<'a> {
     surfaces: &'a [PaintSurface],
     surfaces_start: usize,
     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
+    backdrop_blurs: Peekable<slice::Iter<'a, BackdropBlur>>,
 }
 
 impl<'a> Iterator for BatchIterator<'a> {
@@ -534,7 +553,22 @@ impl<'a> Iterator for BatchIterator<'a> {
         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
 
         let first = orders_and_kinds[0];
-        let second = orders_and_kinds[1];
+        let mut second = orders_and_kinds[1];
+        if let Some(blur) = self.backdrop_blurs.peek() {
+            let boundary = (Some(blur.order), PrimitiveKind::BackdropBlur);
+            if first
+                .0
+                .is_none_or(|order| (order, first.1) >= (blur.order, boundary.1))
+            {
+                return self.backdrop_blurs.next().map(PrimitiveBatch::BackdropBlur);
+            }
+            if second
+                .0
+                .is_none_or(|order| (order, second.1) > (blur.order, boundary.1))
+            {
+                second = boundary;
+            }
+        }
         let (batch_kind, max_order_and_kind) = if first.0.is_some() {
             (first.1, (second.0.unwrap_or(u32::MAX), second.1))
         } else {
@@ -542,6 +576,9 @@ impl<'a> Iterator for BatchIterator<'a> {
         };
 
         match batch_kind {
+            PrimitiveKind::BackdropBlur => {
+                unreachable!("backdrop batches are emitted individually")
+            }
             PrimitiveKind::Shadow => {
                 let shadows_start = self.shadows_start;
                 let mut shadows_end = shadows_start + 1;
@@ -686,6 +723,7 @@ pub(crate) enum PrimitiveBatch<'a> {
         sprites: &'a [PolychromeSprite],
     },
     Surfaces(&'a [PaintSurface]),
+    BackdropBlur(&'a BackdropBlur),
 }
 
 #[derive(Default, Debug, Clone)]
@@ -890,6 +928,21 @@ pub(crate) struct PolychromeSprite {
 impl From<PolychromeSprite> for Primitive {
     fn from(sprite: PolychromeSprite) -> Self {
         Primitive::PolychromeSprite(sprite)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct BackdropBlur {
+    pub(crate) order: DrawOrder,
+    pub(crate) bounds: Bounds<ScaledPixels>,
+    pub(crate) content_mask: ContentMask<ScaledPixels>,
+    pub(crate) radius: ScaledPixels,
+    pub(crate) opacity: f32,
+}
+
+impl From<BackdropBlur> for Primitive {
+    fn from(blur: BackdropBlur) -> Self {
+        Self::BackdropBlur(blur)
     }
 }
 

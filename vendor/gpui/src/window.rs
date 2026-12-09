@@ -2884,6 +2884,25 @@ impl Window {
         result
     }
 
+    /// Apply a Gaussian backdrop filter to paint beneath these bounds on Blade.
+    /// The radius is the Gaussian standard deviation in logical pixels.
+    /// The current element opacity controls the blend with the original.
+    pub fn paint_backdrop_blur(&mut self, bounds: Bounds<Pixels>, radius: Pixels) {
+        self.invalidator.debug_assert_paint();
+        let opacity = self.element_opacity();
+        if opacity > 0. && radius > Pixels::ZERO {
+            let factor = self.scale_factor();
+            let content_mask = self.content_mask().scale(factor);
+            self.next_frame.scene.insert_primitive(crate::BackdropBlur {
+                order: 0,
+                bounds: bounds.scale(factor),
+                content_mask,
+                radius: radius.scale(factor),
+                opacity,
+            });
+        }
+    }
+
     /// Paint one or more drop shadows into the scene for the next frame at the current z-index.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
