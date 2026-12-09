@@ -684,6 +684,10 @@ pub(super) fn peer(mode: &str) {
                             let fixture: Value =
                                 serde_json::from_str(include_str!("linux-0.4.1-turn-context.json"))
                                     .unwrap();
+                            let preference = standing
+                                .lines()
+                                .find(|line| line.starts_with("- Remember what lasts:"));
+                            assert_eq!(preference, fixture["outputs"]["workerPreference"].as_str());
                             let golden = fixture["outputs"]["worker"].as_str().unwrap();
                             let seed = &fixture["seed"];
                             let current = input.strip_suffix("\n\ninspect Worker context").unwrap();

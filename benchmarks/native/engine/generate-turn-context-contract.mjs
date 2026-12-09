@@ -34,6 +34,8 @@ const code = [
   declaration(environment, "describeTurnEnvironment"),
   environment.match(/^const platformNames:.*$/m)[0],
   declaration(roles, "appendConnectedFolderRole"),
+  declaration(roles, "ampleFileConnectedFolderOperationsGuide"),
+  roles.match(/^const ampleFileConnectedFolderOperationsGuideHeading = .*$/m)[0],
   roles.match(/^const ampleFileConnectedFolderRoleHeading = .*$/m)[0],
   declaration(source("src/shared/connected-folder-role.ts"), "describeConnectedFolderRole"),
   declaration(checklist, "describeChecklist"),
@@ -47,7 +49,7 @@ const code = [
   turn.match(/^export const previousTurnPartialTextMaxChars = .*$/m)[0].replace("export ", ""),
 ].join("\n");
 const released = new Function("createHash", stripTypeScriptTypes(code) +
-  "\nreturn { buildTurnContextMessage, buildConnectedFolderTurnContext, connectedFolderTurnHistory, appendConnectedFolderRole };")(createHash);
+  "\nreturn { buildTurnContextMessage, buildConnectedFolderTurnContext, connectedFolderTurnHistory, appendConnectedFolderRole, ampleFileConnectedFolderOperationsGuide };")(createHash);
 
 const parent = "space-1111111111111111";
 const nested = "space-2222222222222222";
@@ -93,6 +95,8 @@ const outputs = {
   delegatedAnswer: worker({ parentTaskId: seed.parentTaskId, assignment: seed.assignment, answeredQuestionId: seed.question }),
   checklist: worker({}, { checklist: true, unavailable: true }),
   role: released.appendConnectedFolderRole([], seed.role)[0],
+  workerPreference: released.ampleFileConnectedFolderOperationsGuide("amplefile-native")
+    .split("\n").find((line) => line.startsWith("- Remember what lasts:")),
 };
 
 const collaboration = agent("collaboration-tools");
