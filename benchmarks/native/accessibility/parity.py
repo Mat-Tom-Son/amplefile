@@ -1275,7 +1275,8 @@ def listing_details(exe, folder, scratch):
                 time.sleep(.15)
                 at.Registry.generateMouseEvent(x + 178, target + h // 2, "abs")
                 named("2 Items Selected", "heading")
-                assert selected(upper) and selected(lower)
+                eventually("both marquee rows are selected", lambda:
+                           has_state(upper, at.STATE_SELECTED) and has_state(lower, at.STATE_SELECTED))
             finally:
                 at.Registry.generateMouseEvent(x + 178, target + h // 2, "b1r")
             activate(named("Icons", "toggle button"))
@@ -3442,7 +3443,9 @@ def isolated(mode, exe):
         os.environ["NO_AT_BRIDGE"] = "0"
         os.environ["TZ"] = "UTC"
         os.environ.pop("WAYLAND_DISPLAY", None)
-        home = scratch / "home"
+        # The scratch location can have a short symlink for socket paths. The
+        # chooser and file listing expose canonical folders in the interface.
+        home = (scratch / "home").resolve()
         folder = home / "Accessibility Folder"
         seed(folder, scratch / "state")
         with private_accessibility(portal_frontend()):
