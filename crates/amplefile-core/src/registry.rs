@@ -455,6 +455,15 @@ impl Registry {
     }
 
     pub fn select(&self, selector: &str) -> io::Result<&ConnectedFolder> {
+        self.select_folder(selector).map_err(Into::into)
+    }
+
+    pub fn select_folder(
+        &self,
+        selector: &str,
+    ) -> Result<&ConnectedFolder, crate::FolderSelectionError> {
+        use crate::FolderSelectionError;
+
         if let Some(folder) = self.folders.iter().find(|f| f.id == selector) {
             return Ok(folder);
         }
@@ -465,9 +474,7 @@ impl Registry {
             .filter(|f| f.name.to_lowercase() == selector_fold);
         if let Some(folder) = matches.next() {
             if matches.next().is_some() {
-                return Err(invalid(
-                    "Several Connected Folders have that name. Use an id or an absolute path.",
-                ));
+                return Err(FolderSelectionError::AmbiguousName);
             }
             return Ok(folder);
         }
@@ -477,10 +484,7 @@ impl Registry {
                 return Ok(folder);
             }
         }
-        Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            "Connected Folder not found.",
-        ))
+        Err(FolderSelectionError::Missing)
     }
     pub fn parent(&self, folder: &ConnectedFolder) -> Option<&ConnectedFolder> {
         folder

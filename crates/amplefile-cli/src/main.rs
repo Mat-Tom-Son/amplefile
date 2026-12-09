@@ -877,27 +877,56 @@ fn execute(cli: Action, root: PathBuf) -> io::Result<Output> {
         }
     }
 }
-fn error_info(e: &io::Error) -> (&'static str, u8) {
-    match e.kind() {
-        io::ErrorKind::InvalidInput => ("usage", 2),
-        io::ErrorKind::NotFound => ("notFound", 3),
-        io::ErrorKind::PermissionDenied => ("permissionDenied", 4),
-        io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => ("conflict", 5),
-        io::ErrorKind::NotConnected | io::ErrorKind::ConnectionRefused => ("unavailable", 6),
-        io::ErrorKind::TimedOut => ("timeout", 7),
-        io::ErrorKind::InvalidData => ("protocolError", 8),
-        _ => ("failure", 1),
+#[derive(Clone, Copy)]
+enum CommandFailure {
+    Usage,
+    Missing,
+    Denied,
+    Conflict,
+    Unavailable,
+    Timeout,
+    TransportTimeout,
+    Protocol,
+    Failure,
+}
+
+impl From<&io::Error> for CommandFailure {
+    fn from(error: &io::Error) -> Self {
+        if error.get_ref().is_some_and(|error| error.is::<amplefile_host::CliTransportTimeout>()) {
+            return Self::TransportTimeout;
+        }
+        match error.kind() {
+            io::ErrorKind::InvalidInput => Self::Usage,
+            io::ErrorKind::NotFound => Self::Missing,
+            io::ErrorKind::PermissionDenied => Self::Denied,
+            io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => Self::Conflict,
+            io::ErrorKind::NotConnected | io::ErrorKind::ConnectionRefused => Self::Unavailable,
+            io::ErrorKind::TimedOut => Self::Timeout,
+            io::ErrorKind::InvalidData => Self::Protocol,
+            _ => Self::Failure,
+        }
     }
 }
+
+impl CommandFailure {
+    fn output(self) -> (&'static str, u8) {
+        match self {
+            Self::Usage => ("usage", 2),
+            Self::Missing => ("notFound", 3),
+            Self::Denied => ("permissionDenied", 4),
+            Self::Conflict => ("conflict", 5),
+            Self::Unavailable => ("unavailable", 6),
+            Self::Timeout => ("timeout", 7),
+            Self::TransportTimeout => ("timeout", 124),
+            Self::Protocol => ("protocolError", 8),
+            Self::Failure => ("failure", 1),
+        }
+    }
+}
+
 fn fail(e: io::Error, json_output: bool) -> ExitCode {
-    let (code, n) = if e
-        .get_ref()
-        .is_some_and(|e| e.is::<amplefile_host::CliTransportTimeout>())
-    {
-        ("timeout", 124)
-    } else {
-        error_info(&e)
-    };
+    let failure = CommandFailure::from(&e);
+    let (code, n) = failure.output();
     let receipt = e
         .get_ref()
         .and_then(|err| err.downcast_ref::<amplefile_host::ReceiptError>())
@@ -913,7 +942,7 @@ fn fail(e: io::Error, json_output: bool) -> ExitCode {
             serde_json::to_string_pretty(&output).unwrap_or_default()
         );
     } else {
-        if code == "usage" && message.ends_with(arguments::USAGE_HINT) {
+        if matches!(failure, CommandFailure::Usage) && message.ends_with(arguments::USAGE_HINT) {
             eprintln!("{message}");
         } else {
             eprintln!("AmpleFile: {message}");

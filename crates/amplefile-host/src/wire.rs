@@ -433,12 +433,63 @@ impl std::fmt::Display for ReceiptError {
     }
 }
 impl std::error::Error for ReceiptError {}
+/// Stable wire codes. The discriminants retain the spelling used by existing
+/// desktop and CLI processes following an Engine restart.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum ErrorCode {
+    NotFound,
+    AlreadyExists,
+    PermissionDenied,
+    InvalidInput,
+    InvalidData,
+    WouldBlock,
+    NotConnected,
+    TimedOut,
+    Unsupported,
+    #[serde(other)]
+    Other,
+}
+
+impl From<io::ErrorKind> for ErrorCode {
+    fn from(kind: io::ErrorKind) -> Self {
+        match kind {
+            io::ErrorKind::NotFound => Self::NotFound,
+            io::ErrorKind::AlreadyExists => Self::AlreadyExists,
+            io::ErrorKind::PermissionDenied => Self::PermissionDenied,
+            io::ErrorKind::InvalidInput => Self::InvalidInput,
+            io::ErrorKind::InvalidData => Self::InvalidData,
+            io::ErrorKind::WouldBlock => Self::WouldBlock,
+            io::ErrorKind::NotConnected => Self::NotConnected,
+            io::ErrorKind::TimedOut => Self::TimedOut,
+            io::ErrorKind::Unsupported => Self::Unsupported,
+            _ => Self::Other,
+        }
+    }
+}
+
+impl From<ErrorCode> for io::ErrorKind {
+    fn from(code: ErrorCode) -> Self {
+        match code {
+            ErrorCode::NotFound => Self::NotFound,
+            ErrorCode::AlreadyExists => Self::AlreadyExists,
+            ErrorCode::PermissionDenied => Self::PermissionDenied,
+            ErrorCode::InvalidInput => Self::InvalidInput,
+            ErrorCode::InvalidData => Self::InvalidData,
+            ErrorCode::WouldBlock => Self::WouldBlock,
+            ErrorCode::NotConnected => Self::NotConnected,
+            ErrorCode::TimedOut => Self::TimedOut,
+            ErrorCode::Unsupported => Self::Unsupported,
+            ErrorCode::Other => Self::Other,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub enum Response {
     Value(serde_json::Value),
     ValueWithReceiptWarning(serde_json::Value),
     Error {
-        code: String,
+        code: ErrorCode,
         message: String,
         #[serde(default)]
         receipt_id: Option<Uuid>,
@@ -449,7 +500,7 @@ impl Response {
         match result.and_then(|v| serde_json::to_value(v).map_err(io::Error::other)) {
             Ok(v) => Self::Value(v),
             Err(e) => Self::Error {
-                code: format!("{:?}", e.kind()),
+                code: e.kind().into(),
                 receipt_id: None,
                 message: e.to_string(),
             },
@@ -465,18 +516,7 @@ impl Response {
                 message,
                 receipt_id,
             } => {
-                let kind = match code.as_str() {
-                    "NotFound" => io::ErrorKind::NotFound,
-                    "AlreadyExists" => io::ErrorKind::AlreadyExists,
-                    "PermissionDenied" => io::ErrorKind::PermissionDenied,
-                    "InvalidInput" => io::ErrorKind::InvalidInput,
-                    "InvalidData" => io::ErrorKind::InvalidData,
-                    "WouldBlock" => io::ErrorKind::WouldBlock,
-                    "NotConnected" => io::ErrorKind::NotConnected,
-                    "TimedOut" => io::ErrorKind::TimedOut,
-                    "Unsupported" => io::ErrorKind::Unsupported,
-                    _ => io::ErrorKind::Other,
-                };
+                let kind = code.into();
                 if let Some(receipt_id) = receipt_id {
                     Err(io::Error::new(
                         kind,

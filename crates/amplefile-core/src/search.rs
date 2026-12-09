@@ -493,6 +493,41 @@ pub fn search_standard_folder(
     };
     run_search(scope, query, options, Some(&owners), true, false)
 }
+fn validate_query<'a>(
+    query: &'a str,
+    options: &SearchOptions,
+    plain: bool,
+) -> Result<&'a str, crate::error::SearchQueryError> {
+    use crate::error::SearchQueryError;
+    let query = query.trim();
+    if query.is_empty() {
+        return Err(SearchQueryError::Empty);
+    }
+    if query.encode_utf16().count() > if plain { 1024 } else { 64 * 1024 } {
+        return Err(SearchQueryError::TooLong);
+    }
+    for (value, maximum) in [
+        (options.max_matches, 1_000),
+        (
+            options.max_scanned_files,
+            if plain { 100_000 } else { 50_000 },
+        ),
+        (
+            options.max_scanned_bytes,
+            if plain {
+                1024 * 1024 * 1024
+            } else {
+                64 * 1024 * 1024
+            },
+        ),
+    ] {
+        if !(1..=maximum).contains(&value) {
+            return Err(SearchQueryError::Budget { maximum });
+        }
+    }
+    Ok(query)
+}
+
 fn run_search(
     scope: Scope,
     query: &str,
@@ -511,34 +546,7 @@ fn run_search(
                 !options.show_hidden && part.starts_with('.')
             })
     };
-    let query = query.trim();
-    if query.is_empty() {
-        return Err(invalid("Enter something to search for."));
-    }
-    if query.encode_utf16().count() > if plain { 1024 } else { 64 * 1024 } {
-        return Err(invalid("Search text is too long."));
-    }
-    for (value, maximum) in [
-        (options.max_matches, 1_000),
-        (
-            options.max_scanned_files,
-            if plain { 100_000 } else { 50_000 },
-        ),
-        (
-            options.max_scanned_bytes,
-            if plain {
-                1024 * 1024 * 1024
-            } else {
-                64 * 1024 * 1024
-            },
-        ),
-    ] {
-        if !(1..=maximum).contains(&value) {
-            return Err(invalid(&format!(
-                "Search page budget must be between 1 and {maximum}."
-            )));
-        }
-    }
+    let query = validate_query(query, options, plain)?;
     let needle = query.to_lowercase();
     let selected = options
         .path

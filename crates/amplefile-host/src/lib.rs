@@ -110,23 +110,23 @@ pub fn select_cli_folder<'a>(
     registry: &'a amplefile_core::Registry,
     selector: &str,
 ) -> io::Result<&'a amplefile_core::ConnectedFolder> {
+    use amplefile_core::FolderSelectionError;
     let selector = selector.trim();
-    registry.select(selector).map_err(|error| {
+    registry.select_folder(selector).map_err(|error| {
         let label = if selector.is_empty() { "(empty)" } else { selector };
-        match error.kind() {
-            io::ErrorKind::InvalidData => io::Error::new(
+        match error {
+            FolderSelectionError::AmbiguousName => io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 format!("Connected Folder name is ambiguous: {label}. Use an exact Connected Folder id."),
             ),
-            io::ErrorKind::NotFound if Path::new(selector).is_absolute() => io::Error::new(
+            FolderSelectionError::Missing if Path::new(selector).is_absolute() => io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("No Connected Folder is connected at {label}. Name one by its id, its exact name, or its own folder's path."),
             ),
-            io::ErrorKind::NotFound => io::Error::new(
+            FolderSelectionError::Missing => io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("Connected Folder not found: {label}. Use '{} connected-folders list' to find its name or id.", amplefile_core::identity::CLI_COMMAND),
             ),
-            _ => error,
         }
     })
 }

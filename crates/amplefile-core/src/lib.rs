@@ -2,7 +2,9 @@
 mod chats;
 mod checkpoint;
 mod connect;
+mod error;
 mod folder;
+pub use error::FolderSelectionError;
 mod history;
 mod portable;
 mod registry;

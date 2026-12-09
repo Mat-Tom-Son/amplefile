@@ -2,7 +2,7 @@
 //! A short-lived transaction file makes changes spanning two append logs atomic
 //! to the Engine and recoverable across process death. Recovery never dispatches.
 use crate::{
-    TurnRecord, TurnStatus, Uuid, invalid, now, stamp,
+    TurnRecord, TurnStatus, Uuid, error::RequestError, invalid, now, stamp,
     store::{self, Store},
 };
 use chrono::{DateTime, Utc};
@@ -25,7 +25,7 @@ mod work_view;
 pub use work_view::{ChatWork, ChatWorkState, WorkFile, WorkPlacement, WorkerChatActivity};
 
 pub(crate) fn missing() -> io::Error {
-    io::Error::new(io::ErrorKind::NotFound, "The requested work was not found.")
+    RequestError::Missing.into()
 }
 fn same_task(v: &RequestTurn, task: Uuid) -> bool {
     v.task_id
@@ -67,32 +67,16 @@ fn safe_id(s: &str, kind: &str) -> bool {
         && rand.len() == 8
         && rand.bytes().all(|b| b.is_ascii_hexdigit())
 }
-fn required<'a>(value: &'a Field<String>, key: &str) -> io::Result<&'a str> {
-    value.as_deref().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("Damaged request field {key}."),
-        )
-    })
+fn required<'a>(value: &'a Field<String>, key: &'static str) -> Result<&'a str, RequestError> {
+    value.as_deref().ok_or(RequestError::DamagedField(key))
 }
 
 fn request_jobs(record: &RequestRecord) -> impl Iterator<Item = &Job> {
-    record
-        .jobs
-        .iter()
-        .filter(|job| job.service.as_ref() != Some(&true))
+    record.jobs.iter().filter(|job| job.service.as_ref() != Some(&true))
 }
 
-fn append<T>(field: &mut Field<Vec<T>>, key: &str, item: T) -> io::Result<()> {
-    field
-        .as_mut()
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("Damaged request field {key}."),
-            )
-        })?
-        .push(item);
+fn append<T>(field: &mut Field<Vec<T>>, key: &'static str, item: T) -> Result<(), RequestError> {
+    field.as_mut().ok_or(RequestError::DamagedField(key))?.push(item);
     Ok(())
 }
 
@@ -1272,16 +1256,12 @@ impl Graph {
         })?;
         self.refresh(&rid)
     }
-    fn check_budget(&self, r: &RequestRecord) -> io::Result<()> {
-        if r.root_id
-            .as_deref()
+    fn check_budget(&self, r: &RequestRecord) -> Result<(), RequestError> {
+        if r.root_id.as_deref()
             .and_then(|id| self.records.get(id))
-            .is_some_and(|root| root.provider_budget_hit())
+            .is_some_and(RequestRecord::provider_budget_hit)
         {
-            return Err(invalid(match self.provider_budget_usd {
-                Some(cap) => format!("This request exceeded its ${cap} provider budget in Settings → Automations → Limits."),
-                None => "This request exceeded its recorded provider budget in Settings → Automations → Limits.".into()
-            }));
+            return Err(RequestError::ProviderBudget(self.provider_budget_usd));
         }
         Ok(())
     }

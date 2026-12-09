@@ -31,6 +31,7 @@ mod native_children;
 pub use child_chats::ChildChat;
 pub use native_children::{ChildStep, NativeChild};
 mod generated_image;
+mod error;
 mod harness;
 mod harness_tool;
 pub use harness_tool::session_token_matches;
