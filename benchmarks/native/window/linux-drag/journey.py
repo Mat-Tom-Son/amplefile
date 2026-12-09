@@ -2,12 +2,14 @@
 """Exercise file and link drag gestures between AmpleFile and a separate GTK app."""
 
 import argparse
+from contextlib import nullcontext
 import ctypes as C
 from pathlib import Path
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "accessibility"))
@@ -212,7 +214,13 @@ upload.ondrop = (event) => {
     display = Display()
     source_title = folder.name if mode == "nautilus" else "AmpleFile"
     source = at.focus_window(source_title, (900, 760))
-    with (evidence / f"{mode}.log").open("w") as log, at.process(*command, stderr=log):
+    # Chromium puts its SingletonSocket under TMPDIR. Keep the browser profile
+    # with the evidence and give the socket a short, private path.
+    socket_root = tempfile.TemporaryDirectory(prefix="af-drag-", dir="/tmp") if mode == "chrome" else nullcontext()
+    with (socket_root as temporary,
+          (evidence / f"{mode}.log").open("w") as log,
+          at.process(*command, stderr=log,
+                     env=dict(os.environ, TMPDIR=temporary) if temporary else None)):
         def peer_window():
             if mode == "chrome":
                 return display.client(None, (350, 300), exclude=source)
