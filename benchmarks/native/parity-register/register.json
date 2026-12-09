@@ -610,12 +610,12 @@
       },
       "closeWhen": "Dragging a file from AmpleFile into GNOME Files or a browser upload field delivers it.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "FE-WIN",
       "resolution": {
-        "merge": "00aeb483",
-        "note": "GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag",
-        "status": "blocked"
+        "merge": "1be0b782",
+        "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+        "status": "closed"
       }
     },
     {
@@ -781,8 +781,13 @@
       },
       "closeWhen": "Dropping a file on the Agent surface stages a reference chip and shows the drop overlay.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1be0b782",
+        "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-PANEL-017",
@@ -7331,8 +7336,13 @@
       },
       "closeWhen": "A request with modal=true produces a modal chooser over its parent, and modal=false a non-modal one.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "1be0b782",
+        "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-SET-073",
@@ -8250,12 +8260,12 @@
       },
       "closeWhen": "Ctrl+= enlarges the whole window's interface in steps, Ctrl+0 resets it, and the View menu lists the three commands.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "FE-SET",
       "resolution": {
-        "merge": "a1b95bb4",
-        "note": "Whole-window text scaling across fixed-pixel and rem layouts",
-        "status": "blocked"
+        "merge": "1be0b782",
+        "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+        "status": "closed"
       }
     },
     {
@@ -15347,8 +15357,13 @@
       },
       "closeWhen": "View offers zoom and full screen.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "1be0b782",
+        "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-WIN-084",

@@ -1897,6 +1897,11 @@
   "merge": "cca6f877",
   "note": "AmpleFile Agent popover parity"
  },
+ "FE-PANEL-015": {
+  "merge": "1be0b782",
+  "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+  "status": "closed"
+ },
  "FE-PANEL-016": {
   "merge": "cca6f877",
   "note": "AmpleFile Agent popover parity"
@@ -2623,6 +2628,11 @@
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
  },
+ "FE-SET-071": {
+  "merge": "1be0b782",
+  "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+  "status": "closed"
+ },
  "FE-SET-073": {
   "merge": "6132c33d",
   "note": "Settings and accessibility parity, third pass"
@@ -2951,9 +2961,9 @@
   "note": "Settings, panel and Agent, fifth pass"
  },
  "FE-SET-159": {
-  "merge": "a1b95bb4",
-  "note": "Whole-window text scaling across fixed-pixel and rem layouts",
-  "status": "blocked"
+  "merge": "1be0b782",
+  "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+  "status": "closed"
  },
  "FE-SET-160": {
   "merge": "6132c33d",
@@ -3271,6 +3281,11 @@
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
  },
+ "FE-WIN-083": {
+  "merge": "1be0b782",
+  "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+  "status": "closed"
+ },
  "FE-WIN-084": {
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
@@ -3376,9 +3391,9 @@
   "note": "File window, fifth pass"
  },
  "FE-WIN-110": {
-  "merge": "00aeb483",
-  "note": "GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag",
-  "status": "blocked"
+  "merge": "1be0b782",
+  "note": "GPUI lane: vendored GPUI with recorded Rust patches",
+  "status": "closed"
  },
  "FE-WIN-111": {
   "merge": "ee6045b1",
