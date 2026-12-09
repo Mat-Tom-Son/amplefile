@@ -2958,7 +2958,10 @@ fn budget_suite() {
 }
 
 fn native_background_wait_suite() {
-    for harness in [Harness::ClaudeCode, Harness::Antigravity] {
+    let mut cases = vec![(Harness::ClaudeCode, false), (Harness::Antigravity, false)];
+    #[cfg(target_os = "linux")]
+    cases.push((Harness::ClaudeCode, true));
+    for (harness, detached) in cases {
         let scratch = tempfile::tempdir().unwrap();
         let state = scratch.path().join("state");
         let work = scratch.path().join("work");
@@ -2971,7 +2974,15 @@ fn native_background_wait_suite() {
         .unwrap();
         let turn = engine
             .start_worker(
-                request(&work, harness, "verify native background wait"),
+                request(
+                    &work,
+                    harness,
+                    if detached {
+                        "verify detached background wait"
+                    } else {
+                        "verify native background wait"
+                    },
+                ),
                 &folder.id,
             )
             .unwrap();
@@ -3028,6 +3039,10 @@ fn native_background_wait_suite() {
         fs::write(work.join("finish-background"), []).unwrap();
         let completed = wait(&engine, task, |record| record.status.is_terminal());
         assert_eq!(completed.status, TurnStatus::Succeeded, "{completed:?}");
+        if detached {
+            assert!(work.join("provider-returning").is_file());
+            assert!(work.join("detached-finished").is_file());
+        }
         assert!(call(json!({"taskIds":["fixture-shell"]})).is_err());
         engine.shutdown();
     }

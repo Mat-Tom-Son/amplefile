@@ -136,6 +136,13 @@ impl Wire {
             })?;
         Ok(wire)
     }
+    pub(crate) fn provider_pid(&self) -> u32 {
+        self.child.id()
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn stopped(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
     pub fn send(&mut self, value: Value) -> io::Result<()> {
         let mut bytes = serde_json::to_vec(&value)?;
         bytes.push(b'\n');
