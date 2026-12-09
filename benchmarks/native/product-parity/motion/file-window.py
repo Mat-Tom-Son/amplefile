@@ -690,7 +690,7 @@ def brand_frames(launch, args, dispatch):
     # while the initial folder is being read.
     started = []
     begin = time.monotonic()
-    launch()
+    desktop = launch()
     window = None
     while time.monotonic() - begin < 7.:
         dispatch()
@@ -699,8 +699,15 @@ def brand_frames(launch, args, dispatch):
             x11.query(x11.display, x11.root, ctypes.byref(root), ctypes.byref(parent),
                       ctypes.byref(children), ctypes.byref(count))
             try:
-                window = next((children[i] for i in reversed(range(count.value))
-                               if x11.viewable(children[i])), None)
+                for index in reversed(range(count.value)):
+                    candidate = children[index]
+                    if not x11.viewable(candidate):
+                        continue
+                    owner = subprocess.run(["xprop", "-id", str(candidate), "_NET_WM_PID"],
+                                           capture_output=True, text=True, check=False)
+                    if owner.stdout.strip().rsplit(" = ", 1)[-1] == str(desktop.pid):
+                        window = candidate
+                        break
             finally:
                 if children:
                     x11.free(children)
@@ -1028,6 +1035,7 @@ def main():
             nonlocal app
             app = subprocess.Popen([args.binary, *flags, fixture], start_new_session=True,
                                    stdout=log, stderr=subprocess.STDOUT)
+            return app
 
         try:
             if args.component == "brand":
