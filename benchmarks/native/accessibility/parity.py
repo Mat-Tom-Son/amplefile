@@ -1516,12 +1516,12 @@ def chats_filter(exe, folder, scratch):
             frame = named(other.name, "frame")
             named("An archived transcript", "paragraph", frame)
             named("This Chat is archived", "paragraph", frame)
-            assert absent("Send Message", frame) and absent("Message Worker", frame)
+            assert all(absent(label, frame) for label in ("Send", "Send Message", "Message Worker"))
             activate(named("Restore", "button", frame))
             eventually("Restore appends an active lifecycle event", lambda:
                        json.loads(reference.read_text().splitlines()[-1]).get("lifecycle") == {"archived": False})
             named(cross_folder, "button", frame)
-            named("Send Message", "button", frame)
+            named("Send", "button", frame)
 
             activate(named(f"{other.name} Chats", "radio menu item", open_filter(frame)))
             activate(named("File", "menu item", named("Application Menu", "menu bar", frame)))
@@ -1843,7 +1843,7 @@ def file_window(exe, folder, scratch):
             opened = scratch / "home" / "opened-reply-file"
             eventually("the reply's file button opened the exact file", lambda:
                        opened.is_file() and opened.read_text().strip() == str(report))
-            send = named("Send Message", "button")
+            send = named("Send", "button")
             assert not send.getState().contains(at.STATE_SENSITIVE)
             composer = named("Message Worker", "entry")
             assert composer.queryEditableText().setTextContents("A disposable Worker draft")
@@ -1939,7 +1939,7 @@ def file_window(exe, folder, scratch):
             entry = named("Message AmpleFile Agent", "entry", agent)
             eventually("Agent New Chat replaced the saved conversation", lambda:
                        value(entry) == "" and not any(n.name == "Review the agenda" for n in tree(agent)))
-            assert not named("Send Message", "button", agent).getState().contains(at.STATE_SENSITIVE)
+            assert not named("Send", "button", agent).getState().contains(at.STATE_SENSITIVE)
             print("Chat rename, transcript, reply-file opening, and both New Chat commands passed")
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=False)
@@ -2589,13 +2589,13 @@ def settings_controls(exe, folder, scratch):
                 activate(named("AI Models", "page tab", tabs))
                 activate(named("AI Providers", "page tab", tabs))
                 alert = named(image_error, "notification", providers)
-                named("Add Google API Key", "button", providers)
                 retry_providers = named("Try Again", "button", alert)
             finally:
                 image_model.rmdir()
             activate(retry_providers)
             eventually("Image Providers clears the read error after Retry",
                        lambda: not any(node.name == image_error for node in tree(providers)))
+            named("Add Google API Key", "button", providers)
 
             activate(named("Command Line", "page tab", tabs))
             activate(named("Add to Terminal", "button"))
