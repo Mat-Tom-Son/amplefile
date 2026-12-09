@@ -1,0 +1,33 @@
+# GNOME Wayland qualification
+
+The comparison uses the installed Linux 0.4.1 release and the Rust preview
+from the GPUI merge at `1be0b782`. GNOME Shell 50.6 ran under
+`dbus-run-session` as a headless Wayland compositor with a 1280 × 800
+virtual monitor. The session used a disposable HOME, XDG directories and
+runtime directory, separate session and system buses, the installed GNOME
+AppIndicator extension, AT-SPI, PipeWire 1.6.12, WirePlumber 0.5.19,
+xdg-desktop-portal 1.22.1 and its GNOME 50.0 backend. The AppIndicator
+extension and unsafe Shell mode were enabled only in the disposable
+profile. Shell screenshots and compositor-injected pointer and keyboard
+events stayed within that display.
+
+The private system bus used the existing GDM and logind fixture, adapted
+to the disposable runtime paths, and ran GNOME's shipped ScreenSaver
+proxy. ScreenCast, RemoteDesktop, PipeWire and libei were live. The
+fixture does not test physical sleep or login.
+[GNOME login fixture](../../computer-control/gnome/session-services.py)
+
+## BE-ENG-121
+
+A fixture Worker and AmpleFile Agent called the scoped MCP server during
+live, interactive sharing. Both discovered the monitor, obtained a PNG,
+moved the pointer to (500, 160), got a successor PNG and received the
+release's refusal when retrying with the previous state. The tool results
+described a Shared screen, the input delivery and the image-relative
+coordinates. The fixed root line uses `shared_screen` and instructs the
+caller to observe the exact monitor ref. The structured ref and result
+fields remain available to the harness.
+
+The test `shared_screen_roots_use_the_released_monitor_annotation`
+asserts the exact released line for an explicit shared-screen query and
+in a list that also contains an application window.
