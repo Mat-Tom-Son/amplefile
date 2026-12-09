@@ -281,6 +281,7 @@ struct Inner {
     jobs: jobs::Jobs,
     worktrees: worktrees::Worktrees,
     programs: HashMap<Harness, PathBuf>,
+    release_helpers: Option<tempfile::TempDir>,
 }
 
 #[derive(Clone)]
@@ -347,6 +348,12 @@ impl Engine {
         let jobs = jobs::Jobs::open(&store, &mut graph)?;
         let graph = Mutex::new(graph);
         let worktrees = worktrees::Worktrees::new(&store.base);
+        #[cfg(target_os = "linux")]
+        let release_helpers = amplefile_core::rpm_installation::running()
+            .map(|bundle| installed::pin_release_helpers(&store.base, &bundle))
+            .transpose()?;
+        #[cfg(not(target_os = "linux"))]
+        let release_helpers = None;
         Ok(Self {
             inner: Arc::new(Inner {
                 activity: Default::default(),
@@ -369,6 +376,7 @@ impl Engine {
                 chat_reasoning: Mutex::default(),
                 automation_observer: Mutex::default(),
                 programs,
+                release_helpers,
             }),
         })
     }
@@ -462,6 +470,8 @@ impl Engine {
         if state.shutting_down {
             return Err(io::Error::other("The Engine is shutting down."));
         }
+        #[cfg(target_os = "linux")]
+        amplefile_core::rpm_installation::require_current()?;
         if state
             .setups
             .get(&request.harness)

@@ -27,7 +27,21 @@ fn trial(d: &Display, binary: &Path, mode: &str) -> Result<Value> {
     let (x, y, width, height) = d.control_bounds(window, "list item", "Item-0002.txt")?;
     let sample_x = x + width / 3;
     let sample = || d.pixel(window, sample_x, y + height / 2);
-    let rest = sample()?;
+    // A prior hover can still be fading after the pointer has left. Sample
+    // the settled color before using it as the release endpoint.
+    let mut rest = sample()?;
+    let mut rest_since = Instant::now();
+    wait(
+        || {
+            let pixel = sample()?;
+            if pixel != rest {
+                rest = pixel;
+                rest_since = Instant::now();
+            }
+            Ok(rest_since.elapsed() >= Duration::from_millis(180))
+        },
+        "settled file row color",
+    )?;
     d.point_at(window, sample_x, y + height - 2)?;
     wait(|| Ok(sample()? != rest), "file row hover")?;
     let hover = sample()?;
@@ -45,10 +59,15 @@ fn trial(d: &Display, binary: &Path, mode: &str) -> Result<Value> {
     d.point_at(window, sample_x, y + height + 1)?;
     d.press(false)?;
     d.point_at(window, 1200, 470)?;
-    wait(
+    if let Err(error) = wait(
         || Ok(sample()? == rest),
         "row restored after cancelled click",
-    )?;
+    ) {
+        return Err(format!(
+            "{error} in {mode}: rest={rest:06x}, hover={hover:06x}, pressed={pressed:06x}, released={:06x}",
+            sample()?,
+        ).into());
+    }
     d.point_at(window, 959, 490)?;
     wait(|| Ok(d.cursor_image()? != neutral), "resize cursor")?;
     let resize = d.cursor_image()?;

@@ -50,6 +50,48 @@ and marks its publication checkout as dirty.
     while its payload is being read, and exposes whether a window has
     an anchored popup role.
 
+13. [Subtree paint transforms](patches/13-paint-transform.patch) scale and
+    translate drawing around a chosen origin. Layout, input, and accessibility
+    coordinates stay stable. Cached paint replays inside the current transform.
+
+14. [Inert paint capture](patches/14-paint-capture.patch) records scene
+    commands for short-lived transitions. Replay has no input or focus hooks
+    and is limited to the originating window, device scale, and atlas revision.
+
+15. [Resolved style transitions](patches/15-style-transitions.patch) opt
+    stateful controls into interpolated foreground, background, border,
+    opacity, and paint-only press scale after hover and press resolution.
+
+16. [Blade backdrop blur](patches/16-backdrop-blur.patch) filters the
+    previously painted scene in two Gaussian passes. The normal render
+    target remains direct when a frame has no backdrop filter.
+
+17. [Last-frame paint capture and clipping](patches/17-lazy-paint-capture.patch)
+    remembers a subtree's range in the scene, including when cached paint is
+    reused. An exit copies those commands once. Transforms preserve ancestor
+    clips in their own coordinates, and replay also respects its destination clip.
+
+18. [Local backdrop blur](patches/18-local-backdrop-blur.patch) filters the
+    clipped rectangle and the intermediate rows needed by the Gaussian kernel.
+    The first frame without a backdrop filter retires its temporary textures.
+
+19. [Control transition cost and lifetime](patches/19-style-transition-cost.patch)
+    keeps settings inline, schedules one frame per view, and reads inherited
+    text color directly. A paint that opts out discards its transition state.
+
+20. [Active feedback release](patches/20-active-release.patch) clears the
+    pressed style in the mouse-up capture phase, including when both events
+    arrive between paints.
+
+21. [Control shadow and brightness](patches/21-dialog-control-paint.patch)
+    interpolates resolved shadow geometry and color along with brightness of
+    vector paint and glyphs. A brightness scope uses the same paint command
+    lifetime as transforms and is retained by cached replay and inert copies.
+
+22. [Sharp control shadows](patches/22-sharp-control-shadows.patch) paint
+    zero-blur spreads as clipped quads. Focus rings never enter the Gaussian
+    shader with a zero-width kernel.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

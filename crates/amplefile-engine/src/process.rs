@@ -1055,6 +1055,8 @@ pub(crate) fn run(
             _ => {}
         }
     }
+    #[cfg(target_os = "linux")]
+    amplefile_core::rpm_installation::require_current()?;
     let mut command = engine.external_command(request.harness, program)?;
     command.env("AMPLEFILE_CLI_STATE_DIR", &engine.inner.store.base);
     if request.harness == Harness::Pi

@@ -78,7 +78,7 @@ the regular PDF fixture and the app's production helper.
 
 ## Search
 
-Settings, the Info tile and Customize read committed progress and query the running Engine for battery, scheduled, queue, reservation, and watcher state. The running ring makes one linear turn every 900 ms, including under Reduce Motion as requested for this preview. Unknown totals use a moving indeterminate segment. An unavailable document-reader launch leaves a pending file reason in SQLite. When the pass is idle, Settings uses that reason for the release's reopen message. The JSON shape exposed by the CLI retains its existing fields.
+Settings, the Info tile and Customize read committed progress and query the running Engine for battery, scheduled, queue, reservation, and watcher state. The running ring makes one linear turn every 900 ms. Under Reduce Motion it stops and draws solid. Unknown totals use a moving indeterminate segment. An unavailable document-reader launch leaves a pending file reason in SQLite. When the pass is idle, Settings uses that reason for the release's reopen message. The JSON shape exposed by the CLI retains its existing fields.
 
 The Settings index journey drives a real profile and Engine with fixture readers, observes **Reading Files** and **Getting Ready for Smart Search** progress bars in AT-SPI, and waits for **Search Is Up to Date**. The progress snapshot tests check count and estimate output and the panel phase test checks the release labels. The palette fixture generator reads the tagged `file-manager-index.css` and the Rust contract compares the visible status mark's token in every light and dark palette.
 
@@ -86,7 +86,9 @@ The Settings index journey drives a real profile and Engine with fixture readers
 
 Search results use the tagged headline, recognition sentence, paths and newline shape. The observation note uses the tagged default pairing and breadth-first order for unvisited regions. The exact-string fixture checks a matched node with a structural path, the fallback for missing pairing metadata, and empty results after recognition. Platform-supplied node roles, image capabilities, and action annotations remain platform-specific.
 
-## Motion
+## Motion before the GPUI paint patches
+
+This table records the leftovers baseline. See the motion lane for current status. [Inventory](../motion/inventory.md)
 
 | Finding | App-side implementation | Missing GPUI capability |
 | --- | --- | --- |

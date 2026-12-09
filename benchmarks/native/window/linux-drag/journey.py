@@ -2,14 +2,14 @@
 """Exercise file and link drag gestures between AmpleFile and a separate GTK app."""
 
 import argparse
-from contextlib import nullcontext
+from contextlib import ExitStack
 import ctypes as C
 from pathlib import Path
 import os
 import shutil
 import subprocess
 import sys
-import tempfile
+from tempfile import TemporaryDirectory
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "accessibility"))
@@ -214,13 +214,18 @@ upload.ondrop = (event) => {
     display = Display()
     source_title = folder.name if mode == "nautilus" else "AmpleFile"
     source = at.focus_window(source_title, (900, 760))
-    # Chromium puts its SingletonSocket under TMPDIR. Keep the browser profile
-    # with the evidence and give the socket a short, private path.
-    socket_root = tempfile.TemporaryDirectory(prefix="af-drag-", dir="/tmp") if mode == "chrome" else nullcontext()
-    with (socket_root as temporary,
-          (evidence / f"{mode}.log").open("w") as log,
-          at.process(*command, stderr=log,
-                     env=dict(os.environ, TMPDIR=temporary) if temporary else None)):
+    with ExitStack() as peer_scope:
+        env = os.environ.copy()
+        if mode == "chrome":
+            # Chrome puts SingletonSocket under TMPDIR. Keep the fixture on
+            # disk but give that Unix-domain socket a short path.
+            alias_dir = Path(peer_scope.enter_context(TemporaryDirectory(dir="/tmp", prefix="afc-")))
+            alias = alias_dir / "scratch"
+            alias.symlink_to(evidence, target_is_directory=True)
+            env["TMPDIR"] = str(alias)
+        log = peer_scope.enter_context((evidence / f"{mode}.log").open("w"))
+        peer_scope.enter_context(at.process(*command, stderr=log, env=env))
+
         def peer_window():
             if mode == "chrome":
                 return display.client(None, (350, 300), exclude=source)

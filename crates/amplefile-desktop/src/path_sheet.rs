@@ -343,6 +343,7 @@ impl Render for PathSheet {
                                 "close",
                                 false,
                                 true,
+                                None,
                             ),
                             cx.listener(|s, _, w, cx| {
                                 s.input.update(cx, |input, cx| {

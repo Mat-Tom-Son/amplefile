@@ -30,8 +30,8 @@ fn ensure_provider(provider: &str) -> io::Result<()> {
         Err(invalid("Unknown image provider."))
     }
 }
-// Import is opt-in for a separately named copy, for one Engine launch.
-// The released and default preview profiles never inspect the old key files.
+// Development imports are opt-in for a separately named copy, for one Engine launch.
+// A released Linux build reads its inherited records in place.
 fn import_requested(state: &Path, selected: Option<&OsStr>) -> bool {
     state.file_name().is_some_and(|name| {
         name != amplefile_core::identity::PRODUCT && name != amplefile_core::identity::PROFILE

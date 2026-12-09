@@ -515,6 +515,11 @@ pub(super) fn assert_private_test_bus() {
 }
 
 #[cfg(all(test, target_os = "linux"))]
+pub(super) fn assert_released_key_backend(expect_wallet: bool) {
+    assert_eq!(native::released().unwrap().is_none(), expect_wallet);
+}
+
+#[cfg(all(test, target_os = "linux"))]
 pub(super) fn seed_test_wallet() -> zbus::Result<()> {
     kwallet::seed_test_wallet()?;
     assert!(

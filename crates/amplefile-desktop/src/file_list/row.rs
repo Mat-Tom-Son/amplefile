@@ -59,6 +59,7 @@ impl FileManager {
             None
         };
         let RowLayout {
+            scrolling,
             focused,
             grid,
             accessible,
@@ -121,10 +122,9 @@ impl FileManager {
             .map(|d| {
                 if selected && !grid {
                     d.bg(gpui::rgb(crate::appearance::selection_color(focused)))
-                } else if !grid && i % 2 == 1 {
-                    d.filled_feedback(rgb(Color::Stripe))
                 } else {
-                    d.control_feedback()
+                    let surface = (!grid && i % 2 == 1).then(|| rgb(Color::Stripe));
+                    d.feedback_with_timing(surface, scrolling)
                 }
             })
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
@@ -356,8 +356,13 @@ impl FileManager {
                 this.open_item_menu(i, event.position, w, cx);
             }),
         );
+        let out = if selected && spotlighted {
+            self.tour.opening_folder(out)
+        } else {
+            out.into_any_element()
+        };
         if !accessible {
-            return out.into_any_element();
+            return out;
         }
         let key = row_id(&file.path);
         let columns = layout.columns;

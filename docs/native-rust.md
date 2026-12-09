@@ -298,7 +298,9 @@ Click the tray icon to open the menu, then choose **AmpleFile Agent**,
 **Open AmpleFile**, or **Quit AmpleFile**. The Agent menu entry uses the
 current pointer on X11. When the system replaces the installed preview package,
 **Settings → About** and the sidebar offer **Restart to Update**. The
-confirmation names running Worker Chats and the AmpleFile Agent. Restart saves
+offer also appears when a new window meets an older background Engine or when
+the AmpleFile repository is disabled. The confirmation names running Worker
+Chats and the AmpleFile Agent. Restart saves
 the windows, lets the Engine settle its work, and opens the installed preview
 again. The Rust packages share the 0.4.1 package and profile identity. [Linux upgrade and rollback](linux-build.md)
 
@@ -411,7 +413,7 @@ The file window composes the [file list](../crates/amplefile-desktop/src/file_li
 
 GPUI builds the window from Rust elements. The [appearance module](../crates/amplefile-desktop/src/appearance.rs) resolves the palette, typography, and accessibility preferences for both the toolkit and app-drawn controls. [Shared controls](../crates/amplefile-desktop/src/controls.rs) provide command buttons, switch feedback, and hover and press styles for rows. A filled row blends those states with its existing surface so its selection or stripe stays visible. The button adapter keeps the toolkit's focus, selection, disabling, and popover behavior. The asset source supplies the app artwork and the toolkit icons.
 
-The [motion module](../crates/amplefile-desktop/src/motion.rs) owns timing and reduced-motion behavior for panel and folder transitions, dialog fades, common menu entrances, and copy and Worker activity feedback. With ordinary motion, a dialog paints a visible intermediate state in its first draw. A delayed panel draw keeps intermediate thumb positions visible. With Reduce Motion, the first draw uses the settled state. Test interactive changes against the [Linux window record](../benchmarks/native/product-parity/README.md) at normal and constrained widths. Check the painted result as well as the action and accessible state.
+The [motion module](../crates/amplefile-desktop/src/motion.rs) owns timing and Reduce Motion behavior for the file window and Chat. The vendored GPUI patches provide paint-only transforms, inert exit replay, resolved control transitions, and Blade backdrop blur. Resolved control paint includes shadow geometry and color and brightness for vector paint and glyphs. Ordinary dialog motion shows an intermediate state in the first draw. Delayed panel draws preserve intermediate thumb positions, and Reduce Motion settles the first draw. Dialog and menu dismissal restore focus as the live controls leave. Composer popovers place and animate from the edge with more room inside their panel. Settings page motion keeps the controls at their final layout coordinates. The Tour moves the spotlight opening to its new target immediately and dissolves the outgoing content over the new step. Check interactive changes at normal and constrained widths, including the painted result, action, and accessible state. [Motion inventory and probes](../benchmarks/native/product-parity/motion/README.md)
 
 ## Qualification
 
@@ -517,6 +519,11 @@ target/release/examples/local_candidate target/release "$RELEASE_MODEL_DIR" out/
 ```
 
 The last command prints the immutable bundle directory. Pass it and an output directory to `target/release/examples/local_rpm`. RPM, DEB and AppImage use the release metadata recorded by the same build. The distribution reuses `/opt/AmpleFile` and the 0.4.1 desktop entry and command. Verify the artifacts by extraction. [Linux release formats](linux-build.md)
+
+The Fedora RPM puts each release's executable files and companions in
+`/opt/AmpleFile/releases/VERSION-RELEASE`. Use the stable launchers when
+qualifying desktop integration and live upgrades. The guarded signing and
+repository metadata workflow is available from this checkout. [Owner release steps](linux-build.md#owner-release-steps)
 
 A historical disposable profile fixture completed a release → Rust → release journey including Worker and task recovery. Lexical and hybrid search have separate accuracy and timing receipts on the released evaluation corpus. [Profile qualification](../benchmarks/native/profile/README.md) · [Smart Search](../benchmarks/native/search/README.md) · [Native screenshot](../benchmarks/native/window/reference/native.png)
 
@@ -646,6 +653,10 @@ Managed Pi and GitHub Copilot install with the packaged Node and npm. The
 Engine uses the Pi package from npm and the Copilot package selected by the
 ACP registry. The Linux registry check also opened an ACP connection to
 managed Copilot and ran a Pi Worker Chat against a local model fixture.
-[Live agent qualification](../benchmarks/native/product-parity/live-agents/README.md)
+Live Copilot needs a GitHub Copilot account. A hosted Pi turn needs a
+configured Pi provider. A signed-in Claude Code Worker completed native
+background waits and received AmpleFile job results after Claude Code
+exited. A generated picture from the Worker appeared on its original tool
+step in the Chat. [Live agent qualification](../benchmarks/native/product-parity/live-agents/README.md) · [Claude Code qualification](../benchmarks/native/product-parity/live-claude/README.md)
 
 The private RPM upgrade and AppImage continuation have their own reproducible paths. The platform package checks and Apple-silicon build instructions live with their evidence. [Native package verification](../benchmarks/native/packages/README.md)

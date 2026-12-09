@@ -254,6 +254,13 @@ impl Subscription {
         )
     }
 
+    fn open_listing(folder: &Path, hidden: bool) -> io::Result<Self> {
+        // Folder snapshots and single-entry reads use the canonical parent.
+        // Watch it too, so update and rename keys identify the same rows even
+        // when the displayed folder was reached through a symlink.
+        Self::open(folder.canonicalize()?, hidden)
+    }
+
     pub(crate) fn chat_transcripts(root: &Path) -> io::Result<Self> {
         Self::subscribe(
             root.join(".amplefile/conversations"),
@@ -308,6 +315,18 @@ enum Rows {
     Replace(file_list::Listing),
     Patch(file_list::Updates),
 }
+
+fn read_listing_updates(paths: BTreeSet<PathBuf>, hidden: bool) -> io::Result<file_list::Updates> {
+    paths
+        .into_iter()
+        .map(|path| {
+            let entry = read_folder_entry(&path, hidden)?;
+            let link = entry.as_ref().and_then(file_list::link_kind);
+            Ok((path, (entry, link)))
+        })
+        .collect()
+}
+
 pub struct FileWatch {
     path: PathBuf,
     hidden: bool,
@@ -316,7 +335,11 @@ pub struct FileWatch {
 }
 impl FileManager {
     pub fn watch_folder(&mut self, reconcile: bool, w: &Window, cx: &mut Context<Self>) {
-        if !self.front_tab || self.agent || self.special.is_some() {
+        if !self.front_tab
+            || self.agent
+            || self.special.is_some()
+            || amplefile_core::is_reserved_path(&self.path)
+        {
             self.file_watch = None;
             return;
         }
@@ -332,7 +355,7 @@ impl FileManager {
         let dir = path.clone();
         let (done, ready) = async_channel::bounded(1);
         let setup = cx.background_executor().spawn(async move {
-            let subscription = Subscription::open(dir, hidden);
+            let subscription = Subscription::open_listing(&dir, hidden);
             done.close();
             subscription
         });
@@ -413,13 +436,7 @@ impl FileManager {
                             sort.apply_with_sizes(&mut entries, descending, &folder_sizes);
                             Rows::Replace(file_list::Listing::folder(entries))
                         } else {
-                            let mut updates = HashMap::new();
-                            for path in changes.paths {
-                                let entry = read_folder_entry(&path, hidden)?;
-                                let link = entry.as_ref().and_then(file_list::link_kind);
-                                updates.insert(path, (entry, link));
-                            }
-                            Rows::Patch(updates)
+                            Rows::Patch(read_listing_updates(changes.paths, hidden)?)
                         };
                         Ok::<_, io::Error>((rows, places::free_space(&root, &executor).await))
                     })
@@ -532,6 +549,50 @@ impl FileManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_watched_folder_alias_patches_and_removes_the_original_row() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let folder = fixture.path().join("Folder");
+        std::fs::create_dir(&folder)?;
+        let alias = fixture.path().join("Alias");
+        std::os::unix::fs::symlink(&folder, &alias)?;
+        let note = alias.join("Parity note.txt");
+        std::fs::write(&note, "original")?;
+        let mut listing = file_list::Listing::folder(list_folder(&alias, false)?);
+        let original_path = listing[0].path.clone();
+        let watch = Subscription::open_listing(&alias, false)?;
+
+        let patch = |listing: &mut file_list::Listing| -> io::Result<()> {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                let changes = watch.take_changes();
+                if !changes.paths.is_empty() {
+                    assert_eq!(changes.paths, BTreeSet::from([original_path.clone()]));
+                    listing.patch(
+                        read_listing_updates(changes.paths, false)?,
+                        Sort::Size,
+                        true,
+                        &HashMap::new(),
+                    );
+                    return Ok(());
+                }
+                assert!(std::time::Instant::now() < deadline, "missing file update");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        std::fs::write(&note, "updated file content")?;
+        patch(&mut listing)?;
+        assert_eq!(listing.len(), 1);
+        assert_eq!(listing[0].path, original_path);
+        assert_eq!(listing[0].size_bytes, Some(20));
+
+        std::fs::remove_file(&note)?;
+        patch(&mut listing)?;
+        assert!(listing.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn the_watch_worker_processes_add_and_remove_after_registry_poison() -> io::Result<()> {

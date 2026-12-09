@@ -8,9 +8,9 @@ and npm from PATH and disabled login-shell PATH discovery.
 
 | Finding | Result |
 | --- | --- |
-| BE-ENG-006 | **Partial.** The official registry installs completed for both packages through the Rust Engine's Settings setup API. Pi completed a Worker Chat with a local model fixture using the managed runtime. Copilot 1.0.123 initialized ACP v1 using the managed runtime, advertised `copilot-login`, and returned `-32000 Authentication required` for `session/new`. |
-| BE-ENG-024 | **Partial.** A live Codex Worker started an AmpleFile background job that outlived the Codex process. Exactly one continuation on the same request returned the output and exit code. The protocol suite exercises native Claude Code and Antigravity completion, an opaque-ID disconnect and the Linux process exit fallback. The signed-in native waits for Claude Code and Antigravity remain open. |
-| BE-ENG-113 | **Blocked for live Claude Code and ACP.** Both vendor paths need sign-in. The merged window journey covers stored picture rendering, tamper rejection, Add to Folder and Show in Files. [Generated Chat pictures](../../window/README.md#generated-chat-pictures) |
+| BE-ENG-006 | **Partial.** The official registry installs completed for both packages through the Rust Engine's Settings setup API. Pi completed a Worker Chat with a local model fixture using the managed runtime. Copilot 1.0.123 initialized ACP v1 using the managed runtime, advertised `copilot-login`, and returned `-32000 Authentication required` for `session/new`. The owner has no GitHub Copilot account. A hosted Pi turn was skipped because no provider was configured. [Final account status](../live-claude/README.md#account-isolation-and-turn-count) |
+| BE-ENG-024 | A live Codex Worker started an AmpleFile background job that outlived the Codex process. Exactly one continuation on the same request returned the output and exit code. The protocol suite exercises native Claude Code and Antigravity completion, an opaque-ID disconnect and the Linux process exit fallback. The [Claude Code follow-up](../live-claude/background.md) qualified native waits and AmpleFile jobs on a signed-in Worker. Antigravity's live native wait still needs sign-in. |
+| BE-ENG-113 | The [Claude Code follow-up](../live-claude/pictures.md) verified one picture on the original tool step and reran the stored-picture journey. A live ACP picture result still needs sign-in. |
 
 ## Registry and runtime evidence
 
@@ -87,12 +87,11 @@ access token was expired. GitHub CLI could not access its saved login from
 the private D-Bus session. The Antigravity setup has no sign-in in a new
 AmpleFile profile. No credential file was copied, moved or refreshed.
 
-For the remaining live turns, renew Claude Code's login and provide a
-GitHub CLI login usable in the approved isolated session. Antigravity needs
-a sign-in in the disposable AmpleFile profile. A hosted Pi check needs a Pi
-provider sign-in. **BE-ENG-121** remains partial in Engine5 for observation
-text and Wayland and macOS action annotations. That Computer Control work
-is outside this harness lane.
+The owner signed Claude Code in for the follow-up. Live Copilot needs a
+GitHub Copilot account, Antigravity needs sign-in in the disposable
+AmpleFile profile, and a hosted Pi check needs a configured Pi provider.
+**BE-ENG-121** remains partial in Engine5 for observation text and Wayland
+and macOS action annotations. [Live Claude follow-up](../live-claude/README.md)
 
 ## Isolated window tools
 
@@ -107,10 +106,8 @@ area. All five RPM signatures and digests passed Fedora package verification.
 | [openbox-libs 3.6.1-30](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/o/openbox-libs-3.6.1-30.fc44.x86_64.rpm) | GPL-2.0-or-later | `4036e57e71b2e5ea2424f4c26d6ae3e5809d46a50f18050f945727680e768e32` |
 | [imlib2 1.12.5-2](https://download-ib01.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/i/imlib2-1.12.5-2.fc44.x86_64.rpm) | Imlib2 | `a014abd7682ffa7d49d047b10537eff151ce1bb82db00662259845c84fecb42a` |
 
-The stored-picture pixel replay opened the Agent window, then timed out
-with zero fixture-color pixels under both the fixture window manager and
-Openbox. The earlier merged window receipt remains the rendering evidence.
-
-The independent accessibility replay stopped on an AT-SPI node that did
-not expose the Action interface. This run did not repeat Add to Folder
-or Show in Files.
+The stored-picture replay in this run opened the Agent window and timed out
+with zero fixture-color pixels. The independent accessibility replay stopped
+on an AT-SPI node without the Action interface. The follow-up captured the
+black initial frame, recovered paint with a window event, then verified
+both Add to Folder and Show in Files. [Stored-picture replay](../live-claude/pictures.md#stored-picture-replay)

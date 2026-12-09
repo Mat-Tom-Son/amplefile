@@ -392,6 +392,7 @@ impl FileManager {
     pub(super) fn sidebar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_folder_activity_pulse(cx);
         let frame_time = self.extras.branches.motion.update(window);
+        let sidebar_time = self.sidebar_motion.update(window);
         let mut body = column()
             .id("sidebar-places")
             .flex_1()
@@ -518,16 +519,19 @@ impl FileManager {
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(MenuButton::popup(
-                    "add-connected-folder",
-                    "Add a Connected Folder",
-                    "+",
-                    self.focus.clone(),
-                    |menu, _, _| {
-                        menu.command("New Connected Folder…", Box::new(NewConnectedFolder))
-                            .command("Connect Folder…", Box::new(ConnectExistingFolder))
-                    },
-                )),
+                .child(
+                    MenuButton::popup(
+                        "add-connected-folder",
+                        "Add a Connected Folder",
+                        "+",
+                        self.focus.clone(),
+                        |menu, _, _| {
+                            menu.command("New Connected Folder…", Box::new(NewConnectedFolder))
+                                .command("Connect Folder…", Box::new(ConnectExistingFolder))
+                        },
+                    )
+                    .file_manager(),
+                ),
         );
         let running = self.running_folder_for_dot();
         let activity = |folder: &str| {
@@ -539,6 +543,7 @@ impl FileManager {
         };
         for item in self.sidebar_folders(cx) {
             let f = item.folder;
+            let arrival = self.sidebar_motion.arrival(&f.id, sidebar_time);
             let mut row = row().pl(px(3. + 12. * item.row.depth as f32));
             let gutter = if item.parent
                 && let Some(focus) = self.sidebar_focus.get(&f.id)
@@ -571,7 +576,14 @@ impl FileManager {
                     .tab_index(0)
                     .track_focus(&focus)
                     .focus(|s| s.border_1().border_color(rgb(BLUE)))
-                    .child(if open { "▾" } else { "▸" })
+                    .child(
+                        crate::motion::disclosure_chevron(self.sidebar_motion.caret(
+                            &f.id,
+                            open,
+                            sidebar_time,
+                        ))
+                        .size(px(11.)),
+                    )
                     .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
                     .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
                         if let Some(next) = disclosure_key(
@@ -602,7 +614,7 @@ impl FileManager {
             } else {
                 div().w(px(17.)).flex_shrink_0().into_any_element()
             };
-            row = row.child(gutter).child(self.place(
+            let place = self.place(
                 item.row.folder + next_id,
                 f.root.clone(),
                 f.name.clone(),
@@ -612,8 +624,31 @@ impl FileManager {
                 },
                 window,
                 cx,
-            ));
-            folders = folders.child(row);
+            );
+            row = row.child(gutter).child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .when_some(arrival, |row, (_, y)| {
+                        row.paint_transform(gpui::PaintTransform::new(
+                            1.,
+                            gpui::point(px(0.), px(y)),
+                            gpui::point(0., 0.),
+                        ))
+                    })
+                    .child(place),
+            );
+            folders = if let Some((height, _)) = arrival {
+                folders.child(
+                    div()
+                        .h(px(29. * height))
+                        .overflow_hidden()
+                        .opacity(height)
+                        .child(row),
+                )
+            } else {
+                folders.child(row)
+            };
         }
         body = body
             .child(
@@ -636,7 +671,7 @@ impl FileManager {
                 Description::new("sidebar-chats-section", Role::Group, "Chats")
                     .wrap(chats.children(self.tour.mark(tour::Step::Chats, cx)))
             })))
-            .child(updates::footer(cx))
+            .child(updates::footer(self.side_width(window), cx))
             .child(
                 Description::new("sidebar-settings", Role::Button, "Settings").press(
                     row()
@@ -758,7 +793,7 @@ fn heading_add(id: &'static str, label: &'static str) -> gpui::Stateful<Div> {
         .justify_center()
         .size(px(18.))
         .rounded(px(4.))
-        .control_feedback()
+        .file_manager_feedback(None)
         .child(icon("plus", 12., MUTED))
         .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
 }

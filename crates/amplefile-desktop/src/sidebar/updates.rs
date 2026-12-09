@@ -183,13 +183,17 @@ fn request(view: &mut FileManager, harness: Harness, row: Update, cx: &mut Conte
 }
 
 #[cfg(target_os = "linux")]
-fn installed_update(cx: &Context<FileManager>) -> Option<Div> {
+fn installed_update(width: f32, cx: &Context<FileManager>) -> Option<Div> {
     use crate::appearance::{rgb, theme::Color};
     use crate::installed_updates::{InstalledUpdate, Status};
     let (label, version, accessible_name, tooltip) = match InstalledUpdate::status(cx) {
-        Status::Idle => return None,
+        Status::Unavailable | Status::Enrolled => return None,
         Status::Ready(version) => (
-            "Restart to Update",
+            if width < 196. {
+                "Restart"
+            } else {
+                "Restart to Update"
+            },
             Some(version.clone()),
             format!("Restart to Update: AmpleFile {version}"),
             format!(
@@ -197,14 +201,26 @@ fn installed_update(cx: &Context<FileManager>) -> Option<Div> {
             ),
         ),
         Status::Restarting => (
-            "Restarting to Update",
+            if width < 224. {
+                "Restarting"
+            } else {
+                "Restarting to Update"
+            },
             None,
             "Restarting to Update".into(),
             "AmpleFile is restarting to install the update.".into(),
         ),
     };
     Some(
-        row().mx(px(11.)).mb(px(4.)).child(
+        row().mx(px(11.)).mb(px(4.)).children(version.as_ref().map(|version| {
+            Description::new(
+                "installed-update-announcement",
+                Role::Status,
+                format!("AmpleFile {version} was installed. Restart to Update is at the bottom of the sidebar."),
+            )
+            .properties(|node| node.set_live(accesskit::Live::Polite))
+            .wrap(div().size_0())
+        })).child(
             Button::new("sidebar-installed-update")
                 .small()
                 .ghost()
@@ -231,7 +247,7 @@ fn installed_update(cx: &Context<FileManager>) -> Option<Div> {
     )
 }
 
-pub(super) fn footer(cx: &Context<FileManager>) -> impl IntoElement {
+pub(super) fn footer(_width: f32, cx: &Context<FileManager>) -> impl IntoElement {
     let updates = cx.global::<Updates>();
     let providers = column().children(updates.rows.iter().filter_map(|(harness, update)| {
         let harness = *harness;
@@ -312,6 +328,6 @@ pub(super) fn footer(cx: &Context<FileManager>) -> impl IntoElement {
         Some(line)
     }));
     #[cfg(target_os = "linux")]
-    let providers = providers.children(installed_update(cx));
+    let providers = providers.children(installed_update(_width, cx));
     providers
 }

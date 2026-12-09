@@ -97,7 +97,14 @@ pub(super) fn button(
     glyph: &'static str,
     active: bool,
 ) -> Stateful<Div> {
-    icon_button(id, label, glyph, active, true)
+    icon_button(
+        id,
+        label,
+        glyph,
+        active,
+        true,
+        Some(crate::controls::FILE_MANAGER_PRESS_SCALE),
+    )
 }
 fn tint(color: u32, target: u32, amount: u32) -> u32 {
     [16, 8, 0].into_iter().fold(0, |result, s| {
@@ -419,6 +426,9 @@ impl FileManager {
         let tab = self.chat.tab;
         let connected = self.folder.is_some() || self.agent;
         let tab_width = (self.panel_width(window) - 28.).clamp(4., 240.);
+        let composer_bounds = self.chat.models.panel_bounds.clone();
+        let menus_open = self.chat.models.open || self.chat.models.context_open;
+        let owner = cx.entity_id();
         let mut view = frame
             .arrival
             .apply(column())
@@ -427,6 +437,20 @@ impl FileManager {
             .flex_shrink_0()
             .h_full()
             .bg(rgb(INSPECT))
+            .when(connected, |pane| {
+                pane.relative().child(
+                    gpui::canvas(
+                        move |bounds, w, _| {
+                            if composer_bounds.replace(bounds) != bounds && menus_open {
+                                w.on_next_frame(move |_, cx| cx.notify(owner));
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            })
             .when(!self.agent, |pane| with_separator(pane, Placement::Left))
             .when(
                 !self.agent && self.folder.is_some() && tab != PanelTab::Chat,
@@ -461,7 +485,7 @@ impl FileManager {
                 .when(!self.agent, |view| {
                     view.child(
                         row().h(px(38.)).px(px(8.)).gap(px(4.)).child(
-                            Button::new("back-from-child")
+                            Button::file_manager("back-from-child")
                                 .ghost()
                                 .compact()
                                 .child(icon("back", 14., MUTED))

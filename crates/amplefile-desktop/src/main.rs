@@ -159,6 +159,7 @@ struct FileManager {
     standard: Vec<(PathBuf, String, &'static str)>,
     sidebar_tree: sidebar::FolderTree,
     sidebar_activity: sidebar::FolderActivity,
+    sidebar_motion: motion::FolderSidebarMotion,
     sidebar_focus: HashMap<String, FocusHandle>,
     sidebar_location: Option<PathBuf>,
     state: PathBuf,
@@ -189,6 +190,7 @@ struct FileManager {
     thumbs: preview::Thumbnails,
     pending_drives: BTreeSet<String>,
     scroll: UniformListScrollHandle,
+    scroll_motion: file_list::ScrollMotion,
     focus: FocusHandle,
     revision: u64,
     loading: bool,
@@ -250,6 +252,7 @@ impl FileManager {
             standard: standard_folders(),
             sidebar_tree: Default::default(),
             sidebar_activity: Default::default(),
+            sidebar_motion: Default::default(),
             sidebar_focus: HashMap::new(),
             sidebar_location: None,
             panes: panes::Panes::new(&state, cx),
@@ -281,6 +284,7 @@ impl FileManager {
             pending_drives: Default::default(),
             forward: Vec::new(),
             scroll: Default::default(),
+            scroll_motion: Default::default(),
             focus,
             revision: 0,
             loading: true,
@@ -853,12 +857,13 @@ fn main() {
         std::process::exit(1)
     });
     #[cfg(target_os = "linux")]
-    if amplefile_core::identity::RELEASED_LINUX
-        && let Err(error) = amplefile_host::HostClient::launch(&state)
-    {
-        eprintln!("AmpleFile could not open this profile: {error}");
-        std::process::exit(1)
-    }
+    let engine_needs_restart = amplefile_core::identity::RELEASED_LINUX
+        && amplefile_host::HostClient::launch(&state)
+            .unwrap_or_else(|error| {
+                eprintln!("AmpleFile could not open this profile: {error}");
+                std::process::exit(1)
+            })
+            .engine_needs_restart();
     #[cfg(target_os = "linux")]
     let _ = amplefile_host::HostClient::desktop_backgrounded(&state, false);
     let home = env::var_os("HOME")
@@ -890,7 +895,7 @@ fn main() {
         #[cfg(target_os = "linux")]
         {
             let restart = quit.clone();
-            installed_updates::InstalledUpdate::watch(cx, move || {
+            installed_updates::InstalledUpdate::watch(cx, state.clone(), engine_needs_restart, move || {
                 let _ = restart.try_send(QuitRequest::Restart);
             });
         }

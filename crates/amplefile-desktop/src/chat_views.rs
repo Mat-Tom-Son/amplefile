@@ -8,8 +8,8 @@ use crate::{
     views::{ACTIVE, BLUE, CONTROL, MUTED, caption, column, glyph, icon, row},
 };
 use accesskit::{Action, ActionData, ActionRequest, Live, Role};
-use gpui::{Div, FontWeight, SharedString, Stateful, div};
-use gpui_component::{Disableable, input::Input, popover::Popover, tooltip::Tooltip};
+use gpui::{Animation, AnimationExt, Div, FontWeight, SharedString, Stateful, div};
+use gpui_component::{Disableable, input::Input, tooltip::Tooltip};
 use std::rc::Rc;
 
 #[path = "chat_announcement.rs"]
@@ -53,6 +53,23 @@ impl FileManager {
             .flex_shrink_0()
             .child(icon(asset, 14., MUTED))
             .tooltip(move |w, cx| Tooltip::new(harness.label()).build(w, cx));
+        let mark = if crate::appearance::reduce_motion() {
+            mark.into_any_element()
+        } else {
+            mark.with_animation(
+                asset,
+                Animation::new(std::time::Duration::from_millis(180))
+                    .with_easing(crate::motion::ease_out),
+                |mark, t| {
+                    mark.opacity(t).paint_transform(gpui::PaintTransform::new(
+                        0.6 + 0.4 * t,
+                        gpui::Point::default(),
+                        gpui::point(0.5, 0.5),
+                    ))
+                },
+            )
+            .into_any_element()
+        };
         Some(
             Description::new(
                 "chat-harness-mark",
@@ -198,17 +215,33 @@ impl FileManager {
             .child(content)
             .children(self.transcript_announcement())
             .when(self.chat.transcript.away_from_latest(), |log| {
-                log.child(
-                    div().absolute().right(px(24.)).bottom(px(10.)).child(
-                        Button::new("jump-to-latest")
-                            .compact()
-                            .label("↓ Latest")
-                            .on_click(cx.listener(|v, _, _, cx| {
-                                v.chat.transcript.end();
-                                cx.notify();
-                            })),
-                    ),
-                )
+                let jump = div().absolute().right(px(24.)).bottom(px(10.)).child(
+                    Button::new("jump-to-latest")
+                        .compact()
+                        .label("↓ Latest")
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            v.chat.transcript.end();
+                            cx.notify();
+                        })),
+                );
+                let jump = if crate::appearance::reduce_motion() {
+                    jump.into_any_element()
+                } else {
+                    jump.with_animation(
+                        "jump-to-latest-entry",
+                        Animation::new(std::time::Duration::from_millis(180))
+                            .with_easing(crate::motion::smooth),
+                        |jump, t| {
+                            jump.opacity(t).paint_transform(gpui::PaintTransform::new(
+                                0.96 + 0.04 * t,
+                                gpui::point(px(0.), px(6. * (1. - t))),
+                                gpui::point(0.5, 0.5),
+                            ))
+                        },
+                    )
+                    .into_any_element()
+                };
+                log.child(jump)
             })
     }
 
@@ -544,6 +577,15 @@ impl FileManager {
                 d.child(
                     row()
                         .id(SharedString::from(format!("footer-{id}")))
+                        .map(|mut footer| {
+                            footer
+                                .interactivity()
+                                .set_style_transition(gpui::StyleTransition {
+                                    easing: crate::motion::ease,
+                                    ..crate::controls::transition(120, None)
+                                });
+                            footer
+                        })
                         .focusable()
                         .h(px(24.))
                         .mt(px(2.))
@@ -601,7 +643,7 @@ impl FileManager {
         Some(Description::new("turn-summary", Role::Group, "Turn Summary").wrap(card))
     }
 
-    fn follow_up_prompt(&self, cx: &Context<Self>) -> Option<Button> {
+    fn follow_up_prompt(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         if self.agent
             || self.chat.opening
             || self.chat.unavailable
@@ -624,21 +666,50 @@ impl FileManager {
         if prompt.is_empty() {
             return None;
         }
+        let accent = self
+            .folder
+            .as_ref()
+            .and_then(|folder| self.extras.styles.get(&folder.id).map(|style| style.color))
+            .unwrap_or(crate::appearance::theme::SUGGESTED_PROMPT_ACCENT);
+        let text = rgb(Color::AccentText);
+        let outline = gpui::rgb(accent);
+        let tint = |a| gpui::Rgba { a, ..outline };
+        let highlight = move |mut style: gpui::StyleRefinement| {
+            style.box_shadow = Some(vec![crate::controls::focus_ring(tint(0.12), 3.)]);
+            style.bg(tint(0.17)).text_color(text).border_color(outline)
+        };
+        let tooltip = SharedString::from(prompt.clone());
         Some(
-            Button::new("suggested-follow-up")
-                .compact()
-                .ghost()
-                .accessible_as(Role::Button, format!("Use suggested prompt: {prompt}"))
-                .tooltip(prompt.clone())
-                .child(caption(prompt.clone()).truncate())
-                .on_click(cx.listener(move |view, _, w, cx| {
+            Description::new(
+                "suggested-follow-up",
+                Role::Button,
+                format!("Use suggested prompt: {prompt}"),
+            )
+            .press(
+                row()
+                    .id("suggested-follow-up")
+                    .h(px(28.))
+                    .px(px(9.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(tint(0.38))
+                    .bg(tint(0.11))
+                    .text_color(text)
+                    .cursor_default()
+                    .transition_feedback_with(160, None, crate::motion::smooth)
+                    .hover(highlight)
+                    .in_focus(highlight)
+                    .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                    .child(div().truncate().text_size(px(12.)).child(prompt.clone())),
+                cx.listener(move |view, _, w, cx| {
                     if !view.blocks_new_message() {
                         view.chat.input.update(cx, |input, cx| {
                             input.set_value(prompt.clone(), w, cx);
                             input.focus(w, cx);
                         });
                     }
-                })),
+                }),
+            ),
         )
     }
     pub(super) fn worker_chat_header(&self, cx: &Context<Self>) -> gpui::AnyElement {
@@ -737,6 +808,8 @@ impl FileManager {
         .max(1.));
         let agent_focused =
             self.agent && self.chat.input.read(cx).focus_handle(cx).is_focused(window);
+        let panel_focused =
+            chat_panel && self.chat.input.read(cx).focus_handle(cx).is_focused(window);
         let mentions = self.worker_mentions(cx);
         let mention_keys = mentions.is_some();
         let enabled = !self.chat.stopping && (running || can_send);
@@ -758,13 +831,18 @@ impl FileManager {
             "Stop" => "Stop (Ctrl+.)",
             _ => "Send Message (Return)",
         };
-        let command = icon_button(
-            "send-stop",
-            tooltip,
-            if running { "stop" } else { "send" },
-            running || can_send,
-            enabled,
-        )
+        let command = if self.agent {
+            crate::controls::agent_composer_button(tooltip, running, enabled)
+        } else {
+            icon_button(
+                "send-stop",
+                tooltip,
+                if running { "stop" } else { "send" },
+                running || can_send,
+                enabled,
+                Some(crate::controls::CONTROL_PRESS_SCALE),
+            )
+        }
         .flex_shrink_0();
         let desc =
             crate::semantics::Description::new("composer-command", accesskit::Role::Button, label);
@@ -804,6 +882,7 @@ impl FileManager {
             .child(
                 row()
                     .id("composer-drop")
+                    .transition_feedback(180, None)
                     .relative()
                     .children(self.tour.mark(tour::Step::Message, cx))
                     .w_full()
@@ -835,6 +914,16 @@ impl FileManager {
                     .rounded(px(17.))
                     .border_1()
                     .border_color(rgb(if agent_focused { BLUE } else { ACTIVE }))
+                    .when(panel_focused, |mut input| {
+                        let accent = appearance::accent_roles();
+                        let ring = gpui::Rgba {
+                            a: 0.22,
+                            ..gpui::rgb(accent.solid)
+                        };
+                        input.style().box_shadow =
+                            Some(vec![crate::controls::focus_ring(ring, 3.)]);
+                        input.border_color(gpui::rgb(accent.solid))
+                    })
                     .p(px(3.))
                     .pl(px(10.))
                     .child(
@@ -933,31 +1022,30 @@ impl FileManager {
         }
         row()
             .child(
-                Popover::new("chat-models")
-                    .appearance(false)
-                    .anchor(gpui::Corner::BottomLeft)
-                    .open(picker.open)
-                    .track_focus(&picker.focus)
-                    .trigger(
-                        control
-                            .child(icon("chevron", 12., MUTED))
-                            .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
-                                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                                    v.show_models(false, w, cx);
-                                }
-                            })),
-                    )
-                    .on_open_change(cx.listener(|v, open, w, cx| {
+                crate::motion::MotionPopover::new(
+                    "chat-models",
+                    picker.open,
+                    control
+                        .child(icon("chevron", 12., MUTED))
+                        .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
+                            if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                                v.show_models(false, w, cx);
+                            }
+                        })),
+                    cx.listener(|v, open, w, cx| {
                         if *open != v.chat.models.open {
                             v.show_models(false, w, cx);
                         }
-                    }))
-                    .when(picker.open, |p| {
-                        p.child(crate::motion::composer_menu(
-                            self.model_picker(cx).w(px(280.)),
-                            cx,
-                        ))
                     }),
+                )
+                .composer(
+                    picker.panel_bounds.get(),
+                    self.agent,
+                    px(if self.agent { 5. } else { 9. }),
+                )
+                .replaced_by_menu(picker.context_open)
+                .track_focus(&picker.focus)
+                .when(picker.open, |p| p.child(self.model_picker(cx).w(px(280.)))),
             )
             .when(
                 !self.agent && self.chat.tab == PanelTab::Chat && picker.selected.is_some(),

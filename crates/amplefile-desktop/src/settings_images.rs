@@ -210,7 +210,12 @@ impl Settings {
         }
         let Some(providers) = self.data["providers"].as_array() else {
             return section.when(error.is_none(), |section| {
-                section.child(note("Loading Image Providers…"))
+                section.child(
+                    row()
+                        .gap(px(6.))
+                        .child(crate::controls::spinner("image-providers-busy", 16.))
+                        .child(note("Loading Image Providers…")),
+                )
             });
         };
         if providers
@@ -445,29 +450,35 @@ impl Settings {
             .unwrap_or("Automatic");
         let i = self.model_rows.len();
         let open = self.model_row == Some(i);
-        let mut menu = gpui_component::popover::Popover::new("image-model-picker")
-            .anchor(gpui::Corner::TopRight)
-            .open(open)
-            .track_focus(&self.filter.read(cx).focus_handle(cx))
+        let trigger = columns
             .trigger(
-                columns
-                    .trigger("image-model-menu", label.to_owned(), choices.len() > 1)
-                    .accessible_as(Role::ComboBox, "Image Model")
-                    .accessible_properties({
-                        let label = label.to_owned();
-                        move |node| {
-                            node.set_expanded(open);
-                            node.set_has_popup(accesskit::HasPopup::Listbox);
-                            node.set_value(label);
-                        }
-                    })
-                    .on_click(cx.listener(move |s, event: &gpui::ClickEvent, w, cx| {
-                        if matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                            s.open_model_row(i, !open, w, cx);
-                        }
-                    })),
+                "image-model-menu",
+                label.to_owned(),
+                choices.len() > 1,
+                open,
             )
-            .on_open_change(cx.listener(move |s, open, w, cx| s.open_model_row(i, *open, w, cx)));
+            .accessible_as(Role::ComboBox, "Image Model")
+            .accessible_properties({
+                let label = label.to_owned();
+                move |node| {
+                    node.set_expanded(open);
+                    node.set_has_popup(accesskit::HasPopup::Listbox);
+                    node.set_value(label);
+                }
+            })
+            .on_click(cx.listener(move |s, event: &gpui::ClickEvent, w, cx| {
+                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                    s.open_model_row(i, !open, w, cx);
+                }
+            }));
+        let mut menu = crate::motion::MotionPopover::new(
+            "image-model-picker",
+            open,
+            trigger,
+            cx.listener(move |s, open, w, cx| s.open_model_row(i, *open, w, cx)),
+        )
+        .align_right()
+        .track_focus(&self.filter.read(cx).focus_handle(cx));
         if open {
             let query = self.filter.read(cx).value().to_lowercase();
             let mut list = col()

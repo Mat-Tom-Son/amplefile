@@ -1294,3 +1294,46 @@ fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
 
     return ycbcr_to_RGB * y_cb_cr;
 }
+
+
+struct BlurParams {
+    axis: vec2<f32>,
+    center_weight: f32,
+    opacity: f32,
+    taps: array<vec4<f32>, 24>,
+    tap_count: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+}
+var<uniform> blur: BlurParams;
+var t_original: texture_2d<f32>;
+
+@vertex
+fn vs_backdrop_blur(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
+    let uv = vec2<f32>(f32(vertex & 1u), f32(vertex >> 1u));
+    return vec4<f32>(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, 0.0, 1.0);
+}
+
+@fragment
+fn fs_backdrop_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let pixel = vec2<i32>(position.xy);
+    if blur.tap_count == 0u {
+        return textureLoad(t_sprite, pixel, 0);
+    }
+    let size = vec2<f32>(textureDimensions(t_sprite));
+    let uv = position.xy / size;
+    let step = blur.axis / size;
+    var color = blur.center_weight * textureSampleLevel(t_sprite, s_sprite, uv, 0.0);
+    for (var i = 0u; i < blur.tap_count; i += 1u) {
+        let pair = blur.taps[i / 2u];
+        let tap = select(pair.xy, pair.zw, (i & 1u) != 0u);
+        let delta = step * tap.x;
+        color += tap.y * (textureSampleLevel(t_sprite, s_sprite, uv - delta, 0.0)
+            + textureSampleLevel(t_sprite, s_sprite, uv + delta, 0.0));
+    }
+    if blur.opacity == 1.0 {
+        return color;
+    }
+    return mix(textureLoad(t_original, pixel, 0), color, blur.opacity);
+}

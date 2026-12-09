@@ -756,7 +756,7 @@ impl FileManager {
                         .gap(px(7.))
                         .when(connectable, |row| {
                             row.child(
-                                Button::new("connect")
+                                Button::file_manager("connect")
                                     .label("Connect This Folder")
                                     .accessible()
                                     .when(
@@ -772,7 +772,7 @@ impl FileManager {
                         })
                         .when(setup, |row| {
                             row.child(
-                                Button::new("setup-unconnected-ai")
+                                Button::file_manager("setup-unconnected-ai")
                                     .label("Set Up AI…")
                                     .accessible()
                                     .compact()
@@ -804,7 +804,7 @@ impl FileManager {
                         row()
                             .gap(px(8.))
                             .child(
-                                Button::new("setup-worker")
+                                Button::file_manager("setup-worker")
                                     .compact()
                                     .primary()
                                     .label("Set Up for Me")
@@ -812,7 +812,7 @@ impl FileManager {
                                     .on_click(cx.listener(|v, _, w, cx| v.answer_setup(true, w, cx))),
                             )
                             .child(
-                                Button::new("dismiss-worker-setup")
+                                Button::file_manager("dismiss-worker-setup")
                                     .compact()
                                     .label("No Thanks")
                                     .accessible()
@@ -898,7 +898,16 @@ impl FileManager {
                                 .h_full()
                                 .justify_center()
                                 .rounded(px(5.))
-                                .when(!selected, |tab| tab.control_feedback())
+                                .map(|tab| {
+                                    if selected {
+                                        tab.transition_feedback(
+                                            110,
+                                            Some(crate::controls::FILE_MANAGER_PRESS_SCALE),
+                                        )
+                                    } else {
+                                        tab.file_manager_feedback(None)
+                                    }
+                                })
                                 .focus(|tab| tab.border_1().border_color(rgb(BLUE)))
                                 .children(
                                     history

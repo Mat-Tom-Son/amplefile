@@ -34,6 +34,7 @@ impl FileManager {
         };
         let cap = |id, label, glyph| {
             Button::new(id)
+                .without_press_scale()
                 .ghost()
                 .compact()
                 .size(px(25.))

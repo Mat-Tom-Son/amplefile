@@ -13,6 +13,7 @@ pub use crate::identity::PICKER_BUS;
 use crate::identity::{
     RELEASE_CLI_COMMAND as RELEASE_PICKER_ID, RELEASE_DESKTOP_ENTRY as RELEASE_DESKTOP_ID,
 };
+pub use bus::OpenFiles;
 use serde::{Deserialize, Serialize};
 pub use show_files::{ShowFiles, ShowFilesState};
 use std::{
@@ -25,6 +26,7 @@ const CHOOSER: &str = "org.freedesktop.impl.portal.FileChooser";
 pub enum Setting {
     OpenFolders,
     FilePicker,
+    ShowFiles,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +45,8 @@ struct Inner {
     launcher: PathBuf,
     paths: config::Paths,
     changing: Mutex<()>,
+    open_files: Option<OpenFiles>,
+    file_manager_bus: Mutex<Option<zbus::blocking::Connection>>,
 }
 #[derive(Clone)]
 pub struct LinuxFileManager(Arc<Inner>);
@@ -51,11 +55,26 @@ fn problem(v: impl ToString) -> io::Error {
 }
 impl LinuxFileManager {
     pub fn open(launcher: &Path, profile: &Path) -> io::Result<Self> {
-        let launcher = launcher.canonicalize()?;
+        Self::open_with_file_manager(launcher, profile, None)
+    }
+
+    pub fn open_with_file_manager(
+        launcher: &Path,
+        profile: &Path,
+        open_files: Option<OpenFiles>,
+    ) -> io::Result<Self> {
+        let resolved = launcher.canonicalize()?;
+        let launcher = if launcher == Path::new(crate::identity::INSTALLED_DESKTOP) {
+            launcher.to_owned()
+        } else {
+            resolved
+        };
         let this = Self(Arc::new(Inner {
             launcher,
             paths: config::Paths::new(profile)?,
             changing: Mutex::default(),
+            open_files: open_files.filter(|_| crate::identity::RELEASED_LINUX),
+            file_manager_bus: Mutex::default(),
         }));
         for cleanup in [
             legacy::file_manager(&this.0.paths.data, &this.0.launcher),
@@ -78,8 +97,29 @@ impl LinuxFileManager {
                 }
             }
         }
+        if let Err(error) = this.update_file_manager_bus() {
+            eprintln!("Could not open the File Manager service: {error}");
+        }
         Ok(this)
     }
+
+    fn update_file_manager_bus(&self) -> io::Result<()> {
+        let Some(open_files) = &self.0.open_files else {
+            return Ok(());
+        };
+        let mut connection = self.0.file_manager_bus.lock().map_err(problem)?;
+        if show_files::enabled(&self.0.paths, &self.0.launcher) {
+            if connection.is_none() {
+                *connection = Some(bus::answer(open_files.clone()).map_err(problem)?);
+            }
+        } else if let Some(connection) = connection.take() {
+            connection
+                .release_name(show_files::FILE_MANAGER_BUS)
+                .map_err(problem)?;
+        }
+        Ok(())
+    }
+
     pub fn status(&self) -> io::Result<Status> {
         let handler = self.0.paths.handler()?;
         let open_folders = handler.as_deref() == Some(DESKTOP_ID);
@@ -103,7 +143,13 @@ impl LinuxFileManager {
             folder_handler_name,
             previous_folder_handler_name,
             folder_handler: handler,
-            show_files: show_files::read(&self.0.paths),
+            show_files: show_files::read(
+                &self.0.paths,
+                self.0
+                    .open_files
+                    .as_ref()
+                    .map(|_| self.0.launcher.as_path()),
+            ),
             file_picker: picker.enabled,
             file_picker_available: picker.available,
             file_picker_behind_release: picker.behind_release,
@@ -119,6 +165,15 @@ impl LinuxFileManager {
                     legacy::picker(&self.0.paths, &self.0.launcher)?;
                 }
                 self.0.paths.picker(enabled, &self.0.launcher)?;
+            }
+            Setting::ShowFiles => {
+                if self.0.open_files.is_none() {
+                    return Err(problem("Change this setting in the released AmpleFile."));
+                }
+                if show_files::set(&self.0.paths, &self.0.launcher, enabled)? {
+                    let _ = bus::reload();
+                }
+                self.update_file_manager_bus()?;
             }
         }
         self.status()

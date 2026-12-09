@@ -1,0 +1,585 @@
+diff --git a/src/elements/div.rs b/src/elements/div.rs
+index dff53baf..cceb1dc8 100644
+--- a/src/elements/div.rs
++++ b/src/elements/div.rs
+@@ -15,6 +15,7 @@
+ //! and Tailwind-like styling that you can use to build your own custom elements. Div is
+ //! constructed by combining these two systems into an all-in-one element.
+ 
++use super::style_transition::StyleTransitionState;
+ use crate::{
+     AbsoluteLength, Action, AnyDrag, AnyElement, AnyTooltip, AnyView, App, Bounds, ClickEvent,
+     DispatchPhase, Display, Element, ElementId, Entity, FocusHandle, Global, GlobalElementId,
+@@ -1541,6 +1542,7 @@ pub struct Interactivity {
+     pub(crate) hover_style: Option<Box<StyleRefinement>>,
+     pub(crate) group_hover_style: Option<GroupStyle>,
+     pub(crate) active_style: Option<Box<StyleRefinement>>,
++    pub(crate) style_transition: Option<Box<crate::StyleTransition>>,
+     pub(crate) group_active_style: Option<GroupStyle>,
+     pub(crate) drag_over_styles: Vec<(
+         TypeId,
+@@ -1575,6 +1577,11 @@ pub struct Interactivity {
+ }
+ 
+ impl Interactivity {
++    /// Interpolate resolved paint properties on a stateful element.
++    pub fn set_style_transition(&mut self, transition: crate::StyleTransition) {
++        self.style_transition = Some(Box::new(transition));
++    }
++
+     /// Layout this element according to this interactivity state's configured styles
+     pub fn request_layout(
+         &mut self,
+@@ -1835,7 +1842,22 @@ impl Interactivity {
+                 let mut element_state =
+                     element_state.map(|element_state| element_state.unwrap_or_default());
+ 
+-                let style = self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
++                let mut style =
++                    self.compute_style_internal(hitbox, element_state.as_mut(), window, cx);
++                let mut scale = 1.;
++                if let Some(timing) = self.style_transition.as_deref()
++                    && let Some(state) = element_state.as_mut()
++                {
++                    let pressed = timing.press.is_some() && state.is_primary_pressed();
++                    let ink = style
++                        .text
++                        .color
++                        .unwrap_or_else(|| window.text_style().color);
++                    scale = state
++                        .style_transition
++                        .get_or_insert_with(Default::default)
++                        .apply(&mut style, ink, pressed, *timing, window);
++                }
+ 
+                 #[cfg(any(feature = "test-support", test))]
+                 if let Some(debug_selector) = &self.debug_selector {
+@@ -1859,70 +1881,87 @@ impl Interactivity {
+                     window.next_frame.tab_stops.insert(focus_handle);
+                 }
+ 
+-                window.with_element_opacity(style.opacity, |window| {
+-                    style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
+-                        window.with_text_style(style.text_style().cloned(), |window| {
+-                            window.with_content_mask(
+-                                style.overflow_mask(bounds, window.rem_size()),
+-                                |window| {
+-                                    window.with_tab_group(tab_group, |window| {
+-                                        if let Some(hitbox) = hitbox {
+-                                            #[cfg(debug_assertions)]
+-                                            self.paint_debug_info(
+-                                                global_id, hitbox, &style, window, cx,
+-                                            );
+-
+-                                            if let Some(drag) = cx.active_drag.as_ref() {
+-                                                if let Some(mouse_cursor) = drag.cursor_style {
+-                                                    window.set_window_cursor_style(mouse_cursor);
++                let draw = |window: &mut Window| {
++                    window.with_element_opacity(style.opacity, |window| {
++                        style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
++                            window.with_text_style(style.text_style().cloned(), |window| {
++                                window.with_content_mask(
++                                    style.overflow_mask(bounds, window.rem_size()),
++                                    |window| {
++                                        window.with_tab_group(tab_group, |window| {
++                                            if let Some(hitbox) = hitbox {
++                                                #[cfg(debug_assertions)]
++                                                self.paint_debug_info(
++                                                    global_id, hitbox, &style, window, cx,
++                                                );
++
++                                                if let Some(drag) = cx.active_drag.as_ref() {
++                                                    if let Some(mouse_cursor) = drag.cursor_style {
++                                                        window
++                                                            .set_window_cursor_style(mouse_cursor);
++                                                    }
++                                                } else {
++                                                    if let Some(mouse_cursor) = style.mouse_cursor {
++                                                        window
++                                                            .set_cursor_style(mouse_cursor, hitbox);
++                                                    }
+                                                 }
+-                                            } else {
+-                                                if let Some(mouse_cursor) = style.mouse_cursor {
+-                                                    window.set_cursor_style(mouse_cursor, hitbox);
++
++                                                if let Some(group) = self.group.clone() {
++                                                    GroupHitboxes::push(group, hitbox.id, cx);
+                                                 }
+-                                            }
+ 
+-                                            if let Some(group) = self.group.clone() {
+-                                                GroupHitboxes::push(group, hitbox.id, cx);
+-                                            }
++                                                if let Some(area) = self.window_control {
++                                                    window.insert_window_control_hitbox(
++                                                        area,
++                                                        hitbox.clone(),
++                                                    );
++                                                }
+ 
+-                                            if let Some(area) = self.window_control {
+-                                                window.insert_window_control_hitbox(
+-                                                    area,
+-                                                    hitbox.clone(),
++                                                self.paint_mouse_listeners(
++                                                    hitbox,
++                                                    element_state.as_mut(),
++                                                    window,
++                                                    cx,
++                                                );
++                                                self.paint_scroll_listener(
++                                                    hitbox, &style, window, cx,
+                                                 );
+                                             }
+ 
+-                                            self.paint_mouse_listeners(
+-                                                hitbox,
+-                                                element_state.as_mut(),
+-                                                window,
+-                                                cx,
+-                                            );
+-                                            self.paint_scroll_listener(hitbox, &style, window, cx);
+-                                        }
+-
+-                                        self.paint_keyboard_listeners(window, cx);
+-                                        f(&style, window, cx);
+-
+-                                        if let Some(_hitbox) = hitbox {
+-                                            #[cfg(any(feature = "inspector", debug_assertions))]
+-                                            window.insert_inspector_hitbox(
+-                                                _hitbox.id,
+-                                                _inspector_id,
+-                                                cx,
+-                                            );
+-
+-                                            if let Some(group) = self.group.as_ref() {
+-                                                GroupHitboxes::pop(group, cx);
++                                            self.paint_keyboard_listeners(window, cx);
++                                            f(&style, window, cx);
++
++                                            if let Some(_hitbox) = hitbox {
++                                                #[cfg(any(
++                                                    feature = "inspector",
++                                                    debug_assertions
++                                                ))]
++                                                window.insert_inspector_hitbox(
++                                                    _hitbox.id,
++                                                    _inspector_id,
++                                                    cx,
++                                                );
++
++                                                if let Some(group) = self.group.as_ref() {
++                                                    GroupHitboxes::pop(group, cx);
++                                                }
+                                             }
+-                                        }
+-                                    })
+-                                },
+-                            );
++                                        })
++                                    },
++                                );
++                            });
+                         });
+-                    });
+-                });
++                    })
++                };
++
++                if scale == 1. {
++                    draw(window);
++                } else {
++                    let transform =
++                        crate::PaintTransform::new(scale, Point::default(), point(0.5, 0.5));
++                    window.with_paint_transform(bounds, transform, draw);
++                }
+ 
+                 ((), element_state)
+             },
+@@ -1938,6 +1977,7 @@ impl Interactivity {
+         window: &mut Window,
+         cx: &mut App,
+     ) {
++        use super::style_transition::StyleTransitionState;
+         use crate::{BorderStyle, TextAlign};
+ 
+         if global_id.is_some()
+@@ -2373,8 +2413,12 @@ impl Interactivity {
+                     .as_ref()
+                     .and_then(|group_active| GroupHitboxes::get(&group_active.group, cx));
+                 let hitbox = hitbox.clone();
+-                window.on_mouse_event(move |_: &MouseDownEvent, phase, window, _cx| {
+-                    if phase == DispatchPhase::Bubble && !window.default_prevented() {
++                let primary_only = self.style_transition.is_some();
++                window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _cx| {
++                    if phase == DispatchPhase::Bubble
++                        && !window.default_prevented()
++                        && (!primary_only || event.button == MouseButton::Left)
++                    {
+                         let group_hovered = active_group_hitbox
+                             .is_some_and(|group_hitbox_id| group_hitbox_id.is_hovered(window));
+                         let element_hovered = hitbox.is_hovered(window);
+@@ -2582,6 +2626,8 @@ impl Interactivity {
+         }
+ 
+         if let Some(element_state) = element_state {
++            let pending_press =
++                self.style_transition.is_some() && element_state.pending_primary_press();
+             let clicked_state = element_state
+                 .clicked_state
+                 .get_or_insert_with(Default::default)
+@@ -2593,7 +2639,7 @@ impl Interactivity {
+             }
+ 
+             if let Some(active_style) = self.active_style.as_ref()
+-                && clicked_state.element
++                && (clicked_state.element || pending_press)
+             {
+                 style.refine(active_style)
+             }
+@@ -2613,6 +2659,23 @@ pub struct InteractiveElementState {
+     pub(crate) pending_mouse_down: Option<Rc<RefCell<Option<MouseDownEvent>>>>,
+     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
+     pub(crate) active_tooltip: Option<Rc<RefCell<Option<ActiveTooltip>>>>,
++    style_transition: Option<Box<StyleTransitionState>>,
++}
++
++impl InteractiveElementState {
++    fn pending_primary_press(&self) -> bool {
++        self.pending_mouse_down
++            .as_ref()
++            .is_some_and(|down| down.borrow().is_some())
++    }
++
++    fn is_primary_pressed(&self) -> bool {
++        self.pending_primary_press()
++            || self
++                .clicked_state
++                .as_ref()
++                .is_some_and(|clicked| clicked.borrow().element)
++    }
+ }
+ 
+ /// Whether or not the element or a group that contains it is clicked by the mouse.
+diff --git a/src/elements/mod.rs b/src/elements/mod.rs
+index bfbc08b3..c4b0af53 100644
+--- a/src/elements/mod.rs
++++ b/src/elements/mod.rs
+@@ -6,6 +6,7 @@ mod div;
+ mod image_cache;
+ mod img;
+ mod list;
++mod style_transition;
+ mod surface;
+ mod svg;
+ mod text;
+@@ -19,6 +20,7 @@ pub use div::*;
+ pub use image_cache::*;
+ pub use img::*;
+ pub use list::*;
++pub use style_transition::*;
+ pub use surface::*;
+ pub use svg::*;
+ pub use text::*;
+diff --git a/src/elements/style_transition.rs b/src/elements/style_transition.rs
+new file mode 100644
+index 00000000..c5a772f2
+--- /dev/null
++++ b/src/elements/style_transition.rs
+@@ -0,0 +1,255 @@
++//! Opt-in interpolation after GPUI resolves focus, hover, and active styles.
++use crate::{BackgroundTag, Fill, Hsla, Rgba, Style, Window};
++use std::time::{Duration, Instant};
++
++/// Timing for interpolating the paint properties of an interactive element.
++#[derive(Clone, Copy)]
++pub struct StyleTransition {
++    /// Duration for background, foreground, border, and opacity changes.
++    pub duration: Duration,
++    /// Maps an elapsed fraction to the interpolation fraction.
++    pub easing: fn(f32) -> f32,
++    /// Optional scale feedback for a primary-button press.
++    pub press: Option<PressTransition>,
++    /// Apply target values immediately and cancel any active transitions.
++    pub reduced: bool,
++}
++
++/// Paint-only scale during a press.
++#[derive(Clone, Copy)]
++pub struct PressTransition {
++    /// Scale while held.
++    pub scale: f32,
++    /// Duration when pressing.
++    pub down: Duration,
++    /// Duration when releasing.
++    pub up: Duration,
++    /// Maps an elapsed fraction to the interpolation fraction.
++    pub easing: fn(f32) -> f32,
++}
++
++#[derive(Default)]
++pub(super) struct StyleTransitionState {
++    background: Option<Track<Option<Hsla>>>,
++    foreground: Option<Track<Option<Hsla>>>,
++    border: Option<Track<Option<Hsla>>>,
++    opacity: Option<Track<f32>>,
++    scale: Option<Track<f32>>,
++}
++
++impl StyleTransitionState {
++    pub(super) fn apply(
++        &mut self,
++        style: &mut Style,
++        inherited_color: Hsla,
++        pressed: bool,
++        timing: StyleTransition,
++        window: &Window,
++    ) -> f32 {
++        let now = Instant::now();
++        let mut active = false;
++        let duration = if timing.reduced {
++            Duration::ZERO
++        } else {
++            timing.duration
++        };
++        let background = style.background.as_ref().and_then(Fill::color);
++        if background.is_none_or(|fill| fill.tag == BackgroundTag::Solid) {
++            let mut color = background.map(|fill| fill.solid);
++            active |= sample(
++                &mut self.background,
++                &mut color,
++                now,
++                duration,
++                timing.easing,
++                blend_color,
++            );
++            style.background = color.map(Fill::from);
++        } else {
++            self.background = None;
++        }
++        let mut foreground = Some(style.text.color.unwrap_or(inherited_color));
++        active |= sample(
++            &mut self.foreground,
++            &mut foreground,
++            now,
++            duration,
++            timing.easing,
++            blend_color,
++        );
++        if style.text.color.is_some() || foreground != Some(inherited_color) {
++            style.text.color = foreground;
++        }
++        active |= sample(
++            &mut self.border,
++            &mut style.border_color,
++            now,
++            duration,
++            timing.easing,
++            blend_color,
++        );
++        let mut opacity = style.opacity.unwrap_or(1.);
++        active |= sample(
++            &mut self.opacity,
++            &mut opacity,
++            now,
++            duration,
++            timing.easing,
++            lerp,
++        );
++        if style.opacity.is_some() || opacity != 1. {
++            style.opacity = Some(opacity);
++        }
++        let mut scale = 1.;
++        if let Some(press) = timing.press {
++            let duration = if timing.reduced {
++                Duration::ZERO
++            } else if pressed {
++                press.down
++            } else {
++                press.up
++            };
++            if pressed {
++                scale = press.scale;
++            }
++            active |= sample(
++                &mut self.scale,
++                &mut scale,
++                now,
++                duration,
++                press.easing,
++                lerp,
++            );
++        } else {
++            self.scale = None;
++        }
++        if active {
++            window.request_animation_frame();
++        }
++        scale
++    }
++}
++
++struct Track<T> {
++    target: T,
++    flight: Option<Flight<T>>,
++}
++
++struct Flight<T> {
++    started: Instant,
++    duration: Duration,
++    from: T,
++    reversing_start: T,
++    shortening: f32,
++}
++
++impl<T> Flight<T> {
++    fn progress(&self, now: Instant, ease: fn(f32) -> f32) -> f32 {
++        ease((now.duration_since(self.started).as_secs_f32() / self.duration.as_secs_f32()).min(1.))
++    }
++}
++
++fn sample<T: Copy + PartialEq>(
++    track: &mut Option<Track<T>>,
++    value: &mut T,
++    now: Instant,
++    duration: Duration,
++    ease: fn(f32) -> f32,
++    interpolate: impl Fn(T, T, f32) -> T,
++) -> bool {
++    let track = track.get_or_insert(Track {
++        target: *value,
++        flight: None,
++    });
++    if duration.is_zero() {
++        track.flight = None;
++        track.target = *value;
++        return false;
++    }
++    if let Some(flight) = &track.flight
++        && now.duration_since(flight.started) >= flight.duration
++    {
++        track.flight = None;
++    }
++    if *value != track.target {
++        let old_target = track.target;
++        track.target = *value;
++        let mut from = old_target;
++        let mut reversing_start = old_target;
++        let mut shortening = 1.;
++        if let Some(flight) = &track.flight {
++            let progress = flight.progress(now, ease);
++            from = interpolate(flight.from, old_target, progress);
++            if *value == flight.reversing_start {
++                // CSS Transitions 3.1: reverse from the visible value and shorten
++                // the new transition by the fraction traversed on this flight.
++                shortening = (progress * flight.shortening + (1. - flight.shortening))
++                    .abs()
++                    .min(1.);
++            } else {
++                reversing_start = from;
++            }
++        }
++        let duration = duration.mul_f32(shortening);
++        track.flight = (from != *value && !duration.is_zero()).then_some(Flight {
++            started: now,
++            duration,
++            from,
++            reversing_start,
++            shortening,
++        });
++    }
++    if let Some(flight) = &track.flight {
++        *value = interpolate(flight.from, track.target, flight.progress(now, ease));
++        true
++    } else {
++        false
++    }
++}
++
++fn lerp(a: f32, b: f32, t: f32) -> f32 {
++    a + (b - a) * t
++}
++
++fn blend_color(a: Option<Hsla>, b: Option<Hsla>, t: f32) -> Option<Hsla> {
++    let a = a.map(Rgba::from).unwrap_or_default();
++    let b = b.map(Rgba::from).unwrap_or_default();
++    let alpha = lerp(a.a, b.a, t);
++    (alpha > 0.).then(|| {
++        Rgba {
++            r: lerp(a.r * a.a, b.r * b.a, t) / alpha,
++            g: lerp(a.g * a.a, b.g * b.a, t) / alpha,
++            b: lerp(a.b * a.a, b.b * b.a, t) / alpha,
++            a: alpha,
++        }
++        .into()
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn reversal_uses_the_visible_value_and_shortens_release_travel() {
++        let start = Instant::now();
++        let duration = Duration::from_millis(100);
++        let mut track = None;
++        let step = |track: &mut _, at, mut target| {
++            let active = sample(
++                track,
++                &mut target,
++                start + Duration::from_millis(at),
++                duration,
++                |t| t,
++                lerp,
++            );
++            (target, active)
++        };
++        assert_eq!(step(&mut track, 0, 1.), (1., false));
++        assert_eq!(step(&mut track, 2, 0.), (1., true));
++        assert_eq!(step(&mut track, 27, 1.), (0.75, true));
++        assert_eq!(step(&mut track, 39, 1.), (0.87, true));
++        assert_eq!(step(&mut track, 52, 1.), (1., false));
++    }
++}
+diff --git a/src/scene.rs b/src/scene.rs
+index ab718e0a..0c627eb4 100644
+--- a/src/scene.rs
++++ b/src/scene.rs
+@@ -362,13 +362,10 @@ impl SceneTransform {
+     }
+ 
+     fn bounds(self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+-        Bounds::new(self.point(bounds.origin), bounds.size * self.scale)
+-    }
+-
+-    fn mask(self, mask: ContentMask<ScaledPixels>) -> ContentMask<ScaledPixels> {
+-        ContentMask {
+-            bounds: self.bounds(mask.bounds),
+-        }
++        Bounds::new(
++            self.point(bounds.origin),
++            bounds.size.map(|value| value * self.scale),
++        )
+     }
+ }
+ 
+@@ -437,7 +434,7 @@ impl Primitive {
+                     .translate(transform.offset)
+                     .scale(crate::size(scale, scale))
+                     .compose(p.transformation);
+-                p.content_mask = transform.mask(p.content_mask);
++                p.content_mask.bounds = transform.bounds(p.content_mask.bounds);
+                 return;
+             }
+             Self::PolychromeSprite(p) => {
+@@ -447,7 +444,7 @@ impl Primitive {
+             Self::Surface(p) => (&mut p.bounds, &mut p.content_mask),
+         };
+         *bounds = transform.bounds(*bounds);
+-        *mask = transform.mask(*mask);
++        mask.bounds = transform.bounds(mask.bounds);
+     }
+ 
+     pub fn bounds(&self) -> &Bounds<ScaledPixels> {

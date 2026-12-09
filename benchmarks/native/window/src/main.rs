@@ -104,6 +104,7 @@ fn launch(
         "LP_NUM_THREADS",
         "GVFS_DISABLE_FUSE",
         "GIO_USE_VFS",
+        "GSETTINGS_BACKEND",
         "LANG",
         "LC_ALL",
     ] {

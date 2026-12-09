@@ -35,6 +35,60 @@ fn component(v: &str) -> bool {
 fn bin(p: PathBuf) -> Option<PathBuf> {
     harness::resolve(p.as_os_str())
 }
+
+/// RPM removes the old release folder at the end of the transaction. A
+/// Worker can still launch its CLI and tool server until this Engine retires.
+#[cfg(target_os = "linux")]
+pub(crate) fn pin_release_helpers(root: &Path, bundle: &Path) -> io::Result<tempfile::TempDir> {
+    let parent = root.join("engine");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&parent)?;
+    let helpers = tempfile::Builder::new()
+        .prefix(".native-session-")
+        .tempdir_in(parent)?;
+    for executable in ["amplefile", "amplefile-engine"] {
+        fs::copy(bundle.join(executable), helpers.path().join(executable))?;
+    }
+    Ok(helpers)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn installed_helpers_survive_rpm_removing_their_release_directory() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let install = scratch.path().join("install");
+    let profile = scratch.path().join("profile");
+    let old = install.join("0.4.5-1");
+    let new = install.join("0.4.5-2");
+    for (bundle, label) in [(&old, "first release"), (&new, "second release")] {
+        fs::create_dir_all(bundle)?;
+        for executable in ["amplefile", "amplefile-engine"] {
+            fs::write(
+                bundle.join(executable),
+                format!("{executable} in the {label}"),
+            )?;
+        }
+    }
+    let first = pin_release_helpers(&profile, &old)?;
+    fs::remove_dir_all(old)?;
+    let second = pin_release_helpers(&profile, &new)?;
+    for executable in ["amplefile", "amplefile-engine"] {
+        assert_eq!(
+            fs::read_to_string(first.path().join(executable))?,
+            format!("{executable} in the first release")
+        );
+        assert_eq!(
+            fs::read_to_string(second.path().join(executable))?,
+            format!("{executable} in the second release")
+        );
+    }
+    let retired = first.path().to_owned();
+    drop(first);
+    assert!(!retired.exists());
+    Ok(())
+}
 fn home() -> PathBuf {
     env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
@@ -204,7 +258,9 @@ impl Engine {
     pub(crate) fn runtime_path(&self) -> io::Result<OsString> {
         let mut dirs = shell_dirs();
         dirs.insert(0, self.inner.store.base.join("engine/tools/pi/bin"));
-        if let Some(bin) = env::current_exe()?.parent()
+        if let Some(helpers) = &self.inner.release_helpers {
+            dirs.insert(0, helpers.path().to_owned());
+        } else if let Some(bin) = env::current_exe()?.parent()
             && let Some(cli) = harness::resolve(bin.join("amplefile").as_os_str())
                 .and_then(|path| path.canonicalize().ok())
             && cli.parent() == Some(bin)
@@ -225,6 +281,13 @@ impl Engine {
             dirs.insert(0, private_bin);
         }
         env::join_paths(dirs).map_err(io::Error::other)
+    }
+
+    pub(crate) fn helper_executable(&self) -> io::Result<PathBuf> {
+        match &self.inner.release_helpers {
+            Some(helpers) => Ok(helpers.path().join("amplefile-engine")),
+            None => env::current_exe(),
+        }
     }
     pub(crate) fn harness_path(&self, h: Harness, program: &Path) -> io::Result<OsString> {
         let path = self.runtime_path()?;

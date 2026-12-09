@@ -83,6 +83,7 @@ impl FileManager {
         let content = dialog.clone();
         let back = dialog.clone();
         FileDialog::new("Version History", move || content.clone())
+            .review()
             .owned_by(dialog.entity_id())
             .width(680.)
             .on_back(move |_, cx| back.update(cx, |view, cx| view.back_to_versions(cx)))
@@ -391,7 +392,12 @@ impl VersionHistory {
             None => {
                 return list.child(
                     Description::new("version-list-loading", Role::Status, "Loading versions")
-                        .wrap(caption("Loading versions")),
+                        .wrap(
+                            crate::views::row()
+                                .gap(px(6.))
+                                .child(crate::controls::spinner("version-list-busy", 16.))
+                                .child(caption("Loading versions")),
+                        ),
                 );
             }
             Some(Err(error)) => {

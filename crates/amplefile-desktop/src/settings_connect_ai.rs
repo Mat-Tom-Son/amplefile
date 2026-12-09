@@ -200,7 +200,14 @@ impl Render for ConnectAi {
         }
         let mut body = col();
         match &self.catalog {
-            None if self.loading => body = body.child(note("Loading AI Agent Apps…")),
+            None if self.loading => {
+                body = body.child(
+                    row()
+                        .gap(px(6.))
+                        .child(crate::controls::spinner("connect-ai-list-busy", 16.))
+                        .child(note("Loading AI Agent Apps…")),
+                )
+            }
             Some(catalog) if catalog.is_empty() => {
                 body = body.child(note("No AI agent apps found."))
             }
@@ -278,9 +285,10 @@ impl Render for ConnectAi {
                                             ),
                                     )
                                     .when(first.is_none(), |line| {
-                                        line.child(crate::motion::disclosure_chevron(f32::from(
-                                            u8::from(expanded),
-                                        )))
+                                        line.child(crate::controls::Chevron::setup(
+                                            ("connect-ai-chevron", harness as usize),
+                                            expanded,
+                                        ))
                                     }),
                             )
                             .disabled(first.is_some() && self.saving)

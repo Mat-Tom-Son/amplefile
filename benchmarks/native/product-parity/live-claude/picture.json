@@ -1,0 +1,82 @@
+{
+  "liveWorker": {
+    "provider": "claude-haiku-5-5",
+    "imageMaker": "scripted Codex app-server peer",
+    "tool": "mcp__amplefile__generate_image",
+    "resultAndStepShareVendorCallId": true,
+    "originalPictureStep": "generate_image",
+    "imageStepsInTurn": 1,
+    "imageStepsInPortableChat": 1,
+    "fixturePngSha256": "4ee233d7b3a2f9e9835d349b7f3fb4b9bfe9ced8e840a5756ae252221a420688",
+    "window": {
+      "initial": {
+        "markerPixels": [
+          0,
+          0,
+          0
+        ],
+        "blackPixels": 1022400,
+        "totalPixels": 1022400
+      },
+      "afterResize": {
+        "markerPixels": [
+          11780,
+          11970,
+          0
+        ],
+        "blackPixels": 0,
+        "totalPixels": 784000
+      }
+    }
+  },
+  "releaseStoredWorker": {
+    "rpm": "amplefile-desktop 0.4.1-1",
+    "windowWidth": 1120,
+    "windowHeight": 700,
+    "markerPixels": [
+      11118,
+      11118,
+      0
+    ]
+  },
+  "nativeStoredAgent": {
+    "initial": {
+      "markerPixels": [
+        0,
+        0,
+        0
+      ],
+      "blackPixels": 224000,
+      "totalPixels": 224000
+    },
+    "afterPointer": {
+      "markerPixels": [
+        23450,
+        23852,
+        0
+      ],
+      "blackPixels": 0,
+      "totalPixels": 224000
+    },
+    "afterResize": {
+      "markerPixels": [
+        29055,
+        27267,
+        0
+      ],
+      "blackPixels": 0,
+      "totalPixels": 242400
+    }
+  },
+  "nativeStoredWorkerJourney": {
+    "portableChatRendersVerifiedPicture": true,
+    "tamperedPictureAbsent": true,
+    "userClickAddsExactBytes": true,
+    "showInFilesSelectsPlacedUri": true,
+    "markerPixelCounts": [
+      26741,
+      27170,
+      0
+    ]
+  }
+}

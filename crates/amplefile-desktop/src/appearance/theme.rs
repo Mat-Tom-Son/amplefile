@@ -7,6 +7,18 @@ pub const DIALOG_RADIUS: Pixels = px(12.);
 pub const CONTROL_RADIUS: Pixels = px(8.);
 pub const SETTINGS_WIDTH: f32 = 880.;
 pub const SETTINGS_HEIGHT: f32 = 640.;
+pub const SUGGESTED_PROMPT_ACCENT: u32 = 0x7aa7c7;
+pub const TOUR_OUTLINE_TINT: u32 = 0xffffff;
+const REVIEW_BACKDROP_LIGHT: u32 = 0x17202f57;
+const REVIEW_BACKDROP_DARK: u32 = 0x020617ad;
+
+pub fn review_backdrop(light: bool) -> Rgba {
+    gpui::rgba(if light {
+        REVIEW_BACKDROP_LIGHT
+    } else {
+        REVIEW_BACKDROP_DARK
+    })
+}
 
 /// Semantic roles shared by the file manager, Settings, and window dialogs.
 #[derive(Clone, Copy)]

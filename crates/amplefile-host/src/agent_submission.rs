@@ -62,6 +62,7 @@ impl HostClient {
             &mut stream,
             &Request {
                 version: wire::VERSION,
+                report_build: false,
                 request_id: None,
                 created_at_ms: None,
                 token: client.token,

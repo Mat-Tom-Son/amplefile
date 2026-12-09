@@ -62,6 +62,13 @@ def requires(actual, expected, label):
     ensure(not expected - actual, f"Missing {label}: {', '.join(sorted(expected - actual))}")
 
 
+def verify_cli_restore_script(script, label):
+    paths = (ALIAS, PREFIX / CLI, PREFIX / "bin" / CLI)
+    ensure(all(f"'/{path}'" in script for path in paths),
+           f"The {label} does not restore the released CLI path.")
+    subprocess.run(["sh", "-n"], input=script, text=True, check=True)
+
+
 def verify_reader_models(binary, notices):
     manifest = (READER_MODELS / "manifest.json").read_bytes()
     notice_text = notices.read_bytes()
@@ -87,6 +94,10 @@ def unpack_rpm(artifact, root, version, rpm_release):
            "The RPM identifies a different application.")
     ensure(DEVELOPMENT_PACKAGE in names(capture("rpm", "-qp", "--obsoletes", artifact).splitlines()),
            "The RPM must obsolete the old development package.")
+    ensure(DEVELOPMENT_PACKAGE in names(capture("rpm", "-qp", "--conflicts", artifact).splitlines()),
+           "The RPM must prevent reinstalling the old development package alongside it.")
+    ensure(f"{NAME} = {version}-{rpm_release}" in capture("rpm", "-qp", "--provides", artifact).splitlines(),
+           "The RPM must provide the released package at its version and release.")
     actual_version, release = capture("rpm", "-qp", "--qf", "%{VERSION} %{RELEASE}", artifact).split()
     ensure(actual_version == version and release == str(rpm_release)
            and artifact.name == f"{PRODUCT}-{version}-{rpm_release}-linux-x86_64.rpm",
@@ -109,6 +120,7 @@ def unpack_rpm(artifact, root, version, rpm_release):
              "RPM recommendations")
     ensure("xdg-mime" not in capture("rpm", "-qp", "--scripts", artifact),
            "The RPM changes desktop defaults.")
+    verify_cli_restore_script(capture("rpm", "-qp", "--qf", "%{POSTUN}", artifact), "RPM postun")
     with subprocess.Popen(["rpm2cpio", artifact], stdout=subprocess.PIPE) as payload:
         subprocess.run(["cpio", "-idm", "--quiet", "--no-absolute-filenames"], stdin=payload.stdout,
                        cwd=root, check=True)
@@ -135,7 +147,13 @@ def unpack_deb(artifact, root, version):
     requires(names(recommendations.split(",")),
              COMMON_RECOMMENDS, "DEB recommendations")
     subprocess.run(["dpkg-deb", "--raw-extract", artifact, root], check=True)
-    ensure(set(os.listdir(root / "DEBIAN")) == {"control", "preinst"}, "The DEB has unexpected maintainer scripts.")
+    ensure(set(os.listdir(root / "DEBIAN")) == {"control", "preinst", "postrm"},
+           "The DEB maintainer scripts differ.")
+    for name in ("preinst", "postrm"):
+        script = root / "DEBIAN" / name
+        ensure(script.stat().st_mode & stat.S_IXUSR, f"The DEB {name} is not executable.")
+        ensure("xdg-mime" not in script.read_text(), "The DEB changes desktop defaults.")
+    verify_cli_restore_script((root / "DEBIAN/postrm").read_text(), "DEB postrm")
 
 
 def unpack_appimage(artifact, root):
@@ -190,25 +208,33 @@ def verify(artifact, bundle, work):
             root = unpack_appimage(artifact, root)
         else:
             raise SystemExit("Expected an RPM, DEB or AppImage.")
-        prefix = root / PREFIX
+        install = root / PREFIX
+        rpm = artifact.suffix == ".rpm"
+        prefix = install / f"releases/{version}-{rpm_release}" if rpm else install
+        handoff_files = {"resources/app.asar", "installed-update.json"} if rpm else set()
+        release_links = {"amplefile-desktop", "amplefile-engine", CLI} if rpm else set()
         ensure((prefix / "manifest.json").read_bytes() == manifest,
                "The installed manifest differs from the input bundle.")
         installed = {str(path.relative_to(prefix)) for path in prefix.rglob("*") if not path.is_dir()}
-        ensure(installed == expected.keys() | {"manifest.json", f"bin/{CLI}"}, "The installed bundle file set differs.")
+        ensure(installed == (expected.keys() - handoff_files) | {"manifest.json"} | (set() if rpm else {f"bin/{CLI}"}),
+               "The installed bundle file set differs.")
         for filename, checks in expected.items():
-            path = prefix / filename
+            path = (install if filename in handoff_files else prefix) / filename
             ensure(path.is_file() and path.resolve() == path, f"Expected an ordinary file: {filename}")
             ensure(path.stat().st_size == checks["bytes"] and digest(path) == checks["sha256"],
                    f"Payload digest or size differs: {filename}")
         for name in EXECUTABLES:
             ensure((prefix / name).stat().st_mode & stat.S_IXUSR, f"{name} is not executable.")
         verify_reader_models(prefix / "amplefile-document-reader", prefix / "DOCUMENT-READER-NOTICES.txt")
-        ensure(os.readlink(prefix / "bin" / CLI) == f"../{CLI}", "The old CLI target does not resolve.")
+        ensure(os.readlink(install / "bin" / CLI) == f"../{CLI}", "The old CLI target does not resolve.")
+        for name in release_links:
+            ensure(os.readlink(install / name) == str(prefix.relative_to(install) / name),
+                   f"The stable entry point {name} must launch its own RPM release.")
         for path, target in [(ALIAS, CLI), (LAUNCHER, NAME)]:
             alias = f"../../{PREFIX}/{target}" if image else f"/{PREFIX}/{target}"
             ensure((root / path).is_symlink() and os.readlink(root / path) == alias,
                    f"The launcher {path} does not select its own executable.")
-        asar = (prefix / "resources/app.asar").read_bytes()
+        asar = (install / "resources/app.asar").read_bytes()
         prefix_size, pickle_size, _, json_size = struct.unpack_from("<IIII", asar)
         members = json.loads(asar[16:16 + json_size])["files"]
         ensure(prefix_size == 4 and set(members) == {"package.json"},
@@ -217,7 +243,7 @@ def verify(artifact, bundle, work):
         length = members["package.json"]["size"]
         ensure(json.loads(asar[start:start + length])["version"] == version,
                "The Electron watcher would see a different release version.")
-        installed_update = json.loads((prefix / "installed-update.json").read_bytes())
+        installed_update = json.loads((install / "installed-update.json").read_bytes())
         ensure(installed_update["appId"] == APP_ID and installed_update["packageName"] == NAME
                and installed_update["applicationVersion"] == version, "Wrong installed-update identity.")
         node_bin = prefix / "node-runtime/bin"
@@ -248,7 +274,9 @@ def verify(artifact, bundle, work):
         ensure((root / scalable).is_file(), "Missing scalable icon.")
         ensure((root / license_path).is_file(), "Missing application license.")
         allowed = {ALIAS, LAUNCHER, DESKTOP, scalable, license_path, *icons}
-        allowed.update(PREFIX / name for name in installed)
+        allowed.update(prefix.relative_to(root) / name for name in installed)
+        if rpm:
+            allowed.update(PREFIX / name for name in handoff_files | release_links | {f"bin/{CLI}"})
         if image:
             allowed.update(map(Path, ("AppRun", ".DirIcon", f"{NAME}.desktop", f"{NAME}.png")))
         if not image:
@@ -263,8 +291,7 @@ def verify(artifact, bundle, work):
             ensure((root / KEY).read_bytes() == Path(__file__).with_name("RPM-GPG-KEY-amplefile").read_bytes(),
                    "The dnf key differs from the committed public key.")
         if artifact.suffix == ".deb":
-            allowed.update([Path("DEBIAN/control"), Path("DEBIAN/preinst")])
-            ensure("xdg-mime" not in (root / "DEBIAN/preinst").read_text(), "The DEB changes desktop defaults.")
+            allowed.update(Path("DEBIAN") / file for file in ("control", "preinst", "postrm"))
         present = {path.relative_to(root) for path in root.rglob("*")
                    if path.is_symlink() or not path.is_dir()}
         ensure(allowed == present, "The package contains files outside the expected Linux footprint.")

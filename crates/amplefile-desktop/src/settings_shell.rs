@@ -37,20 +37,30 @@ impl Page {
         }
     }
 }
-fn close() -> Button {
-    Button::new("close-settings")
-        .ghost()
-        .compact()
+fn close() -> impl IntoElement {
+    let button = row()
+        .id("close-settings")
         .size(px(28.))
-        .child(
-            gpui::svg()
-                .path("close")
-                .size(px(14.))
-                .text_color(crate::appearance::rgb(Color::TextMuted)),
-        )
-        .tooltip("Close Settings")
-        .accessible_as(Role::Button, "Close Settings")
-        .on_click(|_, w, cx| crate::dialog::close(w, cx))
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .bg(rgb(Color::Button))
+        .text_color(rgb(Color::TextMuted))
+        .cursor_default()
+        .hover(|s| s.bg(rgb(Color::ButtonHover)).text_color(rgb(Color::Text)))
+        .in_focus(|mut style| {
+            style.box_shadow = Some(vec![crate::controls::focus_ring(
+                rgb(Color::AccentText),
+                2.,
+            )]);
+            style
+        })
+        .transition_feedback(110, Some(crate::controls::CONTROL_PRESS_SCALE))
+        .child(gpui::svg().path("close").size(px(14.)))
+        .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new("Close Settings").build(w, cx));
+    Description::new("close-settings", Role::Button, "Close Settings")
+        .press(button, |_, w, cx| crate::dialog::close(w, cx))
 }
 impl Settings {
     pub(super) fn select_page(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
@@ -131,14 +141,16 @@ impl Settings {
                 .text_size(px(font))
                 .border_1()
                 .border_color(gpui::transparent_black())
-                .map(|d| {
-                    if selected {
-                        d.filled_feedback(crate::appearance::rgb(Color::ControlSelected))
-                    } else {
-                        d.control_feedback()
-                    }
+                .text_color(crate::appearance::rgb(Color::Text))
+                .cursor_default()
+                .when(selected, |d| {
+                    d.bg(crate::appearance::rgb(Color::ControlSelected))
+                })
+                .when(!selected, |d| {
+                    d.hover(|s| s.bg(crate::appearance::rgb(Color::ButtonHover)))
                 })
                 .focus(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
+                .transition_feedback(140, None)
                 .child(
                     gpui::svg()
                         .path(page.symbol())
@@ -406,14 +418,15 @@ impl Settings {
         cx.defer(crate::window_book::replay_tour);
     }
     pub(super) fn about(&self, cx: &Context<Self>) -> Div {
-        let details = |label, value| {
+        let details = |label: &'static str, value: &'static str| {
             row()
                 .justify_between()
                 .px(px(14.))
                 .min_h(px(36.))
                 .child(label)
-                .child(note(value))
+                .child(semantics::text(label, value, note(value)))
         };
+        let version = format!("Version {}", amplefile_core::identity::VERSION);
         col()
             .gap(px(18.))
             .child(
@@ -432,35 +445,29 @@ impl Settings {
                             .text_size(px(20.))
                             .child("AmpleFile"),
                     )
-                    .child(note(format!("Version {}", amplefile_core::identity::VERSION))),
+                    .child(semantics::text("about-version", version.clone(), note(version))),
             )
             .child(
                 settings_card().child(details("License", "MIT")).child({
-                    let updates = details(
-                        "Updates",
-                        if cfg!(target_os = "linux")
-                            && std::env::current_exe()
-                                .is_ok_and(|p| p.starts_with(amplefile_core::identity::INSTALL_PREFIX))
-                        {
-                            "AmpleFile updates arrive with your system's software updates."
-                        } else {
-                            "Replace this local build with a newer version to update."
-                        },
-                    );
+                    #[cfg(not(target_os = "linux"))]
+                    let updates = details("Updates", "Replace this local build with a newer version to update.");
                     #[cfg(target_os = "linux")]
                     let updates = {
                         use crate::installed_updates::{InstalledUpdate, Status};
-                        let message = match InstalledUpdate::status(cx) {
-                            Status::Idle => None,
-                            Status::Ready(version) if version == amplefile_core::identity::VERSION => Some((
-                                "AmpleFile was updated. Restart AmpleFile to use the update.".into(), false,
-                            )),
-                            Status::Ready(version) => Some((
-                                format!("AmpleFile {version} was installed. Restart AmpleFile to use it."), false,
-                            )),
-                            Status::Restarting => Some(("Restarting AmpleFile...".into(), true)),
+                        let unavailable = "Updates are not available in this build.";
+                        let status = InstalledUpdate::status(cx);
+                        let message = match status {
+                            Status::Unavailable | Status::Enrolled => None,
+                            Status::Ready(version) if version == amplefile_core::identity::VERSION => {
+                                Some(amplefile_core::rpm_installation::RESTART_REQUIRED.into())
+                            }
+                            Status::Ready(version) => Some(
+                                format!("AmpleFile {version} was installed. Restart AmpleFile to use it."),
+                            ),
+                            Status::Restarting => Some("Restarting AmpleFile...".into()),
                         };
-                        if let Some((message, restarting)) = message {
+                        if let Some(message) = message {
+                            let restarting = *status == Status::Restarting;
                             row().justify_between().px(px(14.)).min_h(px(42.))
                                 .child(col().child("Updates").child(semantics::text(
                                     "installed-update-status", message.clone(), note(message),
@@ -469,7 +476,11 @@ impl Settings {
                                     .disabled(restarting)
                                     .on_click(cx.listener(|s, _, window, cx| crate::installed_updates::confirm(&s.state, window, cx))))
                         } else {
-                            updates
+                            details("Updates", if *status == Status::Enrolled {
+                                "AmpleFile updates arrive with your system's software updates."
+                            } else {
+                                unavailable
+                            })
                         }
                     };
                     updates.border_t_1().border_color(crate::appearance::rgb(Color::Border))
@@ -486,24 +497,16 @@ impl Settings {
                         ),
                     )
                     .child(
-                        Button::new("icon-credits")
-                            .ghost()
-                            .small()
-                            .compact()
-                            .accessible_as(Role::Button, "Icon Credits")
-                            .accessible_properties({ let open = self.icon_credits; move |node| node.set_expanded(open) })
-                            .label(if self.icon_credits {
-                                "⌄  Icon Credits"
-                            } else {
-                                "›  Icon Credits"
-                            })
-                            .on_click(cx.listener(|s, _, _, cx| {
+                        crate::controls::Disclosure::new(
+                            "icon-credits",
+                            "Icon Credits",
+                            self.icon_credits,
+                            cx.listener(|s, _, _, cx| {
                                 s.icon_credits = !s.icon_credits;
-                                cx.notify()
-                            })),
-                    )
-                    .when(self.icon_credits, |d| {
-                        d.child(
+                                cx.notify();
+                            }),
+                        )
+                        .when(self.icon_credits, |disclosure| disclosure.body(
                             col().gap_2()
                                 .child(note("File type and folder icons come from vscode-icons by Roberto Huertas and contributors (MIT), adapted for inline rendering with simplified paths."))
                                 .child(row().gap_2()
@@ -516,8 +519,8 @@ impl Settings {
                                 .child(note("Additional control icons come from GPUI Component Assets (Apache-2.0)."))
                                 .child(note("Brand names and marks belong to their respective owners; their use does not imply endorsement."))
                                 .child(note("These artwork licenses are separate from the MIT license for AmpleFile’s own code. The icons are provided without warranties under their respective licenses.")),
-                        )
-                    }),
+                        )),
+                    ),
             )
     }
 }

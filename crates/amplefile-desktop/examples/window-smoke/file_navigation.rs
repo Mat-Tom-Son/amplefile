@@ -448,7 +448,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "New Folder with Selection moved all selected entries",
     )?;
-    label_position(&id, evidence, &["Rename"], None)?;
+    label_position(&id, evidence, &["Rename"], Some((390, 240, 890, 530)))?;
     xd(&["key", "Escape", "ctrl+z"])?;
     wait_until(
         || !group.exists() && expected.iter().all(|path| path.symlink_metadata().is_ok()),

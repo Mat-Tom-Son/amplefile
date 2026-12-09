@@ -1,0 +1,84 @@
+{
+  "nativeClaudeTasks": [
+    {
+      "case": "success",
+      "matchedTaskIds": 1,
+      "vendorTaskType": "local_bash",
+      "startFrameHasPid": false,
+      "promptResultToNoticeMs": 1514,
+      "terminalNotifications": 1,
+      "vendorStatus": "completed",
+      "bashStepStatus": "succeeded",
+      "bashStepSummary": "Background command \"Poll for release-task marker file in background\" completed (exit code 0)",
+      "outputFileMarkerPresent": true
+    },
+    {
+      "case": "failed",
+      "matchedTaskIds": 1,
+      "vendorTaskType": "local_bash",
+      "startFrameHasPid": false,
+      "promptResultToNoticeMs": 1813,
+      "terminalNotifications": 1,
+      "vendorStatus": "failed",
+      "bashStepStatus": "failed",
+      "bashStepSummary": "Background command \"Poll for release-task marker file for up to 50 seconds\" failed with exit code 7",
+      "outputFileMarkerPresent": true
+    },
+    {
+      "case": "stopped",
+      "matchedTaskIds": 1,
+      "vendorTaskType": "local_bash",
+      "startFrameHasPid": false,
+      "promptResultToNoticeMs": -406,
+      "terminalNotifications": 1,
+      "vendorStatus": "stopped",
+      "bashStepStatus": "interrupted",
+      "bashStepSummary": "Run a 45-second background sleep",
+      "outputFileMarkerPresent": false
+    }
+  ],
+  "ampleFileJobs": [
+    {
+      "case": "managed",
+      "state": "exited",
+      "exitCode": 0,
+      "signal": null,
+      "stoppedBy": null,
+      "jobEndedAfterWorkerSettledMs": 24507,
+      "vendorObservedGoneWhileJobRunning": null,
+      "history": "captured",
+      "delivery": "follow_up",
+      "distinctContinuations": 1,
+      "sameRequestAndChat": true,
+      "continuationReply": "LIVE_CLAUDE_MANAGED_731\n0"
+    },
+    {
+      "case": "managed-failed",
+      "state": "exited",
+      "exitCode": 7,
+      "signal": null,
+      "stoppedBy": null,
+      "jobEndedAfterWorkerSettledMs": 19368,
+      "vendorObservedGoneWhileJobRunning": true,
+      "history": "captured",
+      "delivery": "follow_up",
+      "distinctContinuations": 1,
+      "sameRequestAndChat": true,
+      "continuationReply": "LIVE_CLAUDE_MANAGED_FAILED_731 \u2014 exit code 7"
+    },
+    {
+      "case": "managed-stopped",
+      "state": "stopped",
+      "exitCode": null,
+      "signal": "SIGTERM",
+      "stoppedBy": "cli",
+      "jobEndedAfterWorkerSettledMs": 54,
+      "vendorObservedGoneWhileJobRunning": true,
+      "history": "captured",
+      "delivery": "follow_up",
+      "distinctContinuations": 1,
+      "sameRequestAndChat": true,
+      "continuationReply": "LIVE_CLAUDE_MANAGED_STOPPED_731. The job stopped (state: stopped, no numeric exit code)."
+    }
+  ]
+}

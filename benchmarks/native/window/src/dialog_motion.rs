@@ -217,6 +217,15 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     // own benchmark and can obscure the frame sequence with unrelated layout.
     let folder = fixture_with_rows(scratch.path(), 3)?;
     profile(scratch.path(), &folder)?;
+    let identity: Value =
+        serde_json::from_slice(&fs::read(folder.join(".amplefile/connected-folder.json"))?)?;
+    let folder_id = identity["id"]
+        .as_str()
+        .ok_or("The dialog fixture has no folder ID")?;
+    fs::write(
+        scratch.path().join("state/smart-search.json"),
+        json!({"version": 2, "folders": {folder_id: {"mode": "paused"}}}).to_string(),
+    )?;
     let logs = folder.join(".amplefile/conversations");
     fs::create_dir_all(&logs)?;
     let chat = logs.join("conversation-12345678-1234-4234-8234-123456789abc.jsonl");
@@ -249,10 +258,24 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     let open = d.keys(&[0xffe3, 0xffe1, b'g' as u32])?;
     let escape = d.keys(&[0xff1b])?;
     let mut samples = Vec::new();
-    // The top edge of the anchored sheet moves between y=72 and y=80.
-    // Exclude the path entry so focus and suggestions cannot alter the sample.
-    let pixels = Display::open()?;
-    let sheet_edge = || pixels.dialog_strip(id, 410, 68, 15);
+    // Read the edge above the input and the nearby backdrop. Map the first
+    // sheet before recording so software shader compilation cannot consume
+    // the transition's presentation interval.
+    let display = Display::open()?;
+    let sheet_edge = || {
+        let mut pixels = display.dialog_strip(id, 410, 52, 34)?;
+        pixels.extend(display.dialog_strip(id, 1010, 102, 24)?);
+        Ok(pixels)
+    };
+    let before = sheet_edge()?;
+    d.chord(&open)?;
+    control("--focused", "combo box", "Folder or file path")?;
+    wait(|| Ok(sheet_edge()? != before), "first Go to Folder paint")?;
+    d.chord(&escape)?;
+    wait(
+        || Ok(sheet_edge()? == before),
+        "first Go to Folder dismissal",
+    )?;
     for keyboard in [true, false] {
         let opening = watch(sheet_edge, || d.chord(&open))?;
         expect_entrance(&opening, "Go to Folder", mode, reduced)?;
@@ -263,9 +286,10 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
                 d.click(id, 330, 300)
             }
         })?;
-        if closing.len() != 2 || closing.last().unwrap().1 != opening[0].1 {
+        expect_entrance(&closing, "Go to Folder exit", mode, reduced)?;
+        if closing.last().unwrap().1 != opening[0].1 {
             return Err(format!(
-                "Dialog did not close directly to the file list: {}",
+                "Dialog did not settle back to the file list: {}",
                 summary(&closing)
             )
             .into());

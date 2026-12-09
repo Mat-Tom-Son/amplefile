@@ -92,30 +92,23 @@ fn groups() -> [(&'static str, Vec<(&'static str, String)>); 4] {
 impl Settings {
     pub(super) fn limits(&self, cx: &Context<Self>) -> Div {
         let open = self.limits_open;
-        let mut panel = col().mt_3().items_start().child(
-            Button::new("show-automation-limits")
-                .accessible_as(Role::Button, "Limits")
-                .accessible_properties(move |node| node.set_expanded(open))
-                .small()
-                .compact()
-                .ghost()
-                .label(if self.limits_open {
-                    "▾ Limits"
-                } else {
-                    "▸ Limits"
-                })
-                .on_click(cx.listener(|s, _, _, cx| {
-                    s.limits_open = !s.limits_open;
-                    cx.notify()
-                })),
+        let disclosure = crate::controls::Disclosure::new(
+            "show-automation-limits",
+            "Limits",
+            open,
+            cx.listener(|s, _, _, cx| {
+                s.limits_open = !s.limits_open;
+                cx.notify();
+            }),
         );
-        if !self.limits_open {
-            return panel;
+        if !open {
+            return col().mt_3().child(disclosure);
         }
         let mut groups = groups();
         let enabled = self.data["continuationsEnabled"].as_bool().unwrap_or(true);
         let label = "Continue requests when handed-out work or background jobs finish";
-        panel = panel
+        let panel = col()
+            .gap(px(8.))
             .child(group(groups[0].0, std::mem::take(&mut groups[0].1)))
             .child(settings_heading("Continuations"))
             .child(
@@ -139,6 +132,6 @@ impl Settings {
                     .accessible()
                     .on_click(cx.listener(|s, _, _, cx| s.load(Page::RecentlyDeleted, false, cx))),
             );
-        panel
+        col().mt_3().child(disclosure.body(panel))
     }
 }

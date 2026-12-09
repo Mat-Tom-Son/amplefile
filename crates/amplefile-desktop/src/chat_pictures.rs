@@ -1,11 +1,11 @@
 //! Generated picture references can travel with a Chat; their bytes are local.
 use super::*;
 use crate::appearance::theme::Color;
-use crate::controls::Button;
+use crate::controls::{Button, ControlFeedback};
 use crate::views::caption;
 use amplefile_engine::{ChatToolImage, generated_image_path, read_generated_image};
 use amplefile_host::HostClient;
-use gpui::{AnyElement, Image, ObjectFit, SharedString, div};
+use gpui::{AnyElement, App, Div, Image, ObjectFit, SharedString, Stateful, Window, div};
 use gpui_component::{Disableable, Sizable};
 use std::{
     collections::{HashSet, VecDeque},
@@ -17,6 +17,32 @@ struct Cached {
     id: String,
     preview: Option<Arc<Image>>,
     placed: bool,
+}
+
+#[derive(IntoElement)]
+struct PictureFrame {
+    id: SharedString,
+    picture: AnyElement,
+    toolbar: Stateful<Div>,
+}
+
+impl RenderOnce for PictureFrame {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = w
+            .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let toolbar = self
+            .toolbar
+            .opacity(f32::from(focus.contains_focused(w, cx)));
+        div()
+            .id(self.id)
+            .relative()
+            .group("generated-image")
+            .track_focus(&focus)
+            .child(self.picture)
+            .child(toolbar)
+    }
 }
 
 #[derive(Default)]
@@ -248,35 +274,41 @@ impl FileManager {
                 ..
             }) => {
                 let open = key.clone();
+                let frame_id = SharedString::from(format!("picture-frame-{row}-{key}"));
                 let id = SharedString::from(format!("chat-picture-{row}-{key}"));
-                card = card.child(
-                    crate::semantics::Description::new(
-                        id.clone(),
-                        accesskit::Role::Button,
-                        format!("Open {label}"),
-                    )
-                    .press(
-                        div()
-                            .id(id)
-                            .w_full()
-                            .h(px(154.))
-                            .overflow_hidden()
-                            .border_1()
-                            .border_color(gpui::transparent_black())
-                            .cursor_default()
-                            .hover(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
-                            .child(
-                                gpui::img(image.clone())
-                                    .size_full()
-                                    .object_fit(ObjectFit::Contain),
-                            ),
-                        cx.listener(move |v, _, _, cx| v.open_chat_picture(open.clone(), cx)),
-                    ),
+                let picture = crate::semantics::Description::new(
+                    id.clone(),
+                    accesskit::Role::Button,
+                    format!("Open {label}"),
+                )
+                .press(
+                    div()
+                        .id(id)
+                        .w_full()
+                        .h(px(154.))
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(gpui::transparent_black())
+                        .cursor_default()
+                        .hover(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
+                        .child(
+                            gpui::img(image.clone())
+                                .size_full()
+                                .object_fit(ObjectFit::Contain),
+                        ),
+                    cx.listener(move |v, _, _, cx| v.open_chat_picture(open.clone(), cx)),
                 );
                 let copy = key.clone();
                 let copied = state.copied.as_ref().is_some_and(|(id, _)| id == &key);
-                let mut actions =
-                    crate::views::row().gap(px(5.)).child(
+                let mut actions = crate::views::row()
+                    .id(SharedString::from(format!("picture-actions-{row}-{key}")))
+                    .absolute()
+                    .bottom(px(8.))
+                    .right(px(8.))
+                    .gap(px(6.))
+                    .group_hover("generated-image", |style| style.opacity(1.))
+                    .transition_feedback_with(120, None, crate::motion::ease)
+                    .child(
                         Button::new(SharedString::from(format!("copy-picture-{row}-{key}")))
                             .label(if copied { "Copied" } else { "Copy" })
                             .tooltip(if copied { "Copied" } else { "Copy Picture" })
@@ -285,6 +317,8 @@ impl FileManager {
                                 accesskit::Role::Button,
                                 if copied { "Copied" } else { "Copy Picture" },
                             )
+                            .h(px(28.))
+                            .px(px(10.))
                             .children(copied.then(|| div().child("✓")))
                             .on_click(cx.listener(move |v, _, w, cx| {
                                 v.copy_chat_picture(copy.clone(), w, cx)
@@ -303,13 +337,22 @@ impl FileManager {
                             .label(action)
                             .accessible_as(accesskit::Role::Button, format!("{action}, {label}"))
                             .small()
+                            .h(px(28.))
+                            .px(px(10.))
                             .disabled(busy)
                             .on_click(cx.listener(move |v, _, w, cx| {
                                 v.folder_picture(key.clone(), reveal, w, cx)
                             })),
                     );
                 }
-                return card.child(caption(label)).child(actions).into_any_element();
+                return card
+                    .child(PictureFrame {
+                        id: frame_id,
+                        picture: picture.into_any_element(),
+                        toolbar: actions,
+                    })
+                    .child(caption(label))
+                    .into_any_element();
             }
             Some(_) => {
                 let text = format!("Couldn’t load {label}.");

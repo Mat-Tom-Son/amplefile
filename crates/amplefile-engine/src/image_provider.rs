@@ -506,6 +506,39 @@ pub(crate) mod tests {
         server.join().unwrap();
         assert_eq!(output, raw);
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires the 0.4.1 desktop to save a synthetic key on a private session bus"]
+    fn picture_with_key_saved_by_release() {
+        assert_eq!(
+            std::env::var("AMPLEFILE_PRIVATE_KEYRING_TEST").as_deref(),
+            Ok("disposable-test")
+        );
+        image_keyring::assert_private_test_bus();
+        let fixture =
+            std::path::PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
+        let profile = fixture.join("profile");
+        let primary = profile.join("secure-settings/openai.bin");
+        let backup = profile.join("secure-settings/openai.bin.bak");
+        let record = fs::read(&primary).unwrap();
+        assert!(record.starts_with(b"v11"));
+        assert_eq!(record, fs::read(&backup).unwrap());
+        let expect_wallet =
+            std::env::var("AMPLEFILE_RELEASED_KEY_BACKEND").as_deref() == Ok("kwallet6");
+        image_keyring::assert_released_key_backend(expect_wallet);
+
+        let engine =
+            Engine::open_with_programs(&profile, std::collections::HashMap::new()).unwrap();
+        let key = engine
+            .key_for_picture("openai")
+            .unwrap()
+            .expect("inherited key");
+        picture_with_wallet_key(&key, "af-synthetic-release-key");
+        assert_eq!(fs::read(primary).unwrap(), record);
+        assert_eq!(fs::read(backup).unwrap(), record);
+        engine.shutdown();
+    }
     #[test]
     fn provider_protocols_check_headers_shape_size_and_do_not_echo_key() {
         let raw=STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=").unwrap();

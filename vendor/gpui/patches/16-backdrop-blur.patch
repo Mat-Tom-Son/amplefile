@@ -1,0 +1,600 @@
+diff --git a/src/elements/div.rs b/src/elements/div.rs
+index 46be845a..8e965770 100644
+--- a/src/elements/div.rs
++++ b/src/elements/div.rs
+@@ -1977,7 +1977,6 @@ impl Interactivity {
+         window: &mut Window,
+         cx: &mut App,
+     ) {
+-        use super::style_transition::StyleTransitionState;
+         use crate::{BorderStyle, TextAlign};
+ 
+         if global_id.is_some()
+diff --git a/src/platform/blade/blade_renderer.rs b/src/platform/blade/blade_renderer.rs
+index d00fbdc7..b93711c6 100644
+--- a/src/platform/blade/blade_renderer.rs
++++ b/src/platform/blade/blade_renderer.rs
+@@ -48,6 +48,63 @@ struct SurfaceParams {
+     content_mask: PodBounds,
+ }
+ 
++#[derive(blade_macros::ShaderData)]
++struct ShaderBlurData {
++    blur: BlurParams,
++    t_sprite: gpu::TextureView,
++    t_original: gpu::TextureView,
++    s_sprite: gpu::Sampler,
++}
++
++#[repr(C)]
++#[derive(Clone, Copy, Pod, Zeroable)]
++struct BlurParams {
++    bounds: PodBounds,
++    axis: [f32; 2],
++    center_weight: f32,
++    opacity: f32,
++    taps: [[f32; 4]; 24],
++    tap_count: u32,
++    pad: [u32; 3],
++}
++
++impl BlurParams {
++    fn new(radius: f32) -> Self {
++        let extent = (radius * 3.).ceil().clamp(1., 96.) as usize;
++        let falloff = -0.5 / (radius * radius);
++        let mut taps = [[0.; 4]; 24];
++        let mut total = 1.;
++        let weight = |at: usize| (falloff * (at * at) as f32).exp();
++        for (index, at) in (1..=extent).step_by(2).enumerate() {
++            let a = weight(at);
++            let b = if at < extent { weight(at + 1) } else { 0. };
++            let combined = a + b;
++            if combined > 0. {
++                // A linear texture lookup at this location is equivalent to
++                // the weighted sum of the two adjacent Gaussian taps.
++                let offset = at as f32 + b / combined;
++                let slot = 2 * (index % 2);
++                taps[index / 2][slot] = offset;
++                taps[index / 2][slot + 1] = combined;
++                total += 2. * combined;
++            }
++        }
++        for tap in &mut taps {
++            tap[1] /= total;
++            tap[3] /= total;
++        }
++        Self {
++            bounds: PodBounds::zeroed(),
++            axis: [0., 0.],
++            center_weight: total.recip(),
++            opacity: 1.,
++            taps,
++            tap_count: extent.div_ceil(2) as u32,
++            pad: [0; 3],
++        }
++    }
++}
++
+ #[derive(blade_macros::ShaderData)]
+ struct ShaderQuadsData {
+     globals: GlobalParams,
+@@ -123,6 +180,7 @@ struct PathRasterizationVertex {
+ }
+ 
+ struct BladePipelines {
++    blur: gpu::RenderPipeline,
+     quads: gpu::RenderPipeline,
+     shadows: gpu::RenderPipeline,
+     path_rasterization: gpu::RenderPipeline,
+@@ -145,6 +203,7 @@ impl BladePipelines {
+             source: include_str!("shaders.wgsl"),
+         });
+         shader.check_struct_size::<GlobalParams>();
++        shader.check_struct_size::<BlurParams>();
+         shader.check_struct_size::<SurfaceParams>();
+         shader.check_struct_size::<Quad>();
+         shader.check_struct_size::<Shadow>();
+@@ -167,6 +226,24 @@ impl BladePipelines {
+         }];
+ 
+         Self {
++            blur: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
++                name: "backdrop filter",
++                data_layouts: &[&ShaderBlurData::layout()],
++                vertex: shader.at("vs_backdrop_blur"),
++                vertex_fetches: &[],
++                primitive: gpu::PrimitiveState {
++                    topology: gpu::PrimitiveTopology::TriangleStrip,
++                    ..Default::default()
++                },
++                depth_stencil: None,
++                fragment: Some(shader.at("fs_backdrop_blur")),
++                color_targets: &[gpu::ColorTargetState {
++                    format: surface_info.format,
++                    blend: None,
++                    write_mask: gpu::ColorWrites::default(),
++                }],
++                multisample_state: gpu::MultisampleState::default(),
++            }),
+             quads: gpu.create_render_pipeline(gpu::RenderPipelineDesc {
+                 name: "quads",
+                 data_layouts: &[&ShaderQuadsData::layout()],
+@@ -304,6 +381,7 @@ impl BladePipelines {
+     }
+ 
+     fn destroy(&mut self, gpu: &gpu::Context) {
++        gpu.destroy_render_pipeline(&mut self.blur);
+         gpu.destroy_render_pipeline(&mut self.quads);
+         gpu.destroy_render_pipeline(&mut self.shadows);
+         gpu.destroy_render_pipeline(&mut self.path_rasterization);
+@@ -341,6 +419,7 @@ pub struct BladeRenderer {
+     path_intermediate_msaa_texture: Option<gpu::Texture>,
+     path_intermediate_msaa_texture_view: Option<gpu::TextureView>,
+     rendering_parameters: RenderingParameters,
++    backdrop_textures: Option<[(gpu::Texture, gpu::TextureView); 3]>,
+ }
+ 
+ impl BladeRenderer {
+@@ -427,6 +506,7 @@ impl BladeRenderer {
+             path_intermediate_msaa_texture,
+             path_intermediate_msaa_texture_view,
+             rendering_parameters,
++            backdrop_textures: None,
+         })
+     }
+ 
+@@ -476,6 +556,7 @@ impl BladeRenderer {
+ 
+         if always_resize || gpu_size != self.surface_config.size {
+             self.wait_for_gpu();
++            self.release_backdrop_textures();
+             self.surface_config.size = gpu_size;
+             self.gpu
+                 .reconfigure_surface(&mut self.surface, self.surface_config);
+@@ -514,6 +595,7 @@ impl BladeRenderer {
+     pub fn update_transparency(&mut self, transparent: bool) {
+         if transparent != self.surface_config.transparent {
+             self.wait_for_gpu();
++            self.release_backdrop_textures();
+             self.surface_config.transparent = transparent;
+             self.gpu
+                 .reconfigure_surface(&mut self.surface, self.surface_config);
+@@ -623,6 +705,7 @@ impl BladeRenderer {
+ 
+     pub fn destroy(&mut self) {
+         self.wait_for_gpu();
++        self.release_backdrop_textures();
+         self.atlas.destroy();
+         self.gpu.destroy_sampler(self.atlas_sampler);
+         self.instance_belt.destroy(&self.gpu);
+@@ -640,7 +723,63 @@ impl BladeRenderer {
+         }
+     }
+ 
++    fn release_backdrop_textures(&mut self) {
++        if let Some(textures) = self.backdrop_textures.take() {
++            for (texture, view) in textures {
++                self.gpu.destroy_texture_view(view);
++                self.gpu.destroy_texture(texture);
++            }
++        }
++    }
++
++    fn backdrop_pass(
++        &mut self,
++        target: gpu::TextureView,
++        source: gpu::TextureView,
++        original: gpu::TextureView,
++        blur: BlurParams,
++    ) {
++        let mut pass = self.command_encoder.render(
++            "backdrop",
++            gpu::RenderTargetSet {
++                colors: &[gpu::RenderTarget {
++                    view: target,
++                    init_op: gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
++                    finish_op: gpu::FinishOp::Store,
++                }],
++                depth_stencil: None,
++            },
++        );
++        let mut encoder = pass.with(&self.pipelines.blur);
++        encoder.bind(
++            0,
++            &ShaderBlurData {
++                blur,
++                t_sprite: source,
++                t_original: original,
++                s_sprite: self.atlas_sampler,
++            },
++        );
++        encoder.draw(0, 4, 0, 1);
++    }
++
+     pub fn draw(&mut self, scene: &Scene) {
++        let mut remaining_blurs = scene.backdrop_blurs.len();
++        let textures = if remaining_blurs != 0 {
++            let size = self.surface_config.size;
++            Some(*self.backdrop_textures.get_or_insert_with(|| {
++                std::array::from_fn(|_| {
++                    create_path_intermediate_texture(
++                        &self.gpu,
++                        self.surface.info().format,
++                        size.width,
++                        size.height,
++                    )
++                })
++            }))
++        } else {
++            None
++        };
+         self.command_encoder.start();
+         self.atlas.before_frame(&mut self.command_encoder);
+ 
+@@ -649,6 +788,15 @@ impl BladeRenderer {
+             self.surface.acquire_frame()
+         };
+         self.command_encoder.init_texture(frame.texture());
++        let mut target = frame.texture_view();
++        let mut alternate = target;
++        if let Some([first, intermediate, last]) = textures {
++            self.command_encoder.init_texture(first.0);
++            self.command_encoder.init_texture(intermediate.0);
++            self.command_encoder.init_texture(last.0);
++            target = first.1;
++            alternate = last.1;
++        }
+ 
+         let globals = GlobalParams {
+             viewport_size: [
+@@ -666,7 +814,7 @@ impl BladeRenderer {
+             "main",
+             gpu::RenderTargetSet {
+                 colors: &[gpu::RenderTarget {
+-                    view: frame.texture_view(),
++                    view: target,
+                     init_op: gpu::InitOp::Clear(gpu::TextureColor::TransparentBlack),
+                     finish_op: gpu::FinishOp::Store,
+                 }],
+@@ -677,6 +825,57 @@ impl BladeRenderer {
+         profiling::scope!("render pass");
+         for batch in scene.batches() {
+             match batch {
++                PrimitiveBatch::BackdropBlur(blur) => {
++                    let Some([_, (_, scratch), _]) = textures else {
++                        continue;
++                    };
++                    drop(pass);
++                    let whole_view = PodBounds {
++                        origin: [0., 0.],
++                        size: globals.viewport_size,
++                    };
++                    let kernel = BlurParams::new(blur.radius.0);
++                    self.backdrop_pass(
++                        scratch,
++                        target,
++                        target,
++                        BlurParams {
++                            bounds: whole_view,
++                            axis: [1., 0.],
++                            ..kernel
++                        },
++                    );
++                    remaining_blurs -= 1;
++                    let output = if remaining_blurs == 0 {
++                        frame.texture_view()
++                    } else {
++                        alternate
++                    };
++                    self.backdrop_pass(
++                        output,
++                        scratch,
++                        target,
++                        BlurParams {
++                            bounds: blur.bounds.intersect(&blur.content_mask.bounds).into(),
++                            axis: [0., 1.],
++                            opacity: blur.opacity,
++                            ..kernel
++                        },
++                    );
++                    alternate = target;
++                    target = output;
++                    pass = self.command_encoder.render(
++                        "main",
++                        gpu::RenderTargetSet {
++                            colors: &[gpu::RenderTarget {
++                                view: target,
++                                init_op: gpu::InitOp::Load,
++                                finish_op: gpu::FinishOp::Store,
++                            }],
++                            depth_stencil: None,
++                        },
++                    );
++                }
+                 PrimitiveBatch::Quads(quads) => {
+                     let instance_buf = unsafe { self.instance_belt.alloc_typed(quads, &self.gpu) };
+                     let mut encoder = pass.with(&self.pipelines.quads);
+@@ -716,7 +915,7 @@ impl BladeRenderer {
+                         "main",
+                         gpu::RenderTargetSet {
+                             colors: &[gpu::RenderTarget {
+-                                view: frame.texture_view(),
++                                view: target,
+                                 init_op: gpu::InitOp::Load,
+                                 finish_op: gpu::FinishOp::Store,
+                             }],
+diff --git a/src/platform/blade/shaders.wgsl b/src/platform/blade/shaders.wgsl
+index 1de8ad44..a8ea27fc 100644
+--- a/src/platform/blade/shaders.wgsl
++++ b/src/platform/blade/shaders.wgsl
+@@ -1294,3 +1294,45 @@ fn fs_surface(input: SurfaceVarying) -> @location(0) vec4<f32> {
+ 
+     return ycbcr_to_RGB * y_cb_cr;
+ }
++
++
++struct BlurParams {
++    bounds: Bounds,
++    axis: vec2<f32>,
++    center_weight: f32,
++    opacity: f32,
++    taps: array<vec4<f32>, 24>,
++    tap_count: u32,
++    _pad0: u32,
++    _pad1: u32,
++    _pad2: u32,
++}
++var<uniform> blur: BlurParams;
++var t_original: texture_2d<f32>;
++
++@vertex
++fn vs_backdrop_blur(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
++    let uv = vec2<f32>(f32(vertex & 1u), f32(vertex >> 1u));
++    return vec4<f32>(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, 0.0, 1.0);
++}
++
++@fragment
++fn fs_backdrop_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
++    let size = vec2<f32>(textureDimensions(t_sprite));
++    let uv = position.xy / size;
++    let original = textureSampleLevel(t_original, s_sprite, uv, 0.0);
++    let relative = position.xy - blur.bounds.origin;
++    if any(relative < vec2<f32>(0.0)) || any(relative >= blur.bounds.size) {
++        return original;
++    }
++    let step = blur.axis / size;
++    var color = blur.center_weight * textureSampleLevel(t_sprite, s_sprite, uv, 0.0);
++    for (var i = 0u; i < blur.tap_count; i += 1u) {
++        let pair = blur.taps[i / 2u];
++        let tap = select(pair.xy, pair.zw, (i & 1u) != 0u);
++        let delta = step * tap.x;
++        color += tap.y * (textureSampleLevel(t_sprite, s_sprite, uv - delta, 0.0)
++            + textureSampleLevel(t_sprite, s_sprite, uv + delta, 0.0));
++    }
++    return mix(original, color, blur.opacity);
++}
+diff --git a/src/platform/mac/metal_renderer.rs b/src/platform/mac/metal_renderer.rs
+index 9e5d6ec5..418384e1 100644
+--- a/src/platform/mac/metal_renderer.rs
++++ b/src/platform/mac/metal_renderer.rs
+@@ -515,6 +515,7 @@ impl MetalRenderer {
+                     viewport_size,
+                     command_encoder,
+                 ),
++                PrimitiveBatch::BackdropBlur(_) => true,
+                 PrimitiveBatch::Surfaces(surfaces) => self.draw_surfaces(
+                     surfaces,
+                     instance_buffer,
+diff --git a/src/platform/windows/directx_renderer.rs b/src/platform/windows/directx_renderer.rs
+index 2baa237c..8b9e0423 100644
+--- a/src/platform/windows/directx_renderer.rs
++++ b/src/platform/windows/directx_renderer.rs
+@@ -303,6 +303,7 @@ impl DirectXRenderer {
+                     sprites,
+                 } => self.draw_polychrome_sprites(texture_id, sprites),
+                 PrimitiveBatch::Surfaces(surfaces) => self.draw_surfaces(surfaces),
++                PrimitiveBatch::BackdropBlur(_) => Ok(()),
+             }.context(format!("scene too large: {} paths, {} shadows, {} quads, {} underlines, {} mono, {} poly, {} surfaces",
+                     scene.paths.len(),
+                     scene.shadows.len(),
+diff --git a/src/scene.rs b/src/scene.rs
+index 0c627eb4..1affe269 100644
+--- a/src/scene.rs
++++ b/src/scene.rs
+@@ -33,6 +33,7 @@ pub(crate) struct Scene {
+     pub(crate) monochrome_sprites: Vec<MonochromeSprite>,
+     pub(crate) polychrome_sprites: Vec<PolychromeSprite>,
+     pub(crate) surfaces: Vec<PaintSurface>,
++    pub(crate) backdrop_blurs: Vec<BackdropBlur>,
+ }
+ 
+ impl Scene {
+@@ -48,6 +49,7 @@ impl Scene {
+         self.monochrome_sprites.clear();
+         self.polychrome_sprites.clear();
+         self.surfaces.clear();
++        self.backdrop_blurs.clear();
+     }
+ 
+     pub fn len(&self) -> usize {
+@@ -138,6 +140,11 @@ impl Scene {
+                 surface.order = order;
+                 self.surfaces.push(surface.clone());
+             }
++            Primitive::BackdropBlur(blur) => {
++                // This operation reads everything painted below its bounds.
++                blur.order = self.primitive_bounds.insert(clipped_bounds);
++                self.backdrop_blurs.push(blur.clone());
++            }
+         }
+         Some(primitive)
+     }
+@@ -192,6 +199,7 @@ impl Scene {
+         self.polychrome_sprites
+             .sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
+         self.surfaces.sort_by_key(|surface| surface.order);
++        self.backdrop_blurs.sort_by_key(|blur| blur.order);
+     }
+ 
+     #[cfg_attr(
+@@ -224,6 +232,7 @@ impl Scene {
+             surfaces: &self.surfaces,
+             surfaces_start: 0,
+             surfaces_iter: self.surfaces.iter().peekable(),
++            backdrop_blurs: self.backdrop_blurs.iter().peekable(),
+         }
+     }
+ }
+@@ -245,6 +254,7 @@ pub(crate) enum PrimitiveKind {
+     MonochromeSprite,
+     PolychromeSprite,
+     Surface,
++    BackdropBlur,
+ }
+ 
+ /// The most recent paint of a subtree. A snapshot contains drawing commands only.
+@@ -387,6 +397,7 @@ pub(crate) enum Primitive {
+     MonochromeSprite(MonochromeSprite),
+     PolychromeSprite(PolychromeSprite),
+     Surface(PaintSurface),
++    BackdropBlur(BackdropBlur),
+ }
+ 
+ impl Primitive {
+@@ -402,6 +413,7 @@ impl Primitive {
+             Self::MonochromeSprite(p) => p.color = p.color.opacity(opacity),
+             Self::PolychromeSprite(p) => p.opacity *= opacity,
+             Self::Surface(_) => {}
++            Self::BackdropBlur(p) => p.opacity *= opacity,
+         }
+     }
+ 
+@@ -442,6 +454,10 @@ impl Primitive {
+                 (&mut p.bounds, &mut p.content_mask)
+             }
+             Self::Surface(p) => (&mut p.bounds, &mut p.content_mask),
++            Self::BackdropBlur(p) => {
++                p.radius *= scale;
++                (&mut p.bounds, &mut p.content_mask)
++            }
+         };
+         *bounds = transform.bounds(*bounds);
+         mask.bounds = transform.bounds(mask.bounds);
+@@ -456,6 +472,7 @@ impl Primitive {
+             Primitive::MonochromeSprite(sprite) => &sprite.bounds,
+             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
+             Primitive::Surface(surface) => &surface.bounds,
++            Primitive::BackdropBlur(blur) => &blur.bounds,
+         }
+     }
+ 
+@@ -468,6 +485,7 @@ impl Primitive {
+             Primitive::MonochromeSprite(sprite) => &sprite.content_mask,
+             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
+             Primitive::Surface(surface) => &surface.content_mask,
++            Primitive::BackdropBlur(blur) => &blur.content_mask,
+         }
+     }
+ }
+@@ -501,6 +519,7 @@ struct BatchIterator<'a> {
+     surfaces: &'a [PaintSurface],
+     surfaces_start: usize,
+     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
++    backdrop_blurs: Peekable<slice::Iter<'a, BackdropBlur>>,
+ }
+ 
+ impl<'a> Iterator for BatchIterator<'a> {
+@@ -534,7 +553,22 @@ impl<'a> Iterator for BatchIterator<'a> {
+         orders_and_kinds.sort_by_key(|(order, kind)| (order.unwrap_or(u32::MAX), *kind));
+ 
+         let first = orders_and_kinds[0];
+-        let second = orders_and_kinds[1];
++        let mut second = orders_and_kinds[1];
++        if let Some(blur) = self.backdrop_blurs.peek() {
++            let boundary = (Some(blur.order), PrimitiveKind::BackdropBlur);
++            if first
++                .0
++                .is_none_or(|order| (order, first.1) >= (blur.order, boundary.1))
++            {
++                return self.backdrop_blurs.next().map(PrimitiveBatch::BackdropBlur);
++            }
++            if second
++                .0
++                .is_none_or(|order| (order, second.1) > (blur.order, boundary.1))
++            {
++                second = boundary;
++            }
++        }
+         let (batch_kind, max_order_and_kind) = if first.0.is_some() {
+             (first.1, (second.0.unwrap_or(u32::MAX), second.1))
+         } else {
+@@ -542,6 +576,9 @@ impl<'a> Iterator for BatchIterator<'a> {
+         };
+ 
+         match batch_kind {
++            PrimitiveKind::BackdropBlur => {
++                unreachable!("backdrop batches are emitted individually")
++            }
+             PrimitiveKind::Shadow => {
+                 let shadows_start = self.shadows_start;
+                 let mut shadows_end = shadows_start + 1;
+@@ -686,6 +723,7 @@ pub(crate) enum PrimitiveBatch<'a> {
+         sprites: &'a [PolychromeSprite],
+     },
+     Surfaces(&'a [PaintSurface]),
++    BackdropBlur(&'a BackdropBlur),
+ }
+ 
+ #[derive(Default, Debug, Clone)]
+@@ -893,6 +931,21 @@ impl From<PolychromeSprite> for Primitive {
+     }
+ }
+ 
++#[derive(Clone, Debug)]
++pub(crate) struct BackdropBlur {
++    pub(crate) order: DrawOrder,
++    pub(crate) bounds: Bounds<ScaledPixels>,
++    pub(crate) content_mask: ContentMask<ScaledPixels>,
++    pub(crate) radius: ScaledPixels,
++    pub(crate) opacity: f32,
++}
++
++impl From<BackdropBlur> for Primitive {
++    fn from(blur: BackdropBlur) -> Self {
++        Self::BackdropBlur(blur)
++    }
++}
++
+ #[derive(Clone, Debug)]
+ pub(crate) struct PaintSurface {
+     pub order: DrawOrder,
+diff --git a/src/window.rs b/src/window.rs
+index 0e318804..e82e9439 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -2884,6 +2884,25 @@ impl Window {
+         result
+     }
+ 
++    /// Apply a Gaussian backdrop filter to paint beneath these bounds on Blade.
++    /// The radius is the Gaussian standard deviation in logical pixels.
++    /// The current element opacity controls the blend with the original.
++    pub fn paint_backdrop_blur(&mut self, bounds: Bounds<Pixels>, radius: Pixels) {
++        self.invalidator.debug_assert_paint();
++        let opacity = self.element_opacity();
++        if opacity > 0. && radius > Pixels::ZERO {
++            let factor = self.scale_factor();
++            let content_mask = self.content_mask().scale(factor);
++            self.next_frame.scene.insert_primitive(crate::BackdropBlur {
++                order: 0,
++                bounds: bounds.scale(factor),
++                content_mask,
++                radius: radius.scale(factor),
++                opacity,
++            });
++        }
++    }
++
+     /// Paint one or more drop shadows into the scene for the next frame at the current z-index.
+     ///
+     /// This method should only be called as part of the paint phase of element drawing.

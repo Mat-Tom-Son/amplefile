@@ -30,6 +30,16 @@ PATCHES = (
     "patches/10-wayland-fixed-window-geometry.patch",
     "patches/11-wayland-clipboard-data-device.patch",
     "patches/12-wayland-external-drag-target.patch",
+    "patches/13-paint-transform.patch",
+    "patches/14-paint-capture.patch",
+    "patches/15-style-transitions.patch",
+    "patches/16-backdrop-blur.patch",
+    "patches/17-lazy-paint-capture.patch",
+    "patches/18-local-backdrop-blur.patch",
+    "patches/19-style-transition-cost.patch",
+    "patches/20-active-release.patch",
+    "patches/21-dialog-control-paint.patch",
+    "patches/22-sharp-control-shadows.patch",
 )
 
 

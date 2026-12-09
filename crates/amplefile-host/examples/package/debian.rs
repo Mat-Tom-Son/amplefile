@@ -2,7 +2,7 @@
 use amplefile_core::identity::{DEVELOPMENT_PACKAGE, INSTALL_PREFIX, PACKAGE, PROFILE, VERSION};
 use std::{collections::BTreeSet, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
-use super::linux::{Result, checked, put, stage_picker};
+use super::linux::{Result, check_cli_link, checked, put, restore_cli_link, stage_picker};
 
 pub fn build(stage: &Path, artifact: &Path) -> Result<()> {
     let mut depends = BTreeSet::from([
@@ -59,12 +59,15 @@ pub fn build(stage: &Path, artifact: &Path) -> Result<()> {
         glibc.0, glibc.1,
     );
     put(&stage.join("DEBIAN/control"), control.as_bytes())?;
-    let preinst = stage.join("DEBIAN/preinst");
-    put(
-        &preinst,
-        format!("#!/bin/sh\nset -eu\n{}", super::linux::check_cli_link()).as_bytes(),
+    maintainer_script(stage, "preinst", &check_cli_link())?;
+    maintainer_script(
+        stage,
+        "postrm",
+        &format!(
+            "if [ \"${{1:-}}\" = upgrade ]; then\n{}fi\n",
+            restore_cli_link()
+        ),
     )?;
-    fs::set_permissions(preinst, fs::Permissions::from_mode(0o755))?;
     stage_picker(stage)?;
     checked(
         Command::new("dpkg-deb")
@@ -72,6 +75,13 @@ pub fn build(stage: &Path, artifact: &Path) -> Result<()> {
             .arg(stage)
             .arg(artifact),
     )
+}
+
+fn maintainer_script(stage: &Path, name: &str, body: &str) -> Result<()> {
+    let script = stage.join("DEBIAN").join(name);
+    put(&script, format!("#!/bin/sh\nset -eu\n{body}").as_bytes())?;
+    fs::set_permissions(script, fs::Permissions::from_mode(0o755))?;
+    Ok(())
 }
 
 fn debian_library(soname: &str) -> Result<Option<&'static str>> {
