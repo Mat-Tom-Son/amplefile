@@ -1065,7 +1065,9 @@ fn scenario(evidence: &Path) -> Result<()> {
             let (x, y, width, height) = item.screen_bounds(&accessibility.bus)?;
             Ok((x + width / 2, y + height / 2))
         };
-        drag_between(None, center(&file)?, center(&composer)?)?;
+        let (x, y, _, height) = file.screen_bounds(&accessibility.bus)?;
+        // The icon and name start the file drag. The rest of the row can start a selection rectangle.
+        drag_between(None, (x + 36, y + height / 2), center(&composer)?)?;
         accessibility.find(atspi::Role::Button, "Remove DESIGN.md")?;
         capture(&id, evidence, "attached-file.png")?;
         let composer = accessibility.find_when(
