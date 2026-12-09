@@ -374,27 +374,26 @@ pub fn question_choice(
         .border(fill(if selected { 1. } else { 0.55 }));
     button
         .command_variant(ButtonVariant::Custom(tint))
-        .relative()
         .rounded_md()
-        .when(selected, |button| {
-            button.child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, (), window, _| {
-                        window.paint_quad(gpui::quad(
-                            bounds.dilate(px(-1.)),
-                            px(6.),
-                            gpui::transparent_black(),
-                            px(1.),
-                            accent,
-                            gpui::BorderStyle::Solid,
-                        ));
-                    },
-                )
-                .absolute()
-                .inset_0(),
-            )
-        })
+}
+
+pub fn question_choice_inset() -> impl IntoElement {
+    let accent = gpui::rgb(appearance::accent_roles().focus);
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            window.paint_quad(gpui::quad(
+                bounds.dilate(px(-1.)),
+                px(6.),
+                gpui::transparent_black(),
+                px(1.),
+                accent,
+                gpui::BorderStyle::Solid,
+            ));
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 impl RenderOnce for QuestionField {

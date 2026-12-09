@@ -14,6 +14,7 @@ use gpui_component::{
 use std::rc::Rc;
 
 type NodeProperties = Box<dyn FnOnce(&mut accesskit::Node)>;
+type ControlEasing = fn(f32) -> f32;
 
 #[derive(IntoElement)]
 pub(crate) struct Button {
@@ -29,7 +30,7 @@ pub(crate) struct Button {
     variant: ButtonVariant,
     disabled: bool,
     press_scale: Option<f32>,
-    transition: Option<(u64, fn(f32) -> f32)>,
+    transition: Option<(u64, ControlEasing)>,
 }
 
 impl Button {
@@ -57,7 +58,7 @@ impl Button {
             ..Self::new(id)
         }
     }
-    pub fn transition(mut self, millis: u64, curve: fn(f32) -> f32) -> Self {
+    pub fn transition(mut self, millis: u64, curve: ControlEasing) -> Self {
         self.transition = Some((millis, curve));
         self
     }
