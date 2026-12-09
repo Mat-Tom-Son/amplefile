@@ -10,6 +10,7 @@ from PIL import Image
 
 from atspi import WIDTH, HEIGHT, elements, get, on_screen, wait
 from fixture import PARENT, STANDARD, write_json
+from peer import FOLLOW_UP, QUESTION, REFRESHED_SUGGESTION, SUGGESTION_MARKER
 from x11 import expose, maximize
 
 SETTINGS = ("Appearance", "AI Providers", "AI Models", "Computer Control", "Search",
@@ -67,6 +68,8 @@ class Journey:
     def click(self, pattern, role=None, x=None, button=1, repeat=1):
         node = self.find(pattern, role, x)
         left, top, width, height = node.box
+        if x is not None:
+            width = min(left + width, x[1]) - left
         self.click_at(left + width // 2, top + height // 2, button, repeat)
         return node
 
@@ -172,6 +175,7 @@ class Journey:
         self.connected()
         self.find("Project Notes", "page tab")
         self.find("Research Atlas", "page tab")
+        self.find("Close Research Atlas", "button")
 
     def rename(self):
         self.standard()
@@ -203,14 +207,44 @@ class Journey:
         self.find("Search results", "table|list box|panel")
         self.find(r".*Field Budget\.xlsx.*", x=(220, 1120))
 
+    def clear_search(self):
+        entry = "Search Project Notes"
+        if get(self.rows(), "Icons|List", "toggle button", (228, 1120)):
+            raise RuntimeError("The file view switch was offered during Search")
+        self.click("Clear search", "button", (220, 1120))
+        wait("the cleared Search field to remain focused", lambda: any(
+            row.focused and not row.text
+            for row in get(self.rows(detailed=True), entry, "entry", (220, 1120))))
+        self.find(r"Field Brief\.pdf", x=(220, 1120))
+        self.type("Meeting Notes")
+        self.find("Search results", "table|list box|panel")
+        self.find(r".*Meeting Notes\.txt.*", x=(220, 1120))
+
+    def step_retention(self):
+        self.click("Keep Deleted Items", "spin button")
+        self.key("Up")
+        self.click("Save", "button")
+        saved = self.profile / "state/recently-deleted/settings.json"
+
+        def stepped():
+            return saved.is_file() and json.loads(saved.read_text()).get("retentionDays") == 31
+
+        wait("the new retention of 31 days to be saved", stepped)
+        write_json(self.output / "step-retention.json", {"retention_days": 31})
+
     def customize(self):
         self.open_action()
         self.click(r"Customize Connected Folder.*", "menu item|button")
 
     def suggestions(self):
         self.connected()
-        self.find("Info", "page tab|button|toggle button|radio button", (1000, 1440))
-        self.find("Compare the north and south plots", seconds=12)
+        self.find(r".*(Field Notes Model|visual-model).*", "button|toggle button", (1000, 1440), seconds=35)
+        tabs = "page tab|button|toggle button|radio button"
+        # A cold request may have run before the fixture model was ready.
+        self.click("History", tabs, (1000, 1440))
+        self.find(".*Before the field visit.*")
+        self.click("Info", tabs, (1000, 1440))
+        self.find("Compare the north and south plots", seconds=20)
 
     def sample_warm_suggestions(self):
         if not (self.output / "message-suggestions.json").exists():
@@ -231,12 +265,38 @@ class Journey:
                 "fallback_automation": bool(get(rows, "Organize New Files")),
                 "weekly_tidy": bool(get(rows, "Weekly Tidy-Up")),
             }
-            if sample["weekly_tidy"] or sample["fallback_request"]:
+            if any(value for name, value in sample.items() if name != "elapsed_ms"):
                 samples.append(sample)
-            if sample["generated_request"]:
+            if sample["generated_request"] and sample["weekly_tidy"]:
                 break
             time.sleep(0.035)
         write_json(self.output / "warm-suggestions.json", samples)
+        if (not samples or not samples[0]["generated_request"] or not samples[0]["weekly_tidy"]
+                or any(sample["fallback_request"] or sample["fallback_automation"] for sample in samples)):
+            raise RuntimeError(f"The warm Info return showed a fallback or missed a generated suggestion: {samples}")
+
+    def refresh_warm_suggestions(self):
+        if self.build != "rust" or not (self.output / "warm-suggestions.json").is_file():
+            return
+        tabs = "page tab|button|toggle button"
+        self.click("History", tabs, (1000, 1440))
+        self.find(".*Before the field visit.*")
+        marker = self.profile / PARENT / SUGGESTION_MARKER
+        marker.write_text("Six new field samples are ready for review.\n")
+        try:
+            self.click("Info", tabs, (1000, 1440))
+            self.find("Compare the north and south plots")
+            self.find("Weekly Tidy-Up")
+            self.find(REFRESHED_SUGGESTION, seconds=8)
+            self.find("Keep Screenshots Together")
+            if get(self.rows(), r"What.s in here\?|Organize New Files|Weekly Tidy-Up"):
+                raise RuntimeError("The refreshed Info still showed an old or generic suggestion")
+            write_json(self.output / "suggestion-refresh.json", {
+                "cached_request": True, "cached_automation": True,
+                "refreshed_request": REFRESHED_SUGGESTION, "refreshed_automation": "Keep Screenshots Together",
+            })
+        finally:
+            marker.unlink()
 
     def open_model(self):
         self.click(r".*(Field Notes Model|visual-model).*", "button|toggle button", (1000, 1440))
@@ -254,6 +314,46 @@ class Journey:
         self.type("Prepare the next field visit")
         self.click("Send Message", "button", (1000, 1440))
 
+    def answer_worker_question(self):
+        self.find("North Plot North Plot", "button")
+        self.find("South Plot South Plot", "button")
+        answer = "Use the plots with the most recent samples."
+        self.click(re.escape(QUESTION), "entry|text", (1000, 1440))
+        self.type("  " + answer + "  ")
+        self.click("Send Answer", "button", (1000, 1440))
+        self.find(re.escape(FOLLOW_UP), "entry|text", (1000, 1440))
+        self.click("South Plot South Plot", "button", (1000, 1440))
+        outcome = "The fixture received both field visit answers."
+        self.find(f".*{re.escape(outcome)}.*", seconds=12)
+        record = self.profile / "data/visual-question-answers.jsonl"
+        answers = [json.loads(line) for line in record.read_text().splitlines()]
+        expected = [("field-priority", answer), ("field-filing", "South Plot")]
+        if [(row["id"], row.get("value")) for row in answers] != expected:
+            raise RuntimeError(f"Incorrect live Pi answer callbacks: {answers}")
+        transcript = self.profile / PARENT / ".amplefile/conversations" / (
+            self.fixture["conversationId"] + ".jsonl")
+
+        def settled():
+            messages = [json.loads(line) for line in transcript.read_text().splitlines()]
+            if any(row.get("role") == "assistant" and outcome in row.get("content", "") for row in messages):
+                return messages
+
+        messages = wait("the continued turn to appear in the Chat record", settled)
+        replies = [row["content"] for row in messages if row.get("role") == "user"]
+        if replies != ["Compare the notes from the north and south plots.", "Prepare the next field visit"]:
+            raise RuntimeError(f"The live answer created an unexpected Chat turn: {replies}")
+        result = {"answers": answers, "assistant_outcome_recorded": True, "user_messages": replies}
+        if self.build == "rust":
+            directory = self.profile / "state/native-engine-v1/turns"
+            records = [json.loads(path.read_text()) for path in directory.glob("*.json")]
+            recorded = [entry["answers"] for row in records
+                        if row["request"]["chatId"] == self.fixture["conversationId"]
+                        for entry in row.get("interactionAnswers", [])]
+            if [list(row.values()) for row in recorded] != [[answer], ["South Plot"]]:
+                raise RuntimeError(f"The active turn did not record both answers: {recorded}")
+            result["engine_records"] = recorded
+        write_json(self.output / "worker-question.json", result)
+
     def run(self):
         self.stage("list-selection", lambda: self.info_item(r"Field Brief\.pdf"), r"Field Brief\.pdf")
         self.stage("info-file", lambda: self.info_item(r"Field Brief\.pdf"), r"Field Brief\.pdf")
@@ -267,9 +367,12 @@ class Journey:
 
         def standard_info():
             self.standard()
+            self.click_at(850, 630)
             self.key("Escape")
             self.enter_info()
-        self.stage("info-standard", standard_info, "Connect This Folder")
+            if get(self.rows(), r".*\bavailable|\d+ of \d+ selected", "status bar"):
+                raise RuntimeError("The ordinary folder path bar still displayed a count or disk space")
+        self.stage("info-standard", standard_info, "Connect This Folder", "Calculate Size")
         self.stage("sidebar", self.sidebar)
 
         def connected_info():
@@ -280,8 +383,9 @@ class Journey:
         self.stage("message-suggestions", self.suggestions, "Compare the north and south plots", "Weekly Tidy-Up")
         try:
             self.sample_warm_suggestions()
-        except (RuntimeError, subprocess.SubprocessError) as error:
-            print(f"{self.build}/warm suggestions: {error}", flush=True)
+            self.refresh_warm_suggestions()
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            self.failure("warm-suggestions", error)
         self.stage("model-picker", lambda: (connected_info(), self.open_model()), "Model for Next Message")
         self.key("Escape")
 
@@ -289,7 +393,7 @@ class Journey:
             connected_info()
             self.click("History", "page tab|button|toggle button|radio button", (1000, 1440))
         self.stage("history", history, ".*Before the field visit.*")
-        self.stage("customize", self.customize, ".*Customize.*")
+        self.stage("customize", self.customize, ".*Customize.*", "Connected Folder name for Research Atlas")
         self.key("Escape")
         self.stage("rename", self.rename, "Rename")
         self.key("Escape")
@@ -311,8 +415,20 @@ class Journey:
             self.open_context()
         self.stage("context-control", context, "Context")
         self.key("Escape")
-        self.stage("worker-chat", self.worker, "North Plot", "South Plot")
+        self.stage("worker-chat", self.worker, "North Plot North Plot", "South Plot South Plot")
+        if (self.output / "worker-chat.json").exists():
+            try:
+                self.find(r"Field notes\.txt", "button", (1000, 1440))
+                self.answer_worker_question()
+            except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+                self.failure("worker-question", error)
         self.stage("search", self.search, r".*Field Budget\.xlsx.*")
+        if (self.output / "search.json").exists():
+            try:
+                self.clear_search()
+                write_json(self.output / "clear-search.json", {"clear_kept_focus": True})
+            except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+                self.failure("clear-search", error)
         self.key("Escape")
         self.stage("trash", lambda: self.place("Trash"), r".*Old Sketch\.txt.*")
         self.stage("recents", lambda: self.place("Recents"), r".*Field notes\.txt.*")
@@ -321,7 +437,7 @@ class Journey:
             self.key("ctrl+j")
             wait("the mapped Agent popover", lambda: "AmpleFile Agent" in self.xdo(
                 "getactivewindow", "getwindowname"))
-        self.stage("agent-popover", agent, "AmpleFile Agent")
+        self.stage("agent-popover", agent, "AmpleFile Agent", "Message AmpleFile Agent")
         self.key("Escape")
 
         settings_requested = not self.only or self.only.intersection((*SETTINGS_STATES, "tour"))
@@ -332,8 +448,17 @@ class Journey:
                 self.click(label, "page tab")
                 wait(f"{label} Settings to be selected", lambda: any(
                     row.selected for row in get(self.rows(), label, "page tab")))
+                if label == "AI Providers":
+                    self.find("Update Pi|Update", "button", seconds=25)
+                    if get(self.rows(), "Check Again|Copy|Show Command", "button"):
+                        raise RuntimeError("AI Providers displayed extra Terminal or refresh controls")
             for label, state in zip(SETTINGS, SETTINGS_STATES):
                 self.stage(state, lambda label=label: pane(label), label)
+                if state == "settings-recently-deleted" and (self.output / f"{state}.json").exists():
+                    try:
+                        self.step_retention()
+                    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+                        self.failure("step-retention", error)
             def tour():
                 self.click("About", "page tab|button|list item|radio button|toggle button")
                 self.click("Take the Tour", "button")
