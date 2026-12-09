@@ -144,7 +144,7 @@ def capture_desktop(exe, output, mode, theme, size):
                         at.activate(at.named("Draft a reply to the contractor — Home projects", "button", sidebar))
                         at.named("Message Worker", "entry")
                     time.sleep(0.35)
-                    states[view] = report(None)
+                    states[view] = report(None) | report(sidebar)
                     snapshot(output / f"{prefix}-{view}.png", window)
                 if mode == "pilot":
                     info = states["info"]
