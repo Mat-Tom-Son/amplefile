@@ -393,5 +393,147 @@
         "replacement executable reopened the saved folder tab"
       ]
     }
+  },
+  "readersLeftoversMerge": {
+    "mergeBase": "c4183038",
+    "testedCommit": "27decd7c",
+    "sweeps": {
+      "base": {
+        "passed": 22,
+        "failed": [
+          "window-file-navigation",
+          "window-file-window",
+          "window-transfer-jobs",
+          "window-background-menu",
+          "window-open-with",
+          "window-trash",
+          "window-still-running",
+          "window-tray",
+          "window-watch",
+          "window-long-chat",
+          "window-tour",
+          "window-setup",
+          "window-questions-accessible",
+          "window-eject-loop-reference",
+          "window-dialog-motion"
+        ],
+        "blocked": []
+      },
+      "tip": {
+        "passed": 36,
+        "failed": [
+          "window-file-navigation"
+        ],
+        "blocked": []
+      },
+      "tipOnlyFailures": []
+    },
+    "fileNavigationReplay": "Baseline and merged tip read Folders, at (360, 185).",
+    "shortPathEjectReferenceReplay": {
+      "base": 0,
+      "tip": 0
+    },
+    "atspi": {
+      "sweepPassed": 26,
+      "passedWithReplay": 27,
+      "statuses": {
+        "atspi": 1,
+        "atspi_retry_listing-details": 0,
+        "accessibility_smoke": 0
+      }
+    },
+    "cargoChecks": {
+      "fmt": 0,
+      "check": 0,
+      "clippy": 0,
+      "test": 0,
+      "window-clippy": 0,
+      "window-test": 0,
+      "mac-plist": 0
+    },
+    "packageChecks": {
+      "package": 0,
+      "runtime": 0,
+      "extracted": 0,
+      "restart": 0,
+      "appimage_mount": 0
+    },
+    "embeddedReaderModels": [
+      {
+        "name": "text-detection-ssfbcj81.onnx",
+        "bytes": 2518158,
+        "sha256": "c15df092060abe9417929b04eaf552b98946e15144036b3c83b09a3bf4d5d5a7"
+      },
+      {
+        "name": "text-rec-checkpoint-s52qdbqt.onnx",
+        "bytes": 9713787,
+        "sha256": "3774cdfe8ba082a17c181d5ab0698f3ff2fd0def07cd2b9134faec9b1a191919"
+      },
+      {
+        "name": "ch_PP-OCRv4_det_infer.onnx",
+        "bytes": 4745517,
+        "sha256": "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9"
+      },
+      {
+        "name": "en_PP-OCRv4_rec.onnx",
+        "bytes": 7666529,
+        "sha256": "870d81b658bb0ba59ae4a2aecf21f879e4921002be29d208cdcdb977af6e0959"
+      }
+    ],
+    "packages": [
+      {
+        "artifact": "AmpleFile-0.4.1-1-linux-x86_64.rpm",
+        "artifactSha256": "cf74713db73eef9689488d8803d5f42e2952e04988c7d382d726392cb628691e",
+        "manifestSha256": "5fc224d124aeedad0304d6cc762174e362f327a3fdf806bf730765e95fe18bdc",
+        "cliCommand": "usr/bin/amplefile",
+        "iconSizes": [
+          16,
+          24,
+          32,
+          48,
+          64,
+          128,
+          256,
+          512
+        ],
+        "verified": true
+      },
+      {
+        "artifact": "AmpleFile-0.4.1-linux-amd64.deb",
+        "artifactSha256": "940e2832c3fb099d0829bd722a8a1a7356d40c86c1dcae96cbaf3d2ff839a297",
+        "manifestSha256": "5fc224d124aeedad0304d6cc762174e362f327a3fdf806bf730765e95fe18bdc",
+        "cliCommand": "usr/bin/amplefile",
+        "iconSizes": [
+          16,
+          24,
+          32,
+          48,
+          64,
+          128,
+          256,
+          512
+        ],
+        "verified": true
+      },
+      {
+        "artifact": "AmpleFile-0.4.1-linux-x86_64.AppImage",
+        "artifactSha256": "597034567b9397718aa4b420396c7d2000cce1095bfa85846e87179b5adfc299",
+        "manifestSha256": "5fc224d124aeedad0304d6cc762174e362f327a3fdf806bf730765e95fe18bdc",
+        "cliCommand": "usr/bin/amplefile",
+        "iconSizes": [
+          16,
+          24,
+          32,
+          48,
+          64,
+          128,
+          256,
+          512
+        ],
+        "verified": true
+      }
+    ],
+    "laneMounts": 0,
+    "fixtureLoops": 0
   }
 }

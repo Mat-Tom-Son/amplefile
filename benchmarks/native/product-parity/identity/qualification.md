@@ -267,3 +267,92 @@ target/debug/examples/local_linux_package deb "$bundle" "$artifacts"
 target/debug/examples/local_linux_package appimage "$bundle" "$artifacts" "$input/runtime-x86_64"
 python3 packaging/native/verify-linux.py "$bundle" "$artifacts"/AmpleFile-* --scratch "$scratch/inspect"
 ```
+
+## Readers, eject-loop and leftovers merge
+
+Merge `27decd7c` includes `c4183038`. The DEB still uses the same split
+packager, released names, compatibility links and version from the owner's
+Linux tag. Both native package managers now carry the recommendations from
+the merged base. RPM recommends `tesseract-libs` and `tesseract-langpack-eng`.
+DEB recommends `libtesseract5` and `tesseract-ocr-eng`. PDF previews use the
+bundled Hayro renderer. The package verifier rejects Poppler declarations.
+
+The verifier extracts all package entries and matches their bytes to the
+bundle manifest. It also checks the document reader executable for the exact
+size and SHA-256 of each of the four embedded ONNX models, confirms the
+Granite model against its source pin and checks the reader attribution,
+model manifest and three license texts. The model headers locate the
+embedded weights without requiring the build cache. The verifier rejected
+a changed byte in each of the four models and a removed OCRS license.
+The previous RPM and DEB failed the Poppler metadata check.
+
+The four source model files were reused from the lane's verified cache.
+`python3 -O scripts/test-reader-models.py` passed, as did
+`python3 -O vendor/rav1d/check.py PATH_TO_RAV1D_1.1.0_CRATE` against the
+cached pinned source archive.
+
+The same window runner executed `bash benchmarks/native/run-all-journeys.sh 'window-*'`
+back to back from the physical paths of the archived baseline and merged
+tree. Both used the lane's X11 tools, Openbox, lavapipe, immediate Vulkan
+presentation, `ATSPI_DBUS_IMPLEMENTATION=dbus-daemon`,
+`GVFS_DISABLE_FUSE=1` and `GIO_USE_VFS=local`. The raw logs are
+`target/identity-c418-window-base.log` and `target/identity-c418-window-tip.log`.
+The baseline passed 22 of 37 during heavy host load. The merged tip passed
+36 of 37. File Navigation failed under both revisions. The tip and a
+focused baseline replay both recognized `Folders,` at (360, 185).
+Rich Links and Dialog Motion passed on the tip.
+
+The native eject fixture passed on both revisions and confirmed that
+both filesystems unmounted and the backing loop detached. The merged
+tip's Electron reference case also passed. The archived baseline's
+reference case needed a shorter temporary directory for Chromium's
+singleton socket. The replay kept the synthetic profile and image
+under the lane and used a short private `TMPDIR` for the socket.
+
+All 27 AT-SPI walks passed across the full sweep and one targeted replay.
+Listing Details missed its selection assertion in the full sweep and
+passed on replay. The standalone accessibility smoke passed.
+
+```sh
+cargo fmt --all --check
+cargo check --workspace --all-targets --locked --offline -j 2
+cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
+/usr/bin/python3 benchmarks/native/journey-process.py dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' cargo test --workspace --locked --offline -j 2 --no-fail-fast
+cargo clippy --manifest-path benchmarks/native/window/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings
+dbus-run-session -- cargo test --manifest-path benchmarks/native/window/Cargo.toml --locked --offline -j 2
+dbus-run-session -- cargo test -p amplefile-host --example local_macos --locked --offline -j 2
+AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/identity-c418-atspi-bin/profile_journey" benchmarks/native/accessibility/run-parity.sh "$PWD/target/identity-c418-atspi-bin/amplefile-desktop" all
+AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/identity-c418-atspi-bin/profile_journey" benchmarks/native/accessibility/run-parity.sh "$PWD/target/identity-c418-atspi-bin/amplefile-desktop" listing-details
+```
+
+The short-path Electron eject replay passed on both revisions, and both
+fixtures detached their loops. The unchanged File Navigation OCR assertion
+is in [the window driver](../../../../crates/amplefile-desktop/examples/window-smoke/file_navigation.rs#L341).
+No window case failed only on the merged tip.
+
+Formatting, workspace check, strict workspace Clippy and the complete
+workspace tests passed, including `harness_protocols`. The Window Pilot
+checks and Mac plist rendering test also passed.
+
+The packages were rebuilt with the existing `linux-0.4.1` tag as the local
+fixture. The RPM, DEB and AppImage passed the same extraction verifier.
+The old CLI and preview package replacement metadata stayed in place. The
+negative package checks rejected a positional RPM release and an altered
+bundle release. The packaged binaries passed the private profile-lock
+test, the extracted RPM launcher and the mounted AppImage probe.
+**Restart to Update** passed in a fresh session after the initial
+accessibility tree did not arrive. The 0.4.1 source watcher passed.
+The final mount and loop audits found no entries for this lane.
+
+```sh
+TAG="$(git tag --list linux-0.4.1)"
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --locked --offline -j 2 -p amplefile-cli -p amplefile-host -p amplefile-desktop --bins
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --locked --offline -j 2 -p amplefile-core --features document-reader,llama-cpp-2 --bin amplefile-document-reader --bin amplefile-index-worker
+cargo build --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 2 --bin amplefile-wayland
+AMPLEFILE_LINUX_RELEASE_TAG="$TAG" cargo build --locked --offline -j 2 -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
+target/debug/examples/local_rpm "$bundle" "$artifacts"
+target/debug/examples/local_linux_package deb "$bundle" "$artifacts"
+target/debug/examples/local_linux_package appimage "$bundle" "$artifacts" "$input/runtime-x86_64"
+python3 packaging/native/verify-linux.py "$bundle" "$artifacts"/AmpleFile-* --scratch "$scratch/inspect"
+rg -F 'amplefile-rust-lanes/identity' /proc/mounts
+```
