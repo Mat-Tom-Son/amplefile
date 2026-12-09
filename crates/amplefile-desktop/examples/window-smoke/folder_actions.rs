@@ -67,6 +67,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     wait_until(|| visible("^Studio$").is_some(), "Studio file window")?;
     let id = visible("^Studio$").unwrap();
     xd(&["windowfocus", &id])?;
+    wait_for_first_paint(&id)?;
     let title = |name: &str| window_place(&id, ev, name);
     let sidebar = |name: &str| {
         accessibility.find_when(atspi::Role::Button, name, |proxy| {
@@ -74,8 +75,10 @@ pub fn scenario(ev: &Path) -> Result<()> {
         })
     };
     let sidebar_menu = |name: &str| -> Result<()> {
-        let entry = sidebar(name)?;
-        let (x, y, width, height) = entry.screen_bounds(&accessibility.bus)?;
+        let (x, y, width, height) =
+            accessibility.bounds_when(atspi::Role::Button, name, |proxy| {
+                Ok(atspi::inside(proxy, "Sidebar")? && atspi::in_active_window(proxy)?)
+            })?;
         xd(&[
             "mousemove",
             &(x + width / 2).to_string(),
@@ -83,6 +86,11 @@ pub fn scenario(ev: &Path) -> Result<()> {
             "click",
             "3",
         ])?;
+        accessibility.find_when(
+            atspi::Role::MenuItem,
+            "Customize Connected Folder",
+            |item| atspi::inside(item, "Context Menu"),
+        )?;
         Ok(())
     };
     let actions = || accessibility.activate(atspi::Role::Button, "Action");
