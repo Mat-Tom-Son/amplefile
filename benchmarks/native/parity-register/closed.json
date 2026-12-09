@@ -304,19 +304,14 @@
   "note": "Domain parity, third pass"
  },
  "BE-DOM-079": {
-  "merge": "ca2f2a81",
-  "note": "Needs a packaged document reader, decoder or OCR model",
-  "status": "blocked"
- },
- "BE-DOM-080": {
-  "merge": "ca2f2a81",
-  "note": "Needs a packaged document reader, decoder or OCR model",
-  "status": "blocked"
+  "merge": "062243d7",
+  "note": "Readers lane: pure-Rust binary Office text and the gated picture-label pass",
+  "status": "closed"
  },
  "BE-DOM-081": {
-  "merge": "ca2f2a81",
-  "note": "Needs a packaged document reader, decoder or OCR model",
-  "status": "blocked"
+  "merge": "062243d7",
+  "note": "Readers lane: pure-Rust binary Office text and the gated picture-label pass",
+  "status": "closed"
  },
  "BE-DOM-082": {
   "merge": "ce057a9b",
@@ -369,11 +364,6 @@
  "BE-DOM-094": {
   "merge": "20e341b8",
   "note": "Domain services, fifth pass"
- },
- "BE-DOM-095": {
-  "merge": "ca2f2a81",
-  "note": "Needs a packaged document reader, decoder or OCR model",
-  "status": "blocked"
  },
  "BE-DOM-096": {
   "merge": "ca2f2a81",

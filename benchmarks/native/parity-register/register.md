@@ -12,13 +12,13 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 | FE-PANEL | 0 | 2 | 0 | 0 | 2 |
 | FE-SET | 0 | 0 | 3 | 2 | 5 |
 | BE-ENG | 0 | 1 | 1 | 1 | 3 |
-| BE-DOM | 0 | 0 | 0 | 0 | 0 |
+| BE-DOM | 0 | 0 | 1 | 1 | 2 |
 | BE-PLAT | 0 | 0 | 0 | 0 | 0 |
-| **All** | **0** | **3** | **6** | **4** | **13** |
+| **All** | **0** | **3** | **7** | **5** | **15** |
 
-Kinds: different 7, missing 5, partial 1.
+Kinds: different 7, missing 7, partial 1.
 
-**Progress:** 814 closed, 27 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 816 closed, 23 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -42,6 +42,7 @@ Kinds: different 7, missing 5, partial 1.
 | FE-SET-021 | Settings — Search | partial | Settings → Search collapses index phases to five summaries | Phase text includes 'Paused to Save Battery', 'Waiting for This Folder to Finish Another Task', 'Waiting for Another Folder to Finish', 'Checking for Changes', 'Reading Chats', 'Waiting to Start', 'Search Couldn’t Open', 'Reopen AmpleFile to Read the Remaining Files', 'Some Files Are Waiting', 'Folder Changes Couldn’t Be Watched', 'Search Is Up to Date'. | summary() returns only 'Paused', 'Getting Ready for Smart Search', 'Reading Files', 'Some Files Need Attention' or 'Up to Date'. | Each 0.4.1 phase shows its own wording in Settings → Search. |
 | FE-SET-071 | File chooser | missing | The portal 'modal' option is ignored | The chooser window is modal unless the request passes modal=false (default true). | The option is never read; the window is an ordinary top-level window whatever the request asks. | A request with modal=true produces a modal chooser over its parent, and modal=false a non-modal one. |
 | BE-ENG-024 | Worker tool catalog | missing | amplefile_engine_background_wait is missing | The Engine's Chat tools include amplefile_engine_background_wait alongside orchestrator_capabilities, delegate_task, task_status, task_cancel, amplefile_engine_thread_read/send/wait, amplefile_engine_pending_request, tool_search and tool_call. | The catalog has every other Engine tool but not amplefile_engine_background_wait. | tools/list for a Worker turn includes amplefile_engine_background_wait and it waits on the turn's background work. |
+| BE-DOM-080 | Smart Search extraction | missing | Pages, Numbers and Keynote files are not indexed | Cupertino-files reads Pages, Numbers and Keynote archives in the document reader. | pages/numbers/key are mapped to None (unsupported). | A .pages document's text is returned by recall. |
 
 ## P3: wording, layout, cosmetic
 
@@ -51,6 +52,7 @@ Kinds: different 7, missing 5, partial 1.
 | FE-SET-072 | File chooser | different | Chooser window carries a development app id instead of the AmpleFile icon | The chooser sets the window icon name 'amplefile-desktop' and the program name 'amplefile-desktop', so the dialog shows AmpleFile's icon in the window switcher. | No app id on Wayland; on X11 the window is given 'com.amplefile.desktop.rust-development' after parenting, which matches no installed desktop entry. | The chooser window shows the AmpleFile icon in the dock/window switcher on GNOME Wayland and X11. |
 | FE-SET-104 | Visual design | different | Dialog entrance uses the toolkit curve without the rise, scale and backdrop fade | A dialog's backdrop fades in over 180ms while the window rises 8px and scales up from 97% over 260ms on the smooth curve; on close it settles back as it fades in 150ms. | Dialogs sample a single 250ms cubic-bezier(0.32, 0.72, 0, 1) entrance; there is no exit animation. | Opening Settings fades the backdrop and rises the dialog 8px over 260ms, and closing it fades out over about 150ms. |
 | BE-ENG-121 | Computer Control | different | Tool results and errors are JSON and code-prefixed rather than prose | Every tool returns readable text. read_text returns the raw text or '(empty text slice)', and @o pages end with 'continue: read_text({ ref, offset })'. Helper errors surface as their message only. | Results are serde JSON strings. Native errors render as '[code] message', and read_text returns a {text, offset, limit, totalChars, hasMore} object. | Tool texts match 0.4.1's shapes, or the new format is a recorded decision. |
+| BE-DOM-095 | Smart Search OCR | missing | AVIF pictures are not read for text | picture format includes avif, decoded by the canvas decoder and OCR'd. | Picture extensions are png/jpeg/jpg/gif/bmp/webp; avif is unsupported. | Text in an AVIF picture is searchable with picture reading on. |
 
 ## Closed and blocked
 
@@ -368,6 +370,8 @@ Kinds: different 7, missing 5, partial 1.
 | BE-DOM-076 | P2 | Smart Search does not pause for low battery or power saver | closed | ca2f2a81 | Domain parity, third pass |
 | BE-DOM-077 | P2 | The AmpleFile Agent's own Chats have no index; my-chats recall is a substring scan | closed | d25a6a92 | Domain parity, fourth pass |
 | BE-DOM-078 | P2 | Tree-scope recall groups folders by id instead of best group first | closed | ca2f2a81 | Domain parity, third pass |
+| BE-DOM-079 | P2 | Binary Word and PowerPoint files (.doc, .ppt) are not indexed | closed | 062243d7 | Readers lane: pure-Rust binary Office text and the gated picture-label pass |
+| BE-DOM-081 | P2 | No second label-detection pass for pictures without OCR text | closed | 062243d7 | Readers lane: pure-Rust binary Office text and the gated picture-label pass |
 | BE-DOM-082 | P2 | Gitignored files are left out of Smart Search | closed | ce057a9b | Domain parity, second pass |
 | BE-DOM-083 | P2 | An unreadable or oversized .gitignore fails the whole index refresh | closed | ce057a9b | Domain parity, second pass |
 | BE-DOM-110 | P2 | Requests started by an Automation are never recorded with kind automation | closed | 53bed2e7 | Domain parity: Automations, requests, History and folder removal |
@@ -885,9 +889,6 @@ Kinds: different 7, missing 5, partial 1.
 | FE-SET-102 | P2 | Title-bar window buttons ignore the desktop's button layout | invalid |  | The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1 |
 | FE-SET-159 | P2 | No interface zoom; text size tops out at 1.2× | blocked | a1b95bb4 | Whole-window text scaling across fixed-pixel and rem layouts |
 | BE-ENG-041 | P2 | Steering a Copilot turn is refused | invalid |  | 0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release |
-| BE-DOM-079 | P2 | Binary Word and PowerPoint files (.doc, .ppt) are not indexed | blocked | ca2f2a81 | Needs a packaged document reader, decoder or OCR model |
-| BE-DOM-080 | P2 | Pages, Numbers and Keynote files are not indexed | blocked | ca2f2a81 | Needs a packaged document reader, decoder or OCR model |
-| BE-DOM-081 | P2 | No second label-detection pass for pictures without OCR text | blocked | ca2f2a81 | Needs a packaged document reader, decoder or OCR model |
 | BE-PLAT-076 | P2 | A launch carrying --amplefile-cli-request is refused as a path instead of being answered | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-088 | P2 | Open Folders with AmpleFile treats the 0.4.1 desktop entry as another app | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-093 | P2 | Folders added to the sidebar (sidebar-folders.json) are not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
@@ -896,7 +897,6 @@ Kinds: different 7, missing 5, partial 1.
 | FE-SET-106 | P3 | Controls change state instantly and buttons do not settle to 96% when pressed | blocked | b76328ce | Blocked in the settings lane; see product-parity/settings/README.md |
 | FE-SET-108 | P3 | Copied-check pop, activity dot pop-in and reply-landed ring are missing | blocked | b76328ce | Blocked in the settings lane; see product-parity/settings/README.md |
 | FE-SET-109 | P3 | Going into or out of a folder does not slide the contents | blocked | b76328ce | Blocked in the settings lane; see product-parity/settings/README.md |
-| BE-DOM-095 | P3 | AVIF pictures are not read for text | blocked | ca2f2a81 | Needs a packaged document reader, decoder or OCR model |
 | BE-PLAT-183 | P3 | Saved window placements (window-state.json) are not carried over | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-184 | P3 | Linux Open Recent (recent-connected-folders.json) is not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-185 | P3 | desktop-preferences.json (picker folder, notice once-flag) is not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
