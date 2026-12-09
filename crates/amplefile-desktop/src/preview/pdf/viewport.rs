@@ -5,8 +5,8 @@ use super::{
     worker::{Cancellation, MAX_SIDE, Worker},
 };
 use gpui::{
-    Context, Div, ListAlignment, ListState, Pixels, Render, RenderImage, Task, Window, div, img,
-    list, prelude::*, px,
+    Context, Div, ListAlignment, ListOffset, ListState, Pixels, Render, RenderImage, Task, Window,
+    div, img, list, prelude::*, px,
 };
 use std::{
     collections::VecDeque,
@@ -28,12 +28,68 @@ struct Request {
 struct Work {
     request: Request,
     cancellation: Arc<Cancellation>,
+    was_visible: bool,
 }
 
 struct Page {
     request: Request,
     image: Option<Arc<RenderImage>>,
     failed: bool,
+}
+
+#[derive(Default)]
+struct PageCache(VecDeque<Page>);
+
+impl PageCache {
+    fn get(&self, index: usize) -> Option<&Page> {
+        self.0.iter().find(|entry| entry.request.page == index)
+    }
+
+    fn take(&mut self, index: usize) -> Option<Page> {
+        self.0
+            .iter()
+            .position(|entry| entry.request.page == index)
+            .and_then(|slot| self.0.remove(slot))
+    }
+
+    fn store(
+        &mut self,
+        request: Request,
+        image: Option<Arc<RenderImage>>,
+    ) -> Option<Arc<RenderImage>> {
+        let mut previous = self.take(request.page);
+        let failed = image.is_none();
+        if failed && let Some(mut page) = previous.take() {
+            page.failed = true;
+            self.0.push_back(page);
+            return None;
+        }
+        if self.0.len() == CACHED_PAGES {
+            previous = self.0.pop_front();
+        }
+        self.0.push_back(Page {
+            request,
+            image,
+            failed,
+        });
+        previous.and_then(|page| page.image)
+    }
+}
+
+impl Work {
+    fn update_visibility(
+        &mut self,
+        visible: &Range<usize>,
+        neighbors: [Option<usize>; 2],
+        waiting: bool,
+    ) {
+        let page = self.request.page;
+        if visible.contains(&page) {
+            self.was_visible = true;
+        } else if self.was_visible || waiting || !neighbors.contains(&Some(page)) {
+            self.cancellation.cancel();
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -77,7 +133,7 @@ pub(in crate::preview) struct PdfPreview {
     ratios: Vec<f32>,
     idle: Option<Worker>,
     active: Option<Work>,
-    pages: VecDeque<Page>,
+    pages: PageCache,
     list: ListState,
     layout: Layout,
     position: (usize, Pixels),
@@ -101,7 +157,7 @@ impl PdfPreview {
                     .spawn(async move { drop(worker) })
                     .detach();
             }
-            for page in view.pages.drain(..) {
+            for page in view.pages.0.drain(..) {
                 if let Some(image) = page.image {
                     cx.drop_image(image, None);
                 }
@@ -114,7 +170,7 @@ impl PdfPreview {
             ratios: document.ratios,
             idle: Some(document.worker),
             active: None,
-            pages: VecDeque::with_capacity(CACHED_PAGES),
+            pages: PageCache::default(),
             layout,
             position: (0, px(0.)),
             forward: true,
@@ -125,15 +181,16 @@ impl PdfPreview {
             page: 0,
             side: layout.first_quality(preview.ratios[0]),
         };
-        preview.load(first, cx);
+        preview.load(first, true, cx);
         preview
     }
 
-    fn load(&mut self, request: Request, cx: &mut Context<Self>) {
+    fn load(&mut self, request: Request, visible: bool, cx: &mut Context<Self>) {
         let cancellation = Arc::new(Cancellation::default());
         self.active = Some(Work {
             request,
             cancellation: cancellation.clone(),
+            was_visible: visible,
         });
         let file = self.file.clone();
         let idle = self.idle.take();
@@ -165,7 +222,9 @@ impl PdfPreview {
                     }
                 } else {
                     view.idle = worker;
-                    view.store(request, image, cx);
+                    if let Some(old) = view.pages.store(request, image) {
+                        cx.drop_image(old, None);
+                    }
                 }
                 // Start the next needed bitmap while GPUI paints the completed one.
                 view.schedule_for_viewport(cx);
@@ -175,38 +234,47 @@ impl PdfPreview {
         .detach();
     }
 
-    fn store(&mut self, request: Request, image: Option<Arc<RenderImage>>, cx: &mut Context<Self>) {
-        let existing = self
-            .pages
-            .iter()
-            .position(|page| page.request.page == request.page);
-        let failed = image.is_none();
-        if let Some(index) = existing
-            && let Some(mut page) = self.pages.remove(index)
-        {
-            page.failed = failed;
-            if image.is_some() {
-                if let Some(old) = page.image.take() {
-                    cx.drop_image(old, None);
-                }
-                page.request = request;
-                page.image = image;
-            }
-            self.pages.push_back(page);
-            return;
-        }
-        if self.pages.len() == CACHED_PAGES
-            && let Some(Page {
-                image: Some(old), ..
-            }) = self.pages.pop_front()
-        {
-            cx.drop_image(old, None);
-        }
-        self.pages.push_back(Page {
-            request,
-            image,
-            failed,
+    pub(in crate::preview) fn scroll(
+        &mut self,
+        direction: f32,
+        page: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let measured = self.list.viewport_bounds().size.height;
+        let height = if measured > px(0.) {
+            measured
+        } else {
+            self.layout.default_height
+        };
+        let step = if page {
+            (height - px(40.)).max(px(40.))
+        } else {
+            px(40.)
+        };
+        let row_height = |index: usize| self.layout.row_height(self.ratios[index]);
+        let top = shift_rows(
+            self.list.logical_scroll_top(),
+            step * direction,
+            self.ratios.len(),
+            row_height,
+        );
+        let bottom = shift_rows(
+            ListOffset {
+                item_ix: self.ratios.len(),
+                offset_in_item: px(0.),
+            },
+            -height,
+            self.ratios.len(),
+            row_height,
+        );
+        let position = |offset: &ListOffset| (offset.item_ix, offset.offset_in_item);
+        self.list.scroll_to(if position(&top) > position(&bottom) {
+            bottom
+        } else {
+            top
         });
+        self.schedule_for_viewport(cx);
+        cx.notify();
     }
 
     fn visible(&mut self, layout: Layout, height: Pixels) -> Range<usize> {
@@ -242,22 +310,16 @@ impl PdfPreview {
         };
         let needs = |request: &Request| {
             self.pages
-                .iter()
-                .find(|entry| entry.request.page == request.page)
+                .get(request.page)
                 .is_none_or(|entry| !entry.failed && entry.request.side < request.side)
         };
         let needed_visible = visible.clone().map(first).find(needs);
-        if let Some(work) = &self.active {
-            let page = work.request.page;
-            let near = visible.contains(&page) || neighbors.contains(&Some(page));
-            let visible_waiting = needed_visible.is_some_and(|request| request.page != page);
-            if !near || (visible_waiting && !visible.contains(&page)) {
-                work.cancellation.cancel();
-            }
+        if let Some(work) = &mut self.active {
+            work.update_visibility(&visible, neighbors, needed_visible.is_some());
             return;
         }
         if let Some(request) = needed_visible {
-            self.load(request, cx);
+            self.load(request, true, cx);
         } else if let Some(request) = neighbors
             .into_iter()
             .flatten()
@@ -265,6 +327,7 @@ impl PdfPreview {
             .find(needs)
             .or_else(|| {
                 visible
+                    .clone()
                     .map(|page| Request {
                         page,
                         side: MAX_SIDE,
@@ -278,7 +341,7 @@ impl PdfPreview {
                 .speculate_after
                 .saturating_duration_since(Instant::now());
             if delay.is_zero() {
-                self.load(request, cx);
+                self.load(request, visible.contains(&request.page), cx);
             } else if self.wake.is_none() {
                 self.wake = Some(cx.spawn(async move |view, cx| {
                     cx.background_executor().timer(delay).await;
@@ -311,17 +374,12 @@ impl PdfPreview {
             .flex()
             .items_center()
             .justify_center();
-        if let Some(slot) = self
-            .pages
-            .iter()
-            .position(|entry| entry.request.page == index)
-            && let Some(entry) = self.pages.remove(slot)
-        {
+        if let Some(entry) = self.pages.take(index) {
             page = match &entry.image {
                 Some(image) => page.child(img(image.clone()).size_full()),
                 None => page.child("This PDF page could not be displayed."),
             };
-            self.pages.push_back(entry);
+            self.pages.0.push_back(entry);
         }
         div()
             .w_full()
@@ -330,6 +388,32 @@ impl PdfPreview {
             .items_center()
             .justify_center()
             .child(page)
+    }
+}
+
+fn shift_rows(
+    top: ListOffset,
+    delta: Pixels,
+    count: usize,
+    height: impl Fn(usize) -> Pixels,
+) -> ListOffset {
+    let mut item_ix = top.item_ix.min(count);
+    let mut offset = top.offset_in_item + delta;
+    while offset < px(0.) && item_ix > 0 {
+        item_ix -= 1;
+        offset += height(item_ix);
+    }
+    while item_ix < count && offset >= height(item_ix) {
+        offset -= height(item_ix);
+        item_ix += 1;
+    }
+    ListOffset {
+        item_ix,
+        offset_in_item: if item_ix == count {
+            px(0.)
+        } else {
+            offset.max(px(0.))
+        },
     }
 }
 
@@ -350,5 +434,81 @@ impl Render for PdfPreview {
         .flex_1()
         .min_h_0()
         .w_full()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::RgbaImage;
+
+    #[test]
+    fn twelve_page_cache_evicts_the_least_recently_viewed_bitmap() {
+        let mut cache = PageCache::default();
+        let bitmap = || render_image(RgbaImage::new(1, 1));
+        for page in 0..12 {
+            assert!(
+                cache
+                    .store(Request { page, side: 400 }, Some(bitmap()))
+                    .is_none()
+            );
+        }
+        let seen = cache.take(0).unwrap();
+        cache.0.push_back(seen);
+        let stale = cache.get(1).unwrap().image.as_ref().unwrap().clone();
+        let evicted = cache
+            .store(
+                Request {
+                    page: 12,
+                    side: 400,
+                },
+                Some(bitmap()),
+            )
+            .unwrap();
+        assert!(Arc::ptr_eq(&evicted, &stale));
+        assert!(cache.get(0).is_some());
+        assert!(cache.get(1).is_none());
+        assert_eq!(cache.0.len(), 12);
+    }
+
+    #[test]
+    fn a_page_render_is_canceled_after_leaving_the_viewport_even_if_cached_neighbors_need_no_work()
+    {
+        let cancellation = Arc::new(Cancellation::default());
+        let mut work = Work {
+            request: Request { page: 1, side: 800 },
+            cancellation: cancellation.clone(),
+            was_visible: false,
+        };
+        work.update_visibility(&(0..1), [Some(1), None], false);
+        assert!(!cancellation.canceled(), "allow an adjacent prefetch");
+        work.update_visibility(&(1..2), [Some(2), Some(0)], true);
+        work.update_visibility(&(2..3), [Some(3), Some(1)], false);
+        assert!(
+            cancellation.canceled(),
+            "discard the render once its row passes"
+        );
+    }
+
+    #[test]
+    fn page_keys_cover_unmeasured_rows_in_both_directions() {
+        let heights = [px(120.), px(310.), px(135.)];
+        let shift = |item_ix, offset, delta| {
+            let moved = shift_rows(
+                ListOffset {
+                    item_ix,
+                    offset_in_item: px(offset),
+                },
+                px(delta),
+                heights.len(),
+                |i| heights[i],
+            );
+            (moved.item_ix, moved.offset_in_item)
+        };
+        assert_eq!(shift(0, 20., 165.), (1, px(65.)));
+        assert_eq!(shift(1, 65., -165.), (0, px(20.)));
+        assert_eq!(shift(0, 10., -40.), (0, px(0.)));
+        assert_eq!(shift(3, 0., -200.), (1, px(245.)));
+        assert_eq!(shift(2, 120., 40.), (3, px(0.)));
     }
 }

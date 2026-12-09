@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from PIL import Image, ImageDraw, ImageGrab
+from PIL import Image, ImageChops, ImageDraw, ImageGrab
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "settings"))
 from x11 import button, click, display, front, keys, move, sync, wait_window
@@ -18,6 +18,7 @@ binary = Path(sys.argv[2]).resolve()
 mode = sys.argv[3]
 kind = os.environ.get("AMPLEFILE_PDF_FIXTURE", "vector")
 dwell_ms = int(os.environ.get("AMPLEFILE_PDF_DWELL_MS", "0"))
+navigation = os.environ.get("AMPLEFILE_PDF_NAVIGATION")
 count = {"vector": 256, "scan": 32}[kind]
 colors = ((236, 32, 201), (23, 190, 159))
 
@@ -87,6 +88,31 @@ def appears(color, start, timeout=8):
     return None
 
 
+def wait_until(check, description, timeout=2):
+    deadline = time.monotonic() + timeout
+    while not (value := check()):
+        assert time.monotonic() < deadline, description
+        time.sleep(.02)
+    return value
+
+
+def render_worker(desktop):
+    # Only inspect and signal renderer children of the desktop this probe started.
+    for task in Path(f"/proc/{desktop}/task").iterdir():
+        try:
+            children = (task / "children").read_text().split()
+        except FileNotFoundError:
+            continue
+        for child in children:
+            path = Path(f"/proc/{child}/cmdline")
+            try:
+                if b"--pdf-render-worker" in path.read_bytes().split(b"\0"):
+                    return int(child)
+            except FileNotFoundError:
+                pass
+    return None
+
+
 folder = work / "Fixture Documents"
 folder.mkdir()
 pdf = folder / "Preview Trial.pdf"
@@ -112,6 +138,43 @@ with (work / "desktop.log").open("wb") as log:
         if first is None:
             ImageGrab.grab().save(work / "first-page-missing.png")
             raise AssertionError("first PDF page did not appear")
+        if navigation == "cancel":
+            first_worker = wait_until(lambda: render_worker(app.pid), "missing PDF renderer")
+            os.kill(first_worker, signal.SIGSTOP)
+            keys("Page_Down", delay=0)
+            time.sleep(.15)
+            keys(*(["Page_Down"] * 10), delay=.025)
+            wait_until(lambda: not Path(f"/proc/{first_worker}").exists(),
+                       "scrolling past a pending render did not reap the renderer")
+            next_worker = wait_until(lambda: render_worker(app.pid), "renderer did not restart")
+            os.kill(next_worker, signal.SIGSTOP)
+            keys("Page_Down", delay=0)
+            time.sleep(.15)
+            keys("Escape", delay=0)
+            wait_until(lambda: not Path(f"/proc/{next_worker}").exists(),
+                       "closing Preview did not reap the renderer")
+            print(json.dumps({"mode": mode, "fixture": kind, "renderCancellation": "passed"}))
+            keys("Control_L+q")
+            sys.exit(0)
+        if navigation == "keyboard":
+            for key, color in (
+                ("space", colors[1]), ("Shift_L+space", colors[0]),
+                ("Page_Down", colors[1]), ("Page_Up", colors[0]),
+            ):
+                start = time.monotonic()
+                keys(key, delay=0)
+                assert appears(color, start, timeout=3) is not None, f"{key} did not scroll the PDF"
+            region = (500, 190, 870, 540)
+            for key in ("Down", "Up"):
+                before = ImageGrab.grab(bbox=region)
+                keys(key, delay=0)
+                deadline = time.monotonic() + 2
+                while not ImageChops.difference(before, ImageGrab.grab(bbox=region)).getbbox():
+                    assert time.monotonic() < deadline, f"{key} did not move PDF pixels"
+                    time.sleep(.02)
+            print(json.dumps({"mode": mode, "fixture": kind, "keyboardScroll": "passed"}))
+            keys("Escape", "Control_L+q")
+            sys.exit(0)
         move(620, 510)
         time.sleep(dwell_ms / 1000)
         start = time.monotonic()

@@ -273,6 +273,7 @@ dependencies = [
  "icu_locale_core",
  "image",
  "markdown",
+ "memmap2",
  "nix 0.29.0",
  "notify",
  "percent-encoding",

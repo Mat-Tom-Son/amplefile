@@ -6,7 +6,8 @@ use super::{File, invalid, io};
 use gpui::RenderImage;
 use image::{Frame, ImageEncoder, RgbaImage, codecs::png::PngEncoder};
 use std::sync::Arc;
-use worker::{Cancellation, MAX_SIDE, Worker};
+pub(super) use worker::Cancellation;
+use worker::{MAX_SIDE, Worker};
 
 pub(super) use viewport::{Layout, PdfPreview};
 pub(crate) use worker::{ARGUMENT as RENDER_ARGUMENT, run as run_render_worker};
@@ -18,8 +19,8 @@ pub(super) struct Document {
 }
 
 impl Document {
-    pub(super) fn open(file: File) -> io::Result<Self> {
-        let (worker, ratios) = Worker::open(&file, &Cancellation::default())?;
+    pub(super) fn open(file: File, cancel: &Cancellation) -> io::Result<Self> {
+        let (worker, ratios) = Worker::open(&file, cancel)?;
         Ok(Self {
             file,
             worker,
@@ -38,8 +39,7 @@ fn render_image(mut rgba: RgbaImage) -> Arc<RenderImage> {
 
 pub(super) fn thumbnail(file: File, side: u32) -> io::Result<Vec<u8>> {
     let cancel = Cancellation::default();
-    let (mut worker, _) = Worker::open(&file, &cancel)?;
-    let rgba = worker.render(0, side.clamp(1, u32::from(MAX_SIDE)) as u16, &cancel)?;
+    let rgba = Worker::thumbnail(&file, side.clamp(1, u32::from(MAX_SIDE)) as u16, &cancel)?;
     let mut bytes = Vec::new();
     PngEncoder::new(&mut bytes)
         .write_image(

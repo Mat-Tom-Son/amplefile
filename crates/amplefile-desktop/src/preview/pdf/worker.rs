@@ -1,19 +1,20 @@
 //! The desktop passes a pinned source file and a private socket to a renderer
 //! process. Decoder panics, allocation failures and cancellation stop there.
-use hayro::{PixmapSettings, RenderCache, hayro_syntax::Pdf};
+use hayro::{
+    PixmapSettings, RenderCache,
+    hayro_syntax::{DecryptionError, LoadPdfError, Pdf},
+};
 use image::RgbaImage;
 use rustix::process::{Resource, Rlimit, setrlimit};
 use std::{
     fs::File,
     io::{self, Read, Write},
     net::Shutdown,
-    os::{
-        fd::OwnedFd,
-        unix::{fs::FileExt, net::UnixStream},
-    },
+    os::{fd::OwnedFd, unix::net::UnixStream},
+    panic::{AssertUnwindSafe, catch_unwind},
     process::{Child, Command, Stdio},
-    sync::Mutex,
-    time::Duration,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
 pub(crate) const ARGUMENT: &str = "--pdf-render-worker";
@@ -23,6 +24,7 @@ const WORKER_MEMORY: u64 = 512 << 20;
 const MAX_PAGES: u32 = 100_000;
 const CACHE_RENDERS: usize = 12;
 const IO_TIMEOUT: Duration = Duration::from_secs(8);
+const LOCKED: u32 = u32::MAX;
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -34,6 +36,41 @@ fn read_bytes<const N: usize>(input: &mut impl Read) -> io::Result<[u8; N]> {
     Ok(bytes)
 }
 
+/// A trickle of partial reads must not extend the render or metadata deadline.
+struct Reply<'a> {
+    socket: &'a UnixStream,
+    deadline: Instant,
+}
+
+impl Reply<'_> {
+    fn remaining(&self) -> io::Result<Duration> {
+        self.deadline
+            .checked_duration_since(Instant::now())
+            .filter(|time| !time.is_zero())
+            .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))
+    }
+
+    fn request(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.socket.set_write_timeout(Some(self.remaining()?))?;
+        self.socket.write_all(bytes)
+    }
+}
+
+impl Read for Reply<'_> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.socket.set_read_timeout(Some(self.remaining()?))?;
+        let count = self
+            .socket
+            .read(bytes)
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::WouldBlock => io::ErrorKind::TimedOut.into(),
+                _ => error,
+            })?;
+        self.remaining()?;
+        Ok(count)
+    }
+}
+
 #[derive(Default)]
 enum CancelState {
     #[default]
@@ -43,7 +80,7 @@ enum CancelState {
 }
 
 #[derive(Default)]
-pub(super) struct Cancellation(Mutex<CancelState>);
+pub(in crate::preview) struct Cancellation(Mutex<CancelState>);
 
 impl Cancellation {
     fn connect(&self, socket: &UnixStream) -> io::Result<()> {
@@ -55,7 +92,7 @@ impl Cancellation {
         Ok(())
     }
 
-    pub(super) fn cancel(&self) {
+    pub(in crate::preview) fn cancel(&self) {
         let mut state = self.0.lock().unwrap_or_else(|error| error.into_inner());
         if let CancelState::Connected(socket) =
             std::mem::replace(&mut *state, CancelState::Canceled)
@@ -79,27 +116,55 @@ pub(super) struct Worker {
 
 impl Worker {
     pub(super) fn open(file: &File, cancel: &Cancellation) -> io::Result<(Self, Vec<f32>)> {
+        Self::start(file, cancel, false, Instant::now() + IO_TIMEOUT)
+    }
+
+    pub(super) fn thumbnail(
+        file: &File,
+        side: u16,
+        cancel: &Cancellation,
+    ) -> io::Result<RgbaImage> {
+        let deadline = Instant::now() + IO_TIMEOUT;
+        let (mut worker, _) = Self::start(file, cancel, true, deadline)?;
+        worker.render_until(0, side, cancel, deadline)
+    }
+
+    fn start(
+        file: &File,
+        cancel: &Cancellation,
+        thumbnail: bool,
+        deadline: Instant,
+    ) -> io::Result<(Self, Vec<f32>)> {
         if file.metadata()?.len() > FILE_LIMIT {
             return Err(invalid("This PDF is too large to preview."));
         }
         let (socket, remote) = UnixStream::pair()?;
-        socket.set_read_timeout(Some(IO_TIMEOUT))?;
-        socket.set_write_timeout(Some(IO_TIMEOUT))?;
         cancel.connect(&socket)?;
-        let child = Command::new(std::env::current_exe()?)
-            .arg(ARGUMENT)
+        let mut command = Command::new(std::env::current_exe()?);
+        command.arg(ARGUMENT);
+        if thumbnail {
+            command.arg("thumbnail");
+        }
+        let child = command
             .stdin(file.try_clone()?)
             .stdout(OwnedFd::from(remote))
             .stderr(Stdio::null())
             .spawn()?;
-        let mut worker = Self { socket, child };
+        let worker = Self { socket, child };
+        let mut reply = Reply {
+            socket: &worker.socket,
+            deadline,
+        };
         let unreadable = |_| invalid("This PDF could not be displayed.");
-        let count = u32::from_le_bytes(read_bytes(&mut worker.socket).map_err(unreadable)?);
+        let count = u32::from_le_bytes(read_bytes(&mut reply).map_err(unreadable)?);
+        if count == LOCKED {
+            return Err(invalid("This PDF is password-protected."));
+        }
         if !(1..=MAX_PAGES).contains(&count) {
             return Err(invalid("This PDF could not be displayed."));
         }
         let mut bytes = vec![0; count as usize * 4];
-        worker.socket.read_exact(&mut bytes).map_err(unreadable)?;
+        reply.read_exact(&mut bytes).map_err(unreadable)?;
         let ratios = bytes
             .as_chunks::<4>()
             .0
@@ -115,18 +180,32 @@ impl Worker {
         side: u16,
         cancel: &Cancellation,
     ) -> io::Result<RgbaImage> {
+        self.render_until(index, side, cancel, Instant::now() + IO_TIMEOUT)
+    }
+
+    fn render_until(
+        &mut self,
+        index: usize,
+        side: u16,
+        cancel: &Cancellation,
+        deadline: Instant,
+    ) -> io::Result<RgbaImage> {
         cancel.connect(&self.socket)?;
+        let mut reply = Reply {
+            socket: &self.socket,
+            deadline,
+        };
         let mut request = [0; 6];
         request[..4].copy_from_slice(&(index as u32).to_le_bytes());
         request[4..].copy_from_slice(&side.to_le_bytes());
-        self.socket.write_all(&request)?;
-        let width = u16::from_le_bytes(read_bytes(&mut self.socket)?);
-        let height = u16::from_le_bytes(read_bytes(&mut self.socket)?);
+        reply.request(&request)?;
+        let width = u16::from_le_bytes(read_bytes(&mut reply)?);
+        let height = u16::from_le_bytes(read_bytes(&mut reply)?);
         if width == 0 || height == 0 || width > side || height > side {
             return Err(invalid("This PDF page could not be displayed."));
         }
         let mut pixels = vec![0; usize::from(width) * usize::from(height) * 4];
-        self.socket.read_exact(&mut pixels)?;
+        reply.read_exact(&mut pixels)?;
         RgbaImage::from_raw(width.into(), height.into(), pixels)
             .ok_or_else(|| invalid("This PDF page could not be displayed."))
     }
@@ -152,16 +231,18 @@ fn set_cap(resource: Resource, cap: u64) -> io::Result<()> {
     Ok(())
 }
 
-fn read_pdf(file: File) -> io::Result<Pdf> {
+fn map_pdf(file: &File) -> io::Result<memmap2::Mmap> {
     let length = file.metadata()?.len();
     if length > FILE_LIMIT {
         return Err(invalid("This PDF is too large to preview."));
     }
-    let mut bytes = vec![0; length as usize];
-    // Restarts share the open file description with the desktop and any earlier
-    // renderer. Read positionally so they always start at the PDF header.
-    file.read_exact_at(&mut bytes, 0)?;
-    Pdf::new(bytes).map_err(|_| invalid("This PDF could not be displayed."))
+    if length == 0 {
+        return Err(invalid("This PDF could not be displayed."));
+    }
+    // Keep the mapping in the disposable process. The descriptor pins the
+    // opened inode. A concurrent truncation can invalidate a mapped page and
+    // end the helper, which the desktop treats as a failed request.
+    unsafe { memmap2::MmapOptions::new().len(length as usize).map(file) }
 }
 
 fn aspect_ratio(width: f32, height: f32) -> f32 {
@@ -172,17 +253,25 @@ fn aspect_ratio(width: f32, height: f32) -> f32 {
     }
 }
 
-fn serve(file: File, mut socket: UnixStream) -> io::Result<()> {
+fn serve(file: File, mut socket: UnixStream, thumbnail: bool) -> io::Result<()> {
     set_cap(Resource::As, WORKER_MEMORY)?;
     set_cap(Resource::Core, 0)?;
-    let pdf = read_pdf(file)?;
+    let pdf = match Pdf::new(Arc::new(map_pdf(&file)?)) {
+        Ok(pdf) => pdf,
+        Err(LoadPdfError::Decryption(DecryptionError::PasswordProtected)) => {
+            socket.write_all(&LOCKED.to_le_bytes())?;
+            return Ok(());
+        }
+        Err(_) => return Err(invalid("This PDF could not be displayed.")),
+    };
     let pages = pdf.pages();
     if pages.is_empty() || pages.len() > MAX_PAGES as usize {
         return Err(invalid("This PDF could not be displayed."));
     }
-    let mut header = Vec::with_capacity(4 + pages.len() * 4);
-    header.extend((pages.len() as u32).to_le_bytes());
-    for page in pages.iter() {
+    let count = if thumbnail { 1 } else { pages.len() };
+    let mut header = Vec::with_capacity(4 + count * 4);
+    header.extend((count as u32).to_le_bytes());
+    for page in pages.iter().take(count) {
         let (width, height) = page.render_dimensions();
         header.extend(aspect_ratio(width, height).to_le_bytes());
     }
@@ -228,25 +317,84 @@ fn serve(file: File, mut socket: UnixStream) -> io::Result<()> {
         size[2..].copy_from_slice(&pixels.height().to_le_bytes());
         socket.write_all(&size)?;
         socket.write_all(pixels.data_as_u8_slice())?;
+        if thumbnail {
+            return Ok(());
+        }
+    }
+}
+
+fn helper_status(run: impl FnOnce() -> io::Result<()>) -> i32 {
+    match catch_unwind(AssertUnwindSafe(run)) {
+        Ok(Ok(())) => 0,
+        Ok(Err(error)) if error.kind() == io::ErrorKind::UnexpectedEof => 0,
+        _ => 1,
     }
 }
 
 pub(crate) fn run() {
-    let result = (|| {
+    let status = helper_status(|| {
         let file = File::from(rustix::io::dup(io::stdin())?);
         let socket = UnixStream::from(rustix::io::dup(io::stdout())?);
-        serve(file, socket)
-    })();
-    match result {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {}
-        Err(_) => std::process::exit(1),
+        let thumbnail = std::env::args_os()
+            .nth(2)
+            .is_some_and(|arg| arg == "thumbnail");
+        serve(file, socket, thumbnail)
+    });
+    if status != 0 {
+        std::process::exit(status);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_helper_catches_decoder_panics_at_its_process_boundary() {
+        assert_eq!(helper_status(|| panic!("synthetic decoder failure")), 1);
+        assert_eq!(helper_status(|| Ok(())), 0);
+    }
+
+    #[test]
+    fn a_nonresponsive_renderer_times_out_and_is_reaped() -> io::Result<()> {
+        let (socket, _peer) = UnixStream::pair()?;
+        // A normal sleeping subprocess stands in for a decoder that never replies.
+        let child = Command::new("sleep").arg("60").spawn()?;
+        let mut renderer = Worker { socket, child };
+        let deadline = Instant::now() + Duration::from_millis(80);
+        let failure = renderer
+            .render_until(0, 128, &Cancellation::default(), deadline)
+            .unwrap_err();
+        assert_eq!(failure.kind(), io::ErrorKind::TimedOut);
+        let pid = rustix::process::Pid::from_child(&renderer.child);
+        drop(renderer);
+        assert!(matches!(
+            rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::NOHANG),
+            Err(rustix::io::Errno::CHILD)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn the_metadata_deadline_expires_even_with_partial_replies() -> io::Result<()> {
+        let (socket, mut peer) = UnixStream::pair()?;
+        peer.write_all(&[1, 0])?;
+        let deadline = Instant::now() + Duration::from_millis(80);
+        let mut reply = Reply {
+            socket: &socket,
+            deadline,
+        };
+        assert_eq!(read_bytes::<2>(&mut reply)?, [1, 0]);
+        let failure = read_bytes::<2>(&mut reply).unwrap_err();
+        assert_eq!(failure.kind(), io::ErrorKind::TimedOut);
+        // A late tail cannot revive the response or start a new timeout.
+        peer.write_all(&[0, 0])?;
+        assert_eq!(
+            read_bytes::<2>(&mut reply).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        Ok(())
+    }
 
     #[test]
     fn cancel_interrupts_the_reply_and_prevents_starting_another_request() -> io::Result<()> {

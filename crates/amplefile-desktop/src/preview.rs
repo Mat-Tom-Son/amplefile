@@ -18,13 +18,31 @@ use std::{
 
 actions!(
     preview,
-    [PreviewFile, ClosePreview, NextPreview, PreviousPreview]
+    [
+        PreviewFile,
+        ClosePreview,
+        NextPreview,
+        PreviousPreview,
+        PdfDown,
+        PdfUp,
+        PdfPageDown,
+        PdfPageUp
+    ]
 );
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("space", PreviewFile, Some("Files")),
         KeyBinding::new("space", ClosePreview, Some("FilePreview")),
         KeyBinding::new("escape", ClosePreview, Some("FilePreview")),
+        KeyBinding::new("space", PdfPageDown, Some("PdfPreview")),
+        KeyBinding::new("pagedown", PdfPageDown, Some("PdfPreview")),
+        KeyBinding::new("shift-space", PdfPageUp, Some("PdfPreview")),
+        KeyBinding::new("pageup", PdfPageUp, Some("PdfPreview")),
+        KeyBinding::new("down", PdfDown, Some("PdfPreview")),
+        KeyBinding::new("right", PdfDown, Some("PdfPreview")),
+        KeyBinding::new("up", PdfUp, Some("PdfPreview")),
+        KeyBinding::new("left", PdfUp, Some("PdfPreview")),
+        KeyBinding::new("escape", ClosePreview, Some("PdfPreview")),
         KeyBinding::new("right", NextPreview, Some("FilePreview")),
         KeyBinding::new("down", NextPreview, Some("FilePreview")),
         KeyBinding::new("left", PreviousPreview, Some("FilePreview")),
@@ -61,8 +79,17 @@ pub struct Preview {
     version: u64,
     read: Option<gpui::Task<()>>,
     body: Body,
+    opening_pdf: Option<Arc<pdf::Cancellation>>,
     focus: FocusHandle,
 }
+impl Drop for Preview {
+    fn drop(&mut self) {
+        if let Some(opening) = self.opening_pdf.take() {
+            opening.cancel();
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Thumbnails {
     rows: std::collections::VecDeque<(Fingerprint, Option<Arc<Image>>)>,
@@ -206,6 +233,7 @@ impl FileManager {
                 kind_label,
                 version: 0,
                 read: None,
+                opening_pdf: None,
                 focus,
                 body: Body::Loading,
             });
@@ -222,6 +250,16 @@ impl FileManager {
             cx.notify()
         }
     }
+    fn scroll_pdf(&mut self, direction: f32, page: bool, cx: &mut Context<Self>) {
+        if let Some(Preview {
+            body: Body::Pdf(view),
+            ..
+        }) = &self.preview
+        {
+            view.update(cx, |pdf, cx| pdf.scroll(direction, page, cx));
+        }
+    }
+
     pub fn read_preview(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(p) = &mut self.preview else { return };
         p.version += 1;
@@ -230,10 +268,16 @@ impl FileManager {
         let version = p.version;
         let target = key.clone();
         let layout = pdf::Layout::for_window(window);
+        if let Some(opening) = p.opening_pdf.take() {
+            opening.cancel();
+        }
+        p.opening_pdf =
+            (ext(&target.path) == "pdf").then(|| Arc::new(pdf::Cancellation::default()));
+        let opening = p.opening_pdf.clone();
         let read = cx.background_executor().spawn(async move {
-            if ext(&target.path) == "pdf" {
+            if let Some(opening) = opening {
                 return open_file(&target)
-                    .and_then(pdf::Document::open)
+                    .and_then(|file| pdf::Document::open(file, &opening))
                     .map(|document| Loaded::Pdf(document, layout));
             }
             load(&target).map(Loaded::Other)
@@ -246,6 +290,7 @@ impl FileManager {
                     .as_mut()
                     .filter(|p| p.key == key && p.version == version)
                 {
+                    p.opening_pdf = None;
                     p.body = match result {
                         Ok(Loaded::Pdf(document, layout)) => {
                             Body::Pdf(cx.new(|cx| pdf::PdfPreview::new(document, layout, cx)))
@@ -347,7 +392,11 @@ impl FileManager {
         let mut panel = div()
             .id("preview-body")
             .track_focus(&p.focus)
-            .key_context("FilePreview")
+            .key_context(if ext(&p.key.path) == "pdf" {
+                "PdfPreview"
+            } else {
+                "FilePreview"
+            })
             .absolute()
             .inset_0()
             .m(px(38.))
@@ -365,6 +414,10 @@ impl FileManager {
                 this.focus.focus(w);
                 cx.notify()
             }))
+            .on_action(cx.listener(|this, _: &PdfDown, _, cx| this.scroll_pdf(1., false, cx)))
+            .on_action(cx.listener(|this, _: &PdfUp, _, cx| this.scroll_pdf(-1., false, cx)))
+            .on_action(cx.listener(|this, _: &PdfPageDown, _, cx| this.scroll_pdf(1., true, cx)))
+            .on_action(cx.listener(|this, _: &PdfPageUp, _, cx| this.scroll_pdf(-1., true, cx)))
             .on_action(cx.listener(|this, _: &NextPreview, w, cx| this.show_preview(1, w, cx)))
             .on_action(cx.listener(|this, _: &PreviousPreview, w, cx| this.show_preview(-1, w, cx)))
             .child(bar);
