@@ -48,6 +48,9 @@ static INSPECTING: Mutex<()> = Mutex::new(());
 
 fn folder(state: &Path, provider: &str) -> io::Result<Option<PathBuf>> {
     ensure_provider(provider)?;
+    if amplefile_core::identity::RELEASED_LINUX {
+        return Ok(Some(state.join("secure-settings")));
+    }
     let selected = std::env::var_os("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS");
     Ok(import_requested(state, selected.as_deref()).then(|| state.join("secure-settings")))
 }
@@ -91,7 +94,10 @@ fn inspect(
             Err(error) => return Err(error),
             Ok(ReleasedPassword::Invalid) => {}
         }
-        // Only quarantine after obtaining a password and failing decryption.
+        if amplefile_core::identity::RELEASED_LINUX {
+            return Ok((None, true));
+        }
+        // The development import can quarantine its separate copy.
         let id = uuid::Uuid::new_v4();
         for (path, _) in records {
             let mut held = path.as_os_str().to_owned();
@@ -127,6 +133,9 @@ fn unreadable_records(directory: &Path, provider: &str) -> io::Result<Vec<PathBu
 }
 
 pub(super) fn supersede(state: &Path, provider: &str) -> io::Result<()> {
+    if amplefile_core::identity::RELEASED_LINUX {
+        return Ok(());
+    }
     let Some(directory) = folder(state, provider)? else {
         return Ok(());
     };

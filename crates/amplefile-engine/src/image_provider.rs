@@ -153,6 +153,9 @@ impl Engine {
     }
     pub fn migrate_image_provider_key(&self, provider: &str) -> io::Result<bool> {
         provider_name(provider)?;
+        if amplefile_core::identity::RELEASED_LINUX {
+            return Ok(false);
+        }
         let _io = lock(&self.inner.image_key_io);
         let state = &self.inner.store.base;
         let path = image_keyring::marker(state, provider);
@@ -180,7 +183,8 @@ impl Engine {
             return image_keyring::get(state, provider);
         }
         let key = crate::image_key_migration::read(state, provider)?;
-        if let Some(key) = &key
+        if !amplefile_core::identity::RELEASED_LINUX
+            && let Some(key) = &key
             && save_migrated_key(state, provider, key).is_err()
         {
             // An unavailable secret store need not discard the already unlocked key.
