@@ -267,6 +267,9 @@ impl IncomingDrag {
             .handle_input(PlatformInput::FileDrop(FileDropEvent::Submit {
                 position: self.position,
             }));
+        if !self.local {
+            self.window.external_drag_target_changed(false);
+        }
     }
 }
 
@@ -2223,8 +2226,11 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                             super::super::incoming_drop::event(drag.position, bytes, uri_list)
                         });
                         let Some(event) = event else {
+                            let window = drag.window.clone();
                             state.drag.take();
                             offer.destroy();
+                            drop(state);
+                            window.external_drag_target_changed(false);
                             return;
                         };
                         drag.ready = true;
@@ -2237,6 +2243,8 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                         }
                     })
                     .detach();
+                drop(state);
+                window.external_drag_target_changed(true);
             }
             wl_data_device::Event::Motion { x, y, .. } => {
                 let Some(drag) = state.drag.as_mut() else {
@@ -2260,14 +2268,17 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     return;
                 };
                 drag.offer.destroy();
+                drop(state);
                 if drag.ready {
-                    drop(state);
                     let event = if drag.local {
                         FileDropEvent::Left
                     } else {
                         FileDropEvent::Exited
                     };
                     drag.window.handle_input(PlatformInput::FileDrop(event));
+                }
+                if !drag.local {
+                    drag.window.external_drag_target_changed(false);
                 }
             }
             wl_data_device::Event::Drop => {

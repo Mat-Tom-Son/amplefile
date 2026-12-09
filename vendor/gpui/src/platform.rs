@@ -555,6 +555,10 @@ pub(crate) trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_hit_test_window_control(&self, callback: Box<dyn FnMut() -> Option<WindowControlArea>>);
     fn on_close(&self, callback: Box<dyn FnOnce()>);
     fn on_anchored_popup_rejected(&self, _callback: Box<dyn FnOnce()>) {}
+    fn is_anchored_popup(&self) -> bool {
+        false
+    }
+    fn on_external_drag_target_changed(&self, _callback: Box<dyn FnMut(bool)>) {}
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn draw(&self, scene: &Scene);
     fn completed_frame(&self) {}

@@ -316,9 +316,10 @@ the windows, lets the Engine settle its work, and opens the installed preview
 again. The release package and its profile are separate.
 
 The X11 popover closes on focus loss or Escape. The Wayland compositor
-dismisses the anchored popup. The floating Wayland Agent stays open when
-another application takes keyboard focus to start a drag. GNOME includes
-that window in its window switcher, as it does for the 0.4.1 tray window.
+dismisses the anchored popup. The floating Wayland Agent closes after
+focus moves away. It briefly waits for a drag offer and stays open
+while an external drag is over it. GNOME includes that window in its
+window switcher, as it does for the 0.4.1 tray window.
 Escape first closes
 any open Chat actions or clears the **Search Chats** field, then returns from **Chats**
 to the current Chat. Dismissing the popover keeps the Chats search and an

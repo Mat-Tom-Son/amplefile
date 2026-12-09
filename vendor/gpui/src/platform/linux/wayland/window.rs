@@ -53,6 +53,7 @@ pub(crate) struct Callbacks {
     should_close: Option<Box<dyn FnMut() -> bool>>,
     close: Option<Box<dyn FnOnce()>>,
     popup_rejected: Option<Box<dyn FnOnce()>>,
+    external_drag_target_changed: Option<Box<dyn FnMut(bool)>>,
     appearance_changed: Option<Box<dyn FnMut()>>,
 }
 
@@ -433,6 +434,17 @@ impl WaylandWindow {
 }
 
 impl WaylandWindowStatePtr {
+    pub(super) fn external_drag_target_changed(&self, targeted: bool) {
+        if let Some(callback) = self
+            .callbacks
+            .borrow_mut()
+            .external_drag_target_changed
+            .as_mut()
+        {
+            callback(targeted);
+        }
+    }
+
     pub fn handle(&self) -> AnyWindowHandle {
         self.state.borrow().handle
     }
@@ -1199,6 +1211,14 @@ impl PlatformWindow for WaylandWindow {
 
     fn on_anchored_popup_rejected(&self, callback: Box<dyn FnOnce()>) {
         self.0.callbacks.borrow_mut().popup_rejected = Some(callback);
+    }
+
+    fn is_anchored_popup(&self) -> bool {
+        self.borrow().popup_parent.is_some()
+    }
+
+    fn on_external_drag_target_changed(&self, callback: Box<dyn FnMut(bool)>) {
+        self.0.callbacks.borrow_mut().external_drag_target_changed = Some(callback);
     }
 
     fn on_hit_test_window_control(&self, _callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {

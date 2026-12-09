@@ -45,6 +45,10 @@ and marks its publication checkout as dirty.
     use GPUI's existing seat data device for file selections, images and
     drops. The API bounds selection reads and writes and checks the clipboard
     identity before clearing it.
+12. [Wayland external drag targeting](patches/12-wayland-external-drag-target.patch)
+    reports when an external offer enters or leaves a window, including
+    while its payload is being read, and exposes whether a window has
+    an anchored popup role.
 
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and

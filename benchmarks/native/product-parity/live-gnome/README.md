@@ -97,9 +97,19 @@ at the tray. GNOME treats both released and native tray windows as normal
 switcher entries. The released frame appeared at (440, 136) and dismissed
 on focus loss. GNOME placed the native frame at (440, 136) in the final
 run and at (440, 101) after a different sequence of window placements.
-The native fallback stays open across external focus loss so a drag can
-reach its drop target. A Shell-hosted popup protocol supplying the tray
-anchor and external drag lifecycle would be needed for both behaviors.
+A Shell-hosted popup protocol supplying the tray anchor would be needed
+to place the tray Agent there and keep it out of the switcher.
+
+In a follow-up run, a click in GNOME Files sent keyboard leave and
+destroyed the native Agent toplevel 509 ms later. After reopening from
+the tray, dragging `Nautilus import.txt` into the Agent sent an offer
+152 ms after keyboard leave. The Agent remained unfocused, displayed
+**Drop to Add**, and received the drop 3.6 seconds after the offer
+entered. The unfocused window closed when the drop completed. Reopening
+it from the tray showed the staged file. GNOME Shell screenshots and the
+Wayland trace captured both gestures. The Wayland window journey also
+covers clicking away and holding an external offer over the Agent past
+the grace period.
 
 ## FE-PANEL-015
 
