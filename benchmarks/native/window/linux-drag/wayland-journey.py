@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -80,6 +82,13 @@ class NiriInput:
     def key(self, *chords):
         self.display.key(*chords)
 
+    def move(self, x, y):
+        self.display.move(x, y)
+
+    def button(self, down):
+        self.display.mouse(self.display.display, 1, int(down), 0)
+        self.display.sync(self.display.display, 0)
+
     @staticmethod
     def windows():
         return json.loads(subprocess.check_output(["niri", "msg", "-j", "windows"]))
@@ -134,7 +143,7 @@ def compositor(name, evidence):
         yield driver
 
 
-def pointer_position(trace, move, coordinate):
+def pointer_position(trace, move, coordinate, timeout=12):
     offset = trace.stat().st_size
     move(*coordinate)
 
@@ -148,7 +157,91 @@ def pointer_position(trace, move, coordinate):
         )
         return events[-1] if events else None
 
-    return tuple(map(float, at.eventually("pointer coordinates in the Wayland surface", motion)))
+    return tuple(map(float, at.eventually("pointer coordinates in the Wayland surface", motion,
+                                          timeout=timeout)))
+
+
+def exposed_point(driver, trace, points):
+    for point in points:
+        try:
+            x, y = pointer_position(trace, driver.move, point, timeout=.24)
+        except AssertionError:
+            continue
+        if x >= 25 and y >= 65:
+            return point
+    raise AssertionError(f"No exposed content from {trace.name} at {points}")
+
+
+def floating_link_drop(desktop, evidence, driver, mode, link):
+    case = evidence / f"incoming-{mode}"
+    case.mkdir()
+    peer_trace = case / "gtk-peer.log"
+    agent_trace = case / "agent.log"
+    with agent_trace.open("w") as log, at.process(desktop, "--agent", stderr=log):
+        try:
+            if isinstance(driver, MutterInput):
+                driver.key("Shift_L")
+            agent = at.named("AmpleFile Agent", "frame")
+            assert text_count(agent_trace, ".get_popup(") == 0
+            at.eventually("the floating Agent receives keyboard focus", lambda:
+                          re.search(r"wl_keyboard#\d+\.enter\(", agent_trace.read_text()))
+            before_peer = agent_trace.stat().st_size
+
+            with (peer_trace.open("w") as peer_log,
+                  journey.show_fixture(case, mode, stderr=peer_log) as peer):
+                journey.wait_for_fixture(peer)
+                if isinstance(driver, NiriInput):
+                    peer_id = driver.focus("External Drag Fixture")
+                    agent_id = next(w["id"] for w in driver.windows()
+                                    if (w["app_id"] or "").startswith("com.amplefile.desktop"))
+                    driver.action("set-window-width", "--id", str(peer_id), "38%")
+                    driver.action("set-window-width", "--id", str(agent_id), "44%")
+                    driver.action("center-visible-columns")
+                    left, top = driver.outer.x, driver.outer.y
+                else:
+                    left, top = 0, 0
+
+                points = [(left + x, top + y) for y in (410, 525, 320, 640, 215)
+                          for x in (175, 375, 575, 775, 975, 1175, 1340)]
+                source = exposed_point(driver, peer_trace, points)
+                farthest = sorted(points, key=lambda p: abs(p[0] - source[0]), reverse=True)
+                destination = exposed_point(driver, agent_trace, farthest)
+                driver.move(*source)
+                driver.button(True)
+                try:
+                    time.sleep(.13)
+                    if isinstance(driver, MutterInput):
+                        driver.move_by(16., 0.)
+                    else:
+                        driver.move(source[0] + 16, source[1])
+                    at.eventually("the independent client starts a Wayland drag", lambda:
+                                  text_count(peer_trace, ".start_drag(") == 1)
+                    at.eventually("keyboard focus moves away before a drag offer arrives", lambda:
+                                  re.search(rb"wl_keyboard#\d+\.leave\(",
+                                            agent_trace.read_bytes()[before_peer:]))
+                    assert not re.search(rb"wl_data_device#\d+\.enter\(",
+                                         agent_trace.read_bytes()[before_peer:])
+                    # Leave the drag at its source long enough to exercise
+                    # the transition between focus loss and a data offer.
+                    time.sleep(.8)
+                    dx = destination[0] - source[0] - 16
+                    dy = destination[1] - source[1]
+                    for step in range(1, 13):
+                        if isinstance(driver, MutterInput):
+                            driver.move_by(dx / 12, dy / 12)
+                        else:
+                            driver.move(source[0] + 16 + dx * step // 12,
+                                        source[1] + dy * step // 12)
+                        time.sleep(.045)
+                    at.named("Drop to Add. Files, folders, or links", "status bar", agent)
+                finally:
+                    driver.button(False)
+                at.eventually("the dropped link appears as an Agent reference", lambda: any(
+                    link in node.name or link in (node.description or "") for node in at.tree(agent)
+                ))
+                print(f"The floating Agent kept its drop overlay and staged the Wayland {mode} link.")
+        finally:
+            subprocess.run([desktop, "--quit"], check=True, timeout=20)
 
 
 def verify_outbound(receipt, folder, trace):
@@ -193,39 +286,67 @@ def niri_outbound(driver, row, folder, evidence, trace):
     receipt.mkdir()
     with journey.show_fixture(receipt, "receive") as fixture:
         journey.wait_for_fixture(fixture)
-        peer = driver.focus("External Drag Fixture")
-        app = driver.focus("AmpleFile")
-        driver.action("set-window-width", "--id", str(app), "45%")
-        driver.action("set-window-width", "--id", str(peer), "40%")
-        driver.action("center-visible-columns")
-        geometry = driver.windows()
-        (evidence / "drag-windows.json").write_text(json.dumps(geometry, indent=2))
-        assert sum(w["layout"]["tile_size"][0] for w in geometry) <= driver.outer.width
-        # Measure the native surface origin from the compositor's pointer event.
-        # This accounts for the desktop's invisible client-side shadow area.
-        time.sleep(.3)
-        probe = driver.outer.x + 420, driver.outer.y + 430
-        local_x, local_y = pointer_position(trace, driver.display.move, probe)
-        row.clearCache()
-        rx, ry = journey.left_side(row)
-        source = round(probe[0] - local_x + rx), round(probe[1] - local_y + ry)
-        destination = driver.outer.x + driver.outer.width - 180, driver.outer.y + 400
-        driver.display.move(*source)
-        driver.display.mouse(driver.display.display, 1, 1, 0)
-        driver.display.sync(driver.display.display, 0)
-        try:
-            time.sleep(.15)
-            driver.display.move(source[0] + 14, source[1])
-            at.eventually("the compositor gets a Wayland source drag",
-                          lambda: text_count(trace, ".start_drag(") >= 1)
-            for i in range(1, 11):
-                driver.display.move(*(a + (b - a) * i // 10 for a, b in zip(source, destination)))
-                time.sleep(.04)
-            time.sleep(.2)
-        finally:
-            driver.display.mouse(driver.display.display, 1, 0, 0)
-            driver.display.sync(driver.display.display, 0)
+        niri_drag_to_peer(driver, row, evidence, trace, "External Drag Fixture")
         verify_outbound(receipt, folder, trace)
+
+
+def niri_drag_to_peer(driver, row, evidence, trace, title):
+    peer = driver.focus(title)
+    app = driver.focus("AmpleFile")
+    driver.action("set-window-width", "--id", str(app), "45%")
+    driver.action("set-window-width", "--id", str(peer), "40%")
+    driver.action("center-visible-columns")
+    geometry = driver.windows()
+    (evidence / "drag-windows.json").write_text(json.dumps(geometry, indent=2))
+    assert sum(w["layout"]["tile_size"][0] for w in geometry) <= driver.outer.width
+    # Measure the native surface origin from the compositor's pointer event.
+    # This accounts for the desktop's invisible client-side shadow area.
+    time.sleep(.3)
+    probe = driver.outer.x + 420, driver.outer.y + 430
+    local_x, local_y = pointer_position(trace, driver.move, probe)
+    row.clearCache()
+    rx, ry = journey.left_side(row)
+    source = round(probe[0] - local_x + rx), round(probe[1] - local_y + ry)
+    destination = driver.outer.x + driver.outer.width - 180, driver.outer.y + 400
+    driver.move(*source)
+    driver.button(True)
+    try:
+        time.sleep(.15)
+        driver.move(source[0] + 14, source[1])
+        at.eventually("the compositor gets a Wayland source drag",
+                      lambda: text_count(trace, ".start_drag(") >= 1)
+        for i in range(1, 11):
+            driver.move(*(a + (b - a) * i // 10 for a, b in zip(source, destination)))
+            time.sleep(.04)
+        time.sleep(.2)
+    finally:
+        driver.button(False)
+
+
+def terminal_drop(desktop, folder, evidence, driver):
+    receipt = evidence / "terminal-input"
+    ready = evidence / "terminal-ready"
+    title = "Terminal Drop Fixture"
+    script = 'touch "$1"; IFS= read -r line && printf "%s" "$line" > "$2"'
+    trace = evidence / "desktop.log"
+    with trace.open("w") as log, at.process(desktop, folder, stderr=log):
+        try:
+            driver.focus("AmpleFile")
+            row = at.named("File #1.txt", "list item")
+            with ((evidence / "foot.log").open("w") as terminal_log,
+                  at.process("foot", "--title", title, "--term", "xterm-256color", "--hold",
+                             "/bin/sh", "-c", script, "sh", ready, receipt, stderr=terminal_log)):
+                at.eventually("the terminal has a reader on its PTY", ready.is_file)
+                niri_drag_to_peer(driver, row, evidence, trace, title)
+                driver.focus(title)
+                driver.key("Return")
+                at.eventually("the terminal receives the escaped path", lambda:
+                              receipt.is_file() and receipt.stat().st_size > 0)
+                input_line = receipt.read_text()
+                assert shlex.split(input_line) == [str(folder / "File #1.txt")], repr(input_line)
+                print("foot received the escaped file path through its native Wayland drop target.")
+        finally:
+            subprocess.run([desktop, "--quit"], check=True, timeout=20)
 
 
 def text_count(path, operation):
@@ -315,7 +436,13 @@ def main():
     parser.add_argument("desktop", type=Path)
     parser.add_argument("evidence", type=Path)
     parser.add_argument("compositor", choices=["mutter", "niri"])
+    parser.add_argument("--terminal", action="store_true")
     args = parser.parse_args()
+    if args.terminal and args.compositor != "niri":
+        parser.error("the foot terminal fixture uses nested Niri")
+    if args.terminal and not shutil.which("foot"):
+        print("blocked: needs foot for the native Wayland terminal drop")
+        sys.exit(77)
     assert os.environ["HOME"].startswith(str(at.ROOT / "target/"))
     args.evidence.mkdir(exist_ok=True)
     folder = args.evidence / "Wayland Trial"
@@ -328,19 +455,25 @@ def main():
     os.environ["NO_AT_BRIDGE"] = "0"
     os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
     portal = at.PortalSettings({})
-    with (compositor(args.compositor, args.evidence) as driver,
-          at.private_accessibility(portal.bus), ExitStack() as peers):
+    with compositor(args.compositor, args.evidence) as driver, at.private_accessibility(portal.bus):
+        if args.terminal:
+            terminal_drop(args.desktop.resolve(), folder, args.evidence, driver)
+            return
         modal_chooser(args.desktop.resolve(), args.evidence)
-        if isinstance(driver, MutterInput):
-            receipt = args.evidence / "outbound"
-            receipt.mkdir()
-            trace = args.evidence / "gtk-peer.log"
-            log = peers.enter_context(trace.open("w"))
-            peer = peers.enter_context(journey.show_fixture(receipt, "receive", "--maximize", stderr=log))
-            journey.wait_for_fixture(peer)
-            at.eventually("Mutter maximizes the GTK peer on the virtual output", lambda:
-                          ".configure(1440, 900" in trace.read_text(errors="replace"))
-        popup_and_zoom(args.desktop.resolve(), folder, args.evidence, driver)
+        with ExitStack() as peers:
+            if isinstance(driver, MutterInput):
+                receipt = args.evidence / "outbound"
+                receipt.mkdir()
+                trace = args.evidence / "gtk-peer.log"
+                log = peers.enter_context(trace.open("w"))
+                peer = peers.enter_context(journey.show_fixture(receipt, "receive", "--maximize", stderr=log))
+                journey.wait_for_fixture(peer)
+                at.eventually("Mutter maximizes the GTK peer on the virtual output", lambda:
+                              ".configure(1440, 900" in trace.read_text(errors="replace"))
+            popup_and_zoom(args.desktop.resolve(), folder, args.evidence, driver)
+        for mode, link in [("text", "https://example.org/plain"),
+                           ("uris", "https://example.org/uri?id=1")]:
+            floating_link_drop(args.desktop.resolve(), args.evidence, driver, mode, link)
 
 
 if __name__ == "__main__":

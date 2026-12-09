@@ -420,6 +420,8 @@ for compositor in mutter niri; do
     journey "window-wayland-$compositor" 1440x900 /usr/bin/python3 \
         "$native/window/linux-drag/wayland-journey.py" "$build/amplefile-desktop" '{evidence}' "$compositor"
 done
+journey window-drag-terminal 1440x900 /usr/bin/python3 \
+    "$native/window/linux-drag/wayland-journey.py" "$build/amplefile-desktop" '{evidence}' niri --terminal
 journey clipboard-x11 self /usr/bin/python3 "$native/window/clipboard/nautilus-x11.py" "$build/amplefile-desktop" '{evidence}'
 journey clipboard-wayland self bash "$native/window/qualify-wayland-clipboard.sh" "$build" '{evidence}'
 
