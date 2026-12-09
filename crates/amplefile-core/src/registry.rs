@@ -157,11 +157,60 @@ pub fn read_identity(root: &Path) -> io::Result<Option<FolderIdentity>> {
         .transpose()
 }
 
+#[derive(Deserialize, Serialize, Debug, Clone, Eq, PartialEq)]
+#[serde(from = "String", into = "String")]
+pub enum FolderStorage {
+    Managed,
+    Linked,
+    Other(String),
+}
+
+impl FolderStorage {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Managed => "managed",
+            Self::Linked => "linked",
+            Self::Other(value) => value,
+        }
+    }
+}
+
+impl From<String> for FolderStorage {
+    fn from(storage: String) -> Self {
+        match storage.as_str() {
+            "managed" => Self::Managed,
+            "linked" => Self::Linked,
+            _ => Self::Other(storage),
+        }
+    }
+}
+
+impl From<&str> for FolderStorage {
+    fn from(storage: &str) -> Self {
+        Self::from(storage.to_owned())
+    }
+}
+
+impl From<FolderStorage> for String {
+    fn from(storage: FolderStorage) -> Self {
+        match storage {
+            FolderStorage::Other(value) => value,
+            known => known.as_str().into(),
+        }
+    }
+}
+
+impl PartialEq<&str> for FolderStorage {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderLocation {
     pub kind: String,
-    pub storage: String,
+    pub storage: FolderStorage,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider_hint: Option<String>,
 }
@@ -227,7 +276,7 @@ impl ConnectedFolder {
     }
 
     pub(crate) fn can_repair_missing_identity(&self) -> io::Result<bool> {
-        Ok(self.location.storage != "linked"
+        Ok(self.location.storage != crate::FolderStorage::Linked
             || self
                 .root_binding
                 .as_ref()
@@ -288,7 +337,7 @@ fn directory_id(path: &Path) -> Option<(u64, u64)> {
 pub(crate) struct Removal {
     pub connected_folder_id: String,
     pub connected_folder_root: PathBuf,
-    pub storage: String,
+    pub storage: FolderStorage,
     pub folder_disposition: Option<String>,
 }
 
@@ -320,7 +369,7 @@ pub(crate) fn registry_data(state: &Path) -> io::Result<(Value, RegistryData)> {
                     .is_some_and(|binding| !binding.physical.is_absolute())
                 || f.name.is_empty()
                 || f.location.kind != "local"
-                || !matches!(f.location.storage.as_str(), "managed" | "linked")
+                || matches!(f.location.storage, FolderStorage::Other(_))
         })
     {
         return Err(invalid("Invalid Connected Folder registry."));
@@ -362,7 +411,7 @@ pub(crate) fn separated(root: &Path, state: &Path, folders: &[ConnectedFolder]) 
     }
     folders
         .iter()
-        .filter(|f| f.location.storage == "managed")
+        .filter(|f| f.location.storage == crate::FolderStorage::Managed)
         .any(|f| {
             root.strip_prefix(&f.root).is_ok_and(|p| {
                 p.components().next().is_some()
@@ -383,7 +432,7 @@ impl Registry {
         let managed: Vec<_> = data
             .connected_folders
             .iter()
-            .filter(|folder| folder.location.storage == "managed")
+            .filter(|folder| folder.location.storage == crate::FolderStorage::Managed)
             .cloned()
             .collect();
         data.connected_folders.retain_mut(|folder| {
@@ -403,7 +452,7 @@ impl Registry {
                 });
             }
             folder.root_binding.as_ref().is_some_and(|binding| {
-                folder.location.storage == "managed"
+                folder.location.storage == crate::FolderStorage::Managed
                     || !crate::folder::path_reserved(&binding.physical)
                         && separated(&binding.physical, &state, &managed)
             })

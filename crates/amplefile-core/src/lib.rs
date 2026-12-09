@@ -20,8 +20,8 @@ pub use folder::{
 };
 pub use history::{CheckpointSummary, list_checkpoints, list_recent_checkpoints};
 pub use registry::{
-    ConnectedFolder, FolderIdentity, FolderLocation, Registry, read_identity, read_role_purpose,
-    state_root,
+    ConnectedFolder, FolderIdentity, FolderLocation, FolderStorage, Registry, read_identity,
+    read_role_purpose, state_root,
 };
 
 #[cfg(target_os = "linux")]

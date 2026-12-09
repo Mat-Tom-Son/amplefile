@@ -70,7 +70,9 @@ pub use worktrees::WorktreeAction;
 mod protocol;
 mod recorded_turn;
 mod retention;
-pub use interactions::{Interaction, InteractionOption, InteractionQuestion, ToolActivity};
+pub use interactions::{
+    Interaction, InteractionOption, InteractionQuestion, ToolActivity, ToolActivityStatus,
+};
 mod requests;
 pub use requests::{ChatWork, ChatWorkState, WorkFile, WorkPlacement, WorkerChatActivity};
 pub const DELEGATED_FOLLOW_UP_NOTE: &str =
@@ -193,8 +195,8 @@ impl TurnRecord {
         self.native_question = None;
         self.can_steer = false;
         for item in &mut self.tools {
-            if item.status == "running" {
-                item.status = "interrupted".into();
+            if item.status == ToolActivityStatus::Running {
+                item.status = ToolActivityStatus::Interrupted;
             }
         }
     }
