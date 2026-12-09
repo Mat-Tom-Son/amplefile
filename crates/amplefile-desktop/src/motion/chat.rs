@@ -484,13 +484,20 @@ impl RowFades {
     }
 }
 
-pub fn child_highlight(mut row: gpui::Stateful<Div>) -> gpui::Stateful<Div> {
+pub fn child_highlight(mut row: gpui::Stateful<Div>, breadcrumb: bool) -> gpui::Stateful<Div> {
     use crate::appearance::{rgb, theme::Color};
     row.interactivity()
         .set_style_transition(crate::controls::transition(110, None));
     row.border_1()
         .border_color(gpui::transparent_black())
-        .hover(|style| style.bg(rgb(Color::RowHover)))
+        .hover(|style| {
+            let style = style.bg(rgb(Color::RowHover));
+            if breadcrumb {
+                style.text_color(rgb(Color::Text))
+            } else {
+                style
+            }
+        })
         .in_focus(|style| style.bg(rgb(Color::RowHover)))
         .active(|style| style.bg(rgb(Color::CapHover)))
 }

@@ -270,7 +270,7 @@ impl FileManager {
                         .min_h(px(32.))
                         .px(px(8.))
                         .rounded(px(5.))
-                        .map(crate::motion::chat::child_highlight)
+                        .map(|row| crate::motion::chat::child_highlight(row, false))
                         .child(div().truncate().child(label)),
                     cx.listener(move |v, _, w, cx| v.open_chat(id.clone(), w, cx)),
                 ),
@@ -292,9 +292,8 @@ impl FileManager {
         .press(
             crate::views::row()
                 .id("back-from-child")
-                .map(crate::motion::chat::child_highlight)
+                .map(|row| crate::motion::chat::child_highlight(row, true))
                 .text_color(rgb(Color::TextMuted))
-                .hover(|style| style.bg(rgb(Color::RowHover)).text_color(rgb(Color::Text)))
                 .rounded(px(5.))
                 .gap(px(4.))
                 .h(px(24.))
