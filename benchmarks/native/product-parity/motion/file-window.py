@@ -300,19 +300,30 @@ def chats_frames(window, args, dispatch):
         return sum(weight ** 2 * max(0., min(1., height * fraction - (i // 4 // rect[2] + 5)))
                    for i, weight in ink) / energy
 
-    def combined(t, closes, opacity_easing):
-        block = css_bezier(t, *SMOOTH)
-        alpha = opacity_easing(t)
+    def combined(block, alpha, closes):
         if closes:
             return 1. - coverage(1. - block) * (1. - alpha)
         return coverage(block) * alpha
 
     report = {}
     for name, frames, closes in (("collapseOpacity", closing, True), ("expandOpacity", opening, False)):
+        observed = measured(frames, opacity)
+        # Entrance reveals new text behind a fractional clip, which adds
+        # uncertainty to its normalized opacity at the first painted edge.
+        tolerance = .06 if closes else .10
+
+        def disclosure(t):
+            return combined(css_bezier(t, *SMOOTH), css_bezier(t, *EASE_OUT), closes)
+
         comparison(report, name, lambda: verify_curve(
-            measured(frames, opacity), 180, lambda t: combined(t, closes, lambda t: css_bezier(t, *EASE_OUT)),
-            args.reduced, .10, name, linear=lambda t: combined(t, closes, lambda t: t), resolution=.06,
+            observed, 180, disclosure, args.reduced, tolerance, name,
+            linear=lambda t: combined(css_bezier(t, *SMOOTH), t, closes), resolution=.055,
         ))
+        if not args.reduced:
+            comparison(report, name.replace("Opacity", "Height"), lambda: verify_curve(
+                observed, 180, disclosure, args.reduced, tolerance, name,
+                linear=lambda t: combined(t, css_bezier(t, *EASE_OUT), closes), resolution=.055,
+            ))
     comparison(report, "statusWords", lambda: archived_chat_frames(window, args, dispatch, sidebar, title))
     return report
 

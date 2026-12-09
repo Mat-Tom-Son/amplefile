@@ -143,6 +143,8 @@ Archiving a Chat produced an opacity trace with a 0.138 maximum deviation from 1
 
 The Hide Update opacity fit 120 ms Ease Out with a maximum error of 3.612 gray levels on hover and 2.214 on neighboring focus. A linear fit missed by 21.323 and 20.335 levels. The update card leaves the accessibility tree immediately. Its clipped paint fit the combined 180 ms Smooth height and Ease Out fade within 1.54 gray levels. Making only opacity linear missed by 24.289 levels, and making only height linear missed by 44.720. Both reduced captures skipped the departure. The folder drop tint fit 110 ms Ease Out, and the content ring's appearance and departure fit 140 ms Ease Out and rejected linear. [Follow-up frames](window-followup.json)
 
+Closing the Chats disclosure fit the combined 180 ms collapse and fade within 0.008 of normalized title opacity. The best fit with linear opacity missed by 0.074, and the best fit with linear height missed by 0.202. The earlier opening capture also rejected linear opacity, and both app and system Reduce Motion snapped in both directions. [Follow-up frames](window-followup.json)
+
 ```sh
 capture=benchmarks/native/product-parity/motion/capture.sh
 build=target/motion-window/followup/resumed/bin/amplefile-desktop

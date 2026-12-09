@@ -10397,7 +10397,12 @@
       "card-app": 0,
       "card-system": 0,
       "baseline-recorder-smoke": 1,
-      "standalone-gpui-test": 101
+      "standalone-gpui-test": 101,
+      "chats-disclosure-1": 1,
+      "chats-disclosure-2": 1,
+      "disclosure-paired-1": 1,
+      "disclosure-paired-2": 1,
+      "disclosure-paired-3": 1
     },
     "performance": {
       "binaries": {
@@ -12926,6 +12931,64 @@
         }
       }
     },
-    "frameRetention": "The serial traces keep each moving sample and the first and last frames in long settled runs."
+    "frameRetention": "The serial traces keep each moving sample and the first and last frames in long settled runs.",
+    "disclosureCollapse": {
+      "collapseOpacity": {
+        "samples": [
+          [
+            0.0,
+            1.0
+          ],
+          [
+            62.7,
+            0.6963
+          ],
+          [
+            96.0,
+            0.1191
+          ],
+          [
+            125.68,
+            0.0
+          ],
+          [
+            630.29,
+            0.0
+          ]
+        ],
+        "durationMs": 180,
+        "presentationDelayMs": 31,
+        "maxError": 0.008,
+        "linearMaxError": 0.074
+      },
+      "collapseHeight": {
+        "samples": [
+          [
+            0.0,
+            1.0
+          ],
+          [
+            62.7,
+            0.6963
+          ],
+          [
+            96.0,
+            0.1191
+          ],
+          [
+            125.68,
+            0.0
+          ],
+          [
+            630.29,
+            0.0
+          ]
+        ],
+        "durationMs": 180,
+        "presentationDelayMs": 31,
+        "maxError": 0.008,
+        "linearMaxError": 0.202
+      }
+    }
   }
 }
