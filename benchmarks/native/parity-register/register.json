@@ -5207,8 +5207,13 @@
       },
       "closeWhen": "Space on a PDF previews it on a system without poppler-utils, scrollable across pages.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "c5dc75d9",
+        "note": "Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-PANEL-002",
@@ -6779,12 +6784,12 @@
       },
       "closeWhen": "An indexing folder in Settings → Search shows progress and a time estimate.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "FE-SET",
       "resolution": {
-        "merge": "b76328ce",
-        "note": "Blocked in the settings lane; see product-parity/settings/README.md",
-        "status": "blocked"
+        "merge": "c5dc75d9",
+        "note": "Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion",
+        "status": "closed"
       }
     },
     {
@@ -6807,8 +6812,13 @@
       },
       "closeWhen": "Each 0.4.1 phase shows its own wording in Settings → Search.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "c5dc75d9",
+        "note": "Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-SET-022",
@@ -19584,13 +19594,8 @@
       },
       "closeWhen": "Opening a file's context menu visibly grows it from the pointer side within 150ms.",
       "confidence": "likely",
-      "status": "blocked",
-      "slice": "FE-SET",
-      "resolution": {
-        "merge": "b76328ce",
-        "note": "Blocked in the settings lane; see product-parity/settings/README.md",
-        "status": "blocked"
-      }
+      "status": "open",
+      "slice": "FE-SET"
     },
     {
       "id": "FE-SET-106",
@@ -19613,13 +19618,8 @@
       },
       "closeWhen": "Holding the mouse on a text button visibly shrinks it slightly, and hover fills ease in.",
       "confidence": "verified",
-      "status": "blocked",
-      "slice": "FE-SET",
-      "resolution": {
-        "merge": "b76328ce",
-        "note": "Blocked in the settings lane; see product-parity/settings/README.md",
-        "status": "blocked"
-      }
+      "status": "open",
+      "slice": "FE-SET"
     },
     {
       "id": "FE-SET-107",
@@ -19672,12 +19672,12 @@
       },
       "closeWhen": "Copying a message shows the check popping once, and a Worker's dot pops in when its turn starts.",
       "confidence": "likely",
-      "status": "blocked",
+      "status": "closed",
       "slice": "FE-SET",
       "resolution": {
-        "merge": "b76328ce",
-        "note": "Blocked in the settings lane; see product-parity/settings/README.md",
-        "status": "blocked"
+        "merge": "c5dc75d9",
+        "note": "Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion",
+        "status": "closed"
       }
     },
     {
@@ -19701,12 +19701,12 @@
       },
       "closeWhen": "Opening a subfolder slides its listing in from the right.",
       "confidence": "likely",
-      "status": "blocked",
+      "status": "closed",
       "slice": "FE-SET",
       "resolution": {
-        "merge": "b76328ce",
-        "note": "Blocked in the settings lane; see product-parity/settings/README.md",
-        "status": "blocked"
+        "merge": "c5dc75d9",
+        "note": "Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion",
+        "status": "closed"
       }
     },
     {

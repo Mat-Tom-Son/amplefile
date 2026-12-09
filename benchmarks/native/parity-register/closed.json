@@ -2430,9 +2430,14 @@
   "note": "Settings and dialog parity"
  },
  "FE-SET-020": {
-  "merge": "b76328ce",
-  "note": "Blocked in the settings lane; see product-parity/settings/README.md",
-  "status": "blocked"
+  "merge": "c5dc75d9",
+  "note": "Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion",
+  "status": "closed"
+ },
+ "FE-SET-021": {
+  "merge": "c5dc75d9",
+  "note": "Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion",
+  "status": "closed"
  },
  "FE-SET-022": {
   "merge": "b76328ce",
@@ -2735,29 +2740,19 @@
   "note": "The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1",
   "status": "invalid"
  },
- "FE-SET-105": {
-  "merge": "b76328ce",
-  "note": "Blocked in the settings lane; see product-parity/settings/README.md",
-  "status": "blocked"
- },
- "FE-SET-106": {
-  "merge": "b76328ce",
-  "note": "Blocked in the settings lane; see product-parity/settings/README.md",
-  "status": "blocked"
- },
  "FE-SET-107": {
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
  },
  "FE-SET-108": {
-  "merge": "b76328ce",
-  "note": "Blocked in the settings lane; see product-parity/settings/README.md",
-  "status": "blocked"
+  "merge": "c5dc75d9",
+  "note": "Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion",
+  "status": "closed"
  },
  "FE-SET-109": {
-  "merge": "b76328ce",
-  "note": "Blocked in the settings lane; see product-parity/settings/README.md",
-  "status": "blocked"
+  "merge": "c5dc75d9",
+  "note": "Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion",
+  "status": "closed"
  },
  "FE-SET-110": {
   "merge": "bab6f4bb",
@@ -3396,6 +3391,11 @@
  "FE-WIN-113": {
   "merge": "ee6045b1",
   "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-114": {
+  "merge": "c5dc75d9",
+  "note": "Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion",
+  "status": "closed"
  },
  "FE-WIN-115": {
   "merge": "8a8fdb00",

@@ -8,17 +8,17 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 
 | Slice | P0 | P1 | P2 | P3 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| FE-WIN | 0 | 0 | 1 | 1 | 2 |
+| FE-WIN | 0 | 0 | 0 | 1 | 1 |
 | FE-PANEL | 0 | 2 | 0 | 0 | 2 |
-| FE-SET | 0 | 0 | 3 | 2 | 5 |
+| FE-SET | 0 | 0 | 2 | 4 | 6 |
 | BE-ENG | 0 | 1 | 1 | 1 | 3 |
 | BE-DOM | 0 | 0 | 1 | 1 | 2 |
 | BE-PLAT | 0 | 0 | 0 | 0 | 0 |
-| **All** | **0** | **3** | **6** | **5** | **14** |
+| **All** | **0** | **3** | **4** | **7** | **14** |
 
-Kinds: missing 7, different 6, partial 1.
+Kinds: missing 9, different 5.
 
-**Progress:** 817 closed, 23 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 822 closed, 18 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -36,9 +36,7 @@ Kinds: missing 7, different 6, partial 1.
 
 | ID | Area | Kind | Finding | 0.4.1 | Rebuild | Closed when |
 | --- | --- | --- | --- | --- | --- | --- |
-| FE-WIN-114 | Preview | different | PDF Preview depends on Poppler and pages through images | PDFs up to 200 MB open in the built-in PDF viewer inside the window, with no extra program. | Each page is rendered by spawning pdftoppm (poppler-utils is only Recommends); without it Preview says it needs Poppler; Previous/Next Page buttons. | Space on a PDF previews it on a system without poppler-utils, scrollable across pages. |
 | FE-SET-017 | Settings — Computer Control | missing | Computer Control on Linux lacks the screen-sharing guidance text | Wayland sharing section explains state: 'Share your screen with a Chat.' / 'Shared with all Chats and the AmpleFile Agent.', 'Choose Allow interaction to enable clicks and typing.', 'Full control is off. Share again with Allow interaction.', '{Worker\|AmpleFile Agent} is using your screen.', 'Choose a screen in the Linux dialog.', 'Stopping sharing…', and on niri the explanation that locking the screen ends access. | Shows a readiness title, 'Check Linux accessibility in this desktop session.' or the host detail, and Share Screen… / Stop Sharing buttons; none of the per-state guidance. | Each sharing state shows the same guidance sentence as 0.4.1. |
-| FE-SET-021 | Settings — Search | partial | Settings → Search collapses index phases to five summaries | Phase text includes 'Paused to Save Battery', 'Waiting for This Folder to Finish Another Task', 'Waiting for Another Folder to Finish', 'Checking for Changes', 'Reading Chats', 'Waiting to Start', 'Search Couldn’t Open', 'Reopen AmpleFile to Read the Remaining Files', 'Some Files Are Waiting', 'Folder Changes Couldn’t Be Watched', 'Search Is Up to Date'. | summary() returns only 'Paused', 'Getting Ready for Smart Search', 'Reading Files', 'Some Files Need Attention' or 'Up to Date'. | Each 0.4.1 phase shows its own wording in Settings → Search. |
 | FE-SET-071 | File chooser | missing | The portal 'modal' option is ignored | The chooser window is modal unless the request passes modal=false (default true). | The option is never read; the window is an ordinary top-level window whatever the request asks. | A request with modal=true produces a modal chooser over its parent, and modal=false a non-modal one. |
 | BE-ENG-024 | Worker tool catalog | missing | amplefile_engine_background_wait is missing | The Engine's Chat tools include amplefile_engine_background_wait alongside orchestrator_capabilities, delegate_task, task_status, task_cancel, amplefile_engine_thread_read/send/wait, amplefile_engine_pending_request, tool_search and tool_call. | The catalog has every other Engine tool but not amplefile_engine_background_wait. | tools/list for a Worker turn includes amplefile_engine_background_wait and it waits on the turn's background work. |
 | BE-DOM-080 | Smart Search extraction | missing | Pages, Numbers and Keynote files are not indexed | Cupertino-files reads Pages, Numbers and Keynote archives in the document reader. | pages/numbers/key are mapped to None (unsupported). | A .pages document's text is returned by recall. |
@@ -50,6 +48,8 @@ Kinds: missing 7, different 6, partial 1.
 | FE-WIN-083 | Menus | missing | No zoom or full-screen commands | View offers Actual Size, Zoom In, Zoom Out and Toggle Full Screen. | Not present. | View offers zoom and full screen. |
 | FE-SET-072 | File chooser | different | Chooser window carries a development app id instead of the AmpleFile icon | The chooser sets the window icon name 'amplefile-desktop' and the program name 'amplefile-desktop', so the dialog shows AmpleFile's icon in the window switcher. | No app id on Wayland; on X11 the window is given 'com.amplefile.desktop.rust-development' after parenting, which matches no installed desktop entry. | The chooser window shows the AmpleFile icon in the dock/window switcher on GNOME Wayland and X11. |
 | FE-SET-104 | Visual design | different | Dialog entrance uses the toolkit curve without the rise, scale and backdrop fade | A dialog's backdrop fades in over 180ms while the window rises 8px and scales up from 97% over 260ms on the smooth curve; on close it settles back as it fades in 150ms. | Dialogs sample a single 250ms cubic-bezier(0.32, 0.72, 0, 1) entrance; there is no exit animation. | Opening Settings fades the backdrop and rises the dialog 8px over 260ms, and closing it fades out over about 150ms. |
+| FE-SET-105 | Visual design | missing | Menus and popovers appear without the grow-in and fade-out | Context menus, the file manager's menus, the composer menus and the model popover grow from the side of their button (scale 96%, 4px rise) in 150ms and fade out in 110ms. | Menus appear and vanish instantly; the only animations in the desktop crate are the motion module's panel/rise helpers and the Settings page fade. | Opening a file's context menu visibly grows it from the pointer side within 150ms. |
+| FE-SET-106 | Visual design | missing | Controls change state instantly and buttons do not settle to 96% when pressed | Hover and press fills transition in 110ms; a button scales to 96% while held (70ms) and springs back. | Hover and active fills are applied without a transition and there is no press scale. | Holding the mouse on a text button visibly shrinks it slightly, and hover fills ease in. |
 | BE-ENG-121 | Computer Control | different | Tool results and errors are JSON and code-prefixed rather than prose | Every tool returns readable text. read_text returns the raw text or '(empty text slice)', and @o pages end with 'continue: read_text({ ref, offset })'. Helper errors surface as their message only. | Results are serde JSON strings. Native errors render as '[code] message', and read_text returns a {text, offset, limit, totalChars, hasMore} object. | Tool texts match 0.4.1's shapes, or the new format is a recorded decision. |
 | BE-DOM-095 | Smart Search OCR | missing | AVIF pictures are not read for text | picture format includes avif, decoded by the canvas decoder and OCR'd. | Picture extensions are png/jpeg/jpg/gif/bmp/webp; avif is unsupported. | Text in an AVIF picture is searchable with picture reading on. |
 
@@ -192,6 +192,7 @@ Kinds: missing 7, different 6, partial 1.
 | FE-WIN-103 | P2 | No ask-the-Worker row at the end of results | closed | 54f0baa9 | File window, fourth pass |
 | FE-WIN-105 | P2 | Recents cannot be searched | closed | ee6045b1 | File window parity, fourth pass |
 | FE-WIN-111 | P2 | Cut items are not drawn dimmed | closed | ee6045b1 | File window parity, fourth pass |
+| FE-WIN-114 | P2 | PDF Preview depends on Poppler and pages through images | closed | c5dc75d9 | Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion |
 | FE-PANEL-002 | P2 | The Agent surface does not hide when it loses focus | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-003 | P2 | Escape does not dismiss the Agent surface | closed | cca6f877 | AmpleFile Agent popover parity |
 | FE-PANEL-005 | P2 | Ctrl+N in the Agent surface opens a file window instead of a new Agent Chat | closed | cca6f877 | AmpleFile Agent popover parity |
@@ -240,6 +241,8 @@ Kinds: missing 7, different 6, partial 1.
 | FE-SET-002 | P2 | Each Settings request opens another Settings window | closed | b76328ce | Settings and dialog parity |
 | FE-SET-003 | P2 | Settings cannot open at a specific AI Models row | closed | 6132c33d | Settings and accessibility parity, third pass |
 | FE-SET-013 | P2 | AI Agent Apps has no Copy command / Show Command flow for Terminal setup | closed | b76328ce | Settings and dialog parity |
+| FE-SET-020 | P2 | Settings → Search shows no indexing progress or time estimate | closed | c5dc75d9 | Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion |
+| FE-SET-021 | P2 | Settings → Search collapses index phases to five summaries | closed | c5dc75d9 | Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion |
 | FE-SET-022 | P2 | Settings → Search cannot list the files that need attention | closed | b76328ce | Settings and dialog parity |
 | FE-SET-026 | P2 | Automation details omit catch-up state | closed | b76328ce | Settings and dialog parity |
 | FE-SET-027 | P2 | Automation details omit Next and Last Run | closed | b76328ce | Settings and dialog parity |
@@ -659,6 +662,8 @@ Kinds: missing 7, different 6, partial 1.
 | FE-SET-099 | P3 | The desktop's accent color recolors file-window selection and buttons | closed | bab6f4bb | Settings and visuals parity, second pass |
 | FE-SET-100 | P3 | App Font: Default picks Noto Sans/Cantarell instead of the desktop's UI font, and Inter is not bundled | closed | bab6f4bb | Settings and visuals parity, second pass |
 | FE-SET-107 | P3 | Settings pages only fade instead of rising in | closed | b76328ce | Settings and dialog parity |
+| FE-SET-108 | P3 | Copied-check pop, activity dot pop-in and reply-landed ring are missing | closed | c5dc75d9 | Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion |
+| FE-SET-109 | P3 | Going into or out of a folder does not slide the contents | closed | c5dc75d9 | Leftovers lane: pure-Rust PDF viewer in an isolated renderer, Search phases and progress, small motion |
 | FE-SET-110 | P3 | Desktop contrast, accent and reduced-motion changes apply only when a window is reactivated | closed | bab6f4bb | Settings and visuals parity, second pass |
 | FE-SET-111 | P3 | Icon-only toolbar buttons are filled chips at rest | closed | b76328ce | Settings and dialog parity |
 | FE-SET-112 | P3 | Appearance reader accepts v1 and unversioned records and v1 preset collections that 0.4.1 rejects | closed | b76328ce | Settings and dialog parity |
@@ -885,7 +890,6 @@ Kinds: missing 7, different 6, partial 1.
 | FE-WIN-026 | P2 | Built-in Browser pane and toolbar Browser button are not in the rebuild | blocked | a604dd1c | Browser pane: declared scope cut |
 | FE-WIN-037 | P2 | Item menu lacks Attach to Chat | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-WIN-040 | P2 | No Add Files Here… | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
-| FE-SET-020 | P2 | Settings → Search shows no indexing progress or time estimate | blocked | b76328ce | Blocked in the settings lane; see product-parity/settings/README.md |
 | FE-SET-102 | P2 | Title-bar window buttons ignore the desktop's button layout | invalid |  | The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1 |
 | FE-SET-159 | P2 | No interface zoom; text size tops out at 1.2× | blocked | a1b95bb4 | Whole-window text scaling across fixed-pixel and rem layouts |
 | BE-ENG-041 | P2 | Steering a Copilot turn is refused | invalid |  | 0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release |
@@ -893,10 +897,6 @@ Kinds: missing 7, different 6, partial 1.
 | BE-PLAT-088 | P2 | Open Folders with AmpleFile treats the 0.4.1 desktop entry as another app | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-093 | P2 | Folders added to the sidebar (sidebar-folders.json) are not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-094 | P2 | No /usr/bin/amplefile-desktop launcher | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| FE-SET-105 | P3 | Menus and popovers appear without the grow-in and fade-out | blocked | b76328ce | Blocked in the settings lane; see product-parity/settings/README.md |
-| FE-SET-106 | P3 | Controls change state instantly and buttons do not settle to 96% when pressed | blocked | b76328ce | Blocked in the settings lane; see product-parity/settings/README.md |
-| FE-SET-108 | P3 | Copied-check pop, activity dot pop-in and reply-landed ring are missing | blocked | b76328ce | Blocked in the settings lane; see product-parity/settings/README.md |
-| FE-SET-109 | P3 | Going into or out of a folder does not slide the contents | blocked | b76328ce | Blocked in the settings lane; see product-parity/settings/README.md |
 | BE-PLAT-183 | P3 | Saved window placements (window-state.json) are not carried over | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-184 | P3 | Linux Open Recent (recent-connected-folders.json) is not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-185 | P3 | desktop-preferences.json (picker folder, notice once-flag) is not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
