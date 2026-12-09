@@ -5,15 +5,22 @@ use gpui_component::button::ButtonVariant;
 use std::{collections::BTreeSet, io, path::Path, time::Duration};
 
 pub(super) struct InstalledUpdate {
-    version: Option<String>,
+    status: Status,
     restart: Box<dyn Fn()>,
 }
 impl gpui::Global for InstalledUpdate {}
 
+#[derive(PartialEq, Eq)]
+pub(super) enum Status {
+    Idle,
+    Ready(String),
+    Restarting,
+}
+
 impl InstalledUpdate {
     pub(super) fn watch(cx: &mut App, restart: impl Fn() + 'static) {
         cx.set_global(Self {
-            version: None,
+            status: Status::Idle,
             restart: Box::new(restart),
         });
         let Some(mut monitor) = amplefile_platform::installed_update::Monitor::for_running_preview(
@@ -32,13 +39,19 @@ impl InstalledUpdate {
                     })
                     .await;
                 monitor = next;
-                if cx
+                if !cx
                     .update(|cx| {
-                        if cx.global::<Self>().version != version {
-                            cx.update_global::<Self, _>(|current, _| current.version = version);
+                        let current = &cx.global::<Self>().status;
+                        if *current == Status::Restarting {
+                            return false;
                         }
+                        let status = version.map_or(Status::Idle, Status::Ready);
+                        if *current != status {
+                            cx.update_global::<Self, _>(|current, _| current.status = status);
+                        }
+                        true
                     })
-                    .is_err()
+                    .unwrap_or(false)
                 {
                     break;
                 }
@@ -47,8 +60,13 @@ impl InstalledUpdate {
         .detach();
     }
 
-    pub(super) fn version(cx: &App) -> Option<&str> {
-        cx.try_global::<Self>()?.version.as_deref()
+    pub(super) fn status(cx: &App) -> &Status {
+        cx.try_global::<Self>()
+            .map_or(&Status::Idle, |update| &update.status)
+    }
+
+    pub(super) fn restarting(cx: &mut App) {
+        cx.update_global::<Self, _>(|update, _| update.status = Status::Restarting);
     }
 
     pub(super) fn observe<T: 'static>(cx: &mut Context<T>) {
@@ -85,6 +103,7 @@ impl RunningWork {
                 .collect(),
             agent: activity
                 .iter()
+                // An active Agent compaction is a running turn in the Engine.
                 .any(|row| row.running && row.folder == crate::agent::SCOPE),
         })
     }
@@ -120,9 +139,10 @@ impl RunningWork {
 }
 
 pub(super) fn confirm<T: 'static>(state: &Path, window: &mut Window, cx: &mut Context<T>) {
-    let Some(version) = InstalledUpdate::version(cx).map(str::to_owned) else {
+    let Status::Ready(version) = InstalledUpdate::status(cx) else {
         return;
     };
+    let version = version.clone();
     let state = state.to_owned();
     let work = cx
         .background_executor()
@@ -130,7 +150,7 @@ pub(super) fn confirm<T: 'static>(state: &Path, window: &mut Window, cx: &mut Co
     cx.spawn_in(window, async move |view, cx| {
         let work = work.await;
         let _ = view.update_in(cx, |_, window, cx| {
-            if InstalledUpdate::version(cx) != Some(version.as_str()) {
+            if !matches!(InstalledUpdate::status(cx), Status::Ready(available) if available == &version) {
                 return;
             }
             let warning = match work {
@@ -147,9 +167,9 @@ pub(super) fn confirm<T: 'static>(state: &Path, window: &mut Window, cx: &mut Co
                 None => ButtonVariant::Primary,
             };
             FileDialog::message("Restart AmpleFile to Update?", body)
-                .confirm("Restart", tone, |_, cx| {
+                .confirm("Restart", tone, move |_, cx| {
                     if let Some(update) = cx.try_global::<InstalledUpdate>()
-                        && update.version.is_some()
+                        && matches!(&update.status, Status::Ready(available) if available == &version)
                     {
                         (update.restart)();
                     }

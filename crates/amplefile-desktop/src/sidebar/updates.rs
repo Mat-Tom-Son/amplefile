@@ -170,22 +170,51 @@ fn request(view: &mut FileManager, harness: Harness, row: Update, cx: &mut Conte
 
 #[cfg(target_os = "linux")]
 fn installed_update(cx: &Context<FileManager>) -> Option<Div> {
-    crate::installed_updates::InstalledUpdate::version(cx).map(|version| {
-        use crate::appearance::{rgb, theme::Color};
+    use crate::appearance::{rgb, theme::Color};
+    use crate::installed_updates::{InstalledUpdate, Status};
+    let (label, version, accessible_name, tooltip) = match InstalledUpdate::status(cx) {
+        Status::Idle => return None,
+        Status::Ready(version) => (
+            "Restart to Update",
+            Some(version.clone()),
+            format!("Restart to Update: AmpleFile {version}"),
+            format!(
+                "AmpleFile {version} was installed with your system's software updates. AmpleFile asks, then quits and opens again to use it."
+            ),
+        ),
+        Status::Restarting => (
+            "Restarting to Update",
+            None,
+            "Restarting to Update".into(),
+            "AmpleFile is restarting to install the update.".into(),
+        ),
+    };
+    Some(
         row().mx(px(11.)).mb(px(4.)).child(
             Button::new("sidebar-installed-update")
                 .small()
                 .ghost()
                 .w_full()
-                .accessible_as(Role::Button, format!("Restart to Update: AmpleFile {version}"))
-                .tooltip(format!("AmpleFile {version} was installed with your system's software updates. AmpleFile asks, then quits and opens again to use it."))
-                .child(row().gap(px(6.)).items_center().w_full()
-                    .child(div().size(px(6.)).rounded_full().bg(rgb(Color::AccentText)))
-                    .child(div().flex_1().child("Restart to Update"))
-                    .child(div().text_color(rgb(Color::TextMuted)).child(version.to_owned())))
-                .on_click(cx.listener(|view, _, window, cx| crate::installed_updates::confirm(&view.state, window, cx)))
-        )
-    })
+                .disabled(version.is_none())
+                .accessible_as(Role::Button, accessible_name)
+                .tooltip(tooltip)
+                .child(
+                    row()
+                        .gap(px(6.))
+                        .items_center()
+                        .w_full()
+                        .child(div().size(px(6.)).rounded_full().bg(rgb(Color::AccentText)))
+                        .child(div().flex_1().child(label))
+                        .children(
+                            version
+                                .map(|value| div().text_color(rgb(Color::TextMuted)).child(value)),
+                        ),
+                )
+                .on_click(cx.listener(|view, _, window, cx| {
+                    crate::installed_updates::confirm(&view.state, window, cx)
+                })),
+        ),
+    )
 }
 
 pub(super) fn footer(cx: &Context<FileManager>) -> impl IntoElement {

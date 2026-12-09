@@ -1038,7 +1038,14 @@ fn main() {
         let quit_state = state.clone();
         cx.spawn(async move |cx| {
             if let Ok(finished) = quitting.recv().await {
-                if cx.update(window_book::before_quit).is_err() {
+                if cx.update(|cx| {
+                    #[cfg(target_os = "linux")]
+                    if matches!(&finished, QuitRequest::Restart) {
+                        restart.store(true, std::sync::atomic::Ordering::Release);
+                        installed_updates::InstalledUpdate::restarting(cx);
+                    }
+                    window_book::before_quit(cx);
+                }).is_err() {
                     return;
                 }
                 let task = cx.background_executor().spawn(async move {
@@ -1052,8 +1059,10 @@ fn main() {
                         }
                         #[cfg(target_os = "linux")]
                         QuitRequest::Restart => {
-                            amplefile_host::HostClient::shutdown_desktop_for_restart(&quit_state)
-                                .map(|()| restart.store(true, std::sync::atomic::Ordering::Release))
+                            if let Err(error) = amplefile_host::HostClient::shutdown_desktop_for_restart(&quit_state) {
+                                eprintln!("AmpleFile could not shut down cleanly before restarting into the installed update: {error}");
+                            }
+                            Ok(())
                         }
                     };
                     quitting.close();

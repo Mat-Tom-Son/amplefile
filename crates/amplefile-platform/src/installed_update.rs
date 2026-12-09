@@ -10,12 +10,14 @@ use std::{
 
 type FileIdentity = (u64, u64, i64, i64);
 
+fn identity(meta: &fs::Metadata) -> FileIdentity {
+    (meta.dev(), meta.ino(), meta.mtime(), meta.mtime_nsec())
+}
+
 fn executable(path: &Path) -> Option<(FileIdentity, u64)> {
     let meta = fs::symlink_metadata(path).ok()?;
-    (meta.is_file() && meta.permissions().mode() & 0o111 != 0).then_some((
-        (meta.dev(), meta.ino(), meta.mtime(), meta.mtime_nsec()),
-        meta.len(),
-    ))
+    (meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        .then_some((identity(&meta), meta.len()))
 }
 
 fn version(value: &str) -> Option<[u64; 3]> {
@@ -33,8 +35,8 @@ pub struct Monitor {
     running: FileIdentity,
     current: [u64; 3],
     running_engine: Option<FileIdentity>,
-    running_digests: Option<[String; 2]>,
-    seen: Option<(FileIdentity, FileIdentity, String)>,
+    running_installation: Option<FileIdentity>,
+    seen: Option<(FileIdentity, FileIdentity, FileIdentity, String)>,
 }
 
 impl Monitor {
@@ -53,21 +55,15 @@ impl Monitor {
     }
 
     fn new(desktop: &Path, process: &Path, current: &str) -> Option<Self> {
-        let process = fs::metadata(process).ok()?;
-        let running = (
-            process.dev(),
-            process.ino(),
-            process.mtime(),
-            process.mtime_nsec(),
-        );
+        let running = identity(&fs::metadata(process).ok()?);
         let parent = desktop.parent()?;
         let running_engine =
             executable(&parent.join("amplefile-engine")).map(|(identity, _)| identity);
-        let running_digests =
+        let running_installation =
             if executable(desktop).is_some_and(|(identity, _)| identity == running) {
                 read_installation(parent)
-                    .filter(|record| record["applicationVersion"] == current)
-                    .and_then(|record| digests(&record))
+                    .filter(|(_, record)| record["applicationVersion"] == current)
+                    .map(|(identity, _)| identity)
             } else {
                 None
             };
@@ -75,7 +71,7 @@ impl Monitor {
             desktop: desktop.to_owned(),
             running,
             running_engine,
-            running_digests,
+            running_installation,
             current: version(current)?,
             seen: None,
         })
@@ -88,52 +84,36 @@ impl Monitor {
             .is_some_and(|candidate| self.seen.as_ref() == Some(candidate));
         self.seen = next;
         stable
-            .then(|| self.seen.as_ref().map(|(_, _, version)| version.clone()))
+            .then(|| self.seen.as_ref().map(|(_, _, _, version)| version.clone()))
             .flatten()
     }
 
-    fn candidate(&self) -> Option<(FileIdentity, FileIdentity, String)> {
+    fn candidate(&self) -> Option<(FileIdentity, FileIdentity, FileIdentity, String)> {
         let parent = self.desktop.parent()?;
         let (desktop, bytes) = executable(&self.desktop)?;
         let (engine, engine_bytes) = executable(&parent.join("amplefile-engine"))?;
         if desktop == self.running && self.running_engine == Some(engine) {
             return None;
         }
-        let record = read_installation(parent)?;
+        let (install, record) = read_installation(parent)?;
         let installed = record["applicationVersion"].as_str()?;
-        let order = version(installed)?.cmp(&self.current);
-        let same_version_replacement = order.is_eq()
-            && self
-                .running_digests
-                .as_ref()
-                .zip(digests(&record))
-                .is_some_and(|(running, installed)| running != &installed);
+        // A same-version package can replace a binary with one of the same size.
+        // Wait for the package record to change as well as the installed binaries.
+        let replacement =
+            version(installed)? != self.current || self.running_installation != Some(install);
         (record["files"]["amplefile-desktop"]["bytes"] == bytes
             && record["files"]["amplefile-engine"]["bytes"] == engine_bytes
-            && (order.is_gt() || same_version_replacement))
-            .then(|| (desktop, engine, installed.to_owned()))
+            && replacement)
+            .then(|| (desktop, engine, install, installed.to_owned()))
     }
 }
 
-fn read_installation(parent: &Path) -> Option<Value> {
-    let record: Value = serde_json::from_reader(
-        File::open(parent.join("installed-update.json"))
-            .ok()?
-            .take(8 * 1024),
-    )
-    .ok()?;
+fn read_installation(parent: &Path) -> Option<(FileIdentity, Value)> {
+    let file = File::open(parent.join("installed-update.json")).ok()?;
+    let install = identity(&file.metadata().ok()?);
+    let record: Value = serde_json::from_reader(file.take(8 * 1024)).ok()?;
     (record["version"] == 1 && record["packageName"] == PACKAGE && record["appId"] == APP_ID)
-        .then_some(record)
-}
-
-fn digests(record: &Value) -> Option<[String; 2]> {
-    let digest = |name: &str| {
-        record["files"][name]["sha256"]
-            .as_str()
-            .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
-            .map(str::to_owned)
-    };
-    Some([digest("amplefile-desktop")?, digest("amplefile-engine")?])
+        .then_some((install, record))
 }
 
 #[cfg(test)]
@@ -142,7 +122,8 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn offers_only_a_stable_newer_preview_installation() -> std::io::Result<()> {
+    fn offers_stable_preview_installations_on_either_side_of_current_version() -> std::io::Result<()>
+    {
         let fixture = tempfile::tempdir()?;
         let desktop = fixture.path().join("amplefile-desktop");
         let engine = fixture.path().join("amplefile-engine");
@@ -166,8 +147,7 @@ mod tests {
         fs::write(&desktop, b"updated")?;
         fs::set_permissions(&desktop, fs::Permissions::from_mode(0o755))?;
         for (package, app, version) in [
-            (PACKAGE, APP_ID, "0.8.0"),
-            (PACKAGE, APP_ID, "0.9.0"),
+            (PACKAGE, APP_ID, "invalid"),
             ("amplefile", APP_ID, "0.10.0"),
             (PACKAGE, "com.amplefile.desktop", "0.10.0"),
         ] {
@@ -175,16 +155,19 @@ mod tests {
             assert_eq!(monitor.poll(), None);
             assert_eq!(monitor.poll(), None);
         }
-        manifest(PACKAGE, APP_ID, "0.10.0")?;
-        assert_eq!(monitor.poll(), None, "wait for a stable observation");
-        assert_eq!(monitor.poll().as_deref(), Some("0.10.0"));
+        for installed in ["0.8.0", "0.10.0"] {
+            manifest(PACKAGE, APP_ID, installed)?;
+            assert_eq!(monitor.poll(), None, "wait for a stable observation");
+            assert_eq!(monitor.poll().as_deref(), Some(installed));
+        }
         fs::write(&engine, b"unfinished")?;
         assert_eq!(monitor.poll(), None);
         Ok(())
     }
 
     #[test]
-    fn same_version_engine_replacement_has_to_change_its_package_digest() -> std::io::Result<()> {
+    fn same_version_engine_replacement_waits_for_republished_package_record() -> std::io::Result<()>
+    {
         let scratch = tempfile::tempdir()?;
         let desktop = scratch.path().join("amplefile-desktop");
         let engine = scratch.path().join("amplefile-engine");
@@ -192,25 +175,27 @@ mod tests {
             fs::write(binary, b"binary")?;
             fs::set_permissions(binary, fs::Permissions::from_mode(0o755))?;
         }
-        let record =
-            |engine_digest: &str| {
-                fs::write(scratch.path().join("installed-update.json"), json!({
+        let publish =
+            || -> std::io::Result<()> {
+                let staged = scratch.path().join("new-record.json");
+                fs::write(&staged, json!({
                 "version":1,"packageName":PACKAGE,"appId":APP_ID,"applicationVersion":"0.9.0",
                 "files":{
                     "amplefile-desktop":{"bytes":6,"sha256":"a".repeat(64)},
-                    "amplefile-engine":{"bytes":6,"sha256":engine_digest.repeat(64)}
+                    "amplefile-engine":{"bytes":6,"sha256":"b".repeat(64)}
                 }
-            }).to_string())
+            }).to_string())?;
+                fs::rename(staged, scratch.path().join("installed-update.json"))
             };
-        record("b")?;
+        publish()?;
         let mut monitor = Monitor::new(&desktop, &desktop, "0.9.0").expect("installed fixture");
         let newer = scratch.path().join("new");
-        fs::write(&newer, b"update")?;
+        fs::write(&newer, b"binary")?;
         fs::set_permissions(&newer, fs::Permissions::from_mode(0o755))?;
         fs::rename(newer, engine)?;
         assert!(monitor.poll().is_none());
         assert!(monitor.poll().is_none());
-        record("c")?;
+        publish()?;
         assert!(monitor.poll().is_none());
         assert_eq!(monitor.poll().as_deref(), Some("0.9.0"));
         Ok(())

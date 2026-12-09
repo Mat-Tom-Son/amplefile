@@ -414,8 +414,6 @@ impl Settings {
                 .child(label)
                 .child(note(value))
         };
-        #[cfg(target_os = "linux")]
-        let installed = crate::installed_updates::InstalledUpdate::version(cx);
         col()
             .gap(px(18.))
             .child(
@@ -450,13 +448,29 @@ impl Settings {
                         },
                     );
                     #[cfg(target_os = "linux")]
-                    let updates = if let Some(version) = installed {
-                        row().justify_between().px(px(14.)).min_h(px(42.))
-                            .child(col().child("Updates").child(note(format!("AmpleFile {version} was installed. Restart AmpleFile to use it."))))
-                            .child(settings_action("restart-installed-update", "Restart to Update")
-                                .on_click(cx.listener(|s, _, window, cx| crate::installed_updates::confirm(&s.state, window, cx))))
-                    } else {
-                        updates
+                    let updates = {
+                        use crate::installed_updates::{InstalledUpdate, Status};
+                        let message = match InstalledUpdate::status(cx) {
+                            Status::Idle => None,
+                            Status::Ready(version) if version == env!("CARGO_PKG_VERSION") => Some((
+                                "AmpleFile was updated. Restart AmpleFile to use the update.".into(), false,
+                            )),
+                            Status::Ready(version) => Some((
+                                format!("AmpleFile {version} was installed. Restart AmpleFile to use it."), false,
+                            )),
+                            Status::Restarting => Some(("Restarting AmpleFile...".into(), true)),
+                        };
+                        if let Some((message, restarting)) = message {
+                            row().justify_between().px(px(14.)).min_h(px(42.))
+                                .child(col().child("Updates").child(semantics::text(
+                                    "installed-update-status", message.clone(), note(message),
+                                )))
+                                .child(settings_action("restart-installed-update", if restarting { "Restarting" } else { "Restart to Update" })
+                                    .disabled(restarting)
+                                    .on_click(cx.listener(|s, _, window, cx| crate::installed_updates::confirm(&s.state, window, cx))))
+                        } else {
+                            updates
+                        }
                     };
                     updates.border_t_1().border_color(crate::appearance::rgb(Color::Border))
                 }),
