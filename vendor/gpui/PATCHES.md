@@ -83,23 +83,32 @@ and marks its publication checkout as dirty.
     pressed style in the mouse-up capture phase, including when both events
     arrive between paints.
 
-21. [Retained glyph highlights](patches/21-retained-glyph-ramp.patch) keep
+21. [Control shadow and brightness](patches/21-dialog-control-paint.patch)
+    interpolates resolved shadow geometry and color along with brightness of
+    vector paint and glyphs. A brightness scope uses the same paint command
+    lifetime as transforms and is retained by cached replay and inert copies.
+
+22. [Sharp control shadows](patches/22-sharp-control-shadows.patch) paint
+    zero-blur spreads as clipped quads. Focus rings never enter the Gaussian
+    shader with a zero-width kernel.
+
+23. [Retained glyph highlights](patches/23-retained-glyph-ramp.patch) keep
     monochrome glyph positions and the static scene across Blade frames.
     The shader samples the highlight on the glyphs while it crosses them.
     Covered runs stay in the static scene, and exit snapshots retain their
     base ink.
 
-22. [Glyph highlight damage](patches/22-glyph-patch-transfer.patch) draws each
+24. [Glyph highlight damage](patches/24-glyph-patch-transfer.patch) draws each
     retained run in a small scratch texture. Blade transfers the cached scene
     to the Linux swapchain and copies the changed rectangles onto it, keeping
     full-window rasterization out of the animation frames.
 
-23. [Software X11 glyph upload](patches/23-x11-glyph-damage.patch) transfers
+25. [Software X11 glyph upload](patches/25-x11-glyph-damage.patch) transfers
     a single small retained run directly to a compatible X11 window. It
     bypasses the software swapchain's full-window upload on animation-only
     samples. Normal frames and other renderer configurations use the swapchain.
 
-24. [Retained glyph shader pipeline](patches/24-glyph-ramp-pipeline.patch)
+26. [Retained glyph shader pipeline](patches/26-glyph-ramp-pipeline.patch)
     confines the ramp uniforms and color sampling to the animated glyph
     rectangles. Ordinary text uses the original monochrome sprite pipeline.
 

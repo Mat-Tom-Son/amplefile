@@ -583,7 +583,7 @@ impl FileManager {
         ("Updates after the next reply".into(), None)
     }
     pub(crate) fn context_control(&self, cx: &Context<Self>) -> impl IntoElement {
-        use gpui_component::{Disableable, popover::Popover};
+        use gpui_component::Disableable;
         let (label, percent) = self.context_details();
         let compacting = self
             .chat
@@ -613,7 +613,8 @@ impl FileManager {
         );
         let expanded = self.chat.models.context_open;
         let button = Button::new("conversation-context")
-            .transition(110, crate::motion::ease)
+            .without_press_scale()
+            .feedback_timing(110, crate::motion::ease)
             .when(expanded, |button| button.bg(rgb(Color::ButtonHover)))
             .accessible_as(Role::Button, format!("Context. {usage}"))
             .accessible_properties(move |node| {
@@ -687,6 +688,9 @@ impl FileManager {
                     .small()
                     .disabled(!self.can_compact_chat())
                     .tooltip(self.compaction_hint())
+                    .when(compacting, |button| {
+                        button.child(crate::controls::spinner("compact-chat-busy", 13.))
+                    })
                     .child(if compacting {
                         "Compacting"
                     } else {
@@ -694,22 +698,21 @@ impl FileManager {
                     })
                     .on_click(cx.listener(|v, _, w, cx| v.compact_current_chat(None, None, w, cx))),
             );
-        Popover::new("conversation-context-menu")
-            .appearance(false)
-            .anchor(gpui::Corner::BottomRight)
-            .open(self.chat.models.context_open)
-            .trigger(button)
-            .on_open_change(cx.listener(|v, open, w, cx| v.set_context_open(*open, w, cx)))
-            .child(
+        crate::motion::MotionPopover::new(
+            "conversation-context-menu",
+            expanded,
+            button,
+            cx.listener(|v, open, w, cx| v.set_context_open(*open, w, cx)),
+        )
+        .composer(self.chat.models.panel_bounds.get(), true, px(9.))
+        .replaced_by_menu(self.chat.models.open)
+        .when(expanded, |popover| {
+            popover.child(
                 Description::new("context-details", Role::Dialog, "Context")
                     .identified_by(crate::accessibility::id("context-details"))
-                    .wrap(crate::motion::composer_menu(
-                        details,
-                        self.chat.models.motion.context.clone(),
-                        true,
-                        cx,
-                    )),
+                    .wrap(details),
             )
+        })
     }
 
     fn set_context_open(&mut self, open: bool, w: &mut Window, cx: &mut Context<Self>) {

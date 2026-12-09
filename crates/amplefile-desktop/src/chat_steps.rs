@@ -582,7 +582,7 @@ impl FileManager {
                             "Edited"
                         };
                         Button::new((SharedString::from(key.clone()), i))
-                            .transition(110, crate::motion::ease)
+                            .feedback_timing(110, crate::motion::ease)
                             .ghost()
                             .compact()
                             .accessible_as(
@@ -605,7 +605,7 @@ impl FileManager {
             .when(files.len() > 5, |list| {
                 list.child(
                     Button::new(SharedString::from(key.clone()))
-                        .transition(110, crate::motion::ease)
+                        .feedback_timing(110, crate::motion::ease)
                         .compact()
                         .ghost()
                         .label(label)

@@ -13,7 +13,7 @@ use gpui::{
 use gpui_component::input::InputState;
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     rc::Rc,
 };
 
@@ -224,7 +224,7 @@ impl Frame {
                 .focus
                 .filter(|key| visible.contains(key))
                 .unwrap_or(modal);
-            if let Some((_, root)) = update.nodes.first_mut() {
+            if let Some((_, root)) = update.nodes.iter_mut().find(|(id, _)| *id == ROOT) {
                 root.set_children(Vec::new());
             }
         } else if let Some(focus) = self.focus {
@@ -243,54 +243,164 @@ impl Frame {
             }
         }
         update.nodes.extend(self.nodes);
-        // A painted child can outlive its explicit parent for one frame.
-        // Publish only the tree under ROOT, including in the modal path.
-        let nodes: HashMap<_, _> = update.nodes.iter().map(|(id, node)| (*id, node)).collect();
-        let mut reachable = HashSet::new();
-        let mut pending = vec![ROOT];
-        while let Some(id) = pending.pop() {
-            if let Some(node) = nodes.get(&id)
-                && reachable.insert(id)
-            {
-                pending.extend(node.children());
-            }
-        }
+        let reachable = retain_rooted_tree(&mut update.nodes, &mut self.actions);
         update.nodes.retain_mut(|(id, node)| {
-            if !reachable.contains(id) {
+            if !reachable.contains_key(id) {
+                #[cfg(debug_assertions)]
+                eprintln!("Accessibility frame drops detached node {id:?}");
                 return false;
             }
             let retained = |ids: &[NodeId]| {
                 ids.iter()
                     .copied()
-                    .filter(|id| reachable.contains(id))
+                    .filter(|id| reachable.contains_key(id))
                     .collect::<Vec<_>>()
             };
-            if node.children().iter().any(|id| !reachable.contains(id)) {
-                node.set_children(retained(node.children()));
-            }
             if node
                 .active_descendant()
-                .is_some_and(|id| !reachable.contains(&id))
+                .is_some_and(|id| !reachable.contains_key(&id))
             {
                 node.clear_active_descendant();
             }
-            if node.controls().iter().any(|id| !reachable.contains(id)) {
+            if node.controls().iter().any(|id| !reachable.contains_key(id)) {
                 node.set_controls(retained(node.controls()));
             }
             true
         });
-        if !reachable.contains(&update.focus) {
+        if !reachable.contains_key(&update.focus) {
             update.focus = ROOT;
         }
-        self.actions.retain(|id, _| reachable.contains(id));
+        self.actions.retain(|id, _| reachable.contains_key(id));
         *actions = self.actions;
         update
     }
 }
 
+/// A child can outlive its painted parent for one frame. AccessKit requires a
+/// single rooted tree, so preserve the first reachable attachment in tree order.
+fn retain_rooted_tree(
+    nodes: &mut Vec<(NodeId, Node)>,
+    actions: &mut ComponentActions,
+) -> HashMap<NodeId, NodeId> {
+    use std::collections::hash_map::Entry;
+
+    let mut positions = HashMap::with_capacity(nodes.len());
+    nodes.retain(|(id, _)| {
+        let position = positions.len();
+        match positions.entry(*id) {
+            Entry::Vacant(entry) => {
+                entry.insert(position);
+                true
+            }
+            Entry::Occupied(_) => {
+                #[cfg(debug_assertions)]
+                eprintln!("Accessibility frame repeats node {id:?}; keeping its first description");
+                // The recorded callback may belong to the discarded description.
+                actions.remove(id);
+                false
+            }
+        }
+    });
+    if let Entry::Vacant(entry) = positions.entry(ROOT) {
+        #[cfg(debug_assertions)]
+        eprintln!("Accessibility frame has no window root");
+        entry.insert(nodes.len());
+        nodes.push((ROOT, Node::new(Role::Window)));
+    }
+
+    let mut parents = HashMap::with_capacity(positions.len());
+    parents.insert(ROOT, ROOT);
+    let mut pending = VecDeque::from([ROOT]);
+    while let Some(parent) = pending.pop_front() {
+        let node = &mut nodes[positions[&parent]].1;
+        let mut retained: Option<Vec<NodeId>> = None;
+        for (i, &child) in node.children().iter().enumerate() {
+            let keep = if !positions.contains_key(&child) {
+                #[cfg(debug_assertions)]
+                eprintln!("Accessibility node {parent:?} references absent child {child:?}");
+                false
+            } else {
+                match parents.entry(child) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(parent);
+                        pending.push_back(child);
+                        true
+                    }
+                    Entry::Occupied(_first) => {
+                        #[cfg(debug_assertions)]
+                        eprintln!(
+                            "Accessibility child {child:?} repeated under {parent:?}; keeping parent {:?}",
+                            _first.get()
+                        );
+                        false
+                    }
+                }
+            };
+            if keep {
+                if let Some(children) = &mut retained {
+                    children.push(child);
+                }
+            } else if retained.is_none() {
+                retained = Some(node.children()[..i].to_vec());
+            }
+        }
+        if let Some(children) = retained {
+            node.set_children(children);
+        }
+    }
+    parents
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merge_publishes_one_file_row_even_if_the_frame_records_it_twice() {
+        const LIST: NodeId = NodeId(60);
+        const NOTE: NodeId = NodeId(61);
+        const DETAILS: NodeId = NodeId(62);
+        const MISSING: NodeId = NodeId(63);
+        let mut note = Node::new(Role::ListBoxOption);
+        note.set_label("Parity note.txt");
+        let frame = Frame {
+            nodes: vec![
+                (LIST, Node::new(Role::ListBox)),
+                (NOTE, note.clone()),
+                (NOTE, note),
+                (DETAILS, Node::new(Role::Group)),
+            ],
+            children: HashMap::from([
+                (ROOT, vec![LIST, DETAILS]),
+                (LIST, vec![NOTE, NOTE, MISSING]),
+                (DETAILS, vec![NOTE, ROOT]),
+            ]),
+            focus: Some(NOTE),
+            ..Frame::default()
+        };
+        let base = TreeUpdate {
+            nodes: vec![(ROOT, Node::new(Role::Window))],
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: ROOT,
+        };
+        let merged = frame.merge(base, &mut HashMap::new());
+        let edges: Vec<_> = merged
+            .nodes
+            .iter()
+            .map(|(id, node)| (*id, node.children()))
+            .collect();
+        assert_eq!(
+            edges,
+            [
+                (ROOT, [LIST, DETAILS].as_slice()),
+                (LIST, [NOTE].as_slice()),
+                (NOTE, [].as_slice()),
+                (DETAILS, [].as_slice()),
+            ],
+        );
+        assert_eq!(merged.focus, NOTE);
+    }
 
     #[test]
     fn merge_drops_orphan_subtrees_and_their_references() {

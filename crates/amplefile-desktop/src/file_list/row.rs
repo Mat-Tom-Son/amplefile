@@ -356,8 +356,13 @@ impl FileManager {
                 this.open_item_menu(i, event.position, w, cx);
             }),
         );
+        let out = if selected && spotlighted {
+            self.tour.opening_folder(out)
+        } else {
+            out.into_any_element()
+        };
         if !accessible {
-            return out.into_any_element();
+            return out;
         }
         let key = row_id(&file.path);
         let columns = layout.columns;

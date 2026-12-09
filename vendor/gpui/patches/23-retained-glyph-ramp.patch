@@ -242,12 +242,11 @@ index 4dbb8ad8..878b5454 100644
  
  // --- polychrome sprites --- //
 diff --git a/src/scene.rs b/src/scene.rs
-index 463724f6..be7336bf 100644
 --- a/src/scene.rs
 +++ b/src/scene.rs
-@@ -9,12 +9,15 @@ use crate::{
+@@ -9,12 +9,15 @@
      AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Pixels,
-     Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, point,
+     Point, Radians, Rgba, ScaledPixels, Size, bounds_tree::BoundsTree, point,
  };
 +use crate::glyph_ramp::SceneGlyphRamp;
  use std::{
@@ -261,7 +260,7 @@ index 463724f6..be7336bf 100644
  };
  
  #[allow(non_camel_case_types, unused)]
-@@ -38,6 +41,10 @@ pub(crate) struct Scene {
+@@ -39,6 +42,10 @@
      pub(crate) polychrome_sprites: Vec<PolychromeSprite>,
      pub(crate) surfaces: Vec<PaintSurface>,
      pub(crate) backdrop_blurs: Vec<BackdropBlur>,
@@ -272,7 +271,7 @@ index 463724f6..be7336bf 100644
  }
  
  impl Scene {
-@@ -56,6 +63,10 @@ impl Scene {
+@@ -58,6 +65,10 @@
          self.polychrome_sprites.clear();
          self.surfaces.clear();
          self.backdrop_blurs.clear();
@@ -283,7 +282,7 @@ index 463724f6..be7336bf 100644
      }
  
      pub fn len(&self) -> usize {
-@@ -136,7 +147,9 @@ impl Scene {
+@@ -168,7 +179,9 @@
              }
              Primitive::MonochromeSprite(sprite) => {
                  sprite.order = order;
@@ -294,7 +293,7 @@ index 463724f6..be7336bf 100644
              }
              Primitive::PolychromeSprite(sprite) => {
                  sprite.order = order;
-@@ -209,6 +222,22 @@ impl Scene {
+@@ -241,6 +254,22 @@
          self.replay_operations(&prev_scene.paint_operations[range], 1.);
      }
  
@@ -317,8 +316,8 @@ index 463724f6..be7336bf 100644
      pub(crate) fn replay_operations(&mut self, operations: &[PaintOperation], opacity: f32) {
          for operation in operations {
              match operation {
-@@ -227,6 +256,8 @@ impl Scene {
-                 PaintOperation::EndTransform => self.pop_transform(),
+@@ -261,6 +290,8 @@
+                 PaintOperation::EndBrightness => self.pop_brightness(),
                  PaintOperation::StartCapture(scope) => self.begin_capture(scope.clone()),
                  PaintOperation::EndCapture => self.end_capture(),
 +                PaintOperation::StartGlyphRamp(ramp) => self.begin_glyph_ramp(*ramp),
@@ -326,7 +325,7 @@ index 463724f6..be7336bf 100644
              }
          }
      }
-@@ -242,6 +273,52 @@ impl Scene {
+@@ -276,6 +307,52 @@
              .sort_by_key(|sprite| (sprite.order, sprite.tile.tile_id));
          self.surfaces.sort_by_key(|surface| surface.order);
          self.backdrop_blurs.sort_by_key(|blur| blur.order);
@@ -379,7 +378,7 @@ index 463724f6..be7336bf 100644
      }
  
      #[cfg_attr(
-@@ -342,6 +419,7 @@ impl PaintCapture {
+@@ -376,6 +453,7 @@
                  !matches!(
                      op,
                      PaintOperation::StartCapture(_) | PaintOperation::EndCapture
@@ -387,7 +386,7 @@ index 463724f6..be7336bf 100644
                  )
              })
              .cloned()
-@@ -452,7 +530,7 @@ impl SceneTransform {
+@@ -486,7 +564,7 @@
          value * self.scale + self.offset
      }
  
@@ -396,8 +395,8 @@ index 463724f6..be7336bf 100644
          Bounds::new(
              self.point(bounds.origin),
              bounds.size.map(|value| value * self.scale),
-@@ -487,6 +565,8 @@ pub(crate) enum PaintOperation {
-     EndTransform,
+@@ -523,6 +601,8 @@
+     EndBrightness,
      StartCapture(CaptureScope),
      EndCapture,
 +    StartGlyphRamp(SceneGlyphRamp),

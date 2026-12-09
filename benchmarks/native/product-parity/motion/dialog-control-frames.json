@@ -1,0 +1,602 @@
+{
+  "exampleSha256": "7b7469849b702c9e0fe7d19ed98dff5550bcba396a174d3fdd9bf0ad2b622778",
+  "lavapipeThreads": 8,
+  "normal": {
+    "initial": {
+      "translatedInside": [
+        255,
+        0,
+        0
+      ],
+      "translatedOutside": [
+        0,
+        0,
+        0
+      ],
+      "nestedClipInside": [
+        0,
+        0,
+        255
+      ],
+      "nestedClipOutside": [
+        0,
+        0,
+        0
+      ],
+      "captured": [
+        0,
+        255,
+        0
+      ],
+      "replayedInside": [
+        0,
+        0,
+        0
+      ],
+      "replayedOutside": [
+        0,
+        0,
+        0
+      ],
+      "row": [
+        255,
+        0,
+        0
+      ],
+      "phaseMarker": [
+        0,
+        0,
+        0
+      ],
+      "firstBlur": [
+        115,
+        115,
+        115
+      ],
+      "firstBlurEdge": [
+        115,
+        115,
+        115
+      ],
+      "secondBlur": [
+        58,
+        58,
+        58
+      ],
+      "aboveBlur": [
+        0,
+        0,
+        0
+      ],
+      "whiteOutsideBlur": [
+        255,
+        255,
+        255
+      ]
+    },
+    "cachedPaint": {
+      "translatedInside": [
+        255,
+        0,
+        0
+      ],
+      "translatedOutside": [
+        0,
+        0,
+        0
+      ],
+      "nestedClipInside": [
+        0,
+        0,
+        255
+      ],
+      "nestedClipOutside": [
+        0,
+        0,
+        0
+      ],
+      "captured": [
+        0,
+        255,
+        0
+      ],
+      "replayedInside": [
+        0,
+        0,
+        0
+      ],
+      "replayedOutside": [
+        0,
+        0,
+        0
+      ],
+      "row": [
+        0,
+        0,
+        255
+      ],
+      "phaseMarker": [
+        0,
+        0,
+        255
+      ],
+      "firstBlur": [
+        115,
+        115,
+        115
+      ],
+      "firstBlurEdge": [
+        115,
+        115,
+        115
+      ],
+      "secondBlur": [
+        58,
+        58,
+        58
+      ],
+      "aboveBlur": [
+        0,
+        0,
+        0
+      ],
+      "whiteOutsideBlur": [
+        255,
+        255,
+        255
+      ]
+    },
+    "exit": {
+      "translatedInside": [
+        255,
+        0,
+        0
+      ],
+      "translatedOutside": [
+        0,
+        0,
+        0
+      ],
+      "nestedClipInside": [
+        0,
+        0,
+        255
+      ],
+      "nestedClipOutside": [
+        0,
+        0,
+        0
+      ],
+      "captured": [
+        0,
+        0,
+        0
+      ],
+      "replayedInside": [
+        0,
+        128,
+        0
+      ],
+      "replayedOutside": [
+        0,
+        0,
+        0
+      ],
+      "row": [
+        0,
+        255,
+        0
+      ],
+      "phaseMarker": [
+        0,
+        0,
+        0
+      ],
+      "firstBlur": [
+        0,
+        0,
+        0
+      ],
+      "firstBlurEdge": [
+        0,
+        0,
+        0
+      ],
+      "secondBlur": [
+        0,
+        0,
+        0
+      ],
+      "aboveBlur": [
+        0,
+        0,
+        0
+      ],
+      "whiteOutsideBlur": [
+        255,
+        255,
+        255
+      ]
+    },
+    "controlShadow": {
+      "samples": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          34.53,
+          0.2699
+        ],
+        [
+          51.09,
+          0.4948
+        ],
+        [
+          68.73,
+          0.6759
+        ],
+        [
+          83.06,
+          0.8143
+        ],
+        [
+          99.15,
+          0.917
+        ],
+        [
+          115.8,
+          0.9769
+        ],
+        [
+          130.89,
+          1.0
+        ]
+      ],
+      "predicted": [
+        [
+          34.53,
+          0.2699,
+          0.2761
+        ],
+        [
+          51.09,
+          0.4948,
+          0.4816
+        ],
+        [
+          68.73,
+          0.6759,
+          0.6722
+        ],
+        [
+          83.06,
+          0.8143,
+          0.8023
+        ],
+        [
+          99.15,
+          0.917,
+          0.9164
+        ],
+        [
+          115.8,
+          1.0,
+          0.9879
+        ]
+      ],
+      "rms": 0.0093
+    },
+    "controlBrightness": {
+      "samples": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          34.53,
+          0.2233
+        ],
+        [
+          51.09,
+          0.4281
+        ],
+        [
+          68.73,
+          0.6097
+        ],
+        [
+          83.06,
+          0.7631
+        ],
+        [
+          99.15,
+          0.8932
+        ],
+        [
+          115.8,
+          0.9767
+        ],
+        [
+          130.89,
+          1.0
+        ]
+      ],
+      "predicted": [
+        [
+          34.53,
+          0.2233,
+          0.2228
+        ],
+        [
+          51.09,
+          0.4281,
+          0.4343
+        ],
+        [
+          68.73,
+          0.6097,
+          0.6317
+        ],
+        [
+          83.06,
+          0.7631,
+          0.7685
+        ],
+        [
+          99.15,
+          0.8932,
+          0.8917
+        ],
+        [
+          115.8,
+          1.0,
+          0.9759
+        ]
+      ],
+      "rms": 0.0138
+    }
+  },
+  "reduced": {
+    "initial": {
+      "translatedInside": [
+        255,
+        0,
+        0
+      ],
+      "translatedOutside": [
+        0,
+        0,
+        0
+      ],
+      "nestedClipInside": [
+        0,
+        0,
+        255
+      ],
+      "nestedClipOutside": [
+        0,
+        0,
+        0
+      ],
+      "captured": [
+        0,
+        255,
+        0
+      ],
+      "replayedInside": [
+        0,
+        0,
+        0
+      ],
+      "replayedOutside": [
+        0,
+        0,
+        0
+      ],
+      "row": [
+        255,
+        0,
+        0
+      ],
+      "phaseMarker": [
+        0,
+        0,
+        0
+      ],
+      "firstBlur": [
+        115,
+        115,
+        115
+      ],
+      "firstBlurEdge": [
+        115,
+        115,
+        115
+      ],
+      "secondBlur": [
+        58,
+        58,
+        58
+      ],
+      "aboveBlur": [
+        0,
+        0,
+        0
+      ],
+      "whiteOutsideBlur": [
+        255,
+        255,
+        255
+      ]
+    },
+    "cachedPaint": {
+      "translatedInside": [
+        255,
+        0,
+        0
+      ],
+      "translatedOutside": [
+        0,
+        0,
+        0
+      ],
+      "nestedClipInside": [
+        0,
+        0,
+        255
+      ],
+      "nestedClipOutside": [
+        0,
+        0,
+        0
+      ],
+      "captured": [
+        0,
+        255,
+        0
+      ],
+      "replayedInside": [
+        0,
+        0,
+        0
+      ],
+      "replayedOutside": [
+        0,
+        0,
+        0
+      ],
+      "row": [
+        0,
+        0,
+        255
+      ],
+      "phaseMarker": [
+        0,
+        0,
+        255
+      ],
+      "firstBlur": [
+        115,
+        115,
+        115
+      ],
+      "firstBlurEdge": [
+        115,
+        115,
+        115
+      ],
+      "secondBlur": [
+        58,
+        58,
+        58
+      ],
+      "aboveBlur": [
+        0,
+        0,
+        0
+      ],
+      "whiteOutsideBlur": [
+        255,
+        255,
+        255
+      ]
+    },
+    "exit": {
+      "translatedInside": [
+        255,
+        0,
+        0
+      ],
+      "translatedOutside": [
+        0,
+        0,
+        0
+      ],
+      "nestedClipInside": [
+        0,
+        0,
+        255
+      ],
+      "nestedClipOutside": [
+        0,
+        0,
+        0
+      ],
+      "captured": [
+        0,
+        0,
+        0
+      ],
+      "replayedInside": [
+        0,
+        128,
+        0
+      ],
+      "replayedOutside": [
+        0,
+        0,
+        0
+      ],
+      "row": [
+        0,
+        255,
+        0
+      ],
+      "phaseMarker": [
+        0,
+        0,
+        0
+      ],
+      "firstBlur": [
+        0,
+        0,
+        0
+      ],
+      "firstBlurEdge": [
+        0,
+        0,
+        0
+      ],
+      "secondBlur": [
+        0,
+        0,
+        0
+      ],
+      "aboveBlur": [
+        0,
+        0,
+        0
+      ],
+      "whiteOutsideBlur": [
+        255,
+        255,
+        255
+      ]
+    },
+    "controlShadow": {
+      "samples": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          39.54,
+          1.0
+        ]
+      ]
+    },
+    "controlBrightness": {
+      "samples": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          39.54,
+          1.0
+        ]
+      ]
+    }
+  }
+}

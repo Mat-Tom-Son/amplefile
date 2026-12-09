@@ -1,9 +1,9 @@
 use super::*;
 use crate::appearance::theme::Color;
+use crate::motion::MotionPopover;
 use crate::{folder_panel::FolderStyle, models, semantics};
 use accesskit::Role;
 use amplefile_core::Registry;
-use gpui_component::popover::Popover;
 
 pub(super) struct ModelRow {
     pub label: String,
@@ -90,7 +90,10 @@ impl ModelColumns {
         id: impl Into<gpui::ElementId>,
         name: String,
         enabled: bool,
+        open: bool,
     ) -> Button {
+        let id = id.into();
+        let caret = gpui::SharedString::from(format!("catalog-chevron:{id:?}"));
         Button::new(id)
             .small()
             .compact()
@@ -119,13 +122,7 @@ impl ModelColumns {
                             .text_size(px(crate::appearance::text_size()))
                             .child(name.clone()),
                     )
-                    .child(
-                        gpui::svg()
-                            .path("model-arrows")
-                            .size(px(13.))
-                            .flex_shrink_0()
-                            .text_color(crate::appearance::rgb(Color::TextMuted)),
-                    ),
+                    .child(crate::controls::Chevron::catalog(caret, open)),
             )
             .tooltip(name)
             .disabled(!enabled)
@@ -203,7 +200,7 @@ impl Settings {
                 ready && self.model_destination.is_some() && self.model_destination == model.scope;
             let value = label.clone();
             let trigger = columns
-                .trigger(("settings-model-row", i), label, ready)
+                .trigger(("settings-model-row", i), label, ready, open)
                 .accessible_as(Role::ComboBox, model.label.clone())
                 .accessible_properties(move |node| {
                     node.set_has_popup(accesskit::HasPopup::Listbox);
@@ -218,14 +215,13 @@ impl Settings {
                         s.open_model_row(i, !open, w, cx);
                     }
                 }));
-            let mut picker = Popover::new(("settings-picker", i))
-                .anchor(gpui::Corner::TopLeft)
-                .open(open)
-                .track_focus(&self.filter.read(cx).focus_handle(cx))
-                .trigger(trigger)
-                .on_open_change(
-                    cx.listener(move |s, open, w, cx| s.open_model_row(i, *open, w, cx)),
-                );
+            let mut picker = MotionPopover::new(
+                ("settings-picker", i),
+                open,
+                trigger,
+                cx.listener(move |s, open, w, cx| s.open_model_row(i, *open, w, cx)),
+            )
+            .track_focus(&self.filter.read(cx).focus_handle(cx));
             if open {
                 picker = picker.child(
                     Description::new(

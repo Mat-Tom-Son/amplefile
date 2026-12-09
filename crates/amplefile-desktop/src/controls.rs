@@ -1,8 +1,10 @@
 //! Pointer feedback for app-drawn commands. Use the resolved surface and text
 //! colors so selection, striping and folder accents survive hover and press.
 mod button;
+mod disclosure;
 mod scrollbar;
 pub(crate) use button::Button;
+pub(crate) use disclosure::{Chevron, Disclosure};
 pub(crate) use scrollbar::scrollbar;
 
 use crate::appearance;
@@ -28,9 +30,20 @@ pub(crate) trait ControlFeedback: StatefulInteractiveElement + Styled + Sized {
             .transition_feedback(110, Some(FILE_MANAGER_PRESS_SCALE))
     }
 
-    fn transition_feedback(mut self, millis: u64, press: Option<f32>) -> Self {
-        self.interactivity()
-            .set_style_transition(transition(millis, press));
+    fn transition_feedback(self, millis: u64, press: Option<f32>) -> Self {
+        self.transition_feedback_with(millis, press, crate::motion::ease_out)
+    }
+
+    fn transition_feedback_with(
+        mut self,
+        millis: u64,
+        press: Option<f32>,
+        easing: fn(f32) -> f32,
+    ) -> Self {
+        self.interactivity().set_style_transition(StyleTransition {
+            easing,
+            ..transition(millis, press)
+        });
         self
     }
 
@@ -78,6 +91,39 @@ pub(super) fn transition(millis: u64, press: Option<f32>) -> StyleTransition {
     }
 }
 
+pub(crate) fn focus_ring(color: impl Into<gpui::Hsla>, spread: f32) -> gpui::BoxShadow {
+    gpui::BoxShadow {
+        color: color.into(),
+        offset: gpui::point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(spread),
+    }
+}
+
+pub(crate) fn spinner(id: impl Into<ElementId>, size: f32) -> gpui::AnyElement {
+    use gpui::AnimationExt;
+    let glyph = svg()
+        .path("refresh")
+        .size(px(size))
+        .flex_shrink_0()
+        .text_color(appearance::rgb(Color::TextMuted));
+    if appearance::reduce_motion() {
+        glyph.into_any_element()
+    } else {
+        glyph
+            .with_animation(
+                id,
+                gpui::Animation::new(Duration::from_millis(900)).repeat(),
+                |glyph, fraction| {
+                    glyph.with_transformation(gpui::Transformation::rotate(gpui::Radians(
+                        std::f32::consts::TAU * fraction,
+                    )))
+                },
+            )
+            .into_any_element()
+    }
+}
+
 pub(crate) fn icon_button(
     id: impl Into<ElementId>,
     label: &'static str,
@@ -98,17 +144,63 @@ pub(crate) fn icon_button(
         .map(|b| {
             if enabled {
                 b.pointer_tint(selected.then_some(surface))
-                    .transition_feedback(110, press)
             } else {
                 b.opacity(0.45)
             }
         })
+        .transition_feedback(110, press.filter(|_| enabled))
         .child(
             svg()
                 .path(glyph)
                 .size(px(16.))
                 .flex_shrink_0()
                 .text_color(crate::appearance::rgb(Color::Text)),
+        )
+        .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+}
+
+pub(crate) fn agent_composer_button(
+    label: &'static str,
+    running: bool,
+    enabled: bool,
+) -> Stateful<Div> {
+    let accent = appearance::accent_roles();
+    div()
+        .id("send-stop")
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded_full()
+        .text_color(if enabled {
+            gpui::rgb(accent.on_solid)
+        } else {
+            appearance::rgb(Color::TextMuted)
+        })
+        .bg(if enabled {
+            gpui::rgb(accent.solid)
+        } else {
+            appearance::rgb(Color::ControlSelected)
+        })
+        .when(enabled, |button| {
+            button
+                .cursor_default()
+                .hover(move |mut style| {
+                    style.paint_brightness = Some(if running { 1.08 } else { 1.06 });
+                    style
+                })
+                .when(!running, |button| {
+                    button.active(|mut style| {
+                        style.paint_brightness = Some(0.92);
+                        style
+                    })
+                })
+        })
+        .transition_feedback(110, enabled.then_some(CONTROL_PRESS_SCALE))
+        .child(
+            svg()
+                .path(if running { "stop" } else { "send" })
+                .size(px(if running { 10. } else { 14. })),
         )
         .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
 }

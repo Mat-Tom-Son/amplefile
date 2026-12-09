@@ -10,7 +10,7 @@ pub(crate) mod chat;
 mod composer;
 mod folder_sidebar;
 mod tab_strip;
-pub(crate) use composer::{ComposerMotion, SendMotion, composer_menu};
+pub(crate) use composer::{ComposerMotion, InlineCatalog, MotionPopover, SendMotion};
 pub(crate) use folder_sidebar::FolderSidebarMotion;
 pub(crate) use tab_strip::{TabChrome, tab_entry};
 
@@ -201,6 +201,19 @@ impl MenuEntrance {
     }
 
     pub fn sample(&mut self, window: &Window) -> (PaintTransform, f32) {
+        self.sample_at(window, point(0., 0.))
+    }
+
+    pub fn sample_at(
+        &mut self,
+        window: &Window,
+        origin: gpui::Point<f32>,
+    ) -> (PaintTransform, f32) {
+        let paint = |time| {
+            let (mut transform, opacity) = menu_paint(time, origin.y == 1.);
+            transform.origin = origin;
+            (transform, opacity)
+        };
         if appearance::reduce_motion() {
             self.0 = None;
         }
@@ -208,11 +221,11 @@ impl MenuEntrance {
             let elapsed = clock.elapsed(window);
             if elapsed < MENU_ENTRANCE {
                 window.request_animation_frame();
-                return menu_paint(elapsed.as_secs_f32() / MENU_ENTRANCE.as_secs_f32(), false);
+                return paint(elapsed.as_secs_f32() / MENU_ENTRANCE.as_secs_f32());
             }
             self.0 = None;
         }
-        menu_paint(1., false)
+        paint(1.)
     }
 }
 
@@ -229,6 +242,7 @@ fn menu_paint(progress: f32, opens_up: bool) -> (PaintTransform, f32) {
 pub(crate) enum OverlayExit {
     Dialog,
     Menu { origin: gpui::Point<f32> },
+    TourStep,
 }
 
 pub(crate) struct OutgoingOverlay {
@@ -251,6 +265,14 @@ impl OutgoingOverlay {
     }
 
     pub fn paint(&mut self, window: &Window) -> Option<gpui::AnyElement> {
+        self.paint_in(window, false)
+    }
+
+    pub fn paint_in_place(&mut self, window: &Window) -> Option<gpui::AnyElement> {
+        self.paint_in(window, true)
+    }
+
+    fn paint_in(&mut self, window: &Window, follow_bounds: bool) -> Option<gpui::AnyElement> {
         use gpui::prelude::*;
         if appearance::reduce_motion() {
             return None;
@@ -262,7 +284,11 @@ impl OutgoingOverlay {
         Some(
             gpui::canvas(
                 |_, _, _| (),
-                move |_, (), window, _| {
+                move |bounds, (), window, _| {
+                    let mut transform = transform;
+                    if follow_bounds {
+                        transform.translation += bounds.origin - capture.bounds().origin;
+                    }
                     capture.replay(window, transform, opacity);
                 },
             )
@@ -281,22 +307,27 @@ impl OverlayExit {
         let (duration, origin) = match self {
             Self::Dialog => (DIALOG_EXIT, point(0.5, 0.5)),
             Self::Menu { origin } => (Duration::from_millis(110), *origin),
+            Self::TourStep => (BASE, point(0., 0.)),
         };
         if elapsed >= duration {
             return None;
         }
         let time = elapsed.as_secs_f32() / duration.as_secs_f32();
-        let alpha = ease_out(time);
+        let opacity = match self {
+            Self::TourStep => smooth(1. - time),
+            _ => 1. - ease_out(time),
+        };
         let (scale, y) = match self {
             Self::Dialog => {
                 let progress = smooth(time);
                 (1. - 0.02 * progress, 4. * progress)
             }
-            Self::Menu { .. } => (1. - 0.03 * alpha, 0.),
+            Self::Menu { .. } => (0.97 + 0.03 * opacity, 0.),
+            Self::TourStep => (1., 0.),
         };
         Some((
             PaintTransform::new(scale, point(px(0.), px(y)), origin),
-            1. - alpha,
+            opacity,
         ))
     }
 }
@@ -419,12 +450,22 @@ impl Track {
     }
 
     pub fn switch(&mut self, checked: bool, window: &Window) -> f32 {
+        self.control(checked, 200, ease, window)
+    }
+
+    pub(crate) fn control(
+        &mut self,
+        target: bool,
+        millis: u64,
+        curve: fn(f32) -> f32,
+        window: &Window,
+    ) -> f32 {
         let fraction = self.sample_with(
-            checked,
-            Duration::from_millis(200),
+            target,
+            Duration::from_millis(millis),
             Instant::now(),
             !appearance::reduce_motion(),
-            ease,
+            curve,
         );
         if self.travel.is_some() {
             window.request_animation_frame();
@@ -553,7 +594,7 @@ pub fn disclosure_chevron(fraction: f32) -> gpui::Svg {
 
 /// Begin timing after GPUI has prepared the overlay's first frame.
 #[derive(Default)]
-enum FrameStart {
+pub(crate) enum FrameStart {
     #[default]
     Pending,
     Awaiting(Rc<Cell<Option<Instant>>>),
@@ -561,7 +602,7 @@ enum FrameStart {
 }
 
 impl FrameStart {
-    fn elapsed(&mut self, window: &Window) -> Duration {
+    pub(crate) fn elapsed(&mut self, window: &Window) -> Duration {
         match self {
             Self::Pending => {
                 let ready = Rc::new(Cell::new(None));
@@ -583,12 +624,30 @@ impl FrameStart {
 
 pub struct DialogEntrance(Option<FrameStart>);
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum DialogMotion {
+    #[default]
+    Modal,
+    Sheet,
+    Review,
+}
+
+impl DialogMotion {
+    fn timing(self) -> (Duration, fn(f32) -> f32) {
+        match self {
+            Self::Modal => (SLOW, smooth),
+            Self::Sheet => (BASE, smooth),
+            Self::Review => (Duration::from_millis(140), ease_out),
+        }
+    }
+}
+
 impl DialogEntrance {
     pub fn new() -> Self {
         Self((!appearance::reduce_motion()).then(FrameStart::default))
     }
 
-    pub fn sample(&mut self, window: &Window, sheet: bool) -> (f32, f32) {
+    pub fn sample(&mut self, window: &Window, motion: DialogMotion) -> (f32, f32) {
         if appearance::reduce_motion() {
             self.0 = None;
             return (1., 1.);
@@ -597,8 +656,8 @@ impl DialogEntrance {
             return (1., 1.);
         };
         let elapsed = clock.elapsed(window);
-        let duration = if sheet { BASE } else { SLOW };
-        if elapsed >= duration {
+        let (duration, easing) = motion.timing();
+        if elapsed >= duration.max(BASE) {
             self.0 = None;
             return (1., 1.);
         }
@@ -606,13 +665,17 @@ impl DialogEntrance {
         let backdrop = (elapsed.as_secs_f32() / BASE.as_secs_f32()).min(1.);
         (
             ease_out(backdrop),
-            smooth(elapsed.as_secs_f32() / duration.as_secs_f32()),
+            easing((elapsed.as_secs_f32() / duration.as_secs_f32()).min(1.)),
         )
     }
 }
 
-pub fn dialog_card_transform(progress: f32, sheet: bool) -> PaintTransform {
-    let (from_scale, from_y) = if sheet { (0.98, -10.) } else { (0.97, 8.) };
+pub fn dialog_card_transform(progress: f32, motion: DialogMotion) -> PaintTransform {
+    let (from_scale, from_y) = match motion {
+        DialogMotion::Modal => (0.97, 8.),
+        DialogMotion::Sheet => (0.98, -10.),
+        DialogMotion::Review => (0.98, 8.),
+    };
     PaintTransform::new(
         from_scale + (1. - from_scale) * progress,
         point(px(0.), px(from_y * (1. - progress))),
@@ -620,8 +683,34 @@ pub fn dialog_card_transform(progress: f32, sheet: bool) -> PaintTransform {
     )
 }
 
-pub fn settings_page() -> gpui::Animation {
-    gpui::Animation::new(BASE).with_easing(smooth)
+#[derive(Default)]
+pub(crate) struct SettingsPageMotion {
+    page: Option<usize>,
+    entrance: Option<FrameStart>,
+}
+
+impl SettingsPageMotion {
+    pub(crate) fn sample(&mut self, page: usize, window: &Window) -> f32 {
+        let changed = self.page.replace(page) != Some(page);
+        if appearance::reduce_motion() {
+            self.entrance = None;
+        } else if changed {
+            self.entrance = Some(FrameStart::default());
+        }
+        if let Some(clock) = &mut self.entrance {
+            let elapsed = clock.elapsed(window);
+            if elapsed < BASE {
+                window.request_animation_frame();
+                return smooth(elapsed.as_secs_f32() / BASE.as_secs_f32());
+            }
+            self.entrance = None;
+        }
+        1.
+    }
+}
+
+pub(crate) fn settings_page_paint(progress: f32) -> PaintTransform {
+    PaintTransform::new(1., point(px(0.), px(4. * (1. - progress))), point(0., 0.))
 }
 
 /// A branch owns travel only during an explicit disclosure. Logical expansion
@@ -822,12 +911,20 @@ mod tests {
             (0.90, 0.996459, 0.982973),
         ] {
             let progress = smooth(time);
-            let card = dialog_card_transform(progress, false);
+            let card = dialog_card_transform(progress, DialogMotion::Modal);
             near(card.scale, 0.97 + 0.03 * smoothing);
             near(f32::from(card.translation.y), 8. * (1. - smoothing));
-            let sheet = dialog_card_transform(progress, true);
+            let sheet = dialog_card_transform(progress, DialogMotion::Sheet);
             near(sheet.scale, 0.98 + 0.02 * smoothing);
             near(f32::from(sheet.translation.y), -10. * (1. - smoothing));
+            let (duration, easing) = DialogMotion::Review.timing();
+            assert_eq!(duration.as_millis(), 140);
+            let review = dialog_card_transform(easing(time), DialogMotion::Review);
+            near(review.scale, 0.98 + 0.02 * ease_out);
+            near(f32::from(review.translation.y), 8. * (1. - ease_out));
+            let settings = settings_page_paint(progress);
+            near(f32::from(settings.translation.y), 4. * (1. - smoothing));
+            assert_eq!(settings.scale, 1.);
             let (menu, opacity) = menu_paint(time, false);
             near(menu.scale, 0.96 + 0.04 * smoothing);
             near(f32::from(menu.translation.y), -4. * (1. - smoothing));
@@ -859,6 +956,25 @@ mod tests {
             near(x, 16. * fade);
             near(opacity, 1. - fade);
         }
+    }
+
+    #[test]
+    fn tour_exit_rewinds_the_entry_easing_without_moving_the_body() {
+        for (ms, expected) in [
+            (18, 0.996459),
+            (45, 0.975480),
+            (90, 0.877834),
+            (135, 0.607220),
+        ] {
+            let (transform, opacity) = OverlayExit::TourStep
+                .frame(Duration::from_millis(ms), false)
+                .expect("Tour body still visible");
+            near(opacity, expected);
+            assert_eq!(transform.translation, point(px(0.), px(0.)));
+            assert_eq!(transform.scale, 1.);
+        }
+        assert!(OverlayExit::TourStep.frame(BASE, false).is_none());
+        assert!(OverlayExit::TourStep.frame(Duration::ZERO, true).is_none());
     }
 
     #[test]

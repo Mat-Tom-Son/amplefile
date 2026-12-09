@@ -164,6 +164,15 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     let scratch = TempDir::new()?;
     let folder = fixture(scratch.path())?;
     profile(scratch.path(), &folder)?;
+    let identity: Value =
+        serde_json::from_slice(&fs::read(folder.join(".amplefile/connected-folder.json"))?)?;
+    let folder_id = identity["id"]
+        .as_str()
+        .ok_or("The dialog fixture has no folder ID")?;
+    fs::write(
+        scratch.path().join("state/smart-search.json"),
+        json!({"version": 2, "folders": {folder_id: {"mode": "paused"}}}).to_string(),
+    )?;
     let logs = folder.join(".amplefile/conversations");
     fs::create_dir_all(&logs)?;
     let chat = logs.join("conversation-12345678-1234-4234-8234-123456789abc.jsonl");
@@ -195,9 +204,20 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
     let open = d.keys(&[0xffe3, 0xffe1, b'g' as u32])?;
     let escape = d.keys(&[0xff1b])?;
     let mut samples = Vec::new();
-    // The sheet enters from 10 px above its resting position and scales from
-    // 98%. Use a narrow strip across the edge, above the editable path.
-    let sheet_edge = || d.dialog_strip(id, 410, 59, 17);
+    // Read the edge above the input and the nearby backdrop. Map the first
+    // sheet before recording so software shader compilation cannot consume
+    // the transition's presentation interval.
+    let sheet_edge = || {
+        let mut pixels = d.dialog_strip(id, 410, 52, 34)?;
+        pixels.extend(d.dialog_strip(id, 1010, 102, 24)?);
+        Ok(pixels)
+    };
+    let before = sheet_edge()?;
+    d.chord(&open)?;
+    control("--focused", "combo box", "Folder or file path")?;
+    wait(|| Ok(sheet_edge()? != before), "first Go to Folder paint")?;
+    d.chord(&escape)?;
+    wait(|| Ok(sheet_edge()? == before), "first Go to Folder dismissal")?;
     for keyboard in [true, false] {
         let opening = watch(sheet_edge, || d.chord(&open))?;
         expect_entrance(&opening, "Go to Folder", mode, reduced)?;

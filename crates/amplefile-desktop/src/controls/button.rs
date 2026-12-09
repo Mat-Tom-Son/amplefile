@@ -30,7 +30,7 @@ pub(crate) struct Button {
     variant: ButtonVariant,
     disabled: bool,
     press_scale: Option<f32>,
-    transition: Option<(u64, ControlEasing)>,
+    timing: (u64, ControlEasing),
 }
 
 impl Button {
@@ -49,7 +49,7 @@ impl Button {
             variant: ButtonVariant::Secondary,
             disabled: false,
             press_scale: Some(super::CONTROL_PRESS_SCALE),
-            transition: None,
+            timing: (110, crate::motion::ease_out),
         }
     }
     pub fn file_manager(id: impl Into<ElementId>) -> Self {
@@ -58,8 +58,12 @@ impl Button {
             ..Self::new(id)
         }
     }
-    pub fn transition(mut self, millis: u64, curve: ControlEasing) -> Self {
-        self.transition = Some((millis, curve));
+    pub fn without_press_scale(mut self) -> Self {
+        self.press_scale = None;
+        self
+    }
+    pub fn feedback_timing(mut self, millis: u64, easing: ControlEasing) -> Self {
+        self.timing = (millis, easing);
         self
     }
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -252,12 +256,11 @@ impl RenderOnce for Button {
             }
             self.kit = self.kit.child(text);
         }
-        let (millis, easing) = self.transition.unwrap_or((110, crate::motion::ease_out));
         self.kit
             .interactivity()
             .set_style_transition(gpui::StyleTransition {
-                easing,
-                ..super::transition(millis, self.press_scale.filter(|_| !self.disabled))
+                easing: self.timing.1,
+                ..super::transition(self.timing.0, self.press_scale.filter(|_| !self.disabled))
             });
         let button = self.kit.children(self.children);
         if let Some(desc) = desc {

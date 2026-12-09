@@ -2984,7 +2984,30 @@ impl Window {
         let content_mask = self.paint_content_mask();
         let opacity = self.element_opacity();
         for shadow in shadows {
+            if shadow.color.a == 0. {
+                continue;
+            }
             let shadow_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
+            // A sharp spread shadow is solid paint. The Gaussian shader
+            // cannot integrate a kernel with zero width.
+            if shadow.blur_radius == px(0.) {
+                let radii = corner_radii.map(|radius| {
+                    if *radius == px(0.) {
+                        px(0.)
+                    } else {
+                        (*radius + shadow.spread_radius).max(px(0.))
+                    }
+                });
+                self.paint_quad(quad(
+                    shadow_bounds,
+                    radii.clamp_radii_for_quad_size(shadow_bounds.size),
+                    shadow.color,
+                    Edges::default(),
+                    crate::transparent_black(),
+                    BorderStyle::default(),
+                ));
+                continue;
+            }
             self.next_frame.scene.insert_primitive(Shadow {
                 order: 0,
                 blur_radius: shadow.blur_radius.scale(scale_factor),

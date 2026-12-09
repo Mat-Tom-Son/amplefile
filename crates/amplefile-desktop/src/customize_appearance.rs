@@ -130,6 +130,8 @@ impl Customize {
                         let active = color == current;
                         Button::new(("color", i))
                             .compact()
+                            .without_press_scale()
+                            .feedback_timing(120, crate::motion::ease)
                             .accessible_as(accesskit::Role::Button, format!("Use {label} Color"))
                             .accessible_properties(move |node| node.set_toggled(active.into()))
                             .selected(active)
