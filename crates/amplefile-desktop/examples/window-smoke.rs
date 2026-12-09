@@ -879,6 +879,17 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowfocus", &id])?;
     #[cfg(target_os = "linux")]
     settings::scenario(&accessibility, &id, evidence, &profile, &host_home)?;
+    let place = |name: &str| -> Result<()> {
+        #[cfg(target_os = "linux")]
+        accessibility.find_when(
+            atspi::Role::ListBox,
+            &format!("{name} contents"),
+            atspi::in_active_window,
+        )?;
+        #[cfg(not(target_os = "linux"))]
+        window_place(&id, evidence, name)?;
+        Ok(())
+    };
     xd(&[
         "windowfocus",
         &id,
@@ -888,6 +899,12 @@ fn scenario(evidence: &Path) -> Result<()> {
         "300",
         "94",
     ])?;
+    #[cfg(target_os = "linux")]
+    {
+        accessibility.activate(atspi::Role::ListItem, "appearance")?;
+        accessibility.find_when(atspi::Role::ListItem, "appearance", atspi::is_selected)?;
+    }
+    #[cfg(not(target_os = "linux"))]
     click_label_in(
         &id,
         evidence,
@@ -897,9 +914,9 @@ fn scenario(evidence: &Path) -> Result<()> {
         "1",
     )?;
     xd(&["key", "ctrl+Down"])?;
-    window_place(&id, evidence, "appearance")?;
+    place("appearance")?;
     xd(&["key", "ctrl+bracketleft"])?;
-    window_place(&id, evidence, "ThinkPad-Desktop")?;
+    place("ThinkPad-Desktop")?;
     thread::sleep(Duration::from_millis(220));
     let tabs = || {
         fs::read(profile.join("native-window/tabs.json"))
@@ -1001,7 +1018,7 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Tab filled in the absolute folder path",
     )?;
     xd(&["key", "Return"])?;
-    window_place(&id, evidence, "appearance")?;
+    place("appearance")?;
     let inventory = sample.join("build_inventory.py");
     enter_path(
         "ctrl+shift+g",
