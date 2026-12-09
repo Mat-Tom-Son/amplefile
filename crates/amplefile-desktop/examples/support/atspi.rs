@@ -17,7 +17,6 @@ pub(crate) enum Role {
     ColumnHeader = 10,
     ComboBox = 11,
     Dialog = 16,
-    Label = 29,
     ListItem = 32,
     MenuItem = 35,
     PageTab = 37,
@@ -28,6 +27,7 @@ pub(crate) enum Role {
     Entry = 79,
     Heading = 83,
     ListBox = 98,
+    BlockQuote = 105,
 }
 
 struct Service(Child);
