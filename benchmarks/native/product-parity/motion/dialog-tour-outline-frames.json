@@ -1,0 +1,391 @@
+{
+  "desktopSha256": "b0dd66187b3801f5d89def80ad6996c5fb47d25c509ec1578cf4e412b49a7fb0",
+  "frameSize": [
+    1280,
+    800
+  ],
+  "lavapipeThreads": 6,
+  "build": "92fc7451",
+  "tourPhysicalClick": "passed",
+  "components": {
+    "normal": {
+      "settingsTabHover": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            224.76,
+            0.7879
+          ],
+          [
+            335.43,
+            1.0
+          ]
+        ],
+        "failure": "('insufficient intermediate frames', [(0.0, 0.0), (224.76, 0.7879), (335.43, 1.0)])"
+      },
+      "settingsPage": {
+        "failure": "('insufficient intermediate frames', [(0.0, 0.0), (169.38, 0.0), (307.02, 0.0), (483.62, 0.0), (640.58, 1.0)])"
+      },
+      "settingsDisclosure": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            89.25,
+            1.0
+          ],
+          [
+            206.83,
+            0.8965
+          ],
+          [
+            348.61,
+            1.0
+          ]
+        ],
+        "failure": "('insufficient intermediate frames', [(0.0, 0.0), (89.25, 1.0), (206.83, 0.8965), (348.61, 1.0)])"
+      },
+      "settingsCatalogEntrance": {
+        "samples": [],
+        "failure": "(\"the target didn't change paint\", 2)"
+      },
+      "settingsCatalogExit": {
+        "samples": [],
+        "failure": "(\"the target didn't change paint\", 4)"
+      },
+      "tourStep": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            117.06,
+            0.0534
+          ],
+          [
+            182.45,
+            0.2206
+          ],
+          [
+            255.02,
+            0.9936
+          ],
+          [
+            307.52,
+            1.0
+          ]
+        ],
+        "predicted": [
+          [
+            117.06,
+            0.0534,
+            0.0283
+          ],
+          [
+            182.45,
+            0.2206,
+            0.2272
+          ],
+          [
+            255.02,
+            1.0,
+            1.0
+          ]
+        ],
+        "rms": 0.015
+      },
+      "tourOutline": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            368.34,
+            0.0277
+          ],
+          [
+            417.1,
+            0.0349
+          ],
+          [
+            463.78,
+            0.4522
+          ],
+          [
+            506.56,
+            0.7553
+          ],
+          [
+            572.39,
+            0.9496
+          ],
+          [
+            612.7,
+            1.0
+          ]
+        ],
+        "predicted": [
+          [
+            463.78,
+            0.4522,
+            0.4581
+          ],
+          [
+            506.56,
+            0.7553,
+            0.7342
+          ],
+          [
+            572.39,
+            0.9496,
+            0.987
+          ],
+          [
+            612.7,
+            1.0,
+            1.0
+          ]
+        ],
+        "rms": 0.0217
+      },
+      "versionHistory": {
+        "failure": "('insufficient intermediate frames', [(0.0, 0.0), (207.07, 0.0286), (356.99, 1.0)])"
+      }
+    },
+    "appReduce": {
+      "settingsTabHover": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            173.99,
+            1.0
+          ]
+        ]
+      },
+      "settingsPage": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            94.55,
+            1.0
+          ]
+        ],
+        "positionSamples": [
+          [
+            0.0,
+            0.0,
+            null
+          ],
+          [
+            94.55,
+            1.0,
+            0
+          ]
+        ]
+      },
+      "settingsDisclosure": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            65.17,
+            1.0
+          ]
+        ]
+      },
+      "settingsCatalogEntrance": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            64.91,
+            0.9737
+          ],
+          [
+            388.48,
+            1.0
+          ]
+        ]
+      },
+      "settingsCatalogExit": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            142.33,
+            1.0
+          ],
+          [
+            236.1,
+            1.0
+          ]
+        ]
+      },
+      "tourStep": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            38.81,
+            1.0
+          ]
+        ]
+      },
+      "tourOutline": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            320.35,
+            1.0
+          ],
+          [
+            388.56,
+            1.0
+          ]
+        ]
+      },
+      "versionHistory": {
+        "settledRight": 980,
+        "observedAndExpectedEdges": []
+      }
+    },
+    "systemReduce": {
+      "settingsTabHover": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            178.02,
+            1.0
+          ]
+        ]
+      },
+      "settingsPage": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            80.29,
+            1.0
+          ]
+        ],
+        "positionSamples": [
+          [
+            0.0,
+            0.0,
+            null
+          ],
+          [
+            80.29,
+            1.0,
+            0
+          ]
+        ]
+      },
+      "settingsDisclosure": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            90.39,
+            1.0
+          ]
+        ]
+      },
+      "settingsCatalogEntrance": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            83.4,
+            1.0
+          ]
+        ]
+      },
+      "settingsCatalogExit": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            31.75,
+            0.0278
+          ],
+          [
+            132.31,
+            1.0
+          ],
+          [
+            242.75,
+            1.0
+          ]
+        ]
+      },
+      "tourStep": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            76.7,
+            1.0
+          ]
+        ]
+      },
+      "tourOutline": {
+        "samples": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            276.83,
+            1.0
+          ],
+          [
+            326.27,
+            1.0
+          ]
+        ]
+      },
+      "versionHistory": {
+        "settledRight": 980,
+        "observedAndExpectedEdges": []
+      }
+    }
+  }
+}

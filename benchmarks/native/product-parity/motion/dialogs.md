@@ -14,12 +14,12 @@ Build one Cargo target at a time. Freeze the baseline and its sibling Engine and
 cargo build --release --locked --offline -j 2 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins --example motion-paint
 LP_NUM_THREADS=8 bash benchmarks/native/product-parity/motion/capture.sh target/release/examples/motion-paint --paint-primitives
 LP_NUM_THREADS=8 bash benchmarks/native/product-parity/motion/capture.sh target/release/examples/motion-paint --paint-primitives --reduced
-LP_NUM_THREADS=8 bash benchmarks/native/product-parity/motion/capture.sh target/release/amplefile-desktop --dialog-components
-LP_NUM_THREADS=8 bash benchmarks/native/product-parity/motion/capture.sh target/release/amplefile-desktop --dialog-components --reduced
-LP_NUM_THREADS=8 bash benchmarks/native/product-parity/motion/capture.sh target/release/amplefile-desktop --dialog-components --system-reduced
+LP_NUM_THREADS=6 bash benchmarks/native/product-parity/motion/capture.sh target/release/amplefile-desktop --dialog-components
+LP_NUM_THREADS=6 bash benchmarks/native/product-parity/motion/capture.sh target/release/amplefile-desktop --dialog-components --reduced
+LP_NUM_THREADS=6 bash benchmarks/native/product-parity/motion/capture.sh target/release/amplefile-desktop --dialog-components --system-reduced
 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
   target/motion-dialogs/base-bin/amplefile-desktop \
-  target/motion-dialogs/tip-bin/amplefile-desktop target/motion-dialogs/performance \
+  target/motion-dialogs/qualified-bin/amplefile-desktop target/motion-dialogs/performance-retry \
   --mode list --mode icons
 ```
 
@@ -40,6 +40,14 @@ rendering skipped intermediate frames on the normal Settings rail and
 catalog entrance. The review card's timing and the position, scale and opacity of flipped
 composer placement still need a qualifying window
 sample. [Settings and Tour frames](dialog-run-frames.json)
+
+The Tour outline remained outside its highlighted control in the physical
+Tour journey. A separate grouped capture read the inner ring opacity at the
+Connected Folders step and fit the 180 ms ease-out with 0.0217 RMS error. App
+and system Reduce Motion showed only resting endpoints for the outline,
+About page, and remaining grouped components. The normal About transition
+still needs enough frames to qualify its 4 px displacement against the
+Smooth curve. [Follow-up frames](dialog-tour-outline-frames.json)
 
 The GPUI fixture captured sharp shadow and brightness with RMS errors of
 0.0093 and 0.0138 against the 110 ms ease-out track. The reduced fixture

@@ -63,6 +63,63 @@ def paint_progress(samples):
             for elapsed, frame in samples]
 
 
+def outline_progress(samples):
+    # The inner ring lies outside the opening, where the previous step and
+    # the new step both dim the sidebar. Keep pixels of the settled inner
+    # outline and average their blue channel as one opacity sample.
+    first, last = samples[0][1], samples[-1][1]
+    offsets = [i for i in range(0, len(last), 4)
+               if all(abs(last[i + j] - color) <= 1
+                      for j, color in enumerate((223, 134, 64)))
+               and last[i] - first[i] >= 40]
+    assert len(offsets) >= 40, ("settled Tour outline was missing", len(offsets))
+    values = [sum(frame[i] for i in offsets) for _, frame in samples]
+    change = values[-1] - values[0]
+    return [(round(elapsed, 2), round((value - values[0]) / change, 4))
+            for (elapsed, _), value in zip(samples, values)]
+
+
+def settings_page_paint(samples, width, height, reduced):
+    # The About version text paints onto a solid background. Compare the
+    # sampled glyphs to shifted copies of their final raster. Fit opacity and
+    # vertical position independently before comparing them to the CSS curve.
+    stride = width * 4
+    final = samples[-1][1]
+    base = final[0]
+    assert all(abs(final[y * stride] - base) < 2 for y in range(height)), (
+        "About version borders a second surface", width, height,
+    )
+    offsets = range(4, len(final) - 4, 4)
+    templates = []
+    for dy in range(10):
+        delta = [final[i - stride * dy] - base if i >= stride * dy else 0
+                 for i in offsets]
+        energy = sum(value ** 2 for value in delta)
+        assert energy > 100, ("missing About version paint", width, height, energy)
+        templates.append((dy, delta, energy))
+
+    observations = [(0., 0., None)]
+    for elapsed, raster in samples[1:]:
+        values = [raster[i] - base for i in offsets]
+        power = sum(value ** 2 for value in values)
+        fits = []
+        for dy, delta, energy in templates:
+            progress = max(0., min(1., sum(a * b for a, b in zip(values, delta)) / energy))
+            error = sum((a - progress * b) ** 2 for a, b in zip(values, delta))
+            fits.append((error, progress, dy))
+        error, opacity, dy = min(fits)
+        if power < templates[0][2] * .002:
+            observations.append((round(elapsed, 2), 0., None))
+        elif error < power * .23:
+            observations.append((round(elapsed, 2), round(opacity, 4), dy))
+    fit = assert_progress([(ms, alpha) for ms, alpha, _ in observations], 180, SMOOTH, reduced)
+    for _, opacity, dy in observations:
+        if dy is not None:
+            assert abs(dy - 4 * (1. - opacity)) <= 1.5, observations
+    fit["positionSamples"] = observations
+    return fit
+
+
 def assert_progress(samples, duration, bezier, reduced, *, reversed_curve=False):
     if reduced:
         assert all(min(abs(value), abs(1. - value)) < .035
@@ -99,20 +156,31 @@ def extents(at, node):
     return tuple(node.queryComponent().getExtents(at.at.DESKTOP_COORDS))
 
 
+def press(at, node, button=1):
+    x, y, width, height = extents(at, node)
+    assert width > 0 and height > 0, (x, y, width, height)
+
+    def send():
+        x11.move(x + width // 2, y + height // 2)
+        x11.button(x11.display, button, 1, 0)
+        x11.button(x11.display, button, 0, 0)
+        x11.sync(x11.display, 0)
+
+    return send
+
+
 def review_dialog(window, at, reduced, binary, folder):
     at.cli(str(binary), "history", "save", "--connected-folder", "space-0000000000000001",
            "--label", "Motion fixture", cwd=folder, timeout=45)
     note = at.named("Parity note.txt", "list item")
-    at.activate(note)
-    assert note.queryComponent().grabFocus()
-    at.key("F10", "Shift_L")
+    press(at, note, button=3)()
     review = at.named("Version History", "menu item", at.named("Context Menu", "menu"))
     # The strip crosses the center of the card and ends past the backdrop edge.
     # Infer time from the shade and check the card scale on that same frame.
     geometry = x11.attributes(window)
     center_x = geometry.width / 2.
     menu_region = (0, geometry.height // 2 - 4, geometry.width, 1)
-    onset = frames(window, menu_region, lambda: at.activate(review), .6)
+    onset = frames(window, menu_region, press(at, review), .7)
     at.named("Version History", "dialog")
     end = frames(window, menu_region, lambda: x11.keys("Escape", delay=0))
     shade_of = lambda raw: shade(raw[-60 * 4:-40 * 4])
@@ -147,12 +215,20 @@ def review_dialog(window, at, reduced, binary, folder):
 def capture_components(window, at, reduced, binary, folder):
     report = {}
 
-    def verify(name, samples, duration, curve, **options):
-        progress = paint_progress(samples)
+    def verify(name, samples, duration, curve, *, measure=paint_progress, **options):
+        progress = []
         try:
+            progress = measure(samples)
             report[name] = assert_progress(progress, duration, curve, reduced, **options)
-        except (AssertionError, StopIteration) as error:
-            report[name] = {"samples": progress, "failure": str(error) or "no settled frame"}
+        except AssertionError as error:
+            report[name] = {"samples": progress, "failure": str(error)}
+        except StopIteration:
+            report[name] = {"samples": progress, "failure": "no settled frame"}
+
+    geometry = x11.attributes(window)
+    # Only the callout is exposed through AT-SPI during the Tour. Scan the
+    # sidebar where its Connected Folders outline will be painted.
+    tour_region = (0, 0, min(420, geometry.width), geometry.height)
 
     x11.keys("Control_L+comma")
     tabs = at.named("Settings Pages", "page tab list")
@@ -174,6 +250,22 @@ def capture_components(window, at, reduced, binary, folder):
     time.sleep(.2)
 
     at.activate(about)
+    version = at.eventually("About version label", lambda: next((
+        node for node in at.tree() if node.getRoleName() == "label"
+        and node.name.startswith("Version ")
+    ), None))
+    vx, vy, vw, vh = extents(at, version)
+    version_region = (vx - geometry.x - 8, vy - geometry.y - 8, vw + 16, vh + 22)
+    # On Appearance this patch of the page is empty, so the About glyphs
+    # can be separated from the rail, panel chrome and pointer paint.
+    at.activate(appearance)
+    time.sleep(.3)
+    samples = frames(window, version_region, press(at, about), .7)
+    try:
+        report["settingsPage"] = settings_page_paint(samples, *version_region[2:], reduced)
+    except (AssertionError, StopIteration) as error:
+        report["settingsPage"] = {"failure": str(error) or "no settled frame"}
+
     credits = at.named("Icon Credits", "button")
     at.activate(credits)
     time.sleep(.45)
@@ -182,7 +274,7 @@ def capture_components(window, at, reduced, binary, folder):
     # opening clip below it grows. Read its opacity on the collapse.
     page_x, _, page_width, _ = extents(at, at.named("About", "scroll pane"))
     region = (page_x + 32, cy + ch + 5, min(page_width - 64, 300), 16)
-    samples = frames(window, region, lambda: at.activate(credits))
+    samples = frames(window, region, press(at, credits))
     verify("settingsDisclosure", samples, 180, EASE_OUT)
 
     at.activate(at.named("AI Models", "page tab", tabs))
@@ -199,7 +291,7 @@ def capture_components(window, at, reduced, binary, folder):
     x11.keys("Escape")
     time.sleep(.25)
     verify(
-        "settingsCatalogEntrance", frames(window, region, lambda: at.activate(picker)),
+        "settingsCatalogEntrance", frames(window, region, press(at, picker)),
         150, SMOOTH,
     )
     verify(
@@ -215,7 +307,7 @@ def capture_components(window, at, reduced, binary, folder):
     card_x, card_y, card_width, card_height = extents(at, card)
     assert card_width > 80 and card_height > 60
     region = (card_x + 35, card_y + 29, min(card_width - 70, 220), 58)
-    samples = frames(window, region, lambda: at.activate(advance))
+    samples = frames(window, region, press(at, advance), .65)
     if not reduced and len(samples) >= 3:
         # The old body is repainted at the new card's position for the exit.
         # Use that first presentation as the outgoing paint endpoint, since
@@ -223,6 +315,10 @@ def capture_components(window, at, reduced, binary, folder):
         alignment = samples[1][0]
         samples = [(ms - alignment, raw) for ms, raw in samples[1:]]
     verify("tourStep", samples, 180, SMOOTH, reversed_curve=True)
+    next_button = at.named("Next", "button", at.named("Connect Any Folder", "dialog"))
+    outline_samples = frames(window, tour_region, press(at, next_button), .85)
+    at.named("Connected Folders", "dialog")
+    verify("tourOutline", outline_samples, 180, EASE_OUT, measure=outline_progress)
     at.activate(at.named("Skip", "button"))
     try:
         report["versionHistory"] = review_dialog(window, at, reduced, binary, folder)
