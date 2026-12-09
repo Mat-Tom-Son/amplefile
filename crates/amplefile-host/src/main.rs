@@ -2,6 +2,17 @@ use std::{env, path::PathBuf, process::ExitCode};
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let flag = args.next();
+    #[cfg(target_os = "linux")]
+    if flag.as_deref() == Some(std::ffi::OsStr::new("--linux-computer-helper")) && args.len() == 0 {
+        return match amplefile_engine::run_linux_helper() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("AmpleFile Linux Computer Control helper: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     if flag.as_deref() == Some(std::ffi::OsStr::new("--harness-tools")) && args.len() == 0 {
         return match amplefile_engine::serve_harness_tools_with(
             |root, token, task, id, name, args| {

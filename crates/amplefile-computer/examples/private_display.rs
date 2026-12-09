@@ -12,6 +12,10 @@ fn missing(field: &str) -> io::Error {
 }
 
 fn main() -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    if std::env::args().nth(1).as_deref() == Some("--linux-computer-helper") {
+        return amplefile_computer::run_linux_helper();
+    }
     let pid = std::env::args()
         .nth(1)
         .ok_or_else(|| io::Error::other("Supply private fixture PID."))?
@@ -136,6 +140,15 @@ fn main() -> io::Result<()> {
         json!({"root":root,"mode":"semantic"})
     )
     .is_err());
+    #[cfg(target_os = "linux")]
+    if let Some(pid_file) = std::env::var_os("AMPLEFILE_TEST_XVFB_PID_FILE") {
+        let server = std::fs::read_to_string(pid_file)?
+            .trim()
+            .parse::<i32>()
+            .map_err(io::Error::other)?;
+        hung_display(&c, pid, server, &root)?;
+        return Ok(());
+    }
     let search = |id: &str, name: &str| -> io::Result<String> {
         let v = call("first", "search_ui", json!({"stateId":id,"text":name}))?;
         v["result"]["matches"][0]["ref"]
@@ -609,5 +622,73 @@ fn main() -> io::Result<()> {
             "checks": checks
         }))?
     );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn hung_display(
+    control: &ComputerControl,
+    window_pid: u32,
+    server: i32,
+    root: &str,
+) -> io::Result<()> {
+    struct Paused(i32);
+    impl Drop for Paused {
+        fn drop(&mut self) {
+            // The wrapper recorded the PID of the Xvfb it started.
+            unsafe { libc::kill(self.0, libc::SIGCONT) };
+        }
+    }
+    let look = control.call("first", "observe_ui", json!({"root":root,"mode":"visual"}))?;
+    let state = &look["structuredContent"]["stateId"];
+    assert!(look["content"]
+        .as_array()
+        .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image")));
+    if server <= 1 || unsafe { libc::kill(server, libc::SIGSTOP) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let paused = Paused(server);
+    let start = Instant::now();
+    let result = control.call(
+        "first",
+        "act_ui",
+        json!({"stateId":state,"actions":[{"action":"click","x":15,"y":15}]}),
+    )?;
+    let elapsed = start.elapsed();
+    drop(paused);
+    assert!(result["isError"] == true, "{result}");
+    let text = result["content"][0]["text"]
+        .as_str()
+        .ok_or_else(|| missing("action text"))?;
+    assert!(
+        text.contains("timed out; its external effects are uncertain"),
+        "{text}"
+    );
+    assert!(text.contains("Observe again"), "{text}");
+    assert!(
+        (Duration::from_secs(12)..Duration::from_secs(23)).contains(&elapsed),
+        "{elapsed:?}"
+    );
+    assert!(control
+        .call(
+            "first",
+            "observe_ui",
+            json!({"root":root,"mode":"semantic"})
+        )
+        .is_err());
+    let next = control.call(
+        "first",
+        "find_roots",
+        json!({"pid":window_pid,"text":"AmpleFile accessibility qualification"}),
+    )?;
+    let fresh = next["structuredContent"]["roots"][0]["ref"]
+        .as_str()
+        .ok_or_else(|| missing("root after restart"))?;
+    assert_ne!(fresh, root);
+    let look = control.call("first", "observe_ui", json!({"root":fresh,"mode":"visual"}))?;
+    assert!(look["structuredContent"]["stateId"].is_string(), "{look}");
+    control.close("first");
+    control.close("second");
+    println!("PASS hung X11 action reported uncertain effects in {:.1}s, invalidated old refs, and a fresh helper observed the same window.", elapsed.as_secs_f32());
     Ok(())
 }

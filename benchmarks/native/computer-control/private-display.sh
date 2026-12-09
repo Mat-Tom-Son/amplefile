@@ -3,8 +3,18 @@ set -euo pipefail
 if [[ ${1:-} != --inside ]]; then
     profile=$(mktemp -d "${TMPDIR:-/tmp}/cc.XXXXXX")
     trap 'rm -rf "$profile"' EXIT
-    mkdir -m 700 "$profile/home" "$profile/config" "$profile/cache" "$profile/data"
-    env -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" XDG_DATA_HOME="$profile/data" XDG_RUNTIME_DIR="$profile" GSETTINGS_BACKEND=memory GIO_USE_VFS=local dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1280x800x24' "$0" --inside "$@"
+    mkdir -m 700 "$profile/home" "$profile/config" "$profile/cache" "$profile/data" "$profile/bin"
+    if [[ ${AMPLEFILE_TEST_HUNG_X11:-} == 1 ]]; then
+        cat >"$profile/bin/Xvfb" <<'XVFB'
+#!/bin/sh
+echo "$$" >"$AMPLEFILE_TEST_XVFB_PID_FILE"
+exec /usr/bin/Xvfb "$@"
+XVFB
+        chmod +x "$profile/bin/Xvfb"
+        export AMPLEFILE_TEST_XVFB_PID_FILE="$profile/xvfb.pid"
+        export PATH="$profile/bin:$PATH"
+    fi
+    env -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS HOME="$profile/home" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" XDG_DATA_HOME="$profile/data" XDG_RUNTIME_DIR="$profile" AMPLEFILE_DESKTOP_STATE_DIR="$profile/state" GSETTINGS_BACKEND=memory GIO_USE_VFS=local GVFS_DISABLE_FUSE=1 dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1280x800x24' "$0" --inside "$@"
     exit $?
 fi
 shift
@@ -13,8 +23,12 @@ display=${DISPLAY%%.*}
 ps -C Xvfb -o args= | awk -v wanted="$display" '{for (i=2;i<=NF;i++) if ($i==wanted) ok=1} END {exit !ok}'
 [[ ${DBUS_SESSION_BUS_ADDRESS:-} == unix:* ]]
 scratch=$(mktemp -d)
+xvfb=${AMPLEFILE_TEST_XVFB_PID_FILE:-}
 launcher='' registry='' wm='' gtk=''
 cleanup() {
+    if [[ -n $xvfb && -f $xvfb ]]; then
+        kill -CONT "$(cat "$xvfb")" 2>/dev/null || :
+    fi
     for pid in "$gtk" "$wm" "$registry" "$launcher"; do
         if [[ -n $pid ]]; then
             kill "$pid" 2>/dev/null || :

@@ -1,7 +1,7 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum ErrorCode {
     #[serde(rename = "interrupted_unknown")]
     InterruptedUnknown,
@@ -41,7 +41,7 @@ impl fmt::Display for ErrorCode {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ProtocolError {
     pub message: String,
     pub code: ErrorCode,

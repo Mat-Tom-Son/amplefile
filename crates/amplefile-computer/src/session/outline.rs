@@ -89,11 +89,7 @@ fn normalized(t: &str) -> String {
     t.trim().to_lowercase()
 }
 impl Data {
-    pub(super) async fn find(
-        &mut self,
-        backend: &Arc<Mutex<HelperState>>,
-        p: &Value,
-    ) -> Result<Value> {
+    pub(super) async fn find(&mut self, backend: &Native, p: &Value) -> Result<Value> {
         let app = normalized(p["app"].as_str().unwrap_or(""));
         let filter = normalized(p["text"].as_str().unwrap_or(""));
         let pid = p
@@ -192,7 +188,7 @@ impl Data {
 
     pub(super) async fn observe(
         &mut self,
-        backend: &Arc<Mutex<HelperState>>,
+        backend: &Native,
         root: &Window,
         mode: ObservationMode,
         epoch: u64,
@@ -287,7 +283,7 @@ impl Data {
 
     pub(super) async fn expand(
         &mut self,
-        backend: &Arc<Mutex<HelperState>>,
+        backend: &Native,
         capture: &Capture,
         args: &Value,
         epoch: u64,

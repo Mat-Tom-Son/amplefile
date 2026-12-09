@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) async fn deliver(
-    backend: &Arc<Mutex<HelperState>>,
+    backend: &Native,
     mut request: Value,
     stop: &watch::Sender<bool>,
 ) -> std::result::Result<Value, Value> {
@@ -149,7 +149,7 @@ pub(super) fn text_outcome(
 }
 
 pub(super) async fn without_successor(
-    backend: &Arc<Mutex<HelperState>>,
+    backend: &Native,
     root: &Window,
     steps: Vec<Value>,
     condition: Option<&Value>,

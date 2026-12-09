@@ -949,3 +949,6 @@ impl Engine {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+pub use amplefile_computer::run_linux_helper;

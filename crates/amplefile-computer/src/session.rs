@@ -1,10 +1,10 @@
 //! One reference space per active turn. Track epochs by native application and
 //! serialize physical effects across Chats. No raw bus names, window IDs, or
 //! helper commands are model-selectable.
+#[cfg(target_os = "linux")]
+use crate::linux_helper::{self as platform, HelperState};
 #[cfg(target_os = "macos")]
 use crate::mac::{self as platform, HelperState};
-#[cfg(target_os = "linux")]
-use crate::{linux as platform, state::HelperState};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -71,12 +71,18 @@ pub struct Service {
 struct Session {
     used: std::sync::atomic::AtomicBool,
     outputs: Mutex<outputs::Pages>,
-    native: Arc<Mutex<HelperState>>,
+    native: Native,
     data: AsyncMutex<Data>,
     stop: watch::Sender<bool>,
 }
+#[cfg(target_os = "linux")]
+type Native = Arc<HelperState>;
+#[cfg(target_os = "macos")]
+type Native = Arc<Mutex<HelperState>>;
 #[derive(Default)]
 struct Data {
+    #[cfg(target_os = "linux")]
+    generation: u64,
     roots: HashMap<String, Window>,
     next_root: usize,
     captures: Vec<Capture>,
@@ -165,7 +171,7 @@ impl Service {
                 used: Default::default(),
                 outputs: Default::default(),
                 #[cfg(target_os = "linux")]
-                native: Arc::new(Mutex::new(HelperState::new()?)),
+                native: Arc::new(HelperState::default()),
                 #[cfg(target_os = "macos")]
                 native: Arc::new(Mutex::new(HelperState {
                     bridge: self.mac.clone(),
@@ -230,15 +236,6 @@ impl Service {
         let result=runtime()?.block_on(async {
             let mut stop=live.stop.subscribe();
             if *stop.borrow(){return Err(bad("Computer Control stopped."));}
-            #[cfg(target_os = "linux")]
-            let execute = crate::x11_transport::ACTIVE.scope(
-                crate::x11_transport::Budget::new(
-                    Duration::from_secs(if name == "observe_ui" { 33 } else { 15 }),
-                    Some(live.stop.subscribe()),
-                ),
-                self.execute(&live, name, &args),
-            );
-            #[cfg(target_os = "macos")]
             let execute = self.execute(&live, name, &args);
             if name == "act_ui" {
                 return tokio::time::timeout(Duration::from_secs(100), execute)
@@ -302,6 +299,16 @@ impl Service {
     }
     async fn execute(&self, s: &Session, name: &str, args: &Value) -> Result<Value> {
         let mut data = s.data.lock().await;
+        #[cfg(target_os = "linux")]
+        {
+            let generation = s.native.generation().await;
+            if data.generation != generation {
+                data.generation = generation;
+                data.roots.clear();
+                data.captures.clear();
+            }
+        }
+
         if name == "find_roots" {
             return data.find(&s.native, args).await;
         }
@@ -452,11 +459,6 @@ impl Service {
                         (text_units as u64 * 25 + 4000).max(15000),
                     ));
                     let delivery = action::deliver(&s.native, op, &s.stop);
-                    #[cfg(target_os = "linux")]
-                    let delivery = crate::x11_transport::ACTIVE.scope(
-                        crate::x11_transport::Budget::new(timeout, Some(s.stop.subscribe())),
-                        delivery,
-                    );
                     let result = tokio::select! {
                         biased;
                         _ = stop.changed() => return Ok(action::stopped(results, true)),
