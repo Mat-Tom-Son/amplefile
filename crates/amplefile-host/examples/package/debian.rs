@@ -6,6 +6,8 @@ use super::linux::{Result, checked, put, stage_picker};
 
 pub fn build(stage: &Path, artifact: &Path) -> Result<()> {
     let mut depends = BTreeSet::from([
+        "gstreamer1.0-pipewire",
+        "gstreamer1.0-plugins-base",
         "libfontconfig1",
         "libsecret-1-0",
         "libvulkan1",
@@ -81,6 +83,14 @@ fn debian_library(soname: &str) -> Result<Option<&'static str>> {
         | "libpthread.so.0"
         | "librt.so.1" => return Ok(None),
         "libatomic.so.1" => "libatomic1",
+        "libei.so.1" => "libei1 (>= 1.2)",
+        "libgio-2.0.so.0" | "libglib-2.0.so.0" | "libgobject-2.0.so.0" => {
+            "libglib2.0-0t64 | libglib2.0-0"
+        }
+        "libgstreamer-1.0.so.0" | "libgstbase-1.0.so.0" => "libgstreamer1.0-0",
+        "libgstallocators-1.0.so.0" | "libgstapp-1.0.so.0" | "libgstvideo-1.0.so.0" => {
+            "libgstreamer-plugins-base1.0-0"
+        }
         "libgcc_s.so.1" => "libgcc-s1",
         "libstdc++.so.6" => "libstdc++6",
         "libxcb.so.1" => "libxcb1",
