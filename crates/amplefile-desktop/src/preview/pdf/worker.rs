@@ -174,13 +174,20 @@ impl Worker {
         Ok((worker, ratios))
     }
 
-    pub(super) fn render(
-        &mut self,
+    pub(super) fn load_page(
+        idle: Option<Self>,
+        file: &File,
         index: usize,
         side: u16,
         cancel: &Cancellation,
-    ) -> io::Result<RgbaImage> {
-        self.render_until(index, side, cancel, Instant::now() + IO_TIMEOUT)
+    ) -> io::Result<(RgbaImage, Self)> {
+        let deadline = Instant::now() + IO_TIMEOUT;
+        let mut worker = match idle {
+            Some(worker) => worker,
+            None => Self::start(file, cancel, false, deadline)?.0,
+        };
+        let image = worker.render_until(index, side, cancel, deadline)?;
+        Ok((image, worker))
     }
 
     fn render_until(
@@ -190,6 +197,9 @@ impl Worker {
         cancel: &Cancellation,
         deadline: Instant,
     ) -> io::Result<RgbaImage> {
+        if index >= MAX_PAGES as usize || !(1..=MAX_SIDE).contains(&side) {
+            return Err(invalid("Invalid PDF page request."));
+        }
         cancel.connect(&self.socket)?;
         let mut reply = Reply {
             socket: &self.socket,

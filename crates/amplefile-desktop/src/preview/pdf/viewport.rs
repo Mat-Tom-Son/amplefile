@@ -204,15 +204,10 @@ impl PdfPreview {
         let file = self.file.clone();
         let idle = self.idle.take();
         let render = cx.background_executor().spawn(async move {
-            let mut worker = match idle {
-                Some(worker) => worker,
-                None => match Worker::open(&file, &cancellation) {
-                    Ok((worker, _)) => worker,
-                    Err(_) => return (None, None),
-                },
-            };
-            match worker.render(request.page, request.side, &cancellation) {
-                Ok(image) if !cancellation.canceled() => (Some(render_image(image)), Some(worker)),
+            match Worker::load_page(idle, &file, request.page, request.side, &cancellation) {
+                Ok((image, worker)) if !cancellation.canceled() => {
+                    (Some(render_image(image)), Some(worker))
+                }
                 _ => (None, None),
             }
         });
