@@ -295,11 +295,68 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn wait_for_first_paint(window: &str) -> Result<()> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{
+        ConnectionExt, EXPOSE_EVENT, EventMask, ExposeEvent, ImageFormat,
+    };
+
+    let (display, _) = x11rb::connect(None)?;
+    let id = window.parse::<u32>()?;
     let mut pointer_x = "400";
     wait_until(
         || {
-            let painted = Command::new("import")
+            let painted = display
+                .get_image(ImageFormat::Z_PIXMAP, id, 24, 24, 16, 16, u32::MAX)
+                .ok()
+                .and_then(|request| request.reply().ok())
+                .is_some_and(|image| {
+                    image
+                        .data
+                        .chunks_exact(4)
+                        .any(|pixel| pixel[..3].iter().any(|&b| b > 12))
+                });
+            if !painted {
+                // Ask the mapped client to expose the patch, then allow its
+                // real renderer to present the next frame.
+                let _ = display.send_event(
+                    false,
+                    id,
+                    EventMask::EXPOSURE,
+                    ExposeEvent {
+                        response_type: EXPOSE_EVENT,
+                        window: id,
+                        x: 24,
+                        y: 24,
+                        width: 16,
+                        height: 16,
+                        ..Default::default()
+                    },
+                );
+                let _ = display.flush();
+                let _ = xd(&[
+                    "windowfocus",
+                    window,
+                    "mousemove",
+                    "--window",
+                    window,
+                    pointer_x,
+                    "280",
+                ]);
+                pointer_x = if pointer_x == "400" { "410" } else { "400" };
+            }
+            painted
+        },
+        "the first painted file-window frame",
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn wait_for_first_paint(window: &str) -> Result<()> {
+    wait_until(
+        || {
+            Command::new("import")
                 .args([
                     "-window",
                     window,
@@ -310,13 +367,7 @@ fn wait_for_first_paint(window: &str) -> Result<()> {
                     "rgb:-",
                 ])
                 .output()
-                .is_ok_and(|image| image.status.success() && image.stdout.iter().any(|&b| b > 12));
-            if !painted {
-                // A mapped Xvfb client can wait for foreground input before painting.
-                let _ = xd(&["mousemove", "--window", window, pointer_x, "280"]);
-                pointer_x = if pointer_x == "400" { "410" } else { "400" };
-            }
-            painted
+                .is_ok_and(|image| image.status.success() && image.stdout.iter().any(|&b| b > 12))
         },
         "the first painted file-window frame",
     )

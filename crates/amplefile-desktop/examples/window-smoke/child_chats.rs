@@ -182,8 +182,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .iter()
             .any(|n| n.name == "Message Worker" || n.name == "Send Message")
     );
-    let win = xd(&["getactivewindow"])?.trim().to_owned();
-    capture(&win, evidence, "child-question.png")?;
+    capture(&window, evidence, "child-question.png")?;
     press("Use eight percent")?;
     fs::write(home.join("release-turn"), b"release")?;
     wait_until(
@@ -245,7 +244,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     open_child("Native reviewer")?;
     atspi::wait_for(&bus, "Back to Native researcher")?;
     accessibility.activate(atspi::Role::CheckBox, "Estimate with tax")?;
-    capture(&win, evidence, "provider-question.png")?;
+    capture(&window, evidence, "provider-question.png")?;
     accessibility.activate(atspi::Role::Button, "Send Answer")?;
     wait_until(
         || {
@@ -269,7 +268,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .any(|step| step.text == "The estimate includes tax.")
     );
     assert!(!current.reply.contains("The estimate includes tax."));
-    capture(&win, evidence, "provider-child.png")?;
+    capture(&window, evidence, "provider-child.png")?;
     press("Back to Native researcher")?;
     press("Back to Estimate Review")?;
     fs::write(

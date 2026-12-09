@@ -66,6 +66,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     let first = windows[0].clone();
     xd(&["windowfocus", &first])?;
+    wait_for_first_paint(&first)?;
     let first_image = accessibility.find(atspi::Role::ListItem, "Sample.png")?;
     first_image.activate(&accessibility.bus)?;
     wait_until(|| selected_image(1), "first window selected the image")?;
@@ -105,6 +106,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         .find(|w| w != &first)
         .ok_or("Missing second window")?;
     xd(&["windowfocus", &second])?;
+    wait_for_first_paint(&second)?;
     wait_until(
         || list("Sample.png").is_ok_and(|rows| rows.len() == 2),
         "both windows expose the image row",

@@ -145,8 +145,12 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         },
         "two windows restored to the same Worker",
     )?;
+    let activate_window = |window: &str| -> Result<()> {
+        xd(&["windowactivate", "--sync", window, "windowfocus", window])?;
+        Ok(())
+    };
     for window in &wins {
-        xd(&["windowactivate", "--sync", window])?;
+        activate_window(window)?;
         wait_for_first_paint(window)?;
     }
     let host = HostClient::connect(&profile)?;
@@ -184,13 +188,10 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         host.person_questions(Some(&folder.id), "other-chat")?
             .is_empty()
     );
-    let bounds = |name| {
-        accessibility
-            .find_when(atspi::Role::Button, name, atspi::in_active_window)?
-            .screen_bounds(&accessibility.bus)
-    };
+    let bounds =
+        |name| accessibility.bounds_when(atspi::Role::Button, name, atspi::in_active_window);
     for (i, window) in wins.iter().enumerate() {
-        xd(&["windowactivate", "--sync", window])?;
+        activate_window(window)?;
         let amber = bounds("Choose Amber")?;
         let indigo = bounds("Choose Indigo")?;
         wait_until(
@@ -222,7 +223,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
             })
             .collect();
         assert_eq!(inputs.len(), 2, "One answer field in each window");
-        xd(&["windowactivate", "--sync", second])?;
+        activate_window(second)?;
         let input = accessibility.find_when(atspi::Role::Entry, prompt, atspi::in_active_window)?;
         input.grab_focus(bus)?;
         wait_until(
@@ -277,7 +278,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     assert!(answered["continuationTaskId"].is_null());
     assert_eq!(host.get(fresh)?.status, TurnStatus::Running);
     assert_eq!(host.list(Some(chat))?.len(), 1);
-    xd(&["windowactivate", "--sync", &wins[0]])?;
+    activate_window(&wins[0])?;
     accessibility.find_when(
         atspi::Role::BlockQuote,
         &format!("Your saved answer, {answer}"),

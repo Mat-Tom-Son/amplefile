@@ -159,6 +159,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["windowactivate", "--sync", &win])?;
     wait_for_first_paint(&win)?;
+    xd(&["windowfocus", &win])?;
     tour::press_control(&bus, "First Workshop Chat — Focus Workshop")?;
     atspi::wait_for(&bus, "Back to Info")?;
     let second =
