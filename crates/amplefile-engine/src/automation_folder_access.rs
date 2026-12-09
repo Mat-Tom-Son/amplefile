@@ -165,26 +165,16 @@ impl Automations {
         folder_ids: &[String],
         effect: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
-        self.with_idle_check(folder_ids, |state, folder| {
-            let message = if state.removing.contains(folder) {
-                "Wait for the current capability change to finish.".to_owned()
-            } else if let Some((id, run)) = state.active.iter()
-                .filter(|(_, run)| run.folders.contains(folder))
-                .min_by_key(|(id, _)| *id)
-            {
-                let label = format!("automation run {id} (automation {})", run.automation);
-                match record(&state.file, &run.automation) {
-                    Ok(row) if row["declaration"]["steps"].as_array().is_some_and(|steps| {
-                        steps.iter().any(|step| step["kind"] == "files" && step["toConnectedFolder"] == folder)
-                    }) => format!("Wait for the running {label} to finish before restoring: it declares a files hop into this Connected Folder."),
-                    Ok(_) => format!("Wait for the running {label} to finish: it uses this Connected Folder."),
-                    Err(_) => format!("Wait for the running {label} to finish before restoring: its files-hop targets could not be verified."),
-                }
-            } else {
-                "Wait for the current capability change to finish.".to_owned()
-            };
-            io::Error::new(io::ErrorKind::WouldBlock, message)
-        }, effect)
+        let state = lock(&self.inner.state);
+        if let Some(message) = folder_ids
+            .iter()
+            .find_map(|folder| files_hop_blocker(&state, folder))
+        {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, message));
+        }
+        let result = effect();
+        drop(state);
+        result
     }
 
     /// Supply a refusal for the first folder reserved for removal or an Automation.
@@ -220,6 +210,45 @@ impl Automations {
     }
 }
 
+fn files_hop_blocker(state: &State, folder: &str) -> Option<String> {
+    if state.removing.contains(folder) {
+        return Some("Wait for the current capability change to finish.".into());
+    }
+    let (id, run, target) = state
+        .active
+        .iter()
+        .filter_map(|(id, run)| {
+            let target = record(&state.file, &run.automation)
+                .ok()
+                .filter(|row| row["digest"] == run.digest)
+                .and_then(|row| declares_files_hop(&row["declaration"]["steps"], folder));
+            (target != Some(false)).then_some((id, run, target))
+        })
+        .min_by_key(|(id, _, _)| *id)?;
+    let label = format!("automation run {id} (automation {})", run.automation);
+    Some(if target.is_some() {
+        format!(
+            "Wait for the running {label} to finish before restoring: it declares a files hop into this Connected Folder."
+        )
+    } else {
+        format!(
+            "Wait for the running {label} to finish before restoring: its files-hop targets could not be verified."
+        )
+    })
+}
+
+fn declares_files_hop(steps: &Value, folder: &str) -> Option<bool> {
+    let mut targeted = false;
+    for step in steps.as_array()? {
+        match step["kind"].as_str()? {
+            "files" => targeted |= step["toConnectedFolder"].as_str()? == folder,
+            "chat" | "agent" => {}
+            _ => return None,
+        }
+    }
+    Some(targeted)
+}
+
 struct FolderRemoval<'a> {
     service: &'a Automations,
     id: &'a str,
@@ -228,5 +257,21 @@ impl Drop for FolderRemoval<'_> {
     fn drop(&mut self) {
         lock(&self.service.inner.state).removing.remove(self.id);
         self.service.drain_queue();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_and_agent_steps_do_not_imply_a_files_hop() {
+        let steps = json!([
+            {"kind":"chat","connectedFolder":"work"},
+            {"kind":"agent","message":"Review"},
+            {"kind":"files","fromConnectedFolder":"work","toConnectedFolder":"archive"}
+        ]);
+        assert_eq!(declares_files_hop(&steps, "work"), Some(false));
+        assert_eq!(declares_files_hop(&steps, "archive"), Some(true));
     }
 }

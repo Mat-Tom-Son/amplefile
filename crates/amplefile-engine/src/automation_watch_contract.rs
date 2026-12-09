@@ -356,6 +356,35 @@ fn removing_either_connected_folder_waits_for_a_files_hop_to_publish() -> io::Re
             std::thread::sleep(Duration::from_millis(10));
         }
 
+        assert_eq!(
+            service.while_folder_idle(&a.id, || Ok("source is available"))?,
+            "source is available"
+        );
+        let steps = {
+            let mut state = lock(&service.inner.state);
+            state.file["automations"][0]["declaration"]["steps"].take()
+        };
+        let unknown = service.while_folder_idle(&a.id, || Ok(())).unwrap_err();
+        lock(&service.inner.state).file["automations"][0]["declaration"]["steps"] = steps;
+        assert_eq!(unknown.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(
+            unknown.to_string(),
+            format!(
+                "Wait for the running automation run {run} (automation {id}) to finish before restoring: its files-hop targets could not be verified."
+            )
+        );
+        let old = {
+            let mut state = lock(&service.inner.state);
+            let row = &mut state.file["automations"][0];
+            let old = row.clone();
+            row["digest"] = json!("a replacement declaration");
+            row["declaration"]["steps"] =
+                json!([{"kind":"agent","id":"elsewhere","message":"done"}]);
+            old
+        };
+        let replaced = service.while_folder_idle(&b.id, || Ok(())).unwrap_err();
+        lock(&service.inner.state).file["automations"][0] = old;
+        assert_eq!(replaced.to_string(), unknown.to_string());
         let blocked = service
             .while_folder_idle(&b.id, || -> io::Result<()> {
                 panic!("a live files hop must hold the destination");

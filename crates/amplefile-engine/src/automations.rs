@@ -105,6 +105,7 @@ fn referenced(v: &Value) -> BTreeSet<&str> {
 }
 struct Active {
     automation: String,
+    digest: String,
     folders: BTreeSet<String>,
     cancel: Arc<AtomicBool>,
     turn: Option<Uuid>,
@@ -857,6 +858,7 @@ impl Automations {
         cause: Value,
         row: Value,
     ) -> io::Result<Value> {
+        let digest = field(&row, "digest")?.to_owned();
         for watcher in state.file["automations"]
             .as_array()
             .into_iter()
@@ -910,6 +912,7 @@ impl Automations {
             run_id.clone(),
             Active {
                 automation: id.into(),
+                digest,
                 folders: referenced(&row["declaration"])
                     .into_iter()
                     .map(str::to_owned)
