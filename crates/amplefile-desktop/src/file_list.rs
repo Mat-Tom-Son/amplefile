@@ -56,6 +56,8 @@ pub(super) fn boot_loading() -> Div {
 struct RowLayout {
     columns: usize,
     grid: bool,
+    dragging: bool,
+    drop_feedback: bool,
     focused: bool,
     accessible: bool,
     compact: bool,
@@ -392,6 +394,17 @@ impl FileManager {
     }
 
     pub(super) fn files(&mut self, window: &Window, cx: &Context<Self>) -> Div {
+        let dragging = cx.has_active_drag();
+        if self.file_dragging && !dragging {
+            self.file_drop_ended = Some(std::time::Instant::now());
+        }
+        self.file_dragging = dragging;
+        if self.file_drop_ended.is_some_and(|ended| {
+            ended.elapsed().as_millis() >= 140 || crate::appearance::reduce_motion()
+        }) {
+            self.file_drop_ended = None;
+        }
+        let drop_feedback = dragging || self.file_drop_ended.is_some();
         let columns = self.columns(window);
         let grid = self.mode == ViewMode::Icons && self.special.is_none();
         let mut area = column().flex_1().min_w_0().h_full().child(self.toolbar(cx));
@@ -471,7 +484,10 @@ impl FileManager {
             .px(px(8.));
         if self.special.is_none() {
             list = crate::transfers::destination(
-                crate::transfers::drop_feedback(list.transition_feedback(140, None), 2., false),
+                list.when(drop_feedback, |list| list.transition_feedback(140, None))
+                    .when(dragging, |list| {
+                        crate::transfers::drop_feedback(list, 2., false)
+                    }),
                 self.path.clone(),
                 cx,
             )
@@ -553,6 +569,8 @@ impl FileManager {
                         let layout = RowLayout {
                             columns,
                             grid,
+                            dragging,
+                            drop_feedback,
                             accessible,
                             focused: this.focus.is_focused(w)
                                 && !crate::dialog::active(w, cx)
@@ -677,14 +695,13 @@ impl FileManager {
                     self.focus.clone(),
                 )),
         );
-        let contents = self.paint_file_contents(window, column().flex_1().min_h_0().child(listing));
-        area = area.child(
-            column()
-                .flex_1()
-                .min_h_0()
-                .overflow_hidden()
-                .child(contents),
-        );
+        let clip = column().flex_1().min_h_0().overflow_hidden();
+        area = area.child(if self.folder_slide.is_some() {
+            let moving = column().flex_1().min_h_0().child(listing);
+            clip.child(self.paint_file_contents(window, moving))
+        } else {
+            clip.child(listing)
+        });
         if self.entries.truncated {
             let note = "Some items are not shown. This folder holds more than the 200,000 items AmpleFile lists at once.";
             area = area.child(

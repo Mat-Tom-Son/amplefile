@@ -1,11 +1,11 @@
 //! Opt-in interpolation after GPUI resolves focus, hover, and active styles.
-use crate::{BackgroundTag, Fill, Hsla, InsetOutline, Rgba, Style, Window};
+use crate::{BackgroundTag, Fill, Hsla, Rgba, Style, Window};
 use std::time::{Duration, Instant};
 
 /// Timing for interpolating the paint properties of an interactive element.
 #[derive(Clone, Copy)]
 pub struct StyleTransition {
-    /// Duration for background, foreground, border, inset outline, and opacity changes.
+    /// Duration for background, foreground, border, and opacity changes.
     pub duration: Duration,
     /// Maps an elapsed fraction to the interpolation fraction.
     pub easing: fn(f32) -> f32,
@@ -30,12 +30,12 @@ pub struct PressTransition {
 
 #[derive(Default)]
 pub(super) struct StyleTransitionState {
+    inset: Option<Box<Track<crate::InsetOutline>>>,
     background: Option<Track<Option<Hsla>>>,
     foreground: Option<Track<Option<Hsla>>>,
     border: Option<Track<Option<Hsla>>>,
     opacity: Option<Track<f32>>,
     scale: Option<Track<f32>>,
-    inset: Option<Box<Track<InsetOutline>>>,
 }
 
 impl StyleTransitionState {
@@ -89,32 +89,6 @@ impl StyleTransitionState {
             timing.easing,
             blend_color,
         );
-        if style.inset_outline.is_some() || self.inset.is_some() {
-            let has_outline = style.inset_outline.is_some();
-            let mut outline = style.inset_outline.unwrap_or_default();
-            let track = self.inset.get_or_insert_with(|| {
-                Box::new(Track {
-                    target: InsetOutline::default(),
-                    flight: None,
-                })
-            });
-            let moving = sample_track(
-                track,
-                &mut outline,
-                now,
-                duration,
-                timing.easing,
-                |from, to, t| InsetOutline {
-                    width: from.width + (to.width - from.width) * t,
-                    color: blend_color(Some(from.color), Some(to.color), t).unwrap_or_default(),
-                },
-            );
-            active |= moving;
-            style.inset_outline = Some(outline);
-            if !moving && !has_outline {
-                self.inset = None;
-            }
-        }
         let mut opacity = style.opacity.unwrap_or(1.);
         active |= sample(
             &mut self.opacity,
@@ -126,6 +100,35 @@ impl StyleTransitionState {
         );
         if style.opacity.is_some() || opacity != 1. {
             style.opacity = Some(opacity);
+        }
+        if style.inset_outline.is_some() || self.inset.is_some() {
+            let has_outline = style.inset_outline.is_some();
+            let mut outline = style.inset_outline.as_deref().copied().unwrap_or_default();
+            let track = self.inset.get_or_insert_with(|| {
+                Box::new(Track {
+                    target: crate::InsetOutline::default(),
+                    flight: None,
+                })
+            });
+            let moving = sample_track(
+                track,
+                &mut outline,
+                now,
+                duration,
+                timing.easing,
+                |from, to, t| crate::InsetOutline {
+                    width: from.width + (to.width - from.width) * t,
+                    color: blend_color(Some(from.color), Some(to.color), t).unwrap_or_default(),
+                },
+            );
+            active |= moving;
+            if !moving && !has_outline {
+                self.inset = None;
+            } else if let Some(target) = style.inset_outline.as_mut() {
+                **target = outline;
+            } else {
+                style.inset_outline = Some(Box::new(outline));
+            }
         }
         let mut scale = 1.;
         if let Some(press) = timing.press {

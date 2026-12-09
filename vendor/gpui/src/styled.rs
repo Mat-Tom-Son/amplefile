@@ -34,10 +34,10 @@ pub trait Styled: Sized {
 
     /// Paint a solid inset outline without changing layout or hitboxes.
     fn inset_outline(mut self, width: crate::Pixels, color: impl Into<crate::Hsla>) -> Self {
-        self.style().inset_outline = Some(crate::InsetOutline {
+        self.style().inset_outline = Some(Box::new(crate::InsetOutline {
             width,
             color: color.into(),
-        });
+        }));
         self
     }
 

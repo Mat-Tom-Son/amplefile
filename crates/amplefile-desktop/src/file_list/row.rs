@@ -333,7 +333,12 @@ impl FileManager {
         }
         if folder {
             out = crate::transfers::destination(
-                crate::transfers::drop_feedback(out, 1.5, true),
+                out.when(grid && layout.drop_feedback, |out| {
+                    out.transition_feedback(110, None)
+                })
+                .when(layout.dragging, |out| {
+                    crate::transfers::drop_feedback(out.occlude(), 1.5, true)
+                }),
                 file.path.clone(),
                 cx,
             )

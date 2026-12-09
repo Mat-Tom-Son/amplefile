@@ -252,7 +252,7 @@ pub struct Style {
     pub box_shadow: Vec<BoxShadow>,
 
     /// A solid line painted inside the element without reserving layout space.
-    pub inset_outline: Option<InsetOutline>,
+    pub inset_outline: Option<Box<InsetOutline>>,
 
     /// The text style of this element
     pub text: TextStyleRefinement,
@@ -663,7 +663,7 @@ impl Style {
             ));
         }
 
-        if let Some(outline) = self.inset_outline
+        if let Some(outline) = self.inset_outline.as_deref()
             && outline.width > Pixels::ZERO
             && outline.color.a > 0.
         {
