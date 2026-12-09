@@ -723,6 +723,25 @@ mod codec_tests {
     use super::*;
 
     #[test]
+    fn recorded_release_rows_round_trip_in_the_existing_native_encoding() -> io::Result<()> {
+        fn check<T: serde::de::DeserializeOwned + Serialize>(source: &str) -> io::Result<()> {
+            for line in source.lines() {
+                let before: Value = serde_json::from_str(line)?;
+                let typed: T = serde_json::from_str(line)?;
+                assert_eq!(canonical_bytes(&typed)?, serde_json::to_vec(&before)?);
+            }
+            Ok(())
+        }
+
+        check::<RequestRecord>(include_str!("../../tests/fixtures/request-journal-0.4.1/requests.jsonl"))?;
+        check::<Question>(include_str!("../../tests/fixtures/request-journal-0.4.1/questions.jsonl"))?;
+        let source = include_str!("../../tests/fixtures/request-journal-0.4.1/result.json");
+        let result: ResultRecord = serde_json::from_str(source)?;
+        assert_eq!(canonical_bytes(&result)?, serde_json::to_vec(&serde_json::from_str::<Value>(source)?)?);
+        Ok(())
+    }
+
+    #[test]
     fn preserved_fields_survive_the_request_transaction_and_compaction_codec() -> io::Result<()> {
         let canonical = br#"{"questions":[{"answer":null,"continuationTaskId":null,"questionId":"q-20260101000000-11111111","releaseDetail":{"a":1,"z":2},"state":"open"}],"records":[{"jobs":[{"exitCode":null,"jobId":"job-20260101000000-22222222","state":"running"}],"owner":{"conversationId":"sample"},"parentRequestId":null,"requestId":"req-20260101000000-11111111","state":"waiting","usage":{"amountUsd":0}}],"results":[{"envelope":{"data":{"source":["sample",null]},"outcome":"partial","summary":"Saved work."},"resultId":"res-20260101000000-11111111"}]}"#;
         let transaction: Changes = serde_json::from_slice(canonical)?;
