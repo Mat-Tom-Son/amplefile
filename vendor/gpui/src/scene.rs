@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Pixels,
-    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, point,
+    Point, Radians, Rgba, ScaledPixels, Size, bounds_tree::BoundsTree, point,
 };
 use std::{
     fmt::Debug,
@@ -28,6 +28,7 @@ pub(crate) struct Scene {
     primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<DrawOrder>,
     transforms: Vec<TransformScope>,
+    brightness: Vec<f32>,
     captures: Vec<(CaptureScope, usize)>,
     captured_ranges: FxHashMap<*const (), CapturedRange>,
     pub(crate) shadows: Vec<Shadow>,
@@ -46,6 +47,7 @@ impl Scene {
         self.primitive_bounds.clear();
         self.layer_stack.clear();
         self.transforms.clear();
+        self.brightness.clear();
         self.captures.clear();
         self.captured_ranges.clear();
         self.paths.clear();
@@ -79,18 +81,15 @@ impl Scene {
 
     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
         let primitive = primitive.into();
-        if let Some(scope) = self.transforms.last().copied() {
+        if let Some(brightness) = self.brightness.last().copied() {
             let mut painted = primitive.clone();
-            painted.transform(scope);
-            // Sprite geometry keeps its original bounds for the GPU transform.
-            let clipped = scope
-                .transform
-                .bounds(*primitive.bounds())
-                .intersect(&painted.content_mask().bounds);
-            self.push_primitive(painted, clipped);
-            // Cached child views replay their original coordinates under the current transform.
-            self.paint_operations
-                .push(PaintOperation::Primitive(primitive));
+            painted.adjust_brightness(brightness);
+            self.insert_painted(primitive, painted);
+            return;
+        }
+        if let Some(scope) = self.transforms.last().copied() {
+            let painted = primitive.clone();
+            self.insert_transformed(primitive, painted, scope);
         } else {
             let clipped = primitive
                 .bounds()
@@ -100,6 +99,39 @@ impl Scene {
                     .push(PaintOperation::Primitive(primitive));
             }
         }
+    }
+
+    fn insert_painted(&mut self, original: Primitive, painted: Primitive) {
+        if let Some(scope) = self.transforms.last().copied() {
+            self.insert_transformed(original, painted, scope);
+        } else {
+            let clipped = painted.bounds().intersect(&painted.content_mask().bounds);
+            if self.push_primitive(painted, clipped).is_some() {
+                self.paint_operations.push(PaintOperation::Primitive(original));
+            }
+        }
+    }
+
+    fn insert_transformed(&mut self, original: Primitive, mut painted: Primitive, scope: TransformScope) {
+        painted.transform(scope);
+        // Sprite geometry keeps its original bounds for the GPU transform.
+        let clipped = scope
+            .transform
+            .bounds(*original.bounds())
+            .intersect(&painted.content_mask().bounds);
+        self.push_primitive(painted, clipped);
+        // Cached child views replay their original coordinates under the current transform.
+        self.paint_operations.push(PaintOperation::Primitive(original));
+    }
+
+    pub(crate) fn push_brightness(&mut self, brightness: f32) {
+        self.brightness.push(self.brightness.last().copied().unwrap_or(1.) * brightness);
+        self.paint_operations.push(PaintOperation::StartBrightness(brightness));
+    }
+
+    pub(crate) fn pop_brightness(&mut self) {
+        self.brightness.pop();
+        self.paint_operations.push(PaintOperation::EndBrightness);
     }
 
     fn push_primitive(
@@ -225,6 +257,8 @@ impl Scene {
                     self.push_transform(*transform, *clip, *replay)
                 }
                 PaintOperation::EndTransform => self.pop_transform(),
+                PaintOperation::StartBrightness(value) => self.push_brightness(*value),
+                PaintOperation::EndBrightness => self.pop_brightness(),
                 PaintOperation::StartCapture(scope) => self.begin_capture(scope.clone()),
                 PaintOperation::EndCapture => self.end_capture(),
             }
@@ -485,6 +519,8 @@ pub(crate) enum PaintOperation {
     EndLayer,
     StartTransform(SceneTransform, Bounds<ScaledPixels>, bool),
     EndTransform,
+    StartBrightness(f32),
+    EndBrightness,
     StartCapture(CaptureScope),
     EndCapture,
 }
@@ -502,6 +538,33 @@ pub(crate) enum Primitive {
 }
 
 impl Primitive {
+    fn adjust_brightness(&mut self, brightness: f32) {
+        let color = |color: Hsla| {
+            let mut rgb = Rgba::from(color);
+            rgb.r = (rgb.r * brightness).clamp(0., 1.);
+            rgb.g = (rgb.g * brightness).clamp(0., 1.);
+            rgb.b = (rgb.b * brightness).clamp(0., 1.);
+            Hsla::from(rgb)
+        };
+        let background = |background: &mut Background| {
+            background.solid = color(background.solid);
+            for stop in &mut background.colors {
+                stop.color = color(stop.color);
+            }
+        };
+        match self {
+            Self::Shadow(p) => p.color = color(p.color),
+            Self::Quad(p) => {
+                background(&mut p.background);
+                p.border_color = color(p.border_color);
+            }
+            Self::Path(p) => background(&mut p.color),
+            Self::Underline(p) => p.color = color(p.color),
+            Self::MonochromeSprite(p) => p.color = color(p.color),
+            Self::PolychromeSprite(_) | Self::Surface(_) | Self::BackdropBlur(_) => {}
+        }
+    }
+
     fn fade(&mut self, opacity: f32) {
         match self {
             Self::Shadow(p) => p.color = p.color.opacity(opacity),

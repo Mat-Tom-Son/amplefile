@@ -2,6 +2,10 @@
 
 The [inventory](inventory.md) records the tagged Linux 0.4.1 CSS and scripted motion. The Rust starting point is the GPUI merge `1be0b782`. The status counts describe the implemented effects. The window probes record which of those effects qualified in the isolated display.
 
+The [dialog, menu and control lane](dialogs.md) adds grouped Settings and Tour
+captures, system Reduce Motion via the private Settings portal, and resolved
+shadow and brightness samples.
+
 GPUI tracks a subtree's range in the scene and copies its last drawn operations when an exit starts. Dismissal removes the element from layout, focus and accessibility before the next paint. The window replay observes the destination clip and the snapshot belongs to its originating window, display scale and sprite atlas revision. Blade limits Gaussian sampling to the blurred rectangle and kernel margin. The first frame without blur draws directly and retires the temporary textures after the preceding GPU work finishes. [GPUI patches](../../../../vendor/gpui/PATCHES.md)
 
 ## Reproduce
@@ -197,6 +201,6 @@ After the pointer-cancellation fix, the workspace check, 133 desktop tests and b
 The inventory records 21 matched, 39 partial, 57 missing and 14 not applicable effects. The exclusions are the deferred Browser pane and the reference's unused glide helper. Each effect lists its current Rust behavior and gap.
 
 - Folder tabs and nested sidebar folders now shrink their layout slots while their captured paint leaves. Several other row and card departures still remove their layout slots immediately. [File-window qualification](window-qualification.md)
-- Chat swaps, transcript entry and Tour step changes still replace their contents directly. Work Steps enter individually, while disclosure geometry and the text shimmer remain immediate or absent.
-- Common dialogs and menus use replay. Tour and specialty popovers still have independent rendering paths, including differently anchored and flipped popovers.
-- Shared controls cover foreground, fill, border, opacity and press scale. The interpolator lacks shadow and filter tracks, and several controls set their own icon colors. Specialty progress and activity marks still need their release keyframes.
+- Chat swaps and transcript entry still replace their contents directly. Work Steps enter individually, while disclosure geometry and the text shimmer remain immediate or absent on those surfaces.
+- Common dialogs, menus, model catalogs and Tour steps use inert replay. The dialog lane notes list the specialty popover and flipped placement captures that still need qualification.
+- Shared controls cover foreground, fill, border, opacity, press scale, shadow, vector brightness and inset outlines. Several custom controls and specialty progress and activity marks still need qualification against the release.

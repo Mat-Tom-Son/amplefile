@@ -2836,6 +2836,11 @@
   "note": "The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1",
   "status": "invalid"
  },
+ "FE-SET-104": {
+  "merge": "4caa2c92",
+  "note": "Motion-dialogs lane: dialog entrance and exit rise, scale and backdrop fade fit 0.4.1 curves; Reduce Motion honored",
+  "status": "closed"
+ },
  "FE-SET-107": {
   "merge": "b76328ce",
   "note": "Settings and dialog parity"

@@ -19645,8 +19645,13 @@
       },
       "closeWhen": "Opening Settings fades the backdrop and rises the dialog 8px over 260ms, and closing it fades out over about 150ms.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "4caa2c92",
+        "note": "Motion-dialogs lane: dialog entrance and exit rise, scale and backdrop fade fit 0.4.1 curves; Reduce Motion honored",
+        "status": "closed"
+      }
     },
     {
       "id": "FE-SET-105",

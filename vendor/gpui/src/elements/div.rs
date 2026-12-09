@@ -1957,6 +1957,15 @@ impl Interactivity {
                     })
                 };
 
+                let draw = |window: &mut Window| {
+                    if let Some(brightness) = style.paint_brightness {
+                        window.next_frame.scene.push_brightness(brightness);
+                        draw(window);
+                        window.next_frame.scene.pop_brightness();
+                    } else {
+                        draw(window);
+                    }
+                };
                 if scale == 1. {
                     draw(window);
                 } else {

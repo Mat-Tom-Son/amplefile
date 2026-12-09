@@ -1,0 +1,327 @@
+diff --git a/src/elements/div.rs b/src/elements/div.rs
+index 57adacb2..99a3604d 100644
+--- a/src/elements/div.rs
++++ b/src/elements/div.rs
+@@ -1957,6 +1957,15 @@ impl Interactivity {
+                     })
+                 };
+ 
++                let draw = |window: &mut Window| {
++                    if let Some(brightness) = style.paint_brightness {
++                        window.next_frame.scene.push_brightness(brightness);
++                        draw(window);
++                        window.next_frame.scene.pop_brightness();
++                    } else {
++                        draw(window);
++                    }
++                };
+                 if scale == 1. {
+                     draw(window);
+                 } else {
+diff --git a/src/elements/style_transition.rs b/src/elements/style_transition.rs
+index c5a772f2..1a41ffcd 100644
+--- a/src/elements/style_transition.rs
++++ b/src/elements/style_transition.rs
+@@ -1,11 +1,11 @@
+ //! Opt-in interpolation after GPUI resolves focus, hover, and active styles.
+-use crate::{BackgroundTag, Fill, Hsla, Rgba, Style, Window};
++use crate::{BackgroundTag, BoxShadow, Fill, Hsla, Rgba, Style, Window, px};
+ use std::time::{Duration, Instant};
+ 
+ /// Timing for interpolating the paint properties of an interactive element.
+ #[derive(Clone, Copy)]
+ pub struct StyleTransition {
+-    /// Duration for background, foreground, border, and opacity changes.
++    /// Duration for background, foreground, border, shadow, opacity, and brightness changes.
+     pub duration: Duration,
+     /// Maps an elapsed fraction to the interpolation fraction.
+     pub easing: fn(f32) -> f32,
+@@ -35,6 +35,8 @@ pub(super) struct StyleTransitionState {
+     border: Option<Track<Option<Hsla>>>,
+     opacity: Option<Track<f32>>,
+     scale: Option<Track<f32>>,
++    brightness: Option<Track<f32>>,
++    shadows: Option<Box<[Option<Track<BoxShadow>>]>>,
+ }
+ 
+ impl StyleTransitionState {
+@@ -88,6 +90,34 @@ impl StyleTransitionState {
+             timing.easing,
+             blend_color,
+         );
++        let had_style = self.opacity.is_some();
++        if !style.box_shadow.is_empty() || self.shadows.is_some() {
++            active |= self.sample_shadows(
++                &mut style.box_shadow,
++                now,
++                duration,
++                timing.easing,
++                had_style,
++            );
++        }
++        if style.paint_brightness.is_some() || self.brightness.is_some() {
++            if had_style && self.brightness.is_none() {
++                self.brightness = Some(Track {
++                    target: 1.,
++                    flight: None,
++                });
++            }
++            let mut brightness = style.paint_brightness.unwrap_or(1.);
++            active |= sample(
++                &mut self.brightness,
++                &mut brightness,
++                now,
++                duration,
++                timing.easing,
++                lerp,
++            );
++            style.paint_brightness = (brightness != 1.).then_some(brightness);
++        }
+         let mut opacity = style.opacity.unwrap_or(1.);
+         active |= sample(
+             &mut self.opacity,
+@@ -128,6 +158,40 @@ impl StyleTransitionState {
+         }
+         scale
+     }
++
++    fn sample_shadows(
++        &mut self,
++        shadows: &mut Vec<BoxShadow>,
++        now: Instant,
++        duration: Duration,
++        ease: fn(f32) -> f32,
++        had_style: bool,
++    ) -> bool {
++        let count = shadows.len();
++        let mut tracks = self.shadows.take().map(Vec::from).unwrap_or_default();
++        tracks.resize_with(count.max(tracks.len()), || None);
++        let mut active = false;
++        for (index, track) in tracks.iter_mut().enumerate() {
++            let mut value = shadows.get(index).copied().unwrap_or_else(empty_shadow);
++            if had_style && track.is_none() {
++                *track = Some(Track {
++                    target: empty_shadow(),
++                    flight: None,
++                });
++            }
++            active |= sample(track, &mut value, now, duration, ease, blend_shadow);
++            if index < count {
++                shadows[index] = value;
++            } else if value.color.a > 0. {
++                shadows.push(value);
++            }
++        }
++        if !active {
++            tracks.truncate(count);
++        }
++        self.shadows = (!tracks.is_empty()).then(|| tracks.into_boxed_slice());
++        active
++    }
+ }
+ 
+ struct Track<T> {
+@@ -211,6 +275,24 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
+     a + (b - a) * t
+ }
+ 
++fn empty_shadow() -> BoxShadow {
++    BoxShadow {
++        color: Hsla::default(),
++        offset: Default::default(),
++        blur_radius: px(0.),
++        spread_radius: px(0.),
++    }
++}
++
++fn blend_shadow(a: BoxShadow, b: BoxShadow, t: f32) -> BoxShadow {
++    BoxShadow {
++        color: blend_color(Some(a.color), Some(b.color), t).unwrap_or_default(),
++        offset: a.offset + (b.offset - a.offset) * t,
++        blur_radius: a.blur_radius + (b.blur_radius - a.blur_radius) * t,
++        spread_radius: a.spread_radius + (b.spread_radius - a.spread_radius) * t,
++    }
++}
++
+ fn blend_color(a: Option<Hsla>, b: Option<Hsla>, t: f32) -> Option<Hsla> {
+     let a = a.map(Rgba::from).unwrap_or_default();
+     let b = b.map(Rgba::from).unwrap_or_default();
+diff --git a/src/scene.rs b/src/scene.rs
+index 463724f6..10c41c67 100644
+--- a/src/scene.rs
++++ b/src/scene.rs
+@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
+ 
+ use crate::{
+     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Pixels,
+-    Point, Radians, ScaledPixels, Size, bounds_tree::BoundsTree, point,
++    Point, Radians, Rgba, ScaledPixels, Size, bounds_tree::BoundsTree, point,
+ };
+ use std::{
+     fmt::Debug,
+@@ -28,6 +28,7 @@ pub(crate) struct Scene {
+     primitive_bounds: BoundsTree<ScaledPixels>,
+     layer_stack: Vec<DrawOrder>,
+     transforms: Vec<TransformScope>,
++    brightness: Vec<f32>,
+     captures: Vec<(CaptureScope, usize)>,
+     captured_ranges: FxHashMap<*const (), CapturedRange>,
+     pub(crate) shadows: Vec<Shadow>,
+@@ -46,6 +47,7 @@ impl Scene {
+         self.primitive_bounds.clear();
+         self.layer_stack.clear();
+         self.transforms.clear();
++        self.brightness.clear();
+         self.captures.clear();
+         self.captured_ranges.clear();
+         self.paths.clear();
+@@ -79,18 +81,15 @@ impl Scene {
+ 
+     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
+         let primitive = primitive.into();
+-        if let Some(scope) = self.transforms.last().copied() {
++        if let Some(brightness) = self.brightness.last().copied() {
+             let mut painted = primitive.clone();
+-            painted.transform(scope);
+-            // Sprite geometry keeps its original bounds for the GPU transform.
+-            let clipped = scope
+-                .transform
+-                .bounds(*primitive.bounds())
+-                .intersect(&painted.content_mask().bounds);
+-            self.push_primitive(painted, clipped);
+-            // Cached child views replay their original coordinates under the current transform.
+-            self.paint_operations
+-                .push(PaintOperation::Primitive(primitive));
++            painted.adjust_brightness(brightness);
++            self.insert_painted(primitive, painted);
++            return;
++        }
++        if let Some(scope) = self.transforms.last().copied() {
++            let painted = primitive.clone();
++            self.insert_transformed(primitive, painted, scope);
+         } else {
+             let clipped = primitive
+                 .bounds()
+@@ -102,6 +101,39 @@ impl Scene {
+         }
+     }
+ 
++    fn insert_painted(&mut self, original: Primitive, painted: Primitive) {
++        if let Some(scope) = self.transforms.last().copied() {
++            self.insert_transformed(original, painted, scope);
++        } else {
++            let clipped = painted.bounds().intersect(&painted.content_mask().bounds);
++            if self.push_primitive(painted, clipped).is_some() {
++                self.paint_operations.push(PaintOperation::Primitive(original));
++            }
++        }
++    }
++
++    fn insert_transformed(&mut self, original: Primitive, mut painted: Primitive, scope: TransformScope) {
++        painted.transform(scope);
++        // Sprite geometry keeps its original bounds for the GPU transform.
++        let clipped = scope
++            .transform
++            .bounds(*original.bounds())
++            .intersect(&painted.content_mask().bounds);
++        self.push_primitive(painted, clipped);
++        // Cached child views replay their original coordinates under the current transform.
++        self.paint_operations.push(PaintOperation::Primitive(original));
++    }
++
++    pub(crate) fn push_brightness(&mut self, brightness: f32) {
++        self.brightness.push(self.brightness.last().copied().unwrap_or(1.) * brightness);
++        self.paint_operations.push(PaintOperation::StartBrightness(brightness));
++    }
++
++    pub(crate) fn pop_brightness(&mut self) {
++        self.brightness.pop();
++        self.paint_operations.push(PaintOperation::EndBrightness);
++    }
++
+     fn push_primitive(
+         &mut self,
+         mut primitive: Primitive,
+@@ -225,6 +257,8 @@ impl Scene {
+                     self.push_transform(*transform, *clip, *replay)
+                 }
+                 PaintOperation::EndTransform => self.pop_transform(),
++                PaintOperation::StartBrightness(value) => self.push_brightness(*value),
++                PaintOperation::EndBrightness => self.pop_brightness(),
+                 PaintOperation::StartCapture(scope) => self.begin_capture(scope.clone()),
+                 PaintOperation::EndCapture => self.end_capture(),
+             }
+@@ -485,6 +519,8 @@ pub(crate) enum PaintOperation {
+     EndLayer,
+     StartTransform(SceneTransform, Bounds<ScaledPixels>, bool),
+     EndTransform,
++    StartBrightness(f32),
++    EndBrightness,
+     StartCapture(CaptureScope),
+     EndCapture,
+ }
+@@ -502,6 +538,33 @@ pub(crate) enum Primitive {
+ }
+ 
+ impl Primitive {
++    fn adjust_brightness(&mut self, brightness: f32) {
++        let color = |color: Hsla| {
++            let mut rgb = Rgba::from(color);
++            rgb.r = (rgb.r * brightness).clamp(0., 1.);
++            rgb.g = (rgb.g * brightness).clamp(0., 1.);
++            rgb.b = (rgb.b * brightness).clamp(0., 1.);
++            Hsla::from(rgb)
++        };
++        let background = |background: &mut Background| {
++            background.solid = color(background.solid);
++            for stop in &mut background.colors {
++                stop.color = color(stop.color);
++            }
++        };
++        match self {
++            Self::Shadow(p) => p.color = color(p.color),
++            Self::Quad(p) => {
++                background(&mut p.background);
++                p.border_color = color(p.border_color);
++            }
++            Self::Path(p) => background(&mut p.color),
++            Self::Underline(p) => p.color = color(p.color),
++            Self::MonochromeSprite(p) => p.color = color(p.color),
++            Self::PolychromeSprite(_) | Self::Surface(_) | Self::BackdropBlur(_) => {}
++        }
++    }
++
+     fn fade(&mut self, opacity: f32) {
+         match self {
+             Self::Shadow(p) => p.color = p.color.opacity(opacity),
+diff --git a/src/style.rs b/src/style.rs
+index 42f8f25e..ca90ed2e 100644
+--- a/src/style.rs
++++ b/src/style.rs
+@@ -260,6 +260,9 @@ pub struct Style {
+     /// The opacity of this element
+     pub opacity: Option<f32>,
+ 
++    /// CSS-style brightness of the subtree's solid, gradient, and glyph colors.
++    pub paint_brightness: Option<f32>,
++
+     /// The grid columns of this element
+     /// Equivalent to the Tailwind `grid-cols-<number>`
+     pub grid_cols: Option<u16>,
+@@ -304,7 +307,7 @@ pub enum Visibility {
+ }
+ 
+ /// The possible values of the box-shadow property
+-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
++#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+ pub struct BoxShadow {
+     /// What color should the shadow have?
+     pub color: Hsla,
+@@ -769,6 +772,7 @@ impl Default for Style {
+             text: TextStyleRefinement::default(),
+             mouse_cursor: None,
+             opacity: None,
++            paint_brightness: None,
+             grid_rows: None,
+             grid_cols: None,
+             grid_location: None,

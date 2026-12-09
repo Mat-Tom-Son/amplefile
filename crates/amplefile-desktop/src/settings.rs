@@ -95,6 +95,7 @@ impl Page {
 pub(crate) struct Settings {
     setup: harness_setup::Controls,
     navigation: shell::Navigation,
+    page_motion: crate::motion::SettingsPageMotion,
     icon_credits: bool,
     limits_open: bool,
     sharing_action: Option<ComputerControlAction>,
@@ -551,28 +552,18 @@ impl Settings {
                 list = list.child(self.setup_controls(h, cx));
             }
             if let Some(pi) = self.catalog.iter().find(|h| harness_setup::other(h)) {
+                let open = self.setup.other_open;
                 list = list.child(
-                    Button::new("other-agent-apps")
-                        .ghost()
-                        .xsmall()
-                        .h(px(34.))
-                        .px(px(14.))
-                        .justify_start()
-                        .accessible_as(Role::Button, "Other AI Agent Apps")
-                        .accessible_properties({
-                            let open = self.setup.other_open;
-                            move |node| node.set_expanded(open)
-                        })
-                        .child(div().text_size(px(13.)).child(if self.setup.other_open {
-                            "⌄   Other AI Agent Apps"
-                        } else {
-                            "›   Other AI Agent Apps"
-                        }))
-                        .on_click(cx.listener(|s, _, _, cx| s.toggle_other_apps(cx))),
+                    crate::controls::Disclosure::new(
+                        "other-agent-apps",
+                        "Other AI Agent Apps",
+                        open,
+                        cx.listener(|s, _, _, cx| s.toggle_other_apps(cx)),
+                    )
+                    .when(open, |disclosure| {
+                        disclosure.body(self.setup_controls(pi, cx))
+                    }),
                 );
-                if self.setup.other_open {
-                    list = list.child(self.setup_controls(pi, cx));
-                }
             }
             section = section.child(list);
         }
@@ -611,22 +602,13 @@ impl Render for Settings {
                 Page::Shortcuts => self.shortcuts(cx),
             }
         };
-        use gpui::AnimationExt;
-        let inner = if crate::appearance::reduce_motion() {
-            inner.into_any_element()
-        } else {
-            inner
-                .with_animation(
-                    ("settings-page-enter", self.page as usize),
-                    crate::motion::settings_page(),
-                    |page, progress| {
-                        page.relative()
-                            .top(px(4. * (1. - progress)))
-                            .opacity(progress)
-                    },
-                )
-                .into_any_element()
-        };
+        let progress = self.page_motion.sample(self.page as usize, w);
+        let inner = inner
+            .when(progress < 1., |page| {
+                page.paint_transform(crate::motion::settings_page_paint(progress))
+                    .opacity(progress)
+            })
+            .into_any_element();
         let content = self.content(narrow, inner, cx);
         div()
             .size_full()
@@ -778,6 +760,7 @@ fn open_in(
         let focus = cx.focus_handle();
         let view = Settings {
             navigation: shell::Navigation::new(cx),
+            page_motion: Default::default(),
             icon_credits: false,
             setup: harness_setup::Controls::new(w, cx),
             limits_open: false,
