@@ -3796,12 +3796,12 @@
       },
       "closeWhen": "The installed rebuild's desktop entry, icon and window app_id match the released identity, and are defined once.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -3826,15 +3826,15 @@
       },
       "closeWhen": "After replacing 0.4.1, the existing folder default and pinned launcher open the rebuild without the person choosing again.",
       "confidence": "likely",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "relatedSlices": [
         "BE-PLAT OS integration (FileManager1 / MIME default)"
       ],
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -12556,12 +12556,12 @@
       },
       "closeWhen": "Launching the desktop binary with --amplefile-cli-request <uuid> either answers the request or exits quickly with a written refusal the 0.4.1 CLI can read.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -12888,12 +12888,12 @@
       },
       "closeWhen": "Upgrading with 0.4.1 as folder handler shows On (or offers migration), and turning it off never restores a removed AmpleFile entry.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -12999,12 +12999,12 @@
       },
       "closeWhen": "A 0.4.1 profile's added sidebar folders appear in the rebuild's sidebar.",
       "confidence": "likely",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -13028,12 +13028,12 @@
       },
       "closeWhen": "`amplefile-desktop ~/Documents` from a shell opens the rebuild window after a package install.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -25100,12 +25100,12 @@
       },
       "closeWhen": "The first rebuild launch on a 0.4.1 profile restores its windows.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -25129,12 +25129,12 @@
       },
       "closeWhen": "Open Recent lists the Connected Folders a 0.4.1 profile showed last.",
       "confidence": "likely",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -25158,12 +25158,12 @@
       },
       "closeWhen": "The folder picker opens in the last directory the 0.4.1 profile used.",
       "confidence": "likely",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {
@@ -25476,12 +25476,12 @@
       },
       "closeWhen": "Release artifacts follow the published naming, and the release field follows the linux-VERSION-N rule.",
       "confidence": "verified",
-      "status": "blocked",
+      "status": "closed",
       "slice": "BE-PLAT",
       "resolution": {
-        "merge": "dfaec2d7",
-        "note": "Needs the released identity; blocked by the side-by-side decision",
-        "status": "blocked"
+        "merge": "ab032d76",
+        "note": "Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock",
+        "status": "closed"
       }
     },
     {

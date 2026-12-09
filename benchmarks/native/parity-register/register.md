@@ -18,7 +18,7 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 
 Kinds: missing 6, different 5.
 
-**Progress:** 827 closed, 16 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 837 closed, 6 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -152,6 +152,8 @@ Kinds: missing 6, different 5.
 | BE-PLAT-028 | P1 | Files passed on the command line are refused with exit 2 instead of opening their folder with the file selected | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-029 | P1 | Closing the last window ends the app once work is idle, so Automations stop running | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-032 | P1 | No login-shell environment repair for desktop launches | closed | dfaec2d7 | CLI, launch and Linux integration parity |
+| BE-PLAT-035 | P1 | Desktop entry has a different file name, name, icon id and WM class | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
+| BE-PLAT-036 | P1 | Changing the desktop id leaves existing pins and the folder default pointing at the old entry | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-038 | P1 | Both apps write the same Skill file and each reports the other's as outdated | closed | f1b39041 | Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content |
 | BE-PLAT-039 | P1 | CLI crate has no tests for parsing, JSON envelope, exit codes or error routing | closed | dc6d694b | CLI and platform parity, second pass |
 | BE-PLAT-090 | P1 | File picker portal service points into the AppImage mount | closed | 9f930b2d | CLI and platform parity, third pass |
@@ -430,6 +432,7 @@ Kinds: missing 6, different 5.
 | BE-PLAT-073 | P2 | Act requests have no freshness window or queue refusal | closed | 9f930b2d | CLI and platform parity, third pass |
 | BE-PLAT-074 | P2 | Socket directory in shared /tmp can be pre-created by another user | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-075 | P2 | A missing or unreadable path on the command line aborts the whole launch with exit 2 | closed | dfaec2d7 | CLI, launch and Linux integration parity |
+| BE-PLAT-076 | P2 | A launch carrying --amplefile-cli-request is refused as a path instead of being answered | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-077 | P2 | Single-instance rendezvous lives in a shared /tmp directory another user can pre-create | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-078 | P2 | Rebuild docs say closing the last window keeps the app alive, which Linux code does not do | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-079 | P2 | No 'AmpleFile is still running' notice when the last window closes | closed | 00aeb483 | One-time still-running notice after the last visible window closes |
@@ -437,9 +440,12 @@ Kinds: missing 6, different 5.
 | BE-PLAT-081 | P2 | Tray item disappears when the Engine retires instead of staying until Quit | closed | cca6f877 | AmpleFile Agent popover parity |
 | BE-PLAT-082 | P2 | Tray left click opens the AmpleFile Agent instead of bringing the window forward | closed | cca6f877 | AmpleFile Agent popover parity |
 | BE-PLAT-083 | P2 | Nothing keeps the computer from idle-suspending while turns run | closed | dc6d694b | CLI and platform parity, second pass |
+| BE-PLAT-088 | P2 | Open Folders with AmpleFile treats the 0.4.1 desktop entry as another app | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-089 | P2 | FileManager1 service file points into the AppImage's temporary mount | closed | 9f930b2d | CLI and platform parity, third pass |
 | BE-PLAT-091 | P2 | A 0.4.1-enabled picker reads On even though its service still runs the 0.4.1 Python portal | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-092 | P2 | Open With → Other Application… picker is missing | closed | 00aeb483 | Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch |
+| BE-PLAT-093 | P2 | Folders added to the sidebar (sidebar-folders.json) are not read | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
+| BE-PLAT-094 | P2 | No /usr/bin/amplefile-desktop launcher | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-095 | P2 | libsecret is loaded at run time but is not a package dependency | closed | f1b39041 | Preview keys use their own keyring identity with Secret Service and KWallet; libsecret declared in the RPM (DEB build unverified) |
 | BE-PLAT-096 | P2 | Hard requirement on Vulkan with no driver dependency or software fallback | closed | dc6d694b | CLI and platform parity, second pass |
 | BE-PLAT-097 | P2 | No SHA256SUMS, build record, release source record or source archive | closed | af370a63 | Packaging and platform, fifth pass |
@@ -849,6 +855,9 @@ Kinds: missing 6, different 5.
 | BE-PLAT-180 | P3 | Keyring items are keyed by a hash of the profile path | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-181 | P3 | Unreadable released records are not set aside or reported as needing re-entry | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-182 | P3 | AMPLEFILE_STATE_DIR moves the desktop profile in the rebuild | closed | dfaec2d7 | CLI, launch and Linux integration parity |
+| BE-PLAT-183 | P3 | Saved window placements (window-state.json) are not carried over | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
+| BE-PLAT-184 | P3 | Linux Open Recent (recent-connected-folders.json) is not read | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
+| BE-PLAT-185 | P3 | desktop-preferences.json (picker folder, notice once-flag) is not read | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-186 | P3 | Display backend preference differs: X11 via XWayland in 0.4.1, native Wayland in the rebuild | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-189 | P3 | No GNOME Keyring recommendation | closed | af370a63 | Packaging and platform, fifth pass |
 | BE-PLAT-190 | P3 | RPM does not require xdg-desktop-portal | closed | dc6d694b | CLI and platform parity, second pass |
@@ -857,6 +866,7 @@ Kinds: missing 6, different 5.
 | BE-PLAT-193 | P3 | Desktop entry lacks GenericName and Keywords and uses different Categories, Comment and Exec field code | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-194 | P3 | Only a 256-pixel PNG icon is shipped | closed | dc6d694b | CLI and platform parity, second pass |
 | BE-PLAT-195 | P3 | Package metadata identifies a local development build | closed | dc6d694b | CLI and platform parity, second pass |
+| BE-PLAT-196 | P3 | Artifact file names and RPM release field differ from the released scheme | closed | ab032d76 | Identity lane: the Rust app takes over the released Linux identity and reads the 0.4.1 profile, with gated profile access and an Electron-compatible lock |
 | BE-PLAT-197 | P3 | Uninstalling leaves user-level command links and registrations pointing at removed files | closed | dfaec2d7 | CLI, launch and Linux integration parity |
 | BE-PLAT-198 | P3 | Removing a Skill leaves its empty folder | closed | f1b39041 | Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content |
 | BE-PLAT-199 | P3 | Add Skill is offered even when Claude Code or Codex is not installed | closed | f1b39041 | Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content |
@@ -886,21 +896,11 @@ Kinds: missing 6, different 5.
 | BE-ENG-009 | P1 | Workers have no browser page input tools (browser_click, browser_hover, browser_drag, browser_type, browser_press, browser_scroll) | blocked | 847924a9 | Browser tools: declared scope cut |
 | BE-ENG-010 | P1 | Workers have no browser files tools (browser_upload, browser_downloads) | blocked | 847924a9 | Browser tools: declared scope cut |
 | BE-ENG-011 | P1 | Workers have no browser dialogs tools (browser_dialog) | blocked | 847924a9 | Browser tools: declared scope cut |
-| BE-PLAT-035 | P1 | Desktop entry has a different file name, name, icon id and WM class | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-036 | P1 | Changing the desktop id leaves existing pins and the folder default pointing at the old entry | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | FE-WIN-026 | P2 | Built-in Browser pane and toolbar Browser button are not in the rebuild | blocked | a604dd1c | Browser pane: declared scope cut |
 | FE-WIN-037 | P2 | Item menu lacks Attach to Chat | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-WIN-040 | P2 | No Add Files Here… | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-SET-102 | P2 | Title-bar window buttons ignore the desktop's button layout | invalid |  | The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1 |
 | BE-ENG-041 | P2 | Steering a Copilot turn is refused | invalid |  | 0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release |
-| BE-PLAT-076 | P2 | A launch carrying --amplefile-cli-request is refused as a path instead of being answered | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-088 | P2 | Open Folders with AmpleFile treats the 0.4.1 desktop entry as another app | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-093 | P2 | Folders added to the sidebar (sidebar-folders.json) are not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-094 | P2 | No /usr/bin/amplefile-desktop launcher | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-183 | P3 | Saved window placements (window-state.json) are not carried over | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-184 | P3 | Linux Open Recent (recent-connected-folders.json) is not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-185 | P3 | desktop-preferences.json (picker folder, notice once-flag) is not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
-| BE-PLAT-196 | P3 | Artifact file names and RPM release field differ from the released scheme | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 
 ## Deferred
 
