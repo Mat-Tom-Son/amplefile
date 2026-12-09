@@ -1,0 +1,220 @@
+{
+  "baseCommit": "f3ec11c9",
+  "reference": "linux-0.4.1",
+  "mode": "Worker holding an accepted turn open using the local protocol fixture",
+  "sampleSeconds": 30,
+  "postInputWarmupSeconds": 1.25,
+  "softwareX11RectangleUpload": {
+    "binaries": {
+      "base": {
+        "amplefile-desktop": "a6e4dca7b3c5473d51075e291422cfd7381c985f1fbe491d26f76885e3391cc9",
+        "amplefile-engine": "3ac527ef5a821fcdc59e9c4906dba6ab5605ad0da9d48d1f926ca01a622f3014"
+      },
+      "tip": {
+        "amplefile-desktop": "bf570dcac35b3c56aa1435aeddfc974d981fddb1b939a5b0cce04b49cbb4dd16",
+        "amplefile-engine": "3ac527ef5a821fcdc59e9c4906dba6ab5605ad0da9d48d1f926ca01a622f3014"
+      }
+    },
+    "vulkanDriver": "lvp_icd.x86_64.json",
+    "lavapipeThreads": "4",
+    "pairs": [
+      {
+        "order": [
+          "base",
+          "tip"
+        ],
+        "base": {
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000411326996982,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 743,
+              "engineTicks": 11,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 20.64404296875
+            }
+          }
+        },
+        "tip": {
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000435963011114,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 776,
+              "engineTicks": 12,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 23.76318359375
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "tip",
+          "base"
+        ],
+        "base": {
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000360300997272,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 777,
+              "engineTicks": 10,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 18.1162109375
+            }
+          }
+        },
+        "tip": {
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.001053364016116,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 753,
+              "engineTicks": 10,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 19.10302734375
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "base",
+          "tip"
+        ],
+        "base": {
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.00041119600064,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 739,
+              "engineTicks": 11,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 17.1630859375
+            }
+          }
+        },
+        "tip": {
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.00081852299627,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 784,
+              "engineTicks": 10,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 19.1181640625
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "tip",
+          "base"
+        ],
+        "base": {
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.00042530099745,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 737,
+              "engineTicks": 11,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 13.56591796875
+            }
+          }
+        },
+        "tip": {
+          "worker": {
+            "attempt": 2,
+            "cpu": {
+              "idleSeconds": 30.000306668982375,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 734,
+              "engineTicks": 11,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 13.85400390625
+            }
+          }
+        }
+      },
+      {
+        "order": [
+          "base",
+          "tip"
+        ],
+        "base": {
+          "worker": {
+            "attempt": 2,
+            "cpu": {
+              "idleSeconds": 30.000361109996447,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 716,
+              "engineTicks": 10,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 12.03662109375
+            }
+          }
+        },
+        "tip": {
+          "worker": {
+            "attempt": 1,
+            "cpu": {
+              "idleSeconds": 30.000890015013283,
+              "clockTicksPerSecond": 100,
+              "desktopTicks": 779,
+              "engineTicks": 12,
+              "workerActive": true,
+              "privateSystemBus": true,
+              "load": 15.21923828125
+            }
+          }
+        }
+      }
+    ],
+    "summary": {
+      "workerDesktopCpuPercent": {
+        "base": 24.633,
+        "tip": 25.866,
+        "medianPairedChange": 1.1,
+        "pairedChanges": [
+          1.1,
+          -0.801,
+          1.5,
+          -0.1,
+          2.1
+        ]
+      },
+      "workerEngineCpuPercent": {
+        "base": 0.367,
+        "tip": 0.367,
+        "medianPairedChange": 0.0,
+        "pairedChanges": [
+          0.033,
+          -0.0,
+          -0.033,
+          0.0,
+          0.067
+        ]
+      }
+    },
+    "buildNote": "The frozen executable uses the retained X11 rectangle path. It predates the widened byte count used to reject oversized rectangles."
+  }
+}
