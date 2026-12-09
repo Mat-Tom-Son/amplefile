@@ -17,26 +17,19 @@ use gpui::{ClickEvent, Div, ScrollStrategy, SharedString, div, uniform_list};
 use gpui_component::{Placement, tooltip::Tooltip};
 use std::rc::Rc;
 
-pub(super) fn boot_loading() -> Div {
-    use gpui::{Animation, AnimationExt, PaintTransform, point};
+pub(super) fn boot_loading(progress: f32) -> Div {
+    use gpui::{PaintTransform, point};
     let art = crate::assets::brand_lockup(!crate::appearance::is_light()).map(|art| {
-        let art = div().child(gpui::img(art).w(px(216.85)).h(px(40.)));
-        if crate::appearance::reduce_motion() {
-            return art.into_any_element();
-        }
-        art.with_animation(
-            "file-window-lockup",
-            Animation::new(std::time::Duration::from_millis(460))
-                .with_easing(crate::motion::brand_entrance),
-            |art, t| {
+        div()
+            .child(gpui::img(art).w(px(216.85)).h(px(40.)))
+            .when(progress < 1., |art| {
+                let t = crate::motion::brand_entrance(progress);
                 art.opacity(t).paint_transform(PaintTransform::new(
                     0.97 + 0.03 * t,
                     point(px(0.), px(6. * (1. - t))),
                     point(0.5, 0.5),
                 ))
-            },
-        )
-        .into_any_element()
+            })
     });
     let message = "Loading your Connected Folders and Workers.";
     column()
