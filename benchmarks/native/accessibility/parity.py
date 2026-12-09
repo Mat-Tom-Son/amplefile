@@ -909,7 +909,8 @@ def trash_show(exe, folder, scratch):
     assert not item.exists()
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
-            focus_window("AmpleFile", (1100, 740))
+            window = focus_window("AmpleFile", (1100, 740))
+            subprocess.run(["xdotool", "mousemove", "--window", str(window), "20", "40"], check=True)
             activate(named("Trash", "button", named("Sidebar", "landmark")))
             listing = named("Trash contents", "list box")
             activate(named(item.name, "list item", listing))
@@ -1234,6 +1235,7 @@ def listing_details(exe, folder, scratch):
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as desktop:
         try:
             window = focus_window("AmpleFile", (1280, 800))
+            subprocess.run(["xdotool", "mousemove", "--window", str(window), "20", "40"], check=True)
             frame = named(folder.name, "frame")
             listing = named(f"{folder.name} contents", "list box", frame)
             titles = scratch / "window-titles.txt"
@@ -1688,8 +1690,8 @@ def file_window(exe, folder, scratch):
 
             def scrolled():
                 selection = [node.name for node in tree(files) if selected(node)]
-                assert selection == ["Scroll 12.txt"], selection
-                return component.getExtents(at.DESKTOP_COORDS)[1] < y_before
+                return (selection == ["Scroll 12.txt"]
+                        and component.getExtents(at.DESKTOP_COORDS)[1] < y_before)
 
             eventually("AT-SPI moved the file viewport without changing selection", scrolled)
             print("Window menu, title-bar buttons, tabs, New Folder, Search, and selection-preserving scroll passed")
