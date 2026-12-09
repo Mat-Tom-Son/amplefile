@@ -95,6 +95,7 @@ impl Page {
 pub(crate) struct Settings {
     setup: harness_setup::Controls,
     navigation: shell::Navigation,
+    page_motion: crate::motion::SettingsPageMotion,
     icon_credits: bool,
     limits_open: bool,
     sharing_action: Option<ComputerControlAction>,
@@ -601,22 +602,13 @@ impl Render for Settings {
                 Page::Shortcuts => self.shortcuts(cx),
             }
         };
-        use gpui::AnimationExt;
-        let inner = if crate::appearance::reduce_motion() {
-            inner.into_any_element()
-        } else {
-            inner
-                .with_animation(
-                    ("settings-page-enter", self.page as usize),
-                    crate::motion::settings_page(),
-                    |page, progress| {
-                        page.relative()
-                            .top(px(4. * (1. - progress)))
-                            .opacity(progress)
-                    },
-                )
-                .into_any_element()
-        };
+        let progress = self.page_motion.sample(self.page as usize, w);
+        let inner = inner
+            .when(progress < 1., |page| {
+                page.paint_transform(crate::motion::settings_page_paint(progress))
+                    .opacity(progress)
+            })
+            .into_any_element();
         let content = self.content(narrow, inner, cx);
         div()
             .size_full()
@@ -768,6 +760,7 @@ fn open_in(
         let focus = cx.focus_handle();
         let view = Settings {
             navigation: shell::Navigation::new(cx),
+            page_motion: Default::default(),
             icon_credits: false,
             setup: harness_setup::Controls::new(w, cx),
             limits_open: false,

@@ -660,8 +660,34 @@ pub fn dialog_card_transform(progress: f32, motion: DialogMotion) -> PaintTransf
     )
 }
 
-pub fn settings_page() -> gpui::Animation {
-    gpui::Animation::new(BASE).with_easing(smooth)
+#[derive(Default)]
+pub(crate) struct SettingsPageMotion {
+    page: Option<usize>,
+    entrance: Option<FrameStart>,
+}
+
+impl SettingsPageMotion {
+    pub(crate) fn sample(&mut self, page: usize, window: &Window) -> f32 {
+        let changed = self.page.replace(page) != Some(page);
+        if appearance::reduce_motion() {
+            self.entrance = None;
+        } else if changed {
+            self.entrance = Some(FrameStart::default());
+        }
+        if let Some(clock) = &mut self.entrance {
+            let elapsed = clock.elapsed(window);
+            if elapsed < BASE {
+                window.request_animation_frame();
+                return smooth(elapsed.as_secs_f32() / BASE.as_secs_f32());
+            }
+            self.entrance = None;
+        }
+        1.
+    }
+}
+
+pub(crate) fn settings_page_paint(progress: f32) -> PaintTransform {
+    PaintTransform::new(1., point(px(0.), px(4. * (1. - progress))), point(0., 0.))
 }
 
 /// A branch owns travel only during an explicit disclosure. Logical expansion
@@ -873,6 +899,9 @@ mod tests {
             let review = dialog_card_transform(easing(time), DialogMotion::Review);
             near(review.scale, 0.98 + 0.02 * ease_out);
             near(f32::from(review.translation.y), 8. * (1. - ease_out));
+            let settings = settings_page_paint(progress);
+            near(f32::from(settings.translation.y), 4. * (1. - smoothing));
+            assert_eq!(settings.scale, 1.);
             let (menu, opacity) = menu_paint(time, false);
             near(menu.scale, 0.96 + 0.04 * smoothing);
             near(f32::from(menu.translation.y), -4. * (1. - smoothing));
