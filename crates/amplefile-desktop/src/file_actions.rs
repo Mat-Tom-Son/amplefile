@@ -443,6 +443,15 @@ impl FileManager {
                                 .unwrap_or("Some items could not be transferred.");
                             notices.push(format!("{path} · {detail}"));
                         }
+                        let warnings = outcome["warnings"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|warning| {
+                                let message = warning["message"].as_str()?;
+                                Some(format!("{} · {message}", warning["path"].as_str()?))
+                            })
+                            .collect::<Vec<_>>();
                         let gone = outcome["replaced"]
                             .as_array()
                             .into_iter()
@@ -457,7 +466,11 @@ impl FileManager {
                             ));
                         }
                         if !notices.is_empty() {
+                            notices.extend(warnings);
                             this.operation_notice = Some(OperationNotice::Error(notices.join(" ")));
+                        } else if !warnings.is_empty() {
+                            this.operation_notice =
+                                Some(OperationNotice::Notice(warnings.join(" ")));
                         }
                         if changes_trash {
                             trash::changed(cx);

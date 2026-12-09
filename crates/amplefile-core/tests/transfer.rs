@@ -743,3 +743,106 @@ fn filesystem_without_noreplace_keeps_occupants_and_moves_files_and_folders() ->
     );
     Ok(())
 }
+
+#[test]
+fn a_terminal_receipt_failure_preserves_the_report_of_a_completed_departure() -> io::Result<()> {
+    use amplefile_core::{
+        ConflictPolicy, DepartureJournal, FileOperation, execute_receipted_transfer,
+        review_transfer,
+    };
+    use serde_json::Value;
+    struct BrokenJournal(Vec<Value>);
+    impl DepartureJournal for BrokenJournal {
+        fn begin(
+            &mut self,
+            source: &Path,
+            from: Option<&str>,
+            to: Option<&str>,
+        ) -> io::Result<String> {
+            assert_eq!(source.file_name().unwrap(), "departing.txt");
+            assert!(from.is_some() && to.is_none());
+            Ok("fixture-departure".into())
+        }
+        fn finish(&mut self, receipt: &str, result: io::Result<Value>) -> io::Result<()> {
+            assert_eq!(receipt, "fixture-departure");
+            self.0.push(result?);
+            Err(io::Error::other(
+                "receipt filesystem stopped accepting writes",
+            ))
+        }
+    }
+
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let project = scratch.path().join("Project");
+    let destination = scratch.path().join("Destination");
+    fs::create_dir(&project)?;
+    fs::create_dir(&destination)?;
+    let registered = Registry::connect(&state, &project)?;
+    let item = project.join("departing.txt");
+    fs::write(&item, b"the file moved")?;
+    let review = review_transfer(&state, std::slice::from_ref(&item), &destination, true)?;
+    let mut journal = BrokenJournal(Vec::new());
+    let answer = execute_receipted_transfer(
+        &state,
+        &review,
+        &ConflictPolicy::default(),
+        "fixture",
+        &FileOperation::default(),
+        &mut journal,
+        |_, _, _| unreachable!(),
+    )?;
+
+    let landed = destination.join("departing.txt");
+    assert!(!item.exists());
+    assert_eq!(fs::read(&landed)?, b"the file moved");
+    assert_eq!(answer.written, [landed]);
+    assert_eq!(answer.moves.len(), 1);
+    assert_eq!(journal.0[0]["connectedFolderId"], registered.id);
+    assert!(!answer.partial);
+    assert!(answer.failed.is_none());
+    assert_eq!(answer.warnings[0]["path"], serde_json::json!(item));
+    assert!(
+        answer.warnings[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("receipt filesystem stopped accepting writes")
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cross_device_move_retains_a_differently_labelled_selinux_original() -> io::Result<()> {
+    let source_dir = tempfile::tempdir()?;
+    let target_dir = tempfile::tempdir_in("/dev/shm")?;
+    let state = source_dir.path().join("profile");
+    fs::create_dir(&state)?;
+    let source = source_dir.path().join("labelled");
+    let expected = target_dir.path().join("label-probe");
+    fs::write(&source, b"keep both labelled copies")?;
+    fs::write(&expected, b"probe")?;
+    let label = xattr::get(&source, "security.selinux")?;
+    let target_label = xattr::get(&expected, "security.selinux")?;
+    let pin = fs::metadata(&source)?;
+    if label.is_none()
+        || target_label.is_none()
+        || label == target_label
+        || pin.dev() == fs::metadata(&expected)?.dev()
+    {
+        use std::io::Write;
+        writeln!(
+            io::stderr(),
+            "SKIP labelled move: the fixture needs two mounts with different SELinux labels"
+        )?;
+        return Ok(());
+    }
+    let target = target_dir.path().join("labelled");
+    let result = move_path(&state, &source, &target, pin.dev(), pin.ino())?;
+    assert!(!result.original_removed, "{result:?}");
+    assert_eq!(fs::read(&source)?, b"keep both labelled copies");
+    assert_eq!(fs::read(&target)?, b"keep both labelled copies");
+    assert_eq!(xattr::get(&source, "security.selinux")?, label);
+    assert_eq!(xattr::get(&target, "security.selinux")?, target_label);
+    Ok(())
+}

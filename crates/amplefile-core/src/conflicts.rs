@@ -93,6 +93,50 @@ pub struct TransferAnswer {
     pub left_in_target: Vec<PathBuf>,
     pub failed: Option<Value>,
     pub partial: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<Value>,
+}
+
+impl TransferAnswer {
+    fn warn_after_effect(&mut self, path: &Path, action: &str, error: io::Error) {
+        self.warnings
+            .push(json!({"path":path,"message":format!("{action}: {error}")}));
+    }
+
+    fn settle_departure(
+        &mut self,
+        journal: &mut Option<&mut dyn DepartureJournal>,
+        receipt: Option<&str>,
+        path: &Path,
+        result: io::Result<Value>,
+    ) -> io::Result<()> {
+        if let (Some(journal), Some(receipt)) = (journal.as_deref_mut(), receipt) {
+            let recorded = result
+                .as_ref()
+                .cloned()
+                .map_err(|error| io::Error::new(error.kind(), error.to_string()));
+            if let Err(error) = journal.finish(receipt, recorded) {
+                self.warn_after_effect(path, "Could not finish the departure receipt", error);
+            }
+        }
+        result.map(|_| ())
+    }
+}
+
+fn sync_move(
+    source: (&Path, &OwnedFd),
+    destination: (&Path, &OwnedFd),
+    answer: &mut TransferAnswer,
+) {
+    for (path, directory) in [source, destination] {
+        if let Err(error) = fs::fsync(directory) {
+            answer.warn_after_effect(
+                path,
+                "Could not sync the folder after moving the item",
+                error.into(),
+            );
+        }
+    }
 }
 
 /// The Host journals each original released across a place boundary.
@@ -760,7 +804,7 @@ impl Staged {
         }
         self.stage.preserve = false;
         if let Some(note) = &self.journal {
-            note.finish()?
+            note.finish()?;
         }
         Ok(())
     }
@@ -814,7 +858,12 @@ impl Staged {
                     )),
                     Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
                 };
-                let settled = finish_departure(journal, replacement.as_deref(), settlement);
+                let settled = answer.settle_departure(
+                    journal,
+                    replacement.as_deref(),
+                    &dest.path,
+                    settlement,
+                );
                 let r = deleted?;
                 let mut record = r.recovery;
                 record["recovery"] = record["kind"].take();
@@ -879,7 +928,12 @@ impl Staged {
         if let Some(result) = &self.moved {
             let movement = json!({"from":self.unit.source,"to":written});
             if result.original_removed {
-                answer.moves.push(movement)
+                answer.moves.push(movement);
+                if let Some(note) = &result.note {
+                    answer
+                        .warnings
+                        .push(json!({"path":self.unit.source,"message":note}));
+                }
             } else {
                 answer.partial = true;
                 if result.partly_removed {
@@ -895,7 +949,20 @@ impl Staged {
                 }
             }
         }
-        fs::fsync(&dest.dir)?;
+        if let Err(error) = fs::fsync(&dest.dir) {
+            if self.deferred_departure.is_some() {
+                answer
+                    .copies
+                    .push(json!({"from":self.unit.source,"to":written}));
+                answer.not_removed.push(self.unit.source.clone());
+                return Err(error.into());
+            }
+            answer.warn_after_effect(
+                &written,
+                "Could not sync the destination after placement",
+                error.into(),
+            );
+        }
         if let Some(source_stamp) = &self.deferred_departure {
             let departure = self.release_connected_source(
                 state,
@@ -943,15 +1010,23 @@ impl Staged {
                 Err(error) => {
                     answer.copies.push(movement);
                     answer.not_removed.push(self.unit.source.clone());
-                    if let Some(note) = &self.journal {
-                        note.finish()?;
+                    if let Some(note) = &self.journal
+                        && let Err(error) = note.finish()
+                    {
+                        answer.warn_after_effect(
+                            &written,
+                            "Could not finish the transfer record",
+                            error,
+                        );
                     }
                     return Err(error);
                 }
             }
         }
-        if let Some(note) = &self.journal {
-            note.finish()?
+        if let Some(note) = &self.journal
+            && let Err(error) = note.finish()
+        {
+            answer.warn_after_effect(&written, "Could not finish the transfer record", error);
         }
         Ok(())
     }
@@ -1417,8 +1492,7 @@ fn execute_transfer_plan(
                             arrivals.push(Arrival::from_unit(u, &path, true));
                             answer.written.push(path.clone());
                             answer.moves.push(json!({"from":u.source,"to":path}));
-                            fs::fsync(&source.dir)?;
-                            fs::fsync(&to.dir)?;
+                            sync_move((&u.source, &source.dir), (&path, &to.dir), &mut answer);
                             return Ok(path);
                         }
                         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -1437,7 +1511,9 @@ fn execute_transfer_plan(
                     }
                     data
                 });
-            if let Err(e) = finish_departure(&mut departures, child.as_deref(), result) {
+            if let Err(e) =
+                answer.settle_departure(&mut departures, child.as_deref(), &u.source, result)
+            {
                 answer.partial = true;
                 answer
                     .failed
@@ -1474,7 +1550,8 @@ fn execute_transfer_plan(
                 staged.push(v);
             }
             Err(e) => {
-                let result = finish_departure(&mut departures, child.as_deref(), Err(e));
+                let result =
+                    answer.settle_departure(&mut departures, child.as_deref(), &path, Err(e));
                 if let Err(e) = result {
                     answer.failed = Some(json!({"path":path,"error":e.to_string()}));
                 }
@@ -1512,7 +1589,9 @@ fn execute_transfer_plan(
                 .unwrap_or("The original could not be moved.");
             Err(io::Error::other(reason))
         };
-        if let Err(error) = finish_departure(&mut departures, Some(child), result) {
+        if let Err(error) =
+            answer.settle_departure(&mut departures, Some(child), &item.unit.source, result)
+        {
             answer.partial = true;
             answer
                 .failed
@@ -1521,21 +1600,6 @@ fn execute_transfer_plan(
     }
     finish_arrivals(state, &reg, &staged_arrivals(&staged), &mut answer);
     Ok(answer)
-}
-
-fn finish_departure(
-    journal: &mut Option<&mut dyn DepartureJournal>,
-    receipt: Option<&str>,
-    result: io::Result<Value>,
-) -> io::Result<()> {
-    if let (Some(journal), Some(receipt)) = (journal.as_deref_mut(), receipt) {
-        let recorded = result
-            .as_ref()
-            .map(Clone::clone)
-            .map_err(|error| io::Error::new(error.kind(), error.to_string()));
-        journal.finish(receipt, recorded)?;
-    }
-    result.map(|_| ())
 }
 
 fn finish_direct_move(
@@ -1875,6 +1939,39 @@ mod tests {
             ("finishing", 1, false)
         );
         assert!(!progress.stop());
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod settlement_tests {
+    use super::*;
+
+    #[test]
+    fn final_directory_sync_reports_a_warning_after_the_rename_landed() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let source = scratch.path().join("before");
+        let destination = scratch.path().join("after");
+        std::fs::write(&source, b"moved")?;
+        std::fs::rename(&source, &destination)?;
+        let dir = crate::portable::root_dir(scratch.path())?;
+        // An O_PATH descriptor gives the real fsync call an EBADF after
+        // placement, without changing the filesystem or invoking a mock.
+        let unsyncable = fs::openat(&dir, c".", OFlags::PATH | OFlags::CLOEXEC, Mode::empty())?;
+        let mut answer = TransferAnswer {
+            written: vec![destination.clone()],
+            ..Default::default()
+        };
+        sync_move((&source, &unsyncable), (&destination, &dir), &mut answer);
+        assert_eq!(
+            answer.written.as_slice(),
+            std::slice::from_ref(&destination)
+        );
+        assert_eq!(std::fs::read(destination)?, b"moved");
+        assert!(!source.exists());
+        assert!(answer.failed.is_none());
+        assert_eq!(answer.warnings.len(), 1);
+        assert_eq!(answer.warnings[0]["path"], json!(source));
         Ok(())
     }
 }

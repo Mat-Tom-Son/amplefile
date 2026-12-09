@@ -437,9 +437,15 @@ pub(super) fn move_witnessed(
     }
     match rename_exclusive(state, src, s, dst, d, &check) {
         Ok(()) => {
-            fs::fsync(dst)?;
-            fs::fsync(src)?;
-            return Ok(Transfer::moved());
+            let sync_dst = fs::fsync(dst);
+            let sync_src = fs::fsync(src);
+            let mut result = Transfer::moved();
+            if let Err(error) = sync_dst.and(sync_src) {
+                result.note = Some(format!(
+                    "Could not sync the folders after moving the item: {error}"
+                ));
+            }
+            return Ok(result);
         }
         Err(e) if e.raw_os_error() == Some(rustix::io::Errno::XDEV.raw_os_error()) => {}
         Err(e) => return Err(e),
@@ -486,7 +492,7 @@ pub(super) fn move_witnessed(
         pair.remove_checked(&verified, &mut removed, &|_| Ok(()))?;
         Ok(())
     };
-    let result = match cross() {
+    let mut result = match cross() {
         Ok(()) => Transfer {
             landed_stamp: Some(destination_stamp),
             ..Transfer::moved()
@@ -502,7 +508,13 @@ pub(super) fn move_witnessed(
         }
     };
     source_stage.preserve = false;
-    fs::fsync(src)?;
+    if let Err(error) = fs::fsync(src)
+        && result.original_removed
+    {
+        result.note = Some(format!(
+            "Could not sync the source after moving the item: {error}"
+        ));
+    }
     Ok(result)
 }
 pub(super) struct Endpoint<'a> {
