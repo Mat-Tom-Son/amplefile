@@ -121,6 +121,11 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         Ok((x + width / 2, y + height / 2))
     };
     let sidebar_click = |name, button| click_at(sidebar_center(name)?, button);
+    let context_item = |label| {
+        accessibility.bounds_when(atspi::Role::MenuItem, label, |item| {
+            Ok(atspi::inside(item, "Context Menu")? && atspi::in_active_window(item)?)
+        })
+    };
     let snapshot = || {
         fs::read(prefs.join("tabs.json"))
             .ok()
@@ -212,27 +217,32 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+bracketleft"])?;
     tabs(2, &[&docs, &docs, &added, &downloads, &added])?;
     xd(&["key", "ctrl+Page_Up"])?;
+    tabs(1, &[&docs, &docs, &added, &downloads, &added])?;
     added_row("3")?;
-    click_row(&["Remove", "from", "Sidebar"], None, "1")?;
+    let (x, y, width, height) = context_item("Remove from Sidebar")?;
+    click_at((x + width / 2, y + height / 2), "1")?;
     tabs(1, &[&docs, &docs, &home, &downloads, &home])?;
     assert_eq!(
         snapshot().expect("saved tabs")["tabs"][2]["forward"],
         json!([downloads.as_os_str().as_encoded_bytes()]),
         "a background tab retained forward history outside the removed place",
     );
-    label_position(&id, evidence, &["removed", "from", "the", "sidebar"], None)?;
+    accessibility.find_when(
+        atspi::Role::StatusBar,
+        "Workspace was removed from the sidebar. The folder is still on your computer.",
+        atspi::in_active_window,
+    )?;
 
     sidebar_click("Connected Project", "3")?;
-    label_position(&id, evidence, &["Organize"], None)?;
-    let menu = window_words(&id, evidence)?;
     for item in [
         "Customize Connected Folder",
         "Organize",
         "Open Terminal Here",
-        "Disconnect",
+        "Disconnect…",
     ] {
-        assert!(menu.contains(item), "missing {item} in {menu}");
+        context_item(item)?;
     }
+    let menu = window_words(&id, evidence)?;
     for removed in [
         "Get Info",
         "Show in System File Manager",
