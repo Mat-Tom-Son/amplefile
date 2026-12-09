@@ -507,11 +507,10 @@ impl Render for DialogLayer {
             && let Some(card) = self.card_exit.as_mut()
         {
             let fade = crate::motion::dialog_exit_opacity(
-                card.elapsed(),
+                card.elapsed(w),
                 crate::appearance::reduce_motion(),
             ) * shade;
             if fade > 0. {
-                w.request_animation_frame();
                 layer = layer.child(backdrop_paint(fade));
             } else {
                 self.backdrop_exit = None;

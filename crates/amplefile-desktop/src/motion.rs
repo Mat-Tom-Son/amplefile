@@ -4,6 +4,7 @@ use crate::appearance::theme::Color;
 use crate::{appearance, chat::PanelTab};
 use gpui::{PaintCapture, PaintTransform, Window, point, prelude::*, px};
 use std::time::{Duration, Instant};
+use std::{cell::Cell, rc::Rc};
 
 mod composer;
 mod folder_sidebar;
@@ -211,7 +212,7 @@ pub(crate) enum OverlayExit {
 
 pub(crate) struct OutgoingOverlay {
     capture: PaintCapture,
-    started: Option<Instant>,
+    clock: FrameStart,
     exit: OverlayExit,
 }
 
@@ -219,21 +220,22 @@ impl OutgoingOverlay {
     pub fn new(capture: PaintCapture, exit: OverlayExit) -> Self {
         Self {
             capture,
-            started: None,
+            clock: FrameStart::default(),
             exit,
         }
     }
 
-    pub fn elapsed(&mut self) -> Duration {
-        // The input event removes the live element immediately. Start the
-        // outgoing paint clock when its replacement first renders.
-        self.started.get_or_insert_with(Instant::now).elapsed()
+    pub fn elapsed(&mut self, window: &Window) -> Duration {
+        self.clock.elapsed(window)
     }
 
     pub fn paint(&mut self, window: &Window) -> Option<gpui::AnyElement> {
         use gpui::prelude::*;
-        let elapsed = self.elapsed();
-        let (transform, opacity) = self.exit.frame(elapsed, appearance::reduce_motion())?;
+        if appearance::reduce_motion() {
+            return None;
+        }
+        let elapsed = self.elapsed(window);
+        let (transform, opacity) = self.exit.frame(elapsed, false)?;
         window.request_animation_frame();
         let capture = self.capture.clone();
         Some(
@@ -528,53 +530,57 @@ pub fn disclosure_chevron(fraction: f32) -> gpui::Svg {
         )))
 }
 
-/// Start at the first frame so preparing the dialog does not consume its entrance.
-pub enum DialogEntrance {
-    FirstFrame,
-    Ready(std::rc::Rc<std::cell::Cell<Option<Instant>>>),
-    Moving(Instant),
-    Settled,
+/// Begin timing after GPUI has prepared the overlay's first frame.
+#[derive(Default)]
+enum FrameStart {
+    #[default]
+    Pending,
+    Awaiting(Rc<Cell<Option<Instant>>>),
+    Started(Instant),
 }
+
+impl FrameStart {
+    fn elapsed(&mut self, window: &Window) -> Duration {
+        match self {
+            Self::Pending => {
+                let ready = Rc::new(Cell::new(None));
+                *self = Self::Awaiting(ready.clone());
+                window.on_next_frame(move |_, _| ready.set(Some(Instant::now())));
+                Duration::ZERO
+            }
+            Self::Awaiting(ready) => {
+                let Some(started) = ready.get() else {
+                    return Duration::ZERO;
+                };
+                *self = Self::Started(started);
+                started.elapsed()
+            }
+            Self::Started(started) => started.elapsed(),
+        }
+    }
+}
+
+pub struct DialogEntrance(Option<FrameStart>);
 
 impl DialogEntrance {
     pub fn new() -> Self {
-        if appearance::reduce_motion() {
-            Self::Settled
-        } else {
-            Self::FirstFrame
-        }
+        Self((!appearance::reduce_motion()).then(FrameStart::default))
     }
 
     pub fn sample(&mut self, window: &Window, sheet: bool) -> (f32, f32) {
         if appearance::reduce_motion() {
-            *self = Self::Settled;
+            self.0 = None;
             return (1., 1.);
         }
-        let started = match self {
-            Self::Settled => return (1., 1.),
-            Self::FirstFrame => {
-                let ready = std::rc::Rc::new(std::cell::Cell::new(None));
-                *self = Self::Ready(ready.clone());
-                window.on_next_frame(move |_, _| ready.set(Some(Instant::now())));
-                window.request_animation_frame();
-                return (0., 0.);
-            }
-            Self::Ready(ready) => {
-                let Some(started) = ready.get() else {
-                    window.request_animation_frame();
-                    return (0., 0.);
-                };
-                started
-            }
-            Self::Moving(started) => *started,
+        let Some(clock) = &mut self.0 else {
+            return (1., 1.);
         };
-        let elapsed = started.elapsed();
+        let elapsed = clock.elapsed(window);
         let duration = if sheet { BASE } else { SLOW };
         if elapsed >= duration {
-            *self = Self::Settled;
+            self.0 = None;
             return (1., 1.);
         }
-        *self = Self::Moving(started);
         window.request_animation_frame();
         let backdrop = (elapsed.as_secs_f32() / BASE.as_secs_f32()).min(1.);
         (
