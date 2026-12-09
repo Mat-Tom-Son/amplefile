@@ -26,8 +26,9 @@ Pass `AMPLEFILE_LINUX_RELEASE_TAG="$TAG"` inline on the bundle and packager buil
 
 Inspect each package with `packaging/native/verify-linux.py` before using it. The verifier checks the embedded OCR models against their pinned sizes and digests, checks their license notices, and checks the RPM and DEB dependency metadata. PDF previews use the bundled Rust renderer. From a clean checkout at the bundle’s recorded revision, assemble an offline handoff with `packaging/native/record-linux-release.py BUNDLE NEW_DIRECTORY ARTIFACT...`. It extracts each installer and writes source and build records and `SHA256SUMS`. [Release handoff](linux-build.md)
 
-When a system package replaces the running app, **Settings → About** and
-the sidebar offer **Restart to Update**. This also applies to a replacement
+When a system package replaces a running AmpleFile RPM with its repository
+enabled, **Settings → About** and the sidebar offer **Restart to Update**.
+This also applies to a replacement
 with the same version or an older version. The confirmation names running
 Worker Chats and the AmpleFile Agent while it is working or compacting a Chat.
 About and the sidebar show restart progress while the Engine settles work and

@@ -130,6 +130,12 @@ other surface.
   that work, which is not run again, and that queued messages are dropped.
   Cancel does nothing.
 
+  On Fedora, DNF installs the update. An enrolled RPM shows **Restart to
+  Update** after the running package has been replaced. About explains that
+  updates arrive with the system's software updates. It shows **Updates are
+  not available in this build.** for a disabled repository, DEB, AppImage
+  or development build.
+
   A failed check, with nothing being updated, appears only in Settings →
   About, and retrying it only checks again. During a check the indicator
   keeps what it showed before. A screen reader hears when an update becomes
@@ -1179,6 +1185,12 @@ with a chevron that points right while closed and turns down as it opens. **Comm
 Line** adds the `amplefile` command to Terminal and writes the Skill for
 Claude Code or Codex, so other AI agents can use AmpleFile
 ([details](amplefile-agent-and-cli.md#other-ai-agents-settings--command-line)).
+
+On Linux, **File Manager** lets a released installation answer Show in Folder
+requests and become the default app for folders. It keeps the previous
+handler so turning either setting off can restore it. **Show Files from Other
+Apps** identifies a service pointing at another AmpleFile copy and offers to
+switch it to this installation.
 
 **Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Smart Search** in Info. Settings lists folders with an index and shows the phase of each folder’s work. During a pass it shows how many files have been read and, while preparing results by meaning, an estimate once enough work has finished to calculate one. **Pause All** appears while work is running or scheduled, and **Resume All** appears for indexes the person paused. Turning the switch off removes this computer’s search indexes. Ordinary name and file-text search stays available.
 
