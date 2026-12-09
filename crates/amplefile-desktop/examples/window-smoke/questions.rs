@@ -183,13 +183,13 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         host.person_questions(Some(&folder.id), "other-chat")?
             .is_empty()
     );
+    let bounds = |name| {
+        accessibility
+            .find_when(atspi::Role::Button, name, atspi::in_active_window)?
+            .screen_bounds(&accessibility.bus)
+    };
     for (i, window) in wins.iter().enumerate() {
         xd(&["windowactivate", "--sync", window])?;
-        let bounds = |name| {
-            accessibility
-                .find_when(atspi::Role::Button, name, atspi::in_active_window)?
-                .screen_bounds(&accessibility.bus)
-        };
         let amber = bounds("Choose Amber")?;
         let indigo = bounds("Choose Indigo")?;
         wait_until(
@@ -241,7 +241,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         })?;
         xd(&["key", "Return"])?;
     } else {
-        let (x, y, width, height) = amber;
+        let (x, y, width, height) = bounds("Choose Amber")?;
         xd(&[
             "mousemove",
             &(x + width / 2).to_string(),
