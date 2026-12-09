@@ -523,6 +523,8 @@ fn engine_record_for_recovery(state: &Path) -> TurnRecord {
 fn main() {
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(|s| s.as_str()) {
+        #[cfg(target_os = "linux")]
+        Some("--linux-computer-helper") => amplefile_engine::run_linux_helper().unwrap(),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         Some("slow-share-stop") => slow_share::exercise_stop(),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
