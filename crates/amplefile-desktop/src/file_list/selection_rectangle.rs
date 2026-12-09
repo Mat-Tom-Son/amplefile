@@ -230,7 +230,8 @@ impl FileManager {
         let viewport = scroll.base_handle.bounds();
         if !viewport.contains(&event.position)
             || sizes.contents.height > sizes.item.height
-                && event.position.x >= viewport.right() - crate::appearance::theme::SCROLLBAR_WIDTH
+                && event.position.x
+                    >= viewport.right() - (crate::appearance::theme::SCROLLBAR_WIDTH - px(8.))
         {
             return;
         }

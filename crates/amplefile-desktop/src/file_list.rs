@@ -330,20 +330,19 @@ impl FileManager {
             .when_some(opacity, |glyph, opacity| glyph.opacity(opacity))
             .into_any_element(),
             crate::file_icons::EntryIcon::File(icon) => {
-                let image = icon.draw(size);
+                let image = icon
+                    .draw(size)
+                    .when_some(opacity, |glyph, opacity| glyph.opacity(opacity));
                 if badge {
                     div()
                         .relative()
                         .size(px(size))
                         .flex_shrink_0()
-                        .when_some(opacity, |glyph, opacity| glyph.opacity(opacity))
                         .child(image)
                         .child(link_badge(false))
                         .into_any_element()
                 } else {
-                    image
-                        .when_some(opacity, |glyph, opacity| glyph.opacity(opacity))
-                        .into_any_element()
+                    image.into_any_element()
                 }
             }
         }
@@ -407,7 +406,7 @@ impl FileManager {
             .rounded(px(5.))
             .when(!grid, |d| d.overflow_hidden())
             .map(|d| {
-                if selected {
+                if selected && !grid {
                     d.bg(gpui::rgb(crate::appearance::selection_color(focused)))
                 } else if !grid && i % 2 == 1 {
                     d.filled_feedback(rgb(Color::Stripe))
@@ -441,6 +440,7 @@ impl FileManager {
             const ART_TOP: f32 = 4.;
             let picture = self.thumbnail(&file, cx);
             let artwork = if picture.is_none()
+                && !selected
                 && !is_link
                 && !folder
                 && let crate::file_icons::EntryIcon::File(icon) = self.entry_icons.get(&file)
@@ -457,15 +457,18 @@ impl FileManager {
                         .w(px(ART_WIDTH))
                         .h(px(48.))
                         .object_fit(gpui::ObjectFit::Contain)
+                        .when_some(icon_opacity, |icon, opacity| icon.opacity(opacity))
                         .into_any_element(),
-                    None => self.entry_glyph(&file, GLYPH, None, false),
+                    None => self.entry_glyph(&file, GLYPH, icon_opacity, false),
                 };
                 row()
                     .justify_center()
                     .w(px(ART_WIDTH))
                     .h(px(ART_HEIGHT))
                     .mt(px(ART_TOP))
-                    .when_some(icon_opacity, |icon, opacity| icon.opacity(opacity))
+                    .when(selected, |art| {
+                        art.rounded(px(10.)).bg(rgb(Color::ControlSelected))
+                    })
                     .child(art)
                     .when(is_link, |icon| icon.relative().child(link_badge(true)))
                     .into_any_element()
