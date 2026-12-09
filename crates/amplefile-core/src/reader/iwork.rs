@@ -13,10 +13,11 @@ const TABLE: u64 = 6000;
 
 pub fn read(bytes: &[u8], format: &str) -> Result<Report, Outcome> {
     let mut archive = Archive::new(bytes)?;
-    if archive.names.iter().any(|name| {
-        let name = name.to_ascii_lowercase();
-        name == "metadata/passwordhint" || name.contains("encrypted") || name.ends_with(".iwae")
-    }) {
+    if archive
+        .names
+        .iter()
+        .any(|name| matches!(name.rsplit('/').next(), Some(".iwph" | ".iwpv2")))
+    {
         return Err(Outcome::Locked);
     }
     let components = archive

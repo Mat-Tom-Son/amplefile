@@ -107,6 +107,31 @@ fn iwork_counts_cells_across_distinct_table_models() {
     assert_eq!(report["outcome"], "too-large", "{report}");
 }
 
+#[test]
+fn only_iwork_protection_markers_make_a_package_locked() {
+    fn package(extra: &str) -> Vec<u8> {
+        zip(&[
+            ("index.xml", b"<document><p>Field report</p></document>"),
+            (extra, b""),
+        ])
+    }
+    for name in [
+        "Data/encrypted-notes.txt",
+        "Metadata/PasswordHint",
+        "Data/diagram.iwae",
+    ] {
+        let report = read("pages", &package(name), false);
+        assert_eq!(
+            report["passages"][0]["text"], "Field report",
+            "{name}: {report}"
+        );
+    }
+    for name in [".iwph", "Wrapped.pages/.iwph", ".iwpv2"] {
+        let report = read("pages", &package(name), false);
+        assert_eq!(report["outcome"], "locked", "{name}: {report}");
+    }
+}
+
 fn compound(streams: &[(&str, &[u8])]) -> Vec<u8> {
     let mut file = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
     for (name, bytes) in streams {
