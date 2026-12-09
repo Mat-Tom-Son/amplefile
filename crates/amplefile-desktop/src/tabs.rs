@@ -1326,14 +1326,14 @@ impl Render for FileTabs {
             }
             let frame = gpui::canvas(
                 |_, _, _| (),
-                move |viewport, (), window, cx| {
+                move |viewport, (), window, _| {
                     let mut chrome = chrome.borrow_mut();
                     let compact = tab_slots.iter().filter_map(|&(id, slot)| {
                         let bounds = scroll.bounds_for_item(slot)?;
                         (bounds.size.width <= px(72.)).then_some(id)
                     });
                     if chrome.sync_compact(compact) {
-                        cx.notify(owner);
+                        window.request_animation_frame();
                     }
                     let Some(bounds) = scroll.bounds_for_item(active_item) else {
                         return;
