@@ -54,6 +54,7 @@ pub use collaboration::{QuestionInput, SettledChatChange};
 mod copy_chat;
 mod interactions;
 mod job_output;
+mod job_pattern;
 mod job_tool_reply;
 mod jobs;
 mod journal;

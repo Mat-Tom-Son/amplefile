@@ -22,7 +22,12 @@ fn duration(job: &Value) -> String {
     }
 }
 
-pub(super) fn started(data: &Value, wait: &Value, pattern: Option<&regex::Regex>) -> Value {
+pub(super) fn started(
+    data: &Value,
+    wait: &Value,
+    has_pattern: bool,
+    matched: Option<(u64, &str)>,
+) -> Value {
     let job = &data["job"];
     let output = &data["output"];
     let id = job["jobId"].as_str().unwrap_or("");
@@ -90,17 +95,11 @@ pub(super) fn started(data: &Value, wait: &Value, pattern: Option<&regex::Regex>
         let _ = write!(text, "\nCommand: {first}{more}\nFolder: {cwd}");
         let content = output["content"].as_str().unwrap_or("");
         let from = output["fromLine"].as_u64().unwrap_or(0);
-        if let Some(re) = pattern {
-            if let Some((offset, line)) = content
-                .lines()
-                .enumerate()
-                .find(|(_, line)| re.is_match(line))
-            {
-                let _ = write!(text, "\nMatched line {}: {line}", from + offset as u64);
-            } else if running {
-                let seconds = wait.as_f64().unwrap_or(3.0);
-                let _ = write!(text, "\nStill running after waiting {seconds} s.");
-            }
+        if let Some((number, line)) = matched {
+            let _ = write!(text, "\nMatched line {number}: {line}");
+        } else if has_pattern && running {
+            let seconds = wait.as_f64().unwrap_or(3.0);
+            let _ = write!(text, "\nStill running after waiting {seconds} s.");
         }
         if running {
             if job["service"] == true {
@@ -157,7 +156,8 @@ mod tests {
                 "output":{"content":"ready","fromLine":1,"toLine":1,"nextOffset":2,"totalLines":1,"totalBytes":5}
             }),
             &json!(3),
-            Some(&regex::Regex::new("^ready$").unwrap()),
+            true,
+            Some((1, "ready")),
         );
         assert_eq!(result["isError"], true);
         assert_eq!(

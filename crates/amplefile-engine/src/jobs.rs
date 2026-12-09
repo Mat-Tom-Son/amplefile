@@ -1,5 +1,6 @@
 //! A job belongs to the accepting turn. The journal is written before spawn and
 //! before settling its request. Restart never dispatches a job or a model turn.
+use crate::job_pattern::{Pattern, output_pattern};
 use crate::{
     Engine, EngineOperation, Uuid, invalid, job_output, lock, now,
     requests::Graph,
@@ -7,18 +8,6 @@ use crate::{
     store::{self, Store},
 };
 use serde_json::{Value, json};
-pub(super) fn output_pattern(until: Option<&str>) -> io::Result<Option<regex::Regex>> {
-    until
-        .filter(|pattern| !pattern.is_empty())
-        .map(|pattern| {
-            if pattern.len() > 4096 {
-                return Err(invalid("The output pattern exceeds 4 KiB."));
-            }
-            regex::Regex::new(pattern)
-                .map_err(|error| invalid(format!("until is not a usable pattern: {error}")))
-        })
-        .transpose()
-}
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
@@ -30,6 +19,7 @@ use std::{
 };
 #[path = "job_process.rs"]
 mod process;
+const MAX_TIMER_SECONDS: f64 = i32::MAX as f64 / 1000.0;
 const COMPACT_BYTES: u64 = 8 * 1024 * 1024;
 const JOURNAL: &str = "jobs.jsonl";
 const PREVIOUS_JOURNAL: &str = "jobs.1.jsonl";
@@ -70,6 +60,15 @@ fn read_records(path: &Path, previous: &Path) -> io::Result<HashMap<String, Valu
         }
     }
     Ok(records)
+}
+
+pub(super) struct OutputWait<'a> {
+    pub job: &'a str,
+    pub offset: Option<u64>,
+    pub limit: Option<u64>,
+    pub wait: f64,
+    pub pattern: Option<&'a Pattern>,
+    pub task: Option<Uuid>,
 }
 
 #[derive(Clone, Copy)]
@@ -251,6 +250,84 @@ impl Jobs {
         jobs.sort_by(|a, b| b["createdAt"].as_str().cmp(&a["createdAt"].as_str()));
         json!({"jobs":jobs})
     }
+    pub(super) fn wait_output(
+        &self,
+        engine: &Engine,
+        owner: Option<&str>,
+        options: OutputWait<'_>,
+    ) -> io::Result<(Value, Option<(u64, String)>)> {
+        let OutputWait {
+            job,
+            offset,
+            limit,
+            wait,
+            pattern,
+            task,
+        } = options;
+        if !wait.is_finite() || wait < 0.0 {
+            return Err(invalid("--wait must be a number of seconds, 0 or more."));
+        }
+        let cancelled = task.and_then(|id| {
+            lock(&engine.inner.state)
+                .active
+                .get(&id)
+                .map(|turn| turn.cancelled.clone())
+        });
+        let stopped = || {
+            cancelled
+                .as_ref()
+                .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+        };
+        let deadline = Instant::now() + Duration::from_secs_f64(wait.min(MAX_TIMER_SECONDS));
+        let dir = self.dir.join(job);
+        let mut scan = job_output::Scan::default();
+        loop {
+            let (record, revision, parts) = {
+                let state = lock(&self.state);
+                let record = self.scoped(&state, job, owner)?.clone();
+                let parts = pattern.map(|_| job_output::segments(&dir)).transpose()?;
+                (record, state.revision, parts)
+            };
+            let matched = match (pattern, parts) {
+                (Some(pattern), Some(parts)) => {
+                    scan.find(parts, &record["output"], offset, pattern, stopped)?
+                }
+                _ => None,
+            };
+            if stopped() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "The wait was interrupted.",
+                ));
+            }
+            if matched.is_some() || !alive(&record) || Instant::now() >= deadline {
+                let view = job_output::read(&dir, &record["output"], offset, limit)?;
+                if !alive(&record)
+                    && let Some(task) = task
+                {
+                    engine.job_delivery(job, &record, task, owner)?;
+                }
+                return Ok((
+                    json!({"job":self.record(job,owner)?,"output":view}),
+                    matched,
+                ));
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let interval = if cancelled.is_some() {
+                remaining.min(Duration::from_millis(250))
+            } else {
+                remaining
+            };
+            drop(
+                self.changed
+                    .wait_timeout_while(lock(&self.state), interval, |state| {
+                        state.revision == revision
+                    })
+                    .unwrap_or_else(|p| p.into_inner()),
+            );
+        }
+    }
+
     pub fn operate(
         &self,
         e: &Engine,
@@ -297,43 +374,19 @@ impl Jobs {
                     }
                 }
                 let pattern = output_pattern(until.as_deref())?;
-                let seconds = wait.unwrap_or(0.0);
-                if !seconds.is_finite() || seconds < 0.0 {
-                    return Err(invalid("--wait must be a number of seconds, 0 or more."));
-                }
-                let deadline = Instant::now() + Duration::from_secs_f64(seconds.min(600.0));
-                loop {
-                    let (r, revision) = {
-                        let st = lock(&self.state);
-                        (self.scoped(&st, &job, owner)?.clone(), st.revision)
-                    };
-                    let view = job_output::read(&self.dir.join(&job), &r["output"], offset, limit)?;
-                    if !alive(&r)
-                        || Instant::now() >= deadline
-                        || pattern.as_ref().is_some_and(|p| {
-                            view["content"]
-                                .as_str()
-                                .unwrap_or("")
-                                .lines()
-                                .any(|line| p.is_match(line))
-                        })
-                    {
-                        if !alive(&r)
-                            && let Some(task) = task
-                        {
-                            e.job_delivery(&job, &r, task, owner)?;
-                        }
-                        return Ok(json!({"job":self.record(&job,owner)?,"output":view}));
-                    }
-                    let _guard = self
-                        .changed
-                        .wait_timeout_while(
-                            lock(&self.state),
-                            deadline.saturating_duration_since(Instant::now()),
-                            |s| s.revision == revision,
-                        )
-                        .unwrap_or_else(|p| p.into_inner());
-                }
+                let (result, _) = self.wait_output(
+                    e,
+                    owner,
+                    OutputWait {
+                        job: &job,
+                        offset,
+                        limit,
+                        wait: wait.unwrap_or(0.0),
+                        pattern: pattern.as_ref(),
+                        task,
+                    },
+                )?;
+                Ok(result)
             }
             EngineOperation::JobStop { job, parent } => {
                 if let Some(task) = parent {
@@ -446,11 +499,16 @@ impl Jobs {
                 command.len().div_ceil(1024)
             )));
         }
-        if command.trim().is_empty()
-            || command.contains('\0')
-            || timeout.as_f64().is_some_and(|value| value <= 0.0)
+        if timeout
+            .as_f64()
+            .is_some_and(|value| value <= 0.0 || value > MAX_TIMER_SECONDS)
         {
-            return Err(invalid("Invalid background job command or timeout."));
+            return Err(invalid(
+                "A background job's timeout must be a positive number of seconds.",
+            ));
+        }
+        if command.trim().is_empty() || command.contains('\0') {
+            return Err(invalid("Invalid background job command."));
         }
         let name = name.clone().unwrap_or_else(|| {
             command

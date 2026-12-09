@@ -99,6 +99,13 @@ const outputs = {
     .split("\n").find((line) => line.startsWith("- Remember what lasts:")),
 };
 
+const jobs = new Function("ampleFileBackgroundJobLimits", stripTypeScriptTypes(
+  declaration(agent("job-tools"), "createBackgroundJobTools"),
+) + "\nreturn createBackgroundJobTools({})[0];")({
+  defaultStartWaitSeconds: Number(limits.match(/defaultStartWaitSeconds: (\d+)/)[1]),
+});
+outputs.jobStart = { description: jobs.description, inputSchema: jobs.parameters };
+
 const collaboration = agent("collaboration-tools");
 const labels = new Function("host", "taskId", stripTypeScriptTypes([
   collaboration.match(/^const text = .*$/m)[0], collaboration.match(/^const strings = .*$/m)[0],

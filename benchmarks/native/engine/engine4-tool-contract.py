@@ -57,6 +57,14 @@ def check_jobs(prompt):
     assert "stopped by its timeout" in timeout["content"][0]["text"]
     invalid = tool_call(prefix, 5, command="touch must-not-start.txt", timeout=0)
     assert invalid["isError"] and not Path("must-not-start.txt").exists(), invalid
+    too_long = tool_call(prefix, 6, command="touch must-not-start.txt", timeout=2147483.648)
+    assert too_long["isError"] and not Path("must-not-start.txt").exists(), too_long
+    assert too_long["content"][0]["text"] == "A background job's timeout must be a positive number of seconds."
+    outside_tail = tool_call(
+        prefix, 7, command="printf 'ready\\n'; seq 3000", service=True, wait=3, until=r"^\w{5}$",
+    )
+    text = outside_tail["content"][0]["text"]
+    assert "Matched line 1: ready" in text, text
     Path(os.environ["HOME"], "service-id").write_text(service["structuredContent"]["jobId"])
     return "Job start contract checked."
 
