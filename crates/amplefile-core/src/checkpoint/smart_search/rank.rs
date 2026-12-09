@@ -466,6 +466,96 @@ fn rank(
         return Ok(result);
     };
     let tx = db.unchecked_transaction().map_err(sql)?;
+    let (coverage, index) = rank_coverage(&tx, running)?;
+    result.coverage = coverage;
+    let policy = Policy::new(scope)?;
+    let source = if let Some(path) = similar_to {
+        let Some(indexed) = read_source(&tx, &policy, path)? else {
+            return Ok(result);
+        };
+        Some(indexed)
+    } else {
+        None
+    };
+    let terms = if let Some(source) = &source {
+        words(&source.terms)
+            .into_iter()
+            .map(|word| Term::new(word, 1., true))
+            .collect()
+    } else {
+        ranking_terms(&tx, query, index.chunks)?
+    };
+    let literal = query
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    let expression = if options.exact {
+        format!("\"{}\"", literal.replace('"', "\"\""))
+    } else {
+        terms
+            .iter()
+            .map(|t| format!("\"{}\"", t.word))
+            .collect::<Vec<_>>()
+            .join(" OR ")
+    };
+    let filter = RankScope {
+        options,
+        path,
+        exclude_chat: exclude_chat.as_ref(),
+    };
+    let ids = rank_candidates(
+        &tx,
+        &filter,
+        query,
+        source.as_ref(),
+        expression,
+        &index,
+        &mut result.coverage,
+    )?;
+    let best = collect_hits(
+        &tx,
+        scope,
+        &filter,
+        ids,
+        MatchEvidence {
+            terms: &terms,
+            literal: &literal,
+            source: source.as_ref(),
+        },
+        &policy,
+    )?;
+    if let Some(source) = &source
+        && !Policy::new(scope)?
+            .file(&source.path)
+            .and_then(|file| file.metadata())
+            .is_ok_and(|md| identity(&md) == source.identity)
+    {
+        return Ok(result);
+    }
+    scope.verify_root()?;
+    if mode(scope)? == "off" {
+        return Err(invalid("Smart Search was turned off during this query."));
+    }
+    result.hits = best.into_values().collect();
+    result.hits.sort_by(better);
+    if source.is_some() {
+        let mut seen = HashSet::new();
+        result.hits.retain(|h| seen.insert(h.sha256.clone()));
+    }
+    trim_hits(&mut result.hits, options.limit);
+    result.coverage["staleHits"] = json!(result.hits.iter().filter(|h| !h.fresh).count());
+    Ok(result)
+}
+
+struct IndexCoverage {
+    chunks: usize,
+    embeddable: usize,
+    words_complete: bool,
+    running: bool,
+}
+
+fn rank_coverage(tx: &Connection, running: bool) -> io::Result<(Value, IndexCoverage)> {
     let mut files: BTreeMap<String, i64> = tx
         .prepare("SELECT status,count(*) FROM files GROUP BY status")
         .map_err(sql)?
@@ -496,17 +586,17 @@ fn rank(
     }
     let chats_complete = meta("chatsComplete")?.as_deref() == Some("true");
     let words_complete = walk["complete"] == true && chats_complete && files["pending"] == 0;
-    let embeddable=count(&tx,"SELECT count(*) FROM chunks c JOIN contents s ON s.sha256=c.sha256 WHERE s.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND c.ordinal<400").map_err(sql)?;
-    let partial=count(&tx,"SELECT count(*) FROM files f JOIN contents c ON c.sha256=f.sha256 WHERE f.status='indexed' AND c.truncated=1").map_err(sql)?;
-    let partly_embedded=count(&tx,"SELECT count(*) FROM files f JOIN contents c ON c.sha256=f.sha256 WHERE f.status='indexed' AND c.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND c.chunk_count>400").map_err(sql)?;
+    let embeddable=count(tx,"SELECT count(*) FROM chunks c JOIN contents s ON s.sha256=c.sha256 WHERE s.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND c.ordinal<400").map_err(sql)?;
+    let partial=count(tx,"SELECT count(*) FROM files f JOIN contents c ON c.sha256=f.sha256 WHERE f.status='indexed' AND c.truncated=1").map_err(sql)?;
+    let partly_embedded=count(tx,"SELECT count(*) FROM files f JOIN contents c ON c.sha256=f.sha256 WHERE f.status='indexed' AND c.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND c.chunk_count>400").map_err(sql)?;
     let interrupted = count(
         &tx,
         "SELECT count(*) FROM files WHERE status='unreadable' AND reason='interrupted'",
     )
     .map_err(sql)?;
-    let chunks = count(&tx, "SELECT count(*) FROM chunks").map_err(sql)?;
-    let chat_messages = count(&tx, "SELECT count(*) FROM chat_messages").map_err(sql)?;
-    result.coverage = json!({
+    let chunks = count(tx, "SELECT count(*) FROM chunks").map_err(sql)?;
+    let chat_messages = count(tx, "SELECT count(*) FROM chat_messages").map_err(sql)?;
+    let mut coverage = json!({
         "state": if words_complete{"words-only"}else{"partial"},
         "complete": false,
         "wordsComplete": words_complete,
@@ -532,39 +622,41 @@ fn rank(
     });
     let reasons:BTreeMap<String,u32>=tx.prepare("SELECT reason,count(*) FROM files WHERE status='unreadable' AND lower(path) LIKE '%.pdf' AND reason IN ('locked','damaged','timed-out','reader-ended') GROUP BY reason").map_err(sql)?.query_map([],|r|Ok((r.get(0)?,r.get(1)?))).map_err(sql)?.collect::<Result<_,_>>().map_err(sql)?;
     if !reasons.is_empty() {
-        result.coverage["pdfsNotRead"] = json!(reasons)
+        coverage["pdfsNotRead"] = json!(reasons)
     }
-    let policy = Policy::new(scope)?;
-    let source = if let Some(path) = similar_to {
-        let Some(indexed) = read_source(&tx, &policy, path)? else {
-            return Ok(result);
-        };
-        Some(indexed)
-    } else {
-        None
-    };
-    let terms = if let Some(source) = &source {
-        words(&source.terms)
-            .into_iter()
-            .map(|word| Term::new(word, 1., true))
-            .collect()
-    } else {
-        ranking_terms(&tx, query, chunks)?
-    };
-    let literal = query
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase();
-    let expression = if options.exact {
-        format!("\"{}\"", literal.replace('"', "\"\""))
-    } else {
-        terms
-            .iter()
-            .map(|t| format!("\"{}\"", t.word))
-            .collect::<Vec<_>>()
-            .join(" OR ")
-    };
+    Ok((
+        coverage,
+        IndexCoverage {
+            chunks,
+            embeddable,
+            words_complete,
+            running,
+        },
+    ))
+}
+
+type Ranks = (Option<usize>, Option<(usize, semantic::Candidate)>);
+
+struct RankScope<'a> {
+    options: &'a RecallOptions,
+    path: &'a str,
+    exclude_chat: Option<&'a ChatExclusion<'a>>,
+}
+
+fn rank_candidates(
+    tx: &Connection,
+    filter: &RankScope<'_>,
+    query: &str,
+    source: Option<&RelatedSource>,
+    expression: String,
+    index: &IndexCoverage,
+    coverage: &mut Value,
+) -> io::Result<BTreeMap<i64, Ranks>> {
+    let RankScope {
+        options,
+        path,
+        exclude_chat,
+    } = *filter;
     let mut sources = Vec::new();
     let mut arguments = Vec::new();
     if options.files {
@@ -595,7 +687,6 @@ fn rank(
             )
         }
     };
-    type Ranks = (Option<usize>, Option<(usize, semantic::Candidate)>);
     let mut ids: BTreeMap<i64, Ranks> = BTreeMap::new();
     if !expression.is_empty() {
         let mut params = vec![rusqlite::types::Value::Text(expression)];
@@ -611,9 +702,9 @@ fn rank(
     }
     if !options.exact
         && let Some(candidates) = semantic::candidates(
-            &tx,
+            tx,
             query,
-            source.as_ref().map(|s| s.key.as_str()),
+            source.map(|s| s.key.as_str()),
             &scope_clause("chunk_id"),
             &arguments,
         )?
@@ -622,32 +713,58 @@ fn rank(
             let id = c.id;
             ids.entry(id).or_default().1 = Some((rank, c));
         }
-        let embedded=count(&tx,"SELECT count(*) FROM vectors WHERE embedder='llama-granite-embedding-107m-multilingual-q8_0' AND length(encoded)=390").map_err(sql)?;
-        let total = embeddable;
-        let attempted=count(&tx,"SELECT count(*) FROM vectors WHERE embedder='llama-granite-embedding-107m-multilingual-q8_0'").map_err(sql)?;
-        result.coverage["chunks"]["withVector"] = json!(embedded);
-        result.coverage["chunks"]["withoutVector"] = json!(attempted.saturating_sub(embedded));
-        result.coverage["vectors"] = json!(if total == embedded {
+        let embedded=count(tx,"SELECT count(*) FROM vectors WHERE embedder='llama-granite-embedding-107m-multilingual-q8_0' AND length(encoded)=390").map_err(sql)?;
+        let total = index.embeddable;
+        let attempted=count(tx,"SELECT count(*) FROM vectors WHERE embedder='llama-granite-embedding-107m-multilingual-q8_0'").map_err(sql)?;
+        coverage["chunks"]["withVector"] = json!(embedded);
+        coverage["chunks"]["withoutVector"] = json!(attempted.saturating_sub(embedded));
+        coverage["vectors"] = json!(if total == embedded {
             "complete"
         } else {
             "partial"
         });
-        result.coverage["ranking"] = json!("hybrid");
-        result.coverage["embedder"] = json!(semantic::ID);
-        result.coverage["chunks"]["embedded"] = json!(attempted);
-        result.coverage["chunks"]["embeddable"] = json!(total);
-        if words_complete && total == embedded && !running {
-            result.coverage["state"] = json!("complete");
-            result.coverage["complete"] = json!(true)
+        coverage["ranking"] = json!("hybrid");
+        coverage["embedder"] = json!(semantic::ID);
+        coverage["chunks"]["embedded"] = json!(attempted);
+        coverage["chunks"]["embeddable"] = json!(total);
+        if index.words_complete && total == embedded && !index.running {
+            coverage["state"] = json!("complete");
+            coverage["complete"] = json!(true)
         } else {
-            result.coverage["state"] = json!("partial")
+            coverage["state"] = json!("partial")
         }
-        result
-            .coverage
+        coverage
             .as_object_mut()
             .ok_or_else(|| invalid("Invalid Smart Search coverage."))?
             .remove("lexicalOnlyReason");
     }
+    Ok(ids)
+}
+
+struct MatchEvidence<'a> {
+    terms: &'a [Term],
+    literal: &'a str,
+    source: Option<&'a RelatedSource>,
+}
+
+fn collect_hits(
+    tx: &Connection,
+    scope: &Scope,
+    filter: &RankScope<'_>,
+    ids: BTreeMap<i64, Ranks>,
+    evidence_input: MatchEvidence<'_>,
+    policy: &Policy<'_>,
+) -> io::Result<BTreeMap<String, RecallHit>> {
+    let RankScope {
+        options,
+        path,
+        exclude_chat,
+    } = *filter;
+    let MatchEvidence {
+        terms,
+        literal,
+        source,
+    } = evidence_input;
     let mut best = BTreeMap::new();
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -674,11 +791,7 @@ fn rank(
             continue;
         };
         let sha = key.split(':').next().unwrap_or("");
-        if !valid_hash(sha)
-            || source
-                .as_ref()
-                .is_some_and(|s| s.key.split(':').next() == Some(sha))
-        {
+        if !valid_hash(sha) || source.is_some_and(|s| s.key.split(':').next() == Some(sha)) {
             continue;
         }
         let body = inflate(&bytes)?;
@@ -688,7 +801,7 @@ fn rank(
                 .collect::<Vec<_>>()
                 .join(" ")
                 .to_lowercase()
-                .contains(&literal)
+                .contains(literal)
         {
             continue;
         }
@@ -697,7 +810,7 @@ fn rank(
         let mut reasons = Vec::new();
         let mut cosine = None;
         if let Some(rank) = lexical {
-            let (weight, s) = evidence(&terms, &body, rank);
+            let (weight, s) = evidence(terms, &body, rank);
             score += weight / (61 + rank) as f64;
             strong |= s;
             reasons.push("lexical")
@@ -717,7 +830,7 @@ fn rank(
             title: None,
             role: None,
             created_at: None,
-            excerpt: excerpt(&body, &terms),
+            excerpt: excerpt(&body, terms),
             location: serde_json::from_str(&location).unwrap_or(json!({})),
             score,
             reasons,
@@ -777,7 +890,7 @@ fn rank(
             let id: String = row.get(0).map_err(sql)?;
             let m: String = row.get(1).map_err(sql)?;
             let created_at: Option<String> = row.get(4).map_err(sql)?;
-            if exclude_chat.as_ref().is_some_and(|exclude| {
+            if exclude_chat.is_some_and(|exclude| {
                 id == exclude.conversation_id
                     && exclude
                         .from
@@ -805,27 +918,7 @@ fn rank(
             keep(&mut best, format!("chat:{id}:{m}"), hit);
         }
     }
-    if let Some(source) = &source
-        && !Policy::new(scope)?
-            .file(&source.path)
-            .and_then(|file| file.metadata())
-            .is_ok_and(|md| identity(&md) == source.identity)
-    {
-        return Ok(result);
-    }
-    scope.verify_root()?;
-    if mode(scope)? == "off" {
-        return Err(invalid("Smart Search was turned off during this query."));
-    }
-    result.hits = best.into_values().collect();
-    result.hits.sort_by(better);
-    if source.is_some() {
-        let mut seen = HashSet::new();
-        result.hits.retain(|h| seen.insert(h.sha256.clone()));
-    }
-    trim_hits(&mut result.hits, options.limit);
-    result.coverage["staleHits"] = json!(result.hits.iter().filter(|h| !h.fresh).count());
-    Ok(result)
+    Ok(best)
 }
 
 fn trim_hits(hits: &mut Vec<RecallHit>, limit: usize) {

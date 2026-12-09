@@ -323,6 +323,44 @@ fn owner(r: &TurnRecord, folder: Option<&str>) -> bool {
         None => r.is_agent,
     }
 }
+struct CopyParent {
+    worker: Option<Uuid>,
+    agent: Option<Uuid>,
+}
+
+struct SendInput {
+    attachments: Vec<String>,
+    caller_cwd: Option<std::path::PathBuf>,
+    chat: Option<String>,
+    use_current: bool,
+    prompt: String,
+    harness: Option<Harness>,
+    model: Option<String>,
+    parent: Option<Uuid>,
+}
+
+struct AskInput {
+    question: ActText,
+    options: Vec<String>,
+    respondent: String,
+    asynchronous: bool,
+}
+
+struct ReportInput {
+    summary: ActText,
+    outcome: String,
+    files: Vec<String>,
+    data: Option<Value>,
+    data_file: Option<InputPath>,
+}
+
+struct HandoffInput {
+    destination: String,
+    chat: Option<String>,
+    message: String,
+    files: Vec<String>,
+}
+
 impl Server {
     fn by_task(&self, folder: Option<&str>, task: Uuid) -> io::Result<TurnRecord> {
         let r = self.engine.get(task)?;
@@ -498,54 +536,18 @@ impl Server {
                 prompt,
                 caller,
                 agent_parent,
-            } => {
-                let folder = f.ok_or_else(|| absent("Connected Folder"))?;
-                if prompt
-                    .as_ref()
-                    .is_some_and(|p| p.trim().is_empty() || p.len() > 1024 * 1024)
-                    || (caller.is_some() && prompt.is_none())
-                {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "A Worker assignment needs a message of up to 1 MiB.",
-                    ));
-                }
-                let _guard = self
-                    .work_fence
-                    .read()
-                    .map_err(|_| io::Error::other("Connected Folder admission unavailable."))?;
-                self.engine
-                    .authorize_copy(&folder.id, &chat, caller, agent_parent)?;
-                let mut result = self
-                    .engine
-                    .copy_chat(id, &folder.id, &chat, title.as_deref())?;
-                result["copiedFromConversationId"] = json!(chat);
-                if let Some(prompt) = prompt {
-                    let target = result["conversation"]["id"]
-                        .as_str()
-                        .ok_or_else(|| absent("Copied Chat"))?;
-                    let choice = self.engine.resolve_model(Some(&folder.id), Some(target))?;
-                    let turn = self.engine.start_worker_from(
-                        TurnRequest {
-                            id,
-                            chat_id: target.into(),
-                            cwd: folder.root.clone(),
-                            harness: choice.id,
-                            prompt,
-                            model: Some(choice.model),
-                        },
-                        &folder.id,
-                        surface.label(),
-                        caller.or(agent_parent),
-                    )?;
-                    result["taskId"] = json!(turn.request.id);
-                    result["request"] = request_ref(
-                        &self.engine.request(&id.to_string())?["record"],
-                        Some(&folder.id),
-                    );
-                }
-                result
-            }
+            } => self.copy_conversation(
+                id,
+                f,
+                surface,
+                &chat,
+                title,
+                prompt,
+                CopyParent {
+                    worker: caller,
+                    agent: agent_parent,
+                },
+            )?,
             ConversationAct::List => {
                 if !agent {
                     return Err(io::Error::new(
@@ -578,105 +580,31 @@ impl Server {
                 harness,
                 model,
                 parent,
-            } => {
-                if let Some(chat) = &chat {
-                    amplefile_core::read_chat(root, chat)?;
-                }
-                let chat = if chat.is_none() && agent && use_current {
-                    current_agent(root)?
-                } else {
-                    chat
-                };
-                let chat = chat.unwrap_or_else(|| Uuid::new_v4().to_string());
-                let (harness, model) = match harness {
-                    Some(h) => (h, model),
-                    None => {
-                        let choice = self
-                            .engine
-                            .resolve_model(scope.or(Some("amplefile-agent")), Some(&chat))?;
-                        (choice.id, model.or(Some(choice.model)))
-                    }
-                };
-                let request = TurnRequest {
-                    id,
-                    chat_id: chat,
-                    cwd: if agent {
-                        caller_cwd.unwrap_or_else(|| root.to_owned())
-                    } else {
-                        root.to_owned()
-                    },
-                    harness,
+            } => self.send_conversation(
+                id,
+                root,
+                scope,
+                surface,
+                SendInput {
+                    attachments,
+                    caller_cwd,
+                    chat,
+                    use_current,
                     prompt,
+                    harness,
                     model,
-                };
-                let r = if agent {
-                    self.engine.start_agent_attached(
-                        request,
-                        surface.label(),
-                        parent,
-                        &attachments,
-                    )?
-                } else {
-                    self.start(
-                        request,
-                        ChatStart {
-                            expected_folder: scope,
-                            surface,
-                            parent,
-                            attachments: &attachments,
-                            addressed_connected_folder_ids: &[],
-                            admission: ChatAdmission::Send,
-                        },
-                    )?
-                };
-                sent(&r)
-            }
-            ConversationAct::Abort { chat } => {
-                let chat = match chat {
-                    Some(chat) => chat,
-                    None if agent => require_current_agent(root)?,
-                    None => return Err(absent("Chat")),
-                };
-                let mut stopped = false;
-                if let Some(r) = self.latest(scope, &chat)? {
-                    let status = self.task_status(&r, scope)?;
-                    if status["waitState"] != "settled" {
-                        self.engine.stop(r.request.id)?;
-                        stopped = true;
-                    }
-                }
-                json!({"conversationId":chat,"aborted":stopped})
-            }
+                    parent,
+                },
+            )?,
+            ConversationAct::Abort { chat } => self.abort_conversation(root, scope, chat)?,
             ConversationAct::Status(Selection::Task(task)) if task.parse::<Uuid>().is_err() => {
                 self.saved_task(&task, scope, false)?
             }
             ConversationAct::Status(Selection::Task(task)) => {
-                match self.by_task(scope, task.parse().map_err(|_| absent("Task"))?) {
-                    Ok(r) => self.task_status(&r, scope)?,
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                        json!({
-                            "task": {
-                                "taskId": task,
-                                "state": "unknown",
-                                "conversationId": null,
-                                "messageId": null,
-                                "error": null,
-                                "endedAt": null
-                            },
-                            "request": null,
-                            "waiting": null,
-                            "waitState": "settled"
-                        })
-                    }
-                    Err(e) => return Err(e),
-                }
+                self.conversation_task_status(scope, task)?
             }
             ConversationAct::Status(Selection::Chat(chat)) => {
-                let summary = amplefile_core::chat_summary(root, &chat)?;
-                let running = self
-                    .latest(scope, &chat)?
-                    .is_some_and(|r| !r.status.is_terminal());
-                json!({"conversation":summary,"state":if running{"running"}else{"idle"}})
+                self.conversation_chat_status(root, scope, &chat)?
             }
             ConversationAct::Result {
                 selection: Selection::Task(task),
@@ -685,142 +613,30 @@ impl Server {
             ConversationAct::Result {
                 selection: Selection::Task(task),
                 ..
-            } => {
-                let mut r = self.by_task(scope, task.parse().map_err(|_| absent("Task"))?)?;
-                let detail = self.engine.request(&task.to_string())?;
-                if let Some(latest) = detail["record"]["turns"]
-                    .as_array()
-                    .and_then(|t| t.last())
-                    .and_then(|t| t["taskId"].as_str())
-                    .and_then(|s| s.parse().ok())
-                {
-                    r = self.by_task(scope, latest)?;
-                }
-                let status = self.task_status(&r, scope)?;
-                if status["waitState"] != "settled" {
-                    return Err(conflict("The request is outstanding. Use status or wait."));
-                }
-                match r.status {
-                    TurnStatus::Stopped => return Err(conflict("The turn was stopped.")),
-                    TurnStatus::Failed | TurnStatus::Interrupted => {
-                        return Err(io::Error::other(
-                            r.error.as_deref().unwrap_or("The turn failed."),
-                        ));
-                    }
-                    TurnStatus::Running => return Err(conflict("The turn is still running.")),
-                    TurnStatus::Succeeded => {}
-                }
-                let contents = amplefile_core::read_chat(root, &r.request.chat_id)?;
-                let reply = contents
-                    .iter()
-                    .find(|m| m.id == r.assistant_message_id())
-                    .ok_or_else(|| absent("Turn response"))?;
-                let envelope =
-                    completed_envelope(&detail, &r.request.id.to_string(), &reply.content);
-                json!({
-                    "conversationId": r.request.chat_id,
-                    "task": {
-                        "taskId": r.request.id,
-                        "state": "succeeded",
-                        "endedAt": r.ended_at_ms.and_then(timestamp)
-                    },
-                    "message": message(reply),
-                    "request": status["request"],
-                    "result": envelope
-                })
-            }
+            } => self.conversation_task_result(root, scope, &task)?,
             ConversationAct::Result {
                 selection: Selection::Chat(chat),
                 messages: limit,
-            } => {
-                if !(1..=100000).contains(&limit) {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "Choose between 1 and 100000 messages.",
-                    ));
-                }
-                let rows: Vec<_> = amplefile_core::read_chat(root, &chat)?
-                    .into_iter()
-                    .filter(|m| matches!(m.role.as_str(), "assistant" | "user"))
-                    .collect();
-                let last = rows
-                    .iter()
-                    .rev()
-                    .find(|m| m.role == "assistant")
-                    .map(|m| &m.content);
-                let running = self
-                    .latest(scope, &chat)?
-                    .is_some_and(|r| !r.status.is_terminal());
-                json!({
-                    "conversationId": chat,
-                    "state": if running{"running"}else{"idle"},
-                    "total": rows.len(),
-                    "lastAssistant": last,
-                    "messages": rows.iter().skip(rows.len().saturating_sub(limit)).map(message).collect::<Vec<_>>()
-                })
-            }
+            } => self.conversation_chat_result(root, scope, &chat, limit)?,
             ConversationAct::Ask {
                 task,
                 question,
                 options,
                 respondent,
                 asynchronous,
-            } => {
-                let asked = self.engine.ask_with_options(
-                    id,
-                    scope,
-                    task,
-                    amplefile_engine::QuestionInput {
-                        text: question.inline()?,
-                        options: &options,
-                        respondent: &respondent,
-                        asynchronous,
-                    },
-                )?;
-                let detail = self.engine.request(&task.to_string())?;
-                let mut request = request_ref(&detail["record"], scope);
-                request["openQuestions"] = self
-                    .engine
-                    .open_questions(
-                        detail["record"]["requestId"]
-                            .as_str()
-                            .ok_or_else(|| absent("Request"))?,
-                    )
-                    .into();
-                json!({
-                    "taskId": task,
-                    "redirectedToPerson": respondent=="parent" && asked["respondent"]=="person",
-                    "question": question_ref(&asked),
-                    "request": request
-                })
-            }
+            } => self.ask_in_conversation(
+                id,
+                scope,
+                task,
+                AskInput {
+                    question,
+                    options,
+                    respondent,
+                    asynchronous,
+                },
+            )?,
             ConversationAct::Answer { question, answer } => {
-                let _fence = self
-                    .work_fence
-                    .read()
-                    .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
-                let turn = self
-                    .engine
-                    .answer_or_queue(id, scope, &question, answer.inline()?)?;
-                let (asked, detail) = self.engine.answered_question(scope, &question)?;
-                let mut request = request_ref(&detail, scope);
-                request["openQuestions"] = self
-                    .engine
-                    .open_questions(
-                        detail["requestId"]
-                            .as_str()
-                            .ok_or_else(|| absent("Request"))?,
-                    )
-                    .into();
-                let mut result = json!({
-                    "question": question_ref(&asked),
-                    "continuation": turn.as_ref().map(sent),
-                    "request": request
-                });
-                if turn.is_none() {
-                    result["queued"] = true.into();
-                }
-                result
+                self.answer_in_conversation(id, scope, &question, answer)?
             }
             ConversationAct::Report {
                 task,
@@ -829,96 +645,35 @@ impl Server {
                 files,
                 data,
                 data_file,
-            } if !agent => {
-                let task_id = task.to_string();
-                let detail = self.engine.request(&task_id).map_err(|error| {
-                    if error.kind() == io::ErrorKind::NotFound {
-                        conflict("That task does not belong to a request on record.")
-                    } else {
-                        error
-                    }
-                })?;
-                let record = &detail["record"];
-                if record["owner"]["connectedFolderId"].as_str() != scope {
-                    return Err(conflict(
-                        "That task belongs to another Connected Folder's turn.",
-                    ));
-                }
-                if record["turns"]
-                    .as_array()
-                    .and_then(|turns| turns.last())
-                    .and_then(|turn| turn["taskId"].as_str())
-                    != Some(task_id.as_str())
-                {
-                    return Err(conflict(
-                        "That task is an older turn of its request; use the turn that is running now.",
-                    ));
-                }
-                if !self.engine.accepting_parent(task) {
-                    return Err(conflict(
-                        "That task's turn is stopping or has already finished.",
-                    ));
-                }
-
-                let mut envelope = json!({"summary":summary.inline()?,"outcome":outcome});
-                if !files.is_empty() {
-                    envelope["files"] = json!(files);
-                }
-                if let Some(data) = data_file
-                    .as_ref()
-                    .map(cli_input::result_data)
-                    .transpose()?
-                    .or(data)
-                {
-                    envelope["data"] = data;
-                }
-                let result = self.engine.report(id, scope, task, envelope)?;
-                let detail = self.engine.request(&task_id)?;
-                let mut request = request_ref(&detail["record"], scope);
-                request["openQuestions"] = open_questions(&detail).into();
-                json!({
-                    "connectedFolder": f.map(folder_ref),
-                    "taskId": task,
-                    "resultId": result["resultId"],
-                    "result": result["envelope"],
-                    "request": request,
-                })
-            }
+            } if !agent => self.report_in_conversation(
+                id,
+                f,
+                task,
+                ReportInput {
+                    summary,
+                    outcome,
+                    files,
+                    data,
+                    data_file,
+                },
+            )?,
             ConversationAct::Handoff {
                 files,
                 task,
                 destination,
                 chat,
                 message,
-            } if !agent => {
-                let _fence = self
-                    .work_fence
-                    .read()
-                    .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
-                let (turn, copied, checkpoint) = self.engine.handoff_files(
-                    id,
-                    scope,
-                    task,
-                    &destination,
-                    chat.as_deref(),
-                    &message,
-                    &files,
-                )?;
-                let reg = Registry::load(&self.root)?;
-                let target = reg.select(&destination)?;
-                let mut result = sent(&turn);
-                result["toConnectedFolder"] = folder_ref(target);
-                result["copied"] = json!(copied);
-                result["checkpointId"] = json!(checkpoint);
-                result["request"] = request_ref(
-                    &self.engine.request(&turn.request.id.to_string())?["record"],
-                    scope,
-                );
-                if chat.is_some() {
-                    result["followUp"] = true.into();
-                }
-                result
-            }
+            } if !agent => self.handoff_conversation(
+                id,
+                scope,
+                task,
+                HandoffInput {
+                    destination,
+                    chat,
+                    message,
+                    files,
+                },
+            )?,
             ConversationAct::Children { task } if !agent => {
                 self.engine.direct_children(task, scope)?
             }
@@ -934,6 +689,464 @@ impl Server {
         }
         Ok(data)
     }
+    fn copy_conversation(
+        &self,
+        id: Uuid,
+        f: Option<&ConnectedFolder>,
+        surface: Surface,
+        chat: &str,
+        title: Option<String>,
+        prompt: Option<String>,
+        parent: CopyParent,
+    ) -> io::Result<Value> {
+        let folder = f.ok_or_else(|| absent("Connected Folder"))?;
+        if prompt
+            .as_ref()
+            .is_some_and(|p| p.trim().is_empty() || p.len() > 1024 * 1024)
+            || (parent.worker.is_some() && prompt.is_none())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "A Worker assignment needs a message of up to 1 MiB.",
+            ));
+        }
+        let _guard = self
+            .work_fence
+            .read()
+            .map_err(|_| io::Error::other("Connected Folder admission unavailable."))?;
+        self.engine
+            .authorize_copy(&folder.id, chat, parent.worker, parent.agent)?;
+        let mut result = self
+            .engine
+            .copy_chat(id, &folder.id, chat, title.as_deref())?;
+        result["copiedFromConversationId"] = json!(chat);
+        if let Some(prompt) = prompt {
+            let target = result["conversation"]["id"]
+                .as_str()
+                .ok_or_else(|| absent("Copied Chat"))?;
+            let choice = self.engine.resolve_model(Some(&folder.id), Some(target))?;
+            let turn = self.engine.start_worker_from(
+                TurnRequest {
+                    id,
+                    chat_id: target.into(),
+                    cwd: folder.root.clone(),
+                    harness: choice.id,
+                    prompt,
+                    model: Some(choice.model),
+                },
+                &folder.id,
+                surface.label(),
+                parent.worker.or(parent.agent),
+            )?;
+            result["taskId"] = json!(turn.request.id);
+            result["request"] = request_ref(
+                &self.engine.request(&id.to_string())?["record"],
+                Some(&folder.id),
+            );
+        }
+        Ok(result)
+    }
+
+    fn send_conversation(
+        &self,
+        id: Uuid,
+        root: &Path,
+        scope: Option<&str>,
+        surface: Surface,
+        input: SendInput,
+    ) -> io::Result<Value> {
+        let SendInput {
+            attachments,
+            caller_cwd,
+            chat,
+            use_current,
+            prompt,
+            harness,
+            model,
+            parent,
+        } = input;
+        let agent = scope.is_none();
+        if let Some(chat) = &chat {
+            amplefile_core::read_chat(root, chat)?;
+        }
+        let chat = if chat.is_none() && agent && use_current {
+            current_agent(root)?
+        } else {
+            chat
+        };
+        let chat = chat.unwrap_or_else(|| Uuid::new_v4().to_string());
+        let (harness, model) = match harness {
+            Some(h) => (h, model),
+            None => {
+                let choice = self
+                    .engine
+                    .resolve_model(scope.or(Some("amplefile-agent")), Some(&chat))?;
+                (choice.id, model.or(Some(choice.model)))
+            }
+        };
+        let request = TurnRequest {
+            id,
+            chat_id: chat,
+            cwd: if agent {
+                caller_cwd.unwrap_or_else(|| root.to_owned())
+            } else {
+                root.to_owned()
+            },
+            harness,
+            prompt,
+            model,
+        };
+        let r = if agent {
+            self.engine
+                .start_agent_attached(request, surface.label(), parent, &attachments)?
+        } else {
+            self.start(
+                request,
+                ChatStart {
+                    expected_folder: scope,
+                    surface,
+                    parent,
+                    attachments: &attachments,
+                    addressed_connected_folder_ids: &[],
+                    admission: ChatAdmission::Send,
+                },
+            )?
+        };
+        Ok(sent(&r))
+    }
+
+    fn abort_conversation(
+        &self,
+        root: &Path,
+        scope: Option<&str>,
+        chat: Option<String>,
+    ) -> io::Result<Value> {
+        let agent = scope.is_none();
+        let chat = match chat {
+            Some(chat) => chat,
+            None if agent => require_current_agent(root)?,
+            None => return Err(absent("Chat")),
+        };
+        let mut stopped = false;
+        if let Some(r) = self.latest(scope, &chat)? {
+            let status = self.task_status(&r, scope)?;
+            if status["waitState"] != "settled" {
+                self.engine.stop(r.request.id)?;
+                stopped = true;
+            }
+        }
+        Ok(json!({"conversationId":chat,"aborted":stopped}))
+    }
+
+    fn conversation_task_status(&self, scope: Option<&str>, task: String) -> io::Result<Value> {
+        Ok(
+            match self.by_task(scope, task.parse().map_err(|_| absent("Task"))?) {
+                Ok(r) => self.task_status(&r, scope)?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    json!({
+                        "task": {
+                            "taskId": task,
+                            "state": "unknown",
+                            "conversationId": null,
+                            "messageId": null,
+                            "error": null,
+                            "endedAt": null
+                        },
+                        "request": null,
+                        "waiting": null,
+                        "waitState": "settled"
+                    })
+                }
+                Err(e) => return Err(e),
+            },
+        )
+    }
+
+    fn conversation_chat_status(
+        &self,
+        root: &Path,
+        scope: Option<&str>,
+        chat: &str,
+    ) -> io::Result<Value> {
+        let summary = amplefile_core::chat_summary(root, chat)?;
+        let running = self
+            .latest(scope, chat)?
+            .is_some_and(|r| !r.status.is_terminal());
+        Ok(json!({"conversation":summary,"state":if running{"running"}else{"idle"}}))
+    }
+
+    fn conversation_task_result(
+        &self,
+        root: &Path,
+        scope: Option<&str>,
+        task: &str,
+    ) -> io::Result<Value> {
+        let mut r = self.by_task(scope, task.parse().map_err(|_| absent("Task"))?)?;
+        let detail = self.engine.request(task)?;
+        if let Some(latest) = detail["record"]["turns"]
+            .as_array()
+            .and_then(|t| t.last())
+            .and_then(|t| t["taskId"].as_str())
+            .and_then(|s| s.parse().ok())
+        {
+            r = self.by_task(scope, latest)?;
+        }
+        let status = self.task_status(&r, scope)?;
+        if status["waitState"] != "settled" {
+            return Err(conflict("The request is outstanding. Use status or wait."));
+        }
+        match r.status {
+            TurnStatus::Stopped => return Err(conflict("The turn was stopped.")),
+            TurnStatus::Failed | TurnStatus::Interrupted => {
+                return Err(io::Error::other(
+                    r.error.as_deref().unwrap_or("The turn failed."),
+                ));
+            }
+            TurnStatus::Running => return Err(conflict("The turn is still running.")),
+            TurnStatus::Succeeded => {}
+        }
+        let contents = amplefile_core::read_chat(root, &r.request.chat_id)?;
+        let reply = contents
+            .iter()
+            .find(|m| m.id == r.assistant_message_id())
+            .ok_or_else(|| absent("Turn response"))?;
+        let envelope = completed_envelope(&detail, &r.request.id.to_string(), &reply.content);
+        Ok(json!({
+            "conversationId": r.request.chat_id,
+            "task": {
+                "taskId": r.request.id,
+                "state": "succeeded",
+                "endedAt": r.ended_at_ms.and_then(timestamp)
+            },
+            "message": message(reply),
+            "request": status["request"],
+            "result": envelope
+        }))
+    }
+
+    fn conversation_chat_result(
+        &self,
+        root: &Path,
+        scope: Option<&str>,
+        chat: &str,
+        limit: usize,
+    ) -> io::Result<Value> {
+        if !(1..=100000).contains(&limit) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Choose between 1 and 100000 messages.",
+            ));
+        }
+        let rows: Vec<_> = amplefile_core::read_chat(root, chat)?
+            .into_iter()
+            .filter(|m| matches!(m.role.as_str(), "assistant" | "user"))
+            .collect();
+        let last = rows
+            .iter()
+            .rev()
+            .find(|m| m.role == "assistant")
+            .map(|m| &m.content);
+        let running = self
+            .latest(scope, chat)?
+            .is_some_and(|r| !r.status.is_terminal());
+        Ok(json!({
+            "conversationId": chat,
+            "state": if running{"running"}else{"idle"},
+            "total": rows.len(),
+            "lastAssistant": last,
+            "messages": rows.iter().skip(rows.len().saturating_sub(limit)).map(message).collect::<Vec<_>>()
+        }))
+    }
+
+    fn ask_in_conversation(
+        &self,
+        id: Uuid,
+        scope: Option<&str>,
+        task: Uuid,
+        input: AskInput,
+    ) -> io::Result<Value> {
+        let AskInput {
+            question,
+            options,
+            respondent,
+            asynchronous,
+        } = input;
+        let asked = self.engine.ask_with_options(
+            id,
+            scope,
+            task,
+            amplefile_engine::QuestionInput {
+                text: question.inline()?,
+                options: &options,
+                respondent: &respondent,
+                asynchronous,
+            },
+        )?;
+        let detail = self.engine.request(&task.to_string())?;
+        let mut request = request_ref(&detail["record"], scope);
+        request["openQuestions"] = self
+            .engine
+            .open_questions(
+                detail["record"]["requestId"]
+                    .as_str()
+                    .ok_or_else(|| absent("Request"))?,
+            )
+            .into();
+        Ok(json!({
+            "taskId": task,
+            "redirectedToPerson": respondent=="parent" && asked["respondent"]=="person",
+            "question": question_ref(&asked),
+            "request": request
+        }))
+    }
+
+    fn answer_in_conversation(
+        &self,
+        id: Uuid,
+        scope: Option<&str>,
+        question: &str,
+        answer: ActText,
+    ) -> io::Result<Value> {
+        let _fence = self
+            .work_fence
+            .read()
+            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+        let turn = self
+            .engine
+            .answer_or_queue(id, scope, question, answer.inline()?)?;
+        let (asked, detail) = self.engine.answered_question(scope, question)?;
+        let mut request = request_ref(&detail, scope);
+        request["openQuestions"] = self
+            .engine
+            .open_questions(
+                detail["requestId"]
+                    .as_str()
+                    .ok_or_else(|| absent("Request"))?,
+            )
+            .into();
+        let mut result = json!({
+            "question": question_ref(&asked),
+            "continuation": turn.as_ref().map(sent),
+            "request": request
+        });
+        if turn.is_none() {
+            result["queued"] = true.into();
+        }
+        Ok(result)
+    }
+
+    fn report_in_conversation(
+        &self,
+        id: Uuid,
+        f: Option<&ConnectedFolder>,
+        task: Uuid,
+        input: ReportInput,
+    ) -> io::Result<Value> {
+        let ReportInput {
+            summary,
+            outcome,
+            files,
+            data,
+            data_file,
+        } = input;
+        let scope = f.map(|f| f.id.as_str());
+        let task_id = task.to_string();
+        let detail = self.engine.request(&task_id).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                conflict("That task does not belong to a request on record.")
+            } else {
+                error
+            }
+        })?;
+        let record = &detail["record"];
+        if record["owner"]["connectedFolderId"].as_str() != scope {
+            return Err(conflict(
+                "That task belongs to another Connected Folder's turn.",
+            ));
+        }
+        if record["turns"]
+            .as_array()
+            .and_then(|turns| turns.last())
+            .and_then(|turn| turn["taskId"].as_str())
+            != Some(task_id.as_str())
+        {
+            return Err(conflict(
+                "That task is an older turn of its request; use the turn that is running now.",
+            ));
+        }
+        if !self.engine.accepting_parent(task) {
+            return Err(conflict(
+                "That task's turn is stopping or has already finished.",
+            ));
+        }
+
+        let mut envelope = json!({"summary":summary.inline()?,"outcome":outcome});
+        if !files.is_empty() {
+            envelope["files"] = json!(files);
+        }
+        if let Some(data) = data_file
+            .as_ref()
+            .map(cli_input::result_data)
+            .transpose()?
+            .or(data)
+        {
+            envelope["data"] = data;
+        }
+        let result = self.engine.report(id, scope, task, envelope)?;
+        let detail = self.engine.request(&task_id)?;
+        let mut request = request_ref(&detail["record"], scope);
+        request["openQuestions"] = open_questions(&detail).into();
+        Ok(json!({
+            "connectedFolder": f.map(folder_ref),
+            "taskId": task,
+            "resultId": result["resultId"],
+            "result": result["envelope"],
+            "request": request,
+        }))
+    }
+
+    fn handoff_conversation(
+        &self,
+        id: Uuid,
+        scope: Option<&str>,
+        task: Uuid,
+        input: HandoffInput,
+    ) -> io::Result<Value> {
+        let HandoffInput {
+            destination,
+            chat,
+            message,
+            files,
+        } = input;
+        let _fence = self
+            .work_fence
+            .read()
+            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+        let (turn, copied, checkpoint) = self.engine.handoff_files(
+            id,
+            scope,
+            task,
+            &destination,
+            chat.as_deref(),
+            &message,
+            &files,
+        )?;
+        let reg = Registry::load(&self.root)?;
+        let target = reg.select(&destination)?;
+        let mut result = sent(&turn);
+        result["toConnectedFolder"] = folder_ref(target);
+        result["copied"] = json!(copied);
+        result["checkpointId"] = json!(checkpoint);
+        result["request"] = request_ref(
+            &self.engine.request(&turn.request.id.to_string())?["record"],
+            scope,
+        );
+        if chat.is_some() {
+            result["followUp"] = true.into();
+        }
+        Ok(result)
+    }
+
     pub(crate) fn request_read(&self, cwd: &Path, id: Option<&str>) -> io::Result<Value> {
         let reg = Registry::load(&self.root)?;
         if reg.context(cwd).is_some() || reg.context(&cwd.canonicalize()?).is_some() {

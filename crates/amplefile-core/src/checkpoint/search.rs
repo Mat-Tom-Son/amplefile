@@ -525,6 +525,14 @@ fn validate_query<'a>(
     Ok(query)
 }
 
+fn skip_standard_hidden(plain: bool, options: &SearchOptions, path: &Path) -> bool {
+    plain
+        && path.components().any(|c| {
+            let part = c.as_os_str().to_str().unwrap_or("");
+            !options.show_hidden && part.starts_with('.')
+        })
+}
+
 fn run_search(
     scope: Scope,
     query: &str,
@@ -535,14 +543,7 @@ fn run_search(
 ) -> io::Result<SearchPage> {
     let plain = standard_owners.is_some();
     let deadline = Instant::now() + STANDARD_TIME;
-    let volume = fs::fstat(&scope.root)?.st_dev;
-    let skip_plain = |path: &Path| {
-        plain
-            && path.components().any(|c| {
-                let part = c.as_os_str().to_str().unwrap_or("");
-                !options.show_hidden && part.starts_with('.')
-            })
-    };
+    let volume = crate::portable::device(&fs::fstat(&scope.root)?);
     let query = validate_query(query, options, plain)?;
     let needle = query.to_lowercase();
     let selected = options
@@ -564,7 +565,7 @@ fn run_search(
     if !selected.as_os_str().is_empty() {
         relative(selected)?;
         scope.check_read_path(selected)?;
-        if skip_plain(selected) || ignored(&scope, selected, &rules) {
+        if skip_standard_hidden(plain, options, selected) || ignored(&scope, selected, &rules) {
             return Err(invalid("The selected path is outside the search."));
         }
     }
@@ -587,88 +588,16 @@ fn run_search(
         ..Default::default()
     };
     page.coverage.standard = plain;
-    let mut first_visited = 0;
-    let mut cursor = if let Some(encoded) = options.cursor.as_deref() {
-        let cursor = search_cursor::decode(encoded)?;
-        let permitted = |path: &str| {
-            let path = Path::new(path);
-            (path.as_os_str().is_empty() || relative(path).is_ok())
-                && path.starts_with(selected)
-                && !skip_plain(path)
-                && !ignored(&scope, path, &rules)
-        };
-        if signature != cursor.scope
-            || cursor.names.as_ref().is_some_and(|n| {
-                n.stack.len() > 1024 || n.stack.iter().any(|f| !permitted(&f.path))
-            })
-            || cursor.stack.len() > 1024
-            || cursor.stack.iter().any(|f| !permitted(&f.path))
-            || cursor
-                .current
-                .as_ref()
-                .is_some_and(|p| p.path.is_empty() || !permitted(&p.path) || p.undecoded.len() > 3)
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "Search selection or ignore rules changed. Start the search again.",
-            ));
-        }
-        cursor
-    } else {
-        let mut cursor = Cursor {
-            scope: signature,
-            names: None,
-            stack: vec![],
-            current: None,
-            incomplete: false,
-            transcript: ChatCursor::default(),
-        };
-        if !include_files {
-            if !selected.as_os_str().is_empty() {
-                return Err(invalid("A file selection requires file search."));
-            }
-        } else if selected.as_os_str().is_empty() {
-            cursor.stack.push(new_frame(&scope.root, selected)?);
-        } else {
-            let (parent, name) = scope.parent(selected)?;
-            let info = fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
-            match DiskType::from_raw_mode(info.st_mode) {
-                DiskType::Directory => cursor
-                    .stack
-                    .push(new_frame(&dir_at(&scope, selected)?, selected)?),
-                DiskType::RegularFile => {
-                    first_visited = 1;
-                    let m = file_at(&parent, &name)?.metadata()?;
-                    if name.to_lowercase().contains(&needle) {
-                        page.names.push(row(path_text(selected)?, &name, &m)?);
-                    }
-                    cursor.current = scan_candidate(&mut page, path_text(selected)?, &m);
-                }
-                DiskType::Symlink if !plain => {
-                    first_visited = 1;
-                    page.coverage.symbolic_link += 1;
-                    if name.to_lowercase().contains(&needle)
-                        && let Some(r) = name_row(
-                            &scope,
-                            selected,
-                            &name,
-                            &std::fs::symlink_metadata(scope.path.join(selected))?,
-                        )?
-                    {
-                        page.names.push(r);
-                    }
-                }
-                _ => page.coverage.non_regular += 1,
-            }
-        }
-        if include_files && !plain {
-            cursor.names = Some(NameWalk {
-                stack: cursor.stack.clone(),
-                incomplete: false,
-            });
-        }
-        cursor
+    let walk = SearchWalk {
+        scope: &scope,
+        options,
+        standard_owners,
+        needle: &needle,
+        rules: &rules,
+        deadline,
+        volume,
     };
+    let (mut cursor, first_visited) = walk.cursor(selected, include_files, signature, &mut page)?;
     let mut independent = if plain {
         vec![]
     } else {
@@ -684,136 +613,297 @@ fn run_search(
             first_visited,
         )?);
     }
-    let mut result_bytes = 0;
-    while page.files.len() + page.names.len() < options.max_matches
-        && page.scanned_files < options.max_scanned_files
-        && page.coverage.scanned_bytes < options.max_scanned_bytes
-        && page.coverage.visited_entries
-            < if plain {
-                STANDARD_ENTRIES
-            } else {
-                options.max_scanned_files
+    walk.scan_files(&mut cursor, &mut page)?;
+    walk.finish_page(cursor, page, independent, include_chats)
+}
+
+struct SearchWalk<'a> {
+    scope: &'a Scope,
+    options: &'a SearchOptions,
+    standard_owners: Option<&'a HashMap<(u64, u64), String>>,
+    needle: &'a str,
+    rules: &'a IgnoreRules,
+    deadline: Instant,
+    volume: u64,
+}
+
+impl SearchWalk<'_> {
+    fn cursor(
+        &self,
+        selected: &Path,
+        include_files: bool,
+        signature: String,
+        page: &mut SearchPage,
+    ) -> io::Result<(Cursor, usize)> {
+        let Self {
+            scope,
+            options,
+            standard_owners,
+            needle,
+            rules,
+            ..
+        } = *self;
+        let plain = standard_owners.is_some();
+        let mut first_visited = 0;
+        let cursor = if let Some(encoded) = options.cursor.as_deref() {
+            let cursor = search_cursor::decode(encoded)?;
+            let permitted = |path: &str| {
+                let path = Path::new(path);
+                (path.as_os_str().is_empty() || relative(path).is_ok())
+                    && path.starts_with(selected)
+                    && !skip_standard_hidden(plain, options, path)
+                    && !ignored(scope, path, &rules)
+            };
+            if signature != cursor.scope
+                || cursor.names.as_ref().is_some_and(|n| {
+                    n.stack.len() > 1024 || n.stack.iter().any(|f| !permitted(&f.path))
+                })
+                || cursor.stack.len() > 1024
+                || cursor.stack.iter().any(|f| !permitted(&f.path))
+                || cursor.current.as_ref().is_some_and(|p| {
+                    p.path.is_empty() || !permitted(&p.path) || p.undecoded.len() > 3
+                })
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "Search selection or ignore rules changed. Start the search again.",
+                ));
             }
-    {
-        if plain && page.coverage.visited_entries > 0 && Instant::now() >= deadline {
-            page.coverage.stopped_by = Some("time");
-            break;
-        }
-        if let Some(pos) = cursor.current.as_mut() {
-            page.scanned_files += 1;
-            let opened = scope
-                .parent(Path::new(&pos.path))
-                .and_then(|(dir, name)| file_at(&dir, &name));
-            let keep = page.files.len();
-            let previous_binary = page.coverage.binary;
-            match opened {
-                Ok(file) if version(&file.metadata()?) == pos.version => {
-                    let done = scan(
-                        &file,
-                        pos,
-                        file.metadata()?.len(),
-                        &needle,
-                        options.max_scanned_bytes,
-                        options.max_matches,
-                        &mut page,
-                    )?;
-                    if version(&file.metadata()?) != pos.version {
-                        page.files.truncate(keep);
-                        page.coverage.changed += 1;
-                        cursor.current = None;
-                    } else if done {
-                        if previous_binary != page.coverage.binary {
-                            page.files.truncate(keep)
+            cursor
+        } else {
+            let mut cursor = Cursor {
+                scope: signature,
+                names: None,
+                stack: vec![],
+                current: None,
+                incomplete: false,
+                transcript: ChatCursor::default(),
+            };
+            if !include_files {
+                if !selected.as_os_str().is_empty() {
+                    return Err(invalid("A file selection requires file search."));
+                }
+            } else if selected.as_os_str().is_empty() {
+                cursor.stack.push(new_frame(&scope.root, selected)?);
+            } else {
+                let (parent, name) = scope.parent(selected)?;
+                let info = fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+                match DiskType::from_raw_mode(info.st_mode) {
+                    DiskType::Directory => cursor
+                        .stack
+                        .push(new_frame(&dir_at(scope, selected)?, selected)?),
+                    DiskType::RegularFile => {
+                        first_visited = 1;
+                        let m = file_at(&parent, &name)?.metadata()?;
+                        if name.to_lowercase().contains(needle) {
+                            page.names.push(row(path_text(selected)?, &name, &m)?);
                         }
+                        cursor.current = scan_candidate(page, path_text(selected)?, &m);
+                    }
+                    DiskType::Symlink if !plain => {
+                        first_visited = 1;
+                        page.coverage.symbolic_link += 1;
+                        if name.to_lowercase().contains(needle)
+                            && let Some(r) = name_row(
+                                scope,
+                                selected,
+                                &name,
+                                &std::fs::symlink_metadata(scope.path.join(selected))?,
+                            )?
+                        {
+                            page.names.push(r);
+                        }
+                    }
+                    _ => page.coverage.non_regular += 1,
+                }
+            }
+            if include_files && !plain {
+                cursor.names = Some(NameWalk {
+                    stack: cursor.stack.clone(),
+                    incomplete: false,
+                });
+            }
+            cursor
+        };
+        Ok((cursor, first_visited))
+    }
+
+    fn scan_files(&self, cursor: &mut Cursor, page: &mut SearchPage) -> io::Result<()> {
+        let Self {
+            scope,
+            options,
+            standard_owners,
+            needle,
+            rules,
+            volume,
+            deadline,
+        } = *self;
+        let plain = standard_owners.is_some();
+        let mut result_bytes = 0;
+        while page.files.len() + page.names.len() < options.max_matches
+            && page.scanned_files < options.max_scanned_files
+            && page.coverage.scanned_bytes < options.max_scanned_bytes
+            && page.coverage.visited_entries
+                < if plain {
+                    STANDARD_ENTRIES
+                } else {
+                    options.max_scanned_files
+                }
+        {
+            if plain && page.coverage.visited_entries > 0 && Instant::now() >= deadline {
+                page.coverage.stopped_by = Some("time");
+                break;
+            }
+            if let Some(pos) = cursor.current.as_mut() {
+                page.scanned_files += 1;
+                let opened = scope
+                    .parent(Path::new(&pos.path))
+                    .and_then(|(dir, name)| file_at(&dir, &name));
+                let keep = page.files.len();
+                let previous_binary = page.coverage.binary;
+                match opened {
+                    Ok(file) if version(&file.metadata()?) == pos.version => {
+                        let done = scan(
+                            &file,
+                            pos,
+                            file.metadata()?.len(),
+                            needle,
+                            options.max_scanned_bytes,
+                            options.max_matches,
+                            page,
+                        )?;
+                        if version(&file.metadata()?) != pos.version {
+                            page.files.truncate(keep);
+                            page.coverage.changed += 1;
+                            cursor.current = None;
+                        } else if done {
+                            if previous_binary != page.coverage.binary {
+                                page.files.truncate(keep)
+                            }
+                            cursor.current = None;
+                        }
+                    }
+                    _ => {
                         cursor.current = None;
+                        page.coverage.changed += 1;
                     }
                 }
-                _ => {
-                    cursor.current = None;
-                    page.coverage.changed += 1;
-                }
+                continue;
             }
-            continue;
-        }
-        let Some(frame) = cursor.stack.last_mut() else {
-            break;
-        };
-        let opened = dir_at(&scope, Path::new(&frame.path));
-        let Ok(dir) = opened else {
-            page.coverage.unreadable += 1;
-            cursor.stack.pop();
-            continue;
-        };
-        let info = fs::fstat(&dir)?;
-        if crate::portable::device(&info) != frame.dev || info.st_ino != frame.ino {
-            page.coverage.changed += 1;
-            cursor.stack.pop();
-            continue;
-        }
-        if frame.batch.is_empty() && !frame.eof {
-            page.coverage.unreadable += next_batch(&dir, frame, plain)?;
-        }
-        let Some(key) = frame.batch.pop_front() else {
-            cursor.stack.pop();
-            continue;
-        };
-        let name = if plain { &key[1..] } else { key.as_str() };
-        let previous = frame.after.replace(key.clone());
-        page.coverage.visited_entries += 1;
-        let path = Path::new(&frame.path).join(name);
-        if always_hidden(name) {
-            page.coverage.internal += 1;
-            continue;
-        }
-        if !plain && scope.contains(&path).is_err() {
-            page.coverage.internal += 1;
-            continue;
-        }
-        if skip_plain(&path) || !plain && ignored(&scope, &path, &rules) {
-            if plain {
-                if !options.show_hidden
-                    && path
-                        .components()
-                        .any(|c| c.as_os_str().as_encoded_bytes().starts_with(b"."))
-                {
-                    page.coverage.hidden += 1
-                } else {
-                    page.coverage.generated += 1
-                }
+            let Some(frame) = cursor.stack.last_mut() else {
+                break;
+            };
+            let opened = dir_at(scope, Path::new(&frame.path));
+            let Ok(dir) = opened else {
+                page.coverage.unreadable += 1;
+                cursor.stack.pop();
+                continue;
+            };
+            let info = fs::fstat(&dir)?;
+            if crate::portable::device(&info) != frame.dev || info.st_ino != frame.ino {
+                page.coverage.changed += 1;
+                cursor.stack.pop();
+                continue;
             }
-            page.coverage.ignored += 1;
-            continue;
-        }
-        let text = path_text(&path)?;
-        let Ok(info) = fs::statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) else {
-            page.coverage.unreadable += 1;
-            continue;
-        };
-        #[cfg(target_os = "macos")]
-        if info.st_flags & 0x40000000 != 0 {
-            page.coverage.ignored += 1;
-            continue;
-        }
-        if plain && info.st_dev != volume {
-            page.coverage.other_filesystem += 1;
-            page.coverage.ignored += 1;
-            continue;
-        }
-        let kind = DiskType::from_raw_mode(info.st_mode);
-        if plain && kind != DiskType::Directory && scope.contains(&path).is_err() {
-            page.coverage.internal += 1;
-            continue;
-        }
-        match kind {
-            DiskType::Directory => {
-                if let Some(id) = standard_owners
-                    .and_then(|owners| owners.get(&(crate::portable::device(&info), info.st_ino)))
-                {
-                    if name.to_lowercase().contains(&needle) {
-                        let child = child_dir(&dir, name)?;
-                        let row = row(text, name, &File::from(child).metadata()?)?;
+            if frame.batch.is_empty() && !frame.eof {
+                page.coverage.unreadable += next_batch(&dir, frame, plain)?;
+            }
+            let Some(key) = frame.batch.pop_front() else {
+                cursor.stack.pop();
+                continue;
+            };
+            let name = if plain { &key[1..] } else { key.as_str() };
+            let previous = frame.after.replace(key.clone());
+            page.coverage.visited_entries += 1;
+            let path = Path::new(&frame.path).join(name);
+            if always_hidden(name) {
+                page.coverage.internal += 1;
+                continue;
+            }
+            if !plain && scope.contains(&path).is_err() {
+                page.coverage.internal += 1;
+                continue;
+            }
+            if skip_standard_hidden(plain, options, &path) || !plain && ignored(scope, &path, rules)
+            {
+                if plain {
+                    if !options.show_hidden
+                        && path
+                            .components()
+                            .any(|c| c.as_os_str().as_encoded_bytes().starts_with(b"."))
+                    {
+                        page.coverage.hidden += 1
+                    } else {
+                        page.coverage.generated += 1
+                    }
+                }
+                page.coverage.ignored += 1;
+                continue;
+            }
+            let text = path_text(&path)?;
+            let Ok(info) = fs::statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) else {
+                page.coverage.unreadable += 1;
+                continue;
+            };
+            #[cfg(target_os = "macos")]
+            if info.st_flags & 0x40000000 != 0 {
+                page.coverage.ignored += 1;
+                continue;
+            }
+            if plain && crate::portable::device(&info) != volume {
+                page.coverage.other_filesystem += 1;
+                page.coverage.ignored += 1;
+                continue;
+            }
+            let kind = DiskType::from_raw_mode(info.st_mode);
+            if plain && kind != DiskType::Directory && scope.contains(&path).is_err() {
+                page.coverage.internal += 1;
+                continue;
+            }
+            match kind {
+                DiskType::Directory => {
+                    if let Some(id) = standard_owners.and_then(|owners| {
+                        owners.get(&(crate::portable::device(&info), info.st_ino))
+                    }) {
+                        if name.to_lowercase().contains(needle) {
+                            let child = child_dir(&dir, name)?;
+                            let row = row(text, name, &File::from(child).metadata()?)?;
+                            if !admit_standard_matches(
+                                page,
+                                frame,
+                                previous,
+                                &mut result_bytes,
+                                options.max_matches,
+                                Some(row),
+                                None,
+                            )? {
+                                break;
+                            }
+                        }
+                        if let Some(seen) = page.connected_folders.as_mut() {
+                            seen.push(EncounteredFolder {
+                                connected_folder_id: id.clone(),
+                                path: text.into(),
+                            });
+                        }
+                        continue;
+                    }
+                    if scope.contains(&path).is_err() {
+                        page.coverage.internal += 1;
+                        continue;
+                    }
+                    let Ok(child) = child_dir(&dir, name) else {
+                        page.coverage.unreadable += 1;
+                        continue;
+                    };
+                    if plain && name.to_lowercase().contains(needle) {
+                        let row = row(
+                            text,
+                            name,
+                            &File::from(rustix::io::dup(&child)?).metadata()?,
+                        )?;
                         if !admit_standard_matches(
-                            &mut page,
+                            page,
                             frame,
                             previous,
                             &mut result_bytes,
@@ -824,142 +914,127 @@ fn run_search(
                             break;
                         }
                     }
-                    if let Some(seen) = page.connected_folders.as_mut() {
-                        seen.push(EncounteredFolder {
-                            connected_folder_id: id.clone(),
-                            path: text.into(),
-                        });
+                    if plain
+                        && (excluded(name)
+                            || ["CACHEDIR.TAG", "pyvenv.cfg"]
+                                .iter()
+                                .any(|n| fs::statat(&child, *n, AtFlags::SYMLINK_NOFOLLOW).is_ok()))
+                    {
+                        page.coverage.generated += 1;
+                        page.coverage.ignored += 1;
+                        continue;
                     }
-                    continue;
-                }
-                if scope.contains(&path).is_err() {
-                    page.coverage.internal += 1;
-                    continue;
-                }
-                let Ok(child) = child_dir(&dir, name) else {
-                    page.coverage.unreadable += 1;
-                    continue;
-                };
-                if plain && name.to_lowercase().contains(&needle) {
-                    let row = row(
-                        text,
-                        name,
-                        &File::from(rustix::io::dup(&child)?).metadata()?,
-                    )?;
-                    if !admit_standard_matches(
-                        &mut page,
-                        frame,
-                        previous,
-                        &mut result_bytes,
-                        options.max_matches,
-                        Some(row),
-                        None,
-                    )? {
-                        break;
+                    if scope.assert_own_dir(&child).is_err() {
+                        page.coverage.ignored += 1;
+                        continue;
                     }
+                    cursor.stack.push(new_frame(&child, &path)?);
                 }
-                if plain
-                    && (excluded(name)
-                        || ["CACHEDIR.TAG", "pyvenv.cfg"]
-                            .iter()
-                            .any(|n| fs::statat(&child, *n, AtFlags::SYMLINK_NOFOLLOW).is_ok()))
-                {
-                    page.coverage.generated += 1;
-                    page.coverage.ignored += 1;
-                    continue;
-                }
-                if scope.assert_own_dir(&child).is_err() {
-                    page.coverage.ignored += 1;
-                    continue;
-                }
-                cursor.stack.push(new_frame(&child, &path)?);
-            }
-            DiskType::RegularFile => {
-                let Ok(file) = file_at(&dir, name) else {
-                    page.coverage.unreadable += 1;
-                    continue;
-                };
-                let m = file.metadata()?;
-                if plain {
-                    let named = name
-                        .to_lowercase()
-                        .contains(&needle)
-                        .then(|| row(text, name, &m))
-                        .transpose()?;
-                    let mut measured = SearchPage::default();
-                    measured.coverage.standard = true;
-                    let matched = if scan_candidate(&mut measured, text, &m).is_some() {
-                        read_standard_text(file, &m, text, &needle, &mut measured)?
-                    } else {
-                        None
+                DiskType::RegularFile => {
+                    let Ok(file) = file_at(&dir, name) else {
+                        page.coverage.unreadable += 1;
+                        continue;
                     };
-                    if !admit_standard_matches(
-                        &mut page,
-                        frame,
-                        previous,
-                        &mut result_bytes,
-                        options.max_matches,
-                        named,
-                        matched,
-                    )? {
-                        break;
+                    let m = file.metadata()?;
+                    if plain {
+                        let named = name
+                            .to_lowercase()
+                            .contains(needle)
+                            .then(|| row(text, name, &m))
+                            .transpose()?;
+                        let mut measured = SearchPage::default();
+                        measured.coverage.standard = true;
+                        let matched = if scan_candidate(&mut measured, text, &m).is_some() {
+                            read_standard_text(file, &m, text, needle, &mut measured)?
+                        } else {
+                            None
+                        };
+                        if !admit_standard_matches(
+                            page,
+                            frame,
+                            previous,
+                            &mut result_bytes,
+                            options.max_matches,
+                            named,
+                            matched,
+                        )? {
+                            break;
+                        }
+                        page.scanned_files += measured.scanned_files;
+                        page.coverage.scanned_bytes += measured.coverage.scanned_bytes;
+                        page.coverage.binary += measured.coverage.binary;
+                        page.coverage.oversized += measured.coverage.oversized;
+                        page.coverage.changed += measured.coverage.changed;
+                        page.coverage.unreadable += measured.coverage.unreadable;
+                    } else {
+                        cursor.current = scan_candidate(page, text, &m);
                     }
-                    page.scanned_files += measured.scanned_files;
-                    page.coverage.scanned_bytes += measured.coverage.scanned_bytes;
-                    page.coverage.binary += measured.coverage.binary;
-                    page.coverage.oversized += measured.coverage.oversized;
-                    page.coverage.changed += measured.coverage.changed;
-                    page.coverage.unreadable += measured.coverage.unreadable;
-                } else {
-                    cursor.current = scan_candidate(&mut page, text, &m);
                 }
+                DiskType::Symlink => page.coverage.symbolic_link += 1,
+                _ => page.coverage.non_regular += 1,
             }
-            DiskType::Symlink => page.coverage.symbolic_link += 1,
-            _ => page.coverage.non_regular += 1,
         }
+        Ok(())
     }
-    cursor.incomplete |= page.coverage.unreadable + page.coverage.changed > 0;
-    while cursor
-        .stack
-        .last()
-        .is_some_and(|f| f.eof && f.batch.is_empty())
-    {
-        cursor.stack.pop();
-    }
-    let file_more = cursor.current.is_some() || !cursor.stack.is_empty();
-    let mut chat_more = include_chats && !cursor.transcript.done;
-    if !file_more && chat_more && page.files.len() + page.names.len() < options.max_matches {
-        search_chats(&scope, &needle, options, &mut cursor.transcript, &mut page)?;
-        chat_more = !cursor.transcript.done;
+
+    fn finish_page(
+        &self,
+        mut cursor: Cursor,
+        mut page: SearchPage,
+        independent: Vec<NameMatch>,
+        include_chats: bool,
+    ) -> io::Result<SearchPage> {
+        let Self {
+            scope,
+            options,
+            standard_owners,
+            needle,
+            ..
+        } = *self;
+        let plain = standard_owners.is_some();
         cursor.incomplete |= page.coverage.unreadable + page.coverage.changed > 0;
+        while cursor
+            .stack
+            .last()
+            .is_some_and(|f| f.eof && f.batch.is_empty())
+        {
+            cursor.stack.pop();
+        }
+        let file_more = cursor.current.is_some() || !cursor.stack.is_empty();
+        let mut chat_more = include_chats && !cursor.transcript.done;
+        if !file_more && chat_more && page.files.len() + page.names.len() < options.max_matches {
+            search_chats(scope, needle, options, &mut cursor.transcript, &mut page)?;
+            chat_more = !cursor.transcript.done;
+            cursor.incomplete |= page.coverage.unreadable + page.coverage.changed > 0;
+        }
+        let names_more = cursor.names.as_ref().is_some_and(|n| !n.stack.is_empty());
+        let text_more = file_more || chat_more;
+        let more = text_more || names_more;
+        if !plain {
+            page.names = independent;
+        }
+        page.coverage.text_complete = !text_more && !cursor.incomplete;
+        if plain && more && page.coverage.stopped_by.is_none() {
+            page.coverage.stopped_by = Some(
+                if page.names.len() + page.files.len() >= options.max_matches {
+                    "matches"
+                } else if page.scanned_files >= options.max_scanned_files {
+                    "files"
+                } else if page.coverage.scanned_bytes >= options.max_scanned_bytes {
+                    "bytes"
+                } else {
+                    "entries"
+                },
+            );
+        }
+        page.truncated = more || plain && cursor.incomplete;
+        if more {
+            page.next_cursor = Some(search_cursor::encode(&cursor)?);
+        }
+        page.coverage.complete =
+            page.coverage.text_complete && page.coverage.names.as_ref().is_none_or(|n| n.complete);
+        Ok(page)
     }
-    let names_more = cursor.names.as_ref().is_some_and(|n| !n.stack.is_empty());
-    let text_more = file_more || chat_more;
-    let more = text_more || names_more;
-    if !plain {
-        page.names = independent;
-    }
-    page.coverage.text_complete = !text_more && !cursor.incomplete;
-    if plain && more && page.coverage.stopped_by.is_none() {
-        page.coverage.stopped_by = Some(
-            if page.names.len() + page.files.len() >= options.max_matches {
-                "matches"
-            } else if page.scanned_files >= options.max_scanned_files {
-                "files"
-            } else if page.coverage.scanned_bytes >= options.max_scanned_bytes {
-                "bytes"
-            } else {
-                "entries"
-            },
-        );
-    }
-    page.truncated = more || plain && cursor.incomplete;
-    if more {
-        page.next_cursor = Some(search_cursor::encode(&cursor)?);
-    }
-    page.coverage.complete =
-        page.coverage.text_complete && page.coverage.names.as_ref().is_none_or(|n| n.complete);
-    Ok(page)
 }
 fn admit_standard_matches(
     page: &mut SearchPage,
