@@ -148,3 +148,185 @@ FE-WIN-117, FE-SET-104 and FE-SET-141.
   differences in `src/display.rs` around `idle_frames` and
   `src/bin/profile_journey/engine/screen.rs` around line 150. The same
   differences are present at the starting revision.
+
+## Merge qualification
+
+Merge `eea88a04` brings in rebuild `7fae869f`. The X11 driver keeps the
+first-paint gate and the merged AT-SPI dialog checks wait for the expanded
+entry and its completion relation together. Dialog Motion settles the
+sampled pixels before each action and reads frames during input dispatch.
+Rich Links exercises both the pointer resize and the divider's Home key
+before activating the exact accessible link. The two desktop changes
+retain selection-drag capture and the first visible dialog frame.
+
+The window sweep has 46 journeys, including the incoming zoom, outbound
+drags, Agent popover, Mutter and Niri drops, and a native Wayland terminal
+drop. Each X11 drag journey starts one fixture session.
+
+The Chrome preflight exposed a Chromium singleton socket path that was
+too long. Commit `f18f533a` gives that socket a short private temporary
+path while keeping the browser profile under the evidence directory.
+The upload check then passed. Commit `39205262` uses fixed-width X11
+pixel chunks for the first-paint probe.
+
+The complete workspace suite needs a shallow, real `TMPDIR` under
+`target/`. A deeply nested temporary path overflowed the platform test's
+Unix socket address. A symlink shortened the address but invalidated
+attachment and file identity fixtures that check the actual ancestors.
+
+The terminal fixture used private extractions of Fedora 44 Foot packages.
+Both RPMs declare MIT AND CC-BY-SA-4.0. Xdotool, Tesseract and Openbox came
+from the cached packages in the reproduction section above.
+
+| Fedora package | SHA-256 |
+| --- | --- |
+| [foot 1.27.0-1.fc44](https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/f/foot-1.27.0-1.fc44.x86_64.rpm) | `72a73c1a5241765b7a7944ffe676626db8d7848cfa983e2e10f46ef8bb03d019` |
+| [foot-terminfo 1.27.0-1.fc44](https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/f/foot-terminfo-1.27.0-1.fc44.x86_64.rpm) | `88781140111345114bff5af5783d471ff02d458510371eed201f10ac569121e3` |
+
+The merged-tree Cargo checks passed:
+
+- `cargo fmt --all --check`
+- `cargo check --workspace --all-targets --locked --offline -j 3`
+- `cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings`
+- `cargo test --workspace --locked --offline -j 2 --no-fail-fast`
+  through the journey supervisor with private D-Bus, Xvfb and XDG paths.
+  The run included `harness_protocols`.
+
+The logs and executable hashes are under `target/journey-merge/`.
+
+The first two merged window sweeps passed 46/46. The third passed 45/46
+and exposed a
+Chat Focus driver race after the panel returned to History. The fixture's
+second reply was recorded, and the exact Chat row was present with its
+accessible New Reply suffix. The driver expected the name without the
+suffix. Commit `1a8fe7ee` resolves both exact names for that Chat in the
+active window, then performs the same action and checks the same turns.
+
+The earlier second AT-SPI aggregate timed out waiting for Stop to settle
+a copy. Its desktop was stuck in the kernel's Btrfs
+`wait_current_trans` wait and could not finish Quit. The filesystem wait
+cleared and the remaining walks resumed. That aggregate is retained as a
+failed run.
+
+The first full sweep with the Chat Focus fix passed 46/46. The next
+sweep exposed Folder Actions' missing first-paint gate when its first
+sidebar context menu did not open. Commit `f27692ce` waits for Studio to
+paint, uses the exact sidebar button in the active window for its
+pointer target, and waits for the menu before activating the pinned
+Folder action.
+
+The next instrumented sweep passed Folder Actions and Chat Focus and
+finished at 42/46. It exposed additional driver failures under load:
+
+- Transfer Jobs finished without placing the parcel, but OCR missed the
+  briefly visible cancellation notice. OCR on the focused run's captured
+  notice read `stopped.`, including the period that the old exact token
+  check rejected. The driver locates the progress
+  strip and enabled Stop button through AT-SPI, clicks the control and
+  checks the exact visible notification. It still checks strip alignment,
+  the item name in the captured footer and the source and destination.
+- The native Eject fixture had mapped its window, but AT-SPI showed only
+  the application root. The fixture now waits for first paint before
+  inspecting the drive buttons. Its focused run passed both eject checks
+  and confirmed the synthetic loop detached.
+- The reference capture produced the expected dimensions, then timed out
+  waiting for Quit. Its driver waits for painted pixels before capture
+  and focuses the window again immediately before the Quit shortcut.
+- The recorder reached Go to Folder but never observed the exact typed
+  absolute fixture path. Its driver uses the focused control's AT-SPI
+  editable text interface for complete fixture values, then checks the
+  value before pressing Return. The same run still types a relative
+  prefix and checks the completion with Down and Tab. The first focused
+  run then found the correct selected file persisted in `tabs.json` but
+  timed out reading the previously acquired row. The driver now queries
+  the current active listing for the exact selected row and waits for the
+  Rename field to take focus. The full recorder passed the next focused
+  run.
+
+Transfer Jobs and the reference capture passed their focused runs as
+well. The focused logs are under `target/journey-merge/settled-transfer/`.
+
+The next sweep's File Navigation capture showed the workspace context
+menu. OCR read `Remove trom Sidebar`, so the command was never sent.
+Commit `835f233e` waits for the saved tab selection, finds the exact
+context menu command through AT-SPI and clicks its bounds. It also
+reads the exact removal notice and the Connected Folder menu commands.
+The focused File Navigation journey passed.
+
+Before the panel motion change below, the merged accessibility driver
+passed three consecutive aggregates.
+No walk restarted in a fresh session. The desktop, Engine, CLI and
+CPU sampler retained the same hashes across the three runs. The window
+smoke example was rebuilt for its driver changes during this series.
+The aggregate does not invoke that executable.
+
+| AT-SPI aggregate | UTC interval | Passed | Other lane compilers sampled |
+| --- | --- | --- | --- |
+| 1 | 14:34:49–14:43:54 | 27/27 | None sampled |
+| 2 | 14:43:54–14:51:53 | 27/27 | Motion Chat, Motion Dialogs, Motion Window |
+| 3 | 14:51:53–15:02:05 | 27/27 | Motion Chat, Motion Dialogs, Motion Window |
+
+Aggregate output is in `target/journey-merge/final-streak/atspi-{1,2,3}.log`.
+
+The first sweep after the sidebar fix timed out before Window Smoke's
+first-row paint marker. The product had created the file window and
+saved its tabs. The driver had sent just one pointer motion to the
+newly mapped window. Commit `b0c36642` waits for the painted X11 frame
+before reading the marker or starting further actions. The same gate
+covers File Window and precedes the marker in the reference capture.
+All three focused runs passed. The interrupted sweep's log retains
+the startup failure and the subsequent File Navigation pass.
+
+The next sweep passed 45/46. Panel Motion counted one repaint during its
+idle sample. A focused probe showed that the driver's direct pointer
+sequence could leave History selected when it started the idle timer.
+The pilot now observes History loading, waits for the Info press to take
+focus and checks that Info is selected before parking the pointer. It
+checks the loaded Info controls and painted thumb before beginning the
+same 1,600 ms grace interval and zero-frame sample.
+
+The denser probe also recorded a normal-motion thumb moving from pixel
+3 to 114 before its first visibly changed sample. The longest gap
+between pixel reads was 32 ms. The renderer used wall-clock elapsed
+time after a delayed draw and skipped intermediate positions. The thumb
+now advances its clock by at most one-third of the duration per draw. A
+simulated delayed frame checks this in `motion.rs`. The full pixel trace
+and zero-frame check passed three consecutive focused runs with the
+product change. Logs are under `target/journey-merge/panel-confirmed/`.
+
+The first aggregate with the new desktop passed. The next caught two
+driver races. In Chooser, the hidden row disappeared before the two rows
+under the sort check were available. Commit `01eb5b00` checks hidden-row
+absence, both visible rows and their order in the same table snapshot.
+Chat Status Order observed the question's turn still marked Working.
+Commit `a1ed96e7` waits for the Engine to report that exact turn is
+waiting on a runtime answer before checking the same three sidebar
+groups. Both focused walks passed. Their output is under
+`target/journey-merge/merged-chooser/`.
+
+The first full sweep with the panel timing fix passed 46/46. During the
+second sweep, Open With saw a mapped file window with an accessibility
+tree containing only the application root. Commit `9640b2d5` waits for
+first paint there and at the corresponding mapped-window boundaries in
+Background Menu, File Navigation, Long Chat, Still Running, Trash and
+Tray. All seven focused journeys passed. The interrupted sweep retains
+the Open With failure. The focused logs are under
+`target/journey-merge/paint-audit/`.
+
+The complete workspace test suite passed after the panel change and the
+paint audit. Libtest reported 633 passed, zero failed and 20 ignored by
+default. The custom harness reported 34 passes. The delayed panel draw
+check passed, as did workspace formatting, all-target checking and
+strict Clippy. The test run preserved the desktop, Engine and sampler
+hashes used by the journey runs.
+
+The final AT-SPI driver and updated desktop passed three consecutive
+aggregates. Each walk ran once. Compile samples from the other lanes
+were recorded during each run. Output is in
+`target/journey-merge/merged-chooser/atspi-{1,2,3}.log`.
+
+| AT-SPI aggregate | UTC interval | Passed | Other lane compilers sampled |
+| --- | --- | --- | --- |
+| 1 | 16:01:07–16:09:32 | 27/27 | Motion Window |
+| 2 | 16:09:32–16:18:05 | 27/27 | Motion Chat, Motion Window |
+| 3 | 16:18:05–16:27:29 | 27/27 | Motion Chat, Motion Window |
