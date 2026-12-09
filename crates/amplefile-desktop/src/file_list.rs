@@ -6,7 +6,7 @@ pub(crate) use selection_rectangle::SelectionRectangle;
 use super::*;
 use crate::appearance::{rgb, theme::Color};
 use crate::controls::{ControlFeedback, text_button};
-use crate::places::{bytes, date, kind_label};
+use crate::places::{bytes, friendly_date, kind_label};
 use crate::semantics::Description;
 use crate::views::{BLUE, MUTED, caption, column, row, styled_glyph, with_separator};
 use accesskit::{Action, ActionData, ActionRequest, NodeId, Role, ScrollHint, SortDirection};
@@ -14,6 +14,16 @@ use amplefile_core::EntryKind;
 use gpui::{ClickEvent, Div, ScrollStrategy, SharedString, Stateful, div, uniform_list};
 use gpui_component::{Placement, tooltip::Tooltip};
 use std::rc::Rc;
+
+struct RowLayout {
+    columns: usize,
+    grid: bool,
+    focused: bool,
+    accessible: bool,
+    compact: bool,
+    column_widths: [f32; 3],
+    now: Option<chrono::DateTime<chrono::Local>>,
+}
 
 fn row_id(path: &Path) -> NodeId {
     crate::accessibility::id(("file-row", path))
@@ -292,20 +302,43 @@ impl FileManager {
             - if self.panel { self.panel_width(w) } else { 0. }
             < 535.
     }
-    fn list_entry_glyph(&mut self, entry: &FileEntry, size: f32) -> Div {
+    fn entry_glyph(
+        &mut self,
+        entry: &FileEntry,
+        size: f32,
+        opacity: Option<f32>,
+        badge: bool,
+    ) -> gpui::AnyElement {
         match self.entry_icons.get(entry) {
             crate::file_icons::EntryIcon::Folder(id) => styled_glyph(
                 true,
                 id.is_some(),
                 id.as_ref().and_then(|id| self.extras.styles.get(id)),
                 size,
-            ),
+            )
+            .when(badge, |glyph| glyph.child(link_badge(false)))
+            .when_some(opacity, |glyph, opacity| glyph.opacity(opacity))
+            .into_any_element(),
             crate::file_icons::EntryIcon::File(icon) => {
-                div().size(px(size)).flex_shrink_0().child(icon.draw(size))
+                let image = icon.draw(size);
+                if badge {
+                    div()
+                        .relative()
+                        .size(px(size))
+                        .flex_shrink_0()
+                        .when_some(opacity, |glyph, opacity| glyph.opacity(opacity))
+                        .child(image)
+                        .child(link_badge(false))
+                        .into_any_element()
+                } else {
+                    image
+                        .when_some(opacity, |glyph, opacity| glyph.opacity(opacity))
+                        .into_any_element()
+                }
             }
         }
     }
-    fn entry(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn entry(&mut self, i: usize, layout: &RowLayout, cx: &mut Context<Self>) -> gpui::AnyElement {
         let file = self.entries[i].clone();
         let changed = self.worker_changed(&file.path);
         let selected = self.rectangle_selected(i, self.selected.contains(&file.path));
@@ -318,22 +351,38 @@ impl FileManager {
         } else {
             None
         };
-        let focused = self.focus.is_focused(window)
-            && !crate::dialog::active(window, cx)
-            && window.is_window_active();
-        let grid = self.mode == ViewMode::Icons;
-        let [date_width, size_width, kind_width] = self.table_columns(window);
+        let RowLayout {
+            focused,
+            grid,
+            accessible,
+            compact,
+            column_widths: [date_width, size_width, kind_width],
+            ..
+        } = *layout;
         let folder = file.kind == EntryKind::Folder;
-        let size = file.size_bytes.or_else(|| {
-            if folder
-                && let Some(item_info::Measurement::Ready(value)) = self.measurement(&file.path)
-            {
-                Some(value.bytes)
-            } else {
-                None
-            }
-        });
-        let link = self.entries.link_label(&file.path).map(str::to_owned);
+        let link = self.entries.link_label(&file.path);
+        let is_link = link.is_some();
+        let kind = (accessible || !grid && !compact && self.special.is_none())
+            .then(|| link.map_or_else(|| kind_label(&file), str::to_owned));
+        let modified = file
+            .modified
+            .zip(layout.now)
+            .map(|(time, now)| friendly_date(chrono::DateTime::from(time), now));
+        let size = (!grid || accessible)
+            .then(|| {
+                file.size_bytes.or_else(|| {
+                    if folder
+                        && let Some(item_info::Measurement::Ready(value)) =
+                            self.measurement(&file.path)
+                    {
+                        Some(value.bytes)
+                    } else {
+                        None
+                    }
+                })
+            })
+            .flatten()
+            .map(bytes);
         let mut out = div()
             .id(("entry", i))
             .when(selected && self.tour.is_expected_folder(&file.path), |d| {
@@ -376,29 +425,58 @@ impl FileManager {
                 }
             }));
         if grid {
+            const GLYPH: f32 = 46.;
+            const ART_WIDTH: f32 = 74.;
+            const ART_HEIGHT: f32 = 55.;
+            const ART_TOP: f32 = 4.;
             let picture = self.thumbnail(&file, cx);
-            let glyph = picture.map_or_else(
-                || self.list_entry_glyph(&file, 46.).into_any_element(),
-                |pic| {
-                    gpui::img(pic)
-                        .w(px(74.))
+            let artwork = if picture.is_none()
+                && !is_link
+                && !folder
+                && let crate::file_icons::EntryIcon::File(icon) = self.entry_icons.get(&file)
+            {
+                icon.draw(GLYPH)
+                    .absolute()
+                    .top(px(ART_TOP + (ART_HEIGHT - GLYPH) / 2.))
+                    .left(px((selection_rectangle::GRID_WIDTH - GLYPH) / 2.))
+                    .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
+                    .into_any_element()
+            } else {
+                let art = match picture {
+                    Some(pic) => gpui::img(pic)
+                        .w(px(ART_WIDTH))
                         .h(px(48.))
                         .object_fit(gpui::ObjectFit::Contain)
-                        .into_any_element()
-                },
-            );
-            let color = gpui::rgb(crate::appearance::selection_color(focused));
+                        .into_any_element(),
+                    None => self.entry_glyph(&file, GLYPH, None, false),
+                };
+                row()
+                    .justify_center()
+                    .w(px(ART_WIDTH))
+                    .h(px(ART_HEIGHT))
+                    .mt(px(ART_TOP))
+                    .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
+                    .child(art)
+                    .when(is_link, |icon| icon.relative().child(link_badge(true)))
+                    .into_any_element()
+            };
             let name = div()
-                .w_full()
+                .absolute()
+                .top(px(61.))
+                .left(px(3.))
+                .w(px(selection_rectangle::GRID_WIDTH - 6.))
                 .text_center()
                 .text_size(px(12.))
                 .line_height(px(15.))
                 .px(px(3.))
                 .whitespace_normal()
-                // Both states share GPUI's wrapped text layout. Clip unselected
-                // captions after wrapping so expansion can reuse the full layout.
+                // Keep the same wrap width in both states. Clip the unselected
+                // caption after shaping so the selected one can expand.
                 .when(!selected, |d| d.max_h(px(30.)).overflow_hidden())
-                .when(selected, |d| d.rounded(px(4.)).bg(color))
+                .when(selected, |d| {
+                    d.rounded(px(4.))
+                        .bg(gpui::rgb(crate::appearance::selection_color(focused)))
+                })
                 .when_some(name_opacity, |name, opacity| name.opacity(opacity))
                 .when(changed, |name| {
                     name.child(worker_change_dot(i, selected && focused))
@@ -409,29 +487,12 @@ impl FileManager {
                 .w(px(selection_rectangle::GRID_WIDTH))
                 .h(px(selection_rectangle::GRID_HEIGHT))
                 .flex_col()
-                .child(
-                    row()
-                        .relative()
-                        .justify_center()
-                        .w(px(74.))
-                        .h(px(55.))
-                        .mt(px(4.))
-                        .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
-                        .child(glyph)
-                        .when(link.is_some(), |icon| icon.child(link_badge(true))),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(61.))
-                        .left(px(3.))
-                        .right(px(3.))
-                        .child(if selected {
-                            gpui::deferred(name).into_any_element()
-                        } else {
-                            name.into_any_element()
-                        }),
-                );
+                .child(artwork)
+                .child(if selected {
+                    gpui::deferred(name).into_any_element()
+                } else {
+                    name.into_any_element()
+                });
         } else if self.special == Some(SpecialPlace::Recents) {
             out = out
                 .h(px(crate::appearance::row_height()))
@@ -443,10 +504,7 @@ impl FileManager {
                         .w(gpui::relative(0.38))
                         .gap(px(7.))
                         .min_w_0()
-                        .child(
-                            self.list_entry_glyph(&file, 19.)
-                                .when_some(name_opacity, |icon, opacity| icon.opacity(opacity)),
-                        )
+                        .child(self.entry_glyph(&file, 19., name_opacity, false))
                         .child(
                             div()
                                 .truncate()
@@ -455,7 +513,7 @@ impl FileManager {
                         ),
                 )
                 .child(
-                    caption(file.modified.map(date).unwrap_or_default())
+                    caption(modified.as_deref().unwrap_or_default().to_owned())
                         .flex_1()
                         .truncate(),
                 )
@@ -469,6 +527,7 @@ impl FileManager {
                 .id(("entry-name", i))
                 .max_w_full()
                 .min_w_0()
+                .mr(px(8.))
                 .gap(px(7.))
                 .on_mouse_down(
                     gpui::MouseButton::Left,
@@ -476,13 +535,7 @@ impl FileManager {
                         this.selection_rectangle = None;
                     }),
                 )
-                .child(
-                    self.list_entry_glyph(&file, 19.)
-                        .when(link.is_some(), |icon| {
-                            icon.relative().child(link_badge(false))
-                        })
-                        .when_some(name_opacity, |icon, opacity| icon.opacity(opacity)),
-                )
+                .child(self.entry_glyph(&file, 19., name_opacity, is_link))
                 .child(
                     div()
                         .min_w_0()
@@ -501,10 +554,13 @@ impl FileManager {
                 .h(px(crate::appearance::row_height()))
                 .w_full()
                 .px(px(8.))
-                .child(row().flex_1().min_w_0().pr(px(8.)).child(name));
-            if !self.compact(window) {
+                .child(name);
+            // The first detail column takes up unused width. Keep that space
+            // out of the name hitbox so a drag there starts the rectangle.
+            if !compact {
                 out = out.child(
-                    caption(file.modified.map(date).unwrap_or_default())
+                    caption(modified.as_deref().unwrap_or_default().to_owned())
+                        .ml_auto()
                         .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
@@ -515,7 +571,8 @@ impl FileManager {
                 );
             }
             out = out.child(
-                caption(size.map(bytes).unwrap_or_else(|| "–".into()))
+                caption(size.as_deref().unwrap_or("–").to_owned())
+                    .when(compact, |d| d.ml_auto())
                     .when(selected && focused, |d| {
                         d.text_color(gpui::rgb(crate::appearance::selection_text()))
                     })
@@ -526,9 +583,9 @@ impl FileManager {
                     .text_right()
                     .truncate(),
             );
-            if !self.compact(window) {
+            if !compact {
                 out = out.child(
-                    caption(link.clone().unwrap_or_else(|| kind_label(&file)))
+                    caption(kind.as_deref().unwrap_or_default().to_owned())
                         .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
@@ -568,12 +625,11 @@ impl FileManager {
                 this.open_item_menu(i, event.position, w, cx);
             }),
         );
-        if !self.accessibility.is_listening() {
+        if !accessible {
             return out.into_any_element();
         }
         let key = row_id(&file.path);
-        let kind_label_for_row = link.unwrap_or_else(|| kind_label(&file));
-        let columns = self.columns(window);
+        let columns = layout.columns;
         let position = file.path;
         Description::new(
             ("file-row", key.0),
@@ -586,9 +642,9 @@ impl FileManager {
         )
         .identified_by(key)
         .properties(|node| {
-            let mut detail = vec![kind_label_for_row];
-            detail.extend(file.modified.map(date));
-            detail.extend(size.map(bytes));
+            let mut detail = kind.into_iter().collect::<Vec<_>>();
+            detail.extend(modified);
+            detail.extend(size);
             if changed {
                 detail.push("Changed by the Worker".into());
             }
@@ -788,16 +844,29 @@ impl FileManager {
                         if range.contains(&0) {
                             this.first_row_frame(w);
                         }
+                        let accessible = this.accessibility.is_listening();
+                        let layout = RowLayout {
+                            columns,
+                            grid,
+                            accessible,
+                            focused: this.focus.is_focused(w)
+                                && !crate::dialog::active(w, cx)
+                                && w.is_window_active(),
+                            compact: this.compact(w),
+                            column_widths: this.table_columns(w),
+                            now: (!grid || accessible).then(chrono::Local::now),
+                        };
+                        let detents = cx.compositor_name() == "X11";
                         range
                             .map(|line| {
                                 let start = line * columns;
                                 let end = (start + columns).min(this.entries.len());
                                 let row = row()
                                     .w_full()
-                                    .children((start..end).map(|i| this.entry(i, w, cx)));
+                                    .children((start..end).map(|i| this.entry(i, &layout, cx)));
                                 // X11 sends a conventional wheel detent as three lines.
                                 // Pointing devices with continuous deltas keep GPUI's handling.
-                                let row = row.when(cx.compositor_name() == "X11", |row| {
+                                let row = row.when(detents, |row| {
                                     row.on_scroll_wheel(cx.listener(
                                         |this, event: &gpui::ScrollWheelEvent, _, cx| {
                                             let gpui::ScrollDelta::Lines(lines) = event.delta
@@ -824,7 +893,7 @@ impl FileManager {
                                         },
                                     ))
                                 });
-                                if grid {
+                                if grid && accessible {
                                     Description::new(
                                         ("file-icon-row", line),
                                         Role::Row,

@@ -1,9 +1,11 @@
 #!/usr/bin/python3
 """Measure the 100,000-file window and verify selection with real X11 input."""
+import argparse
 import ctypes as c
 import hashlib
 import json
 import os
+import signal
 from pathlib import Path
 import sys
 import tempfile
@@ -84,15 +86,21 @@ def selected_items():
             and n.getRoleName() in ("list item", "table cell") and at.selected(n)]
 
 
-def run(executable, mode, verify, capped=False):
+def run(executable, mode, verify, capped=False, wheel_only=False, profile=None):
     assert os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS")
     target = ROOT / "target"
-    with tempfile.TemporaryDirectory(prefix="filewin5-window-", dir=target) as tmp:
+    fixture = os.environ.get("AMPLEFILE_WINDOW_FIXTURE") if not capped else None
+    scratch = os.environ.get("TMPDIR", target) if fixture else target
+    with tempfile.TemporaryDirectory(prefix="filewin5-window-", dir=scratch) as tmp:
         work = Path(tmp)
         folder = work / "Window Trial"
-        folder.mkdir()
-        for i in range(1, (250_000 if capped else COUNT) + 1):
-            (folder / row_name(i)).touch()
+        if fixture:
+            folder = Path(fixture).resolve()
+            assert folder.is_relative_to(target)
+        else:
+            folder.mkdir()
+            for i in range(1, (250_000 if capped else COUNT) + 1):
+                (folder / row_name(i)).touch()
         for variable, part in (
             ("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
             ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "runtime"),
@@ -121,12 +129,29 @@ def run(executable, mode, verify, capped=False):
             key = hashlib.sha256(os.fsencode(folder)).hexdigest()
             (prefs / "views" / f"{key}.json").write_text(
                 '{"mode":"Icons","sort":"Name","descending":false}')
+        profile_env = {}
+        if profile:
+            profile_env.update(CPUPROFILE=str(profile), CPUPROFILESIGNAL=str(signal.SIGUSR2.value),
+                               CPUPROFILE_FREQUENCY="500", CPUPROFILE_PER_THREAD_TIMERS="1",
+                               LD_PRELOAD="libprofiler.so.0")
         with at.private_accessibility(at.portal_frontend()), at.process(
-            executable, folder, stderr=(work / "desktop.log").open("w")
-        ):
+            executable, folder, env={**os.environ, **profile_env},
+            stderr=(work / "desktop.log").open("w")
+        ) as desktop:
             try:
                 window = at.focus_window("AmpleFile", (1280, 800))
-                node = at.named(row_name(1), "table cell" if mode == "icons" else "list item")
+                role = "table cell" if mode == "icons" else "list item"
+                reflowed = False
+                try:
+                    node = at.named(row_name(1), role)
+                except at.InitialTreeUnavailable:
+                    # A mapped X11 window can register with AT-SPI after its
+                    # initial paint. Request a fresh layout before timing.
+                    at.focus_window("AmpleFile", (1281, 800), (1281, 800))
+                    time.sleep(.08)
+                    window = at.focus_window("AmpleFile", (1280, 800), (1280, 800))
+                    node = at.named(row_name(1), role)
+                    reflowed = True
                 if capped:
                     note = ("Some items are not shown. This folder holds more than the 200,000 "
                             "items AmpleFile lists at once.")
@@ -142,16 +167,29 @@ def run(executable, mode, verify, capped=False):
                     x, y, _, height = node.queryComponent().getExtents(at.at.WINDOW_COORDS)
                     px, py = x + 30, y + height // 2
                     pixels.move(px, py)
-                    time.sleep(.15)
+                    time.sleep(.65 if wheel_only or profile else .15)
                     select = pixels.latency((x + 4, y + 3, 90, 8), pixels.click)
                     at.eventually("item selected", lambda: row_name(1) in selected_items())
                     pixels.move(px + 10, py + 5)
                     time.sleep(.15)
-                    wheel = [pixels.latency((x + 8, y + 25, 122, 140), lambda: pixels.click(5))]
-                    for _ in range(7):
-                        time.sleep(.18)
-                        wheel.append(pixels.latency((x + 8, y + 25, 122, 140),
-                                                    lambda: pixels.click(5)))
+                    wheel = []
+                    if profile:
+                        desktop.send_signal(signal.SIGUSR2)
+                    try:
+                        for index in range(100 if profile else 8):
+                            if index:
+                                time.sleep(.15)
+                            wheel.append(pixels.latency((x + 8, y + 25, 122, 140),
+                                                        lambda: pixels.click(5)))
+                    finally:
+                        if profile:
+                            desktop.send_signal(signal.SIGUSR2)
+                    if wheel_only or profile:
+                        assert select is not None and all(n is not None for n in wheel), (select, wheel)
+                        print(json.dumps({"files": COUNT, "mode": mode, "selectedMs": select,
+                                          "wheelMs": wheel, "load": os.getloadavg()[0],
+                                          "initialTreeReflow": reflowed}))
+                        return
                     at.key("Home")
                     at.eventually("first item visible again", lambda:
                                   any(n.name == row_name(1) for n in at.tree()))
@@ -226,9 +264,17 @@ def verify_modifiers_and_scroll(pixels, mode, x, y, h, columns):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("mode", choices=["list", "icons"])
+    parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--cap", action="store_true")
+    parser.add_argument("--wheel-only", action="store_true", help="sample eight isolated wheel detents")
+    parser.add_argument("--profile", type=Path, help="profile 100 wheel detents with libprofiler.so.0")
+    args = parser.parse_args()
     try:
-        run(str(Path(sys.argv[1]).resolve()), sys.argv[2], "--verify" in sys.argv[3:],
-            "--cap" in sys.argv[3:])
+        run(str(args.executable.resolve()), args.mode, args.verify, args.cap, args.wheel_only,
+            args.profile.resolve() if args.profile else None)
     except at.InitialTreeUnavailable as error:
         print(error, file=sys.stderr)
         sys.exit(75)
