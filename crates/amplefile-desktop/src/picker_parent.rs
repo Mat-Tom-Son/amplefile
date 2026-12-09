@@ -109,6 +109,29 @@ impl Drop for WaylandParent {
 }
 pub(super) use amplefile_core::identity::WINDOW_APP_ID as APP_ID;
 
+/// GPUI 0.2.2 does not expose an X11 raw window handle. The chooser is
+/// invoked from the focused file window, so use that window only if X11
+/// confirms that it belongs to this process.
+pub(super) fn active_x11_identifier() -> Option<String> {
+    let (connection, screen) = x11rb::connect(None).ok()?;
+    let root = connection.setup().roots[screen].root;
+    let atom = |name: &[u8]| Some(connection.intern_atom(false, name).ok()?.reply().ok()?.atom);
+    let property = |window, property, kind| {
+        connection
+            .get_property(false, window, property, kind, 0, 1)
+            .ok()?
+            .reply()
+            .ok()?
+            .value32()?
+            .next()
+    };
+    let active = property(root, atom(b"_NET_ACTIVE_WINDOW")?, AtomEnum::WINDOW)
+        .filter(|id| *id != 0)
+        .or_else(|| Some(connection.get_input_focus().ok()?.reply().ok()?.focus))?;
+    let owner = property(active, atom(b"_NET_WM_PID")?, AtomEnum::CARDINAL)?;
+    (owner == std::process::id()).then(|| format!("x11:{active:x}"))
+}
+
 pub(super) struct X11Parent {
     connection: RustConnection,
     root: u32,

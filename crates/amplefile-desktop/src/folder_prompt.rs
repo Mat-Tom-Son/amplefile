@@ -15,16 +15,13 @@ pub(super) fn choose(
     let state = state.to_owned();
     #[cfg(target_os = "linux")]
     if amplefile_core::identity::RELEASED_LINUX {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let parent = match HasWindowHandle::window_handle(window)
-            .ok()
-            .map(|handle| handle.as_raw())
-        {
-            Some(RawWindowHandle::Xcb(handle)) => format!("x11:{:x}", handle.window),
-            Some(RawWindowHandle::Xlib(handle)) => format!("x11:{:x}", handle.window),
-            _ => String::new(),
-        };
+        let active = window.is_active(cx).unwrap_or(false);
         return cx.background_executor().spawn(async move {
+            let parent = if active {
+                crate::picker_parent::active_x11_identifier().unwrap_or_default()
+            } else {
+                String::new()
+            };
             let initial = desktop_preferences::picker_directory(&state)
                 .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
                 .unwrap_or_else(|| PathBuf::from("/"));

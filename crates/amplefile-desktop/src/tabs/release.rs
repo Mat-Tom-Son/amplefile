@@ -88,7 +88,11 @@ pub(crate) fn seed(state: &Path, session: &Path, slot: u32) {
             "standard" => standard.iter().find(|(_, _, kind)| *kind == id)?.0.clone(),
             _ => return None,
         };
-        let path = root.join(relative);
+        let path = if relative.as_os_str().is_empty() {
+            root
+        } else {
+            root.join(relative)
+        };
         path.is_dir().then_some(path)
     };
     if let Some(tabs) = restore(&stored, panel, resolve)
