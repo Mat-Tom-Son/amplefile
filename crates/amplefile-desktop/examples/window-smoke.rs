@@ -1528,7 +1528,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     let first_id = process.file_window("^ThinkPad-Desktop$")?;
     let show_folder = |window: &str, name| {
         xd(&["windowraise", window, "windowfocus", window])?;
-        window_place(window, evidence, name)
+        wait_for_first_paint(window)?;
+        place(name)
     };
     xd(&[
         "windowfocus",
@@ -1568,12 +1569,17 @@ fn scenario(evidence: &Path) -> Result<()> {
         (&windows[1], &windows[0])
     };
     xd(&["windowfocus", b, "mousemove", "--window", b, "400", "200"])?;
-    // X11 assigns the title before GPUI paints the restored folder tab.
+    // The X11 title exists before the restored folder and tabs are rendered.
+    #[cfg(target_os = "linux")]
+    {
+        show_folder(b, "concepts")?;
+        accessibility.find_when(atspi::Role::PageTab, "concepts", atspi::in_active_window)?;
+    }
+    #[cfg(not(target_os = "linux"))]
     label_position(b, evidence, &["concepts"], Some((240, 36, 730, 160)))?;
     capture(b, evidence, "restored-tabs.png")?;
     xd(&["key", "ctrl+w"])?;
-    thread::sleep(Duration::from_millis(120));
-    window_place(b, evidence, "concepts")?;
+    show_folder(b, "concepts")?;
     xd(&["key", "ctrl+w"])?;
     xd(&["windowfocus", a, "key", "ctrl+q"])?;
     wait_until(
