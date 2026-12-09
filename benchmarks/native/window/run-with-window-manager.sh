@@ -44,7 +44,7 @@ wm_pid=$!
 services=("$wm_pid")
 trap 'kill "${services[@]}" 2>/dev/null || true; wait "${services[@]}" 2>/dev/null || true; rm -rf -- "$profile"' EXIT
 case ${2:-} in
-    --appearance|--file-undo|--file-undo-burst|--dialog-motion|--panel-motion)
+    --appearance|--file-undo|--file-undo-burst|--dialog-motion|--panel-motion|--pointer-feedback)
         for service in /usr/libexec/at-spi-bus-launcher /usr/libexec/at-spi2-registryd; do
             if [[ ! -x $service ]]; then
                 echo "blocked: needs $service for the managed accessibility driver" >&2
@@ -64,7 +64,8 @@ case ${2:-} in
             exit 1
         fi
         export AT_SPI_BUS_ADDRESS
-        /usr/libexec/at-spi-bus-launcher --a11y=1 --screen-reader=1 &
+        ATSPI_DBUS_IMPLEMENTATION=dbus-daemon /usr/libexec/at-spi-bus-launcher \
+            --launch-immediately --a11y=1 --screen-reader=1 &
         services+=("$!")
         gdbus wait --session --timeout 5 org.a11y.Bus
         /usr/libexec/at-spi2-registryd &
