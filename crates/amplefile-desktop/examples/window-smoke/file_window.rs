@@ -320,12 +320,18 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
                 String::from_utf8_lossy(&out.stdout).contains("_NET_WM_STATE_FULLSCREEN")
             })
     };
-    click(&["View"], TITLEBAR)?;
-    click(&["Toggle", "Full", "Screen"], None)?;
+    let toggle_fullscreen = || -> Result<()> {
+        accessibility
+            .find_when(atspi::Role::MenuItem, "View", |item| {
+                atspi::inside(item, "Application Menu")
+            })?
+            .activate(&accessibility.bus)?;
+        accessibility.activate(atspi::Role::MenuItem, "Toggle Full Screen")
+    };
+    toggle_fullscreen()?;
     wait_until(fullscreen, "View toggled the window to full screen")?;
     xd(&["windowfocus", &id])?;
-    click(&["View"], TITLEBAR)?;
-    click(&["Toggle", "Full", "Screen"], None)?;
+    toggle_fullscreen()?;
     wait_until(
         || !fullscreen(),
         "View returned the window from full screen",

@@ -443,8 +443,23 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "one Undo returned the files and removed the grouping folder",
     )?;
 
-    click_row(&["Plain.txt"], list, "1")?;
+    let (x, y, _, height) =
+        accessibility.bounds_when(atspi::Role::ListItem, "Plain.txt", atspi::in_active_window)?;
+    click_at((x + 42, y + height / 2), "1")?;
+    accessibility.find_when(atspi::Role::ListItem, "Plain.txt", atspi::is_selected)?;
     xd(&["key", "ctrl+c"])?;
+    let clipboard = clipboard::Clipboard::open()?;
+    let uri = url::Url::from_file_path(docs.join("Plain.txt"))
+        .map_err(|()| "The clipboard fixture needs an absolute path")?;
+    let payload = format!("copy\n{uri}");
+    wait_until(
+        || {
+            clipboard
+                .read(b"x-special/gnome-copied-files")
+                .is_ok_and(|copy| copy == payload)
+        },
+        "Copy placed only Plain.txt on the file clipboard",
+    )?;
     let drop_zone = docs.join("Drop Zone");
     fs::create_dir(&drop_zone)?;
     xd(&["key", "ctrl+r"])?;
@@ -545,14 +560,25 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "true"
     );
     xd(&["key", "ctrl+f"])?;
+    accessibility.find_when(atspi::Role::Entry, "Search Drop Zone", atspi::is_focused)?;
     xd(&["type", "Keyboard Target"])?;
-    let search_rows = Some((230, 203, 920, 650));
-    let keyboard_target = label_position(&id, evidence, &["Keyboard", "Target"], search_rows)?;
+    accessibility.find_when(atspi::Role::ListItem, "Keyboard Target", |item| {
+        atspi::inside(item, "Search results")
+    })?;
+    accessibility.find_when(atspi::Role::StatusBar, "1 item", |item| {
+        atspi::inside(item, "Path")
+    })?;
     xd(&["key", "ctrl+f"])?;
-    label_position(&id, evidence, &["Keyboard", "Target"], search_rows)?;
+    accessibility.find_when(atspi::Role::Entry, "Search Drop Zone", atspi::is_focused)?;
     xd(&["key", "Down"])?;
-    label_position(&id, evidence, &["selected"], Some((745, 741, 955, 794)))?;
-    at(keyboard_target, "1")?;
+    let (x, y, _, height) =
+        accessibility.bounds_when(atspi::Role::ListItem, "Keyboard Target", |item| {
+            Ok(atspi::inside(item, "Search results")? && atspi::is_selected(item)?)
+        })?;
+    accessibility.find_when(atspi::Role::StatusBar, "1 of 1 selected", |item| {
+        atspi::inside(item, "Path")
+    })?;
+    click_at((x + 42, y + height / 2), "1")?;
     accessibility.find_when(
         atspi::Role::Entry,
         "Search Drop Zone",

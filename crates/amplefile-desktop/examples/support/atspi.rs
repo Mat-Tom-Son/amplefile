@@ -218,12 +218,7 @@ impl Item {
     }
 
     pub(crate) fn is_focused(&self, bus: &Connection) -> Result<bool> {
-        // ATSPI_STATE_FOCUSED
-        const FOCUSED: u32 = 1 << 12;
-        let state: Vec<u32> = self
-            .proxy(bus, "org.a11y.atspi.Accessible")?
-            .call("GetState", &())?;
-        Ok(state.first().is_some_and(|part| part & FOCUSED != 0))
+        is_focused(&self.proxy(bus, "org.a11y.atspi.Accessible")?)
     }
 
     pub(crate) fn in_active_window(&self, bus: &Connection) -> Result<bool> {
@@ -301,6 +296,12 @@ pub(crate) fn is_selected(item: &Proxy<'_>) -> Result<bool> {
     const SELECTED: u32 = 1 << 23;
     let state: Vec<u32> = item.call("GetState", &())?;
     Ok(state.first().is_some_and(|part| part & SELECTED != 0))
+}
+
+pub(crate) fn is_focused(item: &Proxy<'_>) -> Result<bool> {
+    const FOCUSED: u32 = 1 << 12;
+    let state: Vec<u32> = item.call("GetState", &())?;
+    Ok(state.first().is_some_and(|part| part & FOCUSED != 0))
 }
 
 pub(crate) fn in_active_window(item: &Proxy<'_>) -> Result<bool> {
