@@ -447,7 +447,7 @@ impl FileManager {
         let child_height = ui.metrics.child_chat_row();
         let mut height = 0.;
         let mut selected_row = None;
-        let mut list = column().flex_none();
+        let mut list = column().flex_none().w_full().min_w_0();
         for (record, status) in rows.into_iter().take(limit) {
             let top = height;
             height += row_height;
@@ -577,6 +577,8 @@ impl FileManager {
             list = list.child(crate::motion::sidebar_chat_entrance(
                 div()
                     .flex_none()
+                    .w_full()
+                    .min_w_0()
                     .when(!crate::appearance::reduce_motion(), |row| {
                         row.capture_paint(capture)
                     })
@@ -690,6 +692,8 @@ impl FileManager {
         let list = div()
             .relative()
             .flex_none()
+            .w_full()
+            .min_w_0()
             .h(px(list_height))
             .overflow_hidden()
             .children(marker.map(|(top, row_height)| {
@@ -705,7 +709,7 @@ impl FileManager {
             .child(list)
             .children(motion.row_exits(window));
         let more_height = ui.metrics.settings_button();
-        let mut body = column().flex_none().child(list);
+        let mut body = column().flex_none().w_full().min_w_0().child(list);
         if has_more {
             body = body.child(
                 Button::file_manager("more-sidebar-chats")
@@ -731,6 +735,8 @@ impl FileManager {
             chats.child(
                 div()
                     .flex_none()
+                    .w_full()
+                    .min_w_0()
                     .when(opening < 1. || opacity < 1., |slot| {
                         let body_height = px(list_height)
                             + if has_more {

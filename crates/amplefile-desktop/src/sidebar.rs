@@ -675,6 +675,8 @@ impl FileManager {
                 }));
             let slot = div()
                 .flex_none()
+                .w_full()
+                .min_w_0()
                 .when_some(arrival, |slot, (height, _)| {
                     slot.h(ui.metrics.nav_row() * height)
                         .overflow_hidden()
