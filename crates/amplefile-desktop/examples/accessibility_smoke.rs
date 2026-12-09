@@ -194,6 +194,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let exit = cmd
             .env("GSETTINGS_BACKEND", "memory")
+            .env("GVFS_DISABLE_FUSE", "1")
             .env("XDG_SESSION_TYPE", "x11")
             .arg("--")
             .arg(env::current_exe()?)

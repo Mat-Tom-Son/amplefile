@@ -20,7 +20,7 @@ struct Notifications(Arc<Mutex<Vec<Notice>>>);
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Notifications {
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "The D-Bus Notify method has a fixed signature")]
     fn notify(
         &self,
         app_name: &str,

@@ -91,7 +91,12 @@ for f in [inbox,desk,archive]:f.mkdir()
 assertions=[]
 app=subprocess.Popen([build/"amplefile-desktop",inbox],stdout=open(out/"desktop.log","w"),stderr=subprocess.STDOUT)
 try:
-    main=xwindow("Intake");focus(main);press("Settings")
+    main = until(
+        lambda: call(xd, "search", "--onlyvisible", "--pid", app.pid).splitlines()[-1],
+        "the Automation Settings fixture window",
+    )
+    focus(main)
+    press("Settings")
     dialog = main
     on("Close Settings")
     press("Automations", role=Atspi.Role.PAGE_TAB)

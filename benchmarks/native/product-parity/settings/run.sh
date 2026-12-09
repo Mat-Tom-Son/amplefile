@@ -10,6 +10,12 @@ case "$mode" in release|native|native-index|native-device|native-connect) ;; *) 
 profile=$(mktemp -d "$repo/target/settings-${mode}.XXXXXX")
 mkdir -p "$profile"/{home,config,data,cache,state,runtime}
 chmod 700 "$profile/runtime"
+if [[ "$mode" == release ]]; then
+    # Chromium appends a second directory and a socket name to TMPDIR.
+    socket_dir=$(mktemp -d /tmp/af-settings.XXXXXX)
+    trap 'rm -rf -- "$socket_dir"' EXIT
+    export TMPDIR="$socket_dir"
+fi
 printf '%s\n' "$profile"
 python3 "$repo/scripts/generate-settings-palette-contract.py" --check "$repo"
 display=$((1000 + RANDOM))
