@@ -70,6 +70,12 @@ move between enabled commands.
 Escape returns focus to the trigger. The Linux AccessKit bridge publishes
 popup, expansion and autocomplete states through AT-SPI. Go to Folder
 also emits an active-descendant event when its highlighted suggestion changes.
+**View → Actual Size**, **Zoom In**, and **Zoom Out** adjust the shared
+content scale of Linux file windows and the Agent. New windows open at
+the current scale. Ctrl+0 resets it to exactly 100%. Ctrl+Plus and
+Ctrl+Minus adjust it by half a Chromium zoom level between 25% and 500%.
+Layout, pointer targets, and accessibility geometry use the same scale.
+
 The [AccessKit patch record](../vendor/accesskit_atspi_common/PATCHES.md)
 pins the upstream source and documents the check for unrecorded changes.
 
@@ -83,7 +89,9 @@ Mount button for a mountable volume. The row waits for the device command
 to settle before it offers another action.
 
 **Choose Files in Other Apps** uses the preview's portal backend and its own
-Connected Folder registry. The chooser lists Places and Connected Folders
+Connected Folder registry. An exported Wayland parent remains attached for both modal and non-modal
+requests. Where the compositor advertises xdg-dialog-v1, the chooser sends
+the modality hint for modal requests. The chooser lists Places and Connected Folders
 beside sortable Name, Date Modified, Size, and Kind columns. The path field
 accepts an absolute path or a path starting with `~`. In the listing,
 Return opens a highlighted folder. Ctrl+Return accepts that folder in a
@@ -160,7 +168,10 @@ the merged preview. It records each command's output under `target/`, prints
 the result table and exits with `1` for failures or `77` when a dependency
 blocks a journey and every executed check passes. Each case uses
 a private Xvfb display, D-Bus session and disposable profile. The Wayland
-clipboard journey starts its own nested compositor.
+clipboard journey starts its own nested compositor. The GPUI journeys also
+exercise window behavior in private Mutter and Niri sessions. GPUI 0.2.2
+is pinned in the repository with reproducible patches for Linux window
+integration. [GPUI patch record](../vendor/gpui/PATCHES.md)
 
 ```sh
 cargo build --locked --offline -j 3 -p amplefile-desktop -p amplefile-host -p amplefile-cli \
@@ -175,6 +186,7 @@ benchmarks/native/run-all-journeys.sh --list
 benchmarks/native/run-all-journeys.sh window-smoke
 benchmarks/native/run-all-journeys.sh 'window-*'
 benchmarks/native/run-all-journeys.sh 'accessibility-*'
+benchmarks/native/run-all-journeys.sh 'native-vendor-*'
 benchmarks/native/run-all-journeys.sh
 ```
 
@@ -291,9 +303,10 @@ The [Linux file window and Chat parity inventory](../benchmarks/native/product-p
 400 × 560 AmpleFile Agent popover. On X11 it opens near the invoking
 window's top-right corner or beside the tray pointer. With neither
 anchor it uses the work-area corner nearest the desktop panel. The
-popover requests exclusion from the taskbar and pager. Wayland gives GPUI a floating
-toplevel whose position and taskbar treatment are controlled by the
-compositor. StatusNotifier does not expose the tray icon rectangle. The Agent menu
+popover requests exclusion from the taskbar and pager. On Wayland, a
+gesture in the file window can open an xdg-shell popup below the title bar.
+When a launch has no eligible Wayland gesture, the compositor places a
+floating window. StatusNotifier does not expose the tray icon rectangle. The Agent menu
 entry uses the current pointer on X11. Clicking the tray item itself
 brings the file manager forward. **Open AmpleFile** and **Quit AmpleFile**
 are in the same menu. When the system replaces the installed preview package,
@@ -302,8 +315,10 @@ confirmation names running Worker Chats and the AmpleFile Agent. Restart saves
 the windows, lets the Engine settle its work, and opens the installed preview
 again. The release package and its profile are separate.
 
-The popover closes on focus loss or Escape. Escape first closes any open
-Chat actions or clears the **Search Chats** field, then returns from **Chats**
+The X11 popover closes on focus loss or Escape. The Wayland compositor
+dismisses the anchored popup. The floating Wayland Agent stays open when
+another application takes keyboard focus to start a drag. Escape first closes
+any open Chat actions or clears the **Search Chats** field, then returns from **Chats**
 to the current Chat. Dismissing the popover keeps the Chats search and an
 in-progress rename. **New Chat** and Ctrl+N are available after the host
 confirms a send. In **Chats**, search saved titles, browse date groups, and
@@ -327,8 +342,8 @@ not be saved, including if the popover closed while the send was in progress.
 The composer supports `@` Worker
 mentions with Role purposes. Drop files or folders on the popover, or
 paste a single HTTP or HTTPS link into its empty message box, to stage a
-reference. GPUI's Linux drop event provides local file paths. Browser
-link drags need a GPUI text or URI drop event. During a supported running
+reference. The Linux popover can also stage HTTP and HTTPS links from a browser's
+plain-text or URI-list drop. During a supported running
 turn, Return steers if the composer has no staged references. The request view shows **Delegated
 Work** and **Files and Connected Folders** when the request records them.
 

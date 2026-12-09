@@ -1,0 +1,155 @@
+diff --git a/src/interactive.rs b/src/interactive.rs
+index 94c8bdf7..4f09bdd8 100644
+--- a/src/interactive.rs
++++ b/src/interactive.rs
+@@ -1,7 +1,7 @@
+ // Modified by AmpleFile. See PATCHES.md.
+ use crate::{
+     Bounds, Capslock, Context, Empty, IntoElement, Keystroke, Modifiers, Pixels, Point, Render,
+-    Window, point, seal::Sealed,
++    SharedString, Window, point, seal::Sealed,
+ };
+ use smallvec::SmallVec;
+ use std::{any::Any, fmt::Debug, ops::Deref, path::PathBuf};
+@@ -541,6 +541,23 @@ impl FileDragImage {
+     }
+ }
+ 
++/// Text supplied by another application through the platform's drop protocol.
++#[derive(Clone, Debug)]
++pub struct ExternalText(pub(crate) SharedString);
++
++impl ExternalText {
++    /// Returns the dropped text, including line breaks in URI lists.
++    pub fn text(&self) -> &str {
++        &self.0
++    }
++}
++
++impl Render for ExternalText {
++    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++        Empty
++    }
++}
++
+ /// A file drop event from the platform, generated when files are dragged and dropped onto the window.
+ #[derive(Debug, Clone)]
+ pub enum FileDropEvent {
+@@ -551,6 +568,13 @@ pub enum FileDropEvent {
+         /// The paths of the files that are being dragged.
+         paths: ExternalPaths,
+     },
++    /// A text payload entered the window without any local file paths.
++    TextEntered {
++        /// The position of the mouse relative to the window.
++        position: Point<Pixels>,
++        /// The external text or URI list.
++        text: ExternalText,
++    },
+     /// The files are being dragged over the window
+     Pending {
+         /// The position of the mouse relative to the window.
+diff --git a/src/platform/linux.rs b/src/platform/linux.rs
+index 5669eb84..90d27d24 100644
+--- a/src/platform/linux.rs
++++ b/src/platform/linux.rs
+@@ -3,6 +3,8 @@ mod dispatcher;
+ #[cfg(any(feature = "wayland", feature = "x11"))]
+ mod file_drag;
+ mod headless;
++#[cfg(any(feature = "wayland", feature = "x11"))]
++mod incoming_drop;
+ mod keyboard;
+ mod platform;
+ #[cfg(any(feature = "wayland", feature = "x11"))]
+diff --git a/src/platform/linux/incoming_drop.rs b/src/platform/linux/incoming_drop.rs
+new file mode 100644
+index 00000000..da2e573a
+--- /dev/null
++++ b/src/platform/linux/incoming_drop.rs
+@@ -0,0 +1,58 @@
++// Modified by AmpleFile. See PATCHES.md.
++
++use crate::{ExternalPaths, ExternalText, FileDropEvent, Pixels, Point};
++use http_client::Url;
++
++pub(super) const MAX_DROP_BYTES: usize = 4 * 1024 * 1024;
++
++pub(super) fn event(position: Point<Pixels>, payload: Vec<u8>) -> Option<FileDropEvent> {
++    let text = String::from_utf8(payload).ok()?;
++    if text.trim().is_empty() || text.as_bytes().contains(&0) {
++        return None;
++    }
++    let paths = text
++        .lines()
++        .filter_map(|line| Url::parse(line.trim()).ok())
++        .filter_map(|url| url.to_file_path().ok())
++        .collect::<smallvec::SmallVec<[_; 2]>>();
++    if paths.is_empty() {
++        Some(FileDropEvent::TextEntered {
++            position,
++            text: ExternalText(text.into()),
++        })
++    } else {
++        Some(FileDropEvent::Entered {
++            position,
++            paths: ExternalPaths(paths),
++        })
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn uri_list_comments_and_plain_text_survive_platform_decoding() {
++        let position = Point::default();
++        let list = b"# drag from browser\r\nhttps://example.com/home?id=4\r\n".to_vec();
++        let Some(FileDropEvent::TextEntered { text, .. }) = event(position, list) else {
++            panic!("expected URI list");
++        };
++        assert_eq!(
++            text.text(),
++            "# drag from browser\r\nhttps://example.com/home?id=4\r\n"
++        );
++        let Some(FileDropEvent::Entered { paths, .. }) = event(
++            position,
++            b"file:///test/a%20b\r\nfile:///test/link\r\n".to_vec(),
++        ) else {
++            panic!("expected local files");
++        };
++        assert_eq!(
++            paths.paths(),
++            [std::path::PathBuf::from("/test/a b"), "/test/link".into()]
++        );
++        assert!(event(position, b"\0https://example.com".to_vec()).is_none());
++    }
++}
+diff --git a/src/window.rs b/src/window.rs
+index 051956db..19a3a52f 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -3649,6 +3649,22 @@ impl Window {
+                         modifiers: Modifiers::default(),
+                     })
+                 }
++                FileDropEvent::TextEntered { position, text } => {
++                    self.mouse_position = position;
++                    if cx.active_drag.is_none() {
++                        cx.active_drag = Some(AnyDrag {
++                            value: Arc::new(text.clone()),
++                            view: cx.new(|_| text).into(),
++                            cursor_offset: position,
++                            cursor_style: None,
++                        });
++                    }
++                    PlatformInput::MouseMove(MouseMoveEvent {
++                        position,
++                        pressed_button: Some(MouseButton::Left),
++                        modifiers: Modifiers::default(),
++                    })
++                }
+                 FileDropEvent::Pending { position } => {
+                     self.mouse_position = position;
+                     PlatformInput::MouseMove(MouseMoveEvent {

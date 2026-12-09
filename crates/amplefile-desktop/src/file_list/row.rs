@@ -279,7 +279,7 @@ impl FileManager {
                 });
             if draggable {
                 let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
-                name = name.on_drag(drag, |drag, _, _, cx| drag.begin(cx));
+                name = name.on_drag(drag, |drag, _, window, cx| drag.begin(window, cx));
             }
             out = out
                 .h(px(crate::appearance::row_height()))
@@ -329,7 +329,7 @@ impl FileManager {
         }
         if (grid || self.special.is_some()) && draggable {
             let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
-            out = out.on_drag(drag, |drag, _, _, cx| drag.begin(cx));
+            out = out.on_drag(drag, |drag, _, window, cx| drag.begin(window, cx));
         }
         if folder {
             out = crate::transfers::destination(out, file.path.clone(), cx).on_mouse_down(

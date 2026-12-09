@@ -1,9 +1,30 @@
 use super::*;
 use gpui::{Pixels, Point, WindowKind, point};
 
+pub(super) struct Invocation {
+    bounds: Bounds<Pixels>,
+    popup: gpui::AnchoredPopup,
+}
+
+impl Invocation {
+    pub(super) fn new(window: &Window) -> Self {
+        let inner = window.inner_window_bounds().get_bounds().size;
+        Self {
+            bounds: window.window_bounds().get_bounds(),
+            popup: gpui::AnchoredPopup {
+                parent: window.window_handle(),
+                anchor: Bounds::new(
+                    point((inner.width - px(13.)).max(px(0.)), px(0.)),
+                    size(px(1.), inner.height.min(px(46.))),
+                ),
+            },
+        }
+    }
+}
+
 pub(super) fn options(
     anchor: Option<(i32, i32)>,
-    source: Option<Bounds<Pixels>>,
+    source: Option<Invocation>,
     cx: &mut App,
 ) -> WindowOptions {
     #[cfg(target_os = "linux")]
@@ -17,7 +38,7 @@ pub(super) fn options(
         #[cfg(not(target_os = "linux"))]
         None
     });
-    let invoking = source.or_else(|| {
+    let invoking = source.as_ref().map(|source| source.bounds).or_else(|| {
         if anchor.is_some() {
             return None;
         }
@@ -58,6 +79,7 @@ pub(super) fn options(
         bounds = place(screen, area, invoking, cursor);
     }
     WindowOptions {
+        anchored_popup: source.map(|source| source.popup),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         display_id: display.map(|display| display.id()),
         titlebar: Some(TitlebarOptions {

@@ -1,21 +1,47 @@
 # Outbound file dragging
 
-**FE-WIN-110 is blocked in GPUI 0.2.2.** The file window uses GPUI’s in-app drag object. A Linux application outside AmpleFile receives no drag offer. The Linux 0.4.1 release hands every selected path to Electron’s `WebContents.startDrag` in `desktop/src/main.ts:1986`.
+FE-WIN-110 uses native drag sources in the vendored GPUI 0.2.2. The file
+list offers the full selection, including folders and symbolic links, and
+uses the 32 px icon from 0.4.1. The platform owns the gesture while
+AmpleFile retains its typed transfer payload for drops in its windows.
 
-The locked Cargo source was inspected at `~/.cargo/registry/src/*/gpui-0.2.2`.
+- X11 offers URI-list and GNOME files data through XDND, independent of
+  the clipboard. The recipient can choose Copy or Link.
+- Wayland offers the same file paths through a seat's data device, with a
+  separate drag icon surface. The Rust source offers Copy. Core
+  Wayland has Copy, Move and Ask action values. A native target cannot
+  negotiate a Link action through this protocol. [Core Wayland actions](https://raw.githubusercontent.com/wayland-mirror/wayland/main/protocol/wayland.xml)
+- Both offers preserve the original file, including in Connected Folders.
+  The receiving application performs the accepted Copy or Link operation.
 
-| Backend | Locked source | What GPUI does |
-| --- | --- | --- |
-| Shared | `src/elements/div.rs:2158`, `src/window.rs:3623` | `on_drag` sets `App::active_drag` for application elements; `FileDropEvent` brings incoming paths into that dispatch path. |
-| X11 | `src/platform/linux/x11/client.rs:780`, `:1476`, `:2023` | Declares `XdndAware`, responds as a drop target, and converts another client’s `XdndSelection`. The separate clipboard owner has no XDND source state machine. |
-| Wayland | `src/platform/linux/wayland/client.rs:833`, `:1875`, `:2051` | Receives drag data offers. Creates a data source for clipboard selection. There is no call to `wl_data_device.start_drag`, and the drag callback receives no originating pointer-button serial. |
+The [GPUI patch record](../../../../vendor/gpui/PATCHES.md) describes the
+source and the drift check. The real-window GTK peer can be driven with:
 
-## Smallest viable implementation
+```sh
+GVFS_DISABLE_FUSE=1 GIO_USE_VFS=local benchmarks/native/run-all-journeys.sh window-drag-outbound
+```
 
-Expose an outbound file-drag operation in GPUI that accepts absolute source paths and starts against the current drag gesture. Keep the local `Dragged` behavior for transfers inside AmpleFile. Pass every selected path, including folders and symlinks, and encode it as a percent-escaped local file URI with CRLF separators. Advertise copy for external drops. A foreign client’s move response cannot authorize AmpleFile to erase an original.
+The X11 journey checks URI escaping by dragging a multi-selection that
+contains a filename with a space and a hash, a folder and a symbolic link.
+The GTK checks cover Copy, Link, refusal, and cancellation by Escape or
+another pointer button. A separate XDND peer withholds status until the
+latest queued pointer position can be delivered. The Nautilus journey
+checks that Shift-drag copies a file and leaves its Connected Folder
+original intact.
 
-- **X11.** Implement a source-side XDND v5 session. It owns `XdndSelection` separately from the system clipboard, grabs the pointer, identifies the target and any XDND proxy, sends Enter/Position/Leave/Drop, processes Status/Finished, and serves bounded URI data through SelectionRequest. Complete or cancel on refusal, Escape, lost grab, target destruction, and timeout. This could be implemented upstream with GPUI’s event loop or in a dedicated X11 connection using the source window XID, with an explicit handoff from GPUI’s local drag.
-- **Wayland.** Issue `start_drag` on the client connection that owns the source `wl_surface`, using the pointer-press serial and its matching seat. Serve `text/uri-list` from a separate data source, handle send and cancellation/finish, and synchronize local drag cleanup with compositor ownership. If it lives beside `native/linux-wayland`, the protocol code must run in the desktop process against the GPUI display, or GPUI must expose an integration point there. An external helper on its own Wayland socket cannot use the source surface or its implicit pointer grab. The existing in-process borrowed-display clipboard code demonstrates the event-queue pattern. A drag also needs the source surface and the matching pressed-button serial.
-- **Verification.** On Xvfb, drop a multi-selection containing a file with spaces, a folder, and a link into an independent XDND target and assert the full decoded list. Repeat with a refusing target and verify a new drag still works and the clipboard is unchanged. On a private Wayland compositor, run the equivalent test against a second client and verify cancellation on Escape and source-window close.
+The tagged 0.4.1 release calls Electron 43.9.1 `startDrag` for these
+same paths. Electron asks for Copy and Link. Its pinned Chromium Wayland
+backend maps outgoing Link to Copy, so the released native Wayland drag
+offers Copy on the wire. X11 can carry the distinct Link action.
+[Electron's drag source](https://github.com/electron/electron/blob/v43.9.1/shell/browser/ui/drag_util_views.cc#L39-L43)
+· [Chromium's Wayland mapping](https://github.com/chromium/chromium/blob/150.0.7871.250/ui/ozone/platform/wayland/host/wayland_data_drag_controller.cc#L103-L115)
 
-The GPUI API and backend implementations are a medium upstream change, roughly several hundred lines per backend plus two protocol fixtures. An X11-only product adapter would still leave Wayland blocked and require the full X11 source state machine. No GPUI source or dependency pin was changed in this lane.
+The release's `linuxX11RelaunchArguments` selects X11 when an X display is
+available and the person has not explicitly selected a platform. On a Wayland
+desktop with XWayland, that lets the release use XDND Link with X11 peers.
+Its native Wayland path still uses the Copy mapping above.
+
+`window-drag-terminal` uses a real foot terminal under nested Niri. It
+reads the dropped text from the terminal's PTY and checks that it resolves
+to the original path with a space and a hash. The terminal's shell reads
+the input as data.

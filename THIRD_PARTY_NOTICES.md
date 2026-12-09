@@ -245,6 +245,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *====================================================================*/
 
 
+## GPUI
+
+The native desktop uses GPUI 0.2.2 by Zed Industries and contributors under
+the [Apache License, Version 2.0](vendor/gpui/LICENSE-APACHE). The
+[GPUI patch record](vendor/gpui/PATCHES.md) identifies the source release and
+documents AmpleFile’s changes.
+
 ## Native desktop artwork and fonts
 
 The native icon assets use the same vscode-icons artwork described above and

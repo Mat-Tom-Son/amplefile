@@ -59,13 +59,13 @@ pub fn toggle(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
 }
 
 pub fn toggle_from(state: PathBuf, w: &Window, cx: &mut App) {
-    toggle_at(state, None, Some(w.window_bounds().get_bounds()), cx);
+    toggle_at(state, None, Some(window::Invocation::new(w)), cx);
 }
 
 fn toggle_at(
     state: PathBuf,
     anchor: Option<(i32, i32)>,
-    source: Option<Bounds<gpui::Pixels>>,
+    source: Option<window::Invocation>,
     cx: &mut App,
 ) {
     if let Some(handle) = cx.try_global::<AgentHandle>().map(|h| h.0)
@@ -83,7 +83,7 @@ pub fn open_at(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
 fn show(
     state: PathBuf,
     anchor: Option<(i32, i32)>,
-    source: Option<Bounds<gpui::Pixels>>,
+    source: Option<window::Invocation>,
     cx: &mut App,
 ) {
     if let Some(handle) = cx.try_global::<AgentHandle>().map(|h| h.0)
@@ -92,7 +92,25 @@ fn show(
         return;
     }
     let options = window::options(anchor, source, cx);
+    // Wayland can move keyboard focus to another client on the initial press.
+    // The data offer arrives only when the drag reaches this surface. Keep the
+    // floating Agent available until explicit dismissal. The compositor owns
+    // dismissal of the grabbed Agent popup.
+    let dismiss_on_blur = cx.compositor_name() != "Wayland";
     if let Err(e) = cx.open_window(options, move |w, cx| {
+        #[cfg(target_os = "linux")]
+        crate::application_menu::apply_zoom(w, cx);
+        let handle = w.window_handle();
+        let fallback_state = state.clone();
+        w.on_anchored_popup_rejected(cx, move |cx| {
+            if cx
+                .try_global::<AgentHandle>()
+                .is_some_and(|agent| agent.0 == handle)
+            {
+                cx.remove_global::<AgentHandle>();
+                show(fallback_state, None, None, cx);
+            }
+        });
         #[cfg(target_os = "linux")]
         w.on_next_frame(|_, cx| {
             cx.background_executor()
@@ -101,17 +119,19 @@ fn show(
         });
         let view = cx.new(|cx| {
             let view = FileManager::surface(state.join("management"), state, true, w, cx);
-            cx.observe_window_activation(w, |this, w, cx| {
-                if w.is_window_active() {
-                    this.agent_state.has_received_focus = true;
-                } else if this.agent_state.has_received_focus {
-                    this.dismiss_agent(w, cx);
-                }
-            })
-            .detach();
+            if dismiss_on_blur {
+                cx.observe_window_activation(w, |this, w, cx| {
+                    if w.is_window_active() {
+                        this.agent_state.has_received_focus = true;
+                    } else if this.agent_state.has_received_focus {
+                        this.dismiss_agent(w, cx);
+                    }
+                })
+                .detach();
+            }
             view
         });
-        cx.set_global(AgentHandle(w.window_handle(), view.downgrade()));
+        cx.set_global(AgentHandle(handle, view.downgrade()));
         cx.new(|cx| Root::new(view, w, cx))
     }) {
         eprintln!("Could not open AmpleFile Agent: {e}");

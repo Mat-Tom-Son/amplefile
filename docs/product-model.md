@@ -333,7 +333,9 @@ other surface.
   other folder that needs the desktop app, which knows where they are.
   Nothing drops into itself or a folder inside itself, nothing drops into a
   link, and a nested Connected Folder never drags. A link drags as the link
-  itself. A drop whose names are taken asks first, as a paste does.
+  itself. A drop whose names are taken asks first, as a paste does. On Linux,
+  an outbound drag offers the selected local paths to the receiving app.
+  The receiving app controls the accepted action.
 - **Show Hidden Files:** the View menu's **Show Hidden Files** (⇧⌘.)
   shows what Finder hides (names starting with a period, Finder's
   custom-icon file, the home folder's Library, and at the disk's top the
