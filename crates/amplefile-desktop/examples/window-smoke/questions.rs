@@ -305,13 +305,25 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     })?;
     capture(&wins[0], evidence, "after-answer-other-window.png")?;
     fs::write(home.join("release-turn"), "Continue")?;
-    wait_until(
+    wait_until_for(
+        Duration::from_secs(45),
         || {
             host.list(Some(chat))
                 .is_ok_and(|r| r.len() == 2 && r.iter().all(|t| t.status == TurnStatus::Succeeded))
         },
         "exactly one continuation after releasing the active turn",
-    )?;
+    )
+    .inspect_err(|_| match host.list(Some(chat)) {
+        Ok(turns) => {
+            for turn in turns {
+                eprintln!(
+                    "Question turn {} ended the wait as {:?}",
+                    turn.request.id, turn.status
+                );
+            }
+        }
+        Err(error) => eprintln!("Could not read the question's turns: {error}"),
+    })?;
     let answered = history()?
         .into_iter()
         .rfind(|q| q["questionId"] == qid)
