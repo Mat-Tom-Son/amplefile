@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::{
     collections::HashSet,
     env, fs, io,
+    os::{fd::OwnedFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -123,27 +124,111 @@ pub struct ConnectedFolder {
     pub location: FolderLocation,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) root_binding: Option<Box<RootBinding>>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(crate) struct RootBinding {
+    physical: PathBuf,
+    device: u64,
+    inode: u64,
+    #[serde(skip)]
+    transient: bool,
+}
+
+impl RootBinding {
+    pub(crate) fn new(physical: PathBuf, dir: &OwnedFd) -> io::Result<Self> {
+        let metadata = rustix::fs::fstat(dir)?;
+        Ok(Self {
+            physical,
+            device: crate::portable::device(&metadata),
+            inode: metadata.st_ino,
+            transient: false,
+        })
+    }
+
+    pub(crate) fn read(root: &Path) -> io::Result<Self> {
+        let physical = usual_root(&fs::canonicalize(root)?);
+        let dir = crate::portable::root_dir_no_link(&physical)?;
+        Self::new(physical, &dir)
+    }
+
+    fn identity(&self) -> (u64, u64) {
+        (self.device, self.inode)
+    }
 }
 
 impl ConnectedFolder {
-    fn physical_root(&self) -> io::Result<PathBuf> {
-        fs::canonicalize(&self.root).map(|path| usual_root(&path))
+    pub(crate) fn physical_root(&self) -> io::Result<PathBuf> {
+        match &self.root_binding {
+            Some(binding) => Ok(binding.physical.clone()),
+            None => fs::canonicalize(&self.root).map(|path| usual_root(&path)),
+        }
     }
 
-    /// Interpret a registered spelling or a path already resolved by the
-    /// caller. A leaf link still names an entry in its containing folder.
+    pub(crate) fn root_id(&self) -> Option<(u64, u64)> {
+        self.root_binding
+            .as_deref()
+            .map(RootBinding::identity)
+            .or_else(|| directory_id(&self.root))
+    }
+
+    pub(crate) fn can_repair_missing_identity(&self) -> io::Result<bool> {
+        Ok(self.location.storage != "linked"
+            || self
+                .root_binding
+                .as_ref()
+                .is_some_and(|binding| !binding.transient)
+            || self.physical_root()? == self.root)
+    }
+
+    pub(crate) fn verify_open_root(&self, dir: &OwnedFd) -> io::Result<()> {
+        let metadata = rustix::fs::fstat(dir)?;
+        if self.root_binding.as_ref().is_some_and(|binding| {
+            binding.identity() != (crate::portable::device(&metadata), metadata.st_ino)
+        }) {
+            return Err(invalid("The Connected Folder registration changed."));
+        }
+        Ok(())
+    }
+
+    /// Match the root itself, including another name for the same directory.
+    pub fn is_root(&self, path: &Path) -> bool {
+        directory_id(path).is_some_and(|identity| self.root_id() == Some(identity))
+    }
+
+    /// A leaf link still names an entry in its containing folder.
     pub fn relative_path<'a>(&self, path: &'a Path) -> io::Result<&'a Path> {
+        let error = || invalid("The item is outside this Connected Folder.");
         if let Ok(relative) = path.strip_prefix(&self.root) {
             return Ok(relative);
         }
-        path.strip_prefix(self.physical_root()?)
-            .map_err(|_| invalid("The item is outside this Connected Folder."))
+        if let Ok(root) = self.physical_root()
+            && let Ok(relative) = path.strip_prefix(root)
+        {
+            return Ok(relative);
+        }
+        let id = self.root_id().ok_or_else(error)?;
+        path.ancestors()
+            .find(|ancestor| directory_id(ancestor) == Some(id))
+            .and_then(|ancestor| path.strip_prefix(ancestor).ok())
+            .ok_or_else(error)
     }
 
     pub fn occupies(&self, path: &Path, descendants: bool) -> bool {
         let contains = |root: &Path| root == path || descendants && root.starts_with(path);
-        contains(&self.root) || self.physical_root().is_ok_and(|root| contains(&root))
+        contains(&self.root)
+            || self.physical_root().is_ok_and(|root| contains(&root))
+            || self.is_root(path)
     }
+}
+
+fn directory_id(path: &Path) -> Option<(u64, u64)> {
+    fs::metadata(path)
+        .ok()
+        .filter(|metadata| metadata.is_dir())
+        .map(|metadata| (metadata.dev(), metadata.ino()))
 }
 
 #[derive(Deserialize)]
@@ -178,6 +263,9 @@ pub(crate) fn registry_data(state: &Path) -> io::Result<(Value, RegistryData)> {
             !valid_id(&f.id)
                 || !ids.insert(&f.id)
                 || !f.root.is_absolute()
+                || f.root_binding
+                    .as_ref()
+                    .is_some_and(|binding| !binding.physical.is_absolute())
                 || f.name.is_empty()
                 || f.location.kind != "local"
                 || !matches!(f.location.storage.as_str(), "managed" | "linked")
@@ -240,25 +328,33 @@ impl Registry {
     pub fn load(state: &Path) -> io::Result<Self> {
         let (_, mut data) = registry_data(state)?;
         let state = fs::canonicalize(state).or_else(|_| std::path::absolute(state))?;
-        let allowed: HashSet<_> = data
+        let managed: Vec<_> = data
             .connected_folders
             .iter()
-            .filter(|f| {
-                f.location.storage == "managed"
-                    || f.physical_root().is_ok_and(|root| {
-                        !crate::folder::path_reserved(&root)
-                            && separated(&root, &state, &data.connected_folders)
-                    })
-            })
-            .map(|f| f.id.clone())
+            .filter(|folder| folder.location.storage == "managed")
+            .cloned()
             .collect();
-        data.connected_folders.retain(|f| {
-            allowed.contains(&f.id)
-                && !data
-                    .pending_removals
-                    .iter()
-                    .any(|r| r.connected_folder_id == f.id)
-                && f.root.is_dir()
+        data.connected_folders.retain_mut(|folder| {
+            if data
+                .pending_removals
+                .iter()
+                .any(|row| row.connected_folder_id == folder.id)
+            {
+                return false;
+            }
+            // Released registries have no binding. Resolve each of those
+            // rows once per operation. Pinned rows need no mount I/O.
+            if folder.root_binding.is_none() {
+                folder.root_binding = RootBinding::read(&folder.root).ok().map(|mut binding| {
+                    binding.transient = true;
+                    Box::new(binding)
+                });
+            }
+            folder.root_binding.as_ref().is_some_and(|binding| {
+                folder.location.storage == "managed"
+                    || !crate::folder::path_reserved(&binding.physical)
+                        && separated(&binding.physical, &state, &managed)
+            })
         });
         data.connected_folders
             .sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
@@ -271,12 +367,41 @@ impl Registry {
     }
     pub fn context(&self, cwd: &Path) -> Option<&ConnectedFolder> {
         let path = usual_root(cwd);
+        let ids: Vec<_> = path
+            .ancestors()
+            .enumerate()
+            .filter_map(|(depth, ancestor)| Some((depth, directory_id(ancestor)?)))
+            .collect();
         self.folders
             .iter()
-            .filter_map(|folder| Some((folder, folder.relative_path(&path).ok()?)))
-            .min_by_key(|(_, relative)| relative.components().count())
-            .map(|(folder, _)| folder)
+            .filter_map(|folder| {
+                let binding = folder.root_binding.as_ref()?;
+                let spelling = [&folder.root, &binding.physical]
+                    .into_iter()
+                    .filter_map(|root| path.strip_prefix(root).ok())
+                    .map(|rest| rest.components().count())
+                    .min();
+                let identity = ids
+                    .iter()
+                    .find(|(_, id)| *id == binding.identity())
+                    .map(|(depth, _)| *depth);
+                spelling
+                    .into_iter()
+                    .chain(identity)
+                    .min()
+                    .map(|depth| (depth, folder))
+            })
+            .min_by_key(|(depth, _)| *depth)
+            .map(|(_, folder)| folder)
     }
+
+    pub fn root_at(&self, path: &Path) -> Option<&ConnectedFolder> {
+        let id = directory_id(path)?;
+        self.folders
+            .iter()
+            .find(|folder| folder.root_id() == Some(id))
+    }
+
     pub fn select(&self, selector: &str) -> io::Result<&ConnectedFolder> {
         if let Some(folder) = self.folders.iter().find(|f| f.id == selector) {
             return Ok(folder);
@@ -396,33 +521,65 @@ pub fn assert_plain_path(state: &Path, path: &Path, includes_children: bool) -> 
             Err(e) => Err(e),
         }
     }
-    names.push(resolve_target(path, 0)?);
+    let resolved = resolve_target(path, 0)?;
+    names.push(resolved.clone());
     if names.iter().any(|p| path_reserved(p)) {
         return Err(invalid("Choose a path outside private AmpleFile metadata."));
     }
-    let names: Vec<_> = names.iter().map(|p| comparable(p)).collect();
     let (_, data) = registry_data(state)?;
-    let protected = std::iter::once(state)
-        .chain(data.connected_folders.iter().map(|f| f.root.as_path()))
-        .chain(
-            data.pending_removals
-                .iter()
-                .map(|r| r.connected_folder_root.as_path()),
-        );
-    for root in protected {
-        for root in [
-            comparable(&lexical(root)?),
-            comparable(&projected_path(root)?),
-        ] {
-            if names.iter().any(|name| {
-                name.starts_with(&root) || (includes_children && root.starts_with(name))
-            }) {
-                return Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "This item belongs to AmpleFile or a Connected Folder.",
-                ));
+    let ids: HashSet<_> = names
+        .iter()
+        .flat_map(|name| name.ancestors())
+        .filter_map(directory_id)
+        .collect();
+    let names: Vec<_> = names.iter().map(|p| comparable(p)).collect();
+    let overlaps = |root: &Path| {
+        names
+            .iter()
+            .any(|name| name.starts_with(root) || (includes_children && root.starts_with(name)))
+    };
+    let protected = |root: &Path| -> io::Result<bool> {
+        Ok(overlaps(&comparable(&lexical(root)?)) || overlaps(&comparable(&projected_path(root)?)))
+    };
+    let refused = || {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "This item belongs to AmpleFile or a Connected Folder.",
+        )
+    };
+    if protected(state)? {
+        return Err(refused());
+    }
+    for folder in &data.connected_folders {
+        let matches = match &folder.root_binding {
+            Some(binding) => {
+                overlaps(&comparable(&folder.root))
+                    || overlaps(&comparable(&binding.physical))
+                    || ids.contains(&binding.identity())
             }
+            None => protected(&folder.root)?,
+        };
+        if matches {
+            return Err(refused());
         }
+    }
+    // A preview upgraded after an alias was already retargeted has
+    // no durable inode yet. A matching portable identity still fences
+    // the old root from plain-folder effects until it is reconnected.
+    let legacy: HashSet<_> = data
+        .connected_folders
+        .iter()
+        .filter(|folder| folder.root_binding.is_none())
+        .map(|folder| folder.id.as_str())
+        .collect();
+    if !legacy.is_empty()
+        && resolved.ancestors().any(|ancestor| {
+            read_identity(ancestor).is_ok_and(|identity| {
+                identity.is_some_and(|identity| legacy.contains(identity.id.as_str()))
+            })
+        })
+    {
+        return Err(refused());
     }
     Ok(())
 }

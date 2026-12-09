@@ -287,8 +287,19 @@ fn reads_existing_profile_chat_role_and_machine_history() -> io::Result<()> {
     let legacy_bytes = fs::read(state.join(REGISTRY))?;
     let registry = Registry::load(&state)?;
     assert_eq!(registry.select("LINUX TEST FOLDER")?.id, legacy_id);
-    assert_eq!(Registry::connect(&state, &root)?.id, legacy_id);
     assert_eq!(fs::read(state.join(REGISTRY))?, legacy_bytes);
+    assert_eq!(Registry::connect(&state, &root)?.id, legacy_id);
+    let upgraded_bytes = fs::read(state.join(REGISTRY))?;
+    let mut upgraded: Value = serde_json::from_slice(&upgraded_bytes)?;
+    let binding = upgraded["connectedFolders"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("rootBinding")
+        .expect("the upgrade binds this directory");
+    assert_eq!(binding["physical"], json!(&root));
+    assert_eq!(upgraded, serde_json::from_slice::<Value>(&legacy_bytes)?);
+    assert_eq!(Registry::connect(&state, &root)?.id, legacy_id);
+    assert_eq!(fs::read(state.join(REGISTRY))?, upgraded_bytes);
     assert_eq!(
         fs::read_to_string(meta.join("connected-folder.json"))?,
         MANIFEST
@@ -603,19 +614,30 @@ fn reconnecting_a_released_written_registration_keeps_its_history_key() -> io::R
     let alias = fixture.path().join("alias");
     symlink(&storage, &alias)?;
     let written = alias.join("Project");
-    let original = Registry::connect(&state, &physical)?;
+    // Captured from the installed Linux 0.4.1 window journey. Substitute
+    // only the disposable path so release-only field shapes reach the reader.
+    let mut data: Value = serde_json::from_str(include_str!("fixtures/registry-linux-0.4.1.json"))?;
+    let row = &mut data["connectedFolders"][0];
+    row["connectedFolderRoot"] = json!(written);
+    let id = row["id"].as_str().expect("released id").to_owned();
+    let manifest = json!({"version":1,"id":id,"name":row["name"],
+        "createdAt":row["createdAt"],"updatedAt":row["updatedAt"]});
+    fs::create_dir(physical.join(".amplefile"))?;
+    fs::write(
+        physical.join(".amplefile/connected-folder.json"),
+        serde_json::to_vec(&manifest)?,
+    )?;
+    fs::create_dir(&state)?;
     let file = state.join(REGISTRY);
-    let mut data: Value = serde_json::from_slice(&fs::read(&file)?)?;
-    data["connectedFolders"][0]["connectedFolderRoot"] = json!(written);
     fs::write(&file, serde_json::to_vec(&data)?)?;
     fs::write(physical.join("notes.txt"), "original content")?;
     let registration = Registry::load(&state)?;
-    let prior = registration.select(&original.id)?;
+    let prior = registration.select(&id)?;
     let captured = amplefile_core::save_checkpoint(&state, prior, Some("Before reconnect"))?;
     let (reconnected, new_identity) = Registry::connect_with_identity(&state, &written)?;
     assert!(!new_identity);
     assert_eq!(reconnected.root, written);
-    assert_eq!(reconnected.id, original.id);
+    assert_eq!(reconnected.id, id);
     assert_eq!(
         list_checkpoints(&state, &written)?[0].checkpoint_id,
         captured.checkpoint.checkpoint_id
@@ -689,5 +711,118 @@ fn linked_registration_uses_the_chosen_path_and_migrates_preview_history() -> io
         pin.ino(),
     )?;
     assert_eq!(fs::read(written.join("renamed.txt"))?, b"in History");
+    Ok(())
+}
+
+#[test]
+fn retargeted_link_preserves_ownership_of_the_original_directory() -> io::Result<()> {
+    let fixture = tempdir()?;
+    let state = fixture.path().join("profile");
+    let storage = mkdir(fixture.path(), "Storage");
+    let original = mkdir(&storage, "Project");
+    let elsewhere = mkdir(fixture.path(), "Elsewhere");
+    let impostor = mkdir(&elsewhere, "Project");
+    let alias = fixture.path().join("alias");
+    symlink(&storage, &alias)?;
+    let written = alias.join("Project");
+    let registered = Registry::connect(&state, &written)?;
+    let item = original.join("notes.txt");
+    fs::write(&item, b"protected original")?;
+    fs::remove_file(&alias)?;
+    let unavailable = Registry::load(&state)?;
+    assert_eq!(
+        unavailable.context(&item).map(|folder| &folder.id),
+        Some(&registered.id)
+    );
+    symlink(&elsewhere, &alias)?;
+
+    let registry = Registry::load(&state)?;
+    assert_eq!(
+        registry.context(&item).map(|folder| &folder.id),
+        Some(&registered.id)
+    );
+    let live = registry.select(&registered.id)?;
+    assert!(live.is_root(&original));
+    assert!(!live.is_root(&impostor));
+    assert!(amplefile_core::assert_plain_path(&state, &item, false).is_err());
+    assert!(amplefile_core::assert_plain_path(&state, &storage, true).is_err());
+    assert!(Registry::repair_identity(&state, live).is_err());
+    assert!(Registry::connect(&state, &written).is_err());
+    assert!(!impostor.join(".amplefile").exists());
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let disk = tempfile::tempdir_in("/dev/shm")?;
+        let copy = disk.path().join("would-be-copy.txt");
+        let file = fs::metadata(&item)?;
+        assert!(amplefile_core::move_path(&state, &item, &copy, file.dev(), file.ino()).is_err());
+        assert!(!copy.exists());
+        assert_eq!(fs::read(&item)?, b"protected original");
+    }
+
+    // A preview first upgraded after the retarget cannot discover the
+    // old inode from the registry alone. Its portable identity still
+    // fences destructive operations and repair must leave the new target alone.
+    let path = state.join(REGISTRY);
+    let pinned_registry = fs::read(&path)?;
+    let mut legacy: Value = serde_json::from_slice(&pinned_registry)?;
+    legacy["connectedFolders"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("rootBinding");
+    fs::write(&path, serde_json::to_vec(&legacy)?)?;
+    let unbound = Registry::load(&state)?;
+    assert!(amplefile_core::assert_plain_path(&state, &item, false).is_err());
+    assert!(Registry::repair_identity(&state, unbound.select(&registered.id)?).is_err());
+    assert!(!impostor.join(".amplefile").exists());
+    fs::write(&path, pinned_registry)?;
+
+    // Even if neither recorded spelling names the original anymore, its
+    // inode still fences direct access to the directory and its contents.
+    let moved = elsewhere.join("Moved Project");
+    fs::rename(&original, &moved)?;
+    assert_eq!(
+        registry
+            .context(&moved.join("notes.txt"))
+            .map(|folder| &folder.id),
+        Some(&registered.id)
+    );
+    assert!(amplefile_core::assert_plain_path(&state, &moved.join("notes.txt"), false).is_err());
+    let reopened = Registry::connect(&state, &moved)?;
+    assert_eq!(reopened.id, registered.id);
+    assert_eq!(fs::read(moved.join("notes.txt"))?, b"protected original");
+    Ok(())
+}
+
+#[test]
+fn linked_root_recreates_missing_metadata_under_the_original_binding() -> io::Result<()> {
+    let fixture = tempdir()?;
+    let state = fixture.path().join("profile");
+    let storage = mkdir(fixture.path(), "Storage");
+    let physical = mkdir(&storage, "Project");
+    let alias = fixture.path().join("alias");
+    symlink(&storage, &alias)?;
+    let written = alias.join("Project");
+    let registered = Registry::connect(&state, &written)?;
+
+    fs::remove_dir_all(physical.join(".amplefile"))?;
+    Registry::repair_identity(&state, &registered)?;
+    assert_eq!(
+        amplefile_core::read_identity(&physical)?
+            .expect("repaired manifest")
+            .id,
+        registered.id
+    );
+    fs::remove_dir_all(physical.join(".amplefile"))?;
+    let (reconnected, minted) = Registry::connect_with_identity(&state, &written)?;
+    assert!(!minted);
+    assert_eq!(reconnected.id, registered.id);
+    assert_eq!(reconnected.root, written);
+    assert_eq!(
+        amplefile_core::read_identity(&physical)?
+            .expect("reconnected manifest")
+            .id,
+        registered.id
+    );
     Ok(())
 }

@@ -501,10 +501,12 @@ fn finish(
             transfer(&entry, "state", &archive, &key, identity)?;
         }
         if !existing {
+            let mut folder = f.clone();
+            folder.root_binding = Some(Box::new(crate::registry::RootBinding::read(&folder.root)?));
             raw["connectedFolders"]
                 .as_array_mut()
                 .ok_or_else(|| invalid("Invalid Connected Folder registry."))?
-                .push(json!(f));
+                .push(json!(folder));
             atomic_json(lease, REGISTRY, &raw, true)?;
         }
         if let Some(retained) = &change.retained {
@@ -1052,6 +1054,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         },
         created_at: identity.created_at,
         updated_at: crate::registrations::now(),
+        root_binding: None,
     };
     let state_pin = checked_at(&dir, "state")?;
     if state_pin.is_some() != (m["stateDir"] == true) {

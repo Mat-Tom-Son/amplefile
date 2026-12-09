@@ -275,7 +275,7 @@ impl Scope {
             .connected_folders
             .iter()
             .filter_map(|f| {
-                let nested_root = f.root.canonicalize().ok()?;
+                let nested_root = f.physical_root().ok()?;
                 nested_root
                     .strip_prefix(&physical)
                     .ok()
@@ -287,12 +287,10 @@ impl Scope {
             .connected_folders
             .iter()
             .filter(|f| f.id != folder.id)
-            .filter_map(|f| {
-                let meta = std::fs::metadata(&f.root).ok()?;
-                Some((meta.dev(), meta.ino()))
-            })
+            .filter_map(ConnectedFolder::root_id)
             .collect();
         let root = crate::portable::root_dir_no_link(&folder.root)?;
+        registered.verify_open_root(&root)?;
         if repair {
             crate::connect::ensure_identity(&root, registered)?;
         } else {
