@@ -171,6 +171,10 @@ impl Customize {
                         Button::new("worker-model")
                             .label(label)
                             .accessible()
+                            .child(crate::controls::Chevron::catalog(
+                                "customize-model-chevron",
+                                picker.open,
+                            ))
                             .compact()
                             .disabled(picker.loading || picker.saving)
                             .on_click(cx.listener(|view, _, _, cx| {
@@ -187,9 +191,10 @@ impl Customize {
                         .on_click(cx.listener(|view, _, _, cx| view.read_models(cx))),
                 )
             }));
-        if picker.open {
+        let contents = picker.open.then(|| {
             let window = w.window_handle();
-            section = section
+            v_flex()
+                .gap(px(5.))
                 .child(crate::semantics::input(
                     "search-worker-models",
                     "Search Models",
@@ -214,8 +219,12 @@ impl Customize {
                                 view.choose_worker_model(None, window, cx)
                             })),
                     )
-                });
-        }
+                })
+        });
+        section = section.child(crate::motion::InlineCatalog::new(
+            "customize-model-catalog",
+            contents,
+        ));
         section
             .child(
                 crate::views::row().gap(px(5.))

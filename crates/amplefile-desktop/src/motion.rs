@@ -9,7 +9,7 @@ use std::{cell::Cell, rc::Rc};
 mod composer;
 mod folder_sidebar;
 mod tab_strip;
-pub(crate) use composer::{ComposerMotion, composer_menu};
+pub(crate) use composer::{InlineCatalog, MotionPopover};
 pub(crate) use folder_sidebar::FolderSidebarMotion;
 pub(crate) use tab_strip::{TabChrome, tab_entry};
 
@@ -196,6 +196,19 @@ impl MenuEntrance {
     }
 
     pub fn sample(&mut self, window: &Window) -> (PaintTransform, f32) {
+        self.sample_at(window, point(0., 0.))
+    }
+
+    pub fn sample_at(
+        &mut self,
+        window: &Window,
+        origin: gpui::Point<f32>,
+    ) -> (PaintTransform, f32) {
+        let paint = |time| {
+            let (mut transform, opacity) = menu_paint(time, origin.y == 1.);
+            transform.origin = origin;
+            (transform, opacity)
+        };
         if appearance::reduce_motion() {
             self.0 = None;
         }
@@ -203,11 +216,11 @@ impl MenuEntrance {
             let elapsed = clock.elapsed(window);
             if elapsed < MENU_ENTRANCE {
                 window.request_animation_frame();
-                return menu_paint(elapsed.as_secs_f32() / MENU_ENTRANCE.as_secs_f32(), false);
+                return paint(elapsed.as_secs_f32() / MENU_ENTRANCE.as_secs_f32());
             }
             self.0 = None;
         }
-        menu_paint(1., false)
+        paint(1.)
     }
 }
 

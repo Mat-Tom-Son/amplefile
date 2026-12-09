@@ -9,7 +9,7 @@ use crate::{
 };
 use accesskit::{Action, ActionData, ActionRequest, Live, Role};
 use gpui::{Animation, AnimationExt, Div, FontWeight, SharedString, Stateful, div};
-use gpui_component::{Disableable, input::Input, popover::Popover, tooltip::Tooltip};
+use gpui_component::{Disableable, input::Input, tooltip::Tooltip};
 use std::rc::Rc;
 
 #[path = "chat_announcement.rs"]
@@ -938,12 +938,6 @@ impl FileManager {
             )
             .children(self.delivery_actions(cx))
             .child(self.model_control(cx))
-            .children(self.chat.models.motion.exit(
-                self.chat.models.open,
-                self.chat.models.context_open,
-                self.agent,
-                window,
-            ))
     }
     fn composer_entry(&self, width: gpui::Pixels, cx: &Context<Self>) -> impl IntoElement {
         let disabled = self.agent_send_pending();
@@ -1028,33 +1022,30 @@ impl FileManager {
         }
         row()
             .child(
-                Popover::new("chat-models")
-                    .appearance(false)
-                    .anchor(gpui::Corner::BottomLeft)
-                    .open(picker.open)
-                    .track_focus(&picker.focus)
-                    .trigger(
-                        control
-                            .child(icon("chevron", 12., MUTED))
-                            .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
-                                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                                    v.show_models(false, w, cx);
-                                }
-                            })),
-                    )
-                    .on_open_change(cx.listener(|v, open, w, cx| {
+                crate::motion::MotionPopover::new(
+                    "chat-models",
+                    picker.open,
+                    control
+                        .child(icon("chevron", 12., MUTED))
+                        .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
+                            if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                                v.show_models(false, w, cx);
+                            }
+                        })),
+                    cx.listener(|v, open, w, cx| {
                         if *open != v.chat.models.open {
                             v.show_models(false, w, cx);
                         }
-                    }))
-                    .when(picker.open, |p| {
-                        p.child(crate::motion::composer_menu(
-                            self.model_picker(cx).w(px(280.)),
-                            picker.motion.model.clone(),
-                            self.agent,
-                            cx,
-                        ))
                     }),
+                )
+                .composer(
+                    picker.panel_bounds.get(),
+                    self.agent,
+                    px(if self.agent { 5. } else { 9. }),
+                )
+                .replaced_by_menu(picker.context_open)
+                .track_focus(&picker.focus)
+                .when(picker.open, |p| p.child(self.model_picker(cx).w(px(280.)))),
             )
             .when(
                 !self.agent && self.chat.tab == PanelTab::Chat && picker.selected.is_some(),

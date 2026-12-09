@@ -426,6 +426,9 @@ impl FileManager {
         let tab = self.chat.tab;
         let connected = self.folder.is_some() || self.agent;
         let tab_width = (self.panel_width(window) - 28.).clamp(4., 240.);
+        let composer_bounds = self.chat.models.panel_bounds.clone();
+        let menus_open = self.chat.models.open || self.chat.models.context_open;
+        let owner = cx.entity_id();
         let mut view = frame
             .arrival
             .apply(column())
@@ -434,6 +437,20 @@ impl FileManager {
             .flex_shrink_0()
             .h_full()
             .bg(rgb(INSPECT))
+            .when(connected, |pane| {
+                pane.relative().child(
+                    gpui::canvas(
+                        move |bounds, w, _| {
+                            if composer_bounds.replace(bounds) != bounds && menus_open {
+                                w.on_next_frame(move |_, cx| cx.notify(owner));
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            })
             .when(!self.agent, |pane| with_separator(pane, Placement::Left))
             .when(
                 !self.agent && self.folder.is_some() && tab != PanelTab::Chat,

@@ -200,6 +200,8 @@ pub(crate) struct PopupMenu {
     bounds: Rc<Cell<Bounds<Pixels>>>,
     entrance: crate::motion::MenuEntrance,
     paint: gpui::PaintCapture,
+    painted_submenu: Option<usize>,
+    submenu_exit: Option<crate::motion::OutgoingOverlay>,
 }
 
 impl FluentBuilder for PopupMenu {}
@@ -227,6 +229,8 @@ impl PopupMenu {
                 bounds: Default::default(),
                 entrance: crate::motion::MenuEntrance::new(),
                 paint: gpui::PaintCapture::default(),
+                painted_submenu: None,
+                submenu_exit: None,
             };
             let mut menu = build(menu, w, cx);
             menu.controls = menu
@@ -605,6 +609,43 @@ impl Render for PopupMenu {
             }
             items = items.child(description.wrap(row));
         }
+        let reduced = crate::appearance::reduce_motion();
+        let submenu_index = self.navigation.submenu;
+        if reduced {
+            self.submenu_exit = None;
+        }
+        if self.painted_submenu != submenu_index {
+            self.submenu_exit = if !reduced && submenu_index.is_none() {
+                self.painted_submenu
+                    .and_then(|index| self.rows.get(index))
+                    .and_then(|row| match row {
+                        Row::Submenu(_, child, _) => child.read(cx).paint.snapshot(w),
+                        _ => None,
+                    })
+                    .map(|paint| {
+                        crate::motion::OutgoingOverlay::new(
+                            paint,
+                            crate::motion::OverlayExit::Menu {
+                                origin: point(0., 0.),
+                            },
+                        )
+                    })
+            } else {
+                None
+            };
+            if let Some(Row::Submenu(_, child, _)) = submenu_index.and_then(|i| self.rows.get(i)) {
+                child.update(cx, |child, cx| {
+                    child.entrance = crate::motion::MenuEntrance::new();
+                    child.paint = gpui::PaintCapture::default();
+                    cx.notify();
+                });
+            }
+            self.painted_submenu = submenu_index;
+        }
+        let submenu_exit = self.submenu_exit.as_mut().and_then(|exit| exit.paint(w));
+        if submenu_exit.is_none() {
+            self.submenu_exit = None;
+        }
         let submenu = self
             .navigation
             .submenu
@@ -635,9 +676,7 @@ impl Render for PopupMenu {
                 .id("popup")
                 .paint_transform(transform)
                 .opacity(opacity)
-                .when(root && !crate::appearance::reduce_motion(), |popup| {
-                    popup.capture_paint(self.paint.clone())
-                })
+                .when(!reduced, |popup| popup.capture_paint(self.paint.clone()))
                 .occlude()
                 .track_focus(&self.focus)
                 .popover_style(cx)
@@ -674,6 +713,7 @@ impl Render for PopupMenu {
                 })
                 .child(items)
                 .children(submenu)
+                .children(submenu_exit)
                 .child(
                     canvas(move |area, _, _| bounds.set(area), |_, _, _, _| {})
                         .absolute()

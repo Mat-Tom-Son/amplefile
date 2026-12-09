@@ -145,7 +145,10 @@ impl FileManager {
                 .h(px(28.))
                 .px(px(9.))
                 .child(div().truncate().child(label.clone()))
-                .child("⌄");
+                .child(crate::controls::Chevron::catalog(
+                    "tour-model-chevron",
+                    self.tour.picker,
+                ));
             let trigger = Description::new(
                 "tour-model-trigger",
                 Role::Button,
@@ -168,15 +171,17 @@ impl FileManager {
                     .child("Worker Model")
                     .child(trigger),
             );
-            if self.tour.picker
-                && let Some(field) = self.tour.filter.as_ref()
-            {
-                let ready = catalog
-                    .iter()
-                    .filter(|h| h.ready())
-                    .cloned()
-                    .collect::<Vec<_>>();
-                body = body.child(
+            let picker = self
+                .tour
+                .filter
+                .as_ref()
+                .filter(|_| self.tour.picker)
+                .map(|field| {
+                    let ready = catalog
+                        .iter()
+                        .filter(|h| h.ready())
+                        .cloned()
+                        .collect::<Vec<_>>();
                     div()
                         .flex()
                         .flex_col()
@@ -198,9 +203,12 @@ impl FileManager {
                             &field.read(cx).value().trim().to_lowercase(),
                             |s, c, cx| s.tour_choose_model(c, cx),
                             cx,
-                        )),
-                );
-            }
+                        ))
+                });
+            body = body.child(crate::motion::InlineCatalog::new(
+                "tour-model-catalog",
+                picker,
+            ));
         }
         let mut apps = div()
             .flex()
@@ -218,29 +226,18 @@ impl FileManager {
             apps = apps.child(self.setup_controls(h, cx));
         }
         if let Some(other) = catalog.iter().find(|h| harness_setup::other(h)) {
-            let expanded = self.provider_controls().other_open;
+            let open = self.provider_controls().other_open;
             apps = apps.child(
-                Description::new("tour-other-apps", Role::Button, "Other AI Agent Apps")
-                    .properties(|node| node.set_expanded(expanded))
-                    .press(
-                        div()
-                            .id("tour-other-apps")
-                            .px(px(11.))
-                            .py(px(5.))
-                            .text_size(px(12.))
-                            .text_color(crate::appearance::rgb(Color::TextMuted))
-                            .control_feedback()
-                            .child(if self.provider_controls().other_open {
-                                "⌄   Other AI Agent Apps"
-                            } else {
-                                "›   Other AI Agent Apps"
-                            }),
-                        cx.listener(|s, _, _, cx| s.toggle_other_apps(cx)),
-                    ),
+                crate::controls::Disclosure::new(
+                    "tour-other-apps",
+                    "Other AI Agent Apps",
+                    open,
+                    cx.listener(|s, _, _, cx| s.toggle_other_apps(cx)),
+                )
+                .when(open, |disclosure| {
+                    disclosure.body(self.setup_controls(other, cx))
+                }),
             );
-            if self.provider_controls().other_open {
-                apps = apps.child(self.setup_controls(other, cx));
-            }
         }
         body = body.child(apps);
         if !self.tour.has_ready() {
