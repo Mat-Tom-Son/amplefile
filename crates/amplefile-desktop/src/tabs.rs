@@ -49,6 +49,22 @@ pub fn bind(cx: &mut App) {
 }
 const TAB_LIMIT: usize = 64;
 
+fn tab_hover_colors() -> (gpui::Rgba, gpui::Rgba) {
+    use crate::appearance::{Palette, is_light, settings};
+    let (color, tab, control) = match (settings().palette, is_light()) {
+        (Palette::Original, true) => (gpui::rgb(0x000000), 0.05, 0.09),
+        (Palette::Original, false) => (gpui::rgb(0xffffff), 0.06, 0.14),
+        _ => (rgb(Color::Text), 0.06, 0.11),
+    };
+    (
+        gpui::Rgba { a: tab, ..color },
+        gpui::Rgba {
+            a: control,
+            ..color
+        },
+    )
+}
+
 pub enum TabEvent {
     Navigated,
     MeasuredSizeChanged,
@@ -1030,6 +1046,7 @@ impl Render for FileTabs {
         if self.show_bar || self.tabs.len() > 1 {
             let now = std::time::Instant::now();
             let reduced = crate::appearance::reduce_motion();
+            let (tab_hover, control_hover) = tab_hover_colors();
             self.closing_tabs
                 .retain(|exit| !reduced && exit.active(now));
             if !self.closing_tabs.is_empty() {
@@ -1114,10 +1131,7 @@ impl Render for FileTabs {
                                         .justify_center()
                                         .rounded_full()
                                         .text_color(rgb(Color::TextMuted))
-                                        .hover(|s| {
-                                            s.bg(rgb(Color::ButtonHover))
-                                                .text_color(rgb(Color::Text))
-                                        })
+                                        .hover(|s| s.bg(control_hover).text_color(rgb(Color::Text)))
                                         .transition_feedback(110, None)
                                         .child(control_glyph("close", 10., 0.)),
                                 ),
@@ -1200,9 +1214,7 @@ impl Render for FileTabs {
                             cx.stop_propagation();
                         }
                     }))
-                    .when(!selected, |tab| {
-                        tab.hover(|s| s.bg(rgb(Color::ButtonHover)))
-                    })
+                    .when(!selected, |tab| tab.hover(|s| s.bg(tab_hover)))
                     .child(
                         div()
                             .flex_1()
@@ -1292,7 +1304,7 @@ impl Render for FileTabs {
                     .rounded_full()
                     .flex_none()
                     .text_color(rgb(Color::TextMuted))
-                    .hover(|s| s.bg(rgb(Color::ButtonHover)).text_color(rgb(Color::Text)))
+                    .hover(|s| s.bg(control_hover).text_color(rgb(Color::Text)))
                     .map(|mut tool| {
                         let mut transition = crate::controls::transition(110, Some(0.94));
                         if let Some(press) = transition.press.as_mut() {
