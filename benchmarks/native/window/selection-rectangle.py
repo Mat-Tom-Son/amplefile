@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "benchmarks/native/accessibility"))
@@ -86,6 +87,23 @@ def selected_items():
             and n.getRoleName() in ("list item", "table cell") and at.selected(n)]
 
 
+@contextmanager
+def private_system_bus():
+    with at.process("dbus-daemon", "--session", "--nofork", "--print-address=1",
+                    stdout=at.subprocess.PIPE, text=True) as bus:
+        address = bus.stdout.readline().strip()
+        assert address, "Could not start the probe's private system bus"
+        previous = os.environ.get("DBUS_SYSTEM_BUS_ADDRESS")
+        os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = address
+        try:
+            yield
+        finally:
+            if previous is None:
+                os.environ.pop("DBUS_SYSTEM_BUS_ADDRESS", None)
+            else:
+                os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = previous
+
+
 def run(executable, mode, verify, capped=False, wheel_only=False, profile=None):
     assert os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS")
     target = ROOT / "target"
@@ -110,7 +128,8 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None):
             path.mkdir(mode=0o700)
             os.environ[variable] = str(path)
         os.environ.update(AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1", GSETTINGS_BACKEND="memory",
-                          XDG_SESSION_TYPE="x11", XDG_CURRENT_DESKTOP="KDE", NO_AT_BRIDGE="0")
+                          XDG_SESSION_TYPE="x11", XDG_CURRENT_DESKTOP="KDE", NO_AT_BRIDGE="0",
+                          GVFS_DISABLE_FUSE="1", GIO_USE_VFS="local")
         os.environ.pop("WAYLAND_DISPLAY", None)
         os.environ.pop("WAYLAND_SOCKET", None)
         os.environ.setdefault("VK_DRIVER_FILES", "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json")
@@ -134,7 +153,7 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None):
             profile_env.update(CPUPROFILE=str(profile), CPUPROFILESIGNAL=str(signal.SIGUSR2.value),
                                CPUPROFILE_FREQUENCY="500", CPUPROFILE_PER_THREAD_TIMERS="1",
                                LD_PRELOAD="libprofiler.so.0")
-        with at.private_accessibility(at.portal_frontend()), at.process(
+        with private_system_bus(), at.private_accessibility(at.portal_frontend()), at.process(
             executable, folder, env={**os.environ, **profile_env},
             stderr=(work / "desktop.log").open("w")
         ) as desktop:
@@ -191,7 +210,7 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None):
                         assert select is not None and all(n is not None for n in wheel), (select, wheel)
                         print(json.dumps({"files": COUNT, "mode": mode, "selectedMs": select,
                                           "wheelMs": wheel, "load": os.getloadavg()[0],
-                                          "initialTreeReflow": reflowed}))
+                                          "initialTreeReflow": reflowed, "privateSystemBus": True}))
                         return
                     at.key("Home")
                     at.eventually("first item visible again", lambda:
@@ -208,6 +227,9 @@ def run(executable, mode, verify, capped=False, wheel_only=False, profile=None):
                     try:
                         draw = pixels.latency((x + 160, y + height + 10, 70, 14),
                                               lambda: pixels.move(end_x, y + height * 3))
+                        if verify:
+                            at.eventually("rectangle selects while the pointer is held", lambda:
+                                          {row_name(i) for i in range(1, 4)} <= set(selected_items()))
                     finally:
                         pixels.button(1, False)
                     if verify:
@@ -250,9 +272,12 @@ def verify_modifiers_and_scroll(pixels, mode, x, y, h, columns):
             pixels.move(begin, y + h * row + 5)
             pixels.button(1, True)
             pixels.move(end, y + h * (row + 1) - 5)
-            time.sleep(.15)
-            pixels.button(1, False)
-        at.eventually(f"{modifier} added a row and retained the previous selection", lambda:
+            try:
+                at.eventually(f"{modifier} adds to the selection while dragging", lambda:
+                              retained | {added} <= set(selected_items()))
+            finally:
+                pixels.button(1, False)
+        at.eventually(f"{modifier} retained the added row after release", lambda:
                       retained | {added} <= set(selected_items()))
     pixels.move(begin, y + 4)
     pixels.button(1, True)

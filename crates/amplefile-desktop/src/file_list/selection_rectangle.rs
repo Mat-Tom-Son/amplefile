@@ -1,5 +1,5 @@
-//! Select by geometry while the pointer moves. Only the visible rows consult
-//! the rectangle during paint. Resolve its paths once, when the button lifts.
+//! The rectangle updates just the entering and leaving cells. Idle lists
+//! have one mouse-down handler and no rectangle paint or move/up handlers.
 use super::*;
 use gpui::{
     Bounds, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, canvas, fill,
@@ -9,7 +9,6 @@ use std::time::Duration;
 
 pub(super) const GRID_WIDTH: f32 = 104.;
 pub(super) const GRID_HEIGHT: f32 = 96.;
-const INSET: f32 = 8.;
 const EDGE: f32 = 28.;
 
 #[derive(Clone, Copy)]
@@ -20,53 +19,115 @@ struct Layout {
     row_height: Pixels,
 }
 
-impl Layout {
-    fn cell(self, index: usize) -> Bounds<Pixels> {
-        let x = if self.grid {
-            px(GRID_WIDTH) * (index % self.columns)
+// Half-open intervals in the virtual grid, independent of which rows are painted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Cells {
+    top: usize,
+    bottom: usize,
+    left: usize,
+    right: usize,
+}
+
+impl Cells {
+    fn valid(self) -> Option<Self> {
+        (self.top < self.bottom && self.left < self.right).then_some(self)
+    }
+
+    fn indices(self, columns: usize, count: usize) -> impl Iterator<Item = usize> {
+        (self.top..self.bottom)
+            .flat_map(move |row| (self.left..self.right).map(move |col| row * columns + col))
+            .take_while(move |&index| index < count)
+    }
+
+    fn last(self, columns: usize, count: usize) -> Option<usize> {
+        let tail = (self.bottom - 1) * columns;
+        let available = count.saturating_sub(tail).min(self.right);
+        if available > self.left {
+            Some(tail + available - 1)
+        } else if self.bottom - self.top > 1 {
+            Some(tail - columns + self.right - 1)
         } else {
-            px(0.)
-        };
-        Bounds::new(
-            point(x, self.row_height * (index / self.columns)),
-            size(
-                if self.grid {
-                    px(GRID_WIDTH)
-                } else {
-                    self.width
-                },
-                self.row_height,
-            ),
-        )
+            None
+        }
     }
 
-    fn touches(self, index: usize, rect: Bounds<Pixels>) -> bool {
-        let cell = self.cell(index);
-        cell.left() <= rect.right()
-            && cell.right() >= rect.left()
-            && cell.top() <= rect.bottom()
-            && cell.bottom() >= rect.top()
+    fn outside(self, other: Option<Self>) -> impl Iterator<Item = Self> {
+        let mut parts = [None; 4];
+        let overlap = other.and_then(|other| {
+            Self {
+                top: self.top.max(other.top),
+                bottom: self.bottom.min(other.bottom),
+                left: self.left.max(other.left),
+                right: self.right.min(other.right),
+            }
+            .valid()
+        });
+        if let Some(overlap) = overlap {
+            parts = [
+                Self {
+                    bottom: overlap.top,
+                    ..self
+                }
+                .valid(),
+                Self {
+                    top: overlap.bottom,
+                    ..self
+                }
+                .valid(),
+                Self {
+                    left: self.left,
+                    right: overlap.left,
+                    ..overlap
+                }
+                .valid(),
+                Self {
+                    left: overlap.right,
+                    right: self.right,
+                    ..overlap
+                }
+                .valid(),
+            ];
+        } else {
+            parts[0] = Some(self);
+        }
+        parts.into_iter().flatten()
     }
+}
 
-    fn hits(self, rect: Bounds<Pixels>, count: usize) -> impl Iterator<Item = usize> {
+impl Layout {
+    fn region(self, rect: Bounds<Pixels>, count: usize) -> Option<Cells> {
         let stride = if self.grid {
             px(GRID_WIDTH)
         } else {
             self.width
         };
+        let lines = count.div_ceil(self.columns);
+        if rect.right() < px(0.)
+            || rect.bottom() < px(0.)
+            || rect.left() > stride * self.columns
+            || rect.top() > self.row_height * lines
+        {
+            return None;
+        }
         let first = |edge: Pixels, step: Pixels| ((edge / step).ceil() as usize).saturating_sub(1);
-        let last = |edge: Pixels, step: Pixels| (edge / step).floor() as usize;
-        let first_col = first(rect.left(), stride);
-        let last_col = last(rect.right(), stride).min(self.columns - 1);
-        let first_row = first(rect.top(), self.row_height);
-        let last_row = last(rect.bottom(), self.row_height).min(count.div_ceil(self.columns));
-        (first_row..=last_row)
-            .flat_map(move |row| (first_col..=last_col).map(move |col| row * self.columns + col))
-            .filter(move |&i| i < count && self.touches(i, rect))
+        let after = |edge: Pixels, step: Pixels| ((edge / step).floor() as usize).saturating_add(1);
+        Cells {
+            top: first(rect.top(), self.row_height),
+            bottom: after(rect.bottom(), self.row_height).min(lines),
+            left: first(rect.left(), stride),
+            right: after(rect.right(), stride).min(self.columns),
+        }
+        .valid()
+    }
+
+    #[cfg(test)]
+    fn hits(self, rect: Bounds<Pixels>, count: usize) -> impl Iterator<Item = usize> {
+        self.region(rect, count)
+            .into_iter()
+            .flat_map(move |cells| cells.indices(self.columns, count))
     }
 }
 
-#[derive(Clone, Copy)]
 pub(crate) struct SelectionRectangle {
     start: Point<Pixels>,
     pointer: Point<Pixels>,
@@ -74,10 +135,13 @@ pub(crate) struct SelectionRectangle {
     layout: Layout,
     additive: bool,
     rect: Option<Bounds<Pixels>>,
+    hits: Option<Cells>,
+    base: Option<BTreeSet<PathBuf>>,
+    base_preview: Vec<usize>,
 }
 
 impl SelectionRectangle {
-    fn local(self, pointer: Point<Pixels>, offset: Pixels) -> Point<Pixels> {
+    fn local(&self, pointer: Point<Pixels>, offset: Pixels) -> Point<Pixels> {
         pointer - self.viewport.origin - point(px(0.), offset)
     }
 
@@ -93,7 +157,7 @@ impl SelectionRectangle {
         ));
     }
 
-    fn scroll_step(self) -> Pixels {
+    fn scroll_step(&self) -> Pixels {
         let top = self.viewport.top() + px(EDGE);
         let bottom = self.viewport.bottom() - px(EDGE);
         if top >= bottom {
@@ -109,146 +173,214 @@ impl SelectionRectangle {
 }
 
 impl FileManager {
-    pub(super) fn rectangle_selected(&self, index: usize, selected: bool) -> bool {
-        if let Some(band) = self.selection_rectangle
-            && let Some(rect) = band.rect
-        {
-            return (band.additive && selected) || band.layout.touches(index, rect);
-        }
-        selected
+    pub(super) fn dragging_rectangle(&self) -> bool {
+        self.selection_rectangle
+            .as_ref()
+            .is_some_and(|band| band.rect.is_some())
     }
 
-    pub(super) fn selection_rectangle(&self, columns: usize, cx: &Context<Self>) -> Div {
+    pub(super) fn rectangle_info_rows(&self) -> Option<Vec<&FileEntry>> {
+        let band = self
+            .selection_rectangle
+            .as_ref()
+            .filter(|band| band.rect.is_some())?;
+        let mut indices = band.base_preview.clone();
+        if let Some(hits) = band.hits {
+            indices.extend(
+                hits.indices(band.layout.columns, self.entries.len())
+                    .take(8),
+            );
+        }
+        indices.sort_unstable();
+        indices.dedup();
+        Some(
+            indices
+                .into_iter()
+                .take(8)
+                .filter_map(|i| self.entries.get(i))
+                .collect(),
+        )
+    }
+
+    pub(super) fn start_rectangle(
+        &mut self,
+        columns: usize,
+        event: &MouseDownEvent,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.button != MouseButton::Left
+            || crate::dialog::active(w, cx)
+            || cx.has_active_drag()
+            || !self.front_tab
+        {
+            return;
+        }
+
         let grid = self.mode == ViewMode::Icons;
         let row_height = px(if grid {
             GRID_HEIGHT
         } else {
             crate::appearance::row_height()
         });
-        let weak = cx.weak_entity();
-        let down = cx.listener(
-            move |this, &(viewport, ref event): &(Bounds<Pixels>, MouseDownEvent), w, cx| {
-                if crate::dialog::active(w, cx) || cx.has_active_drag() || !this.front_tab {
-                    return;
-                }
-                let scroll = this.scroll.0.borrow();
-                let Some(sizes) = scroll.last_item_size else {
-                    return;
-                };
-                if sizes.contents.height > sizes.item.height
-                    && event.position.x
-                        >= viewport.right()
-                            - (crate::appearance::theme::SCROLLBAR_WIDTH - px(INSET))
-                {
-                    return;
-                }
-                let start =
-                    event.position - viewport.origin - point(px(0.), scroll.base_handle.offset().y);
-                let layout = Layout {
-                    columns,
-                    grid,
-                    width: viewport.size.width,
-                    row_height,
-                };
-                if grid
-                    && start.x < px(GRID_WIDTH) * columns
-                    && (start.y / row_height) as usize * columns
-                        + ((start.x / px(GRID_WIDTH)) as usize)
-                        < this.entries.len()
-                {
-                    return;
-                }
-                this.selection_rectangle = Some(SelectionRectangle {
-                    start,
-                    pointer: event.position,
-                    viewport,
-                    layout,
-                    additive: event.modifiers.shift
-                        || event.modifiers.control
-                        || event.modifiers.platform,
-                    rect: None,
-                });
-            },
-        );
-        let moved = cx.listener(|this, event: &MouseMoveEvent, w, cx| {
-            if let Some(band) = this.selection_rectangle.as_mut() {
-                if event.pressed_button != Some(MouseButton::Left) {
-                    this.finish_rectangle(w, cx);
-                    return;
-                }
-                let active = band.rect.is_some();
-                band.pointer = event.position;
-                band.update(this.scroll.0.borrow().base_handle.offset().y);
-                if band.rect.is_some() {
-                    if !active {
-                        this.focus.focus(w);
-                        this.scroll_rectangle(w, cx);
-                    }
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            }
+        let scroll = self.scroll.0.borrow();
+        let Some(sizes) = scroll.last_item_size else {
+            return;
+        };
+        let viewport = scroll.base_handle.bounds();
+        if !viewport.contains(&event.position)
+            || sizes.contents.height > sizes.item.height
+                && event.position.x >= viewport.right() - crate::appearance::theme::SCROLLBAR_WIDTH
+        {
+            return;
+        }
+        let start = event.position - viewport.origin - point(px(0.), scroll.base_handle.offset().y);
+        if grid
+            && start.x < px(GRID_WIDTH) * columns
+            && (start.y / row_height) as usize * columns + ((start.x / px(GRID_WIDTH)) as usize)
+                < self.entries.len()
+        {
+            return;
+        }
+        let layout = Layout {
+            columns,
+            grid,
+            width: viewport.size.width,
+            row_height,
+        };
+        drop(scroll);
+        self.finish_rectangle(cx);
+        self.selection_rectangle = Some(SelectionRectangle {
+            start,
+            pointer: event.position,
+            viewport,
+            layout,
+            additive: event.modifiers.shift || event.modifiers.control || event.modifiers.platform,
+            rect: None,
+            hits: None,
+            base: None,
+            base_preview: Vec::new(),
         });
-        let up = cx.listener(|this, event: &MouseUpEvent, w, cx| {
-            if event.button == MouseButton::Left && this.finish_rectangle(w, cx) {
+        cx.notify();
+    }
+
+    fn move_rectangle(&mut self, event: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.finish_rectangle(cx);
+            return;
+        }
+        let Some(band) = self.selection_rectangle.as_mut() else {
+            return;
+        };
+        let starting = band.rect.is_none();
+        band.pointer = event.position;
+        band.update(self.scroll.0.borrow().base_handle.offset().y);
+        if band.rect.is_none() {
+            return;
+        }
+        self.apply_rectangle(starting, cx);
+        if starting {
+            self.focus.focus(w);
+            self.scroll_rectangle(w, cx);
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn apply_rectangle(&mut self, starting: bool, cx: &mut Context<Self>) {
+        let Some(band) = self.selection_rectangle.as_mut() else {
+            return;
+        };
+        let count = self.entries.len();
+        let next = band.rect.and_then(|rect| band.layout.region(rect, count));
+        if !starting && next == band.hits {
+            return;
+        }
+        let previous_count = self.selected.len();
+        if starting {
+            if band.additive {
+                band.base_preview = self
+                    .entries
+                    .selected_rows(&self.selected, 8)
+                    .filter_map(|entry| self.entries.index(&entry.path))
+                    .collect();
+                band.base = Some(self.selected.clone());
+            } else {
+                self.selected.clear();
+            }
+        }
+        for i in band
+            .hits
+            .into_iter()
+            .flat_map(|hits| hits.outside(next))
+            .flat_map(|cells| cells.indices(band.layout.columns, count))
+        {
+            let path = &self.entries[i].path;
+            if band.base.as_ref().is_none_or(|base| !base.contains(path)) {
+                self.selected.remove(path);
+            }
+        }
+        for i in next
+            .into_iter()
+            .flat_map(|hits| hits.outside(band.hits))
+            .flat_map(|cells| cells.indices(band.layout.columns, count))
+        {
+            self.selected.insert(self.entries[i].path.clone());
+        }
+        band.hits = next;
+        self.cursor = next
+            .and_then(|cells| cells.last(band.layout.columns, count))
+            .or_else(|| band.base_preview.last().copied());
+        if starting || previous_count <= 1 || self.selected.len() <= 1 {
+            self.refresh_item_info(cx);
+        }
+    }
+
+    pub(super) fn rectangle_overlay(&self, cx: &Context<Self>) -> impl IntoElement {
+        let weak = cx.weak_entity();
+        let moved = cx.listener(Self::move_rectangle);
+        let up = cx.listener(|this, event: &MouseUpEvent, _, cx| {
+            if event.button == MouseButton::Left && this.finish_rectangle(cx) {
                 cx.stop_propagation();
             }
         });
-        div()
-            .absolute()
-            .inset_0()
-            .left(px(INSET))
-            .right(px(INSET))
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |viewport, (), w, cx| {
-                        if let Some(view) = weak.upgrade() {
-                            let this = view.read(cx);
-                            if let Some(band) = this.selection_rectangle
-                                && let Some(rect) = band.rect
-                            {
-                                let offset = this.scroll.0.borrow().base_handle.offset().y;
-                                let screen = Bounds::new(
-                                    viewport.origin + rect.origin + point(px(0.), offset),
-                                    rect.size,
-                                );
-                                let color = gpui::Hsla::from(gpui::rgb(
-                                    crate::appearance::selection_color(true),
-                                ));
-                                if screen.intersects(&viewport) {
-                                    let clipped = screen.intersect(&viewport);
-                                    w.paint_quad(fill(clipped, color.opacity(0.22)));
-                                    w.paint_quad(gpui::outline(
-                                        clipped,
-                                        color,
-                                        gpui::BorderStyle::Solid,
-                                    ));
-                                }
-                            }
+        canvas(
+            |_, _, _| (),
+            move |_, (), w, cx| {
+                if let Some(view) = weak.upgrade() {
+                    let this = view.read(cx);
+                    if let Some(band) = &this.selection_rectangle
+                        && let Some(rect) = band.rect
+                    {
+                        let offset = this.scroll.0.borrow().base_handle.offset().y;
+                        let screen = Bounds::new(
+                            band.viewport.origin + rect.origin + point(px(0.), offset),
+                            rect.size,
+                        );
+                        if screen.intersects(&band.viewport) {
+                            let clipped = screen.intersect(&band.viewport);
+                            let color = gpui::Hsla::from(gpui::rgb(
+                                crate::appearance::selection_color(true),
+                            ));
+                            w.paint_quad(fill(clipped, color.opacity(0.22)));
+                            w.paint_quad(gpui::outline(clipped, color, gpui::BorderStyle::Solid));
                         }
-                        w.on_mouse_event(move |event: &MouseDownEvent, phase, w, cx| {
-                            if phase.capture()
-                                && event.button == MouseButton::Left
-                                && viewport.contains(&event.position)
-                            {
-                                down(&(viewport, event.clone()), w, cx);
-                            }
-                        });
-                        w.on_mouse_event(move |event: &MouseMoveEvent, phase, w, cx| {
-                            if phase.capture() {
-                                moved(event, w, cx);
-                            }
-                        });
-                        w.on_mouse_event(move |event: &MouseUpEvent, phase, w, cx| {
-                            if phase.bubble() {
-                                up(event, w, cx);
-                            }
-                        });
-                    },
-                )
-                .size_full(),
-            )
+                    }
+                }
+                w.on_mouse_event(move |event: &MouseMoveEvent, phase, w, cx| {
+                    if phase.capture() {
+                        moved(event, w, cx);
+                    }
+                });
+                w.on_mouse_event(move |event: &MouseUpEvent, phase, w, cx| {
+                    if phase.capture() {
+                        up(event, w, cx);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
     }
 
     fn scroll_rectangle(&self, w: &Window, cx: &mut Context<Self>) {
@@ -273,6 +405,8 @@ impl FileManager {
                     if y != old.y {
                         scroll.base_handle.set_offset(point(old.x, y));
                         band.update(y);
+                        drop(scroll);
+                        this.apply_rectangle(false, cx);
                         cx.notify();
                     }
                     true
@@ -285,18 +419,13 @@ impl FileManager {
         .detach();
     }
 
-    fn finish_rectangle(&mut self, _: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn finish_rectangle(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(band) = self.selection_rectangle.take() else {
             return false;
         };
-        let Some(rect) = band.rect else { return false };
-        if !band.additive {
-            self.selected.clear();
-            self.cursor = None;
-        }
-        for index in band.layout.hits(rect, self.entries.len()) {
-            self.selected.insert(self.entries[index].path.clone());
-            self.cursor = Some(index);
+        cx.notify();
+        if band.rect.is_none() {
+            return false;
         }
         self.anchor = self.cursor;
         self.last_entry_click = None;
@@ -304,7 +433,6 @@ impl FileManager {
             self.show_history(cx);
         }
         self.refresh_item_info(cx);
-        cx.notify();
         true
     }
 }
@@ -347,6 +475,9 @@ mod tests {
             },
             additive: true,
             rect: None,
+            hits: None,
+            base: None,
+            base_preview: Vec::new(),
         };
         assert_eq!(band.scroll_step(), px(9.));
         band.update(px(-100.));

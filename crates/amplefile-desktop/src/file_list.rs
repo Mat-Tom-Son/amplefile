@@ -353,7 +353,7 @@ impl FileManager {
         let folder = file.kind == EntryKind::Folder;
         let spotlighted = folder && self.tour.is_expected_folder(&file.path);
         let changed = self.worker_changed(&file.path);
-        let selected = self.rectangle_selected(i, self.selected.contains(&file.path));
+        let selected = self.selected.contains(&file.path);
         let cut = crate::file_clipboard::is_cut(&file.path, cx);
         let hidden = file.name.starts_with('.');
         let name_opacity = if cut {
@@ -551,8 +551,8 @@ impl FileManager {
                 .gap(px(7.))
                 .on_mouse_down(
                     gpui::MouseButton::Left,
-                    cx.listener(|this, _, _, _| {
-                        this.selection_rectangle = None;
+                    cx.listener(|this, _, _, cx| {
+                        this.finish_rectangle(cx);
                     }),
                 )
                 .child(self.entry_glyph(&file, 19., icon_opacity, is_link))
@@ -994,7 +994,12 @@ impl FileManager {
         .wrap(
             list.relative()
                 .when(self.special.is_none() && !self.entries.is_empty(), |list| {
-                    list.child(self.selection_rectangle(columns, cx))
+                    list.capture_any_mouse_down(cx.listener(move |this, event, w, cx| {
+                        this.start_rectangle(columns, event, w, cx);
+                    }))
+                })
+                .when(self.selection_rectangle.is_some(), |list| {
+                    list.child(self.rectangle_overlay(cx))
                 })
                 .child(crate::controls::scrollbar(
                     "file-scrollbar",

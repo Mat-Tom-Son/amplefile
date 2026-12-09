@@ -321,8 +321,8 @@ impl FileManager {
             view.observe_chat_sidebar(window, cx);
             cx.observe_window_activation(window, |view, w, cx| {
                 view.chat_window_activation(w);
-                if !w.is_window_active() && view.selection_rectangle.take().is_some() {
-                    cx.notify();
+                if !w.is_window_active() {
+                    view.finish_rectangle(cx);
                 }
                 if w.is_window_active() {
                     if view.front_tab && view.is_trash() {

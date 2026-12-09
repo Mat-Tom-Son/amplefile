@@ -398,7 +398,7 @@ impl FileTabs {
                         m.front_tab = i == index;
                         m.chat_window_activation(window);
                         if !m.front_tab {
-                            m.selection_rectangle = None;
+                            m.finish_rectangle(cx);
                             m.search.cancel_worker_search();
                             m.cancel_size_walk();
                             m.background_menu = Default::default();

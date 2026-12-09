@@ -213,7 +213,10 @@ impl FileManager {
 
     pub(super) fn selection_info(&self) -> Div {
         let mut list = card();
-        for (i, entry) in self.entries.selected_rows(&self.selected, 8).enumerate() {
+        let items = self
+            .rectangle_info_rows()
+            .unwrap_or_else(|| self.entries.selected_rows(&self.selected, 8).collect());
+        for (i, entry) in items.into_iter().enumerate() {
             list = list.child(
                 card_row(i > 0)
                     .child(super::views::entry_glyph(

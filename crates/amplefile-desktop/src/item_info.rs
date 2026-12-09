@@ -326,6 +326,7 @@ impl FileManager {
             && !self.agent
             && self.special.is_none()
             && !self.selected.is_empty()
+            && !self.dragging_rectangle()
         {
             self.item_info.selection_refs.extend(
                 self.entries
