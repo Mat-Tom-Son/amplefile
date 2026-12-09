@@ -1,5 +1,26 @@
 [
   {
+    "package": "fcft",
+    "version": "3.3.3-2.fc44",
+    "license": "MIT AND Unicode-3.0 AND Zlib",
+    "url": "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/Packages/f/fcft-3.3.3-2.fc44.x86_64.rpm",
+    "sha256": "3a7657802b0f7a7d3311ff1d568db5124dc5f3bde0e7dc62340c17bd70f5c8e7"
+  },
+  {
+    "package": "foot",
+    "version": "1.27.0-1.fc44",
+    "license": "MIT AND CC-BY-SA-4.0",
+    "url": "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/f/foot-1.27.0-1.fc44.x86_64.rpm",
+    "sha256": "72a73c1a5241765b7a7944ffe676626db8d7848cfa983e2e10f46ef8bb03d019"
+  },
+  {
+    "package": "foot-terminfo",
+    "version": "1.27.0-1.fc44",
+    "license": "MIT AND CC-BY-SA-4.0",
+    "url": "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/f/foot-terminfo-1.27.0-1.fc44.x86_64.rpm",
+    "sha256": "88781140111345114bff5af5783d471ff02d458510371eed201f10ac569121e3"
+  },
+  {
     "package": "imlib2",
     "version": "1.12.5-2.fc44",
     "license": "Imlib2",

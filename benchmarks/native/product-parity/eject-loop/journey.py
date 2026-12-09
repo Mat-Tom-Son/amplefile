@@ -264,7 +264,8 @@ def main():
     suffix = uuid.uuid4().hex[:6]
     names = (f"FAT{suffix.upper()}", f"Ext{suffix}")
     image = evidence / "eject.img"
-    exe = RELEASE if args.side == "release" else ROOT / "target/debug/amplefile-desktop"
+    build = Path(os.environ.get("AMPLEFILE_JOURNEY_BUILD", ROOT / "target/debug"))
+    exe = RELEASE if args.side == "release" else build / "amplefile-desktop"
     with stand_in(image, names) as (loop, nodes, files):
         check_window(exe, args.side, evidence, image, loop, nodes, files, names)
 

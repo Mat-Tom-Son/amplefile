@@ -15,6 +15,12 @@ The four runs cover light and dark at Standard and Large. At each setting it
 opens the main file window, a nested Connected Folder, a Chat, the Action
 menu, New Connected Folder, Item Info, Preview, Go to Folder, Trash, and
 Settings. Its synthetic Codex offer exercises the sidebar update row.
+The official RPM has SHA-256
+`8ab02740df6a7cbe7f2381a5a6fa7b8d25043013b7b73fce002a3057fd20ff6c`
+and uses the MIT license with bundled notices. Its executable and
+`app.asar` have SHA-256 `575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20`
+and `3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27`,
+respectively. [Official Linux 0.4.1 RPM](https://github.com/Mat-Tom-Son/amplefile/releases/download/linux-0.4.1/AmpleFile-0.4.1-1-linux-x86_64.rpm)
 
 | Released class | Geometry at Standard Text Size | Rust owner |
 | --- | --- | --- |
@@ -137,15 +143,11 @@ their two comparison PNGs to `compare.py --shared-suggestions BEFORE_PAIR AFTER_
 
 ## Private test tools
 
-The window driver uses [Fedora's xdotool and libxdo](https://packages.fedoraproject.org/pkgs/xdotool/),
-[Openbox and its libraries](https://packages.fedoraproject.org/pkgs/openbox/),
-[Imlib2](https://packages.fedoraproject.org/pkgs/imlib2/imlib2/), and
-[Tesseract](https://packages.fedoraproject.org/pkgs/tesseract/tesseract/) for
-label recognition. The Fedora 44 RPMs were extracted under
-`target/design-tools`. Tesseract used the English model already available on
-the host.
-The individual download URLs and checksums are in the
-[test tool receipt](measured/tools.json).
+The window driver uses Fedora 44 RPMs extracted under `target/design-tools`.
+xdotool and Openbox drive the private display, Tesseract reads labels using
+the host's English model, and foot runs the Wayland terminal drop. The
+receipt lists each dependency, license, download URL, and checksum.
+[Test tool receipt](measured/tools.json)
 
 ## Release performance
 
