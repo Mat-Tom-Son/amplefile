@@ -118,6 +118,17 @@ pub fn scenario(ev: &Path) -> Result<()> {
             &format!("the exact Trash rows {expected:?}, selected when requested"),
         )
     };
+    let next_tab = |window: &str| -> Result<()> {
+        xd(&["windowactivate", "--sync", window])?;
+        let list = accessibility.find(atspi::Role::ListBox, "Trash contents")?;
+        list.grab_focus(&bus)?;
+        wait_until(
+            || list.is_focused(&bus).unwrap_or(false),
+            "Trash contents has keyboard focus before switching tabs",
+        )?;
+        xd(&["key", "--clearmodifiers", "ctrl+Tab"])?;
+        Ok(())
+    };
     accessibility.activate(atspi::Role::Button, "Trash")?;
     window_place(&id, ev, "Trash")?;
     rows(&both, false)?;
@@ -171,10 +182,11 @@ pub fn scenario(ev: &Path) -> Result<()> {
     xd(&["type", "budget"])?;
     rows(&filtered, false)?;
     accessibility.activate(atspi::Role::ListItem, "Trip budget.csv")?;
+    rows(&filtered, true)?;
     xd(&["key", "ctrl+t"])?;
     window_place(&id, ev, "Trash")?;
     rows(&both, false)?;
-    xd(&["key", "ctrl+Tab"])?;
+    next_tab(&id)?;
     rows(&filtered, false)?;
     accessibility.activate(atspi::Role::ListItem, "Trip budget.csv")?;
     capture(&id, ev, "trash-two-tabs.png")?;
@@ -192,7 +204,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     let id = activate_file_window(&app, ev, "Trash")?;
     rows(&filtered, true)?;
     atspi::wait_for(&bus, "Put Back")?;
-    xd(&["key", "ctrl+Tab"])?;
+    next_tab(&id)?;
     rows(&both, false)?;
     xd(&["key", "ctrl+w"])?;
     rows(&filtered, false)?;
