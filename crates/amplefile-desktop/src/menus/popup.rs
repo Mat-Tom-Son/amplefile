@@ -210,7 +210,8 @@ impl PopupMenu {
         cx: &mut App,
         build: impl FnOnce(Self, &mut Window, &mut Context<Self>) -> Self,
     ) -> Entity<Self> {
-        crate::dialog::clear_popup_exit(w, cx);
+        // Tab context menus are built while FileTabs has an active update.
+        w.defer(cx, |w, cx| crate::dialog::clear_popup_exit(w, cx));
         cx.new(|cx| {
             let menu = Self {
                 label: "Context Menu".to_owned(),
@@ -393,7 +394,8 @@ impl PopupMenu {
     }
 
     pub(super) fn dismiss(&self, w: &mut Window, cx: &mut Context<Self>) {
-        crate::dialog::exit_popup(self.paint.clone(), w, cx);
+        let paint = self.paint.clone();
+        w.defer(cx, move |w, cx| crate::dialog::exit_popup(paint, w, cx));
         if let Some(previous) = self
             .navigation
             .return_focus(self.focus.contains_focused(w, cx))
