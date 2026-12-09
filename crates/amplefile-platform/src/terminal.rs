@@ -289,14 +289,31 @@ mod tests {
     use super::*;
     use std::{ffi::OsStr, fs};
     use std::{
-        os::unix::fs::PermissionsExt,
         thread,
         time::{Duration, Instant},
     };
 
+    /// Write an executable fixture without this process ever holding a writable
+    /// handle on it. A test thread that forks while such a handle is open passes
+    /// it to the child until exec, and launching the fixture then fails with
+    /// "text file busy". `install` writes and closes the file in its own process.
     fn script(path: &Path, text: &str) -> io::Result<()> {
-        fs::write(path, text)?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+        let source = path.with_extension("source");
+        fs::write(&source, text)?;
+        let status = std::process::Command::new("install")
+            .args(["-m", "0700"])
+            .arg(&source)
+            .arg(path)
+            .status()?;
+        fs::remove_file(&source)?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "install failed for {}",
+                path.display()
+            )))
+        }
     }
 
     #[test]
