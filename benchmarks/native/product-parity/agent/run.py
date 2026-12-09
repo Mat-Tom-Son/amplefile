@@ -46,9 +46,13 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("target/debug"))
     parser.add_argument("--ocr", type=Path, help="Tesseract executable for the visual menu and overlay checks")
+    parser.add_argument("--through-drops", action="store_true",
+                        help="Run the native geometry, draft, and drop checks")
     options = parser.parse_args()
     assert os.environ.get("DBUS_SESSION_BUS_ADDRESS") and private_display(), "Use private Xvfb and D-Bus"
     release = options.side == "release"
+    if release and options.through_drops:
+        parser.error("--through-drops needs the native driver")
     desktop = Path("/opt/AmpleFile/amplefile-desktop") if release else options.build.resolve() / "amplefile-desktop"
     output = options.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -446,9 +450,12 @@ def main():
             # Start the source before focusing the Agent so it cannot dismiss it.
             reference = folder / "Attachment fixture.txt"
             reference.write_text("This file remains in its original folder.\n")
+            reference_folder = folder / "Attachment folder"
+            reference_folder.mkdir()
             with (scratch / "drag-source.log").open("w") as log:
                 drag_source = subprocess.Popen([
-                    sys.executable, str(Path(__file__).with_name("drag-source.py")), str(reference),
+                    sys.executable, str(Path(__file__).with_name("drag-source.py")),
+                    str(reference), str(reference_folder),
                 ], env=env, stdout=log, stderr=log)
             source = until(lambda: x11.client("Agent Drop Fixture", (100, 40)), "the Xdnd source")
             if not agent_window():
@@ -471,6 +478,8 @@ def main():
             x11.move(frame.x + 130, frame.y + 245)
             time.sleep(.35)
             capture(window, "drop-overlay")
+            assert accessible("Drop to Add. Files, folders, or links").get_role_name() == "status bar"
+            checks["accessibleDropOverlay"] = True
             if options.ocr:
                 words = " ".join(word[0] for word in ocr("drop-overlay"))
                 assert "Drop to Add" in words and "Files, folders, or links" in words, words
@@ -478,8 +487,15 @@ def main():
             x11.mouse(x11.display, 1, 0, 0)
             x11.sync(x11.display, 0)
             activate("Remove Attachment fixture.txt")
+            activate("Remove Attachment folder")
+            assert reference_folder.is_dir()
             assert reference.read_text() == "This file remains in its original folder.\n"
             checks["fileDroppedAsReference"] = True
+            checks["folderDroppedAsReference"] = True
+            if options.through_drops:
+                (output / "native-drops.json").write_text(json.dumps(checks, indent=2) + "\n")
+                print(json.dumps(checks))
+                return
             x11.type("@res")
             time.sleep(.35)
             capture(window, "worker-mention")

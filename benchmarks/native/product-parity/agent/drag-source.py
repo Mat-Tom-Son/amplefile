@@ -17,7 +17,7 @@ window.add(source)
 source.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.COPY)
 source.drag_source_add_uri_targets()
 source.connect("drag-data-get", lambda _, drag, selection, tag, timestamp:
-               selection.set_uris([Path(sys.argv[1]).resolve().as_uri()]))
+               selection.set_uris([Path(path).resolve().as_uri() for path in sys.argv[1:]]))
 window.connect("destroy", Gtk.main_quit)
 window.show_all()
 Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text("https://example.test/agent-reference", -1)

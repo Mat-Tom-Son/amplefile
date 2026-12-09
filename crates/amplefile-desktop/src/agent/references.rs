@@ -23,7 +23,12 @@ impl FileManager {
         }
     }
 
-    pub(super) fn drop_agent_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+    pub(super) fn drop_agent_paths(
+        &mut self,
+        paths: &[PathBuf],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let references = paths
             .iter()
             .map(|path| {
@@ -33,7 +38,11 @@ impl FileManager {
             })
             .collect::<std::io::Result<Vec<_>>>();
         match references {
-            Ok(paths) => self.stage_agent_references(paths, cx),
+            Ok(paths) => {
+                if self.stage_agent_references(paths, cx) {
+                    self.chat.input.update(cx, |input, cx| input.focus(w, cx));
+                }
+            }
             Err(error) => {
                 self.chat.error = Some(error.to_string());
                 cx.notify();
@@ -41,13 +50,13 @@ impl FileManager {
         }
     }
 
-    fn stage_agent_references(&mut self, references: Vec<String>, cx: &mut Context<Self>) {
+    fn stage_agent_references(&mut self, references: Vec<String>, cx: &mut Context<Self>) -> bool {
         if self.agent_send_pending()
             || self.chat.id.is_empty()
             || self.chat.child.is_some()
             || references.is_empty()
         {
-            return;
+            return false;
         }
         self.check_agent_references(
             super::session::PendingReferences {
@@ -57,6 +66,7 @@ impl FileManager {
             },
             cx,
         );
+        true
     }
 
     pub(super) fn check_agent_references(

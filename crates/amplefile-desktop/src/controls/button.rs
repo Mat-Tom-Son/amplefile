@@ -22,6 +22,7 @@ pub(crate) struct Button {
     click: Option<Click>,
     semantics: Option<(Role, Option<SharedString>)>,
     accessible_properties: Option<NodeProperties>,
+    accessible_parent: Option<accesskit::NodeId>,
     focus: Option<FocusHandle>,
     label: Option<SharedString>,
     children: Vec<AnyElement>,
@@ -38,6 +39,7 @@ impl Button {
             click: None,
             semantics: None,
             accessible_properties: None,
+            accessible_parent: None,
             focus: None,
             label: None,
             children: Vec::new(),
@@ -66,6 +68,10 @@ impl Button {
     }
     pub fn accessible_focus(mut self, focus: FocusHandle) -> Self {
         self.focus = Some(focus);
+        self
+    }
+    pub fn accessible_parent(mut self, parent: accesskit::NodeId) -> Self {
+        self.accessible_parent = Some(parent);
         self
     }
     pub fn compact(mut self) -> Self {
@@ -194,6 +200,9 @@ impl RenderOnce for Button {
                         properties(node);
                     }
                 });
+            if let Some(parent) = self.accessible_parent {
+                desc = desc.with_parent(parent);
+            }
             if !self.disabled {
                 desc = if let Some(focus) = self.focus.take() {
                     desc.focused_with(focus)

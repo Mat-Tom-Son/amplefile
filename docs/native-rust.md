@@ -57,15 +57,21 @@ window's dialog collection.
 Settings uses the same modal tree. Its page tabs, keyboard focus, inputs,
 model selectors, Limits, Automation actions and status messages come from
 the painted controls. Masked provider credentials expose an editable field
-without publishing its contents. A failed Search folder read keeps the last
-folder rows visible beside the alert and retry.
+without publishing its contents. A failed refresh keeps available Search
+folder rows, Image Provider rows, models, and Recently Deleted retention
+visible beside the read alert. Without a loaded result, the pane avoids a
+false empty state. Appearance and saved presets explain their read
+failures without a retry button.
 
 The front modal exposes its own controls and focus. File-window menus and
 the chooser publish command rows, disabled states, checkboxes for toggles,
 radio items for choices, and the focused item. The arrow keys, Home and End
 move between enabled commands.
-Escape returns focus to the trigger. AccessKit carries popup and expansion
-properties that its pinned Linux adapter does not currently send to AT-SPI.
+Escape returns focus to the trigger. The Linux AccessKit bridge publishes
+popup, expansion and autocomplete states through AT-SPI. Go to Folder
+also emits an active-descendant event when its highlighted suggestion changes.
+The [AccessKit patch record](../vendor/accesskit_atspi_common/PATCHES.md)
+pins the upstream source and documents the check for unrecorded changes.
 
 The file window compares its collected tree with the previous frame and
 sends AccessKit the nodes whose semantics changed. AT-SPI scrolling moves
@@ -93,7 +99,9 @@ refresh the relevant layout and accessibility state.
 
 **Settings → File Manager** shows the released AmpleFile's **Show Files from
 Other Apps** status. It reads the current session bus owner and service entries
-to name the active, system, or replaced file manager. Change this setting in the
+to name the active, system, or replaced file manager. While the status is
+unknown, the rows show **Checking** and the read error appears under
+**Show Files from Other Apps**. Change this setting in the
 released AmpleFile. **Open Folders with This Preview** can restore the previous
 folder handler and is unavailable while the release owns that default.
 
@@ -317,6 +325,9 @@ ends that preview session.
 ### Tour and folder settings
 
 The first file window offers a tour. **Settings → About → Take the Tour** reopens it over the file manager. The tour walks through making or connecting a folder. Its AI Agent Apps step shows provider readiness, offers the same setup actions as Settings, and lets the person search and save the Worker Model without leaving the tour. The Browser step follows the deferred Browser pane.
+
+The Open step exposes the highlighted folder row inside the tour's accessible
+dialog. Activating the row through AT-SPI opens that folder and advances the tour.
 
 In **Settings → Automations**, select a Connected Folder to filter its Automations. Folder-change Automations show the watched path, extensions, watch state, pending follow-up, and catch-up found in recent runs. Open a run to see its steps and their results. **Edit with AmpleFile Agent** prepares a draft you can review before sending.
 If a step's request needs an answer, the run ends at that step. The question stays in its Chat, and answering it continues the request without replaying later steps.

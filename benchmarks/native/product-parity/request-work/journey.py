@@ -117,7 +117,7 @@ def request_work_engine(binary, state, env, output):
                     engine.wait()
 
 
-def main(activate_work_control=None):
+def main(activate_work_control=None, select_work_chat=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("target/debug"))
@@ -271,6 +271,9 @@ def main(activate_work_control=None):
         return ("--connected-folder", folder.name)
 
     def select_folder_chat(folder, title):
+        if select_work_chat is not None:
+            select_work_chat(folder.name, title)
+            return
         click(folder.name, (0, 65, 215, 410))
         click(title, (0, 200, 215, 545))
 

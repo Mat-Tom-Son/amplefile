@@ -266,31 +266,45 @@ impl FileManager {
     ) -> Option<Div> {
         let mut chips = chips.take(32).peekable();
         chips.peek()?;
+        use crate::semantics::Description;
+        use accesskit::Role;
         Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .justify_end()
-                .gap(px(4.))
-                .mb(px(4.))
-                .children(chips.enumerate().map(|(index, (kind, path, name))| {
-                    let target = path.to_owned();
-                    let chip = Button::new(("sent-attachment", index))
-                        .accessible()
-                        .ghost()
-                        .compact()
-                        .tooltip(path.to_owned())
-                        .child(crate::views::glyph(kind == "folder", false, 14.))
-                        .child(div().truncate().child(name.to_owned()));
-                    if !self.agent {
-                        chip.accessible_as(accesskit::Role::Button, name.to_owned())
-                            .on_click(cx.listener(move |v, _, w, cx| {
-                                v.reveal_sent_attachment(target.clone(), w, cx)
-                            }))
-                    } else {
-                        chip
-                    }
-                })),
+            div().child(
+                Description::new("sent-attachments", Role::List, "Attached files").wrap(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_end()
+                        .gap(px(4.))
+                        .mb(px(4.))
+                        .children(chips.enumerate().map(|(index, (kind, path, name))| {
+                            let target = path.to_owned();
+                            let chip = Button::new(("sent-attachment", index))
+                                .accessible_as(
+                                    if self.agent {
+                                        Role::Label
+                                    } else {
+                                        Role::Button
+                                    },
+                                    name.to_owned(),
+                                )
+                                .ghost()
+                                .compact()
+                                .tooltip(path.to_owned())
+                                .child(crate::views::glyph(kind == "folder", false, 14.))
+                                .child(div().truncate().child(name.to_owned()));
+                            let chip = if !self.agent {
+                                chip.on_click(cx.listener(move |v, _, w, cx| {
+                                    v.reveal_sent_attachment(target.clone(), w, cx)
+                                }))
+                            } else {
+                                chip
+                            };
+                            Description::new(("sent-attachment-item", index), Role::ListItem, name)
+                                .wrap(chip)
+                        })),
+                ),
+            ),
         )
     }
 

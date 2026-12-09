@@ -15,6 +15,7 @@ use gpui_component::{
     v_flex,
 };
 use std::rc::Rc;
+use std::time::Instant;
 
 actions!(
     file_dialog,
@@ -182,6 +183,7 @@ impl FileDialog {
         // settled origin, so Escape takes the person back to the file window.
         w.defer(cx, move |w, cx| {
             layer.update(cx, |dialogs, cx| {
+                dialogs.backdrop_exit = None;
                 let previous = w.focused(cx);
                 let origin = dialogs
                     .stack
@@ -201,6 +203,7 @@ impl FileDialog {
                     previous,
                     origin,
                     entrance: DialogEntrance::new(),
+                    backdrop_opacity: 0.,
                     focus_cancel,
                 });
                 notify_file_view(w, cx);
@@ -216,12 +219,14 @@ struct Entry {
     previous: Option<FocusHandle>,
     origin: Option<FocusHandle>,
     entrance: DialogEntrance,
+    backdrop_opacity: f32,
     focus_cancel: bool,
 }
 
 #[derive(Default)]
 pub struct DialogLayer {
     stack: Vec<Entry>,
+    backdrop_exit: Option<(Instant, f32)>,
 }
 
 fn tabs(w: &Window, cx: &App) -> Option<Entity<FileTabs>> {
@@ -375,6 +380,12 @@ impl DialogLayer {
 
     fn pop(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(entry) = self.stack.pop() {
+            if self.stack.is_empty()
+                && entry.dialog.sheet_top.is_none()
+                && !crate::appearance::reduce_motion()
+            {
+                self.backdrop_exit = Some((Instant::now(), entry.backdrop_opacity));
+            }
             // A context menu's focus handle might already have left the tree.
             // Restore a surviving child, or the owning tab / parent dialog.
             let restore = entry
@@ -417,6 +428,24 @@ impl DialogLayer {
 impl Render for DialogLayer {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut layer = div().absolute().inset_0();
+        if let Some((started, shade)) = self.backdrop_exit {
+            let fade = crate::motion::dialog_exit_opacity(
+                started.elapsed(),
+                crate::appearance::reduce_motion(),
+            ) * shade;
+            if fade > 0. {
+                w.request_animation_frame();
+                layer = layer.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(crate::appearance::modal_backdrop())
+                        .opacity(fade),
+                );
+            } else {
+                self.backdrop_exit = None;
+            }
+        }
         let last = self.stack.len().saturating_sub(1);
         for (i, entry) in self.stack.iter_mut().enumerate() {
             let focused = entry.focus.clone();
@@ -468,6 +497,7 @@ impl Render for DialogLayer {
             }
             let dialog = &entry.dialog;
             let (shade, fraction) = entry.entrance.sample(w);
+            entry.backdrop_opacity = shade;
             let dismissible = dialog.confirm.is_none();
             let backdrop = div()
                 .id(("dialog-backdrop", i))

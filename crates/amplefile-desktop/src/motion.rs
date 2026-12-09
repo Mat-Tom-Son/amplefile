@@ -8,6 +8,15 @@ use std::time::{Duration, Instant};
 const BASE: Duration = Duration::from_millis(180);
 const PAGE: Duration = Duration::from_millis(240);
 const SLOW: Duration = Duration::from_millis(260);
+pub(crate) const DIALOG_EXIT: Duration = Duration::from_millis(150);
+
+pub(crate) fn dialog_exit_opacity(elapsed: Duration, reduced: bool) -> f32 {
+    if reduced {
+        return 0.;
+    }
+    let remaining = 1. - (elapsed.as_secs_f32() / DIALOG_EXIT.as_secs_f32()).min(1.);
+    remaining * remaining
+}
 
 /// CSS cubic-bezier(.2, 0, 0, 1). Solve x(t) for the elapsed fraction before
 /// evaluating y(t). Only intermediate frames need this calculation.
@@ -338,6 +347,20 @@ fn rise<S: Styled + IntoElement + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialog_shade_fades_out_within_150_milliseconds_and_skips_reduced_motion() {
+        assert_eq!(dialog_exit_opacity(Duration::ZERO, false), 1.);
+        let mut previous = 1.;
+        for millis in [30, 60, 90, 120, 149] {
+            let elapsed = Duration::from_millis(millis);
+            let opacity = dialog_exit_opacity(elapsed, false);
+            assert!(opacity > 0. && opacity < previous);
+            assert_eq!(dialog_exit_opacity(elapsed, true), 0.);
+            previous = opacity;
+        }
+        assert_eq!(dialog_exit_opacity(Duration::from_millis(150), false), 0.);
+    }
 
     #[test]
     fn reversing_retains_current_position_and_reduced_motion_cancels_travel() {

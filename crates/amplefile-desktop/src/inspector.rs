@@ -758,6 +758,10 @@ impl FileManager {
                                 Button::new("connect")
                                     .label("Connect This Folder")
                                     .accessible()
+                                    .when(
+                                        self.visible_tour() == Some(tour::Step::Connect),
+                                        |button| button.accessible_parent(tour::dialog_id()),
+                                    )
                                     .compact()
                                     .primary()
                                     .relative()
