@@ -290,18 +290,21 @@ anchor it uses the work-area corner nearest the desktop panel. The
 popover requests exclusion from the taskbar and pager. On Wayland, a
 gesture in the file window can open an xdg-shell popup below the title bar.
 When a launch has no eligible Wayland gesture, the compositor places a
-floating window. StatusNotifier does not expose the tray icon rectangle. The Agent menu
-entry uses the current pointer on X11. Clicking the tray item itself
-brings the file manager forward. **Open AmpleFile** and **Quit AmpleFile**
-are in the same menu. When the system replaces the installed preview package,
+frameless, fixed-size window. StatusNotifier supplies no tray icon rectangle.
+Click the tray icon to open the menu, then choose **AmpleFile Agent**,
+**Open AmpleFile**, or **Quit AmpleFile**. The Agent menu entry uses the
+current pointer on X11. When the system replaces the installed preview package,
 **Settings → About** and the sidebar offer **Restart to Update**. The
 confirmation names running Worker Chats and the AmpleFile Agent. Restart saves
 the windows, lets the Engine settle its work, and opens the installed preview
 again. The Rust packages share the 0.4.1 package and profile identity. [Linux upgrade and rollback](linux-build.md)
 
 The X11 popover closes on focus loss or Escape. The Wayland compositor
-dismisses the anchored popup. The floating Wayland Agent stays open when
-another application takes keyboard focus to start a drag. Escape first closes
+dismisses the anchored popup. The floating Wayland Agent closes after
+focus moves away. It briefly waits for a drag offer and stays open
+while an external drag is over it. GNOME includes that window in its
+window switcher, as it does for the 0.4.1 tray window.
+Escape first closes
 any open Chat actions or clears the **Search Chats** field, then returns from **Chats**
 to the current Chat. Dismissing the popover keeps the Chats search and an
 in-progress rename. **New Chat** and Ctrl+N are available after the host
@@ -532,7 +535,7 @@ The Linux CLI comparison checks released read, refusal and mutation responses, i
 
 ### Reversing file-window changes
 
-On Linux, Ctrl+C and Ctrl+X publish a file selection on the system clipboard. Ctrl+V accepts files from another file manager. A copy keeps the original and a cut moves it. The window publishes the file URI list, the GNOME copied-files format and the KDE cut marker on Wayland and X11. [Wayland qualification](../benchmarks/native/window/qualify-wayland-clipboard.sh) · [X11 qualification](../benchmarks/native/window/clipboard/nautilus-x11.py)
+On Linux, Ctrl+C and Ctrl+X publish a file selection on the system clipboard. Ctrl+V accepts files from another file manager. A copy keeps the original and a cut moves it. The window publishes the file URI list, the GNOME copied-files format and the KDE cut marker on Wayland and X11. On Wayland, file selections and drops share the window toolkit's seat data device. [GNOME qualification](../benchmarks/native/product-parity/live-gnome/README.md) · [X11 qualification](../benchmarks/native/window/clipboard/nautilus-x11.py)
 
 On Linux, Edit → Undo and Redo use Ctrl+Z and Ctrl+Shift+Z. On Mac, Edit → Undo File Change and Redo File Change use the corresponding Command shortcuts. Each file window remembers up to 50 changes in each direction across its tabs. The interactive host retains one-use inverse tokens. The installed CLI has no access to them. Undo and Redo identify the original folders and files even after the person navigates elsewhere.
 

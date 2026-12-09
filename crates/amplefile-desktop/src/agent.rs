@@ -92,12 +92,9 @@ fn show(
         return;
     }
     let options = window::options(anchor, source, cx);
-    // Wayland can move keyboard focus to another client on the initial press.
-    // The data offer arrives only when the drag reaches this surface. Keep the
-    // floating Agent available until explicit dismissal. The compositor owns
-    // dismissal of the grabbed Agent popup.
-    let dismiss_on_blur = cx.compositor_name() != "Wayland";
+    let wayland = cx.compositor_name() == "Wayland";
     if let Err(e) = cx.open_window(options, move |w, cx| {
+        w.set_window_title("AmpleFile Agent");
         #[cfg(target_os = "linux")]
         crate::application_menu::apply_zoom(w, cx);
         let handle = w.window_handle();
@@ -119,16 +116,7 @@ fn show(
         });
         let view = cx.new(|cx| {
             let view = FileManager::surface(state.join("management"), state, true, w, cx);
-            if dismiss_on_blur {
-                cx.observe_window_activation(w, |this, w, cx| {
-                    if w.is_window_active() {
-                        this.agent_state.has_received_focus = true;
-                    } else if this.agent_state.has_received_focus {
-                        this.dismiss_agent(w, cx);
-                    }
-                })
-                .detach();
-            }
+            window::observe_dismissal(wayland, w, cx);
             view
         });
         cx.set_global(AgentHandle(handle, view.downgrade()));
@@ -166,7 +154,7 @@ pub struct State {
     pub(crate) sending: bool,
     pending_drafts: Vec<String>,
     load_error: Option<String>,
-    has_received_focus: bool,
+    dismissal: window::Dismissal,
     new_chat: Option<String>,
     drafts_present: std::collections::HashSet<String>,
     pending_references: Vec<session::PendingReferences>,

@@ -1054,6 +1054,11 @@ impl App {
         self.platform.read_from_clipboard()
     }
 
+    /// Access the platform's MIME clipboard when supported.
+    pub fn mime_clipboard(&self) -> Option<&dyn crate::MimeClipboard> {
+        self.platform.mime_clipboard()
+    }
+
     /// Writes credentials to the platform keychain.
     pub fn write_credentials(
         &self,

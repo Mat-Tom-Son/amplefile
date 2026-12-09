@@ -29,6 +29,8 @@ impl Item {
 }
 
 impl ksni::Tray for Item {
+    const MENU_ON_ACTIVATE: bool = true;
+
     fn id(&self) -> String {
         "amplefile-agent".into()
     }
@@ -50,10 +52,6 @@ impl ksni::Tray for Item {
             },
             ..Default::default()
         }
-    }
-
-    fn activate(&mut self, _: i32, _: i32) {
-        self.open(&[]);
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
