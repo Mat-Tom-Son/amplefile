@@ -73,6 +73,25 @@ Worker driver timed out finding its client window. The extra native Agent,
 Turn Summary and structured-question drivers missed text in OCR. Their
 observations do not replace the window and AT-SPI results.
 
+## Follow-up journey sweep
+
+The complete AT-SPI aggregate included the two caret CPU walks. It passed
+26 walks in one run, and Nested Folders passed in a fresh session after its
+initial tree timeout. The window sweep attempted 46 journeys. Smoke, File
+Navigation, File Window, Recorder Pictures, Dialog Motion, and Panel Motion
+passed on fresh retries. The aggregate Recorder reached Verified Generated
+Pictures after the first eight scenarios, then timed out sampling the image
+regions. The focused Recorder Pictures run passed, and a subsequent
+aggregate Recorder run passed all nine of its scenarios. The sweep and
+retries cover all 46 window journeys.
+
+```sh
+AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/debug/profile_journey" \
+    bash benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop all
+bash benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop nested-folders
+bash benchmarks/native/run-all-journeys.sh 'window-*'
+```
+
 ## Release performance
 
 The comparator alternates base-first and candidate-first pairs for the
@@ -108,6 +127,15 @@ glint crosses the run. It schedules the next pass when the glint leaves,
 and covered glyphs preserve their paint order in the retained scene. The
 checks record light and dark glint position and period and the still ink
 under both Reduce Motion settings.
+
+The scroll check exposed a cost worth removing from ordinary text. Blade
+now uses separate entry points for the glyph ramp. Naga's stage validation
+shows the original monochrome vertex and fragment stages have no ramp
+binding, and both animated stages use it.
+
+The five [active Worker pairs](chat-worker-performance.json) measured
+24.63% base and 25.87% candidate desktop CPU, with a +1.10 percentage
+point median paired change. Engine CPU was 0.37% in both builds.
 
 ```sh
 LP_NUM_THREADS=4 /usr/bin/python3 benchmarks/native/product-parity/motion/qualify.py \
