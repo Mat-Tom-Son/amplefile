@@ -21,6 +21,7 @@ use gpui::{ClickEvent, Div, FontWeight, MouseButton, Stateful, WeakEntity, div};
 use gpui_component::{Placement, tooltip::Tooltip};
 use std::io;
 use std::rc::Rc;
+pub(crate) use updates::UpdateCards;
 
 pub(super) const ADD_STANDARD_FOLDER: &str = "Add a Folder to the Sidebar";
 
@@ -672,18 +673,35 @@ impl FileManager {
                     .wrap(folders.children(self.tour.mark(tour::Step::Folders, cx))),
             );
         body = body.child(self.sidebar_drives(cx));
-        let chats = self.sidebar_chats(frame_time, window, cx);
+        let chats = if let Some(chats) = self.sidebar_chats(frame_time, window, cx) {
+            let section = chats
+                .children(self.tour.mark(tour::Step::Chats, cx))
+                .when_some(self.sidebar_chat_exit.mounted(), |section, paint| {
+                    section.capture_paint(paint)
+                });
+            Some(
+                Description::new("sidebar-chats-section", Role::Group, "Chats")
+                    .wrap(section)
+                    .into_any_element(),
+            )
+        } else {
+            self.sidebar_chat_exit
+                .departing(window)
+                .map(IntoElement::into_any_element)
+        };
         let sidebar = column()
             .flex_shrink_0()
             .w(px(self.side_width(window)))
             .h_full()
             .bg(crate::appearance::sidebar_color())
             .map(|pane| with_separator(pane, Placement::Right))
-            .child(body.children(chats.map(|chats| {
-                Description::new("sidebar-chats-section", Role::Group, "Chats")
-                    .wrap(chats.children(self.tour.mark(tour::Step::Chats, cx)))
-            })))
-            .child(updates::footer(self.side_width(window), cx))
+            .child(body.children(chats))
+            .child(updates::footer(
+                self.side_width(window),
+                &mut self.sidebar_updates,
+                window,
+                cx,
+            ))
             .child(
                 Description::new("sidebar-settings", Role::Button, "Settings").press(
                     row()

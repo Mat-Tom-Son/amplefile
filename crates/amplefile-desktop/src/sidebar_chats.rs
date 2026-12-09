@@ -451,6 +451,7 @@ impl FileManager {
             let folder = record.folder.clone();
             let key = reply_key(&folder.id, &id);
             let (dy, capture) = motion.row(&key, top, window);
+            let (badge_paint, words_paint) = motion.marks(&key, status.map(Status::label), window);
             let label = format!(
                 "{} — {}{}",
                 record.chat.title,
@@ -508,7 +509,10 @@ impl FileManager {
                                     .size(px(7.))
                                     .border_1()
                                     .border_color(rgb(SIDE))
-                                    .bg(rgb(status.badge_color())),
+                                    .bg(rgb(status.badge_color()))
+                                    .when(!crate::appearance::reduce_motion(), |badge| {
+                                        badge.capture_paint(badge_paint)
+                                    }),
                                 SharedString::from(format!("chat-badge-{key}-{}", status.label())),
                                 true,
                             ))
@@ -526,7 +530,10 @@ impl FileManager {
                                 .when_some(status, |meta, status| {
                                     meta.child(crate::motion::sidebar_chat_entrance(
                                         caption(format!("{} ·", status.label()))
-                                            .text_color(rgb(status.color())),
+                                            .text_color(rgb(status.color()))
+                                            .when(!crate::appearance::reduce_motion(), |words| {
+                                                words.capture_paint(words_paint)
+                                            }),
                                         SharedString::from(format!(
                                             "chat-words-{key}-{}",
                                             status.label()

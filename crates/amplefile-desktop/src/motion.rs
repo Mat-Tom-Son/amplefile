@@ -249,6 +249,54 @@ pub(super) fn sidebar_chat_entrance(
         .into_any_element()
 }
 
+/// Keeps the last painted slot while an unmounted sidebar card or section folds.
+#[derive(Default)]
+pub(crate) struct CollapsingPaint {
+    capture: Option<gpui::PaintCapture>,
+    outgoing: Option<(Instant, PaintSnapshot)>,
+}
+
+impl CollapsingPaint {
+    pub(crate) fn mounted(&mut self) -> Option<gpui::PaintCapture> {
+        self.outgoing = None;
+        if appearance::reduce_motion() {
+            self.capture = None;
+            return None;
+        }
+        Some(self.capture.get_or_insert_with(Default::default).clone())
+    }
+
+    pub(crate) fn departing(&mut self, window: &Window) -> Option<gpui::Div> {
+        if self.capture.is_none() && self.outgoing.is_none() {
+            return None;
+        }
+        if appearance::reduce_motion() {
+            *self = Self::default();
+            return None;
+        }
+        let now = Instant::now();
+        if let Some(capture) = self.capture.take()
+            && let Some(paint) = capture.snapshot(window)
+        {
+            self.outgoing = Some((now, paint));
+        }
+        let (started, paint) = self.outgoing.as_ref()?;
+        let progress = now.duration_since(*started).as_secs_f32() / BASE.as_secs_f32();
+        if progress >= 1. {
+            self.outgoing = None;
+            return None;
+        }
+        window.request_animation_frame();
+        Some(
+            gpui::div()
+                .flex_none()
+                .h(paint.bounds().size.height * (1. - smooth(progress)))
+                .overflow_hidden()
+                .child(replay_in_slot(paint.clone(), 1. - ease_out(progress))),
+        )
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ChatsDisclosure {
     body: gpui::PaintCapture,
@@ -259,6 +307,7 @@ pub(crate) struct ChatsDisclosure {
     selection: Option<ScalarTransition>,
     rows: std::collections::HashMap<String, ChatRowMotion>,
     outgoing: Vec<DepartingChatRow>,
+    outgoing_marks: Vec<DepartingChatRow>,
 }
 
 #[derive(Default)]
@@ -266,8 +315,14 @@ struct ChatRowMotion {
     position: Option<ScalarTransition>,
     seen: bool,
     paint: gpui::PaintCapture,
+    marks: Option<ChatMarks>,
 }
 
+struct ChatMarks {
+    label: &'static str,
+    badge: gpui::PaintCapture,
+    words: gpui::PaintCapture,
+}
 struct DepartingChatRow {
     id: String,
     paint: PaintSnapshot,
@@ -303,6 +358,41 @@ impl ChatsDisclosure {
         self.outgoing.retain(|exit| exit.id != id);
         let position = ScalarTransition::sample_with(&mut row.position, top, BASE, smooth, window);
         (position - top, row.paint.clone())
+    }
+
+    pub(crate) fn marks(
+        &mut self,
+        id: &str,
+        status: Option<&'static str>,
+        window: &Window,
+    ) -> (gpui::PaintCapture, gpui::PaintCapture) {
+        let Some(row) = self.rows.get_mut(id) else {
+            return Default::default();
+        };
+        if row.marks.as_ref().map(|marks| marks.label) != status {
+            if let Some(old) = row.marks.take()
+                && !appearance::reduce_motion()
+            {
+                let started = Instant::now();
+                for paint in [old.badge, old.words] {
+                    if let Some(paint) = paint.snapshot(window) {
+                        self.outgoing_marks.push(DepartingChatRow {
+                            id: id.to_owned(),
+                            paint,
+                            started,
+                        });
+                    }
+                }
+            }
+            row.marks = status.map(|label| ChatMarks {
+                label,
+                badge: gpui::PaintCapture::default(),
+                words: gpui::PaintCapture::default(),
+            });
+        }
+        row.marks.as_ref().map_or_else(Default::default, |marks| {
+            (marks.badge.clone(), marks.words.clone())
+        })
     }
 
     pub(crate) fn layout(
@@ -346,26 +436,31 @@ impl ChatsDisclosure {
         let reduced = appearance::reduce_motion();
         self.outgoing
             .retain(|row| !reduced && now.duration_since(row.started) < duration);
-        if !self.outgoing.is_empty() {
+        self.outgoing_marks
+            .retain(|mark| !reduced && now.duration_since(mark.started) < duration);
+        if !self.outgoing.is_empty() || !self.outgoing_marks.is_empty() {
             window.request_animation_frame();
         }
-        self.outgoing.iter().map(move |row| {
-            let time = now.duration_since(row.started).as_secs_f32() / duration.as_secs_f32();
-            let paint = row.paint.clone();
-            gpui::canvas(
-                |_, _, _| (),
-                move |_, (), window, _| {
-                    paint.replay(
-                        window,
-                        PaintTransform::new(1., point(px(0.), px(0.)), point(0., 0.)),
-                        1. - ease_out(time),
-                    );
-                },
-            )
-            .absolute()
-            .inset_0()
-            .into_any_element()
-        })
+        self.outgoing
+            .iter()
+            .chain(&self.outgoing_marks)
+            .map(move |row| {
+                let time = now.duration_since(row.started).as_secs_f32() / duration.as_secs_f32();
+                let paint = row.paint.clone();
+                gpui::canvas(
+                    |_, _, _| (),
+                    move |_, (), window, _| {
+                        paint.replay(
+                            window,
+                            PaintTransform::new(1., point(px(0.), px(0.)), point(0., 0.)),
+                            1. - ease_out(time),
+                        );
+                    },
+                )
+                .absolute()
+                .inset_0()
+                .into_any_element()
+            })
     }
 
     pub(crate) fn exit(&self, fraction: f32, opacity: f32) -> Option<gpui::Div> {
