@@ -11,7 +11,7 @@ use blade_util::{BufferBelt, BufferBeltDescriptor};
 use bytemuck::{Pod, Zeroable};
 #[cfg(target_os = "macos")]
 use media::core_video::CVMetalTextureCache;
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 const MAX_FRAME_TIME_MS: u32 = 10000;
 
@@ -161,6 +161,16 @@ struct ShaderMonoSpritesData {
     t_sprite: gpu::TextureView,
     s_sprite: gpu::Sampler,
     b_mono_sprites: gpu::BufferPiece,
+    glyph_ramp: GlyphRampParams,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct GlyphRampParams {
+    peak: [f32; 4],
+    center: f32,
+    reciprocal_radius: f32,
+    pad: [f32; 2],
 }
 
 #[derive(blade_macros::ShaderData)]
@@ -436,6 +446,8 @@ pub struct BladeRenderer {
     path_intermediate_msaa_texture_view: Option<gpu::TextureView>,
     rendering_parameters: RenderingParameters,
     backdrop_textures: Option<[(gpu::Texture, gpu::TextureView); 3]>,
+    glyph_background: Option<(gpu::Texture, gpu::TextureView)>,
+    glyph_background_scene: Option<u64>,
 }
 
 impl BladeRenderer {
@@ -523,6 +535,8 @@ impl BladeRenderer {
             path_intermediate_msaa_texture_view,
             rendering_parameters,
             backdrop_textures: None,
+            glyph_background: None,
+            glyph_background_scene: None,
         })
     }
 
@@ -573,6 +587,7 @@ impl BladeRenderer {
         if always_resize || gpu_size != self.surface_config.size {
             self.wait_for_gpu();
             self.release_backdrop_textures();
+            self.release_glyph_background();
             self.surface_config.size = gpu_size;
             self.gpu
                 .reconfigure_surface(&mut self.surface, self.surface_config);
@@ -612,6 +627,7 @@ impl BladeRenderer {
         if transparent != self.surface_config.transparent {
             self.wait_for_gpu();
             self.release_backdrop_textures();
+            self.release_glyph_background();
             self.surface_config.transparent = transparent;
             self.gpu
                 .reconfigure_surface(&mut self.surface, self.surface_config);
@@ -722,6 +738,7 @@ impl BladeRenderer {
     pub fn destroy(&mut self) {
         self.wait_for_gpu();
         self.release_backdrop_textures();
+        self.release_glyph_background();
         self.atlas.destroy();
         self.gpu.destroy_sampler(self.atlas_sampler);
         self.instance_belt.destroy(&self.gpu);
@@ -795,7 +812,54 @@ impl BladeRenderer {
         );
     }
 
+    fn release_glyph_background(&mut self) {
+        if let Some((texture, view)) = self.glyph_background.take() {
+            self.gpu.destroy_texture_view(view);
+            self.gpu.destroy_texture(texture);
+        }
+        self.glyph_background_scene = None;
+    }
+
+    fn composite_glyph_ramps(&mut self, target: gpu::TextureView, background: gpu::TextureView, scene: &Scene, globals: GlobalParams) {
+        self.copy_backdrop(target, background);
+        let mut pass = self.command_encoder.render("animated glyphs", gpu::RenderTargetSet {
+            colors: &[gpu::RenderTarget { view: target, init_op: gpu::InitOp::Load, finish_op: gpu::FinishOp::Store }],
+            depth_stencil: None,
+        });
+        let now = Instant::now();
+        for sprites in scene.glyph_overlays.chunk_by(|a, b| a.pad == b.pad && a.tile.texture_id == b.tile.texture_id) {
+            let first = &sprites[0];
+            let ramp = scene.glyph_ramps[first.pad as usize - 1];
+            let width = ramp.bounds.size.width.0;
+            let peak = ramp.peak;
+            let instance_buf = unsafe { self.instance_belt.alloc_typed(sprites, &self.gpu) };
+            let tex_info = self.atlas.get_texture_info(first.tile.texture_id);
+            let mut encoder = pass.with(&self.pipelines.mono_sprites);
+            encoder.bind(0, &ShaderMonoSpritesData {
+                globals,
+                gamma_ratios: self.rendering_parameters.gamma_ratios,
+                grayscale_enhanced_contrast: self.rendering_parameters.grayscale_enhanced_contrast,
+                t_sprite: tex_info.raw_view,
+                s_sprite: self.atlas_sampler,
+                b_mono_sprites: instance_buf,
+                glyph_ramp: GlyphRampParams {
+                    peak: [peak.r, peak.g, peak.b, peak.a],
+                    center: ramp.bounds.origin.x.0 + width * ramp.center(now),
+                    reciprocal_radius: (width * ramp.radius).recip(),
+                    pad: [0.; 2],
+                },
+            });
+            encoder.draw(0, 4, 0, sprites.len() as u32);
+        }
+    }
+
     pub fn draw(&mut self, scene: &Scene) {
+        let glyph_background = scene.glyph_ramp_scene.map(|_| {
+            let size = self.surface_config.size;
+            *self.glyph_background.get_or_insert_with(|| create_path_intermediate_texture(
+                &self.gpu, self.surface.info().format, size.width, size.height,
+            ))
+        });
         let mut remaining_blurs = scene.backdrop_blurs.len();
         let textures = if remaining_blurs != 0 {
             let size = self.surface_config.size;
@@ -840,6 +904,16 @@ impl BladeRenderer {
             },
             pad: 0,
         };
+
+        if let Some((texture, background)) = glyph_background {
+            if self.glyph_background_scene == scene.glyph_ramp_scene {
+                self.composite_glyph_ramps(frame.texture_view(), background, scene, globals);
+                self.submit_frame(frame, false, true);
+                return;
+            }
+            self.command_encoder.init_texture(texture);
+            target = background;
+        }
 
         let mut pass = self.command_encoder.render(
             "main",
@@ -1066,6 +1140,7 @@ impl BladeRenderer {
                             t_sprite: tex_info.raw_view,
                             s_sprite: self.atlas_sampler,
                             b_mono_sprites: instance_buf,
+                            glyph_ramp: GlyphRampParams::zeroed(),
                         },
                     );
                     encoder.draw(0, 4, 0, sprites.len() as u32);
@@ -1185,6 +1260,14 @@ impl BladeRenderer {
             self.copy_backdrop(frame.texture_view(), target);
         }
 
+        if let Some((_, background)) = glyph_background {
+            self.glyph_background_scene = scene.glyph_ramp_scene;
+            self.composite_glyph_ramps(frame.texture_view(), background, scene, globals);
+        }
+        self.submit_frame(frame, textures.is_some(), glyph_background.is_some());
+    }
+
+    fn submit_frame(&mut self, frame: gpu::Frame, used_backdrop: bool, used_glyph_background: bool) {
         self.command_encoder.present(frame);
         let sync_point = self.gpu.submit(&mut self.command_encoder);
 
@@ -1193,8 +1276,11 @@ impl BladeRenderer {
         self.atlas.after_frame(&sync_point);
 
         self.wait_for_gpu();
-        if textures.is_none() {
+        if !used_backdrop {
             self.release_backdrop_textures();
+        }
+        if !used_glyph_background {
+            self.release_glyph_background();
         }
         self.last_sync_point = Some(sync_point);
     }

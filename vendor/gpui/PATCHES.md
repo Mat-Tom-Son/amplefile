@@ -83,6 +83,12 @@ and marks its publication checkout as dirty.
     pressed style in the mouse-up capture phase, including when both events
     arrive between paints.
 
+21. [Retained glyph highlights](patches/21-retained-glyph-ramp.patch) keep
+    monochrome glyph positions and the static scene across Blade frames.
+    The shader samples the highlight on the glyphs while it crosses them.
+    Covered runs stay in the static scene, and exit snapshots retain their
+    base ink.
+
 Run `python3 scripts/check-gpui-vendor.py` from the repository root. It
 checks the cached archive checksum, reapplies the recorded patches, and
 verifies every file. It also accepts a path to the original archive.

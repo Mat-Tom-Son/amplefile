@@ -38,6 +38,7 @@ PATCHES = (
     "patches/18-local-backdrop-blur.patch",
     "patches/19-style-transition-cost.patch",
     "patches/20-active-release.patch",
+    "patches/21-retained-glyph-ramp.patch",
 )
 
 

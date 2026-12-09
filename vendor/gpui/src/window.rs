@@ -867,6 +867,7 @@ pub struct Window {
     active: Rc<Cell<bool>>,
     hovered: Rc<Cell<bool>>,
     pub(crate) needs_present: Rc<Cell<bool>>,
+    next_glyph_sample: Rc<Cell<Option<Instant>>>,
     pub(crate) last_input_timestamp: Rc<Cell<Instant>>,
     pub(crate) refreshing: bool,
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
@@ -1002,6 +1003,7 @@ impl Window {
         let active = Rc::new(Cell::new(platform_window.is_active()));
         let hovered = Rc::new(Cell::new(platform_window.is_hovered()));
         let needs_present = Rc::new(Cell::new(false));
+        let next_glyph_sample = Rc::new(Cell::new(None::<Instant>));
         let next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>> = Default::default();
         let last_input_timestamp = Rc::new(Cell::new(Instant::now()));
 
@@ -1032,6 +1034,7 @@ impl Window {
             let invalidator = invalidator.clone();
             let active = active.clone();
             let needs_present = needs_present.clone();
+            let next_glyph_sample = next_glyph_sample.clone();
             let next_frame_callbacks = next_frame_callbacks.clone();
             let last_input_timestamp = last_input_timestamp.clone();
             move |request_frame_options| {
@@ -1050,6 +1053,7 @@ impl Window {
                 // last input to prevent the display from underclocking the refresh rate.
                 let needs_present = request_frame_options.require_presentation
                     || needs_present.get()
+                    || next_glyph_sample.get().is_some_and(|at| at <= Instant::now())
                     || (active.get()
                         && last_input_timestamp.get().elapsed() < Duration::from_secs(1));
 
@@ -1261,6 +1265,7 @@ impl Window {
             active,
             hovered,
             needs_present,
+            next_glyph_sample,
             last_input_timestamp,
             refreshing: false,
             activation_observers: SubscriberSet::new(),
@@ -2065,6 +2070,11 @@ impl Window {
 
     #[profiling::function]
     fn present(&self) {
+        if self.rendered_frame.scene.glyph_ramp_scene.is_some() {
+            self.next_glyph_sample.set(self.rendered_frame.scene.next_glyph_sample(Instant::now()));
+        } else {
+            self.next_glyph_sample.set(None);
+        }
         self.platform_window.draw(&self.rendered_frame.scene);
         self.needs_present.set(false);
         profiling::finish_frame!();
@@ -3076,6 +3086,21 @@ impl Window {
             color: style.color.unwrap_or_default().opacity(opacity),
             wavy: 0,
         });
+    }
+
+    /// Paint monochrome glyphs with a traveling highlight. The layout and
+    /// sprite positions stay in the rendered scene between color samples.
+    pub fn with_glyph_ramp<R>(&mut self, ramp: crate::GlyphRamp, paint: impl FnOnce(&mut Self) -> R) -> R {
+        self.invalidator.debug_assert_paint();
+        if cfg!(all(any(target_os = "linux", target_os = "freebsd"), any(feature = "wayland", feature = "x11"))) {
+            let ramp = ramp.in_scene(self.scale_factor(), self.element_opacity());
+            self.next_frame.scene.begin_glyph_ramp(ramp);
+            let result = paint(self);
+            self.next_frame.scene.end_glyph_ramp();
+            result
+        } else {
+            paint(self)
+        }
     }
 
     /// Paints a monochrome (non-emoji) glyph into the scene for the next frame at the current z-index.
