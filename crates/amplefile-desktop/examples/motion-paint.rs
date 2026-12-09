@@ -15,6 +15,49 @@ fn region(x: f32, y: f32, width: f32, height: f32) -> gpui::Div {
         .h(px(height))
 }
 
+fn ease_out(fraction: f32) -> f32 {
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..16 {
+        let u: f32 = (lo + hi) / 2.;
+        let x = 1.74 * (1. - u) * u * u + u.powi(3);
+        if x < fraction {
+            lo = u;
+        } else {
+            hi = u;
+        }
+    }
+    let u: f32 = (lo + hi) / 2.;
+    u * u * (3. - 2. * u)
+}
+
+fn control_effects() -> gpui::Stateful<gpui::Div> {
+    let shadow = |color: gpui::Rgba| gpui::BoxShadow {
+        color: color.into(),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(5.),
+    };
+    let mut control = region(90., 155., 85., 32.)
+        .id("control-effects")
+        .bg(rgb(0x7090b0))
+        .hover(|mut style| {
+            style.paint_brightness = Some(0.8);
+            style.box_shadow = Some(vec![shadow(rgb(0x0040ff))]);
+            style
+        })
+        .child(region(10., 10., 12., 12.).bg(rgb(0xe0a050)));
+    control.style().box_shadow = Some(vec![shadow(gpui::transparent_black().into())]);
+    control
+        .interactivity()
+        .set_style_transition(StyleTransition {
+            duration: Duration::from_millis(110),
+            easing: ease_out,
+            press: None,
+            reduced: std::env::var_os("AMPLEFILE_PROBE_REDUCED").is_some(),
+        });
+    control
+}
+
 struct Swatch(PaintCapture);
 
 impl Render for Swatch {
@@ -80,6 +123,7 @@ impl Render for Probe {
             )
             .child(clipped_transform)
             .child(row)
+            .child(control_effects())
             .when(self.phase == 1, |root| {
                 // Shift cached paint indices and leave an unmistakable phase marker.
                 root.child(region(140., 95., 20., 20.).bg(rgb(0x0000ff)))

@@ -3,7 +3,7 @@ use crate::appearance::theme::Color;
 use crate::semantics::{self, Description};
 use crate::{
     controls::Button,
-    motion::{DialogEntrance, OutgoingOverlay, OverlayExit},
+    motion::{DialogEntrance, DialogMotion, OutgoingOverlay, OverlayExit},
     tabs::FileTabs,
 };
 use accesskit::Role;
@@ -57,6 +57,7 @@ pub struct FileDialog {
     surface: Option<(f32, Option<f32>)>,
     blocked: Option<Rc<dyn Fn() -> bool>>,
     sheet_top: Option<f32>,
+    motion: DialogMotion,
     on_dismiss: Option<DismissFn>,
     on_back: Option<DismissFn>,
     width: f32,
@@ -82,6 +83,7 @@ impl FileDialog {
             surface: None,
             blocked: None,
             sheet_top: None,
+            motion: DialogMotion::Modal,
             on_dismiss: None,
             on_back: None,
             width: 480.,
@@ -154,6 +156,12 @@ impl FileDialog {
     pub fn anchored_sheet(mut self, width: f32, top: f32) -> Self {
         self.surface = Some((width, None));
         self.sheet_top = Some(top);
+        self.motion = DialogMotion::Sheet;
+        self
+    }
+
+    pub fn review(mut self) -> Self {
+        self.motion = DialogMotion::Review;
         self
     }
 
@@ -235,7 +243,7 @@ struct Entry {
 #[derive(Default)]
 pub struct DialogLayer {
     stack: Vec<Entry>,
-    backdrop_exit: Option<f32>,
+    backdrop_exit: Option<(f32, DialogMotion)>,
     card_exit: Option<OutgoingOverlay>,
     popup_exit: Option<OutgoingOverlay>,
 }
@@ -433,7 +441,7 @@ impl DialogLayer {
                     }
                 } else {
                     if self.stack.is_empty() {
-                        self.backdrop_exit = Some(entry.backdrop_opacity);
+                        self.backdrop_exit = Some((entry.backdrop_opacity, entry.dialog.motion));
                     }
                     OverlayExit::Dialog
                 };
@@ -478,7 +486,14 @@ impl DialogLayer {
     }
 }
 
-fn backdrop_paint(opacity: f32) -> gpui::Div {
+fn backdrop_paint(opacity: f32, motion: DialogMotion) -> gpui::Div {
+    let review = motion == DialogMotion::Review;
+    let shade = if review {
+        crate::appearance::theme::review_backdrop(crate::appearance::is_light())
+    } else {
+        crate::appearance::modal_backdrop()
+    };
+    let radius = px(if review { 3. } else { 2. });
     div()
         .absolute()
         .inset_0()
@@ -486,25 +501,20 @@ fn backdrop_paint(opacity: f32) -> gpui::Div {
         .child(
             gpui::canvas(
                 |_, _, _| (),
-                |bounds, (), w, _| {
-                    w.paint_backdrop_blur(bounds, px(2.));
+                move |bounds, (), w, _| {
+                    w.paint_backdrop_blur(bounds, radius);
                 },
             )
             .absolute()
             .inset_0(),
         )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .bg(crate::appearance::modal_backdrop()),
-        )
+        .child(div().absolute().inset_0().bg(shade))
 }
 
 impl Render for DialogLayer {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut layer = div().absolute().inset_0();
-        if let Some(shade) = self.backdrop_exit
+        if let Some((shade, motion)) = self.backdrop_exit
             && let Some(card) = self.card_exit.as_mut()
         {
             let fade = crate::motion::dialog_exit_opacity(
@@ -512,7 +522,7 @@ impl Render for DialogLayer {
                 crate::appearance::reduce_motion(),
             ) * shade;
             if fade > 0. {
-                layer = layer.child(backdrop_paint(fade));
+                layer = layer.child(backdrop_paint(fade, motion));
             } else {
                 self.backdrop_exit = None;
             }
@@ -567,8 +577,7 @@ impl Render for DialogLayer {
                 });
             }
             let dialog = &entry.dialog;
-            let sheet = dialog.sheet_top.is_some();
-            let (shade, fraction) = entry.entrance.sample(w, sheet);
+            let (shade, fraction) = entry.entrance.sample(w, dialog.motion);
             entry.backdrop_opacity = shade;
             let dismissible = dialog.confirm.is_none();
             let backdrop = div()
@@ -577,7 +586,7 @@ impl Render for DialogLayer {
                 .inset_0()
                 .occlude()
                 .when(i == last && dialog.sheet_top.is_none(), |d| {
-                    d.child(backdrop_paint(shade))
+                    d.child(backdrop_paint(shade, dialog.motion))
                 })
                 .on_mouse_down(
                     MouseButton::Left,
@@ -598,7 +607,10 @@ impl Render for DialogLayer {
                 .track_focus(&entry.focus)
                 .tab_group()
                 .occlude()
-                .paint_transform(crate::motion::dialog_card_transform(fraction, sheet))
+                .paint_transform(crate::motion::dialog_card_transform(
+                    fraction,
+                    dialog.motion,
+                ))
                 .opacity(fraction)
                 .when(!crate::appearance::reduce_motion(), |card| {
                     card.capture_paint(entry.card_paint.clone())

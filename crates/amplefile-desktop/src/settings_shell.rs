@@ -37,20 +37,30 @@ impl Page {
         }
     }
 }
-fn close() -> Button {
-    Button::new("close-settings")
-        .ghost()
-        .compact()
+fn close() -> impl IntoElement {
+    let button = row()
+        .id("close-settings")
         .size(px(28.))
-        .child(
-            gpui::svg()
-                .path("close")
-                .size(px(14.))
-                .text_color(crate::appearance::rgb(Color::TextMuted)),
-        )
-        .tooltip("Close Settings")
-        .accessible_as(Role::Button, "Close Settings")
-        .on_click(|_, w, cx| crate::dialog::close(w, cx))
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .bg(rgb(Color::Button))
+        .text_color(rgb(Color::TextMuted))
+        .cursor_default()
+        .hover(|s| s.bg(rgb(Color::ButtonHover)).text_color(rgb(Color::Text)))
+        .in_focus(|mut style| {
+            style.box_shadow = Some(vec![crate::controls::focus_ring(
+                rgb(Color::AccentText),
+                2.,
+            )]);
+            style
+        })
+        .transition_feedback(110, Some(crate::controls::CONTROL_PRESS_SCALE))
+        .child(gpui::svg().path("close").size(px(14.)))
+        .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new("Close Settings").build(w, cx));
+    Description::new("close-settings", Role::Button, "Close Settings")
+        .press(button, |_, w, cx| crate::dialog::close(w, cx))
 }
 impl Settings {
     pub(super) fn select_page(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
@@ -131,7 +141,14 @@ impl Settings {
                 .text_size(px(font))
                 .border_1()
                 .border_color(gpui::transparent_black())
-                .pointer_tint(selected.then(|| crate::appearance::rgb(Color::ControlSelected)))
+                .text_color(crate::appearance::rgb(Color::Text))
+                .cursor_default()
+                .when(selected, |d| {
+                    d.bg(crate::appearance::rgb(Color::ControlSelected))
+                })
+                .when(!selected, |d| {
+                    d.hover(|s| s.bg(crate::appearance::rgb(Color::ButtonHover)))
+                })
                 .focus(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
                 .transition_feedback(140, None)
                 .child(
@@ -480,24 +497,16 @@ impl Settings {
                         ),
                     )
                     .child(
-                        Button::new("icon-credits")
-                            .ghost()
-                            .small()
-                            .compact()
-                            .accessible_as(Role::Button, "Icon Credits")
-                            .accessible_properties({ let open = self.icon_credits; move |node| node.set_expanded(open) })
-                            .label(if self.icon_credits {
-                                "⌄  Icon Credits"
-                            } else {
-                                "›  Icon Credits"
-                            })
-                            .on_click(cx.listener(|s, _, _, cx| {
+                        crate::controls::Disclosure::new(
+                            "icon-credits",
+                            "Icon Credits",
+                            self.icon_credits,
+                            cx.listener(|s, _, _, cx| {
                                 s.icon_credits = !s.icon_credits;
-                                cx.notify()
-                            })),
-                    )
-                    .when(self.icon_credits, |d| {
-                        d.child(
+                                cx.notify();
+                            }),
+                        )
+                        .when(self.icon_credits, |disclosure| disclosure.body(
                             col().gap_2()
                                 .child(note("File type and folder icons come from vscode-icons by Roberto Huertas and contributors (MIT), adapted for inline rendering with simplified paths."))
                                 .child(row().gap_2()
@@ -510,8 +519,8 @@ impl Settings {
                                 .child(note("Additional control icons come from GPUI Component Assets (Apache-2.0)."))
                                 .child(note("Brand names and marks belong to their respective owners; their use does not imply endorsement."))
                                 .child(note("These artwork licenses are separate from the MIT license for AmpleFile’s own code. The icons are provided without warranties under their respective licenses.")),
-                        )
-                    }),
+                        )),
+                    ),
             )
     }
 }

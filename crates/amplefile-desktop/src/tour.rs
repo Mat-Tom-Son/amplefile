@@ -1,4 +1,5 @@
 //! The guided tour belongs to the front file window. Its only saved state is completion.
+mod motion;
 mod providers;
 mod render;
 use super::*;
@@ -112,6 +113,7 @@ pub struct Guide {
     measured: MeasuredSpotlight,
     container: Rc<Cell<Bounds<gpui::Pixels>>>,
     card: Rc<Cell<Option<(Step, gpui::Pixels)>>>,
+    motion: motion::TourMotion,
     keyboard: bool,
     check: u64,
     prompts: Vec<String>,
@@ -138,6 +140,7 @@ impl Guide {
             measured: Default::default(),
             container: Default::default(),
             card: Default::default(),
+            motion: Default::default(),
             keyboard: false,
             check: 0,
             prompts: Vec::new(),
@@ -171,6 +174,9 @@ impl Guide {
     }
     pub fn is_expected_folder(&self, p: &Path) -> bool {
         self.step == Some(Open) && self.target.as_deref() == Some(p)
+    }
+    pub fn opening_folder(&self, row: gpui::Stateful<Div>) -> gpui::AnyElement {
+        motion::OpeningFolder::new(self.serial, row).into_any_element()
     }
     fn sequence(&self) -> &'static [Step] {
         if self.first { FIRST } else { RETURNING }
@@ -316,6 +322,9 @@ impl FileManager {
             .find_map(|(path, _, kind)| (*kind == "documents").then_some(path.as_path()))
     }
     fn tour_step(&mut self, step: Step, w: &mut Window, cx: &mut Context<Self>) {
+        if self.tour.step != Some(step) {
+            self.tour.motion.change_step(w);
+        }
         self.tour.step = Some(step);
         self.tour.serial += 1;
         self.tour.error = None;
@@ -402,6 +411,7 @@ impl FileManager {
         session.done = true;
         session.owner = None;
         self.tour.step = None;
+        self.tour.motion = Default::default();
         self.tour.serial += 1;
         self.focus.focus(w);
         cx.notify();
@@ -420,6 +430,7 @@ impl FileManager {
                 .is_some_and(|e| e.entity_id() == cx.entity_id())
         {
             self.tour.step = None;
+            self.tour.motion = Default::default();
             return;
         }
         if self.tour.step.is_none() && !s.done && owner.is_none() && w.is_window_active() {

@@ -96,6 +96,10 @@ fn launch(
         "XAUTHORITY",
         "LD_LIBRARY_PATH",
         "VK_DRIVER_FILES",
+        "LP_NUM_THREADS",
+        "GVFS_DISABLE_FUSE",
+        "GIO_USE_VFS",
+        "GSETTINGS_BACKEND",
         "LANG",
         "LC_ALL",
     ] {

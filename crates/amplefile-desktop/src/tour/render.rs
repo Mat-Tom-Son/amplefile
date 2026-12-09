@@ -71,7 +71,7 @@ impl FileManager {
                 .into_any_element()
         }
     }
-    pub fn tour_overlay(&self, w: &Window, cx: &Context<Self>) -> Option<AnyElement> {
+    pub fn tour_overlay(&mut self, w: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let step = self.visible_tour()?;
         let (title, body) = self.tour_copy(step);
         let bounds = self.tour.container.get();
@@ -275,7 +275,13 @@ impl FileManager {
                 cx,
             ));
         }
-        content = content.child(footer);
+        content = content
+            .child(footer)
+            .bg(crate::appearance::rgb(Color::Sidebar))
+            .when(!appearance::reduce_motion(), |body| {
+                body.capture_paint(self.tour.motion.body.clone())
+            });
+        let outgoing = self.tour.motion.outgoing(w);
         let view = cx.entity_id();
         let card_size = self.tour.card.clone();
         let card = div()
@@ -309,19 +315,24 @@ impl FileManager {
             .bg(crate::appearance::rgb(Color::Sidebar))
             .text_color(crate::appearance::rgb(Color::Text))
             .child(content)
-            .child(
-                gpui::canvas(
-                    move |b, w, _| {
-                        if card_size.get() != Some((step, b.size.height)) {
-                            card_size.set(Some((step, b.size.height)));
-                            w.on_next_frame(move |_, a| a.notify(view));
-                        }
-                    },
-                    |_, _, _, _| {},
+            .when_some(outgoing, |card, outgoing| {
+                card.child(div().absolute().inset_0().overflow_hidden().child(outgoing))
+            })
+            .when(anchor.is_some(), |card| {
+                card.child(
+                    gpui::canvas(
+                        move |b, w, _| {
+                            if card_size.get() != Some((step, b.size.height)) {
+                                card_size.set(Some((step, b.size.height)));
+                                w.on_next_frame(move |_, a| a.notify(view));
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
                 )
-                .absolute()
-                .inset_0(),
-            );
+            });
         let card = Description::new("tour-dialog", Role::Dialog, title)
             .identified_by(dialog_id())
             .modal()
@@ -347,7 +358,42 @@ impl FileManager {
                 .occlude()
                 .bg(appearance::theme::tour_backdrop(appearance::is_light()))
         };
+        let outline_opacity = self.tour.motion.outline(w, anchor.is_some());
         if let Some((x, y, sw, sh)) = anchor {
+            let accent = match appearance::settings().accent {
+                appearance::Accent::System => appearance::theme::ACCENT,
+                appearance::Accent::Hex(color) => color,
+            };
+            let outline = gpui::canvas(
+                |bounds, _, _| bounds,
+                move |_, bounds, window, _| {
+                    let soft = gpui::Rgba {
+                        a: 0.14 * outline_opacity,
+                        ..gpui::rgb(accent)
+                    };
+                    let inner = gpui::Rgba {
+                        a: outline_opacity,
+                        ..gpui::rgb(amplefile_core::mix_color(
+                            accent,
+                            appearance::theme::TOUR_OUTLINE_TINT,
+                            0.78,
+                        ))
+                    };
+                    for (spread, color) in [(5., soft), (2., inner)] {
+                        window.paint_quad(
+                            gpui::outline(
+                                bounds.dilate(px(spread)),
+                                color,
+                                gpui::BorderStyle::Solid,
+                            )
+                            .corner_radii(px(8. + spread))
+                            .border_widths(px(spread)),
+                        );
+                    }
+                },
+            )
+            .absolute()
+            .inset_0();
             shell = shell
                 .child(shade().top_0().left_0().right_0().h(px(y.max(0.))))
                 .child(shade().top(px(y + sh)).bottom_0().left_0().right_0())
@@ -361,13 +407,12 @@ impl FileManager {
                         .w(px(sw))
                         .h(px(sh))
                         .rounded(px(8.))
-                        .border_2()
                         .when(
                             !matches!(step, Open | Connect | Chats | History | Settings)
                                 && !(step == Message && self.tour.has_ready()),
                             |ring| ring.occlude(),
                         )
-                        .border_color(gpui::rgb(accent.focus)),
+                        .child(outline),
                 );
         } else {
             shell = shell.child(shade().inset_0());
@@ -413,10 +458,15 @@ impl FileManager {
                 );
             }
         }
-        Some(
-            shell
-                .child(div().absolute().left(px(left)).top(px(top)).child(card))
-                .into_any_element(),
-        )
+        let position = div().absolute().map(|position| {
+            if anchor.is_some() {
+                position.left(px(left)).top(px(top))
+            } else {
+                // Center from the card's actual layout height on its first
+                // paint, including when animations are suppressed.
+                position.inset_0().flex().items_center().justify_center()
+            }
+        });
+        Some(shell.child(position.child(card)).into_any_element())
     }
 }
