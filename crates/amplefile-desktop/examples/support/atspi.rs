@@ -197,9 +197,7 @@ impl Item {
 
     pub(crate) fn activate(&self, bus: &Connection) -> Result<()> {
         let action = self.proxy(bus, "org.a11y.atspi.Action")?;
-        let accepted: bool = action
-            .call("DoAction", &(0i32,))
-            .map_err(|error| format!("AT-SPI could not activate {:?}: {error}", self.name))?;
+        let accepted: bool = action.call("DoAction", &(0i32,))?;
         if !accepted {
             return Err(format!("AT-SPI rejected activation of {:?}", self.name).into());
         }
@@ -340,6 +338,27 @@ fn ancestor_matches(
 
 pub(crate) fn wait_for(bus: &Connection, label: &str) -> Result<Item> {
     wait_for_matching(bus, label, |_| Ok(true))
+}
+
+pub(crate) fn activate_named(bus: &Connection, label: &str) -> Result<()> {
+    let mut outcome = None;
+    wait_for_matching(bus, label, |item| {
+        let result = item.activate(bus);
+        // The control can be replaced between reading the tree and calling
+        // it. UnknownObject proves this action was never dispatched.
+        if result.as_ref().is_err_and(|error| {
+            matches!(error.downcast_ref::<zbus::Error>(),
+                Some(zbus::Error::MethodError(name, _, _))
+                    if name.as_str() == "org.freedesktop.DBus.Error.UnknownObject")
+        }) {
+            return Ok(false);
+        }
+        outcome = Some(result);
+        Ok(true)
+    })?;
+    outcome
+        .ok_or("Missing AT-SPI action result")?
+        .map_err(|error| format!("AT-SPI could not activate {label:?}: {error}").into())
 }
 
 fn wait_for_matching(

@@ -1,7 +1,6 @@
 use super::*;
 pub(super) fn press_control(bus: &zbus::blocking::Connection, label: &str) -> Result<()> {
-    let item = atspi::wait_for(bus, label)?;
-    press_item(bus, &item)
+    atspi::activate_named(bus, label)
 }
 pub(super) fn press_item(bus: &zbus::blocking::Connection, item: &atspi::Item) -> Result<()> {
     let success: bool = zbus::blocking::Proxy::new(
