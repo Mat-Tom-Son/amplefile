@@ -1,6 +1,6 @@
 # Linux identity qualification
 
-The test version is 0.4.2, RPM release 2. All app launches used disposable
+The original local qualification used 0.4.2, RPM release 2. All app launches used disposable
 homes and private buses and displays. No package manager transaction or
 publication took place. The [Linux build runbook](../../../../docs/linux-build.md)
 records the profile-file inventory, rollback behavior and owner release steps.
@@ -85,3 +85,79 @@ Raw logs are `target/identity-final-atspi.log`,
 `target/identity-final-app-updates-retry.log`, `target/identity-final-window-sweep.log`,
 `target/identity-final-file-window-retry.log` and the per-journey files in
 `target/j.2QAcf4/`.
+
+## Merge follow-up
+
+Merge `1a58adcb` takes `codex/rust-rebuild` at `654f44ae`, including live-agents.
+The paired sweep compares that merge base with `9942c2b1`. It uses builds from
+both trees and the byte-identical `benchmarks/native/run-all-journeys.sh`.
+The merge base source was unpacked from `git archive` into a disposable
+folder. The valid pair ran on the physical source paths. A preliminary run
+through an aliased path was stopped when the Go to Folder driver compared the
+alias with the canonical absolute path returned by the app.
+
+Both sweeps used the cached X11 tools, Openbox, lavapipe,
+`MESA_VK_WSI_PRESENT_MODE=immediate`, `ATSPI_DBUS_IMPLEMENTATION=dbus-daemon`,
+`GVFS_DISABLE_FUSE=1` and `GIO_USE_VFS=local`. The command in each physical
+source folder was `bash benchmarks/native/run-all-journeys.sh 'window-*'`.
+The baseline and merged logs are `target/identity-merge-base-window.log` and
+`target/identity-merged-tip-window.log`. Support binaries were frozen during
+the sweeps.
+
+File Navigation produced the same OCR words on both revisions, including
+`Folders,` where the driver expects `Folders`. The two Rich Links receipts
+match byte for byte, including the narrow-pane selected-file assertion.
+
+`9942c2b1` derives the version and RPM release from
+`AMPLEFILE_LINUX_RELEASE_TAG`. The build-script probe checked the unset
+setting, a plain Linux tag, a release-suffix tag and rejection of malformed
+tags. Packaging reads the generated values and records them in the bundle.
+The 0.4.1 updater probe now reads the version in that bundle.
+
+The merge base passed 33 of 35. Its other failure was a Delete Chat entrance
+sample in Dialog Motion. The merged tip passed 34 of 35, including Dialog
+Motion. File Navigation was the only merged-tip failure and reproduced with
+the same recognized OCR coordinates and punctuation on the merge base. No
+journey assertion needed a change.
+
+```sh
+cargo fmt --all --check
+cargo check --workspace --all-targets --locked --offline -j 2
+cargo clippy --workspace --all-targets --locked --offline -j 2 -- -D warnings
+/usr/bin/python3 benchmarks/native/journey-process.py dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' cargo test --workspace --locked --offline -j 2 --no-fail-fast
+cargo clippy --manifest-path benchmarks/native/window/Cargo.toml --all-targets --locked --offline -j 2 -- -D warnings
+cargo test --manifest-path benchmarks/native/window/Cargo.toml --locked --offline -j 2
+AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/identity-merged-atspi-bin/profile_journey" benchmarks/native/accessibility/run-parity.sh "$PWD/target/identity-merged-atspi-bin/amplefile-desktop" all
+AMPLEFILE_IDENTITY_WORKTREE="$PWD" AMPLEFILE_IDENTITY_WALK_BIN="$PWD/target/identity-merged-atspi-bin" bash target/identity-window-runner.sh accessibility-smoke
+rg -F 'amplefile-rust-lanes/identity' /proc/mounts
+```
+
+The accessibility smoke used a copy of the runner with the path redirected
+to the frozen development build, as in the original qualification. Cargo
+tests used a disposable HOME and XDG paths with `LIBRARY_PATH` kept in scope.
+
+Formatting, workspace check, strict workspace Clippy, the full workspace
+suite including `harness_protocols`, and the Window Pilot crate’s strict
+Clippy and tests passed. The AT-SPI sweep passed 25 of 27. Window and Dialogs
+hit the initial tree timeout and both passed in fresh sessions with the
+default Vulkan presentation mode. Window also passed its automatic retry.
+The accessibility smoke passed.
+
+The package replay used the already published `linux-0.4.1` tag as a
+fixture. The clean bundle records version `0.4.1` and RPM release `1`. The
+RPM, DEB and AppImage passed extraction and verification. A manifest with
+an altered RPM release failed verification, and `local_rpm` rejected the
+former positional release override. The released watcher also passed on
+the same-version replacement. The final mount audit found no lane mounts.
+
+```sh
+export AMPLEFILE_LINUX_RELEASE_TAG="$(git tag --list linux-0.4.1)"
+cargo build --locked --offline -j 2 -p amplefile-cli -p amplefile-engine -p amplefile-desktop --bins
+cargo build --locked --offline -j 2 -p amplefile-core --features document-reader,llama-cpp-2 --bin amplefile-document-reader --bin amplefile-index-worker
+cargo build --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 2 --bin amplefile-wayland
+cargo build --locked --offline -j 2 -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
+target/debug/examples/local_rpm "$bundle" "$artifacts"
+target/debug/examples/local_linux_package deb "$bundle" "$artifacts"
+target/debug/examples/local_linux_package appimage "$bundle" "$artifacts" "$input/runtime-x86_64"
+python3 packaging/native/verify-linux.py "$bundle" "$artifacts"/AmpleFile-* --scratch "$scratch/inspect"
+```

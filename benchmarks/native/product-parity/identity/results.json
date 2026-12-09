@@ -120,5 +120,113 @@
       "Engine session retired and restarted",
       "replacement executable reopened the saved folder tab"
     ]
+  },
+  "mergeFollowup": {
+    "mergeBase": "654f44ae4e14b32c97b0ae94609e34a6267b3791",
+    "testedCommit": "9942c2b1f89cea220fe988e1710f7c691926883d",
+    "windowSweeps": {
+      "base": {
+        "passed": 33,
+        "other": {
+          "window-file-navigation": "FAIL",
+          "window-dialog-motion": "FAIL"
+        }
+      },
+      "tip": {
+        "passed": 34,
+        "other": {
+          "window-file-navigation": "FAIL"
+        }
+      },
+      "tipOnly": []
+    },
+    "richLinksReceiptSha256": "ab57250a3416bb2255835d8d814652f6b98079b8171336a8b262c6f6e0602257",
+    "cargoChecks": {
+      "fmt": "passed",
+      "check": "passed",
+      "clippy": "passed",
+      "test": "passed",
+      "window-clippy": "passed",
+      "window-test": "passed"
+    },
+    "atspi": {
+      "sweepPassed": 25,
+      "freshSessionPasses": [
+        "window",
+        "dialogs"
+      ],
+      "smoke": "passed"
+    },
+    "packageReplay": {
+      "fixtureTag": "linux-0.4.1",
+      "productVersion": "0.4.1",
+      "rpmRelease": 1,
+      "packages": [
+        {
+          "artifact": "AmpleFile-0.4.1-1-linux-x86_64.rpm",
+          "artifactSha256": "58d640e4c5d09dda27a385d2ae1f95e45cecd6f41dcf9d3f3f7aede757db6dc4",
+          "manifestSha256": "5abb045f9f44f0bff5f4fa7d9475beeae99cd96f77b82da8030c9b7916ee3d3d",
+          "cliCommand": "usr/bin/amplefile",
+          "iconSizes": [
+            16,
+            24,
+            32,
+            48,
+            64,
+            128,
+            256,
+            512
+          ],
+          "verified": true,
+          "verifiedFileCount": 1950
+        },
+        {
+          "artifact": "AmpleFile-0.4.1-linux-amd64.deb",
+          "artifactSha256": "ff3f63d9cd5ad59aaec7bc164fd99aa766139b7425f666e8379e97e76b4e0d6c",
+          "manifestSha256": "5abb045f9f44f0bff5f4fa7d9475beeae99cd96f77b82da8030c9b7916ee3d3d",
+          "cliCommand": "usr/bin/amplefile",
+          "iconSizes": [
+            16,
+            24,
+            32,
+            48,
+            64,
+            128,
+            256,
+            512
+          ],
+          "verified": true,
+          "verifiedFileCount": 1950
+        },
+        {
+          "artifact": "AmpleFile-0.4.1-linux-x86_64.AppImage",
+          "artifactSha256": "e38b48e92e801b7c4778ab43babff574c670d3affafa712e58a618156529e620",
+          "manifestSha256": "5abb045f9f44f0bff5f4fa7d9475beeae99cd96f77b82da8030c9b7916ee3d3d",
+          "cliCommand": "usr/bin/amplefile",
+          "iconSizes": [
+            16,
+            24,
+            32,
+            48,
+            64,
+            128,
+            256,
+            512
+          ],
+          "verified": true,
+          "verifiedFileCount": 1950
+        }
+      ],
+      "releasedUpdater": {
+        "oldVersion": "0.4.1",
+        "version": "0.4.1",
+        "handoff": [
+          "settle Electron",
+          "relaunch"
+        ],
+        "result": "passed"
+      }
+    },
+    "laneMounts": 0
   }
 }
